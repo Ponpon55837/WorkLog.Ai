@@ -194,7 +194,6 @@ export function buildWorld(seed: number, shape: WorldShape): World {
   db.exec("COMMIT");
   for (let index = 0; index < shape.pausedProjects; index += 1)
     store.updateProject(projects[projects.length - 1 - index]!.id, { status: "paused" });
-  db.exec("ANALYZE");
   return {
     store,
     db,

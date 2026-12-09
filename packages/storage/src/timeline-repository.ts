@@ -162,7 +162,7 @@ function sourceRange(source: Source, range: ClosedCalendarRange): KeyRange {
  * Sessions `idx_sessions_project_voided_completed`, created and superseded Knowledge `idx_knowledge_project_created_walk`
  * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`, each named with
  * `throughIndex`, and the Knowledge a feedback or replacement row names by its primary key: several indexes fit each
- * walk, and the planner statistics chose among them (docs/architecture.md, "查詢計畫不依賴統計"). `bounds` is the
+ * walk, and the planner statistics chose among them (docs/architecture.md, "資料庫沒有規劃器統計"). `bounds` is the
  * source's range and the rows strictly after the cursor's stream key as one bound per side (`keyBoundsSql`); a stream
  * row's `sub` is 0, so the row the cursor names is never read again.
  * Parameters: project, the range end twice for Sessions only, the bounds' parameters, then the row limit.

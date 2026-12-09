@@ -75,7 +75,7 @@ export class RelatedWorkService {
     const clauses = [...focus].map(
       // The posting list is the only table walked; each posting's Session is checked by its key in a lookup of its own,
       // which the planner statistics cannot reorder or put behind a Bloom filter (docs/architecture.md,
-      // "查詢計畫不依賴統計").
+      // "資料庫沒有規劃器統計").
       () => `SELECT * FROM (SELECT sp.doc_id, ? AS hit_path FROM related_work_paths sp
       WHERE sp.project_id=? AND sp.path=? AND sp.doc_id<>?
         AND (SELECT s.voided_at IS NULL AND s.changed_files_confirmed=1 AND json_array_length(CASE WHEN json_valid(s.changed_files_json) AND json_type(s.changed_files_json)='array' THEN s.changed_files_json ELSE '[]' END) BETWEEN 1 AND 20

@@ -10,7 +10,6 @@ import { performance } from "node:perf_hooks";
 import process from "node:process";
 import {
   BASELINE_MEASURES,
-  STAT_STATES,
   compareToBaseline,
   pendingProblem,
   recordFileProblems,
@@ -135,27 +134,22 @@ export function ftsSegments(writers) {
 }
 
 /**
- * The work of every case in each planner-statistics state (STAT_STATES): `enterState(state)` puts every database into
- * the state, then each case runs in order under `measure`. Every case runs whatever `only` selects; `only` picks which
+ * The work of every case, each run in order under `measure`. Every case runs whatever `only` selects; `only` picks which
  * measurements are returned. A case's work depends on what the cases before it wrote (four finalize cases add Sessions
- * that `getContext` reads in the second state) and on the statistics ANALYZE took from that data, so a `--case` run
- * measures exactly what the full run does by running the same sequence (red team M3: `--case` measured rows 2,572
- * where the full run measured 2,580). Work a probe refused is collected for every case, keyed like the measurement.
+ * that later reads see), so a `--case` run measures exactly what the full run does by running the same sequence (red
+ * team M3: `--case` measured rows 2,572 where the full run measured 2,580). Work a probe refused is collected for every
+ * case, keyed like the measurement.
  */
-export async function measureWorkInStates({ cases, only, enterState, measure }) {
+export async function measureWork({ cases, only, measure }) {
   const measured = {};
   const uncounted = [];
-  for (const state of STAT_STATES) {
-    enterState(state);
-    for (const [name, run] of Object.entries(cases)) {
-      const key = state === "no-stats" ? name : `${name} [analyzed]`;
-      try {
-        const values = await measure(name, run);
-        if (only === undefined || name === only) measured[key] = values;
-      } catch (error) {
-        if (!Array.isArray(error?.uncounted)) throw error;
-        uncounted.push(...error.uncounted.map((item) => `${key}: ${item}`));
-      }
+  for (const [name, run] of Object.entries(cases)) {
+    try {
+      const values = await measure(name, run);
+      if (only === undefined || name === only) measured[name] = values;
+    } catch (error) {
+      if (!Array.isArray(error?.uncounted)) throw error;
+      uncounted.push(...error.uncounted.map((item) => `${name}: ${item}`));
     }
   }
   return { measured, uncounted };

@@ -7,34 +7,18 @@
       "note": "The exact page total, SELECT COUNT(*) over the project's live Sessions (333 -> 3,213 steps); the page itself is 427 at both sizes. Phase 3 per-project counters.",
       "at": {
         "400": {
-          "no-stats": {
-            "statements": 3,
-            "vmSteps": 4050
-          },
-          "analyzed": {
-            "statements": 3,
-            "vmSteps": 1718
-          }
+          "statements": 3,
+          "vmSteps": 4050
         }
       },
       "raised": [
         {
           "tier": "400",
-          "state": "no-stats",
           "measure": "executions",
           "from": 2,
           "to": 3,
           "issue": "#659",
-          "reason": "executions 2 -> 3 at 400 (no-stats), the same at 40. The contracts stream reads one project's list without a projects join (with statistics that called projects small the join was read first or scanned once per row, docs/architecture.md, \"查詢計畫不依賴統計\"): one statement reads the project's name and status by its key before the count and the page, so the page reads one row per Session (red team contracts M3) and the count and page plan the same in every statistics state. A constant statement, not growth: 3 at both 40 and 400. Measured on Node 26.14.0; VM steps stay within the ceiling."
-        },
-        {
-          "tier": "400",
-          "state": "analyzed",
-          "measure": "executions",
-          "from": 2,
-          "to": 3,
-          "issue": "#659",
-          "reason": "executions 2 -> 3 at 400 (analyzed), the same at 40. The contracts stream reads one project's list without a projects join (with statistics that called projects small the join was read first or scanned once per row, docs/architecture.md, \"查詢計畫不依賴統計\"): one statement reads the project's name and status by its key before the count and the page, so the page reads one row per Session (red team contracts M3) and the count and page plan the same in every statistics state. A constant statement, not growth: 3 at both 40 and 400. Measured on Node 26.14.0; VM steps stay within the ceiling."
+          "reason": "executions 2 -> 3 at 400 (without statistics), the same at 40. The contracts stream reads one project's list without a projects join (with statistics that called projects small the join was read first or scanned once per row, docs/architecture.md, \"資料庫沒有規劃器統計\"): one statement reads the project's name and status by its key before the count and the page, so the page reads one row per Session (red team contracts M3) and the count and page plan the same in every statistics state. A constant statement, not growth: 3 at both 40 and 400. Measured on Node 26.14.0; VM steps stay within the ceiling."
         }
       ]
     }
@@ -47,14 +31,8 @@
       "note": "Walks idx_sessions_completed until a page of voided Sessions matches (365 -> 1,805 steps); the scale bench lists the same shape for a rare Agent. Phase 3 list projection.",
       "at": {
         "400": {
-          "no-stats": {
-            "statements": 2,
-            "vmSteps": 1813
-          },
-          "analyzed": {
-            "statements": 2,
-            "vmSteps": 1813
-          }
+          "statements": 2,
+          "vmSteps": 1813
         }
       }
     }
@@ -67,14 +45,8 @@
       "note": "Walks idx_sessions_completed until a page of the Agent's Sessions matches (366 -> 1,806 steps). Phase 3 list projection or an (agent_client, completed_at, id) index.",
       "at": {
         "400": {
-          "no-stats": {
-            "statements": 2,
-            "vmSteps": 1814
-          },
-          "analyzed": {
-            "statements": 2,
-            "vmSteps": 1814
-          }
+          "statements": 2,
+          "vmSteps": 1814
         }
       }
     }
@@ -87,52 +59,26 @@
       "note": "The exact page total checks each item's Session for the voided check, a key lookup per item (356 -> 3,416 steps before round 2); the page walks the project's Sessions as a co-routine (round 3), the same plan in every statistics state. Phase 3 per-project counters.",
       "at": {
         "400": {
-          "no-stats": {
-            "statements": 4,
-            "vmSteps": 5057
-          },
-          "analyzed": {
-            "statements": 4,
-            "vmSteps": 5057
-          }
+          "statements": 4,
+          "vmSteps": 5057
         }
       },
       "raised": [
         {
           "tier": "400",
-          "state": "no-stats",
           "measure": "vmSteps",
           "from": 4527,
           "to": 4769,
           "issue": "#659",
-          "reason": "vmSteps 4,527 -> 4,769 at 400 (no-stats). The contracts stream (round 2, red team M2) counts one project's pending items through idx_outstanding_items_project_status and checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, whose plan after ANALYZE built a Bloom filter that only statistics built; the count is now the same plan and the same VM steps in every statistics state (4,769 at 400 with and without statistics). Still linear in the project's items of the status, as the note says. Measured on Node 26.14.0."
+          "reason": "vmSteps 4,527 -> 4,769 at 400 (without statistics). The contracts stream (round 2, red team M2) counts one project's pending items through idx_outstanding_items_project_status and checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, whose plan after ANALYZE built a Bloom filter that only statistics built; the count is now the same plan and the same VM steps in every statistics state (4,769 at 400 with and without statistics). Still linear in the project's items of the status, as the note says. Measured on Node 26.14.0."
         },
         {
           "tier": "400",
-          "state": "analyzed",
-          "measure": "vmSteps",
-          "from": 3398,
-          "to": 4769,
-          "issue": "#659",
-          "reason": "vmSteps 3,398 -> 4,769 at 400 (analyzed). The contracts stream (round 2, red team M2) counts one project's pending items through idx_outstanding_items_project_status and checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, whose plan after ANALYZE built a Bloom filter that only statistics built; the count is now the same plan and the same VM steps in every statistics state (4,769 at 400 with and without statistics). Still linear in the project's items of the status, as the note says. Measured on Node 26.14.0."
-        },
-        {
-          "tier": "400",
-          "state": "no-stats",
           "measure": "vmSteps",
           "from": 4769,
           "to": 5057,
           "issue": "#659",
-          "reason": "vmSteps 4,769 -> 5,057 at 400 (no-stats). Contracts round 3 (#659, contracts red team round 2, M2): one project's page walks its live Sessions as a LIMIT -1 subquery, which SQLite runs as a co-routine and cannot flatten into the join, so no statistics state builds a Bloom filter over the project's items (seed-mixed did: 6.6x); the item index is searched per Session, as without statistics, and each Session walked costs about 8 VM steps more than the direct join; the returned items read their Session title by key. The count is unchanged. The same plan and VM steps in both states (5,057). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "400",
-          "state": "analyzed",
-          "measure": "vmSteps",
-          "from": 4769,
-          "to": 5057,
-          "issue": "#659",
-          "reason": "vmSteps 4,769 -> 5,057 at 400 (analyzed). Contracts round 3 (#659, contracts red team round 2, M2): one project's page walks its live Sessions as a LIMIT -1 subquery, which SQLite runs as a co-routine and cannot flatten into the join, so no statistics state builds a Bloom filter over the project's items (seed-mixed did: 6.6x); the item index is searched per Session, as without statistics, and each Session walked costs about 8 VM steps more than the direct join; the returned items read their Session title by key. The count is unchanged. The same plan and VM steps in both states (5,057). Measured on Node 26.14.0."
+          "reason": "vmSteps 4,769 -> 5,057 at 400 (without statistics). Contracts round 3 (#659, contracts red team round 2, M2): one project's page walks its live Sessions as a LIMIT -1 subquery, which SQLite runs as a co-routine and cannot flatten into the join, so no statistics state builds a Bloom filter over the project's items (seed-mixed did: 6.6x); the item index is searched per Session, as without statistics, and each Session walked costs about 8 VM steps more than the direct join; the returned items read their Session title by key. The count is unchanged. The same plan and VM steps in both states (5,057). Measured on Node 26.14.0."
         }
       ]
     }
@@ -145,14 +91,8 @@
       "note": "The exact page total, SELECT COUNT(*) over every audit row of tracked projects (209 -> 2,009 steps). Phase 3 counters.",
       "at": {
         "400": {
-          "no-stats": {
-            "statements": 3,
-            "vmSteps": 2377
-          },
-          "analyzed": {
-            "statements": 3,
-            "vmSteps": 2377
-          }
+          "statements": 3,
+          "vmSteps": 2377
         }
       }
     }
@@ -165,34 +105,18 @@
       "note": "The trust counts aggregate every live feedback row of the Knowledge (SUM ... GROUP BY knowledge_id, read from the ID list and grouped in a temporary B-tree: 1,565 -> 15,245 steps) for each page. Phase 3 knowledge_trust.",
       "at": {
         "400": {
-          "no-stats": {
-            "statements": 7,
-            "vmSteps": 15779
-          },
-          "analyzed": {
-            "statements": 7,
-            "vmSteps": 15789
-          }
+          "statements": 7,
+          "vmSteps": 15779
         }
       },
       "raised": [
         {
           "tier": "400",
-          "state": "no-stats",
           "measure": "vmSteps",
           "from": 12998,
           "to": 15779,
           "issue": "#659",
-          "reason": "vmSteps 12,998 -> 15,779 (1.214x) at 400 (no-stats). The versions stream (round 5, H1) reads the trust counts from the ID list, json_each(?) CROSS JOIN knowledge_feedback INDEXED through idx_knowledge_feedback_knowledge_occurred_walk, so no statistics state can turn them into a scan of all feedback (with IN (...) and statistics of different ages the planner scanned the table). Its GROUP BY now sorts the listed Knowledge's live feedback in a temporary B-tree instead of reading it in index order: the trust-count statement measured 1,565 -> 15,245 steps at 40 -> 400 Sessions (was 1,293 -> 12,453), the same 1.23x at both sizes, so still linear in the feedback and no new growth. Measured on Node 26.14.0 (SQLite 3.54.1) after merging the integration line af6c78be. Phase 3 knowledge_trust removes the aggregate."
-        },
-        {
-          "tier": "400",
-          "state": "analyzed",
-          "measure": "vmSteps",
-          "from": 13008,
-          "to": 15789,
-          "issue": "#659",
-          "reason": "vmSteps 13,008 -> 15,789 (1.214x) at 400 (analyzed). The versions stream (round 5, H1) reads the trust counts from the ID list, json_each(?) CROSS JOIN knowledge_feedback INDEXED through idx_knowledge_feedback_knowledge_occurred_walk, so no statistics state can turn them into a scan of all feedback (with IN (...) and statistics of different ages the planner scanned the table). Its GROUP BY now sorts the listed Knowledge's live feedback in a temporary B-tree instead of reading it in index order: the trust-count statement measured 1,565 -> 15,245 steps at 40 -> 400 Sessions (was 1,293 -> 12,453), the same 1.23x at both sizes, so still linear in the feedback and no new growth. Measured on Node 26.14.0 (SQLite 3.54.1) after merging the integration line af6c78be. Phase 3 knowledge_trust removes the aggregate."
+          "reason": "vmSteps 12,998 -> 15,779 (1.214x) at 400 (without statistics). The versions stream (round 5, H1) reads the trust counts from the ID list, json_each(?) CROSS JOIN knowledge_feedback INDEXED through idx_knowledge_feedback_knowledge_occurred_walk, so no statistics state can turn them into a scan of all feedback (with IN (...) and statistics of different ages the planner scanned the table). Its GROUP BY now sorts the listed Knowledge's live feedback in a temporary B-tree instead of reading it in index order: the trust-count statement measured 1,565 -> 15,245 steps at 40 -> 400 Sessions (was 1,293 -> 12,453), the same 1.23x at both sizes, so still linear in the feedback and no new growth. Measured on Node 26.14.0 (SQLite 3.54.1) after merging the integration line af6c78be. Phase 3 knowledge_trust removes the aggregate."
         }
       ]
     }

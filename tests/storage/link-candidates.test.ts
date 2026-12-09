@@ -8,7 +8,7 @@ import {
   type LinkCandidate,
 } from "../../packages/storage/src/query/link-candidates.js";
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
-import { expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
+import { expectBoundedPlan } from "../helpers/query-plan.js";
 import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 // The one bounded candidate reader of a Session's links (review MF1-b; plan R2 and A2.3): one statement per endpoint,
@@ -292,17 +292,15 @@ describe("the candidate statements", () => {
     }
   });
 
-  it("search one live-link index range per (side, relation) and sort nothing, with and without statistics", () => {
+  it("search one live-link index range per (side, relation) and sort nothing", () => {
     const f = seeded(Array<Kind>(200).fill("live"));
-    inBothStatStates(f.db, (state) => {
-      for (const read of reads) {
-        const call = { sql: LINK_READS[read], parameters: linkReadParameters(read, f.hub, 0) };
-        const facts = expectBoundedPlan(f.db, call, undefined, `${read}, ${state}`);
-        const searches = facts.ranges.filter((range) => /^idx_session_links_(from|to)_walk$/.test(range.index));
-        expect(searches, `${read}, ${state}: ${facts.detail}`).toHaveLength(RANGES[read].length);
-        for (const range of searches) expect(range.columns.slice(1)).toEqual(["relation", "walk_seq"]);
-      }
-    });
+    for (const read of reads) {
+      const call = { sql: LINK_READS[read], parameters: linkReadParameters(read, f.hub, 0) };
+      const facts = expectBoundedPlan(f.db, call, undefined, read);
+      const searches = facts.ranges.filter((range) => /^idx_session_links_(from|to)_walk$/.test(range.index));
+      expect(searches, `${read}: ${facts.detail}`).toHaveLength(RANGES[read].length);
+      for (const range of searches) expect(range.columns.slice(1)).toEqual(["relation", "walk_seq"]);
+    }
   });
 });
 

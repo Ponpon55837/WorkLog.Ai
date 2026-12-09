@@ -6,9 +6,6 @@ import { classifyPlan, type PlanStep } from "../../packages/storage/src/query/re
 
 export type Captured = { sql: string; parameters: unknown[] };
 
-/** A fresh database has no planner statistics; a user's database may have run ANALYZE. A plan must be bounded in both. */
-export type StatState = "no-stats" | "analyzed";
-
 export interface PlanRange {
   /** As the plan names it: the alias of the FROM clause when the statement gives one. */
   table: string;
@@ -75,23 +72,6 @@ export function explain(db: DatabaseSync, call: Captured): string {
     .join("\n");
 }
 
-/**
- * Runs `body` without planner statistics, then after ANALYZE. Statistics a test (or a migration) left behind are
- * deleted and the planner reloads the empty tables first, so the "no-stats" pass really plans without them. The
- * database stays analyzed afterwards.
- */
-export function inBothStatStates(db: DatabaseSync, body: (state: StatState) => void): void {
-  const hasStats = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sqlite_stat1'").get();
-  if (hasStats) {
-    db.exec("DELETE FROM sqlite_stat1");
-    // ANALYZE of the schema table reloads the statistics tables into the planner.
-    db.exec("ANALYZE sqlite_schema");
-  }
-  body("no-stats");
-  db.exec("ANALYZE");
-  body("analyzed");
-}
-
 function columnsOf(condition: string): string[] {
   return condition.split(" AND ").flatMap((term) => {
     const rowValue = /^\(([^)]*)\)/.exec(term.trim());
@@ -118,7 +98,7 @@ export function planFacts(db: DatabaseSync, call: Captured): PlanFacts {
 /**
  * Asserts the three facts of a bounded page read: every listed column is inside a seek of an index matching `range`
  * (pass undefined for a read that walks an index under its LIMIT and seeks nothing), nothing sorts every match, and every unbounded step is allowed with a reason (UNBOUNDED_PLAN_ALLOWANCES). The
- * message carries the plan, the SQLite version and `label` (pass the StatState), so a CI log is enough to diagnose.
+ * message carries the plan, the SQLite version and `label`, so a CI log is enough to diagnose.
  */
 export function expectBoundedPlan(
   db: DatabaseSync,

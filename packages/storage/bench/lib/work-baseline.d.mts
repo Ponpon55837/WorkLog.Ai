@@ -1,4 +1,4 @@
-import type { BaselineCase, RetiredCase, StatState, WorkClock, WorkValues } from "./work-gates.mjs";
+import type { BaselineCase, RetiredCase, WorkClock, WorkValues } from "./work-gates.mjs";
 
 export interface WorkBaseline {
   fixture: { bench: string; sessions: number };
@@ -13,10 +13,9 @@ export declare function updateBaseline(
 ): { refusals: string[]; baseline?: WorkBaseline };
 export declare function seedRandomUuids(seed?: number): () => void;
 export declare function fixtureRoot(prefix: string, length?: number): { directory: string; root: string };
-export declare function measureWorkInStates<Run>(options: {
+export declare function measureWork<Run>(options: {
   cases: Record<string, Run>;
   only?: string;
-  enterState: (state: StatState) => void;
   measure: (name: string, run: Run) => Promise<WorkValues>;
 }): Promise<{ measured: Record<string, WorkValues>; uncounted: string[] }>;
 export declare function measureCaseWork(options: {

@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { afterEach } from "vitest";
 import * as schema from "../../packages/storage/src/database-schema.ts";
 
@@ -19,7 +19,7 @@ const PRODUCT_FRAME = /[\\/](?:packages|apps)[\\/][^\\/]+[\\/]src[\\/]/;
 const THIS_FILE = /named-index-guard/;
 const unlisted: string[] = [];
 
-/** Whether the code that called `prepare` is product code: the first stack frame outside this file. */
+/** Whether the code that called `prepare` or `close` is product code: the first stack frame outside this file. */
 function preparedByProduct(): boolean {
   const caller = (new Error().stack ?? "")
     .split("\n")
@@ -44,8 +44,38 @@ if (NAMED_READ_INDEXES)
     return prepare.apply(this, args);
   };
 
+// The database has no planner statistics (docs/architecture.md, "資料庫沒有規劃器統計"): a connection product code
+// closes after writing to its file leaves `sqlite_stat1` absent or empty, whatever statements it ran (maintenance,
+// triggers, SQL built at run time). Checked at close, so it covers every product connection of every test in the suite.
+// A connection that wrote nothing (`total_changes()` 0: the hot-journal probe, a backup's verification, the inspection
+// of a file to restore) leaves the file as it found it, before the connection that initializes it clears it. A
+// connection a test closes itself is the test's and may hold any statistics.
+const withStatistics: string[] = [];
+const close = DatabaseSync.prototype.close;
+// The statement methods as loaded, so a read probe that wraps them later does not count the guard's own reads.
+const get = StatementSync.prototype.get;
+const read = (db: DatabaseSync, sql: string): Record<string, unknown> | undefined =>
+  get.call(prepare.call(db, sql)) as Record<string, unknown> | undefined;
+DatabaseSync.prototype.close = function (this: DatabaseSync) {
+  if (this.isOpen && preparedByProduct()) {
+    let rows: number | undefined;
+    try {
+      const wrote = (read(this, "SELECT total_changes() AS n") as { n: number }).n > 0;
+      rows =
+        wrote && read(this, "SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_stat1'")
+          ? (read(this, "SELECT count(*) AS n FROM sqlite_stat1") as { n: number }).n
+          : 0;
+    } catch {
+      // A connection that cannot read its schema (a damaged or locked file) is closed without a verdict.
+    }
+    if (rows)
+      withStatistics.push(`Product code closed ${this.location() ?? ":memory:"} with ${rows} sqlite_stat1 rows`);
+  }
+  return close.call(this);
+};
+
 // Product code can catch the error and answer anyway; the test still fails.
 afterEach(() => {
-  const found = unlisted.splice(0);
+  const found = [...unlisted.splice(0), ...withStatistics.splice(0)];
   if (found.length > 0) throw new Error(found.join("\n"));
 });

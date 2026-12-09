@@ -397,7 +397,7 @@ export class AttentionService {
         ? "o.status = 'pending'"
         : "(s.changed_files_confirmed = 0 OR s.verification_json IS NULL)";
       // Each tracked project's pending items drive, each one's Session by its key; for missing details, each tracked
-      // project's live Sessions (docs/architecture.md, "查詢計畫不依賴統計").
+      // project's live Sessions (docs/architecture.md, "資料庫沒有規劃器統計").
       const source = pending
         ? `${perTrackedProject("idx_outstanding_items_project_status", "o", projectId !== undefined)}
           CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.source_session_id`

@@ -183,8 +183,6 @@ export function maintainDatabase(options: {
     try {
       database.exec("VACUUM;");
       const indexed = new SearchRepository(database).rebuildIndex();
-      // After the index rebuild: an earlier ANALYZE would be overwritten.
-      database.exec("ANALYZE;");
       assertDatabaseIntegrity(database);
       const completedAt = nowIso();
       database

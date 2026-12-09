@@ -283,7 +283,7 @@ const NOT_IN_PROGRESS = "COALESCE(json_extract(verification_json, '$.status'), '
 /**
  * One project's live Sessions, read through the index that holds them in completion order. A date bound also fits the
  * project's completion index, and with statistics that called `sessions` small the planner scanned the table and
- * sorted (docs/architecture.md, "查詢計畫不依賴統計").
+ * sorted (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 const LIVE_SESSIONS_OF_PROJECT = throughIndex("idx_sessions_project_voided_completed", "sessions");
 export const KNOWLEDGE_PAGE_MAINTENANCE_SESSION_THRESHOLD = 3;
@@ -2470,7 +2470,7 @@ export class KnowledgePageService {
     if (row.version === 0 || cited.length === 0 || readRevision <= row.reviewed_through_revision) return none;
     // Each link side is a seek on the (session_id, related_session_id) key per cited Session, and the cited Sessions are
     // an id list read first: an `OR` of two `IN` lists left the choice between the two link indexes, or a scan of the
-    // links, to the planner statistics (docs/architecture.md, "查詢計畫不依賴統計").
+    // links, to the planner statistics (docs/architecture.md, "資料庫沒有規劃器統計").
     const citedJson = idListJson(cited);
     const files = (alias: string) =>
       `json_each(CASE WHEN json_valid(${alias}.changed_files_json) THEN ${alias}.changed_files_json ELSE '[]' END)`;
@@ -2580,7 +2580,7 @@ export class KnowledgePageService {
     const citedIds = idListJson(sectionsByCited.keys());
     const linksByNew = new Map<string, string[]>();
     // Both lists drive the read and each pair is one seek on the (session_id, related_session_id) key, so the plan does
-    // not depend on the planner statistics (docs/architecture.md, "查詢計畫不依賴統計").
+    // not depend on the planner statistics (docs/architecture.md, "資料庫沒有規劃器統計").
     for (const link of this.db
       .prepare(
         `SELECT n.value AS new_id, c.value AS cited_id

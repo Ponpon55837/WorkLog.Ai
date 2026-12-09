@@ -217,7 +217,7 @@ interface ScoredChunkRow {
  * and a `doc_type` filter it drove from the chunks and re-ran the full-text scan per chunk. Each hit's chunk is read by
  * its rowid (`byRowid`): with an index to choose, statistics that called the table small made it a scan of
  * `search_chunks` per hit. The Knowledge is read through its primary key by name and a raw chunk's first copy through
- * its content-hash index (docs/architecture.md, "查詢計畫不依賴統計"). The tracked check is a join on the chunk's project
+ * its content-hash index (docs/architecture.md, "資料庫沒有規劃器統計"). The tracked check is a join on the chunk's project
  * after the chunk, with a given project too: as `GIVEN_PROJECT_TRACKED_SQL` SQLite tests it in the first loop, once per
  * full-text hit of any project (15,564 hits: 141,602 VM steps against 79,645). Cost: one rowid seek per hit, a project
  * seek per hit in scope, a Knowledge seek per Knowledge hit and a content-hash seek per raw hit. Parameters: the match
@@ -768,7 +768,7 @@ export class SearchRepository {
       filesByBasename.set(basename, [...(filesByBasename.get(basename) ?? []), entry]);
     }
     // Each basename's entries through the basename index, each Knowledge entry's row by its key; the tracked projects
-    // are a list each entry is checked against (docs/architecture.md, "查詢計畫不依賴統計").
+    // are a list each entry is checked against (docs/architecture.md, "資料庫沒有規劃器統計").
     const referenceScope = this.scopeClause("sp", scope, TRACKED_PROJECT_SQL("sp"));
     const references = this.db
       .prepare(

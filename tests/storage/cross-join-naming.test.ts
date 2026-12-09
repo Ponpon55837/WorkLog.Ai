@@ -6,7 +6,7 @@ const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
  * Unnamed `CROSS JOIN`s that may stay, each with its reason. The list only shrinks: an entry goes when its join is
- * named, and `CEILING` goes down with it; no entry is added (docs/architecture.md, "查詢計畫不依賴統計").
+ * named, and `CEILING` goes down with it; no entry is added (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 const ALLOWED: ReadonlyArray<{ file: string; joined: string; reason: string }> = [];
 const CEILING = 0;

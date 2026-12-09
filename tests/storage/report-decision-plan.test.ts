@@ -50,22 +50,9 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
 });
 
-describe("report decision queries with planner statistics", () => {
-  it("returns the same year report with and without ANALYZE, and keeps session_decisions as the outer loop", () => {
+describe("report decision queries", () => {
+  it("keep session_decisions as the outer loop", () => {
     const { store, databasePath } = seed();
-    const before = store.getReport({ period: "year", date: "2026-03-11" });
-    expect("agentAutonomousDecisions" in before && before.agentAutonomousDecisions.total).toBeGreaterThan(0);
-
-    const db = new DatabaseSync(databasePath);
-    try {
-      db.exec("ANALYZE;");
-    } finally {
-      db.close();
-    }
-    store.close();
-    stores.splice(stores.indexOf(store), 1);
-    const analyzed = new WorkIntelligenceStore(databasePath);
-    stores.push(analyzed);
 
     const captured: Array<{ sql: string; params: unknown[] }> = [];
     const original = DatabaseSync.prototype.prepare;
@@ -82,9 +69,9 @@ describe("report decision queries with planner statistics", () => {
       }
       return statement;
     });
-    const after = analyzed.getReport({ period: "year", date: "2026-03-11" });
+    const report = store.getReport({ period: "year", date: "2026-03-11" });
     vi.restoreAllMocks();
-    expect(after).toEqual(before);
+    expect("agentAutonomousDecisions" in report && report.agentAutonomousDecisions.total).toBeGreaterThan(0);
 
     const decisionQueries = captured.filter((entry) => entry.sql.includes("d.origin = 'agent_autonomous'"));
     expect(decisionQueries.length).toBeGreaterThanOrEqual(2);

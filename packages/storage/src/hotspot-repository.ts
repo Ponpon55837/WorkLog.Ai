@@ -48,7 +48,7 @@ const DIRECTORY_KEY = `CASE WHEN instr(sp.path, '/') > 0
  * The live Sessions of the tracked projects drive (`perTrackedProject`; a project's scope is a check on the listed
  * project, so the other projects' Sessions are never sought), each project's through its (project, voided, completed)
  * index so a period is part of the seek, then each Session's paths through their document index (docs/architecture.md,
- * "查詢計畫不依賴統計").
+ * "資料庫沒有規劃器統計").
  */
 function touchedSessionsSql(key: string, filters: string[], given: boolean): string {
   return `SELECT DISTINCT sp.project_id, ${key} AS path, s.id AS session_id, s.title AS session_title,

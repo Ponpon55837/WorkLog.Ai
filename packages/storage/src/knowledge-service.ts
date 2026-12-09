@@ -867,7 +867,7 @@ export class KnowledgeService {
   /**
    * One project is checked once and read as one table, its active Knowledge by their index and then sorted (the read
    * has no LIMIT, so an index order would save nothing); a joined `projects` was read first or per row as the planner
-   * statistics decided (docs/architecture.md, "查詢計畫不依賴統計").
+   * statistics decided (docs/architecture.md, "資料庫沒有規劃器統計").
    */
   private inDoubtRowsOf(projectId: string): { available: number; rows: InDoubtRow[] } {
     const project = this.db.prepare("SELECT name FROM projects WHERE id = ? AND status = 'tracked'").get(projectId) as
@@ -963,7 +963,7 @@ export class KnowledgeService {
    * range of the project's live-Session index from there: its cost is the Sessions after that bound, not the project's
    * history. The two conditions only filter that range (the hint leaves the walk one index): as an `OR` of two ranges,
    * the planner statistics chose between reading every live Session of the project and a `MULTI-INDEX OR` that sorted
-   * every match with its changed files (docs/architecture.md, "查詢計畫不依賴統計"). Read one row at a time: one .all()
+   * every match with its changed files (docs/architecture.md, "資料庫沒有規劃器統計"). Read one row at a time: one .all()
    * of 5,000 Sessions of 50 x 100 characters took 433 ms and 235 MB.
    */
   private loadLaterSessions(

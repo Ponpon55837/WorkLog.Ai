@@ -72,7 +72,7 @@ export class ProjectRepository {
   /**
    * The registered roots a path may fall under: one pass over the project rows, which the match reads whole anyway.
    * Through a status index it cost two seeks and a row lookup per project, 41 VM steps for two projects against 22,
-   * and the statistics chose between the two (docs/architecture.md, "查詢計畫不依賴統計").
+   * and the statistics chose between the two (docs/architecture.md, "資料庫沒有規劃器統計").
    */
   public matching(projectRoot: string): MatchingProject[] {
     const rows = this.db

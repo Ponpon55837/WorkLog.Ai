@@ -8,13 +8,9 @@ import type { Completeness, KnowledgePageVersionListResult } from "../../package
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyRows } from "../helpers/repro-fixture.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 // The version list and the previous-version seek have one correct plan: the covering list index, which never reads a
-// version's row and its sections. Each statistics state a user's file can be in must keep it: none (a new file), a fresh
-// ANALYZE (Database maintenance), statistics taken while the table was small (or held one row) and kept as it grew, statistics older than
-// the list index (an analyzed 1.7 file upgraded to 1.8), and statistics of different ages on the one table (versions
-// red team round 2, N1: the newer index analyzed after the pages grew, the older one not).
+// version's row and its sections. The reads name it (`INDEXED BY`), so the plan is the statement's, not the planner's.
 
 interface Layout {
   pages: number;
@@ -29,15 +25,6 @@ interface VersionFile {
   grow: (db: DatabaseSync, layout: Layout) => void;
 }
 
-interface StatisticsState {
-  name: string;
-  build: (file: VersionFile) => void;
-  check: (db: DatabaseSync) => void;
-  /** The reads whose SQL without the index in its source reads the rows here: what the pin exists for. */
-  unpinnedReadsRows: readonly string[];
-}
-
-const PAGE_LIST_INDEX_MIGRATION = 58;
 const LIST_INDEX = "idx_knowledge_page_versions_list";
 const UNIQUE_INDEX = "idx_knowledge_page_versions_page_version";
 const LIST_STATEMENT = /SELECT v\.id, v\.version, v\.walk_seq, v\.title, v\.author, v\.created_at/;
@@ -120,106 +107,6 @@ function withRaw(file: VersionFile, run: (raw: DatabaseSync) => void): void {
   }
 }
 
-function statOf(db: DatabaseSync, index: string): number[] | undefined {
-  const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'").get();
-  if (!table) return undefined;
-  const row = db.prepare("SELECT stat FROM sqlite_stat1 WHERE idx = ?").get(index) as { stat: string } | undefined;
-  return row?.stat.split(" ").map(Number);
-}
-
-function rowCount(db: DatabaseSync): number {
-  return (db.prepare("SELECT COUNT(*) AS count FROM knowledge_page_versions").get() as { count: number }).count;
-}
-
-/** A 1.7 file: migration 58 and its list index undone, as before the upgrade to 1.8. */
-function asBeforeTheListIndex(raw: DatabaseSync): void {
-  undoMigrationsAfter(raw, PAGE_LIST_INDEX_MIGRATION - 1);
-}
-
-/**
- * The red team's N1 file: analyzed while each page had one version, grown, upgraded; then the new index alone is
- * analyzed (what round 2's upgrade step did; a later partial ANALYZE leaves the same state).
- */
-function differentAges(file: VersionFile, longVersions: number): void {
-  withRaw(file, (raw) => {
-    file.grow(raw, { pages: 300, versionsOf: () => 1, longVersions: 1 });
-    asBeforeTheListIndex(raw);
-    raw.exec("ANALYZE");
-    file.grow(raw, { pages: 300, versionsOf: (index) => 2 + (index % 5), longVersions });
-  });
-  new WorkIntelligenceStore(file.path, file.options).close();
-  withRaw(file, (raw) => raw.exec(`ANALYZE ${LIST_INDEX}`));
-}
-
-const STATES: StatisticsState[] = [
-  {
-    name: "no statistics (a new file)",
-    build: (file) => withRaw(file, (raw) => file.grow(raw, FULL)),
-    check: (db) => expect(statOf(db, UNIQUE_INDEX)).toBeUndefined(),
-    unpinnedReadsRows: [],
-  },
-  {
-    name: "a fresh ANALYZE (Database maintenance)",
-    build: (file) =>
-      withRaw(file, (raw) => {
-        file.grow(raw, FULL);
-        raw.exec("ANALYZE");
-      }),
-    check: (db) => expect(statOf(db, LIST_INDEX)?.[0]).toBe(rowCount(db)),
-    unpinnedReadsRows: [],
-  },
-  {
-    name: "statistics taken while the table was small, kept as it grew",
-    build: (file) =>
-      withRaw(file, (raw) => {
-        file.grow(raw, { pages: 10, versionsOf: FULL.versionsOf, longVersions: 3 });
-        raw.exec("ANALYZE");
-        file.grow(raw, FULL);
-      }),
-    check: (db) => {
-      expect(statOf(db, LIST_INDEX)?.[0]).toBeLessThan(rowCount(db) / 10);
-      expect(statOf(db, UNIQUE_INDEX)?.[0]).toBe(statOf(db, LIST_INDEX)?.[0]);
-    },
-    unpinnedReadsRows: [],
-  },
-  {
-    name: "statistics taken when the table held one row, kept as it grew",
-    build: (file) =>
-      withRaw(file, (raw) => {
-        raw.exec("ANALYZE");
-        file.grow(raw, FULL);
-      }),
-    check: (db) => {
-      expect(statOf(db, LIST_INDEX)?.[0]).toBe(1);
-      expect(statOf(db, UNIQUE_INDEX)?.[0]).toBe(1);
-    },
-    unpinnedReadsRows: ["first page", "later page", "previous-version seek"],
-  },
-  {
-    name: "statistics older than the list index (an analyzed 1.7 file, upgraded)",
-    build: (file) =>
-      withRaw(file, (raw) => {
-        file.grow(raw, { ...FULL, longVersions: 30 });
-        asBeforeTheListIndex(raw);
-        raw.exec("ANALYZE");
-      }),
-    check: (db) => {
-      expect(statOf(db, LIST_INDEX)).toBeUndefined();
-      expect(statOf(db, UNIQUE_INDEX)?.[0]).toBe(rowCount(db));
-    },
-    unpinnedReadsRows: ["first page"],
-  },
-  {
-    name: "statistics of different ages on the one table",
-    build: (file) => differentAges(file, 60),
-    check: (db) => {
-      expect(statOf(db, LIST_INDEX)?.[0]).toBe(rowCount(db));
-      expect(statOf(db, UNIQUE_INDEX)?.[0]).toBeLessThan(rowCount(db) / 2);
-    },
-    unpinnedReadsRows: ["first page", "later page", "previous-version seek"],
-  },
-];
-
 function cursorOf(completeness: Completeness): string | undefined {
   return "nextCursor" in completeness ? completeness.nextCursor : undefined;
 }
@@ -258,31 +145,23 @@ function versionReads(store: WorkIntelligenceStore, pageId: string): Record<stri
   };
 }
 
-describe("version list plans in every statistics state", () => {
-  for (const state of STATES) {
-    it(`reads the list and the previous version from the covering list index: ${state.name}`, () => {
-      const file = versionFile("x".repeat(2000));
-      state.build(file);
-      const store = new WorkIntelligenceStore(file.path, file.options);
-      try {
-        const db = handle(store);
-        state.check(db);
-        for (const [read, sql] of Object.entries(versionReads(store, file.pageId))) {
-          expect(sql, read).not.toContain("sections_json");
-          const plan = planOf(db, sql);
-          expect(plan, `${read}: ${plan}`).toMatch(new RegExp(`SEARCH v USING COVERING INDEX ${LIST_INDEX}`));
-          expect(plan, `${read}: ${plan}`).not.toMatch(/TEMP B-TREE/);
-          // The state is the one named: here the planner left alone would (or would not) read the rows.
-          const unpinned = planOf(db, sql.replace(PIN, "knowledge_page_versions v"));
-          expect(unpinned.includes(`COVERING INDEX ${LIST_INDEX}`), `${read} unpinned: ${unpinned}`).toBe(
-            !state.unpinnedReadsRows.includes(read),
-          );
-        }
-      } finally {
-        store.close();
+describe("version list plans", () => {
+  it("read the list and the previous version from the covering list index", () => {
+    const file = versionFile("x".repeat(2000));
+    withRaw(file, (raw) => file.grow(raw, FULL));
+    const store = new WorkIntelligenceStore(file.path, file.options);
+    try {
+      const db = handle(store);
+      for (const [read, sql] of Object.entries(versionReads(store, file.pageId))) {
+        expect(sql, read).not.toContain("sections_json");
+        const plan = planOf(db, sql);
+        expect(plan, `${read}: ${plan}`).toMatch(new RegExp(`SEARCH v USING COVERING INDEX ${LIST_INDEX}`));
+        expect(plan, `${read}: ${plan}`).not.toMatch(/TEMP B-TREE/);
       }
-    });
-  }
+    } finally {
+      store.close();
+    }
+  });
 });
 
 /** File bytes one cold read-only connection reads to run `sql` once (Linux `/proc/self/io`, in a child process). */
@@ -309,10 +188,10 @@ function bytesRead(path: string, sql: string, parameters: Array<string | number>
 }
 
 describe.skipIf(process.platform !== "linux")("version list file reads (Linux)", () => {
-  it("reads index pages only, not the sections, when the table's statistics differ in age", () => {
-    // Every version of the long page holds 24,000 characters; the planner left alone reads them through the rows.
+  it("reads index pages only, not the sections", () => {
+    // Every version of the long page holds 24,000 characters; read through the rows, the list reads them.
     const file = versionFile("y".repeat(24_000));
-    differentAges(file, 200);
+    withRaw(file, (raw) => file.grow(raw, { pages: 300, versionsOf: (index) => 2 + (index % 5), longVersions: 200 }));
     const store = new WorkIntelligenceStore(file.path, file.options);
     let sql: string;
     try {

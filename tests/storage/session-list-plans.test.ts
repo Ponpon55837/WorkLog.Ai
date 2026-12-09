@@ -11,7 +11,7 @@ import {
   type NamedReadIndex,
 } from "../../packages/storage/src/database-schema.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { capture, expectBoundedPlan, inBothStatStates, planFacts, type StatState } from "../helpers/query-plan.js";
+import { capture, expectBoundedPlan, planFacts } from "../helpers/query-plan.js";
 import { copyRows, fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
@@ -88,8 +88,7 @@ function reads(f: ReturnType<typeof fixture>, big: { id: string }) {
 const PROJECT_PAGE = /^idx_sessions_project_voided_completed$/;
 /**
  * The seek each read's page (and exact total) must make, by the columns it bounds; undefined for a read that walks the
- * completion index under its LIMIT and seeks nothing. A date range may use either project index: without statistics
- * the planner picks (project_id, completed_at, walk_seq), after ANALYZE (project_id, voided_at, completed_at, ...).
+ * completion index under its LIMIT and seeks nothing. A date range may use either project index.
  */
 const SEEKS: Record<
   string,
@@ -117,13 +116,13 @@ const SEEKS: Record<
   "page numbers, all projects": { total: { index: PROJECT_PAGE, columns: ["project_id"] } },
 };
 
-function checkPlans(f: ReturnType<typeof fixture>, big: { id: string }, state: StatState) {
+function checkPlans(f: ReturnType<typeof fixture>, big: { id: string }) {
   for (const [name, read] of Object.entries(reads(f, big))) {
     const calls = capture(f.db, SESSIONS, () => read());
     expect(calls.length, name).toBeGreaterThan(0);
     for (const call of calls) {
       const isCount = /COUNT\(\*\)/.test(call.sql);
-      const label = `${name}${isCount ? " (total)" : ""}, ${state}`;
+      const label = `${name}${isCount ? " (total)" : ""}`;
       const facts = expectBoundedPlan(f.db, call, SEEKS[name]?.[isCount ? "total" : "page"], label);
       expect(facts.detail, label).toMatch(/USING (COVERING )?INDEX idx_sessions/);
       // The exact total reads only the index: it never touches a Session row. A filter on a column outside the index
@@ -445,37 +444,33 @@ describe("Sessions list query plans", () => {
 
   it("reads one commit over every project through the commit index, not the completion-index hint", () => {
     const { f } = seeded();
-    inBothStatStates(f.db, (state) => {
-      const calls = capture(f.db, SESSIONS, () =>
-        f.store.listSessionsByCursor({ trackedOnly: true, commitSha: "abcdef1" }, { limit: 20 }),
+    const calls = capture(f.db, SESSIONS, () =>
+      f.store.listSessionsByCursor({ trackedOnly: true, commitSha: "abcdef1" }, { limit: 20 }),
+    );
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) {
+      // One commit's Sessions are few, so sorting them is bounded by the seek; the hint must not walk every Session.
+      const facts = planFacts(f.db, call);
+      expect(facts.ranges, facts.detail).toContainEqual(
+        expect.objectContaining({
+          index: "idx_sessions_commit_sha",
+          columns: expect.arrayContaining(["commit_sha"]),
+        }),
       );
-      expect(calls.length, state).toBeGreaterThan(0);
-      for (const call of calls) {
-        // One commit's Sessions are few, so sorting them is bounded by the seek; the hint must not walk every Session.
-        const facts = planFacts(f.db, call);
-        expect(facts.ranges, `${state}\n${facts.detail}`).toContainEqual(
-          expect.objectContaining({
-            index: "idx_sessions_commit_sha",
-            columns: expect.arrayContaining(["commit_sha"]),
-          }),
-        );
-        expect(facts.detail, state).not.toContain("idx_sessions_completed");
-      }
-    });
+      expect(facts.detail).not.toContain("idx_sessions_completed");
+    }
   });
 
-  it("seek the expected index range with no sort step, without statistics and after ANALYZE", () => {
+  it("seek the expected index range with no sort step", () => {
     const { f, big } = seeded();
-    inBothStatStates(f.db, (state) => checkPlans(f, big, state));
+    checkPlans(f, big);
   });
 
   it("order a live project page by the index that ends in the id, so the cursor seek and the sort share it", () => {
     const { f, big } = seeded();
-    inBothStatStates(f.db, (state) => {
-      const [call] = capture(f.db, SESSIONS, () =>
-        f.store.listSessionsByCursor({ projectId: big.id, trackedOnly: true }, { limit: 20 }),
-      );
-      expectBoundedPlan(f.db, call!, { index: PROJECT_PAGE, columns: ["project_id", "voided_at"] }, state);
-    });
+    const [call] = capture(f.db, SESSIONS, () =>
+      f.store.listSessionsByCursor({ projectId: big.id, trackedOnly: true }, { limit: 20 }),
+    );
+    expectBoundedPlan(f.db, call!, { index: PROJECT_PAGE, columns: ["project_id", "voided_at"] });
   });
 });

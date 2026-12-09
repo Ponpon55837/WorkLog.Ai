@@ -19,7 +19,7 @@ export interface ReadBudget {
 /** Page-linear read limits. A key is the path name used by tests, benches and docs/testing.md; limits are the S-tier scale bench measurement (packages/storage/bench/scale.bench.mjs) times 1.5, rounded up. */
 export const READ_BUDGETS = {
   // Sessions list pages read each project on the page's name once, in a statement of its own (a projects join no
-  // longer folds it into the row; docs/architecture.md, "查詢計畫不依賴統計"). One project's page: per item its Session
+  // longer folds it into the row; docs/architecture.md, "資料庫沒有規劃器統計"). One project's page: per item its Session
   // row, and one name read for the page (its one partition). A page across projects: per item the Session row and at
   // most one name read, since each project on the page is read once (at L a voided-only page read 33 rows for 20 items).
   // The page-number lists (this one, outstanding.list, agentReads.list) name their exact total's statement.

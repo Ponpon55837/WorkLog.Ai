@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedReportPresentation } from "../helpers/report-presentation-fixture.js";
-import { capture, expectBoundedPlan, inBothStatStates } from "../helpers/query-plan.js";
+import { capture, expectBoundedPlan } from "../helpers/query-plan.js";
 
 const resources: Array<{ root: string; store: WorkIntelligenceStore }> = [];
 
@@ -67,17 +67,15 @@ describe("report presentation history cursor (report.presentationHistory)", () =
     });
   });
 
-  it("reads a page through the (summary_id, revision) key without sorting, with and without statistics", () => {
+  it("reads a page through the (summary_id, revision) key without sorting", () => {
     const { store, summaryId } = seeded(60);
     const first = store.getReportPresentation(summaryId).history.completeness;
     if (first.state !== "partial" || !("nextCursor" in first)) throw new Error("Expected a cursor");
-    inBothStatStates(store.databaseHandle, (state) => {
-      const calls = capture(store.databaseHandle, /FROM report_presentations\s+WHERE summary_id = \?/, () => {
-        store.listReportPresentationHistory({ summaryId, cursor: first.nextCursor });
-      });
-      expect(calls, state).toHaveLength(1);
-      const index = /^sqlite_autoindex_report_presentations_\d$/;
-      expectBoundedPlan(store.databaseHandle, calls[0]!, { index, columns: ["summary_id", "revision"] }, state);
+    const calls = capture(store.databaseHandle, /FROM report_presentations\s+WHERE summary_id = \?/, () => {
+      store.listReportPresentationHistory({ summaryId, cursor: first.nextCursor });
     });
+    expect(calls).toHaveLength(1);
+    const index = /^sqlite_autoindex_report_presentations_\d$/;
+    expectBoundedPlan(store.databaseHandle, calls[0]!, { index, columns: ["summary_id", "revision"] });
   });
 });

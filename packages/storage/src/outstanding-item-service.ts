@@ -243,7 +243,7 @@ type ItemWalkIndex = "idx_outstanding_items_project_status" | "idx_outstanding_i
  * every item of the project and status into a Bloom filter before the first Session. Handing each Session over costs
  * a few VM steps more per Session walked, so the walk carries only the key and order columns, and a returned row
  * reads its Session's title by key (`WALKED_SESSION_SQL`). `projects` is joined only by its key, at a place the
- * CROSS JOINs fix after a JSON list (docs/architecture.md, "查詢計畫不依賴統計").
+ * CROSS JOINs fix after a JSON list (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 function baseSelect(
   where: string,
@@ -1080,7 +1080,7 @@ export class OutstandingItemService {
   /**
    * The pending items of a list of Sessions, with the list as the driving table: each Session's items are a seek of
    * the per-Session index and the Session a seek of its full (id, project_id) key. Joined to `projects`, the planner
-   * statistics decided whether the projects were scanned per row (docs/architecture.md, "查詢計畫不依賴統計"). The `+`
+   * statistics decided whether the projects were scanned per row (docs/architecture.md, "資料庫沒有規劃器統計"). The `+`
    * keeps SQLite from carrying `ids.value` over to the Session seek through the item's column, which it did or did not
    * do depending on the statistics: the same plan, with different work.
    */

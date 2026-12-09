@@ -11,12 +11,12 @@ import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { copier, templateRow } from "./lib/synthetic-scale.mjs";
-import { setStatState, workClock } from "./lib/work-gates.mjs";
+import { workClock } from "./lib/work-gates.mjs";
 import {
   checkAgainstBaseline,
   fixtureRoot,
   measureCaseWork,
-  measureWorkInStates,
+  measureWork,
   pinClock,
   printWork,
   readBaseline,
@@ -43,17 +43,9 @@ if (updateMode && !workMode) throw new Error("--update-baseline needs --work.");
 const clock = workClock(benchRoot);
 // Seeded before the store loads, so ids are the same on every run (their random order and B-tree shape are kept), and
 // the clock starts at the same instant, so reads relative to now see the same dates on any day.
-// Every connection that prepares a statement, so the work mode can put each database into both planner-statistics
-// states (lib/work-gates.mjs, STAT_STATES). Installed before the fixture opens anything.
-const workConnections = new Set();
 if (workMode) {
   seedRandomUuids();
   pinClock();
-  const prepare = DatabaseSync.prototype.prepare;
-  DatabaseSync.prototype.prepare = function (...args) {
-    workConnections.add(this);
-    return prepare.apply(this, args);
-  };
 }
 const backupWorkerOnly = args.includes("--backup-worker-only");
 const caseArgument = args.find((argument) => argument.startsWith("--case="));
@@ -413,7 +405,7 @@ function seedKnowledgePages(targetStore, project) {
 
 /**
  * A page whose review cursor sits on the 30th newest Session of its project: the review read must find the Sessions
- * after it from that bound, not walk the project from its oldest Session (docs/architecture.md, "查詢計畫不依賴統計").
+ * after it from that bound, not walk the project from its oldest Session (docs/architecture.md, "資料庫沒有規劃器統計").
  * The page is reviewed through the current data revision, so the late-Session check reads only what the cases after
  * it write, and the case measures the cursor read.
  */
@@ -1240,22 +1232,6 @@ try {
   if (metadataFollowUpPreview.outcome !== "backfill_preview")
     throw new Error("Missing metadata follow-up benchmark source");
   const expectedMetadataFollowUpTotals = metadataFollowUpPreview.totals;
-  // db:maintain runs ANALYZE, and planner statistics once flipped the decision queries to a full Session scan, so the
-  // year report is also measured on an analyzed snapshot.
-  const analyzedPath = join(root, "bench-analyzed.sqlite");
-  const snapshot = new DatabaseSync(databasePath);
-  try {
-    snapshot.exec(`VACUUM INTO '${analyzedPath.replaceAll("'", "''")}'`);
-  } finally {
-    snapshot.close();
-  }
-  const analyzedDatabase = new DatabaseSync(analyzedPath);
-  try {
-    analyzedDatabase.exec("ANALYZE;");
-  } finally {
-    analyzedDatabase.close();
-  }
-  const analyzedStore = new WorkIntelligenceStore(analyzedPath);
   const withBenchConnection = (path, operation) => {
     const connection = new DatabaseSync(path);
     try {
@@ -1401,7 +1377,6 @@ try {
       connection.exec("DELETE FROM knowledge_candidate_requests");
       connection.prepare("UPDATE projects SET updated_at = updated_at WHERE id = ?").run(alpha.id);
     });
-  const expectedAnalyzedYear = JSON.stringify(benchStore.getReport({ period: "year", date: "2026-03-11" }));
   const auditSeed = new DatabaseSync(databasePath);
   try {
     auditSeed
@@ -1691,12 +1666,6 @@ try {
     },
     "getReport month": () => benchStore.getReport({ period: "month", date: "2026-03-11" }),
     "getReport year": () => benchStore.getReport({ period: "year", date: "2026-03-11" }),
-    "getReport year (after ANALYZE)": () => {
-      const result = analyzedStore.getReport({ period: "year", date: "2026-03-11" });
-      if (JSON.stringify(result) !== expectedAnalyzedYear)
-        throw new Error("The ANALYZE snapshot must produce the same year report.");
-      return result;
-    },
     getContext: () => benchStore.getContext(),
     "metadata follow-up counts": () => {
       const result = benchStore.countMetadataBackfillFollowUps();
@@ -2352,45 +2321,11 @@ try {
     const { withProcessReadProbe } = await import(
       pathToFileURL(join(benchRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
     );
-    // Each case twice: every database without planner statistics, then after ANALYZE (`<case> [analyzed]`). A file
-    // reached by several connections takes the state once, through its first writable connection; the others reload
-    // the statistics (ANALYZE of the schema table loads sqlite_stat1 into that connection's planner).
-    const enterState = (state) => {
-      const files = new Set();
-      let skipped = 0;
-      for (const connection of workConnections) {
-        if (!connection.isOpen) continue;
-        const file = connection.location() ?? connection;
-        try {
-          if (files.has(file)) connection.exec("ANALYZE sqlite_schema");
-          else {
-            setStatState(connection, state);
-            files.add(file);
-          }
-        } catch {
-          // A read-only connection (the overlap database): a writable one puts the file into the state, and creating
-          // sqlite_stat1 changes the schema cookie, so the read-only connection reloads the statistics on its next
-          // statement.
-          if (files.has(file) || typeof file !== "string") skipped += 1;
-          else {
-            const writable = new DatabaseSync(file);
-            try {
-              setStatState(writable, state);
-              files.add(file);
-            } finally {
-              writable.close();
-            }
-          }
-        }
-      }
-      console.log(`Statistics state ${state}: ${files.size} databases (${skipped} read-only connections skipped).`);
-    };
     // Work the probe could not count fails the run, every case listed, before any baseline is read or written. Every
-    // case runs under --case too, so the selected one measures what the full run measures (measureWorkInStates).
-    const { measured, uncounted } = await measureWorkInStates({
+    // case runs under --case too, so the selected one measures what the full run measures (measureWork).
+    const { measured, uncounted } = await measureWork({
       cases,
       only: benchmarkCaseFilter,
-      enterState,
       measure: (name, run) =>
         measureCaseWork({
           run,
@@ -2435,9 +2370,7 @@ try {
         benchmarkCaseFilter
           ? {
               ...baseline,
-              cases: Object.fromEntries(
-                [benchmarkCaseFilter, `${benchmarkCaseFilter} [analyzed]`].map((name) => [name, baseline.cases[name]]),
-              ),
+              cases: { [benchmarkCaseFilter]: baseline.cases[benchmarkCaseFilter] },
             }
           : baseline,
         measured,
@@ -2660,7 +2593,6 @@ try {
     }
   }
   await closeBenchmarkApi();
-  analyzedStore.close();
   heavyStore.close();
   worstText.store.close();
   worstTextDatabase.close();

@@ -2104,7 +2104,7 @@ export class ContextRecallService {
       .prepare(
         // Newest first through a completion index, stopping at the limit: one project's live Sessions, its tracked check
         // a constant tested before the walk (`GIVEN_PROJECT_TRACKED_SQL`), or every Session checked against the tracked
-        // projects (docs/architecture.md, "查詢計畫不依賴統計").
+        // projects (docs/architecture.md, "資料庫沒有規劃器統計").
         `SELECT s.id, s.title, s.completed_at, json_extract(s.work_summary_json, '$.decisions') AS decisions_json
          FROM ${
            projectId

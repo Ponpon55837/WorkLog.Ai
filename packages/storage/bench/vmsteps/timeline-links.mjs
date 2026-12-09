@@ -1,5 +1,5 @@
 // VM steps of a timeline page under a hub of ineligible neighbours (#659 scale goal 7), at 1,000 and 20,000 of them,
-// with no planner statistics and after ANALYZE. The newest Session of the page is linked, over all four link ranges, to
+// on a database without planner statistics. The newest Session of the page is linked, over all four link ranges, to
 // Sessions the page passes over: in another project, completed after the range, or older than the hub. With the page
 // size fixed, the page's work must not grow with them. The page measured is the second one, after a newer Session
 // listed alone on a page of limit 1: the first page's totals cover the whole range (a phase 3 read, measured by the
@@ -98,30 +98,21 @@ function build(directory, group, size) {
   db.exec("COMMIT");
   const head = store.getTimeline({ ...RANGE, projectId: main.id, limit: 1 });
   const query = { ...RANGE, projectId: main.id, limit: LIMIT, cursor: head.completeness.nextCursor };
-  const measure = (state, statePath) => {
-    const { value: page, totals } = withReadProbe(db, () => store.getTimeline(query));
-    return {
-      group,
-      size,
-      state,
-      path: statePath,
-      executions: trace(db, () => store.getTimeline(query)),
-      node: { executions: totals.executions, rows: totals.rows, bytes: totals.bytes },
-      page: {
-        sessions: page.sessions.map((session) => session.id),
-        links: page.links.length,
-        completeness: page.completeness.state === "partial" ? page.completeness.reason : "complete",
-      },
-    };
+  const { value: page, totals } = withReadProbe(db, () => store.getTimeline(query));
+  const measured = {
+    group,
+    size,
+    path,
+    executions: trace(db, () => store.getTimeline(query)),
+    node: { executions: totals.executions, rows: totals.rows, bytes: totals.bytes },
+    page: {
+      sessions: page.sessions.map((session) => session.id),
+      links: page.links.length,
+      completeness: page.completeness.state === "partial" ? page.completeness.reason : "complete",
+    },
   };
-  // The database without statistics is kept as a copy; the store's own file is then analysed.
-  const nonePath = join(directory, `${group}-${size}-none.sqlite`);
-  db.exec(`VACUUM INTO '${nonePath}'`);
-  const none = measure("none", nonePath);
-  db.exec("ANALYZE");
-  const analyzed = measure("analyzed", path);
   store.close();
-  return [none, analyzed];
+  return measured;
 }
 
 /**
@@ -174,13 +165,13 @@ function trace(db, action) {
 
 const directory = mkdtempSync(join(tmpdir(), "work-intelligence-timeline-vmsteps-"));
 try {
-  const cases = GROUPS.flatMap((group) => SIZES.flatMap((size) => build(directory, group, size)));
+  const cases = GROUPS.flatMap((group) => SIZES.map((size) => build(directory, group, size)));
   let failed = false;
   for (const group of GROUPS) {
     const measured = cases.filter((entry) => entry.group === group);
     for (const entry of measured)
       console.log(
-        `${group}: ${entry.size} neighbours, ${entry.state}: executions ${entry.node.executions}, rows ${entry.node.rows}, bytes ${entry.node.bytes}; page ${entry.page.sessions.length} Sessions, ${entry.page.links} links, ${entry.page.completeness}`,
+        `${group}: ${entry.size} neighbours: executions ${entry.node.executions}, rows ${entry.node.rows}, bytes ${entry.node.bytes}; page ${entry.page.sessions.length} Sessions, ${entry.page.links} links, ${entry.page.completeness}`,
       );
     const reference = measured[0];
     if (
@@ -190,14 +181,12 @@ try {
           JSON.stringify(entry.page) !== JSON.stringify(reference.page),
       )
     ) {
-      console.log(
-        `FAIL: ${group}: the page's executions, rows, bytes or rows listed change with the neighbours or the statistics`,
-      );
+      console.log(`FAIL: ${group}: the page's executions, rows, bytes or rows listed change with the neighbours`);
       failed = true;
     }
   }
   const manifest = join(directory, "manifest.json");
-  writeFileSync(manifest, JSON.stringify({ groups: GROUPS, sizes: SIZES, states: ["none", "analyzed"], cases }));
+  writeFileSync(manifest, JSON.stringify({ groups: GROUPS, sizes: SIZES, cases }));
   const run = spawnSync("python3", [join(here, "timeline-links.py"), manifest], { stdio: "inherit" });
   process.exitCode = failed ? 1 : (run.status ?? 1);
 } finally {

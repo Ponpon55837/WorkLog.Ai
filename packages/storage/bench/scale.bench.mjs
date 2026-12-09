@@ -10,12 +10,10 @@ import process from "node:process";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
 import {
   GROWTH as GROWTH_RULE,
-  STAT_STATES,
   knownCeilingProblems,
   phaseEnded,
   readKnownViolations,
   finalizeWorkGrowth,
-  setStatState,
   workGrowth,
 } from "./lib/work-gates.mjs";
 import { fixtureRoot, pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
@@ -331,13 +329,6 @@ function measureCase(context, entry) {
   };
 }
 
-/** One case's work only (warm once, then one probed run), for the second statistics state. */
-function measureWork(context, entry) {
-  entry.run();
-  const { totals } = withReadProbe(context.store.databaseHandle, () => entry.run());
-  return workOf(entry, totals);
-}
-
 /**
  * The WAL index header of the open database (https://sqlite.org/walformat.html, "The WAL-Index Header"): `mxFrame`, the
  * last valid frame, at byte 16, and `nBackfill`, the frames a checkpoint has copied back, at byte 96; both native-endian.
@@ -474,14 +465,11 @@ function loadKnownViolations() {
   return readKnownViolations(readFileSync(knownViolationsPath, "utf8"));
 }
 
-/** A case's work in one statistics state: the case itself without statistics, `analyzed` after ANALYZE. */
-const workIn = (entry, state) => (state === "no-stats" ? entry : entry.analyzed);
-
 const RULES = {
-  budget: "rows and bytes within READ_BUDGETS (page size x constant + constant), in both statistics states",
-  growth: `executions <= S + ${GROWTH_RULE.executionsSlack} and VM steps <= ${GROWTH_RULE.vmFactor} x S + ${GROWTH_RULE.vmSlack}, in both statistics states`,
-  rows: `rows <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}, in both statistics states; not applied to a case with a budget`,
-  aggregated: `rows an exact COUNT(*) aggregated <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}, in both statistics states`,
+  budget: "rows and bytes within READ_BUDGETS (page size x constant + constant)",
+  growth: `executions <= S + ${GROWTH_RULE.executionsSlack} and VM steps <= ${GROWTH_RULE.vmFactor} x S + ${GROWTH_RULE.vmSlack}`,
+  rows: `rows <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}; not applied to a case with a budget`,
+  aggregated: `rows an exact COUNT(*) aggregated <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}`,
   write:
     "the finalize transaction writes the same rows and runs the same VM steps at the largest tier as at S (finalizeWorkGrowth)",
   ceiling:
@@ -503,13 +491,8 @@ function evaluate(results) {
   for (const tier of tiers) {
     for (const entry of results[tier].cases) {
       if (!entry.budget) continue;
-      const details = STAT_STATES.flatMap((state) => {
-        const work = workIn(entry, state);
-        const violation =
-          work && budgetViolation(entry.budget, entry.items, { rows: work.budgetRows, bytes: work.bytes });
-        return violation ? [`${state} ${JSON.stringify(violation)}`] : [];
-      });
-      if (details.length > 0) note(entry.name, "budget", `${tier}: ${details.join("; ")}`);
+      const violation = budgetViolation(entry.budget, entry.items, { rows: entry.budgetRows, bytes: entry.bytes });
+      if (violation) note(entry.name, "budget", `${tier}: ${JSON.stringify(violation)}`);
     }
   }
   const largest = tiers.includes("L") ? "L" : tiers.includes("M") ? "M" : undefined;
@@ -517,28 +500,20 @@ function evaluate(results) {
     for (const small of results.S.cases) {
       const big = results[largest].cases.find((entry) => entry.name === small.name);
       if (!big) continue;
-      const growth = [];
-      const rows = [];
-      const aggregated = [];
-      for (const state of STAT_STATES) {
-        const [before, after] = [workIn(small, state), workIn(big, state)];
-        if (!before || !after) continue;
-        const grew = workGrowth(before, after);
-        if (grew) growth.push(`${state}: ${grew}`);
-        if (after.rows > before.rows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK)
-          rows.push(`${state}: rows ${before.rows} at S, ${after.rows} at ${largest}`);
-        if (after.aggregatedRows > before.aggregatedRows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK)
-          aggregated.push(
-            `${state}: counted rows ${before.aggregatedRows} at S, ${after.aggregatedRows} at ${largest}`,
-          );
-      }
-      if (growth.length > 0) note(small.name, "growth", `${growth.join("; ")} from S to ${largest}`);
-      if (rows.length > 0) {
-        if (small.budget) exempted.set(`${small.name}|rows`, rows.join("; "));
-        else note(small.name, "rows", rows.join("; "));
+      const grew = workGrowth(small, big);
+      if (grew) note(small.name, "growth", `${grew} from S to ${largest}`);
+      if (big.rows > small.rows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK) {
+        const rows = `rows ${small.rows} at S, ${big.rows} at ${largest}`;
+        if (small.budget) exempted.set(`${small.name}|rows`, rows);
+        else note(small.name, "rows", rows);
       }
       // Every case, a budget's too: the budget takes the list's exact total out, and this gate is where it is measured.
-      if (aggregated.length > 0) note(small.name, "aggregated", aggregated.join("; "));
+      if (big.aggregatedRows > small.aggregatedRows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK)
+        note(
+          small.name,
+          "aggregated",
+          `counted rows ${small.aggregatedRows} at S, ${big.aggregatedRows} at ${largest}`,
+        );
     }
   }
   if (largest && tiers.includes("S")) {
@@ -573,7 +548,7 @@ function evaluate(results) {
     const big = bounded && results[largest].cases.find((candidate) => candidate.name === entry.name);
     if (!big) continue;
     const knownEntry = known[entry.name].find((candidate) => candidate.gate === entry.gate);
-    const problems = knownCeilingProblems(entry.name, knownEntry, largest, (state) => workIn(big, state));
+    const problems = knownCeilingProblems(entry.name, knownEntry, largest, big);
     if (problems.length > 0) {
       overCeiling.set(key, problems.join("; "));
       failures.push(...problems);
@@ -640,7 +615,7 @@ function evaluate(results) {
 
 function printTable(tier, summary) {
   console.log(
-    `\nTier ${tier}: generated in ${round(summary.stats.generationMs / 1000, 1)} s, index drained in ${round(summary.stats.drainMs / 1000, 1)} s, timed pass ${round(summary.stats.timedPassMs / 1000, 1)} s, ANALYZE ${round(summary.stats.analyzeMs / 1000, 1)} s and analyzed pass ${round(summary.stats.analyzedPassMs / 1000, 1)} s, file ${round(summary.stats.fileBytes / 1048576, 1)} MiB, RSS ${summary.rssMb} MiB`,
+    `\nTier ${tier}: generated in ${round(summary.stats.generationMs / 1000, 1)} s, index drained in ${round(summary.stats.drainMs / 1000, 1)} s, timed pass ${round(summary.stats.timedPassMs / 1000, 1)} s, file ${round(summary.stats.fileBytes / 1048576, 1)} MiB, RSS ${summary.rssMb} MiB`,
   );
   console.log(
     "case".padEnd(34),
@@ -713,19 +688,11 @@ async function measureTier(tier) {
       candidateRequestId: request.request.id,
       stats: generated.stats,
     };
-    // Every work gate holds in both planner-statistics states (lib/work-gates.mjs, STAT_STATES): the timed pass runs
-    // without statistics, then ANALYZE and one more probed run per case, before finalize writes anything.
+    // The reads, then finalize, which writes.
     const entries = buildCases(context);
-    setStatState(store.databaseHandle, "no-stats");
     const timedStarted = performance.now();
     const cases = entries.map((entry) => measureCase(context, entry));
     context.stats.timedPassMs = round(performance.now() - timedStarted, 0);
-    const analyzeStarted = performance.now();
-    setStatState(store.databaseHandle, "analyzed");
-    context.stats.analyzeMs = round(performance.now() - analyzeStarted, 0);
-    const analyzedStarted = performance.now();
-    for (const [index, entry] of entries.entries()) cases[index].analyzed = measureWork(context, entry);
-    context.stats.analyzedPassMs = round(performance.now() - analyzedStarted, 0);
     const finalize = measureFinalize(context);
     const summary = {
       stats: context.stats,
@@ -799,7 +766,6 @@ async function main() {
       results,
       knownViolationsReported: reported,
       exempted,
-      statStates: STAT_STATES,
       verdicts,
       vmSteps: vmStepsAvailable(),
       failures,

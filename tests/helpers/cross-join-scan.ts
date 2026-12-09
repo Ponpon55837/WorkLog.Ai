@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 
 // `CROSS JOIN` fixes only the order of the loops, not how the joined table is read: without a named index the
 // planner statistics still choose between its indexes, or a scan of it once per outer row (docs/architecture.md,
-// "查詢計畫不依賴統計"). So the table a `CROSS JOIN` joins is one of:
+// "資料庫沒有規劃器統計"). So the table a `CROSS JOIN` joins is one of:
 // - a table through a named index, `${throughIndex(index, alias)}` or `${perTrackedProject(index, alias)}`, or a module
 //   constant that is exactly one;
 // - a table read by its rowid, `${byRowid(table, alias)}`, or a row's tracked project, `${TRACKED_PROJECT_OF(projectId)}`

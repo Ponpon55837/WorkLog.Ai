@@ -1,15 +1,14 @@
-"""VM steps of a timeline page under a hub of ineligible neighbours, at two sizes and two statistics states (#659).
+"""VM steps of a timeline page under a hub of ineligible neighbours, at two sizes (#659).
 
-Reads the manifest that timeline-links.mjs writes: for each group, size and statistics state, the database and every
+Reads the manifest that timeline-links.mjs writes: for each group and size, the database and every
 statement the page executed in Node (text, values, rows pulled, the plan Node's SQLite chose). It replays the page in
 one read transaction, the three writes of the page's anchor list included, pulling the same rows, and counts the
 virtual-machine steps through the progress handler (one call per step). The relations it checks (review F3b 1.6, C):
 
-1. the two statistics states of one case are within 10% of each other;
-2. the larger size costs no more than the smaller one plus one link row (the cost of one row is measured: the steps of
+1. the larger size costs no more than the smaller one plus one link row (the cost of one row is measured: the steps of
    pulling one more row from the page's link reads at the smaller size);
-3. filling the anchor list costs the same at both sizes, and twice the anchors cost at most twice the steps;
-4. every anchored link read plans an outer `SCAN a`, an inner `_walk` index, and no temporary B-tree, as in Node.
+2. filling the anchor list costs the same at both sizes, and twice the anchors cost at most twice the steps;
+3. every anchored link read plans an outer `SCAN a`, an inner `_walk` index, and no temporary B-tree, as in Node.
 
 Both SQLite versions are printed. Exits 1 on any failure. Standard library only.
 """
@@ -76,7 +75,7 @@ def plan_failures(case):
     failures = []
     for execution, python_plan in zip(case["executions"], plans):
         sql = execution["sql"]
-        label = f"{case['group']} {case['size']} {case['state']}: {sql.split(chr(10))[0][:80]}"
+        label = f"{case['group']} {case['size']}: {sql.split(chr(10))[0][:80]}"
         if python_plan != execution["plan"]:
             failures.append(f"plans differ for {label}\n  node:   {execution['plan']}\n  python: {python_plan}")
         if "a CROSS JOIN session_links l" in sql:
@@ -118,30 +117,24 @@ def main():
             print(f"FAIL: {failure}")
             failed = True
     for group in MANIFEST["groups"]:
-        cases = {(case["size"], case["state"]): case for case in MANIFEST["cases"] if case["group"] == group}
-        measured = {key: replay(case) for key, case in cases.items()}
+        cases = {case["size"]: case for case in MANIFEST["cases"] if case["group"] == group}
+        measured = {size: replay(case) for size, case in cases.items()}
         small, large = MANIFEST["sizes"]
-        for state in MANIFEST["states"]:
-            one_row = replay(cases[(small, state)], extra=1)[0] - measured[(small, state)][0]
-            link_executions = sum(1 for execution in cases[(small, state)]["executions"] if LINKS in execution["sql"])
-            for size in MANIFEST["sizes"]:
-                total, links, fill = measured[(size, state)]
-                print(
-                    f"{group}: {size} neighbours, {state}: {total} VM steps for the page, {links} in {link_executions}"
-                    f" link reads, {fill} to fill the anchor list"
-                )
-            print(f"{group}, {state}: one more link row: {one_row} VM steps")
-            if measured[(large, state)][0] >= measured[(small, state)][0] + max(one_row, 1):
-                print(f"FAIL: {group}, {state}: the page at the larger size reads more than the rows it returns")
-                failed = True
-            if measured[(large, state)][2] != measured[(small, state)][2]:
-                print(f"FAIL: {group}, {state}: filling the anchor list costs more with more history")
-                failed = True
+        one_row = replay(cases[small], extra=1)[0] - measured[small][0]
+        link_executions = sum(1 for execution in cases[small]["executions"] if LINKS in execution["sql"])
         for size in MANIFEST["sizes"]:
-            none, analyzed = (measured[(size, state)][0] for state in MANIFEST["states"])
-            if abs(none - analyzed) > 0.1 * min(none, analyzed):
-                print(f"FAIL: {group}, {size}: the statistics states differ by more than 10% ({none} and {analyzed})")
-                failed = True
+            total, links, fill = measured[size]
+            print(
+                f"{group}: {size} neighbours: {total} VM steps for the page, {links} in {link_executions}"
+                f" link reads, {fill} to fill the anchor list"
+            )
+        print(f"{group}: one more link row: {one_row} VM steps")
+        if measured[large][0] >= measured[small][0] + max(one_row, 1):
+            print(f"FAIL: {group}: the page at the larger size reads more than the rows it returns")
+            failed = True
+        if measured[large][2] != measured[small][2]:
+            print(f"FAIL: {group}: filling the anchor list costs more with more history")
+            failed = True
     for anchors in (20, 100, 500):
         single, double = fill_steps(anchors), fill_steps(2 * anchors)
         print(f"anchor list of {anchors} and {2 * anchors}: {single} and {double} VM steps to fill")
@@ -150,7 +143,7 @@ def main():
             failed = True
     if failed:
         return 1
-    print("ok: a page's steps, its anchor list's included, do not grow with ineligible neighbours in either state")
+    print("ok: a page's steps, its anchor list's included, do not grow with ineligible neighbours")
     return 0
 
 

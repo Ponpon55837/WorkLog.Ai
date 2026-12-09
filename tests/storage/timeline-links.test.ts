@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Completeness, TimelineLink, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
 import { ANCHORED_LINK_READS, LINK_READ_RANGES } from "../../packages/storage/src/query/link-candidates.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
-import { capture, declaredOrder, explain, inBothStatStates } from "../helpers/query-plan.js";
+import { capture, declaredOrder, explain } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 type Timeline = Extract<TimelineResult, { outcome: "timeline" }>;
@@ -316,20 +316,18 @@ describe("timeline link rows (review F3)", () => {
     const { f, ids, link } = sessions(20);
     for (const id of ids.slice(1)) link(id, ids[0]!, "related");
     for (const id of ids.slice(2)) link(ids[1]!, id, "continues");
-    inBothStatStates(f.db, (state) => {
-      const calls = capture(f.db, ANCHORED, () => void f.store.getTimeline({ ...RANGE, limit: 10 }));
-      expect(calls, state).toHaveLength(LINK_READ_RANGES.all);
-      expect(new Set(calls.map((call) => call.sql))).toEqual(new Set(ANCHORED_LINK_READS));
-      const indexes = calls.map((call) => {
-        const detail = explain(f.db, call);
-        expect(detail.split("\n")[0], state).toBe("SCAN a");
-        expect(detail, state).not.toMatch(/TEMP B-TREE/);
-        const used = detail.match(/idx_session_links_(from|to)_walk/g) ?? [];
-        expect(used, state).toHaveLength(1);
-        return used[0];
-      });
-      expect(new Set(indexes)).toEqual(new Set(["idx_session_links_from_walk", "idx_session_links_to_walk"]));
+    const calls = capture(f.db, ANCHORED, () => void f.store.getTimeline({ ...RANGE, limit: 10 }));
+    expect(calls).toHaveLength(LINK_READ_RANGES.all);
+    expect(new Set(calls.map((call) => call.sql))).toEqual(new Set(ANCHORED_LINK_READS));
+    const indexes = calls.map((call) => {
+      const detail = explain(f.db, call);
+      expect(detail.split("\n")[0]).toBe("SCAN a");
+      expect(detail).not.toMatch(/TEMP B-TREE/);
+      const used = detail.match(/idx_session_links_(from|to)_walk/g) ?? [];
+      expect(used).toHaveLength(1);
+      return used[0];
     });
+    expect(new Set(indexes)).toEqual(new Set(["idx_session_links_from_walk", "idx_session_links_to_walk"]));
     for (const sql of ANCHORED_LINK_READS) {
       expect(declaredOrder(sql)).toBe("a.pos, l.walk_seq");
       expect(sql).toMatch(/ LIMIT \?$/);

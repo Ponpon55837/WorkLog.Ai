@@ -149,19 +149,16 @@ describe("a range and a cursor on one key column are one bound", () => {
 
   it("bounds the Sessions index by the cursor alone when it lies inside the range, with or without a project", () => {
     const { f, owners } = seeded();
-    for (const stats of ["store", "analyze"]) {
-      if (stats === "analyze") f.db.exec("ANALYZE");
-      for (const scope of [{}, { projectId: owners[0]!.id }]) {
-        const options = { trackedOnly: true, ...scope, ...NARROW };
-        const calls = deepSessionCalls(f, options, 60);
-        expect(calls.length).toBeGreaterThan(0);
-        for (const call of calls) {
-          const label = `${stats} ${JSON.stringify(scope)}:\n${call.sql}`;
-          // One condition per side of `completed_at`: the range's end is implied by the cursor and not written.
-          expect(upperBounds(call.sql, "s.completed_at"), label).toBe(1);
-          expect(call.parameters, label).not.toContain(NARROW_END);
-          expect(explain(f.db, call), label).toMatch(/\(completed_at,walk_seq\)<\(\?,\?\)/);
-        }
+    for (const scope of [{}, { projectId: owners[0]!.id }]) {
+      const options = { trackedOnly: true, ...scope, ...NARROW };
+      const calls = deepSessionCalls(f, options, 60);
+      expect(calls.length).toBeGreaterThan(0);
+      for (const call of calls) {
+        const label = `${JSON.stringify(scope)}:\n${call.sql}`;
+        // One condition per side of `completed_at`: the range's end is implied by the cursor and not written.
+        expect(upperBounds(call.sql, "s.completed_at"), label).toBe(1);
+        expect(call.parameters, label).not.toContain(NARROW_END);
+        expect(explain(f.db, call), label).toMatch(/\(completed_at,walk_seq\)<\(\?,\?\)/);
       }
     }
   });
@@ -181,7 +178,6 @@ describe("a range and a cursor on one key column are one bound", () => {
 
   it("bounds each timeline source by the cursor alone when it lies inside the range", () => {
     const { f } = seeded();
-    f.db.exec("ANALYZE");
     const first = f.store.getTimeline({ ...NARROW, limit: 150 });
     if (first.outcome !== "timeline") throw new Error("Expected a timeline.");
     const calls = capture(f.db, /^SELECT '[srfc]' AS source/, () =>
@@ -239,7 +235,7 @@ describe("a walk list's one-column cursor condition plans as the one-value row i
     };
   }
 
-  it("keeps the plan of each of the four walk lists, under store statistics and after ANALYZE", () => {
+  it("keeps the plan of each of the four walk lists", () => {
     const { f, owners } = seeded();
     const [east, west] = owners as [{ id: string; root: string }, { id: string; root: string }];
     const sessions: string[] = [];
@@ -278,16 +274,13 @@ describe("a walk list's one-column cursor condition plans as the one-value row i
       return out;
     };
 
-    for (const stats of ["store", "analyze"]) {
-      if (stats === "analyze") f.db.exec("ANALYZE");
-      const read = calls();
-      expect(new Set(read.map(([name]) => name.split(" ")[0])).size, stats).toBe(4);
-      for (const [name, call] of read) {
-        const label = `${stats} ${name}:\n${call.sql}`;
-        expect(explain(f.db, { sql: rowValueForm(call.sql), parameters: call.parameters }), label).toBe(
-          explain(f.db, call),
-        );
-      }
+    const read = calls();
+    expect(new Set(read.map(([name]) => name.split(" ")[0])).size).toBe(4);
+    for (const [name, call] of read) {
+      const label = `${name}:\n${call.sql}`;
+      expect(explain(f.db, { sql: rowValueForm(call.sql), parameters: call.parameters }), label).toBe(
+        explain(f.db, call),
+      );
     }
   });
 });
