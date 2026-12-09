@@ -5,9 +5,10 @@ import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import {
   backupDatabaseBeforeMigration,
+  backupFromSeparateReader,
   defaultBackupDirectory,
   MIGRATION_BACKUP_KEEP,
-  type PendingMigrationBackup,
+  type PendingBackup,
 } from "./backup.js";
 import {
   DATABASE_SCHEMA,
@@ -35,11 +36,7 @@ import {
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { databaseUnavailableMessage, databaseUnavailableReason, isDiskIoError } from "./sqlite-errors.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
-import {
-  DatabaseInitializationError,
-  type DatabaseInitializationErrorCode,
-  openDatabaseConnection,
-} from "./database-connection.js";
+import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "./database-connection.js";
 import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
 import {
   journalBytesOnDisk,
@@ -64,7 +61,6 @@ const SCHEMA_DROPPED_OBJECTS = [...DATABASE_SCHEMA.matchAll(/DROP (?:TABLE|INDEX
 );
 
 const DEFAULT_BUSY_TIMEOUT_MS = 5000;
-const BACKUP_CONNECTION_BUSY_TIMEOUT_MS = 5000;
 
 function tableExists(db: DatabaseSync, name: string): boolean {
   return Boolean(db.prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
@@ -337,7 +333,7 @@ interface BeforeUpgrade {
 
 /** What became of a failed upgrade's backup, and whether the file was shown to be as before it. */
 interface SettledBackup {
-  backup: PendingMigrationBackup | undefined;
+  backup: PendingBackup | undefined;
   unchanged: boolean;
   discarded: boolean;
 }
@@ -391,26 +387,16 @@ function backupFailed(error: unknown): DatabaseInitializationError {
   );
 }
 
-/*
- * VACUUM INTO cannot run inside the connection's own transaction, but a separate read-only connection reads the
- * content from before it, in both rollback-journal and WAL mode. The caller already holds the write lock, so no other
- * process can write a second backup of the same state.
- */
+/* The caller holds the write lock and has written nothing yet (`backupFromSeparateReader`). */
 function backupInsideMigrationLock(
   databasePath: string,
   schemaVersion: number,
   backupOptions: BackupRetentionOptions,
-): PendingMigrationBackup {
+): PendingBackup {
   try {
-    const snapshotSource = openDatabaseConnection(databasePath, {
-      readOnly: true,
-      busyTimeoutMs: BACKUP_CONNECTION_BUSY_TIMEOUT_MS,
-    });
-    try {
-      return backupDatabaseBeforeMigration(snapshotSource, databasePath, schemaVersion, backupOptions);
-    } finally {
-      snapshotSource.close();
-    }
+    return backupFromSeparateReader(databasePath, (source) =>
+      backupDatabaseBeforeMigration(source, databasePath, schemaVersion, backupOptions),
+    );
   } catch (error) {
     throw backupFailed(error);
   }
@@ -431,7 +417,7 @@ function backupBeforeExclusiveMigration(
   databasePath: string,
   schemaVersion: number,
   backupOptions: BackupRetentionOptions,
-): PendingMigrationBackup {
+): PendingBackup {
   try {
     return backupDatabaseBeforeMigration(db, databasePath, schemaVersion, backupOptions);
   } catch (error) {
@@ -484,7 +470,7 @@ function migrateInsideLock(
   preparedUnderExclusiveLock: boolean,
   context: SchemaMigrationContext,
   upgradeFence: (() => UpgradeFenceVerdict) | undefined,
-  onBackup: (backup: PendingMigrationBackup) => void,
+  onBackup: (backup: PendingBackup) => void,
 ): void {
   assertSchemaVersionSupported(db);
   const state = readMigrationState(db);
@@ -712,7 +698,7 @@ function filledVolume(
  */
 function failedAfterCommit(
   error: unknown,
-  backup: PendingMigrationBackup | undefined,
+  backup: PendingBackup | undefined,
   migrated: boolean,
 ): DatabaseInitializationError {
   const diskFull = databaseUnavailableReason(error) === "disk_full";
@@ -731,7 +717,7 @@ function failedAfterCommit(
 }
 
 /** Older pre-migration snapshots are pruned once the upgrade has committed; a failure to prune leaves one more copy. */
-function keepBackup(backup: PendingMigrationBackup | undefined): void {
+function keepBackup(backup: PendingBackup | undefined): void {
   try {
     backup?.keep();
   } catch {
@@ -758,7 +744,7 @@ function unchangedSinceBackup(db: DatabaseSync, before: BeforeUpgrade, reachedCo
 }
 
 /** Removes a backup shown to copy the file as it still is; one that cannot be removed (a scanner holding it) stays. */
-function discardBackup(backup: PendingMigrationBackup): boolean {
+function discardBackup(backup: PendingBackup): boolean {
   try {
     backup.discard();
     return true;
@@ -775,7 +761,7 @@ function discardBackup(backup: PendingMigrationBackup): boolean {
  */
 function settleBackup(
   db: DatabaseSync,
-  backup: PendingMigrationBackup | undefined,
+  backup: PendingBackup | undefined,
   before: BeforeUpgrade,
   reachedCommit: boolean,
 ): SettledBackup {
@@ -908,7 +894,7 @@ export function initializeWorkIntelligenceDatabase(
     }
   };
   const previousMaxPageCount = maxPageCount === undefined ? undefined : readMaxPageCount(db);
-  let backup: PendingMigrationBackup | undefined;
+  let backup: PendingBackup | undefined;
   // Whether the upgrade's transaction has committed: what fails after it (the switch to WAL) leaves the new version.
   let committed = false;
   // Whether COMMIT ran: in WAL an error from it does not say which side of the commit the file is on.

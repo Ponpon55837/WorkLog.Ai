@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -602,7 +602,8 @@ describe("project deletion", () => {
     expect(store.getSessionById(sessionId)).toBeDefined();
   });
 
-  it("reports a held write lock as busy, keeps the project, and deletes once the lock is released", () => {
+  // The backup is taken under the deletion's own write lock (#659 M-r1): a lock it cannot take leaves no backup.
+  it("reports a held write lock as busy, keeps the project, writes no backup, and deletes once the lock is released", () => {
     const { store, databasePath, backups, project, sessionId } = createDeletableProject();
     (store as unknown as { db: DatabaseSync }).db.exec("PRAGMA busy_timeout = 0");
     const holder = new DatabaseSync(databasePath);
@@ -618,10 +619,11 @@ describe("project deletion", () => {
     expect(databaseUnavailableReason(failure)).toBe("busy");
     expect(store.getProjectById(project.id)).toBeDefined();
     expect(store.getSessionById(sessionId)).toBeDefined();
-    expect(backupFileNames(backups)).toHaveLength(1);
+    expect(existsSync(backups)).toBe(false);
 
     expect(store.deleteProject(project.id, project.name)).toMatchObject({ outcome: "project_deleted" });
     expect(store.getProjectById(project.id)).toBeUndefined();
+    expect(backupFileNames(backups)).toHaveLength(1);
   });
 
   it("reports a read-only database as read-only instead of a failed deletion", () => {
@@ -640,7 +642,9 @@ describe("project deletion", () => {
     expect(store.getSessionById(sessionId)).toBeDefined();
   });
 
-  it("rolls back the deletion transaction if SQLite rejects the project removal and keeps its backup", () => {
+  // As an upgrade that did not commit (#659 M-r1): a rollback shown to leave the file unchanged removes its backup, a
+  // copy of that same file, and prunes nothing.
+  it("rolls back the deletion transaction if SQLite rejects the project removal and removes its backup of the unchanged file", () => {
     const { store, directory, databasePath } = createDiskStore();
     const targetRoot = join(directory, "rollback-target");
     const otherRoot = join(directory, "rollback-other");
@@ -708,7 +712,7 @@ describe("project deletion", () => {
     const backups = store.listBackups();
     expect(backups.outcome).toBe("database_backups");
     if (backups.outcome === "database_backups") {
-      expect(backups.backups.some((backup) => backup.fileName.includes("pre-delete-"))).toBe(true);
+      expect(backups.backups.some((backup) => backup.fileName.includes("pre-delete-"))).toBe(false);
     }
     expect(store.getProjectByRootPath(otherRoot)?.id).toBe(otherProject.id);
   });
