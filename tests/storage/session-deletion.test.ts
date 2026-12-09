@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -84,6 +84,28 @@ describe("Session permanent deletion", () => {
     const memory = new WorkIntelligenceStore(":memory:");
     stores.push(memory);
     expect(deletionCode(() => memory.deleteSession("missing-session"))).toBe("session_not_found");
+  });
+
+  // The backup is written under the deletion's write lock (#659 M-r1); one that cannot be written answers
+  // session_backup_failed and deletes nothing.
+  it("answers session_backup_failed and keeps the Session when the backup directory is unusable", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-delete-backup-"));
+    tempDirs.push(directory);
+    const blocked = join(directory, "not-a-directory");
+    writeFileSync(blocked, "synthetic file where the backup directory should be", "utf8");
+    const root = join(directory, "workspace");
+    mkdirSync(root);
+    const store = new WorkIntelligenceStore(join(directory, "work-intelligence.sqlite"), {
+      backup: { directory: blocked },
+    });
+    stores.push(store);
+    const project = store.addProject("Session Deletion Fixture", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const sessionId = finalize(store, root, "session-delete-backup-failed");
+    voidSession(store, sessionId);
+
+    expect(deletionCode(() => store.deleteSession(sessionId))).toBe("session_backup_failed");
+    expect(store.getSessionById(sessionId)).toBeDefined();
   });
 
   it("backs up, deletes the Session with its records, keeps Knowledge, and leaves an id-only audit", () => {
