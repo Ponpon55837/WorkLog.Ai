@@ -8,7 +8,6 @@ import {
   COPY_PATH_DETAIL,
   errorMessageFor,
   isPositiveRisk,
-  removeCreatedDatabase,
   runCopyToLocal,
   setupMessages,
   shellMessages,
@@ -135,8 +134,9 @@ export function createCopyRunner(options: CopyRunnerOptions): CopyRunner {
         return copied.outcome === "checked" ? copied.result : { type: "copy-result", status: "failed" };
       },
       switchTo,
-      removeCopy: (target, identity) => {
-        removeCreatedDatabase(target, identity, []);
+      // In a preview child, under the database name's lock (#659 M-r2): this process never loads SQLite.
+      removeCopy: async (target, identity) => {
+        await supervisor.removeDatabase(target, identity);
       },
       log,
     });

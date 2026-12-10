@@ -24,10 +24,16 @@ import {
   type InspectBackupsResult,
 } from "./backup-restore.js";
 import { maintainForApp, readMaintenanceHint } from "./database-maintenance-app.js";
-import { copyDatabaseConsistently, type DatabaseCopyResult } from "./database-copy.js";
+import {
+  copyDatabaseConsistently,
+  type DatabaseCopyResult,
+  type DatabaseRemoval,
+  removeMadeDatabase,
+} from "./database-copy.js";
 import {
   preflightDatabase,
   UNFINISHED_CHANGE_DETAIL,
+  type DatabaseIdentity,
   type DatabasePreflightResult,
   type RevalidationFailureReason,
 } from "./database-preflight.js";
@@ -49,6 +55,7 @@ export interface DesktopChildDependencies {
   preflight: (path: string, options?: { quickCheck?: boolean; settled?: boolean }) => Promise<DatabasePreflightResult>;
   createDatabase?: (path: string) => DatabasePreflightResult | undefined;
   copyDatabase?: (source: string, target: string) => Promise<DatabaseCopyResult>;
+  removeDatabase?: typeof removeMadeDatabase;
   inspectBackups?: typeof inspectBackups;
   restoreFromBackup?: typeof restoreFromBackup;
   listBackupRoots?: typeof listBackupProjectRoots;
@@ -196,6 +203,7 @@ const defaultDependencies: DesktopChildDependencies = {
   preflight: (path, options) => preflightDatabase(path, options),
   createDatabase: createDatabaseIfMissing,
   copyDatabase: copyDatabaseConsistently,
+  removeDatabase: removeMadeDatabase,
   inspectBackups,
   restoreFromBackup,
   listBackupRoots: listBackupProjectRoots,
@@ -260,6 +268,8 @@ export class DesktopChild {
       this.facts = message.desktop;
     } else if (message.type === "copy-database") {
       await this.copyDatabase(message.source, message.target);
+    } else if (message.type === "remove-database") {
+      this.removeDatabase(message.path, message.identity);
     } else if (message.type === "inspect-backups") {
       this.inspectBackups(message);
     } else if (message.type === "restore-database") {
@@ -358,6 +368,21 @@ export class DesktopChild {
       },
       () => undefined,
     );
+  }
+
+  private removeDatabase(path: string, identity: DatabaseIdentity | undefined): void {
+    if (this.phase !== "idle" || !this.dependencies.removeDatabase) {
+      this.host.log("[desktop-child] dropped a remove request: not a preview child");
+      this.host.send({ type: "remove-result", status: "failed" }, () => undefined);
+      return;
+    }
+    let status: DatabaseRemoval | "failed";
+    try {
+      status = this.dependencies.removeDatabase(path, identity);
+    } catch {
+      status = "failed";
+    }
+    this.host.send({ type: "remove-result", status }, () => undefined);
   }
 
   private inspectBackups(request: {

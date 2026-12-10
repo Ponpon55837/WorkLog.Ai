@@ -1,5 +1,6 @@
 import { lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import type { DatabaseSync } from "node:sqlite";
 import { readFileIdentity, sameFileIdentity, type FileIdentityResult } from "@work-intelligence/shared/file-identity";
 import { openDatabaseConnection, removeDatabaseFiles, writeDatabaseCopy } from "@work-intelligence/storage";
@@ -94,3 +95,32 @@ export async function copyDatabaseConsistently(
   return { status: "ok", identity: read.identity };
 }
 
+export type DatabaseRemoval = "removed" | "absent" | "kept";
+
+/** Whether `path` names the file `meant` named: by file id when both have one, else by real path. */
+function namesFile(
+  path: string,
+  meant: { readonly realPath: string; readonly fileId: DatabaseIdentity["fileId"] },
+): boolean {
+  const now = readFileIdentity(path);
+  if (!now.ok) return false;
+  if (meant.fileId !== null && now.identity.fileId !== null) return sameFileIdentity(meant, now.identity);
+  return meant.realPath === now.identity.realPath;
+}
+
+/**
+ * Removes a database the App made and no longer wants (#659 M-r2): a copy that did not take (`meant` is its identity,
+ * so only that very file goes), or an orphan copy (no identity: a regular file, or only side files left). Under the
+ * database name's lock (`removeDatabaseFiles`), in this child process, so the App's main process never loads SQLite;
+ * `kept` when the file there is another one or the name is held.
+ */
+export function removeMadeDatabase(path: string, meant?: DatabaseIdentity): DatabaseRemoval {
+  const there = lstatSync(path, { throwIfNoEntry: false });
+  if (!there && (meant !== undefined || !SQLITE_SIDE_FILE_SUFFIXES.some((suffix) => exists(`${path}${suffix}`))))
+    return "absent";
+  const isTheOne = (): boolean => {
+    const now = lstatSync(path, { throwIfNoEntry: false });
+    return meant === undefined ? now === undefined || now.isFile() : namesFile(path, meant);
+  };
+  return removeDatabaseFiles(path, isTheOne) ? "removed" : "kept";
+}

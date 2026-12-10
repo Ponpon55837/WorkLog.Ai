@@ -304,6 +304,11 @@ describe("the copy to the local disk (L-10)", () => {
 
 describe("settleOrphanCopy containment", () => {
   const dirs: string[] = [];
+  // The child's `removeMadeDatabase` (tests/server) does this under the name lock; here only the main process's policy.
+  const removeFiles = async (copyPath: string): Promise<"removed"> => {
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) await rm(`${copyPath}${suffix}`, { force: true });
+    return "removed";
+  };
   afterEach(async () => {
     await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
@@ -320,6 +325,7 @@ describe("settleOrphanCopy containment", () => {
     for (const suffix of ["", "-wal", "-shm", "-journal"]) await writeFile(`${copy}${suffix}`, "x");
     await writeFile(path.join(dir, "work-intelligence-local.sqlite"), "keep");
     const outcome = await settleOrphanCopy({
+      removeFiles,
       copyPath: copy,
       copyDirectory: dir,
       settingsDatabasePaths: [path.join(dir, "work-intelligence-local.sqlite")],
@@ -334,13 +340,19 @@ describe("settleOrphanCopy containment", () => {
     const copy = path.join(dir, "work-intelligence-local.sqlite");
     await writeFile(copy, "x");
     expect(
-      await settleOrphanCopy({ copyPath: copy, copyDirectory: dir, settingsDatabasePaths: [null, copy], platform }),
+      await settleOrphanCopy({
+        removeFiles,
+        copyPath: copy,
+        copyDirectory: dir,
+        settingsDatabasePaths: [null, copy],
+        platform,
+      }),
     ).toBe("in-use");
     expect(await readdir(dir)).toEqual(["work-intelligence-local.sqlite"]);
     await rm(copy);
-    expect(await settleOrphanCopy({ copyPath: copy, copyDirectory: dir, settingsDatabasePaths: [], platform })).toBe(
-      "absent",
-    );
+    expect(
+      await settleOrphanCopy({ removeFiles, copyPath: copy, copyDirectory: dir, settingsDatabasePaths: [], platform }),
+    ).toBe("absent");
   });
 
   it("refuses a copy file that was written long after its record: something uses it, it is not an orphan", async () => {
@@ -350,6 +362,7 @@ describe("settleOrphanCopy containment", () => {
     const recordWritten = new Date(Date.now() - 3_600_000).toISOString();
     expect(
       await settleOrphanCopy({
+        removeFiles,
         copyPath: copy,
         copyDirectory: dir,
         settingsDatabasePaths: [],
@@ -360,6 +373,7 @@ describe("settleOrphanCopy containment", () => {
     expect(await readdir(dir)).toEqual(["work-intelligence-local.sqlite"]);
     expect(
       await settleOrphanCopy({
+        removeFiles,
         copyPath: copy,
         copyDirectory: dir,
         settingsDatabasePaths: [],
@@ -377,9 +391,9 @@ describe("settleOrphanCopy containment", () => {
     const traversal = path.join(dir, "..", path.basename(other), "work-intelligence-local.sqlite");
     for (const file of [outside, wrongName]) await writeFile(file, "precious");
     for (const copyPath of [outside, wrongName, traversal, "relative.sqlite", ""]) {
-      expect(await settleOrphanCopy({ copyPath, copyDirectory: dir, settingsDatabasePaths: [], platform })).toBe(
-        "refused",
-      );
+      expect(
+        await settleOrphanCopy({ removeFiles, copyPath, copyDirectory: dir, settingsDatabasePaths: [], platform }),
+      ).toBe("refused");
     }
     expect(await readdir(other)).toEqual(["work-intelligence-local.sqlite"]);
     expect(await readdir(dir)).toEqual(["notes.sqlite"]);
@@ -391,18 +405,24 @@ describe("settleOrphanCopy containment", () => {
     const dir = await copyFolder();
     const folder = path.join(dir, "work-intelligence-local.sqlite");
     await mkdir(folder);
-    expect(await settleOrphanCopy({ copyPath: folder, copyDirectory: dir, settingsDatabasePaths: [], platform })).toBe(
-      "refused",
-    );
+    expect(
+      await settleOrphanCopy({
+        removeFiles,
+        copyPath: folder,
+        copyDirectory: dir,
+        settingsDatabasePaths: [],
+        platform,
+      }),
+    ).toBe("refused");
     if (process.platform === "win32") return;
     const target = await copyFolder();
     const precious = path.join(target, "precious.txt");
     await writeFile(precious, "x");
     const link = path.join(dir, "work-intelligence-local-2.sqlite");
     await symlink(precious, link);
-    expect(await settleOrphanCopy({ copyPath: link, copyDirectory: dir, settingsDatabasePaths: [], platform })).toBe(
-      "refused",
-    );
+    expect(
+      await settleOrphanCopy({ removeFiles, copyPath: link, copyDirectory: dir, settingsDatabasePaths: [], platform }),
+    ).toBe("refused");
     expect(await readdir(target)).toEqual(["precious.txt"]);
   });
 });
