@@ -1587,12 +1587,12 @@ describe("Work Intelligence MCP server", () => {
       }),
     ).toMatchObject({ outcome: "outstanding_cleanup_request_active", request: { id: created.request.id } });
 
-    const listed = await callJson<{ outcome: string; requests: Array<{ id: string }> }>(
+    const listed = await callJson<{ outcome: string; items: Array<{ id: string }> }>(
       client,
       "work_list_outstanding_cleanup_requests",
-      { projectId: project.id, pageSize: 5 },
+      { projectId: project.id },
     );
-    expect(listed).toMatchObject({ outcome: "outstanding_cleanup_requests", requests: [{ id: created.request.id }] });
+    expect(listed).toMatchObject({ outcome: "outstanding_cleanup_requests", items: [{ id: created.request.id }] });
     const context = await callJson<{
       outcome: string;
       items: Array<{ id: string; sourceSessionId: string; stale: boolean }>;
@@ -1614,7 +1614,6 @@ describe("Work Intelligence MCP server", () => {
 
     const unknownField = await callMcpOperation(client, "work_list_outstanding_cleanup_requests", {
       projectId: project.id,
-      pageSize: 5,
       unexpectedFilter: true,
     });
     expect(unknownField.isError).toBe(true);

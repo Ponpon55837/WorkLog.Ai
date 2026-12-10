@@ -83,10 +83,16 @@ export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
 import { cursorSchema } from "./cursor.js";
-import { KNOWLEDGE_ITEMS_PAGE_LIMIT, SESSION_DIGESTS_PAGE_LIMIT } from "./agent-page-limits.js";
+import {
+  CLEANUP_REQUESTS_PAGE_LIMIT,
+  KNOWLEDGE_ITEMS_PAGE_LIMIT,
+  SESSION_DIGESTS_PAGE_LIMIT,
+} from "./agent-page-limits.js";
 export { cursorSchema } from "./cursor.js";
 export {
+  CLEANUP_REQUESTS_PAGE_LIMIT,
   KNOWLEDGE_ITEMS_PAGE_LIMIT,
+  LIGHTEST_CLEANUP_REQUEST,
   LIGHTEST_KNOWLEDGE_ITEM,
   LIGHTEST_SESSION_DIGEST,
   SESSION_DIGESTS_PAGE_LIMIT,
@@ -1805,10 +1811,18 @@ export const outstandingCleanupRequestQuerySchema = z.object({
   page: cleanupPageSchema,
   pageSize: z.number().int().min(1).max(100).optional(),
 });
-export const mcpOutstandingCleanupRequestQuerySchemaBase = outstandingCleanupRequestQuerySchema.extend({
-  projectRoot: z.string().trim().min(1).max(1_000).optional(),
-  pageSize: z.number().int().min(1).max(5).optional(),
-});
+/**
+ * The Agent's read of the requests: by cursor only. `limit` is at most L = floor((B - F) / w_min), the most requests one
+ * answer can hold (`CLEANUP_REQUESTS_PAGE_LIMIT`); without it a page is filled up to the answer's budget.
+ */
+export const mcpOutstandingCleanupRequestQuerySchemaBase = outstandingCleanupRequestQuerySchema
+  .omit({ page: true, pageSize: true })
+  .extend({
+    projectRoot: z.string().trim().min(1).max(1_000).optional(),
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+    limit: z.number().int().min(1).max(CLEANUP_REQUESTS_PAGE_LIMIT).optional(),
+  })
+  .strict();
 export const mcpOutstandingCleanupRequestQuerySchema = mcpOutstandingCleanupRequestQuerySchemaBase.refine(
   (value) => !(value.projectRoot && value.projectId),
   { message: "Provide projectRoot or projectId, not both." },

@@ -4,10 +4,12 @@ import {
   KEYSET_CURSOR_SHAPES,
   KNOWLEDGE_KINDS,
   KNOWLEDGE_STATUSES,
+  OUTSTANDING_CLEANUP_REQUEST_STATUSES,
   VERIFICATION_STATUSES,
   itemWeight,
   listFrameLength,
   type CompactKnowledgeItem,
+  type OutstandingCleanupRequest,
   type SessionDigest,
 } from "@work-intelligence/core";
 
@@ -61,4 +63,24 @@ export const LIGHTEST_KNOWLEDGE_ITEM: Omit<CompactKnowledgeItem, "projectId" | "
 export const KNOWLEDGE_ITEMS_PAGE_LIMIT = Math.floor(
   (AGENT_ANSWER_CHARACTERS - listFrameLength("knowledge", KEYSET_CURSOR_SHAPES.knowledgeList)) /
     itemWeight(LIGHTEST_KNOWLEDGE_ITEM),
+);
+
+/**
+ * The lightest cleanup request: an empty ID, the shortest status, its time at the one stored width, no completion time
+ * and every count 0, with the project read once at the top.
+ * @internal test-only: exported for the test that holds the MCP's request form to it.
+ */
+export const LIGHTEST_CLEANUP_REQUEST: Omit<OutstandingCleanupRequest, "projectId" | "projectName"> = {
+  id: "",
+  status: shortestOf(OUTSTANDING_CLEANUP_REQUEST_STATUSES) as OutstandingCleanupRequest["status"],
+  requestedAt: INSTANT_LAYOUT,
+  itemCount: 0,
+  examinedCount: 0,
+  proposalCount: 0,
+};
+
+/** L of `work_list_outstanding_cleanup_requests`: `floor((B - F) / w_min)`, F the smallest frame, w_min the lightest request. */
+export const CLEANUP_REQUESTS_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS - listFrameLength("outstanding_cleanup_requests", KEYSET_CURSOR_SHAPES.cleanupRequests)) /
+    itemWeight(LIGHTEST_CLEANUP_REQUEST),
 );

@@ -3306,6 +3306,19 @@ export interface OutstandingCleanupRequestQuery {
   pageSize?: number;
 }
 
+/**
+ * The Agent's read of the cleanup requests, by cursor only: `cursor` continues the list and `limit` caps one page, which
+ * `budget` cuts by its answer's size (`AnswerBudget`; its frame is the scoped read's project).
+ */
+export interface OutstandingCleanupRequestCursorQuery extends Omit<
+  OutstandingCleanupRequestQuery,
+  "page" | "pageSize"
+> {
+  cursor?: string;
+  limit?: number;
+  budget?: AnswerBudget<OutstandingCleanupRequest>;
+}
+
 export interface OutstandingCleanupContextQuery {
   requestId?: string;
   projectRoot?: string;
@@ -3433,6 +3446,20 @@ export type RequestOutstandingCleanupResult =
   | KnowledgeCandidateSkippedResult;
 export type OutstandingCleanupRequestListResult =
   | { outcome: "outstanding_cleanup_requests"; requests: OutstandingCleanupRequest[]; pageInfo: PageInfo }
+  | ProjectIdSkippedResult
+  | KnowledgeCandidateSkippedResult;
+/**
+ * The requests newest first, `(requestedAt, walk_seq)` descending: a read that follows `completeness.nextCursor` lists
+ * every request that stays in its filter exactly once (`requestedAt` is written once). `project` names a scoped read's
+ * project.
+ */
+export type OutstandingCleanupRequestCursorResult =
+  | ({
+      outcome: "outstanding_cleanup_requests";
+      items: OutstandingCleanupRequest[];
+      completeness: Completeness;
+    } & Pick<ListFrame, "project">)
+  | { outcome: "invalid_cursor"; reason: string }
   | ProjectIdSkippedResult
   | KnowledgeCandidateSkippedResult;
 export type OutstandingCleanupContextResult =

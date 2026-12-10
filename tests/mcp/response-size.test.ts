@@ -1252,16 +1252,15 @@ describe("synthetic MCP response-size baseline", () => {
     const requestsPayload = await serializedMcpPayload(client, "work_list_outstanding_cleanup_requests", {
       projectId,
       status: "pending",
-      page: 1,
-      pageSize: 5,
     });
     const requests = requestsPayload.value as {
-      requests: Array<{ id: string; itemCount: number; status: string }>;
-      pageInfo: { total: number };
+      items: Array<{ id: string; itemCount: number; status: string }>;
+      completeness?: unknown;
     };
     expect(requestsPayload.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingCleanupRequestPage);
-    expect(requests.pageInfo.total).toBe(1);
-    expect(requests.requests).toEqual([
+    // A complete list carries no completeness.
+    expect(requests.completeness).toBeUndefined();
+    expect(requests.items).toEqual([
       expect.objectContaining({ id: created.request.id, itemCount: 5, status: "pending" }),
     ]);
 

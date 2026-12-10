@@ -23,6 +23,7 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   outstanding_items: ["walk_seq"],
   session_links: ["walk_seq"],
   evidence: ["walk_seq"],
+  outstanding_cleanup_requests: ["walk_seq"],
 };
 /** The search and related-work marks an update of a row leaves, by table, and how many (one per marking trigger). */
 const MARKS: Readonly<Record<string, { sql: string; count: number }>> = {
@@ -54,7 +55,10 @@ function sampleCopy(): string {
   return path;
 }
 
-/** The schema-46 sample upgraded, with a row in every stamped table (the sample has no Agent review item or feedback). */
+/**
+ * The schema-46 sample upgraded, with a row in every stamped table (the sample has no Agent review item, feedback or
+ * cleanup request).
+ */
 function upgradedSample(): DatabaseSync {
   const store = new WorkIntelligenceStore(sampleCopy());
   stores.push(store);
@@ -77,6 +81,10 @@ function upgradedSample(): DatabaseSync {
     `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, kind, occurred_at)
      VALUES ('feedback-1', ?, ?, 'manual_confirm', ?)`,
   ).run(knowledgeId, projectId, TIME);
+  db.prepare(
+    `INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, item_count)
+     VALUES ('cleanup-1', ?, 'cleanup-key-1', 'completed', ?, 0)`,
+  ).run(projectId, TIME);
   // Rows are deleted and written again below; what is under test is the triggers, not the references.
   db.exec("PRAGMA foreign_keys = OFF");
   return db;

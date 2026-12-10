@@ -401,4 +401,5 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   knowledge_feedback: ["walk_seq"],
   knowledge_page_versions: ["walk_seq"],
   outstanding_items: ["walk_seq"],
+  outstanding_cleanup_requests: ["walk_seq"],
 };
