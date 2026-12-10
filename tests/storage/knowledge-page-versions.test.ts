@@ -276,7 +276,8 @@ describe("page version list snapshot", () => {
     db.prepare = ((sql: string) => {
       const statement = original(sql);
       if (!pattern.test(sql)) return statement;
-      for (const method of ["all", "get"] as const) {
+      // Keyset pages pull their rows with `iterate` (`takePage`).
+      for (const method of ["all", "get", "iterate"] as const) {
         const read = statement[method].bind(statement) as (...values: never[]) => unknown;
         (statement as unknown as Record<string, unknown>)[method] = (...values: never[]) => {
           seen.push(db.isTransaction);

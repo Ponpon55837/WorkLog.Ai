@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
-import { isCalendarRangeIssue } from "@work-intelligence/core";
+import {
+  AGENT_ANSWER_CHARACTERS,
+  isCalendarRangeIssue,
+  itemWeight,
+  KEYSET_CURSOR_SHAPES,
+  listFrameLength,
+  type AgentOutstandingItem,
+  type OutstandingItem,
+} from "@work-intelligence/core";
 import { z } from "zod";
 import {
   attachDiagramInputSchema,
@@ -185,35 +193,6 @@ interface ToolDispatcherDefinition {
   annotations: ToolAnnotations;
 }
 
-type OutstandingItemListPage = Extract<
-  ReturnType<WorkIntelligenceStore["listOutstandingItems"]>,
-  { outcome: "outstanding_items" }
->;
-type OutstandingItemTruncationMarker =
-  | "projectNameTruncated"
-  | "sourceSessionTitleTruncated"
-  | "sourceSessionCompletedAtTruncated"
-  | "textTruncated"
-  | "createdAtTruncated"
-  | "updatedAtTruncated";
-type OutstandingItemDisplayKey =
-  "projectName" | "sourceSessionTitle" | "sourceSessionCompletedAt" | "text" | "createdAt" | "updatedAt";
-interface OutstandingItemDisplayField {
-  key: OutstandingItemDisplayKey;
-  marker: OutstandingItemTruncationMarker;
-}
-type OutstandingItemResponseItem = OutstandingItemListPage["items"][number] &
-  Partial<Record<OutstandingItemTruncationMarker, true>>;
-type OutstandingItemsResponse = Omit<OutstandingItemListPage, "items"> & {
-  items: OutstandingItemResponseItem[];
-  responseBudget?: {
-    limit: number;
-    omittedCount: number;
-    omissions: Array<{ rowOnPage: number; reason: string }>;
-    readWith: "Web UI or project export";
-  };
-};
-
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
 const COMPACT_KNOWLEDGE_VIEW = {
   view: "compact",
@@ -222,7 +201,6 @@ const COMPACT_KNOWLEDGE_VIEW = {
 // work_recall keeps each hit's matched fields in strength order up to this many (there are 11 possible names).
 const RECALL_MATCHED_IN_LIMIT = 4;
 const OUTSTANDING_ITEM_TEXT_LENGTH = 4_000;
-const OUTSTANDING_ITEM_RESPONSE_LIMIT = 30_000;
 const DATABASE_UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, string> = {
   busy: "DATABASE_BUSY",
   read_only: "DATABASE_READ_ONLY",
@@ -231,14 +209,6 @@ const DATABASE_UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, string> = {
 const SOURCE_SUPPORT_TOOLS = new Set(["work_recall", "work_search", "work_get_context"]);
 const SOURCE_SUPPORT_GUIDANCE =
   "After reading the full source, cite it only if it directly supports the answer; otherwise say 資料不足 and do not infer from wording, confidence, rank, or recency.";
-const OUTSTANDING_ITEM_DISPLAY_FIELDS: readonly OutstandingItemDisplayField[] = [
-  { key: "projectName", marker: "projectNameTruncated" },
-  { key: "sourceSessionTitle", marker: "sourceSessionTitleTruncated" },
-  { key: "sourceSessionCompletedAt", marker: "sourceSessionCompletedAtTruncated" },
-  { key: "text", marker: "textTruncated" },
-  { key: "createdAt", marker: "createdAtTruncated" },
-  { key: "updatedAt", marker: "updatedAtTruncated" },
-];
 const ADDITIVE_IDEMPOTENT: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
@@ -288,102 +258,19 @@ const TOOL_DISPATCHERS: readonly ToolDispatcherDefinition[] = [
   },
 ];
 
-function serializedResponseLength(value: unknown): number {
-  return JSON.stringify(value)?.length ?? 0;
-}
-
-function budgetOutstandingItemsResponse(result: OutstandingItemListPage): OutstandingItemsResponse {
-  const items = result.items.map((item): OutstandingItemResponseItem => {
-    const boundedText = truncateAtCodeUnitLimit(item.text, OUTSTANDING_ITEM_TEXT_LENGTH);
-    return {
-      ...item,
-      text: boundedText.text,
-      ...(boundedText.truncated ? { textTruncated: true } : {}),
-    };
-  });
-  const response: OutstandingItemsResponse = { ...result, items };
-  if (serializedResponseLength(response) <= OUTSTANDING_ITEM_RESPONSE_LIMIT) return response;
-
-  const maximumDisplayLength = Math.max(
-    0,
-    ...items.flatMap((item) => OUTSTANDING_ITEM_DISPLAY_FIELDS.map(({ key }) => item[key].length)),
-  );
-  const applyDisplayLimit = (limit: number): OutstandingItemResponseItem[] =>
-    items.map((source) => {
-      const bounded = { ...source };
-      for (const field of OUTSTANDING_ITEM_DISPLAY_FIELDS) {
-        const shortened = truncateAtCodeUnitLimit(source[field.key], limit);
-        bounded[field.key] = shortened.text;
-        if (shortened.truncated || source[field.marker] === true) {
-          bounded[field.marker] = true;
-        } else {
-          delete bounded[field.marker];
-        }
-      }
-      return bounded;
-    });
-
-  response.items = applyDisplayLimit(0);
-  if (serializedResponseLength(response) <= OUTSTANDING_ITEM_RESPONSE_LIMIT) {
-    let low = 0;
-    let high = maximumDisplayLength;
-    let bestLimit = 0;
-    while (low <= high) {
-      const candidateLimit = Math.floor((low + high) / 2);
-      response.items = applyDisplayLimit(candidateLimit);
-      if (serializedResponseLength(response) <= OUTSTANDING_ITEM_RESPONSE_LIMIT) {
-        bestLimit = candidateLimit;
-        low = candidateLimit + 1;
-      } else {
-        high = candidateLimit - 1;
-      }
-    }
-    response.items = applyDisplayLimit(bestLimit);
-    return response;
-  }
-
-  const remainingItems = response.items.map((item, index) => ({ item, index }));
-  const omittedRows: Array<{ rowOnPage: number; reason: string }> = [];
-  const updateBudgetOmissions = (): void => {
-    response.responseBudget = {
-      limit: OUTSTANDING_ITEM_RESPONSE_LIMIT,
-      omittedCount: omittedRows.length,
-      omissions: [...omittedRows].sort((left, right) => left.rowOnPage - right.rowOnPage),
-      readWith: "Web UI or project export",
-    };
+/**
+ * An outstanding item as the Agent reads it: its text up to 4,000 characters (`textTruncated` when cut; storage keeps
+ * the whole text), and without the project fields when the read names its project once at the top.
+ * @internal test-only: exported for the test that holds it to the lightest item `limit` is derived from.
+ */
+export function agentOutstandingItem(item: OutstandingItem, projectAtTop: boolean): AgentOutstandingItem {
+  const boundedText = truncateAtCodeUnitLimit(item.text, OUTSTANDING_ITEM_TEXT_LENGTH);
+  const bounded = {
+    ...item,
+    text: boundedText.text,
+    ...(boundedText.truncated ? { textTruncated: true as const } : {}),
   };
-
-  while (serializedResponseLength(response) > OUTSTANDING_ITEM_RESPONSE_LIMIT && remainingItems.length > 0) {
-    let largestItemIndex = 0;
-    let largestItemSize = -1;
-    remainingItems.forEach(({ item }, index) => {
-      const itemSize = serializedResponseLength(item);
-      if (itemSize > largestItemSize) {
-        largestItemIndex = index;
-        largestItemSize = itemSize;
-      }
-    });
-    const [omitted] = remainingItems.splice(largestItemIndex, 1);
-    if (!omitted) break;
-    omittedRows.push({
-      rowOnPage: omitted.index + 1,
-      reason: "Stable identifiers alone exceed the 30,000-code-unit MCP response limit.",
-    });
-    response.items = remainingItems.map(({ item }) => item);
-    updateBudgetOmissions();
-  }
-
-  if (serializedResponseLength(response) > OUTSTANDING_ITEM_RESPONSE_LIMIT) {
-    response.items = [];
-    for (const { index } of remainingItems) {
-      omittedRows.push({
-        rowOnPage: index + 1,
-        reason: "Stable identifiers alone exceed the 30,000-code-unit MCP response limit.",
-      });
-    }
-    updateBudgetOmissions();
-  }
-  return response;
+  return projectAtTop ? withoutProjectFields(bounded) : bounded;
 }
 
 function dispatcherForAnnotations(annotations: ToolAnnotations): ToolDispatcherDefinition {
@@ -939,19 +826,34 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_outstanding_items", {
     title: "List outstanding work items",
     description:
-      "List source-linked nextSteps items from tracked Sessions, newest source Session first. status defaults to pending and may select completed or not_needed; pageSize defaults to 5 and is capped at 5. The serialized response is capped at 30,000 JavaScript characters; display text, title, project name, and timestamps may be shortened and carry a matching Truncated flag, while identifiers remain complete. If an identifier alone cannot fit, responseBudget lists its row on this page and points to the Web UI or project export; pageInfo remains available. With projectRoot, the project appears once as project { id, name } instead of on every item. A text up to 4,000 characters is returned unchanged when the response fits. This is read-only; update status in the Web UI, and only resolve pending items you verified as completed by passing their ids to work_finalize_session. A projectRoot is policy-gated before reading; untracked projects are skipped quietly.",
+      "List source-linked nextSteps items from tracked Sessions in arrival order, oldest first. status defaults to pending and may select completed or not_needed. Each page is filled up to the answer's size (about 24,000 characters), so its item count varies; limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every item that stays in the list is listed exactly once, even while you close items between pages, and items added meanwhile appear at the end. total (the exact count) comes with the first page only. With projectRoot, the project appears once as project { id, name } instead of on every item. text is up to 4,000 characters (textTruncated when cut; storage keeps the whole text). This is read-only; update status in the Web UI, and only resolve pending items you verified as completed by passing their ids to work_finalize_session. A projectRoot is policy-gated before reading; untracked projects are skipped quietly.",
     inputShape: mcpOutstandingItemListQuerySchema.shape,
     schema: mcpOutstandingItemListQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid outstanding item query.",
     run: (input) => {
-      const result = store.listOutstandingItems(input);
+      const projectAtTop = input.projectRoot !== undefined;
+      const result = store.walkOutstandingItems({
+        ...input,
+        budget: {
+          capacity: AGENT_ANSWER_CHARACTERS,
+          frame: (frame) =>
+            listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds, {
+              ...(projectAtTop && frame.project ? { project: frame.project } : {}),
+              ...(frame.total === undefined ? {} : { total: frame.total }),
+            }),
+          weigh: (item) => itemWeight(agentOutstandingItem(item, projectAtTop)),
+        },
+      });
       if (result.outcome !== "outstanding_items") return result;
-      const response = budgetOutstandingItemsResponse(result);
-      if (!input.projectRoot || response.items.some((item) => item.projectNameTruncated)) return response;
-      const { project, items } = hoistItemProject(response.items);
-      const { outcome, ...page } = response;
-      return { outcome, ...(project ? { project } : {}), ...page, items };
+      const { outcome, project, items, completeness, total } = result;
+      return {
+        outcome,
+        ...(projectAtTop && project ? { project } : {}),
+        items: items.map((item) => agentOutstandingItem(item, projectAtTop)),
+        completeness,
+        ...(total === undefined ? {} : { total }),
+      };
     },
   });
 
@@ -1052,7 +954,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_context", {
     title: "Get work context",
     description:
-      'Return recent tracked-project digests, metadataFollowUps counts, pending Agent requests, the server clock, and MCP build status. pendingOutstandingItems lists at most 5 pending nextSteps items (source Session id, title, completion time, text capped at 500 characters) with total, omitted, and truncation counts; work_list_outstanding_items reads the complete paged list, including completed and not_needed. Pass task and/or paths for task-first relevant Knowledge, decisions, Sessions with open items, hotspots, and matching Knowledge-page sections. Pass the files you plan to change as paths at the start, and again (or use work_get_file_history) when more files become known: Knowledge scoped to files (appliesTo) is matched through paths; without paths, only Knowledge covering files that similar Sessions changed is offered as inferred supplements (not evidence). conventions (id, title; at most 5) are user-confirmed project conventions: read them with work_get_knowledge_history before planning. relevant.outstandingItems holds at most 5 ranked pointers (id, sourceSessionId, text capped at 240 characters) with total/omitted counts. linkedSessionIds (Sessions you will link) adds relevant.continuedOutstandingItems, their pending items. relevant.confidence is "none", "low", or "high" by how well results match the query or paths; when "none", relevant.knowledge and relevant.sessions are empty and must not be used as evidence. relevant.knowledgeConfidence rates Knowledge alone; "none" does not mean none applies. The response is size-capped: check omitted, whose readWith names the tool that reads the full record (work_get_session, work_search_knowledge, or work_get_knowledge_page_context; reading-records guide). With projectRoot, the project policy gate is checked first and this call is the tracking check: a tracked project returns tracked: true with the context; a non-tracked or missing root returns only outcome "skipped", tracked: false, reason, and server, with no project data (an unregistered root may add matchingProjects hints).',
+      'Return recent tracked-project digests, metadataFollowUps counts, pending Agent requests, the server clock, and MCP build status. pendingOutstandingItems lists at most 5 pending nextSteps items (source Session id, title, completion time, text capped at 500 characters) with total, omitted, and truncation counts; work_list_outstanding_items walks the complete list by cursor, including completed and not_needed. Pass task and/or paths for task-first relevant Knowledge, decisions, Sessions with open items, hotspots, and matching Knowledge-page sections. Pass the files you plan to change as paths at the start, and again (or use work_get_file_history) when more files become known: Knowledge scoped to files (appliesTo) is matched through paths; without paths, only Knowledge covering files that similar Sessions changed is offered as inferred supplements (not evidence). conventions (id, title; at most 5) are user-confirmed project conventions: read them with work_get_knowledge_history before planning. relevant.outstandingItems holds at most 5 ranked pointers (id, sourceSessionId, text capped at 240 characters) with total/omitted counts. linkedSessionIds (Sessions you will link) adds relevant.continuedOutstandingItems, their pending items. relevant.confidence is "none", "low", or "high" by how well results match the query or paths; when "none", relevant.knowledge and relevant.sessions are empty and must not be used as evidence. relevant.knowledgeConfidence rates Knowledge alone; "none" does not mean none applies. The response is size-capped: check omitted, whose readWith names the tool that reads the full record (work_get_session, work_search_knowledge, or work_get_knowledge_page_context; reading-records guide). With projectRoot, the project policy gate is checked first and this call is the tracking check: a tracked project returns tracked: true with the context; a non-tracked or missing root returns only outcome "skipped", tracked: false, reason, and server, with no project data (an unregistered root may add matchingProjects hints).',
     inputShape: contextQuerySchema.shape,
     schema: contextQuerySchema,
     annotations: READ_ONLY,

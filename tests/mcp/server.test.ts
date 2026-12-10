@@ -1836,13 +1836,14 @@ describe("Work Intelligence MCP server", () => {
         text: string;
         status: string;
       }>;
-      pageInfo: { total: number };
+      total: number;
     }>(client, "work_list_outstanding_items", { projectRoot: root });
     expect(await operationAnnotations(client, "work_list_outstanding_items")).toMatchObject({
       readOnlyHint: true,
       openWorldHint: false,
     });
-    expect(listed).toMatchObject({ outcome: "outstanding_items", pageInfo: { total: 1 } });
+    expect(listed).toMatchObject({ outcome: "outstanding_items", total: 1 });
+    expect(listed).not.toHaveProperty("pageInfo");
     expect(listed.project).toEqual({ id: project.id, name: "Outstanding item project" });
     expect(listed.items[0]).not.toHaveProperty("projectId");
     expect(listed.items[0]).not.toHaveProperty("projectName");
@@ -1913,7 +1914,7 @@ describe("Work Intelligence MCP server", () => {
     expect(resolved).not.toHaveProperty("outstandingItemWarnings");
     expect(
       await callJson(client, "work_list_outstanding_items", { projectRoot: root, status: "pending" }),
-    ).toMatchObject({ outcome: "outstanding_items", items: [], pageInfo: { total: 0 } });
+    ).toMatchObject({ outcome: "outstanding_items", items: [], total: 0 });
     expect(
       await callJson<{ items: Array<{ id: string; text: string; status: string }> }>(
         client,

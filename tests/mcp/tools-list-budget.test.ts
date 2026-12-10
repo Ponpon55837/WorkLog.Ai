@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { OUTSTANDING_ITEMS_PAGE_LIMIT } from "../../packages/core/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 
@@ -292,16 +293,21 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     const outstandingItems = sections.get("work_list_outstanding_items") ?? "";
     expect(outstandingItems).toContain("This is read-only");
     expect(outstandingItems).toContain("projectRoot is policy-gated before reading");
-    expect(outstandingItems).toContain("pageSize defaults to 5 and is capped at 5");
+    expect(outstandingItems).toContain(
+      "When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete",
+    );
+    expect(outstandingItems).not.toContain("capped at 5");
     expect(contractSchema(outstandingItems).properties).toHaveProperty("projectRoot");
     const outstandingProperties = contractSchema(outstandingItems).properties as Record<string, unknown>;
-    expect(outstandingProperties.pageSize).toMatchObject({ minimum: 1, maximum: 5, default: 5 });
-    expect(outstandingProperties).not.toHaveProperty("projectId");
+    // L = floor((B - F) / w_min), computed from the item's shape, not written down.
+    expect(outstandingProperties.limit).toMatchObject({ minimum: 1, maximum: OUTSTANDING_ITEMS_PAGE_LIMIT });
+    expect(outstandingProperties).toHaveProperty("cursor");
+    for (const retired of ["projectId", "page", "pageSize"]) expect(outstandingProperties).not.toHaveProperty(retired);
 
     const context = sections.get("work_get_context") ?? "";
     expect(context).toContain("pendingOutstandingItems lists at most 5 pending nextSteps items (source Session id");
     expect(context).toContain("text capped at 500 characters");
-    expect(context).toContain("work_list_outstanding_items reads the complete paged list");
+    expect(context).toContain("work_list_outstanding_items walks the complete list by cursor");
 
     const sessionMetadata = sections.get("work_update_session_metadata") ?? "";
     expect(sessionMetadata).toContain("A changedFileChanges entry with status=renamed must include previousPath.");
@@ -403,10 +409,19 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(resultText(outstandingScope)).toContain("Unknown argument(s): projectId");
 
     const oversizedOutstandingPage = await callOperation(client, "work_read", "work_list_outstanding_items", {
-      pageSize: 6,
+      limit: OUTSTANDING_ITEMS_PAGE_LIMIT + 1,
     });
     expect(oversizedOutstandingPage.isError).toBe(true);
     expect(resultText(oversizedOutstandingPage)).toContain("Invalid outstanding item query.");
+
+    // Page numbers are retired for the Agent's walk: the refusal names the cursor and where it comes from.
+    for (const retired of [{ page: 2 }, { pageSize: 5 }]) {
+      const pageNumber = await callOperation(client, "work_read", "work_list_outstanding_items", retired);
+      expect(pageNumber.isError).toBe(true);
+      expect(resultText(pageNumber)).toContain(`Unknown argument(s): ${Object.keys(retired)[0]}`);
+    }
+    const retiredPage = await callOperation(client, "work_read", "work_list_outstanding_items", { page: 2 });
+    expect(resultText(retiredPage)).toContain("use `cursor` (the previous page's `completeness.nextCursor`");
 
     const nested = await callOperation(client, "work_write_idempotent", "work_finalize_session", {
       projectRoot: PROJECT_ROOT,

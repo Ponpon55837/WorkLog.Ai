@@ -4,13 +4,14 @@ import type {
   BatchUpdateOutstandingItemStatusInput,
   BatchUpdateOutstandingItemStatusResult,
   FinalizeSessionInput,
-  ListOutstandingItemIdsInput,
+  ListOutstandingItemWalkInput,
   ListOutstandingItemsInput,
   OutstandingItem,
   OutstandingItemClosedBy,
   OutstandingItemEventSource,
   OutstandingItemIdsResult,
   OutstandingItemListQueryResult,
+  OutstandingItemWalkResult,
   OutstandingItemRejectionCode,
   OutstandingItemRejectionReason,
   OutstandingItemSyncSummary,
@@ -48,7 +49,7 @@ import { normalizePath, parseQueryWords } from "./search-text.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
-import { runKeyset } from "./query/keyset.js";
+import { runKeysetMerged } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
 import {
   byIdList,
@@ -56,6 +57,7 @@ import {
   perTrackedProjectRow,
   PROJECT_NAME_SQL,
   SESSION_COLUMN_SQL,
+  TRACKED_PROJECT_IDS_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { OUTSTANDING_BY_WALK, type WalkKeyRow } from "./query/keyset-specs.js";
@@ -89,6 +91,9 @@ type OutstandingItemRow = {
   created_at: string;
   updated_at: string;
 };
+
+/** A row of the walk: the item's columns (the IDs projection reads only `id`) and its key. */
+type WalkedItemRow = OutstandingItemRow & WalkKeyRow;
 
 type OutstandingWarnings = NonNullable<
   Extract<ResolveOutstandingItemsResult, { outcome: "outstanding_items_resolved" }>["outstandingItemWarnings"]
@@ -281,6 +286,15 @@ function baseSelect(
               WHERE s.id = i.source_session_id AND s.project_id = i.project_id AND s.voided_at IS NULL ${sessionWhere}) = 1`;
 }
 
+/** The parameters of a `sessions` walk: its own conditions first, the project id leading them (`baseSelect`). */
+function sessionsParameters(scope: {
+  projectId?: string;
+  sessionParams: Array<string | number>;
+  itemParams: Array<string | number>;
+}): Array<string | number> {
+  return scope.projectId === undefined ? [] : [scope.projectId, ...scope.sessionParams, ...scope.itemParams];
+}
+
 function appendEvent(
   db: DatabaseSync,
   itemId: string,
@@ -304,16 +318,20 @@ export class OutstandingItemService {
     private readonly dependencies: OutstandingItemDependencies,
   ) {}
 
-  /** The tracked project, status, closer and date filter that `list` and `listIds` share. */
+  /** The tracked project, status, closer and date filter that `list` and `walk` share. */
   private resolveScope(input: Omit<ListOutstandingItemsInput, "page" | "pageSize">):
     | {
         where: string;
         itemWhere: string;
+        /** `itemWhere` without the project: the conditions of one project's items once the project is bound. */
+        statusWhere: string;
         sessionWhere: string;
         params: Array<string | number>;
         itemParams: Array<string | number>;
+        statusParams: Array<string | number>;
         sessionParams: Array<string | number>;
         projectId?: string;
+        project?: { id: string; name: string };
         range?: CalendarRange;
       }
     | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult> {
@@ -323,6 +341,7 @@ export class OutstandingItemService {
         : undefined;
     if (range && isCalendarRangeIssue(range)) return range;
     let projectId = input.projectId;
+    let project: { id: string; name: string } | undefined;
     if (input.projectRoot) {
       const policy = this.dependencies.checkProjectRoot(input.projectRoot);
       if (!policy.allowed || !policy.project) {
@@ -343,6 +362,7 @@ export class OutstandingItemService {
         };
       }
       projectId = policy.project.id;
+      project = { id: policy.project.id, name: policy.project.name };
     } else if (projectId) {
       const policy = this.dependencies.checkProjectById(projectId);
       if (!policy.allowed || !policy.project) {
@@ -353,45 +373,54 @@ export class OutstandingItemService {
           reason: policy.reason ?? "Project recording is not enabled.",
         };
       }
+      project = { id: policy.project.id, name: policy.project.name };
     }
     const status = input.status ?? "pending";
     const closedBy = [...new Set(input.closedBy ?? [])];
     const completed = rangeClauses("s.completed_at", range);
-    const itemWhere = `${projectId ? "AND i.project_id = ?" : ""} AND i.status = ?
+    const statusWhere = `AND i.status = ?
       ${closedBy.length ? `AND (${CLOSED_BY_SQL}) IN (SELECT value FROM json_each(?))` : ""}`;
+    const itemWhere = `${projectId ? "AND i.project_id = ?" : ""} ${statusWhere}`;
     const sessionWhere = completed.clauses.map((clause) => `AND ${clause}`).join(" ");
-    const itemParams = [
-      ...(projectId ? [projectId] : []),
-      status,
-      ...(closedBy.length ? [JSON.stringify(closedBy)] : []),
-    ];
+    const statusParams = [status, ...(closedBy.length ? [JSON.stringify(closedBy)] : [])];
+    const itemParams = [...(projectId ? [projectId] : []), ...statusParams];
     return {
       where: `${itemWhere} ${sessionWhere}`,
       itemWhere,
+      statusWhere,
       sessionWhere,
       params: [...itemParams, ...completed.parameters],
       itemParams,
+      statusParams,
       sessionParams: completed.parameters,
       ...(projectId ? { projectId } : {}),
+      ...(project ? { project } : {}),
       ...(range ? { range } : {}),
     };
+  }
+
+  /**
+   * The exact number of items the scope matches: one project's count walks what its filter bounds, the Sessions of a
+   * completion range or else the project's items of the status (one index range each); across projects it walks the
+   * items of the status of each tracked project. O(matching items).
+   */
+  private countMatching(
+    scope: Exclude<ReturnType<OutstandingItemService["resolveScope"]>, { outcome: string }>,
+  ): number {
+    const countWalk = !scope.projectId ? "tracked" : scope.range ? "sessions" : "idx_outstanding_items_project_status";
+    return (
+      this.db
+        .prepare(baseSelect(scope.itemWhere, "COUNT(*) AS count", countWalk, scope.sessionWhere))
+        .get(...(countWalk === "sessions" ? sessionsParameters(scope) : scope.params)) as { count: number }
+    ).count;
   }
 
   public list(input: ListOutstandingItemsInput = {}): OutstandingItemListQueryResult {
     const scope = this.resolveScope(input);
     if ("outcome" in scope) return scope;
     const { params } = scope;
-    // One project's count walks what its filter bounds: the Sessions of a completion range, or else the project's items
-    // of the status (one index range each). Across projects it walks the items of the status of each tracked project.
-    const countWalk = !scope.projectId ? "tracked" : scope.range ? "sessions" : "idx_outstanding_items_project_status";
-    // The Sessions walk binds its own conditions first, the project id leading them (`baseSelect`).
-    const sessionsParams =
-      scope.projectId === undefined ? [] : [scope.projectId, ...scope.sessionParams, ...scope.itemParams];
-    const total = (
-      this.db
-        .prepare(baseSelect(scope.itemWhere, "COUNT(*) AS count", countWalk, scope.sessionWhere))
-        .get(...(countWalk === "sessions" ? sessionsParams : params)) as { count: number }
-    ).count;
+    const sessionsParams = sessionsParameters(scope);
+    const total = this.countMatching(scope);
     const pageInfo = createPageInfo(input.page, input.pageSize, total, 100);
     // One project's list walks its Sessions in display order. Across projects that walk would pass every Session of
     // every project before a rare status filled a page, so that list sorts the items of the status (Phase 3 moves the
@@ -423,10 +452,20 @@ export class OutstandingItemService {
   }
 
   /**
-   * Item IDs for a select-all that must reach every item that matched throughout the walk. The order is `walk_seq`, which no
-   * write changes, so completing, reopening or importing items between two pages cannot move a matching item across the cursor.
+   * The items that matched throughout a walk, each exactly once, in `walk_seq` order (keyset paging): `walk_seq` is
+   * assigned at insert and no write changes it, so completing, reopening or importing items between two pages cannot
+   * move a matching item across the cursor. One walk with two projections: the IDs of a select-all, or the items an
+   * Agent reads, whose page is cut by its answer's budget (`takePage`, next-fit on the prefix) and whose first page
+   * carries the exact total. Each project is read through `(project_id, status, walk_seq)`, and the projects of a read
+   * across them are merged lazily, so a page reads its rows, its look-ahead row and one head row per project: O(log N + k)
+   * per page, O(N + pages) for the whole walk; the total is O(matching items), on the first page only.
    */
-  public listIds(input: ListOutstandingItemIdsInput = {}): OutstandingItemIdsResult {
+  public walk(input: ListOutstandingItemWalkInput, projection: "ids"): OutstandingItemIdsResult;
+  public walk(input: ListOutstandingItemWalkInput, projection: "items"): OutstandingItemWalkResult;
+  public walk(
+    input: ListOutstandingItemWalkInput,
+    projection: "ids" | "items",
+  ): OutstandingItemIdsResult | OutstandingItemWalkResult {
     const scope = this.resolveScope(input);
     if ("outcome" in scope) return scope;
     // The cursor is bound to the filter as resolved here: a root and its project id name the same walk.
@@ -436,31 +475,51 @@ export class OutstandingItemService {
       closedBy: [...new Set(input.closedBy ?? [])],
       range: rangeFilterValue(scope.range) ?? null,
     };
-    const page = runKeyset<WalkKeyRow & { id: string }>(
+    const items = projection === "items";
+    // A cursor call continues the list alone; the total belongs to the first page.
+    const total = items && input.cursor === undefined ? this.countMatching(scope) : undefined;
+    const frame = { ...(scope.project ? { project: scope.project } : {}), ...(total === undefined ? {} : { total }) };
+    const answer = items ? input.budget : undefined;
+    const budget = answer && {
+      capacity: answer.capacity - answer.frame(frame),
+      weigh: (row: WalkedItemRow) => answer.weigh(toOutstandingItem(row)),
+    };
+    const columns = items
+      ? `${itemColumns(PROJECT_NAME_SQL("i"), (column) => SESSION_COLUMN_SQL("i", column, "source_session_id"))}, i.walk_seq AS walk_seq`
+      : "i.id AS id, i.walk_seq AS walk_seq";
+    const projects = scope.projectId
+      ? [scope.projectId]
+      : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id);
+    const page = runKeysetMerged<WalkedItemRow, string>(
       this.db,
       OUTSTANDING_BY_WALK,
-      { cursor: input.cursor, limit: input.limit, filter },
-      (plan) => ({
-        // One project's IDs walk its items in walk order on (project, status, walk_seq).
-        sql: `${
-          scope.projectId
-            ? baseSelect(
-                scope.itemWhere,
-                "i.id AS id, i.walk_seq AS walk_seq",
-                "idx_outstanding_items_project_status_walk",
-                scope.sessionWhere,
-              )
-            : baseSelect(scope.itemWhere, "i.id AS id, i.walk_seq AS walk_seq", "tracked", scope.sessionWhere)
-        } ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-        parameters: [...scope.params, ...plan.whereParameters],
+      { cursor: input.cursor, limit: input.limit, filter, ...(budget ? { budget } : {}) },
+      projects,
+      (plan, projectId) => ({
+        sql: `${baseSelect(
+          `AND i.project_id = ? ${scope.statusWhere}`,
+          columns,
+          "idx_outstanding_items_project_status_walk",
+          scope.sessionWhere,
+        )} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        parameters: [projectId, ...scope.statusParams, ...scope.sessionParams, ...plan.whereParameters],
       }),
     );
     if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    const timeZone = scope.range ? { timeZone: scope.range.timeZone } : {};
+    if (!items)
+      return {
+        outcome: "outstanding_item_ids",
+        itemIds: page.items.map((row) => row.id),
+        completeness: page.completeness,
+        ...timeZone,
+      };
     return {
-      outcome: "outstanding_item_ids",
-      itemIds: page.items.map((row) => row.id),
+      outcome: "outstanding_items",
+      ...frame,
+      items: page.items.map(toOutstandingItem),
       completeness: page.completeness,
-      ...(scope.range ? { timeZone: scope.range.timeZone } : {}),
+      ...timeZone,
     };
   }
 

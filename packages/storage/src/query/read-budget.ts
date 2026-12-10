@@ -45,6 +45,14 @@ export const READ_BUDGETS = {
     bytesFixed: 500,
     exactTotal: /^SELECT COUNT\(\*\) AS count FROM outstanding_items i\b/,
   },
+  // A later page of one project's items' walk, cut by its answer budget (the fixture's budget holds ten items while
+  // `limit` stays at the walk's largest): per item its row (the Session title, completion time and project name are
+  // read by key inside it); per partition (project) at most one head row the merge did not take. Fixed: the scope
+  // check, the database id and the look-ahead row; no exact total (first page only). Measured 13 rows and 2,866 bytes
+  // for 10 items at 40 Sessions, 14 rows and 3,106 bytes at 400; times 1.5 on the fixed part. The bytes per item follow
+  // the text: on the advisor's probe shape (80 to 320 characters, one item in 40 at 4,000) a page cut by the 24,000
+  // character answer read 19,118 bytes for 30 items (637 per item); times 1.5 (`outstanding-walk.test.ts`).
+  "outstanding.walk": { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 6, bytesPerItem: 960, bytesFixed: 800 },
   "agentReads.list": {
     rowsPerItem: 1,
     rowsFixed: 12,

@@ -14,6 +14,13 @@ const CONFUSED_KEY_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
   id: ["itemId", "requestId", "knowledgeId", "sessionId", "evidenceId", "pageId"],
   kind: ["itemKind", "status"],
   verdict: ["status"],
+  page: ["cursor"],
+  pageSize: ["limit"],
+};
+
+/** How to fill a key named in a hint, when its value comes from an earlier answer. */
+const CANDIDATE_SOURCE: Readonly<Record<string, string>> = {
+  cursor: "the previous page's `completeness.nextCursor`; read again until `completeness.state` is complete",
 };
 
 function confusedKeyHints(keys: readonly string[], accepted: readonly string[]): string[] {
@@ -22,7 +29,11 @@ function confusedKeyHints(keys: readonly string[], accepted: readonly string[]):
       (candidate) => accepted.includes(candidate),
     );
     return intended?.length
-      ? [`\`${key}\` is not a key here: use ${intended.map((name) => `\`${name}\``).join(" or ")}.`]
+      ? [
+          `\`${key}\` is not a key here: use ${intended
+            .map((name) => `\`${name}\`${Object.hasOwn(CANDIDATE_SOURCE, name) ? ` (${CANDIDATE_SOURCE[name]})` : ""}`)
+            .join(" or ")}.`,
+        ]
       : [];
   });
 }

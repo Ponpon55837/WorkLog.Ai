@@ -165,9 +165,11 @@ import type {
   BatchUpdateOutstandingItemStatusInput,
   BatchUpdateOutstandingItemStatusResult,
   ListOutstandingItemIdsInput,
+  ListOutstandingItemWalkInput,
   ListOutstandingItemsInput,
   OutstandingItemEventSource,
   OutstandingItemIdsResult,
+  OutstandingItemWalkResult,
   OutstandingItemListQueryResult,
   OutstandingItemStatus,
   UpdateOutstandingItemStatusResult,
@@ -1595,9 +1597,14 @@ export class WorkIntelligenceStore {
     return this.outstandingItems.list(input);
   }
 
-  /** Item IDs in ID order for a select-all walk; `completeness.nextCursor` continues it. */
+  /** Item IDs in walk order for a select-all; `completeness.nextCursor` continues it. */
   public listOutstandingItemIds(input: ListOutstandingItemIdsInput = {}): OutstandingItemIdsResult {
-    return this.outstandingItems.listIds(input);
+    return this.outstandingItems.walk(input, "ids");
+  }
+
+  /** The items in walk order, each page cut by `budget` when given; `completeness.nextCursor` continues it. */
+  public walkOutstandingItems(input: ListOutstandingItemWalkInput = {}): OutstandingItemWalkResult {
+    return this.outstandingItems.walk(input, "items");
   }
 
   public batchUpdateOutstandingItemStatus(

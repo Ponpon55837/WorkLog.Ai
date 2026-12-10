@@ -317,7 +317,9 @@ describe("keyset helper", () => {
     const rows = [{ id: "a", project_id: "p1", completed_at: "t", position: 0, seq: 0 }];
     const plan = planKeyset(makeSpec(), { filter: FILTER, limit: 3 }, SCOPE);
     if ("outcome" in plan) throw new Error("unexpected refusal");
-    expect(finishKeyset(makeSpec(), plan, rows, { filter: FILTER }, SCOPE).completeness).toEqual({ state: "complete" });
+    expect(finishKeyset(makeSpec(), plan, { items: rows }, { filter: FILTER }, SCOPE).completeness).toEqual({
+      state: "complete",
+    });
   });
 
   // Gate B3 (cursor half): a key time that is not a canonical instant is refused, so no page ends on a row whose cursor cannot be written.

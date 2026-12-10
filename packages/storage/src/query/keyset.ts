@@ -57,9 +57,20 @@ export interface KeysetQuery {
   readonly range?: KeyRange;
 }
 
-export interface KeysetRequest extends KeysetQuery {
+/**
+ * The response budget of one page: `capacity` is what the answer may hold besides its fixed part, `weigh` a row's size
+ * in that answer (its serialized length, not an estimate). The page is the longest prefix of the list whose weights sum
+ * to at most `capacity`, never fewer than one row: `k = max{ j <= limit : w1 + ... + wj <= capacity }`, `k >= 1`.
+ */
+interface KeysetBudget<Row> {
+  readonly capacity: number;
+  weigh(row: Row): number;
+}
+
+export interface KeysetRequest<Row = unknown> extends KeysetQuery {
   readonly cursor?: string;
   readonly limit?: number;
+  readonly budget?: KeysetBudget<Row>;
 }
 
 /**
@@ -310,36 +321,68 @@ export function readKeysetCursor<Row>(
   return decoded.values;
 }
 
+/** One page taken from a list in key order: its rows, and why it ended before the list did (none when the list ended). */
+interface TakenPage<Row> {
+  readonly items: Row[];
+  readonly cut?: "page_limit" | "response_budget";
+}
+
 /**
- * Cuts the fetched rows to one page and writes the cursor of its last row when the look-ahead row exists, through
- * `resumeCursor`: a page that did not move past the position it was asked for throws instead of handing out a loop.
+ * Next-fit on a prefix: pulls rows in key order while the page holds fewer than `limit` and, with a budget, while their
+ * weights sum to at most its capacity (the first row always goes in, so a page always moves). The row that does not go
+ * in is the look-ahead row: it shows that the list goes on. A source that ends leaves no look-ahead row, and the page is
+ * the list's last. Reads k + 1 rows for a page of k (k when the list ends), one pass, O(k) space; the source is closed
+ * before it returns, which resets its statement.
+ */
+function takePage<Row>(source: Iterator<Row>, limit: number, budget?: KeysetBudget<Row>): TakenPage<Row> {
+  const items: Row[] = [];
+  let used = 0;
+  try {
+    for (;;) {
+      const next = source.next();
+      if (next.done) return { items };
+      if (items.length >= limit) return { items, cut: "page_limit" };
+      if (budget) {
+        used += budget.weigh(next.value);
+        if (used > budget.capacity && items.length > 0) return { items, cut: "response_budget" };
+      }
+      items.push(next.value);
+    }
+  } finally {
+    source.return?.();
+  }
+}
+
+/**
+ * The page and its completeness: when the page ended before the list did, the cursor of its last row, through
+ * `resumeCursor`, so a page that did not move past the position it was asked for throws instead of handing out a loop.
  * @internal test-only: exported for the keyset tests; readers go through `runKeyset` and `runKeysetMerged`.
  */
 export function finishKeyset<Row>(
   spec: KeysetSpec<Row>,
   plan: KeysetPlan,
-  rows: readonly Row[],
-  request: KeysetRequest,
+  page: TakenPage<Row>,
+  request: KeysetQuery,
   scope: KeysetScope,
 ): KeysetPage<Row> {
-  const items = rows.slice(0, plan.limit);
+  const { items, cut } = page;
+  if (cut === undefined) return { items, completeness: COMPLETE };
   const last = items[items.length - 1];
-  if (rows.length <= plan.limit || last === undefined) return { items, completeness: COMPLETE };
+  if (last === undefined) throw new Error(`A page of ${spec.name} ended before its first row.`);
   return {
     items,
-    completeness: {
-      state: "partial",
-      reason: "page_limit",
-      nextCursor: resumeCursor(spec, last, plan.from, request, scope),
-    },
+    completeness: { state: "partial", reason: cut, nextCursor: resumeCursor(spec, last, plan.from, request, scope) },
   };
 }
 
-/** @internal test-only until the first Phase 1 call site */
+/**
+ * One page of a list read through one statement, pulled row by row (`takePage`): a page cut by its budget reads its
+ * rows and one more, never `limit` rows to trim afterwards.
+ */
 export function runKeyset<Row>(
   db: DatabaseSync,
   spec: KeysetSpec<Row>,
-  request: KeysetRequest,
+  request: KeysetRequest<Row>,
   build: (plan: KeysetPlan) => { sql: string; parameters: readonly SQLInputValue[] },
   /** A caller that already holds the database identity passes it, so it is not read on every page. */
   knownScope?: KeysetScope,
@@ -348,8 +391,8 @@ export function runKeyset<Row>(
   const plan = planKeyset(spec, request, scope);
   if ("outcome" in plan) return plan;
   const { sql, parameters } = build(plan);
-  const rows = db.prepare(sql).all(...parameters, plan.fetchLimit) as Row[];
-  return finishKeyset(spec, plan, rows, request, scope);
+  const rows = db.prepare(sql).iterate(...parameters, plan.fetchLimit) as Iterator<Row>;
+  return finishKeyset(spec, plan, takePage(rows, plan.limit, request.budget), request, scope);
 }
 
 /** Orders two key tuples of `spec` as its ORDER BY does: negative when `left` comes first. */
@@ -457,13 +500,14 @@ export function mergeInKeyOrder<Row>(
 
 /**
  * One keyset list read from several partitions (for example one per tracked project), each through its own index in key
- * order and its own statement. The partitions are merged lazily (`mergeInKeyOrder`), so a page reads the page, its
- * look-ahead row and one head row per partition, not the history and not a page per partition.
+ * order and its own statement. The partitions are merged lazily (`mergedInKeyOrder`) and the page is taken from the
+ * merge row by row (`takePage`), so a page reads the page, its look-ahead row and one head row per partition, not the
+ * history and not a page per partition.
  */
 export function runKeysetMerged<Row, Partition>(
   db: DatabaseSync,
   spec: KeysetSpec<Row>,
-  request: KeysetRequest,
+  request: KeysetRequest<Row>,
   partitions: readonly Partition[],
   build: (plan: KeysetPlan, partition: Partition) => { sql: string; parameters: readonly SQLInputValue[] },
   knownScope?: KeysetScope,
@@ -475,7 +519,8 @@ export function runKeysetMerged<Row, Partition>(
     const { sql, parameters } = build(plan, partition);
     return db.prepare(sql).iterate(...parameters, plan.fetchLimit) as Iterator<Row>;
   });
-  return finishKeyset(spec, plan, mergeInKeyOrder(sources, compareKeys(spec), plan.fetchLimit), request, scope);
+  const merged = mergedInKeyOrder(sources, compareKeys(spec));
+  return finishKeyset(spec, plan, takePage(merged, plan.limit, request.budget), request, scope);
 }
 
 /** The defined option values only, so a filter hashes the same however a caller spelled the absent ones. */
