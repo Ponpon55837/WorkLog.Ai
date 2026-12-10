@@ -38,6 +38,7 @@ export interface ChildScript {
   onSigkill?: "exit" | "ignore";
   afterReady?: { exit: number; failed?: { code: string; detail: string; upgrade?: unknown } };
   copy?: Record<string, unknown> | false;
+  remove?: Record<string, unknown> | false;
   inspect?: Record<string, unknown> | false;
   restore?: Record<string, unknown> | false | "exit";
   roots?: Record<string, unknown> | false | "exit";
@@ -130,6 +131,8 @@ export class FakeChild extends EventEmitter {
       }
     } else if (message.type === "copy-database" && this.script.copy !== false) {
       this.say({ type: "copy-result", status: "ok", identity: IDENTITY, ...this.script.copy });
+    } else if (message.type === "remove-database" && this.script.remove !== false) {
+      this.say({ type: "remove-result", status: "removed", ...this.script.remove });
     } else if (message.type === "inspect-backups" && this.script.inspect !== false) {
       this.say({ type: "inspect-result", items: [], directoryReadable: true, ...this.script.inspect });
     } else if (message.type === "restore-database" && this.script.restore !== false) {
