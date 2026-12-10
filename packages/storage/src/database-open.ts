@@ -193,6 +193,23 @@ function onReadOnlyFileSystem(directory: string): boolean {
   }
 }
 
+/** The longest busy wait one SQLite call is given inside `untilDeadline`. */
+const BUSY_SLICE_MS = 100;
+
+/**
+ * `attempt(timeoutMs)` until it returns a value or the monotonic deadline passes; `undefined` stands for busy. SQLite's
+ * busy handler adds up its own nominal sleeps, not the clock, so one busy_timeout of T can run well past T where sleeps
+ * run long (a macOS runner waited 9.4 s on a 5 s timeout). Bounded retry against a deadline: each call gets
+ * min(BUSY_SLICE_MS, max(0, D − now)) and the clock decides whether to call again, so the overrun is at most one
+ * slice's inflation. Cost: at most ⌈T / BUSY_SLICE_MS⌉ + 1 calls.
+ */
+function untilDeadline<T>(deadline: number, attempt: (timeoutMs: number) => T | undefined): T | undefined {
+  for (;;) {
+    const result = attempt(Math.min(BUSY_SLICE_MS, waitMs(deadline - performance.now())));
+    if (result !== undefined || performance.now() >= deadline) return result;
+  }
+}
+
 /** The lock database of a name: made by SQLite (`rwc`), never by `fs`; journal in memory, so nothing beside it. */
 function lockDatabase(lock: string, attemptMs: number): DatabaseSync {
   const db = new DatabaseSync(databaseFileUri(lock, "rwc"), { timeout: waitMs(attemptMs) });
@@ -328,31 +345,29 @@ export function openWriteLock(path: string, attemptMs: number): WriteLock {
 /**
  * X on the name of `databasePath` while `run` runs: `{ done }` with what it returned, or `undefined` when the name is
  * still held (X, or S by a connection under rule U) at the deadline. One deadline D = now + attemptMs on the monotonic
- * clock covers opening the lock file, its journal setting and the wait for the lock: each waits at most max(0, D − now).
+ * clock covers opening the lock file, its journal setting and the wait for the lock, each run through `untilDeadline`.
  * `BEGIN EXCLUSIVE`, not IMMEDIATE: RESERVED coexists with SHARED and so would not exclude S. Any failure that is not
  * busy (permissions, a full disk, I/O) goes up as it is.
  */
 export function holdDatabaseName<T>(databasePath: string, attemptMs: number, run: () => T): { done: T } | undefined {
   const deadline = performance.now() + waitMs(attemptMs);
-  const remaining = (): number => waitMs(deadline - performance.now());
   const name = databaseName(databasePath);
-  let db: DatabaseSync;
+  const db = untilDeadline(deadline, (timeoutMs) => {
+    try {
+      return lockDatabase(`${name}${NAME_LOCK_MARK}`, timeoutMs);
+    } catch (error) {
+      if (isDatabaseBusyError(error)) return undefined;
+      throw error;
+    }
+  });
+  if (!db) return undefined;
+  const lock = writeLock(db, "BEGIN EXCLUSIVE");
   try {
-    db = lockDatabase(`${name}${NAME_LOCK_MARK}`, remaining());
-  } catch (error) {
-    if (isDatabaseBusyError(error)) return undefined;
-    throw error;
-  }
-  let lock: WriteLock;
-  try {
-    db.exec(`PRAGMA busy_timeout = ${remaining()}`);
-    lock = writeLock(db, "BEGIN EXCLUSIVE");
-  } catch (error) {
-    db.close();
-    throw error;
-  }
-  try {
-    if (!lock.acquire()) return undefined;
+    const acquired = untilDeadline(deadline, (timeoutMs) => {
+      db.exec(`PRAGMA busy_timeout = ${timeoutMs}`);
+      return lock.acquire() || undefined;
+    });
+    if (!acquired) return undefined;
     heldNames.add(name);
     try {
       return { done: run() };
