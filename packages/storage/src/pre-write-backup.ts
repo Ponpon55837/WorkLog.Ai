@@ -45,10 +45,13 @@ function unchangedSince(db: DatabaseSync, before: BeforeWrite, reachedCommit: bo
   }
 }
 
-/** Older snapshots are pruned once the write has committed; a failure to prune leaves one more copy. */
-function keep(backup: PendingBackup): void {
+/**
+ * Older snapshots are pruned once the write has committed, under `db`'s write lock again (#659 M-r1, rule R); a failure
+ * to prune (that lock busy past the timeout) leaves one more copy.
+ */
+function keep(db: DatabaseSync, backup: PendingBackup): void {
   try {
-    backup.keep();
+    backup.keep(db);
   } catch {
     // The new snapshot is written; an old one left over is pruned after the next write of its group.
   }
@@ -93,7 +96,12 @@ export function runImmediateTransactionWithBackup<T>(
       throw databaseUnavailableReason(error) ? error : backup.failed(error);
     }
     pending = { backup: written, before };
-    runAfterImmediateTransaction(db, () => keep(written));
+    // A transaction that rolls back (this one, or an outer one it runs in) lets go of what the backup ranked out.
+    runAfterImmediateTransaction(
+      db,
+      () => keep(db, written),
+      () => written.close(),
+    );
     return written.fileName;
   };
   try {

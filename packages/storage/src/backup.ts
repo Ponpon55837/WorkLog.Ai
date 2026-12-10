@@ -3,6 +3,7 @@ import {
   chmodSync,
   closeSync,
   existsSync,
+  fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -42,6 +43,7 @@ import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { isDatabaseBusyError } from "./sqlite-errors.js";
+import { holdWriteLock } from "./sqlite-transaction.js";
 
 export { isSafeDatabaseBackupFileName };
 export const DEFAULT_BACKUP_KEEP = 3;
@@ -371,6 +373,17 @@ export function exportDatabase(db: DatabaseSync, target: string, options: Export
   return { bytes: statSync(target).size };
 }
 
+/**
+ * A backup ranked out of its group's kept count, held open from that moment until it is removed (#659 M-r1, rule I).
+ * While a file is open the file system does not give its identity, `(dev, ino)` (the volume and file index on Windows),
+ * to another file, so a name that still yields the same identity names the same file. A name alone does not: the same
+ * second's next backup takes the freed name of one deleted meanwhile, and on ext4 even its inode number.
+ */
+interface HeldBackup {
+  readonly path: string;
+  readonly fd: number;
+}
+
 interface WrittenBackup {
   readonly directory: string;
   readonly target: string;
@@ -378,6 +391,63 @@ interface WrittenBackup {
   readonly keep: number;
   readonly automaticKeep: number;
   readonly kindKeep: number;
+  /** The copy's size, read before it took its name: once named, another backup's prune may remove it. */
+  readonly bytes: number;
+  /** `D(b)`: what this backup ranks out of its group, held until it is removed or let go (`removeHeld`, `letGo`). */
+  readonly doomed: HeldBackup[];
+}
+
+/**
+ * Opens the backups of `bucket` past the newest `room` of them: the folder as it is before the caller publishes its own
+ * (rules P and I), so a backup that takes its name after this one is never among them. One that cannot be opened (gone
+ * already) is not held and so never removed here; the next backup of the group ranks it again.
+ */
+function holdStale(databasePath: string, directory: string, bucket: RetentionBucket, room: number): HeldBackup[] {
+  return listDatabaseBackups(databasePath, directory)
+    .filter((backup) => retentionBucket(backup.kind) === bucket)
+    .slice(room)
+    .flatMap(({ fileName }) => {
+      const path = join(directory, fileName);
+      try {
+        return [{ path, fd: openSync(path, "r") }];
+      } catch {
+        return [];
+      }
+    });
+}
+
+/** Whether `path` still names the file `fd` holds: equal `(dev, ino)`, read as bigints so no index is rounded. */
+function namesHeldFile(path: string, fd: number): boolean {
+  let named;
+  try {
+    named = lstatSync(path, { bigint: true });
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === "ENOENT") return false;
+    throw error;
+  }
+  const held = fstatSync(fd, { bigint: true });
+  return named.dev === held.dev && named.ino === held.ino;
+}
+
+/**
+ * Removes each held backup whose name still names it, and closes it. A name another backup took meanwhile is left to
+ * that backup; one already gone is skipped. Throws the first failure, leaving the rest held for `letGo`.
+ */
+function removeHeld(held: HeldBackup[]): void {
+  for (let next = held.shift(); next; next = held.shift()) {
+    try {
+      if (namesHeldFile(next.path, next.fd)) unlinkSync(next.path);
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== "ENOENT") throw error;
+    } finally {
+      closeSync(next.fd);
+    }
+  }
+}
+
+/** Closes what is still held without removing it; called again it does nothing. */
+function letGo(held: HeldBackup[]): void {
+  for (let next = held.shift(); next; next = held.shift()) closeSync(next.fd);
 }
 
 function writeBackupFile(
@@ -415,49 +485,58 @@ function writeBackupFile(
     }
     return join(directory, sequence === 1 ? `${base}.sqlite` : `${base}-${sequence}.sqlite`);
   };
-  // The copy itself is what is judged, not the live file a moment before it was taken.
-  const verify = (path: string, label: string): void => assertHealthy(path, label, expectedSchemaVersion);
-  const target = writeSnapshot(db, nextTarget(), verify, nextTarget);
-  return { directory, target, kind, keep, automaticKeep, kindKeep };
-}
-
-/**
- * Removes the oldest snapshots of a retention group past `kindKeep`. `written`, the snapshot just taken, is never among
- * them: it takes one of the places and the others keep the rest, newest first. The order alone cannot be trusted to keep
- * it: a snapshot of another prefix taken in the same second ties with it, and a clock set back sorts it older.
- */
-function pruneBucket(
-  databasePath: string,
-  directory: string,
-  bucket: RetentionBucket,
-  kindKeep: number,
-  written?: string,
-): void {
-  const group = listDatabaseBackups(databasePath, directory).filter(
-    (backup) => retentionBucket(backup.kind) === bucket,
-  );
-  const others = group.filter((backup) => backup.fileName !== written);
-  for (const stale of others.slice(kindKeep - (group.length - others.length))) {
-    rmSync(join(directory, stale.fileName), { force: true });
+  // The copy itself is what is judged, not the live file a moment before it was taken. Its size is read there too,
+  // before it takes its name: once named, another backup's prune may already have ranked it out and removed it.
+  let bytes = 0;
+  const verify = (path: string, label: string): void => {
+    assertHealthy(path, label, expectedSchemaVersion);
+    bytes = statSync(path).size;
+  };
+  // The new backup takes one of the kept places; the newest kindKeep − 1 of the others keep the rest, whatever its name
+  // sorts as (a clock set back), so it is not ranked itself.
+  const doomed = holdStale(databasePath, directory, bucket, kindKeep - 1);
+  try {
+    const target = writeSnapshot(db, nextTarget(), verify, nextTarget);
+    return { directory, target, kind, keep, automaticKeep, kindKeep, bytes, doomed };
+  } catch (error) {
+    letGo(doomed);
+    throw error;
   }
 }
 
-function pruneAfterBackup(
-  databasePath: string,
-  written: WrittenBackup,
-  bucket: RetentionBucket,
-): DatabaseBackupCreated {
-  const { directory, target, kind, keep, automaticKeep, kindKeep } = written;
+/**
+ * Removes what `written` ranked out, under the database's write lock (rule R): no other write's pending backup exists
+ * while it is held, so none is removed. A pre-write or pre-migration backup comes here only after its write committed.
+ */
+function removeRankedOut(db: DatabaseSync, written: WrittenBackup): void {
+  try {
+    holdWriteLock(db, () => removeHeld(written.doomed));
+  } finally {
+    letGo(written.doomed);
+  }
+}
+
+function createdResult(databasePath: string, written: WrittenBackup): DatabaseBackupCreated {
+  const { directory, target, kind, keep, automaticKeep, bytes } = written;
   const fileName = basename(target);
-  pruneBucket(databasePath, directory, bucket, kindKeep, fileName);
   const kept = listDatabaseBackups(databasePath, directory);
   const created = kept.find((backup) => backup.fileName === fileName) ?? {
     kind,
     fileName,
     createdAt: new Date().toISOString(),
-    bytes: statSync(target).size,
+    bytes,
   };
   return { outcome: "database_backups", keep, automaticKeep, backups: kept, created };
+}
+
+/** A backup no write follows: a write lock it cannot take now leaves what it ranked out to the group's next backup. */
+function settleStandalone(db: DatabaseSync, databasePath: string, written: WrittenBackup): DatabaseBackupCreated {
+  try {
+    removeRankedOut(db, written);
+  } catch (error) {
+    if (!isDatabaseBusyError(error)) throw error;
+  }
+  return createdResult(databasePath, written);
 }
 
 export function deleteDatabaseBackup(
@@ -510,23 +589,36 @@ export function deleteDatabaseBackup(
  * A snapshot whose fate follows the write it was taken before: an upgrade, or a write a person asked for (an import, a
  * project or Session deletion). Nothing older is pruned until the write has committed, so a write that does not commit
  * leaves the older snapshots as it found them; its own goes only when the file is shown unchanged, and otherwise stays
- * beside them (B32 round 10, L-1).
+ * beside them (B32 round 10, L-1). The older snapshots it ranked out are held open until `keep`, `discard` or `close`.
  */
 export interface PendingBackup {
   readonly fileName: string;
   readonly bytes: number;
-  /** The write committed: the snapshot stays, older ones of its group are pruned. */
-  keep(): DatabaseBackupCreated;
+  /** The write committed: the snapshot stays, and what it ranked out goes under `db`'s write lock. */
+  keep(db: DatabaseSync): DatabaseBackupCreated;
   /** The write was shown to have rolled back whole: the snapshot copies the file as it still is, so it goes. */
   discard(): void;
+  /** Lets go of what it ranked out without removing it; `keep` and `discard` end with it, and a second call does nothing. */
+  close(): void;
 }
 
-function pendingBackup(databasePath: string, written: WrittenBackup, bucket: RetentionBucket): PendingBackup {
+function pendingBackup(databasePath: string, written: WrittenBackup): PendingBackup {
+  const close = (): void => letGo(written.doomed);
   return {
     fileName: basename(written.target),
-    bytes: statSync(written.target).size,
-    keep: () => pruneAfterBackup(databasePath, written, bucket),
-    discard: () => rmSync(written.target, { force: true }),
+    bytes: written.bytes,
+    keep: (db) => {
+      removeRankedOut(db, written);
+      return createdResult(databasePath, written);
+    },
+    discard: () => {
+      try {
+        rmSync(written.target, { force: true });
+      } finally {
+        close();
+      }
+    },
+    close,
   };
 }
 
@@ -561,12 +653,18 @@ export function backupDatabaseBeforeMigration(
   // What earlier attempts left goes down to the kept count first (an attempt that did not commit prunes nothing, and
   // one killed or not shown to have rolled back leaves its copy), so the snapshots of upgrades never pass that count by
   // more than this one. Only such an extra copy is removed here; an attempt that discards this one leaves the count.
-  pruneBucket(
+  // The caller holds the write lock (rule R), so what is ranked out here goes at once.
+  const stale = holdStale(
     databasePath,
     options.directory ?? defaultBackupDirectory(databasePath),
     "migration",
     MIGRATION_BACKUP_KEEP,
   );
+  try {
+    removeHeld(stale);
+  } finally {
+    letGo(stale);
+  }
   const written = writeBackupFile(
     db,
     databasePath,
@@ -574,7 +672,7 @@ export function backupDatabaseBeforeMigration(
     `pre-migration-v${schemaVersion}-`,
     "migration",
   );
-  return pendingBackup(databasePath, written, "migration");
+  return pendingBackup(databasePath, written);
 }
 
 /** The writes a person asks for that are backed up first, with each one's file name prefix and retention group. */
@@ -599,7 +697,7 @@ export function backupBeforeWrite(
 ): PendingBackup {
   const [filePrefix, bucket] = PRE_WRITE_BACKUPS[kind];
   const written = writeBackupFile(db, databasePath, { ...options, kind: "manual" }, filePrefix, bucket);
-  return pendingBackup(databasePath, written, bucket);
+  return pendingBackup(databasePath, written);
 }
 
 export function backupDatabaseBeforeMaintenance(
@@ -608,7 +706,7 @@ export function backupDatabaseBeforeMaintenance(
   options: BackupRetentionOptions = {},
 ): DatabaseBackupCreated {
   const written = writeBackupFile(db, databasePath, { ...options, kind: "manual" }, "pre-maintenance-", "manual");
-  return pruneAfterBackup(databasePath, written, "manual");
+  return settleStandalone(db, databasePath, written);
 }
 
 export function backupDatabase(
@@ -619,7 +717,7 @@ export function backupDatabase(
   const kind = options.kind ?? "manual";
   const bucket = kind === "automatic" ? "automatic" : "manual";
   const written = writeBackupFile(db, databasePath, options, `${kind}-`, bucket, options.expectedSchemaVersion);
-  return pruneAfterBackup(databasePath, written, bucket);
+  return settleStandalone(db, databasePath, written);
 }
 
 /**

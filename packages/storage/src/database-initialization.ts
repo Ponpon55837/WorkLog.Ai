@@ -716,10 +716,13 @@ function failedAfterCommit(
   );
 }
 
-/** Older pre-migration snapshots are pruned once the upgrade has committed; a failure to prune leaves one more copy. */
-function keepBackup(backup: PendingBackup | undefined): void {
+/**
+ * Older pre-migration snapshots are pruned once the upgrade has committed, under `db`'s write lock (#659 M-r1, rule R);
+ * a failure to prune leaves one more copy.
+ */
+function keepBackup(db: DatabaseSync, backup: PendingBackup | undefined): void {
   try {
-    backup?.keep();
+    backup?.keep(db);
   } catch {
     // The new snapshot is written; an old one left over is pruned by the next upgrade's backup.
   }
@@ -921,6 +924,7 @@ export function initializeWorkIntelligenceDatabase(
     committed = true;
     if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
     useWriteAheadLog(db);
+    keepBackup(db, backup);
   } catch (error) {
     try {
       if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
@@ -928,7 +932,7 @@ export function initializeWorkIntelligenceDatabase(
       // SQLite left in its error state (a rollback it could not finish) refuses this too; the upgrade's error stands.
     }
     if (committed) {
-      keepBackup(backup);
+      keepBackup(db, backup);
       throw failedAfterCommit(error, backup, state.migrationPending);
     }
     const settled = settleBackup(db, backup, before, reachedCommit);
@@ -948,6 +952,7 @@ export function initializeWorkIntelligenceDatabase(
     throw forUpgrade(upgradeNotCommitted(settled, error), pending);
   } finally {
     restoreBusyTimeout();
+    // Kept, discarded, or neither (an upgrade that failed with the file changed): what it ranked out is let go.
+    backup?.close();
   }
-  keepBackup(backup);
 }
