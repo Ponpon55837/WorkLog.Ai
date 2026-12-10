@@ -556,7 +556,7 @@ describe("database initialization", () => {
       const seed = new DatabaseSync(databasePath);
       try {
         backupDatabase(seed, databasePath, { directory: backupDirectory });
-        backupBeforeWrite(seed, databasePath, "project_deletion", { directory: backupDirectory }).keep();
+        backupBeforeWrite(seed, databasePath, "project_deletion", { directory: backupDirectory }).keep(seed);
       } finally {
         seed.close();
       }

@@ -350,7 +350,7 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
     // Two snapshots of earlier upgrades: the failed attempt must not prune either.
     const writer = new DatabaseSync(databasePath, { readOnly: true });
     const earlier = [46, 47].map((schema) =>
-      backupDatabaseBeforeMigration(writer, databasePath, schema, { directory: backupDirectory }).keep(),
+      backupDatabaseBeforeMigration(writer, databasePath, schema, { directory: backupDirectory }).keep(writer),
     );
     writer.close();
     const before = readFileSync(databasePath);

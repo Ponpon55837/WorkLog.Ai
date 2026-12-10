@@ -461,7 +461,7 @@ describe("database backups", () => {
         const write = (kind: "manual" | "pre-delete") =>
           kind === "manual"
             ? backupDatabase(db, databasePath, { keep: 1 })
-            : backupBeforeWrite(db, databasePath, "project_deletion", { keep: 1 }).keep();
+            : backupBeforeWrite(db, databasePath, "project_deletion", { keep: 1 }).keep(db);
         write(order[0]);
         const last = write(order[1]);
         expect(last.backups.map((backup) => backup.fileName)).toEqual([last.created.fileName]);
@@ -552,8 +552,8 @@ describe("database backups", () => {
   it("classifies migration, deletion, and maintenance snapshots by purpose", () => {
     const { databasePath } = setup({ keep: 10 });
     const db = new DatabaseSync(databasePath);
-    backupDatabaseBeforeMigration(db, databasePath, LATEST_SCHEMA_VERSION, { keep: 10 }).keep();
-    backupBeforeWrite(db, databasePath, "project_deletion", { keep: 10 }).keep();
+    backupDatabaseBeforeMigration(db, databasePath, LATEST_SCHEMA_VERSION, { keep: 10 }).keep(db);
+    backupBeforeWrite(db, databasePath, "project_deletion", { keep: 10 }).keep(db);
     backupDatabaseBeforeMaintenance(db, databasePath, { keep: 10 });
     db.close();
 
@@ -567,7 +567,7 @@ describe("database backups", () => {
   it("keeps safety snapshots in the non-automatic retention group", () => {
     const { databasePath, directory } = setup({ keep: 1 });
     const db = new DatabaseSync(databasePath);
-    const safety = backupBeforeWrite(db, databasePath, "project_deletion", { keep: 1 }).keep();
+    const safety = backupBeforeWrite(db, databasePath, "project_deletion", { keep: 1 }).keep(db);
     const manual = backupDatabase(db, databasePath, {
       now: new Date(Date.now() + 2_000),
       kind: "manual",
@@ -586,7 +586,7 @@ describe("database backups", () => {
     const db = new DatabaseSync(databasePath);
     const manual = backupDatabase(db, databasePath, { kind: "manual", keep: 2 });
     const sessionDeletions = Array.from({ length: SESSION_DELETION_BACKUP_KEEP + 2 }, () =>
-      backupBeforeWrite(db, databasePath, "session_deletion", { keep: 2 }).keep(),
+      backupBeforeWrite(db, databasePath, "session_deletion", { keep: 2 }).keep(db),
     );
     db.close();
 
@@ -605,7 +605,7 @@ describe("database backups", () => {
     const written = (options: BackupWriteOptions): BackupRetentionOptions => options;
     const manual = backupDatabase(db, databasePath, { kind: "manual", keep: 1, now: at(1) });
     const migrations = Array.from({ length: MIGRATION_BACKUP_KEEP + 3 }, (_, index) =>
-      backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })).keep(),
+      backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })).keep(db),
     );
     db.close();
 

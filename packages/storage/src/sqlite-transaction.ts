@@ -1,20 +1,30 @@
 import type { DatabaseSync } from "node:sqlite";
 
 const immediateTransactions = new WeakSet<DatabaseSync>();
-const afterCommitOperations = new WeakMap<DatabaseSync, Array<() => void>>();
+/** Each runs once its transaction commits; its `abandoned`, if any, once that transaction rolls back instead. */
+interface AfterCommit {
+  readonly committed: () => void;
+  readonly abandoned?: () => void;
+}
+
+const afterCommitOperations = new WeakMap<DatabaseSync, AfterCommit[]>();
 const writeGates = new WeakMap<DatabaseSync, () => void>();
 
 export function setImmediateTransactionGate(db: DatabaseSync, gate: () => void): void {
   writeGates.set(db, gate);
 }
 
-export function runAfterImmediateTransaction(db: DatabaseSync, operation: () => void): void {
+/**
+ * Runs `operation` once the immediate transaction open on this connection commits, or now when none is open. When that
+ * transaction rolls back instead, `abandoned` runs (to let go of what `operation` would have settled).
+ */
+export function runAfterImmediateTransaction(db: DatabaseSync, operation: () => void, abandoned?: () => void): void {
   const operations = afterCommitOperations.get(db);
   if (!immediateTransactions.has(db) || !operations) {
     operation();
     return;
   }
-  operations.push(operation);
+  operations.push({ committed: operation, abandoned });
 }
 
 export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T): T {
@@ -22,7 +32,7 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
   if (immediateTransactions.has(db)) return operation();
   db.exec("BEGIN IMMEDIATE");
   immediateTransactions.add(db);
-  const afterCommit = [] as Array<() => void>;
+  const afterCommit = [] as AfterCommit[];
   afterCommitOperations.set(db, afterCommit);
   let result: T;
   try {
@@ -35,13 +45,36 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
     } catch {
       // Keep the original error.
     }
+    for (const { abandoned } of afterCommit) {
+      try {
+        abandoned?.();
+      } catch {
+        // Keep the original error.
+      }
+    }
     throw error;
   } finally {
     immediateTransactions.delete(db);
     afterCommitOperations.delete(db);
   }
-  afterCommit.forEach((callback) => callback());
+  afterCommit.forEach(({ committed }) => committed());
   return result;
+}
+
+/**
+ * Runs `run` while this connection holds the database's write lock, for work that is not itself a database write
+ * (removing the backups a published one ranked out, #659 M-r1): inside an immediate transaction already open here it
+ * runs there; otherwise in an empty `BEGIN IMMEDIATE` … `COMMIT` of its own, with no write gate and no after-commit work.
+ * A lock it cannot take throws as `BEGIN IMMEDIATE` does (busy after the connection's busy timeout).
+ */
+export function holdWriteLock<T>(db: DatabaseSync, run: () => T): T {
+  if (immediateTransactions.has(db)) return run();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    return run();
+  } finally {
+    db.exec("COMMIT");
+  }
 }
 
 /**
