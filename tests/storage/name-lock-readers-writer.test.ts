@@ -439,14 +439,22 @@ describe("A9: what a restore opens under its own X", () => {
 
 describe("A11: an unfinished change, under one S per open", () => {
   const sharesDuring = (run: () => void): number => {
-    const exec = vi.spyOn(DatabaseSync.prototype, "exec");
+    // S's own read, on a lock file.
+    let count = 0;
+    const prepare = DatabaseSync.prototype.prepare;
+    const spy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      if (sql === "SELECT count(*) FROM sqlite_master" && this.location()?.endsWith(".name-lock")) count += 1;
+      return prepare.call(this, sql);
+    });
     try {
       run();
     } catch {
       // counted either way
     }
-    const count = exec.mock.calls.filter(([sql]) => sql === "PRAGMA journal_mode = MEMORY").length;
-    exec.mockRestore();
+    spy.mockRestore();
     return count;
   };
 

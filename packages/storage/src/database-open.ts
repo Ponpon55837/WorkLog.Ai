@@ -195,7 +195,7 @@ function untilDeadline<T>(deadline: number, attempt: (timeoutMs: number) => T | 
 function lockDatabase(lock: string, attemptMs: number): DatabaseSync {
   const db = new DatabaseSync(databaseFileUri(lock, "rwc"), { timeout: waitMs(attemptMs) });
   try {
-    db.exec("PRAGMA journal_mode = MEMORY");
+    db.prepare("PRAGMA journal_mode = MEMORY").run();
   } catch (error) {
     db.close();
     throw error;
@@ -203,13 +203,22 @@ function lockDatabase(lock: string, attemptMs: number): DatabaseSync {
   return db;
 }
 
-const SHARE = "BEGIN; SELECT count(*) FROM sqlite_master";
-const EXCLUDE = "BEGIN EXCLUSIVE";
+/**
+ * S: a read transaction left open. Its read goes through `prepare()`, as all SQL but transaction control does, so a
+ * work probe counts it.
+ */
+const SHARE = (lock: DatabaseSync): void => {
+  lock.exec("BEGIN");
+  lock.prepare("SELECT count(*) FROM sqlite_master").get();
+};
+/** X: `BEGIN EXCLUSIVE` (not IMMEDIATE: RESERVED coexists with SHARED and so would not exclude S). */
+const EXCLUDE = (lock: DatabaseSync): void => {
+  lock.exec("BEGIN EXCLUSIVE");
+};
 
 /**
  * The name lock of `name` (T(p)) in one mode, on lock(p) = T(p) + ".name-lock", held by the returned connection until it
- * closes: S is a read transaction left open (`SHARE`), X is `BEGIN EXCLUSIVE` (not IMMEDIATE: RESERVED coexists with
- * SHARED and so would not exclude S).
+ * closes (`SHARE`, `EXCLUDE`).
  * S and X are taken by this one function against one deadline D = now + attemptMs on the monotonic clock, which covers
  * opening the lock file, its journal setting and the wait for the lock, each run through `untilDeadline`; at D the last
  * busy error SQLite gave goes up as it is. Any failure that is not busy (permissions, a full disk, I/O) goes up at once.
@@ -232,9 +241,9 @@ function lockName(name: string, attemptMs: number, begin: typeof SHARE | typeof 
   if (!db) throw busy;
   try {
     const taken = untilDeadline(deadline, (timeoutMs) => {
-      db.exec(`PRAGMA busy_timeout = ${timeoutMs}`);
+      db.prepare(`PRAGMA busy_timeout = ${timeoutMs}`).run();
       try {
-        db.exec(begin);
+        begin(db);
         return true;
       } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");
