@@ -41,7 +41,7 @@ import {
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
-import { databaseName, holdDatabaseName } from "./database-open.js";
+import { type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -280,8 +280,7 @@ export function publishDatabaseFile(file: string, databasePath: string): boolean
  * there is not the one meant; the caller then leaves it for its next try, as it does when a removal fails.
  */
 export function removeDatabaseFiles(databasePath: string, isTheOne: () => boolean): boolean {
-  const name = databaseName(databasePath);
-  const removed = holdDatabaseName(name, 0, () => {
+  const removed = holdDatabaseName(databaseName(databasePath), 0, (name) => {
     if (!isTheOne()) return false;
     rmSync(name, { force: true });
     for (const suffix of SQLITE_SIDE_FILE_SUFFIXES) rmSync(`${name}${suffix}`, { force: true });
@@ -434,15 +433,15 @@ export function writeDatabaseCopy(
   if (pathExists(name)) throw new SnapshotTargetExistsError();
   const staged = stageSnapshot(db, name, verifySnapshot);
   try {
-    const published = holdDatabaseName(name, 0, () => {
-      if (pathExists(name)) throw new SnapshotTargetExistsError();
-      if (leftoversWithoutDatabase(name)) {
+    const published = holdDatabaseName(name, 0, (held) => {
+      if (pathExists(held)) throw new SnapshotTargetExistsError();
+      if (leftoversWithoutDatabase(held)) {
         throw new SnapshotTargetRefusedError(
-          `Files of an unfinished restore or a database's side files are at "${basename(name)}"; nothing was written there. Restore that database first, or choose another name.`,
+          `Files of an unfinished restore or a database's side files are at "${basename(held)}"; nothing was written there. Restore that database first, or choose another name.`,
         );
       }
-      if (!publishDatabaseFile(staged.file, name)) throw new SnapshotTargetExistsError();
-      return name;
+      if (!publishDatabaseFile(staged.file, held)) throw new SnapshotTargetExistsError();
+      return held;
     });
     if (!published) {
       throw new SnapshotTargetRefusedError(
@@ -1031,8 +1030,12 @@ function fileFailure(error: unknown): "damaged" | "busy" | "unknown" {
  * The factory's read-only look comes first and answers a hot journal before anything could apply it (`damaged`, not in
  * use: the file leaves whole with its set, #677); a file that is not a database or is damaged is not in use either.
  * Busy is in use; any other failure (permissions, I/O) goes up as it is, before anything was moved.
+ * A file this user cannot write is opened read-only by SQLite without saying so (`mode=rw` falls back), so the look then
+ * holds a read lock only: in rollback mode it still sees a program holding the file's exclusive lock (busy) but not one
+ * in the middle of a write; in WAL mode SQLite cannot lock the file at all and answers SQLITE_IOERR_LOCK (3850), which
+ * goes up as it is, nothing moved. Neither is a claim that the file is free: the look is best effort either way.
  */
-function heldOutsideTheLock(databasePath: string): boolean {
+function heldOutsideTheLock(databasePath: DatabaseName): boolean {
   if (!holdsDatabaseFile(databasePath)) return false;
   let probe: DatabaseSync | undefined;
   try {
@@ -1134,13 +1137,30 @@ function readCurrentRevisions(databasePath: string): ChangeRevisions | undefined
   }
 }
 
-/**
- * The claim of the database file failed and nothing was moved: on Windows a file another program has open cannot be
- * renamed. A Work Intelligence connection is never the cause: it holds S from before it opens the file, so the restore
- * never gets X while one is open (rule R1).
- */
-const LOCKED_MESSAGE =
+const HELD_OPEN_MESSAGE =
   "The current database's file is open in another program (an antivirus scanner, an indexer, a database browser), so it could not be moved; nothing was changed. Try again in a moment.";
+const NOT_PERMITTED_MESSAGE =
+  "This user may not rename the current database's file (the file is read-only or locked against changes, or its folder cannot be written to), so it could not be moved; nothing was changed. Check the permissions of the file and its folder, then restore again.";
+const WINDOWS_DENIED_MESSAGE =
+  "The current database's file could not be moved: another program has it open (an antivirus scanner, an indexer, a database browser), or this user may not rename it; Windows reports both the same way. Nothing was changed. Close such programs, check the file's permissions, and restore again.";
+
+/**
+ * What a failed claim of the database file (its rename in `takeAside`, after which nothing was moved) says, from the
+ * rename's errno, decided here only (general code, one table). A Work Intelligence connection is never the cause: it
+ * holds S from before it opens the file, so the restore never gets X while one is open (rule R1).
+ * - EPERM, EACCES, EROFS: the rename was not permitted (a read-only or immutable file, a folder this user cannot write,
+ *   a read-only volume). On Windows a file another program holds open answers EPERM or EACCES too, so there the
+ *   message names both causes.
+ * - anything else (EBUSY and the like): another program holds the file.
+ * The code stays `RESTORE_FILES_LOCKED` either way; only the words follow the cause.
+ * @internal test-only `platform` lets the Windows wording be checked on any platform.
+ */
+export function claimFailureMessage(error: unknown, platform: NodeJS.Platform = process.platform): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code !== "EPERM" && code !== "EACCES" && code !== "EROFS") return HELD_OPEN_MESSAGE;
+  return platform === "win32" ? WINDOWS_DENIED_MESSAGE : NOT_PERMITTED_MESSAGE;
+}
+
 /**
  * What a kept set is made of, after its name (#659 M-r2, `takeAside`): the database file, the same file while it is
  * leaving the database's name, then the side files. The first found is the name a restore reports; a set that held only
@@ -1216,7 +1236,7 @@ function undecidable(databasePath: string, names: readonly string[]): RestoreDat
  * Refused with nothing moved: two sets leaving, or one leaving while a database file is at the name (only another
  * program makes those), and a database file that will not move (another program holds it on Windows).
  */
-function takeAside(databasePath: string): string | undefined {
+function takeAside(databasePath: DatabaseName): string | undefined {
   const leaving = leavingSets(databasePath);
   const there = pathExists(databasePath);
   if (leaving.length > 1 || (leaving.length === 1 && there)) {
@@ -1230,7 +1250,7 @@ function takeAside(databasePath: string): string | undefined {
     try {
       renameSyncWithRetry(databasePath, `${kept}${LEAVING_MARK}`);
     } catch (error) {
-      throw new RestoreDatabaseError("RESTORE_FILES_LOCKED", LOCKED_MESSAGE, { cause: error });
+      throw new RestoreDatabaseError("RESTORE_FILES_LOCKED", claimFailureMessage(error), { cause: error });
     }
   }
   try {
@@ -1335,8 +1355,11 @@ function buildCopy(
 /**
  * Rule V1 (closed form): R_new = max(R_replaced, R_source) + 1 for `data_revision` and `audit_revision` each, and a new
  * `database_id`, so a reader keyed by `(database_id, revision)` never takes the restored file for the one it replaced.
- * `replaced` is the set actually moved off the name, read under X (`holdKept`); `undefined` only when there was none
- * or it is damaged (rule V2), counted as 0.
+ * `replaced` is the set actually moved off the name, read under X (`holdKept`); `undefined` only when there was none,
+ * it is damaged, or it holds side files and no database file (rule V2), counted as 0. A WAL without its database file
+ * may hold pages of `change_revisions`, but SQLite reads a WAL only beside its database file, so that set is kept
+ * unread (`previousKeptAs`) and the new `database_id` keeps a reader keyed by `(database_id, revision)` from taking the
+ * restored file for its continuation.
  */
 function stamp(staging: string, replaced: ChangeRevisions | undefined): void {
   const db = openDatabaseConnection(staging);
@@ -1364,7 +1387,7 @@ function stamp(staging: string, replaced: ChangeRevisions | undefined): void {
  */
 function swapIn(
   staging: string,
-  databasePath: string,
+  databasePath: DatabaseName,
   backupName: string,
   kept: string | undefined,
   backupDirectory: string | undefined,
@@ -1390,16 +1413,18 @@ function swapIn(
 
 /**
  * Replaces the database with a checked copy of `source` (#659 M-r2, p1x6). In order: the source is checked; X on the
- * database's name is taken with no wait and released at once, with one look for a connection outside the name lock
- * under it (`heldOutsideTheLock`), so a name in use is refused before the copy is built (`RESTORE_DATABASE_IN_USE`,
- * nothing touched); the copy is built and checked aside, outside any lock (it may take long). Then X again, with no
- * wait (rule M; held by another restore, a creation, or S of any product connection: `RESTORE_DATABASE_IN_USE`, nothing
- * touched, nothing taken over), and under it: the same look, `takeAside` (finishing a set an earlier holder killed on
- * the way left), the safety backup and stamp (`swapIn`), the publish, the kept set's removal. After `takeAside` there
- * is no "nothing changed" outcome: the set is backed up and removed, or kept and reported (`previousKeptAs`), and a
- * restore that stops reports where it is. X is the one answer for product connections (rule R1): every one holds S
- * from before it opens the file until it closes (`openAttached`), so none is on the name while the restore moves it.
- * The look is only for programs outside the lock; one that opens the file after it is outside these rules (U1-A).
+ * database's name is taken with no wait and released at once, so a name a product connection holds is refused before
+ * the copy is built (`RESTORE_DATABASE_IN_USE`, nothing touched); the copy is built and checked aside, outside any lock
+ * (it may take long). Then X again, with no wait (rule M; held by another restore, a creation, or S of any product
+ * connection: `RESTORE_DATABASE_IN_USE`, nothing touched, nothing taken over), and under it: the one look for a
+ * connection outside the name lock (`heldOutsideTheLock`, decision D3-B: after X, before `takeAside`, once), `takeAside`
+ * (finishing a set an earlier holder killed on the way left), the safety backup and stamp (`swapIn`), the publish, the
+ * kept set's removal; every file of the name is opened by the name the hold hands over. After `takeAside` there is no
+ * "nothing changed" outcome: the set is backed up and removed, or kept and reported (`previousKeptAs`), and a restore
+ * that stops reports where it is. X is the one answer for product connections (rule R1): every one holds S from before
+ * it opens the file until it closes (`openAttached`), so none is on the name while the restore moves it. The look is
+ * only for programs outside the lock, so one found there is found after the copy was built; one that opens the file
+ * after the look is outside these rules (U1-A).
  */
 export function restoreDatabase(options: {
   source: string;
@@ -1420,9 +1445,9 @@ export function restoreDatabase(options: {
     throw new RestoreDatabaseError("RESTORE_SAME_FILE", "The file to restore is the current database.");
   }
   const inspected = inspectSnapshot(source);
-  const free = holdDatabaseName(databasePath, 0, () => !heldOutsideTheLock(databasePath));
-  if (!free) throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", NAME_HELD_MESSAGE);
-  if (!free.done) throw inUseError();
+  if (!holdDatabaseName(databasePath, 0, () => true)) {
+    throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", NAME_HELD_MESSAGE);
+  }
 
   // This restore's own directory beside the database (the same disk): its copy is built, checked and published from a
   // name no other restore can reach, and whatever is left of it leaves with the directory.
@@ -1433,12 +1458,11 @@ export function restoreDatabase(options: {
   const staging = join(own, basename(databasePath));
   try {
     const remapped = buildCopy(source, staging, options.remap ?? [], options.initializeStaging);
-    const swapped = holdDatabaseName(databasePath, 0, () => {
-      // The copy took a while: a program outside the lock may have opened the database since the first look.
-      if (heldOutsideTheLock(databasePath)) throw inUseError();
-      const kept = takeAside(databasePath);
+    const swapped = holdDatabaseName(databasePath, 0, (name) => {
+      if (heldOutsideTheLock(name)) throw inUseError();
+      const kept = takeAside(name);
       try {
-        return swapIn(staging, databasePath, options.databasePath, kept, options.backupDirectory);
+        return swapIn(staging, name, options.databasePath, kept, options.backupDirectory);
       } catch (error) {
         throw stoppedAfterTakingAside(error, kept);
       }

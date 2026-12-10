@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { createDatabaseFile } from "../../packages/storage/src/database-file-permissions.js";
-import { holdDatabaseName, openAttached } from "../../packages/storage/src/database-open.js";
+import { databaseName, holdDatabaseName, openAttached } from "../../packages/storage/src/database-open.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox } from "../helpers/old-writer-barrier.js";
 import { initializeStaging, insertProject, projectNames } from "../helpers/restore-world.js";
@@ -115,7 +115,7 @@ function inMode(path: string, mode: "DELETE" | "WAL"): string {
 }
 
 const lockFiles = (folder: string) => readdirSync(folder).filter((name) => name.endsWith(".name-lock"));
-const held = (path: string) => holdDatabaseName(path, 0, () => true) === undefined;
+const held = (path: string) => holdDatabaseName(databaseName(path), 0, () => true) === undefined;
 
 afterEach(async () => {
   fsHooks.readOnlyFileSystem = undefined;
@@ -152,12 +152,12 @@ describe("the readers-writer lock on lock(p)", () => {
     } finally {
       second.close();
     }
-    expect(holdDatabaseName(path, 0, () => true)).toBeUndefined();
+    expect(holdDatabaseName(databaseName(path), 0, () => true)).toBeUndefined();
     const started = performance.now();
-    expect(holdDatabaseName(path, 300, () => true)).toBeUndefined();
+    expect(holdDatabaseName(databaseName(path), 300, () => true)).toBeUndefined();
     expect(performance.now() - started).toBeGreaterThanOrEqual(250);
     await kill(reader.child);
-    expect(holdDatabaseName(path, 0, () => true)).toEqual({ done: true });
+    expect(holdDatabaseName(databaseName(path), 0, () => true)).toEqual({ done: true });
 
     await actor(sandbox, ["x", path]);
     expect(() => openAttached(path, { readOnly: true, busyTimeoutMs: 0 })).toThrow(/locked|busy/i);
@@ -203,7 +203,7 @@ describe("Y8: one deadline for a creation's whole lock acquisition", () => {
     const path = rollbackDatabase(sandbox.databasePath);
     await actor(sandbox, ["x-then-s", path, "2000"]);
     const started = performance.now();
-    const got = holdDatabaseName(path, 5_000, () => true);
+    const got = holdDatabaseName(databaseName(path), 5_000, () => true);
     const waited = performance.now() - started;
     expect(waited).toBeLessThan(6_000);
     if (got === undefined) expect(waited).toBeGreaterThanOrEqual(4_900);
@@ -398,7 +398,7 @@ describe("D2 and rule R2: a connection in any journal mode holds S; the stable s
       expect(lockFiles(staging)).toEqual([]);
 
       const path = inMode(rollbackDatabase(sandbox.databasePath), mode);
-      const read = holdDatabaseName(path, 0, () => {
+      const read = holdDatabaseName(databaseName(path), 0, () => {
         const db = openAttached(path, { readOnly: true });
         try {
           return db.prepare("SELECT name FROM projects").all();

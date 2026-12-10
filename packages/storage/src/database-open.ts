@@ -64,8 +64,18 @@ export interface WriteLock {
 
 type UriPaths = Pick<typeof nodePath, "resolve" | "sep">;
 
-/** The names this process holds X on, by `databaseName`: a file of a held name needs no S (E3), X is stronger. */
-const heldNames = new Set<string>();
+declare const databaseNameBrand: unique symbol;
+
+/**
+ * A path that has been through T (`databaseName`), the one place that makes one. The name lock (`lockName`), X's
+ * scope (`heldNames`, E3) and every open inside X take this type, so a path that skipped T, or was turned into a name
+ * twice, does not compile; inside X, files are opened by the name `holdDatabaseName` hands to `run`, the same string
+ * `heldNames` keys on, so no other spelling of that path (a linked folder) waits on the X it is under.
+ */
+export type DatabaseName = string & { readonly [databaseNameBrand]: true };
+
+/** The names this process holds X on: a file of a held name needs no S (E3), X is stronger. */
+const heldNames = new Set<DatabaseName>();
 
 /**
  * The `file:` URI SQLite opens for a path. `mode` is part of the name SQLite opens, so `rw` cannot create a file the
@@ -99,16 +109,16 @@ function waitMs(ms: number): number {
  * relative path, letter case on a case-insensitive volume) need nothing here: the operating system resolves them to the
  * same lock file. A hard link to the database file is not an alias SQLite supports (each name has its own side files).
  */
-export function databaseName(path: string): string {
+export function databaseName(path: string): DatabaseName {
   const seen = new Set<string>();
   let name = nodePath.resolve(path);
   for (;;) {
     let link: string;
     try {
-      if (!lstatSync(name).isSymbolicLink()) return name;
+      if (!lstatSync(name).isSymbolicLink()) return name as DatabaseName;
       link = readlinkSync(name);
     } catch {
-      return name;
+      return name as DatabaseName;
     }
     if (seen.has(name)) throw Object.assign(new Error(`Too many symbolic links at ${path}`), { code: "ELOOP" });
     seen.add(name);
@@ -155,7 +165,7 @@ function connectionWaitMs(options: DatabaseConnectionOptions): number {
  * - a backup file (`isBackupFileName`): written once under a fresh name by a no-clobber publish and only ever removed by
  *   pruning, never replaced (a database configured at a backup's name is outside this, docs/architecture.md).
  */
-function isStableFile(file: string): boolean {
+function isStableFile(file: DatabaseName): boolean {
   if (stagingDirectoryOwner(nodePath.basename(nodePath.dirname(file))) === process.pid) return true;
   for (const name of heldNames) if (file === name || file.startsWith(`${name}${KEPT_SET_MARK}`)) return true;
   return isBackupFileName(nodePath.basename(file));
@@ -223,7 +233,7 @@ const EXCLUDE = (lock: DatabaseSync): void => {
  * opening the lock file, its journal setting and the wait for the lock, each run through `untilDeadline`; at D the last
  * busy error SQLite gave goes up as it is. Any failure that is not busy (permissions, a full disk, I/O) goes up at once.
  */
-function lockName(name: string, attemptMs: number, begin: typeof SHARE | typeof EXCLUDE): DatabaseSync {
+function lockName(name: DatabaseName, attemptMs: number, begin: typeof SHARE | typeof EXCLUDE): DatabaseSync {
   const deadline = performance.now() + waitMs(attemptMs);
   let busy: unknown;
   const whenBusy = (error: unknown): undefined => {
@@ -366,13 +376,19 @@ export function openWriteLock(path: string, attemptMs: number): WriteLock {
 }
 
 /**
- * X on the name of `databasePath` while `run` runs: `{ done }` with what it returned, or `undefined` when the name is
- * still held (X, or S by a product connection) at the deadline D = now + attemptMs (`lockName`). Any failure that is
- * not busy goes up as it is. While `run` runs, a file of the name or of its kept sets is opened in this process without
- * S (E3): X is stronger, and waiting on S would wait on X itself.
+ * X on `name` while `run` runs: `{ done }` with what it returned, or `undefined` when the name is still held (X, or S
+ * by a product connection) at the deadline D = now + attemptMs (`lockName`). Any failure that is not busy goes up as it
+ * is. `name` is already T(p): the caller made it (`databaseName`) and needs it before the hold too, so it is not made
+ * again here. While `run` runs, a file of the name or of its kept sets, opened by the name handed to `run`, is opened
+ * in this process without S (E3): X is stronger, and waiting on S would wait on X itself. Another spelling of the same
+ * file (through a linked folder, which T leaves as written) is a different string, takes S, and is refused busy by this
+ * very X: the conservative answer, never a file handed over without a hold.
  */
-export function holdDatabaseName<T>(databasePath: string, attemptMs: number, run: () => T): { done: T } | undefined {
-  const name = databaseName(databasePath);
+export function holdDatabaseName<T>(
+  name: DatabaseName,
+  attemptMs: number,
+  run: (name: DatabaseName) => T,
+): { done: T } | undefined {
   let lock: DatabaseSync;
   try {
     lock = lockName(name, attemptMs, EXCLUDE);
@@ -382,7 +398,7 @@ export function holdDatabaseName<T>(databasePath: string, attemptMs: number, run
   }
   heldNames.add(name);
   try {
-    return { done: run() };
+    return { done: run(name) };
   } finally {
     heldNames.delete(name);
     lock.close();
