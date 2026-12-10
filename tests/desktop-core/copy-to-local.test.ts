@@ -23,7 +23,7 @@ function harness(overrides: Partial<CopyToLocalDeps> = {}) {
     prepareRuntime: async () => void events.push("runtime"),
     copyDatabase: async () => (events.push("copy"), { type: "copy-result", status: "ok", identity: IDENTITY }),
     switchTo: async () => (events.push("switch"), { ok: true }),
-    removeCopy: () => void events.push("remove"),
+    removeCopy: async () => void events.push("remove"),
     log: () => undefined,
     ...overrides,
   };

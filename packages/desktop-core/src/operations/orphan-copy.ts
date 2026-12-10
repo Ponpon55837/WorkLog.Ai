@@ -1,4 +1,4 @@
-import { lstat, rm } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import { canonicalDatabasePath } from "../shell/setup-state.js";
@@ -13,6 +13,11 @@ export interface SettleOrphanCopyInput {
   readonly platform: NodeJS.Platform;
   readonly recordUpdatedAt?: string;
   readonly copyGraceMs?: number;
+  /**
+   * Removes the copy's file and side files under the database name's lock, in a child process (#659 M-r2: this process
+   * never loads SQLite); `kept` when the name is held or the file there is no longer a plain file.
+   */
+  readonly removeFiles: (copyPath: string) => Promise<"removed" | "absent" | "kept" | "failed">;
 }
 
 export const DEFAULT_COPY_GRACE_MS = 600_000;
@@ -54,14 +59,14 @@ export async function settleOrphanCopy(input: SettleOrphanCopyInput): Promise<Co
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") return "refused";
   }
-  let removedAny = present;
-  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
+  let any = present;
+  for (const suffix of SQLITE_SIDE_FILE_SUFFIXES) {
     const path = `${copyPath}${suffix}`;
     if (await isMissing(path)) continue;
-    const stat = await lstat(path);
-    if (!stat.isFile()) return "refused";
-    await rm(path, { force: true });
-    removedAny = true;
+    if (!(await lstat(path)).isFile()) return "refused";
+    any = true;
   }
-  return removedAny ? "removed" : "absent";
+  if (!any) return "absent";
+  const removed = await input.removeFiles(copyPath);
+  return removed === "removed" || removed === "absent" ? removed : "refused";
 }

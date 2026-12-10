@@ -73,3 +73,39 @@ describe("copyDatabase", () => {
     expect(await second).toMatchObject({ outcome: "failed", code: "REPAIR_REQUIRED" });
   });
 });
+
+// #659 M-r2: the App's two cleanups run in a preview child, which removes under the name lock.
+describe("removeDatabase", () => {
+  it("asks a preview child to remove the file meant, passes its verdict through and shuts it down", async () => {
+    const harness = makeHarness({ scripts: [{}, { remove: { status: "kept" } }] });
+    expect(await harness.supervisor.removeDatabase("/synthetic/copy.sqlite", IDENTITY)).toBe("removed");
+    expect(harness.children[0]?.sent).toEqual([
+      { type: "remove-database", path: "/synthetic/copy.sqlite", identity: IDENTITY },
+      { type: "shutdown" },
+    ]);
+    // An orphan copy has no identity: none is sent.
+    expect(await harness.supervisor.removeDatabase("/synthetic/orphan.sqlite")).toBe("kept");
+    expect(harness.children[1]?.sent[0]).toEqual({ type: "remove-database", path: "/synthetic/orphan.sqlite" });
+    expect(harness.supervisor.running).toBeUndefined();
+  });
+
+  it("fails when the child answers nothing, or when a stop cancels it before a child runs", async () => {
+    const silent = makeHarness({ scripts: [{ remove: false }], timeouts: { copyMs: 50 } });
+    const waiting = silent.supervisor.removeDatabase("/synthetic/copy.sqlite", IDENTITY);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await waiting).toBe("failed");
+
+    const queued = makeHarness();
+    const first = queued.supervisor.copyDatabase("/synthetic/a.sqlite", "/synthetic/b.sqlite");
+    const second = queued.supervisor.removeDatabase("/synthetic/b.sqlite", IDENTITY);
+    const stopped = queued.supervisor.stop();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1000);
+    await stopped;
+    await first;
+    expect(await second).toBe("failed");
+    expect(queued.children.flatMap((child) => child.sent).map((message) => message.type)).not.toContain(
+      "remove-database",
+    );
+  });
+});

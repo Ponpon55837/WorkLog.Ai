@@ -706,7 +706,7 @@ describe("a hot rollback journal beside the database (issue 677)", () => {
     expect(existsSync(`${path}-journal`)).toBe(false);
     expect(tablesOf(path)).not.toContain("half_done");
     expect(integrityOf(path)).toBe("ok");
-    expect(readdirSync(directory).sort()).toEqual(["original.sqlite", "restored.sqlite"]);
+    expect(readdirSync(directory).sort()).toEqual(["original.sqlite", "restored.sqlite", "restored.sqlite.name-lock"]);
   }, 60_000);
 
   it("after the undo the file passes the check before commit and the next update completes", async () => {
@@ -828,7 +828,8 @@ describe("startApi with an injected database", () => {
     expect(process.exitCode).toBe(1);
     expect(messages.mock.calls.flat().join("\n")).toContain("missing");
     expect(existsSync(path)).toBe(false);
-    expect(readdirSync(resolve(path, ".."))).toEqual([]);
+    // The name lock file stays: it is permanent and holds no data (#659 M-r2).
+    expect(readdirSync(resolve(path, ".."))).toEqual(["gone.sqlite.name-lock"]);
   });
 
   it("refuses to start when another database now sits at the path, leaving that file untouched", async () => {
@@ -847,6 +848,6 @@ describe("startApi with an injected database", () => {
     expect(process.exitCode).toBe(1);
     expect(messages.mock.calls.flat().join("\n")).toContain("file-replaced");
     expect(sha256(path)).toBe(before);
-    expect(readdirSync(directory)).toEqual(["db.sqlite"]);
+    expect(readdirSync(directory).sort()).toEqual(["db.sqlite", "db.sqlite.name-lock"]);
   });
 });

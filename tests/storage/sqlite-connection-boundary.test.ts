@@ -18,9 +18,13 @@ import { describe, expect, it } from "vitest";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const SQLITE = "node:sqlite";
-const FACTORY = "packages/storage/src/database-connection.ts";
-/* memory: only `new DatabaseSync(":memory:")`. read-only: only `new DatabaseSync(<path>, { readOnly: true })`. */
-type Role = { kind: "memory" | "read-only"; members: readonly string[]; why: string };
+const FACTORY = "packages/storage/src/database-open.ts";
+/*
+ * memory: only `new DatabaseSync(":memory:")`. call: only calls of the listed functions, no connection. A connection to a
+ * file, read-only ones included, comes only from the factory, which hands it over attached to the file at its path
+ * (#659 M-r2, rule I5).
+ */
+type Role = { kind: "memory" | "call"; members: readonly string[]; why: string };
 const ROLES = new Map<string, Role>([
   [
     "apps/server/src/sqlite-runtime.ts",
@@ -35,16 +39,8 @@ const ROLES = new Map<string, Role>([
     { kind: "memory", members: ["DatabaseSync"], why: "desktop-core does not depend on storage" },
   ],
   [
-    "apps/server/src/database-inspection.ts",
-    { kind: "read-only", members: ["DatabaseSync"], why: "dynamic import so `pnpm check` reports an old Node" },
-  ],
-  [
-    "apps/mcp/src/finalize-reminder.ts",
-    { kind: "read-only", members: ["DatabaseSync"], why: "the Stop hook entry is bundled without storage" },
-  ],
-  [
     "apps/mcp/src/recall-evaluation.ts",
-    { kind: "read-only", members: ["DatabaseSync", "backup"], why: "evaluation snapshot of a read-only source" },
+    { kind: "call", members: ["backup"], why: "evaluation snapshot of a source the factory opened read-only" },
   ],
 ]);
 /*
@@ -149,18 +145,7 @@ function bindingsOf(literal: ts.Node): Binding[] | undefined {
 
 function literalArguments(node: ts.NewExpression, role: Role): boolean {
   const args = node.arguments ?? [];
-  if (role.kind !== "read-only")
-    return args.length === 1 && ts.isStringLiteral(args[0]!) && args[0].text === ":memory:";
-  const options = args[1];
-  return (
-    args.length === 2 &&
-    options !== undefined &&
-    ts.isObjectLiteralExpression(options) &&
-    options.properties.length === 1 &&
-    ts.isPropertyAssignment(options.properties[0]!) &&
-    options.properties[0].name.getText() === "readOnly" &&
-    options.properties[0].initializer.kind === ts.SyntaxKind.TrueKeyword
-  );
+  return role.kind === "memory" && args.length === 1 && ts.isStringLiteral(args[0]!) && args[0].text === ":memory:";
 }
 
 /** How a listed module uses one value binding: `new DatabaseSync(<literal>)`, `ns.DatabaseSync` the same, `backup(...)`. */
@@ -280,6 +265,17 @@ describe("SQLite connection boundary", () => {
     expect([...ROLES.keys()].filter((file) => !present.has(file))).toEqual([]);
   });
 
+  // #659 M-r2 X9: the name lock file is made and opened by SQLite only and never removed, so product source names it
+  // in two places: where the mark is defined (and kept out of other uses, `isReservedName`) and the module that locks.
+  it("names the lock file only where it is defined and where it is locked", () => {
+    const naming = productSourceFiles()
+      .map((path) => ({ file: relative(repositoryRoot, path).split(sep).join("/"), text: readFileSync(path, "utf8") }))
+      .filter(({ text }) => /NAME_LOCK_MARK|\.name-lock/.test(text))
+      .map(({ file }) => file)
+      .sort();
+    expect(naming).toEqual(["packages/shared/src/database-path.ts", FACTORY]);
+  });
+
   // The nine shapes from the #672 red team (S/redesign/redteam-672.md, F3), each in an ordinary module.
   const ordinary = "packages/storage/src/zz-probe.ts";
   const bypasses: Array<[string, string, string]> = [
@@ -355,7 +351,8 @@ describe("SQLite connection boundary", () => {
   ];
   // The same shapes inside listed modules, where the import itself is allowed.
   const memory = "apps/server/src/sqlite-runtime.ts";
-  const readOnly = "apps/server/src/database-inspection.ts";
+  const call = "apps/mcp/src/recall-evaluation.ts";
+  const unlisted = "apps/server/src/database-inspection.ts";
   const readProbe = "packages/storage/src/query/read-probe.ts";
   const inListed: Array<[string, string, string]> = [
     ["memory module opens a file", memory, `import { DatabaseSync } from "node:sqlite"; new DatabaseSync(path);`],
@@ -375,19 +372,20 @@ describe("SQLite connection boundary", () => {
       memory,
       `import { DatabaseSync } from "node:sqlite"; Reflect.construct(DatabaseSync, [":memory:"]);`,
     ],
+    // #659 M-r2 (rule I5): a read-only connection opened outside the factory is not attached before it is handed over.
     [
-      "read-only module spreads options",
-      readOnly,
-      `const s = await import("node:sqlite"); new s.DatabaseSync(p, { readOnly: true, ...o });`,
+      "a read-only connection outside the factory",
+      unlisted,
+      `const s = await import("node:sqlite"); new s.DatabaseSync(p, { readOnly: true });`,
     ],
     [
-      "read-only module passes options",
-      readOnly,
-      `const s = await import("node:sqlite"); new s.DatabaseSync(p, options);`,
+      "call module opens a read-only connection",
+      call,
+      `import { DatabaseSync } from "node:sqlite"; new DatabaseSync(p, { readOnly: true });`,
     ],
-    ["read-only module writes", readOnly, `const s = await import("node:sqlite"); new s.DatabaseSync(p);`],
-    ["read-only module passes the namespace", readOnly, `const s = await import("node:sqlite"); use(s);`],
-    ["read-only module unbound import", readOnly, `new (await import("node:sqlite")).DatabaseSync(p);`],
+    ["call module passes the function", call, `import { backup } from "node:sqlite"; use(backup);`],
+    ["call module passes the namespace", call, `const s = await import("node:sqlite"); use(s);`],
+    ["call module unbound import", call, `new (await import("node:sqlite")).DatabaseSync(p);`],
     // #672 fourth red team (S/redesign/redteam-672d.md, M1): the read probe takes node:sqlite's prototypes from instances
     // the factory opens, so it is an ordinary module: a value import there is refused, however it is used.
     [
@@ -459,9 +457,7 @@ describe("SQLite connection boundary", () => {
     expect(
       boundaryViolations(ordinary, 'export const x = () => import("./x.js"); const y = () => import(`./y.js`);'),
     ).toEqual([]);
-    expect(
-      boundaryViolations(readOnly, `const s = await import("node:sqlite"); new s.DatabaseSync(p, { readOnly: true });`),
-    ).toEqual([]);
+    expect(boundaryViolations(call, `import { backup } from "node:sqlite"; await backup(source, target);`)).toEqual([]);
     // A class's own constructor declaration is not a property read.
     expect(boundaryViolations(ordinary, `export class K { public constructor(readonly n: number) {} }`)).toEqual([]);
   });

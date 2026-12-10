@@ -219,7 +219,7 @@ describe("backup worker", () => {
       const wholeDatabasePath = join(exportDirectory, "whole-database.sqlite");
       const wholeDatabase = await worker.exportTo(wholeDatabasePath);
       expect(wholeDatabase.bytes).toBe(statSync(wholeDatabasePath).size);
-      expect(readdirSync(exportDirectory)).toEqual(["whole-database.sqlite"]);
+      expect(readdirSync(exportDirectory).sort()).toEqual(["whole-database.sqlite", "whole-database.sqlite.name-lock"]);
       assertHealthy(wholeDatabasePath);
 
       const activePreview = worker.previewProjectDataImport(upload(root, request));

@@ -6,12 +6,12 @@ import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
-  databaseFileUri,
   openDatabaseConnection,
   openWriteLock,
   WAL_SIZE_LIMIT_BYTES,
 } from "../../packages/storage/src/database-connection.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
+import { databaseFileUri } from "../../packages/storage/src/database-open.js";
 
 /*
  * #672 sixth round (S/redesign/advice-672-preflight.md): what a connection does to the file is the factory's shape,
@@ -160,7 +160,8 @@ describe("openDatabaseConnection", () => {
       expect(reader.prepare("SELECT sum(x) AS s FROM t").get(), name).toEqual({ s: 43 });
       reader.close();
     }
-    expect(readdirSync(directory).sort()).toEqual([...names].sort());
+    // Rollback-journal files, so each connection held its name's lock (rule U): the lock file's name is encoded too.
+    expect(readdirSync(directory).sort()).toEqual(names.flatMap((name) => [name, `${name}.name-lock`]).sort());
   });
 
   // The Windows forms SQLite resolves itself: the runner's own drive reached as an administrative UNC share, and the

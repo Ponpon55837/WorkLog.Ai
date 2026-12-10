@@ -42,7 +42,7 @@ export interface CopyToLocalDeps {
   readonly prepareRuntime: () => Promise<unknown>;
   readonly copyDatabase: (target: string) => Promise<DesktopCopyResultMessage>;
   readonly switchTo: (target: string, identity: DesktopDatabaseIdentity) => Promise<RestartOutcome>;
-  readonly removeCopy: (target: string, identity: DesktopDatabaseIdentity) => void;
+  readonly removeCopy: (target: string, identity: DesktopDatabaseIdentity) => Promise<void>;
   readonly log: (line: string) => void;
 }
 
@@ -104,11 +104,11 @@ export async function runCopyToLocal(deps: CopyToLocalDeps): Promise<CopyToLocal
     try {
       outcome = await deps.switchTo(target, identity);
     } catch {
-      deps.removeCopy(target, identity);
+      await deps.removeCopy(target, identity);
       return failed(deps, "start-failed");
     }
     if (!outcome.ok) {
-      deps.removeCopy(target, identity);
+      await deps.removeCopy(target, identity);
       if (outcome.busy) return { ok: false, reason: "busy" };
       return failed(deps, "start-failed", copyStartFailure(outcome));
     }

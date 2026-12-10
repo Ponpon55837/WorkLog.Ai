@@ -1,8 +1,9 @@
-import { lstatSync, mkdirSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
-import { openDatabaseConnection, writeSnapshot } from "@work-intelligence/storage";
+import type { DatabaseSync } from "node:sqlite";
+import { readFileIdentity, sameFileIdentity, type FileIdentityResult } from "@work-intelligence/shared/file-identity";
+import { openDatabaseConnection, removeDatabaseFiles, writeDatabaseCopy } from "@work-intelligence/storage";
 import {
   isHotJournal,
   preflightDatabase,
@@ -52,14 +53,10 @@ function describeFailure(error: unknown): DatabaseCopyResult {
   return { status: "failed", detail: "the copy could not be made" };
 }
 
-function removeBestEffort(path: string): void {
-  for (const suffix of ["", ...SQLITE_SIDE_FILE_SUFFIXES]) {
-    try {
-      rmSync(`${path}${suffix}`, { force: true });
-    } catch {
-      // A leftover sidecar of a copy that was never published is harmless.
-    }
-  }
+/** Whether the file at `path` is still the one published (`published`, read right after the publish). */
+function stillPublished(path: string, published: FileIdentityResult): boolean {
+  const now = readFileIdentity(path);
+  return published.ok && now.ok && sameFileIdentity(published.identity, now.identity);
 }
 
 export async function copyDatabaseConsistently(
@@ -70,13 +67,15 @@ export async function copyDatabaseConsistently(
   if (exists(target)) return { status: "target-exists", detail: "the target already exists" };
   if (!exists(source)) return { status: "failed", detail: "the source database is missing" };
   let database: DatabaseSync | undefined;
+  let published: FileIdentityResult;
   try {
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+    // The open reads first (rule I5): a hot journal beside the source answers it with SQLITE_READONLY_ROLLBACK, which
+    // the copy's own error would report only as a read-only database (#677).
     database = openDatabaseConnection(source, { readOnly: true });
-    // A read first: a hot journal beside the source answers it with SQLITE_READONLY_ROLLBACK, which the copy's own error
-    // reports only as a read-only database (#677).
-    database.prepare("SELECT count(*) FROM sqlite_master").get();
-    writeSnapshot(database, target, options.verifySnapshot);
+    // The target becomes a database's name, so it is published as one: under its name lock, never over a file (#659 M-r2).
+    writeDatabaseCopy(database, target, options.verifySnapshot);
+    published = readFileIdentity(target);
   } catch (error) {
     return describeFailure(error);
   } finally {
@@ -88,8 +87,40 @@ export async function copyDatabaseConsistently(
   }
   const read = await preflightDatabase(target);
   if (read.status !== "ok" || !read.identity) {
-    removeBestEffort(target);
+    // Under the name lock and only the file this copy published (rule M): a database another process made at the name
+    // since stays with its WAL. Held or replaced: left for the user, as a failed removal was.
+    removeDatabaseFiles(target, () => stillPublished(target, published));
     return { status: "integrity-failed", detail: "the copy could not be read back" };
   }
   return { status: "ok", identity: read.identity };
+}
+
+export type DatabaseRemoval = "removed" | "absent" | "kept";
+
+/** Whether `path` names the file `meant` named: by file id when both have one, else by real path. */
+function namesFile(
+  path: string,
+  meant: { readonly realPath: string; readonly fileId: DatabaseIdentity["fileId"] },
+): boolean {
+  const now = readFileIdentity(path);
+  if (!now.ok) return false;
+  if (meant.fileId !== null && now.identity.fileId !== null) return sameFileIdentity(meant, now.identity);
+  return meant.realPath === now.identity.realPath;
+}
+
+/**
+ * Removes a database the App made and no longer wants (#659 M-r2): a copy that did not take (`meant` is its identity,
+ * so only that very file goes), or an orphan copy (no identity: a regular file, or only side files left). Under the
+ * database name's lock (`removeDatabaseFiles`), in this child process, so the App's main process never loads SQLite;
+ * `kept` when the file there is another one or the name is held.
+ */
+export function removeMadeDatabase(path: string, meant?: DatabaseIdentity): DatabaseRemoval {
+  const there = lstatSync(path, { throwIfNoEntry: false });
+  if (!there && (meant !== undefined || !SQLITE_SIDE_FILE_SUFFIXES.some((suffix) => exists(`${path}${suffix}`))))
+    return "absent";
+  const isTheOne = (): boolean => {
+    const now = lstatSync(path, { throwIfNoEntry: false });
+    return meant === undefined ? now === undefined || now.isFile() : namesFile(path, meant);
+  };
+  return removeDatabaseFiles(path, isTheOne) ? "removed" : "kept";
 }

@@ -362,9 +362,9 @@ describe("restoring the pre-migration backup after an upgrade", () => {
       integrity: "ok",
       highestMigration: LATEST_SCHEMA_VERSION,
     });
-    const safety = publishedBackups(location).filter((entry) => entry.kind === "manual");
-    expect(safety).toHaveLength(1);
-    expect(fingerprintDatabase(join(location.backupDirectory, safety[0]!.fileName))).toEqual(live);
+    // #659 M-r2: the safety backup is written under the name lock after the claim, so a restore killed while it builds
+    // its copy has written none and touched nothing of the database.
+    expect(publishedBackups(location).filter((entry) => entry.kind === "manual")).toHaveLength(0);
     openAndClose(location);
     expect(fingerprintDatabase(location.databasePath)).toEqual(live);
 

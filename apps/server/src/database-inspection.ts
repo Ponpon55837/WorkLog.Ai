@@ -74,8 +74,8 @@ export async function inspectDatabaseReadOnlyMetadata(
   let database: ReadOnlySqliteDatabase | undefined;
   try {
     // Keep this dynamic import so `pnpm check` can report the missing runtime on older Node versions.
-    const sqlite = await import("node:sqlite");
-    database = new sqlite.DatabaseSync(databasePath, { readOnly: true }) as unknown as ReadOnlySqliteDatabase;
+    const { openDatabaseConnection } = await import("@work-intelligence/storage");
+    database = openDatabaseConnection(databasePath, { readOnly: true }) as unknown as ReadOnlySqliteDatabase;
     const bytes = statSync(databasePath).size;
     const schemaVersion = readSchemaVersion(database);
     if (schemaVersion === null) {

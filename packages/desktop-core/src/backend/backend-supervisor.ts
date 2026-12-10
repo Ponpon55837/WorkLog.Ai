@@ -3,6 +3,8 @@ import {
   DESKTOP_CHILD_PROTOCOL_VERSION,
   type DesktopBackendActivity,
   type DesktopCopyResultMessage,
+  type DesktopDatabaseIdentity,
+  type DesktopRemoveResultMessage,
   type DesktopFacts,
   type DesktopHelloMessage,
   type DesktopBackupRootsResultMessage,
@@ -399,6 +401,15 @@ export class BackendSupervisor {
     return this.enqueuePreview(() => this.runCopy(source, target, generation));
   }
 
+  /**
+   * Removes a database the App made (`identity`: only that file) or an orphan copy (no identity) in a preview child, under
+   * the database name's lock (#659 M-r2), so this process never loads SQLite. `failed` when no child could run it.
+   */
+  removeDatabase(path: string, identity?: DesktopDatabaseIdentity): Promise<DesktopRemoveResultMessage["status"]> {
+    const generation = this.previewGeneration;
+    return this.enqueuePreview(() => this.runRemove(path, identity, generation));
+  }
+
   inspectBackups(request: {
     readonly databasePath: string;
     readonly backupDirectory?: string;
@@ -717,6 +728,34 @@ export class BackendSupervisor {
     } catch (error) {
       const failure = describeUnexpected(error);
       return { outcome: "failed", code: failure.code, detail: failure.detail };
+    } finally {
+      if (child) {
+        const ended = await this.terminate(child);
+        this.previews.delete(child);
+        if (!ended.exited) this.log("a preview child did not exit after it was asked to stop and killed");
+      }
+    }
+  }
+
+  private async runRemove(
+    path: string,
+    identity: DesktopDatabaseIdentity | undefined,
+    generation: number,
+  ): Promise<DesktopRemoveResultMessage["status"]> {
+    let child: ActiveChild | undefined;
+    try {
+      if (generation !== this.previewGeneration) return "failed";
+      child = await this.spawnChild(
+        { port: 0, databasePath: path },
+        this.deps.randomRunId(),
+        this.deps.randomChallenge(),
+        "preview",
+      );
+      this.verifyHello(await child.channel.expect("hello", this.timeouts.helloMs), child);
+      await child.channel.send({ type: "remove-database", path, ...(identity ? { identity } : {}) });
+      return (await child.channel.expect("remove-result", this.timeouts.copyMs)).status;
+    } catch {
+      return "failed";
     } finally {
       if (child) {
         const ended = await this.terminate(child);

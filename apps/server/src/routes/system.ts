@@ -45,7 +45,7 @@ async function sendDatabaseExport(services: RouteContext["services"], response: 
     const fileName = `work-intelligence-export-${stamp}.sqlite`;
     const target = join(directory, fileName);
     // A staging copy, streamed once and removed below: nothing needs it on disk after a crash, so skip the fsyncs.
-    const { bytes } = await backgroundStore.exportTo(target, { durable: false });
+    const { bytes } = await backgroundStore.exportTo(target, { durable: false, privateTarget: true });
     response.writeHead(200, {
       "Content-Type": "application/vnd.sqlite3",
       "Content-Length": String(bytes),

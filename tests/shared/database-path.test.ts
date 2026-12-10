@@ -2,8 +2,11 @@ import { posix, win32 } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   assertNotDriveRelativePath,
+  isBackupFileName,
   isDriveRelativePath,
+  isReservedName,
   resolveDatabasePath,
+  stagingDirectoryOwner,
 } from "../../packages/shared/src/database-path.js";
 
 const posixOptions = {
@@ -64,5 +67,40 @@ describe("drive-relative detection", () => {
   it("assert helper throws only for the drive-relative form", () => {
     expect(() => assertNotDriveRelativePath("C:foo", "win32")).toThrow("磁碟相對路徑");
     expect(() => assertNotDriveRelativePath("C:/foo", "win32")).not.toThrow();
+  });
+});
+
+// #659 M-r2: the names the name-lock scheme reads, by their closed forms.
+describe("names beside a database", () => {
+  it("reads the owner of a staging directory from its name and nothing else", () => {
+    const id = "0badc0de-0000-4000-8000-000000000001";
+    expect(stagingDirectoryOwner(`.wi-4242-${id}.tmp`)).toBe(4242);
+    // Not staging directories: no id, another prefix, a pid of 0, one past the safe integers.
+    expect(stagingDirectoryOwner(".wi-4242.tmp")).toBeUndefined();
+    expect(stagingDirectoryOwner(`wi-4242-${id}.tmp`)).toBeUndefined();
+    expect(stagingDirectoryOwner(`.wi-0-${id}.tmp`)).toBeUndefined();
+    expect(stagingDirectoryOwner(`.wi-9007199254740992-${id}.tmp`)).toBeUndefined();
+  });
+
+  it("reserves the lock file, side files, kept sets and the old staging name, not the database itself", () => {
+    for (const name of [
+      "work.sqlite.name-lock",
+      "work.sqlite-journal",
+      "work.sqlite-wal",
+      "work.sqlite-shm",
+      "work.sqlite.replaced-20261210T000000Z-0badc0de.leaving",
+      "work.sqlite.restoring",
+    ])
+      expect(isReservedName(`/synthetic/data/${name}`), name).toBe(true);
+    expect(isReservedName("/synthetic/data/work.sqlite")).toBe(false);
+    expect(isReservedName("/synthetic/data/name-lock-notes.sqlite")).toBe(false);
+  });
+
+  it("knows a backup name by a split at any dash, whatever the database stem", () => {
+    expect(isBackupFileName("work-automatic-20260101T000000Z.sqlite")).toBe(true);
+    expect(isBackupFileName("my-work-db-pre-migration-v46-20260101T000000Z.sqlite")).toBe(true);
+    expect(isBackupFileName("work-automatic-20260101T000000Z.db")).toBe(false);
+    expect(isBackupFileName("work-notes.sqlite")).toBe(false);
+    expect(isBackupFileName("work-automatic-yesterday.sqlite")).toBe(false);
   });
 });

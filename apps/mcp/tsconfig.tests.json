@@ -10,6 +10,7 @@
       "@work-intelligence/schema": ["../../packages/schema/src/index.ts"],
       "@work-intelligence/shared": ["../../packages/shared/src/index.ts"],
       "@work-intelligence/storage": ["../../packages/storage/src/index.ts"],
+      "@work-intelligence/storage/database-open": ["../../packages/storage/src/database-open.ts"],
       "@modelcontextprotocol/sdk/*": ["node_modules/@modelcontextprotocol/sdk/dist/esm/*"],
       "zod": ["node_modules/zod/index.d.cts"],
       "zod/*": ["node_modules/zod/*"]

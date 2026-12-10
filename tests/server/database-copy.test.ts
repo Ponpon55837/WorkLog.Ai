@@ -15,7 +15,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "@work-intelligence/storage";
-import { copyDatabaseConsistently } from "../../apps/server/src/database-copy.js";
+import { copyDatabaseConsistently, removeMadeDatabase } from "../../apps/server/src/database-copy.js";
+import { holdDatabaseName } from "../../packages/storage/src/database-open.js";
+import { readFileIdentity } from "../../packages/shared/src/file-identity.js";
 
 const directories: string[] = [];
 
@@ -205,5 +207,52 @@ describe("copyDatabaseConsistently", () => {
     writeFileSync(blocker, "a file where a folder is needed");
     expect((await copyDatabaseConsistently(source, join(blocker, "inside", "copy.sqlite"))).status).toBe("failed");
     mkdirSync(join(directory, "ok"));
+  });
+});
+
+describe("removeMadeDatabase (#659 M-r2: the App's cleanup, in the child, under the name lock)", () => {
+  function identityOf(path: string) {
+    const located = readFileIdentity(path);
+    if (!located.ok) throw new Error("synthetic file unreadable");
+    return { ...located.identity, lineageId: null };
+  }
+
+  it("removes the file it made and then its side files", () => {
+    const directory = tempDir();
+    const path = join(directory, "work.sqlite");
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) writeFileSync(`${path}${suffix}`, "x");
+    expect(removeMadeDatabase(path, identityOf(path))).toBe("removed");
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) expect(existsSync(`${path}${suffix}`)).toBe(false);
+    expect(existsSync(`${path}.name-lock`)).toBe(true);
+  });
+
+  it("keeps another file at the name, and answers absent when the file is gone", () => {
+    const directory = tempDir();
+    const path = join(directory, "work.sqlite");
+    writeFileSync(path, "created");
+    const made = identityOf(path);
+    rmSync(path);
+    expect(removeMadeDatabase(path, made)).toBe("absent");
+    writeFileSync(join(directory, "filler.bin"), "keeps the old inode busy");
+    writeFileSync(path, "someone else's");
+    const now = identityOf(path);
+    const stale = { ...made, fileId: now.fileId && { device: now.fileId.device, inode: `${now.fileId.inode}0` } };
+    expect(removeMadeDatabase(path, stale)).toBe("kept");
+    expect(readFileSync(path, "utf8")).toBe("someone else's");
+  });
+
+  it("keeps everything while another holds the name, and removes an orphan copy's leftovers without an identity", () => {
+    const directory = tempDir();
+    const path = join(directory, "work-intelligence-local.sqlite");
+    writeFileSync(path, "x");
+    writeFileSync(`${path}-wal`, "x");
+    const held = holdDatabaseName(path, 0, () => removeMadeDatabase(path));
+    expect(held).toEqual({ done: "kept" });
+    expect(existsSync(path)).toBe(true);
+    expect(removeMadeDatabase(path)).toBe("removed");
+    writeFileSync(`${path}-shm`, "left");
+    expect(removeMadeDatabase(path)).toBe("removed");
+    expect(existsSync(`${path}-shm`)).toBe(false);
+    expect(removeMadeDatabase(path)).toBe("absent");
   });
 });

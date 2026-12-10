@@ -1154,7 +1154,9 @@ describe("writers stop at an unfinished change they cannot attribute", () => {
     expect(atNameDuringMigration).toEqual([]);
     const header = readFileSync(databasePath);
     expect([header[18], header[19]]).toEqual([2, 2]);
-    expect(readdirSync(root)).toEqual(["work-intelligence.sqlite"]);
+    // The name lock it published under (#659 M-r2 X8): an empty file, nothing else beside the database.
+    expect(readdirSync(root).sort()).toEqual(["work-intelligence.sqlite", "work-intelligence.sqlite.name-lock"]);
+    expect(statSync(join(root, "work-intelligence.sqlite.name-lock")).size).toBe(0);
   });
 
   // The loser of a creation race discards its own copy and opens the file another process published; that file is
@@ -1190,7 +1192,7 @@ describe("writers stop at an unfinished change they cannot attribute", () => {
     mkdirSync(orphan);
     writeFileSync(join(orphan, "work-intelligence.sqlite-journal"), Buffer.alloc(512, 7));
     new WorkIntelligenceStore(databasePath).close();
-    expect(readdirSync(root)).toEqual(["work-intelligence.sqlite"]);
+    expect(readdirSync(root).sort()).toEqual(["work-intelligence.sqlite", "work-intelligence.sqlite.name-lock"]);
   });
 
   // A second writer that opens while another is creating the database waits for its lock instead of stopping.

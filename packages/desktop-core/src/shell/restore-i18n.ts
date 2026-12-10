@@ -157,7 +157,7 @@ const zhTW: RestoreMessages = {
   startFailedKeptSideFiles:
     "備份已還原，但服務沒能用還原後的資料啟動。原本資料庫的位置沒有資料庫檔案，只有殘留的「-journal」等檔案；它們已原樣改名（例如「{kept}」），留在同一個資料夾。請到「狀態」分頁查看，或選擇另一份備份還原。",
   failedKept:
-    "還原沒有完成，而且原本在資料庫位置的檔案沒能改回原本的名稱（可能被防毒軟體等程式鎖住）。這些檔案沒有被更動，現在以「{kept}」這個名稱留在同一個資料夾。請不要刪除或移動這個資料夾裡名稱以資料庫檔名開頭的檔案；暫時關閉這些程式後再還原一次。",
+    "還原沒有完成。原本在資料庫位置的檔案已移開、沒有被更動，現在以「{kept}」這個名稱留在同一個資料夾。請不要刪除或移動這個資料夾裡名稱以資料庫檔名開頭的檔案；確認沒有其他程式在用這個資料庫後再還原一次。",
   done: "已還原：{projects} 個專案、{sessions} 筆 Session。還原前的資料已備份為「{safety}」。",
   doneNoSafety: "已還原：{projects} 個專案、{sessions} 筆 Session。",
   doneKept:
@@ -169,7 +169,7 @@ const zhTW: RestoreMessages = {
   confirmTitle: "從備份還原",
   confirmMessage: "要用這份備份取代目前的資料嗎？",
   confirmDetail:
-    "將被覆蓋的資料庫：\n{database}\n\n使用的備份：{time}，{size}\n\n還原前 App 會先自動備份目前的資料；讀不出來的資料庫不會備份，改成原樣改名保留在同一個資料夾。還原時服務會短暫重新啟動；如果還原失敗，目前的資料庫會留在原位，萬一沒能放回，App 會告訴你它現在的檔名。",
+    "將被覆蓋的資料庫：\n{database}\n\n使用的備份：{time}，{size}\n\n還原前 App 會先自動備份目前的資料；讀不出來的資料庫不會備份，改成原樣改名保留在同一個資料夾。還原時服務會短暫重新啟動；如果還原在動到目前的資料庫之前失敗，它會留在原位；之後才失敗時，它會以新的檔名留在同一個資料夾，App 會告訴你那個檔名。\n\n還原前，請先關閉直接開啟此資料庫的外部程式，例如 sqlite3、資料庫瀏覽器或自訂腳本。",
   confirmDetailNoDatabase:
     "目前找不到資料庫檔案，不會有資料被覆蓋。\n\n使用的備份：{time}，{size}\n\n還原後服務會用這份備份啟動。",
   confirmButton: "還原",
@@ -270,7 +270,7 @@ const en: RestoreMessages = {
   startFailedKeptSideFiles:
     "The backup was restored, but the service could not start on the restored data. There was no database file at the database's location, only leftover files such as a “-journal”; they were renamed, unchanged, in the same folder (for example “{kept}”). Check the Status tab, or restore another backup.",
   failedKept:
-    "The restore did not finish, and the files at the database's location could not be renamed back (another program, such as antivirus, may be holding them). They are unchanged and are now in the same folder as “{kept}”. Do not delete or move the files in that folder whose names start with the database's file name. Close those programs for a moment and restore again.",
+    "The restore did not finish. The files at the database's location were moved aside unchanged and are now in the same folder as “{kept}”. Do not delete or move the files in that folder whose names start with the database's file name. Make sure no other program is using this database, then restore again.",
   done: "Restored: {projects} projects, {sessions} sessions. The data from before the restore was backed up as “{safety}”.",
   doneNoSafety: "Restored: {projects} projects, {sessions} sessions.",
   doneKept:
@@ -282,7 +282,7 @@ const en: RestoreMessages = {
   confirmTitle: "Restore from backup",
   confirmMessage: "Replace the current data with this backup?",
   confirmDetail:
-    "Database that will be overwritten:\n{database}\n\nBackup used: {time}, {size}\n\nBefore restoring, the App makes an automatic backup of the current data; a database that cannot be read is not backed up but renamed, unchanged, in the same folder. The service restarts briefly; if the restore fails, the current database stays where it was, and if it cannot be put back, the App tells you its new name.",
+    "Database that will be overwritten:\n{database}\n\nBackup used: {time}, {size}\n\nBefore restoring, the App makes an automatic backup of the current data; a database that cannot be read is not backed up but renamed, unchanged, in the same folder. The service restarts briefly; if the restore fails before it touches the current database, that database stays where it was; if it fails later, the database stays in the same folder under a new name, which the App tells you.\n\nBefore restoring, close any other program that opens this database directly, such as sqlite3, a database browser or your own scripts.",
   confirmDetailNoDatabase:
     "No database file was found, so no data will be overwritten.\n\nBackup used: {time}, {size}\n\nAfter the restore the service starts on this backup.",
   confirmButton: "Restore",

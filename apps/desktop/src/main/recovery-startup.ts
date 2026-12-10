@@ -22,7 +22,7 @@ import { settledPreview, verdictFor } from "./unfinished-change.js";
 export interface StartupRecoveryOptions {
   readonly journal: OperationJournal;
   readonly state: ShellState;
-  readonly supervisor: Pick<BackendSupervisor, "running" | "preview">;
+  readonly supervisor: Pick<BackendSupervisor, "running" | "preview" | "removeDatabase">;
   readonly storage: Pick<StorageRiskService, "classify" | "last">;
   readonly detectLegacy: () => Promise<LegacyServiceDetection>;
   readonly prepareRuntime: () => Promise<unknown>;
@@ -128,6 +128,7 @@ export function recoverAtStartup(options: StartupRecoveryOptions): Promise<Start
         ],
         recordUpdatedAt: record.updatedAt,
         platform,
+        removeFiles: (path) => supervisor.removeDatabase(path),
       }),
     log,
   });

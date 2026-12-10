@@ -1642,9 +1642,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 275,
-      "rows": 32741,
-      "bytes": 2444459,
+      "executions": 281,
+      "rows": 32747,
+      "bytes": 2444487,
       "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12951561,
@@ -1879,6 +1879,27 @@
           "to": 2444459,
           "issue": "#659",
           "reason": "The finalize review fixture's Knowledge now keeps updated_at at its write time and only backdates created_at (statfree red team round 2 M-1, direction A, backdateKnowledgeCreation shared with the scale bench): it was 2025-09-01 for both. The walk back's rewrite in the same change returns the same rows (knowledge-review-hint.test.ts), so the later reads' bytes and appliesTo units differ only by this date."
+        },
+        {
+          "measure": "executions",
+          "from": 275,
+          "to": 281,
+          "issue": "#659",
+          "reason": "#659 M-r2 rule U: every connection reads PRAGMA journal_mode once at open to decide whether it holds the shared name lock (one statement, one row per connection; the recall evaluator opens 6 connections)"
+        },
+        {
+          "measure": "rows",
+          "from": 32741,
+          "to": 32747,
+          "issue": "#659",
+          "reason": "#659 M-r2 rule U: every connection reads PRAGMA journal_mode once at open to decide whether it holds the shared name lock (one statement, one row per connection; the recall evaluator opens 6 connections)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2444459,
+          "to": 2444487,
+          "issue": "#659",
+          "reason": "#659 M-r2 rule U: every connection reads PRAGMA journal_mode once at open to decide whether it holds the shared name lock (one statement, one row per connection; the recall evaluator opens 6 connections)"
         }
       ]
     },

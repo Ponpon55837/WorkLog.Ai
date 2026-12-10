@@ -1,145 +1,231 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, renameSync, rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
-import { restoreDatabase } from "../../packages/storage/src/backup.js";
-import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
-import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { BarrierSandbox } from "../helpers/old-writer-barrier.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { restoreDatabase, type RestoreDatabaseResult } from "../../packages/storage/src/backup.js";
+import {
+  advanceRevisions,
+  initializeStaging,
+  insertProject,
+  keptNames,
+  projectNames,
+  type RestoreWorld,
+  restoreWorld,
+  revisionsOf,
+} from "../helpers/restore-world.js";
 
-// #659 M-r2: the database a restore replaces is kept whole in its safety backup. A program that writes and closes while
-// the restore builds its copy (a hook, a command, another process) holds no lock for the second in-use look to see, so
-// the restore reads `(database_id, data_revision, audit_revision)` again there and refuses with
-// `RESTORE_DATABASE_IN_USE` when they differ from the reading before the safety backup. The write stays in the database.
-const sandboxes: BarrierSandbox[] = [];
+/*
+ * #659 M-r2, rule V (advice-p1x2 cases 1-4, advice-p1x3 cases 27-32): a write the replaced database took while the copy
+ * was built, or right before the restore claimed it, is no longer refused. It goes with the replaced set (into the safety
+ * backup, or under the kept name), and each revision of the restored database goes past both the source's and that
+ * set's, read after it left the name: R_new = max(R_kept, R_source) + 1, for data and audit apart, with a new database id.
+ */
+const hooks = vi.hoisted(() => ({
+  beforeRename: undefined as ((from: string, to: string) => void) | undefined,
+  afterRename: undefined as ((from: string, to: string) => void) | undefined,
+}));
 
-interface World {
-  readonly root: string;
-  readonly databasePath: string;
-  readonly backupDirectory: string;
-  readonly source: string;
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    renameSync: vi.fn((from: string, to: string) => {
+      hooks.beforeRename?.(String(from), String(to));
+      actual.renameSync(from, to);
+      hooks.afterRename?.(String(from), String(to));
+    }),
+  };
+});
+
+const roots: string[] = [];
+const held: DatabaseSync[] = [];
+
+/** The two sources of advice-p1x3: one ahead in audit (甲), one ahead in data (乙); the database is at (16, 42). */
+const SOURCES = [
+  { label: "甲", source: [10, 60], restored: [18, 61] },
+  { label: "乙", source: [40, 10], restored: [41, 43] },
+] as const;
+
+function place(source: readonly [number, number]): RestoreWorld {
+  const world = restoreWorld(roots);
+  advanceRevisions(world.source, source[0], source[1]);
+  advanceRevisions(world.databasePath, 16, 42);
+  return world;
 }
 
-function world(): World {
-  const sandbox = new BarrierSandbox();
-  sandboxes.push(sandbox);
-  const { root, databasePath } = sandbox;
-  const sourceStore = new WorkIntelligenceStore(join(root, "source.sqlite"));
-  try {
-    sourceStore.addProject("Apiary", join(root, "apiary"));
-    sourceStore.exportTo(join(root, "a.sqlite"));
-  } finally {
-    sourceStore.close();
-  }
-  const live = new WorkIntelligenceStore(databasePath);
-  try {
-    live.addProject("Live", join(root, "live"));
-  } finally {
-    live.close();
-  }
-  return { root, databasePath, backupDirectory: join(root, "backups"), source: join(root, "a.sqlite") };
+function restore(world: RestoreWorld, meanwhile: () => void = () => {}): RestoreDatabaseResult {
+  return restoreDatabase({
+    source: world.source,
+    databasePath: world.databasePath,
+    backupDirectory: world.backupDirectory,
+    initializeStaging: (db) => {
+      initializeStaging(db);
+      meanwhile();
+    },
+  });
 }
 
-function projectNames(path: string): string[] {
-  const db = new DatabaseSync(path, { readOnly: true });
+/** One write by a connection of this process that closes: data_revision + 1. */
+function writeAndClose(path: string, project: string): void {
+  const db = new DatabaseSync(path, { timeout: 5_000 });
   try {
-    return (db.prepare("SELECT name FROM projects ORDER BY name").all() as Array<{ name: string }>).map((r) => r.name);
+    db.exec(insertProject(project));
   } finally {
     db.close();
   }
 }
 
-/** A restore with `meanwhile` run while it builds its copy, after the safety backup; its error code, if any. */
-function restoreWhile(place: World, meanwhile: () => void): string | undefined {
+function errorOf(run: () => unknown): { code?: string; previousKeptAs?: string } {
   try {
-    restoreDatabase({
-      source: place.source,
-      databasePath: place.databasePath,
-      backupDirectory: place.backupDirectory,
-      initializeStaging: (db) => {
-        initializeWorkIntelligenceDatabase(db, ":memory:");
-        meanwhile();
-      },
-    });
+    run();
   } catch (error) {
-    return (error as { code?: string }).code ?? String(error);
+    return error as { code?: string; previousKeptAs?: string };
   }
-  return undefined;
+  throw new Error("The restore did not stop.");
 }
 
-function stagingLeft(root: string): string[] {
-  return readdirSync(root).filter((name) => name.startsWith(".wi-"));
-}
-
-afterEach(async () => {
-  for (const sandbox of sandboxes.splice(0)) {
-    await sandbox.stopAll();
-    rmSync(sandbox.root, { recursive: true, force: true });
-  }
+afterEach(() => {
+  hooks.beforeRename = undefined;
+  hooks.afterRename = undefined;
+  for (const db of held.splice(0)) db.close();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-describe("a restore whose database changed after its safety backup", () => {
-  it("refuses when this process wrote and closed meanwhile, and the write stays", () => {
-    const place = world();
+describe("rule V: a write the replaced database took during the restore", () => {
+  it.each(SOURCES)(
+    "safety backup path, source $label: written and closed while the copy is built; restored, the write is in the safety backup",
+    ({ source, restored }) => {
+      const world = place(source);
+      const before = revisionsOf(world.databasePath);
 
-    const code = restoreWhile(place, () => {
-      const writer = new WorkIntelligenceStore(place.databasePath);
-      try {
-        writer.addProject("Granary", join(place.root, "granary"));
-      } finally {
-        writer.close();
-      }
-    });
+      const result = restore(world, () => writeAndClose(world.databasePath, "Granary"));
 
-    expect(code).toBe("RESTORE_DATABASE_IN_USE");
-    expect(projectNames(place.databasePath)).toEqual(["Granary", "Live"]);
-    expect(stagingLeft(place.root)).toEqual([]);
+      expect(result.safetyBackup).toBeDefined();
+      expect(result.previousKeptAs).toBeUndefined();
+      const backup = join(world.backupDirectory, result.safetyBackup!);
+      expect(projectNames(backup)).toContain("Granary");
+      expect(revisionsOf(backup)).toMatchObject({ data: 17, audit: 42 });
+      const now = revisionsOf(world.databasePath);
+      expect([now.data, now.audit]).toEqual(restored);
+      expect(now.databaseId).not.toBe(before.databaseId);
+      expect(now.databaseId).not.toBe(revisionsOf(world.source).databaseId);
+    },
+  );
+
+  it("another process wrote and exited while the copy is built: restored, the write is in the safety backup", () => {
+    const world = place([10, 60]);
+    const script = `const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(process.argv[1],{timeout:5000});d.exec(process.argv[2]);d.close();`;
+
+    const result = restore(world, () =>
+      execFileSync(process.execPath, ["-e", script, world.databasePath, insertProject("OtherProcess")], {
+        stdio: "pipe",
+      }),
+    );
+
+    expect(projectNames(join(world.backupDirectory, result.safetyBackup!))).toContain("OtherProcess");
+    expect(revisionsOf(world.databasePath)).toMatchObject({ data: 18, audit: 61 });
   });
 
-  it("refuses when another process wrote and exited meanwhile, and the write stays", () => {
-    const place = world();
-    const script = `const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(process.argv[1]);d.exec("PRAGMA busy_timeout=5000");d.prepare("INSERT INTO projects (id,name,root_path,status,created_at,updated_at) VALUES ('00000000-0000-4000-8000-000000000001','OtherProcess','/x/other','tracked','2026-12-01T00:00:00.000Z','2026-12-01T00:00:00.000Z')").run();d.close();`;
-
-    const code = restoreWhile(place, () => {
-      execFileSync(process.execPath, ["-e", script, place.databasePath], { stdio: "pipe" });
-    });
-
-    expect(code).toBe("RESTORE_DATABASE_IN_USE");
-    expect(projectNames(place.databasePath)).toEqual(["Live", "OtherProcess"]);
-    expect(stagingLeft(place.root)).toEqual([]);
-  });
-
-  // A restore by this program always raises the revisions past both files', so only a file put in place some other way
-  // (a copy, a sync folder) can match them: its database id tells it apart.
-  it("refuses when another database with the same revisions was put in its place meanwhile", () => {
-    const place = world();
-    const elsewhere = join(place.root, "elsewhere.sqlite");
-    const other = new WorkIntelligenceStore(elsewhere);
-    try {
-      other.addProject("Elsewhere", join(place.root, "elsewhere"));
-    } finally {
-      other.close();
-    }
-    const live = new DatabaseSync(place.databasePath, { readOnly: true });
-    const revisions = live.prepare("SELECT data_revision, audit_revision FROM change_revisions").get() as {
-      data_revision: number;
-      audit_revision: number;
+  it("the write lands after the copy is built and right before the claim: restored past it (data 19)", () => {
+    const world = place([10, 60]);
+    hooks.beforeRename = (from) => {
+      if (from !== world.databasePath) return;
+      hooks.beforeRename = undefined;
+      writeAndClose(world.databasePath, "Granary");
+      writeAndClose(world.databasePath, "Silo");
     };
-    live.close();
-    const copy = new DatabaseSync(elsewhere);
+
+    const result = restore(world);
+
+    expect(projectNames(join(world.backupDirectory, result.safetyBackup!))).toEqual(
+      expect.arrayContaining(["Granary", "Silo"]),
+    );
+    expect(revisionsOf(world.databasePath)).toMatchObject({ data: 19, audit: 61 });
+  });
+
+  it("a database without change_revisions, written while the copy is built: restored, the write is in the safety backup", () => {
+    const world = restoreWorld(roots);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${world.databasePath}${suffix}`, { force: true });
+    const plain = new DatabaseSync(world.databasePath);
+    plain.exec("PRAGMA journal_mode = WAL; CREATE TABLE notes (body TEXT)");
+    plain.close();
+    const source = revisionsOf(world.source);
+
+    const result = restore(world, () => {
+      const db = new DatabaseSync(world.databasePath);
+      db.exec("INSERT INTO notes VALUES ('written meanwhile')");
+      db.close();
+    });
+
+    const backup = new DatabaseSync(join(world.backupDirectory, result.safetyBackup!), { readOnly: true });
     try {
-      copy
-        .prepare("UPDATE change_revisions SET data_revision = ?, audit_revision = ?")
-        .run(revisions.data_revision, revisions.audit_revision);
+      expect(backup.prepare("SELECT body FROM notes").all()).toEqual([{ body: "written meanwhile" }]);
     } finally {
-      copy.close();
+      backup.close();
     }
+    expect(revisionsOf(world.databasePath)).toMatchObject({ data: source.data + 1, audit: source.audit + 1 });
+  });
 
-    const code = restoreWhile(place, () => renameSync(elsewhere, place.databasePath));
+  it("previousKeptAs path, source 乙: the safety backup cannot be written; the kept set holds the write, restored past it", () => {
+    const world = place([40, 10]);
+    writeFileSync(world.backupDirectory, "not a folder");
 
-    expect(code).toBe("RESTORE_DATABASE_IN_USE");
-    expect(projectNames(place.databasePath)).toEqual(["Elsewhere"]);
-    expect(stagingLeft(place.root)).toEqual([]);
+    const result = restore(world, () => writeAndClose(world.databasePath, "Granary"));
+
+    expect(result.safetyBackup).toBeUndefined();
+    expect(result.previousKeptAs).toBeDefined();
+    const kept = join(world.root, result.previousKeptAs!);
+    expect(projectNames(kept)).toContain("Granary");
+    expect(revisionsOf(kept)).toMatchObject({ data: 17, audit: 42 });
+    expect(revisionsOf(world.databasePath)).toMatchObject({ data: 41, audit: 43 });
+  });
+
+  it("held exclusively by another right after the set is sealed: in use with previousKeptAs, the name empty, the set untouched; released, the next restore fills the empty name and leaves the kept set alone", () => {
+    const world = place([10, 60]);
+    let keptBytes: Record<string, string> = {};
+    hooks.afterRename = (from, to) => {
+      if (!from.endsWith(".leaving")) return;
+      hooks.afterRename = undefined;
+      const holder = new DatabaseSync(to, { timeout: 0 });
+      holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+      held.push(holder);
+      keptBytes = Object.fromEntries(
+        keptNames(world.root).map((n) => [n, readFileSync(join(world.root, n)).toString("base64")]),
+      );
+    };
+
+    const stopped = errorOf(() => restore(world));
+
+    expect(stopped.code).toBe("RESTORE_DATABASE_IN_USE");
+    expect(stopped.previousKeptAs).toBeDefined();
+    expect(() => readFileSync(world.databasePath)).toThrow();
+    expect(
+      Object.fromEntries(keptNames(world.root).map((n) => [n, readFileSync(join(world.root, n)).toString("base64")])),
+    ).toEqual(keptBytes);
+
+    held.splice(0).forEach((db) => db.close());
+    // advice-p1x5: a sealed kept set is never taken over or moved back; the next restore swaps nothing out, so V has no
+    // replaced set to go past, and the new database id alone tells the restored file from the kept one.
+    const kept = revisionsOf(join(world.root, stopped.previousKeptAs!));
+    const again = restore(world);
+    expect(again.safetyBackup).toBeUndefined();
+    expect(again.previousKeptAs).toBeUndefined();
+    expect(revisionsOf(join(world.root, stopped.previousKeptAs!))).toEqual(kept);
+    expect(revisionsOf(world.databasePath).databaseId).not.toBe(kept.databaseId);
+  });
+
+  it("⊥: the file at the name is not a database: restored to the source + 1 with a new id, the file kept", () => {
+    const world = restoreWorld(roots);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${world.databasePath}${suffix}`, { force: true });
+    writeFileSync(world.databasePath, "this is not a database file, only some text of its own");
+    const source = revisionsOf(world.source);
+
+    const result = restore(world);
+
+    expect(result.previousKeptAs).toBeDefined();
+    const now = revisionsOf(world.databasePath);
+    expect(now).toMatchObject({ data: source.data + 1, audit: source.audit + 1 });
+    expect(now.databaseId).not.toBe(source.databaseId);
   });
 });
