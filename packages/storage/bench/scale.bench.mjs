@@ -48,6 +48,9 @@ if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
 const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
 );
+const { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, itemWeight, listFrameLength } = await import(
+  pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
+);
 
 const ROW_GROWTH_FACTOR = 1.2;
 const ROW_GROWTH_SLACK = 10;
@@ -84,6 +87,7 @@ const NON_EMPTY = {
   "knowledge.search.compact": (result) => result.items.length > 0,
   "knowledge.history": (result) => result.history.items.length > 0,
   "outstanding.list": (result) => result.items.length > 0,
+  "outstanding.walk (next page)": (result) => result.outcome === "outstanding_items" && result.items.length > 0,
   "agentReads.list": (result) => result.items.length > 0,
   "graph (first page)": (result) => result.nodes.length > 0 && result.edges.length > 0,
   // The walk resumes where the first page stopped, so the next page lists nodes the first page did not.
@@ -132,6 +136,14 @@ function buildCases(context) {
   const smallest = refs.projects.at(-1);
   const smallFirst = store.getGraph({ projectId: smallest.id, pageSize: SMALL_GRAPH_PAGE_SIZE });
   if (!smallFirst.nextCursor) throw new Error("The smallest project's graph needs a second page.");
+  // The MCP list's page: cut by the answer's characters (each item weighed as serialized), at most PAGE items.
+  const answer = {
+    capacity: AGENT_ANSWER_CHARACTERS,
+    frame: (frame) => listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds, frame),
+    weigh: itemWeight,
+  };
+  const walkFirst = store.walkOutstandingItems({ projectId: big.id, limit: PAGE, budget: answer });
+  if (walkFirst.completeness?.state !== "partial") throw new Error("The outstanding walk needs a second page.");
   const cases = [
     {
       name: "sessions.list",
@@ -200,6 +212,19 @@ function buildCases(context) {
       budget: "outstanding.list",
       items: PAGE,
       run: () => store.listOutstandingItems({ projectId: big.id, status: "pending", page: 1, pageSize: PAGE }),
+    },
+    {
+      // A cursor page reads its items and one look-ahead row through the walk index, and counts nothing.
+      name: "outstanding.walk (next page)",
+      budget: "outstanding.walk",
+      items: PAGE,
+      run: () =>
+        store.walkOutstandingItems({
+          projectId: big.id,
+          limit: PAGE,
+          budget: answer,
+          cursor: walkFirst.completeness.nextCursor,
+        }),
     },
     {
       name: "agentReads.list",
