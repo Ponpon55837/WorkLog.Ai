@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { buildSync } from "esbuild";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -412,7 +413,7 @@ describe("A9: what a restore opens under its own X", () => {
     );
     const inWorker = () =>
       new Promise<string>((resolve, reject) => {
-        const worker = new Worker(script, { workerData: { bundle, path: w.databasePath } });
+        const worker = new Worker(script, { workerData: { bundle: pathToFileURL(bundle).href, path: w.databasePath } });
         worker.once("message", (message) => {
           resolve(String(message));
           void worker.terminate();
