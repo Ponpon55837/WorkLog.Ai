@@ -363,6 +363,7 @@ function removeStaging(directory: string): void {
 }
 
 /**
+ * @internal test-only
  * A snapshot at a name the product makes for it (a backup, the API's export in its private transfer folder), which no
  * product process opens as a database. With `retarget`, a target taken by another process is replaced by the next name
  * and the already verified copy is published again; returns the path.
@@ -400,7 +401,10 @@ export function writeSnapshot(
   }
 }
 
-/** A database copy was not published at its target: the name is held, is reserved, or has a set left at it. */
+/**
+ * @internal test-only
+ * A database copy was not published at its target: the name is held, is reserved, or has a set left at it.
+ */
 export class SnapshotTargetRefusedError extends Error {
   public constructor(message: string) {
     super(message);

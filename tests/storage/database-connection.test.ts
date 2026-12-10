@@ -6,12 +6,12 @@ import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
-  databaseFileUri,
   openDatabaseConnection,
   openWriteLock,
   WAL_SIZE_LIMIT_BYTES,
 } from "../../packages/storage/src/database-connection.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
+import { databaseFileUri } from "../../packages/storage/src/database-open.js";
 
 /*
  * #672 sixth round (S/redesign/advice-672-preflight.md): what a connection does to the file is the factory's shape,

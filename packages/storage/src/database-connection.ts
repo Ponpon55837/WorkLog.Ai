@@ -11,11 +11,8 @@ import { getAppliedSchemaVersions } from "./schema-migrations.js";
 import { DatabaseSchemaChangedError } from "./schema-write-gate.js";
 
 export {
-  databaseFileUri,
-  databaseName,
   DEFAULT_BUSY_TIMEOUT_MS,
   DEFAULT_CACHE_SIZE_KIB,
-  holdDatabaseName,
   openWriteLock,
   WAL_SIZE_LIMIT_BYTES,
   type DatabaseConnectionOptions,
