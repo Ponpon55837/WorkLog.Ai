@@ -296,8 +296,8 @@ function closingBoth(db: DatabaseSync, share: DatabaseSync): DatabaseSync {
  * until it closes: a connection is never handed over attached to a file that has left its name, which needs no reading
  * of the file's identity. While X is held the open waits for it up to its own wait (`busyTimeoutMs`, a writable one 5 s,
  * a read-only one none) and then opens the file then at the name, or fails with SQLite's busy error. Cost per open: one
- * lock-file connection held for the connection's life (one more file descriptor), `PRAGMA journal_mode = MEMORY` and
- * one read transaction on it, one close.
+ * lock-file connection held for the connection's life (one more file descriptor); on it three prepared statements
+ * (`PRAGMA journal_mode = MEMORY`, `PRAGMA busy_timeout` once per wait slice, S's read) and `BEGIN`; one close.
  */
 export function openAttached(
   path: string,
