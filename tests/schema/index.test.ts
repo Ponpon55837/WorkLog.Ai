@@ -45,6 +45,8 @@ import {
   webOutstandingItemListQuerySchema,
   updateSessionMetadataInputSchema,
   updateSessionWorkSummaryInputSchema,
+  KNOWLEDGE_ITEMS_PAGE_LIMIT,
+  SESSION_DIGESTS_PAGE_LIMIT,
 } from "../../packages/schema/src/index.js";
 
 const validFinalizeInput = {
@@ -550,6 +552,15 @@ describe("MCP-only input schemas", () => {
     expect(knowledgeQuerySchema.parse({ view: "compact" })).not.toHaveProperty("view");
   });
 
+  it("reads Agent Knowledge by cursor only, with limit capped at the lightest-item page", () => {
+    expect(mcpKnowledgeQuerySchema.safeParse({ page: 2 }).success).toBe(false);
+    expect(mcpKnowledgeQuerySchema.safeParse({ pageSize: 5 }).success).toBe(false);
+    expect(mcpKnowledgeQuerySchema.safeParse({ limit: KNOWLEDGE_ITEMS_PAGE_LIMIT }).success).toBe(true);
+    expect(mcpKnowledgeQuerySchema.safeParse({ limit: KNOWLEDGE_ITEMS_PAGE_LIMIT + 1 }).success).toBe(false);
+    // The REST query keeps its page numbers.
+    expect(knowledgeQuerySchema.parse({ page: 2, pageSize: 5 })).toMatchObject({ page: 2, pageSize: 5 });
+  });
+
   it("requires a projectRoot for project status and defaults raw snapshots off", () => {
     expect(projectStatusQuerySchema.safeParse({}).success).toBe(false);
     expect(projectStatusQuerySchema.safeParse({ projectRoot: "C:/tracked/project" }).success).toBe(true);
@@ -560,9 +571,13 @@ describe("MCP-only input schemas", () => {
   });
 
   it("bounds the MCP session list and rejects reversed date ranges", () => {
-    expect(mcpListSessionsInputSchema.parse({})).toMatchObject({ page: 1, pageSize: 20 });
-    expect(mcpListSessionsInputSchema.safeParse({ pageSize: 0 }).success).toBe(false);
-    expect(mcpListSessionsInputSchema.safeParse({ pageSize: 101 }).success).toBe(false);
+    expect(mcpListSessionsInputSchema.parse({})).toEqual({ voided: "exclude" });
+    expect(mcpListSessionsInputSchema.safeParse({ limit: 0 }).success).toBe(false);
+    expect(mcpListSessionsInputSchema.safeParse({ limit: SESSION_DIGESTS_PAGE_LIMIT }).success).toBe(true);
+    expect(mcpListSessionsInputSchema.safeParse({ limit: SESSION_DIGESTS_PAGE_LIMIT + 1 }).success).toBe(false);
+    // Cursor only: the page-number keys are unknown keys now.
+    expect(mcpListSessionsInputSchema.safeParse({ page: 2 }).success).toBe(false);
+    expect(mcpListSessionsInputSchema.safeParse({ pageSize: 5 }).success).toBe(false);
     expect(mcpListSessionsInputSchema.safeParse({ from: "2026-09-01", to: "2026-09-30" }).success).toBe(true);
     const reversed = mcpListSessionsInputSchema.safeParse({ from: "2026-09-30", to: "2026-09-01" });
     expect(reversed.success).toBe(false);

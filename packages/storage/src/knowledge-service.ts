@@ -16,6 +16,8 @@ import type {
   KnowledgeHistoryResult,
   KnowledgeQuery,
   KnowledgeQueryResult,
+  KnowledgeCursorQuery,
+  KnowledgeCursorResult,
   KnowledgeRecord,
   KnowledgeReview,
   KnowledgeSkippedResult,
@@ -89,7 +91,11 @@ export interface KnowledgeServiceDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   getProjectById(projectId: string): ProjectRecord | undefined;
   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
+  searchKnowledgeByCursor(options: KnowledgeCursorQuery): KnowledgeCursorQueryResult;
 }
+
+export type KnowledgeCursorQueryResult =
+  KnowledgeCursorResult | KnowledgeSkippedResult | { outcome: "invalid_cursor"; reason: string };
 
 type StalenessSubject = Pick<
   KnowledgeRecord,
@@ -1502,6 +1508,33 @@ export class KnowledgeService {
   public searchKnowledge(options: KnowledgeQuery = {}): KnowledgeQueryResult | KnowledgeSkippedResult {
     const result = this.dependencies.searchKnowledge(options);
     return result.outcome === "knowledge" ? { ...result, items: this.withKnowledgeTrustMany(result.items) } : result;
+  }
+
+  /**
+   * The Agent's list with each record's trust (staleness and evidence), which is read once per page. A record without
+   * its trust is a lower bound of its size, so a budgeted page is cut by its exact sizes once its trust is read
+   * (`KeysetBudget.exact`, filter and refine), and that trust is the one the page returns.
+   */
+  public searchKnowledgeByCursor(options: KnowledgeCursorQuery = {}): KnowledgeCursorQueryResult {
+    const trusted = new Map<string, KnowledgeRecord>();
+    const withTrust = (items: readonly KnowledgeRecord[]): KnowledgeRecord[] => {
+      for (const item of this.withKnowledgeTrustMany(items.filter((each) => !trusted.has(each.id))))
+        trusted.set(item.id, item);
+      return items.map((item) => trusted.get(item.id)!);
+    };
+    const { budget } = options;
+    const result = this.dependencies.searchKnowledgeByCursor({
+      ...options,
+      ...(budget
+        ? {
+            budget: {
+              ...budget,
+              exact: (items) => (budget.exact ? budget.exact(withTrust(items)) : withTrust(items).map(budget.weigh)),
+            },
+          }
+        : {}),
+    });
+    return result.outcome === "knowledge" ? { ...result, items: withTrust(result.items) } : result;
   }
 
   /** After the commit and outside the write lock; any failure leaves the result as it is. */

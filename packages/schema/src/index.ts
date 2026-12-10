@@ -83,7 +83,14 @@ export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
 import { cursorSchema } from "./cursor.js";
+import { KNOWLEDGE_ITEMS_PAGE_LIMIT, SESSION_DIGESTS_PAGE_LIMIT } from "./agent-page-limits.js";
 export { cursorSchema } from "./cursor.js";
+export {
+  KNOWLEDGE_ITEMS_PAGE_LIMIT,
+  LIGHTEST_KNOWLEDGE_ITEM,
+  LIGHTEST_SESSION_DIGEST,
+  SESSION_DIGESTS_PAGE_LIMIT,
+} from "./agent-page-limits.js";
 export { flattenInputError } from "./union-errors.js";
 export {
   findUnrecognizedKeys,
@@ -812,20 +819,23 @@ const commitShaFilterSchema = z
     "A full commit sha or an unambiguous prefix of at least 7 hex characters. Lists the Sessions whose recorded commit starts with it.",
   );
 
-// No "all" page size, so Agent payloads stay bounded.
-export const mcpListSessionsInputSchemaBase = z.object({
-  q: z.string().trim().max(500).optional(),
-  projectRoot: projectRootSchema.optional(),
-  projectId: projectIdSchema.optional(),
-  from: calendarDateSchema.optional(),
-  to: calendarDateSchema.optional(),
-  voided: voidedFilterSchema.default("exclude"),
-  commitSha: commitShaFilterSchema.optional(),
-  page: z.number().int().min(1).max(10_000).default(1),
-  pageSize: z.number().int().min(1).max(100).default(20),
-  cursor: cursorSchema.optional(),
-  limit: z.number().int().min(1).max(100).optional(),
-});
+/**
+ * The Agent's Session list: by cursor only. `limit` is at most L = floor((B - F) / w_min), the most digests one answer
+ * can hold (`SESSION_DIGESTS_PAGE_LIMIT`); without it a page is filled up to the answer's budget.
+ */
+export const mcpListSessionsInputSchemaBase = z
+  .object({
+    q: z.string().trim().max(500).optional(),
+    projectRoot: projectRootSchema.optional(),
+    projectId: projectIdSchema.optional(),
+    from: calendarDateSchema.optional(),
+    to: calendarDateSchema.optional(),
+    voided: voidedFilterSchema.default("exclude"),
+    commitSha: commitShaFilterSchema.optional(),
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+    limit: z.number().int().min(1).max(SESSION_DIGESTS_PAGE_LIMIT).optional(),
+  })
+  .strict();
 
 export const mcpListSessionsInputSchema = mcpListSessionsInputSchemaBase.superRefine(
   checkCalendarRange(CALENDAR_RANGE_RULES.open),
@@ -1570,12 +1580,21 @@ export const knowledgeQuerySchema = z.object({
 
 export const restKnowledgeQuerySchema = knowledgeQuerySchema.extend({ convention: z.literal(true).optional() });
 
-export const mcpKnowledgeQuerySchema = knowledgeQuerySchema.extend({
-  view: z
-    .enum(["full", "compact"])
-    .optional()
-    .describe("compact: items carry id, kind, status, title, updatedAt, appliesToCount, needsReview only."),
-});
+/**
+ * The Agent's Knowledge list: by cursor only. `limit` is at most L = floor((B - F) / w_min), the most items one answer
+ * can hold (`KNOWLEDGE_ITEMS_PAGE_LIMIT`); without it a page is filled up to the answer's budget.
+ */
+export const mcpKnowledgeQuerySchema = knowledgeQuerySchema
+  .omit({ page: true, pageSize: true, limit: true })
+  .extend({
+    view: z
+      .enum(["full", "compact"])
+      .optional()
+      .describe("compact: items carry id, kind, status, title, updatedAt, appliesToCount, needsReview only."),
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+    limit: z.number().int().min(1).max(KNOWLEDGE_ITEMS_PAGE_LIMIT).optional(),
+  })
+  .strict();
 
 export const knowledgeHistoryQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),

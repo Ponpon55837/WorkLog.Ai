@@ -3,12 +3,20 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import {
   AGENT_ANSWER_CHARACTERS,
+  answerFrameLength,
   isCalendarRangeIssue,
   itemWeight,
   KEYSET_CURSOR_SHAPES,
   listFrameLength,
+  widestCompleteness,
+  type AgentKnowledgeQueryResult,
   type AgentOutstandingItem,
+  type CompactKnowledgeItem,
+  type Completeness,
+  type KnowledgeListFrame,
+  type KnowledgeRecord,
   type OutstandingItem,
+  type SessionDigest,
 } from "@work-intelligence/core";
 import { z } from "zod";
 import {
@@ -35,6 +43,8 @@ import {
   mcpCreateReportSynthesisRequestInputObjectSchema,
   mcpFinalizeSessionInputSchema,
   mcpListSessionsInputSchema,
+  KNOWLEDGE_ITEMS_PAGE_LIMIT,
+  SESSION_DIGESTS_PAGE_LIMIT,
   mcpListSessionsInputSchemaBase,
   mcpOutstandingItemListQuerySchema,
   resolveOutstandingItemsInputSchema,
@@ -101,6 +111,7 @@ import {
   type DatabaseUnavailableReason,
   isDatabaseBusyError,
   DATABASE_SCHEMA_CHANGED_CODE,
+  toSessionDigest,
   toSessionDigests,
   toAgentReport,
   toAgentReportContext,
@@ -138,7 +149,7 @@ import {
 } from "./finalize-observation.js";
 import { parseMcpInput } from "./input.js";
 import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
-import { hoistItemProject, scopeProject, withoutProjectFields } from "./project-scope.js";
+import { scopeProject, withoutProjectFields } from "./project-scope.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
 import {
@@ -271,6 +282,63 @@ export function agentOutstandingItem(item: OutstandingItem, projectAtTop: boolea
     ...(boundedText.truncated ? { textTruncated: true as const } : {}),
   };
   return projectAtTop ? withoutProjectFields(bounded) : bounded;
+}
+
+type AgentSessionDigest = SessionDigest | Omit<SessionDigest, "projectId" | "projectName">;
+
+/**
+ * A Session digest as the Agent reads it: without the project fields when the read names its project once at the top.
+ * @internal test-only: exported for the test that holds it to the lightest digest `limit` is derived from.
+ */
+export function agentSessionDigest(digest: SessionDigest, projectAtTop: boolean): AgentSessionDigest {
+  return projectAtTop ? withoutProjectFields(digest) : digest;
+}
+
+/** The answer of `work_list_sessions`, and with no items its frame F (`answerFrameLength`). */
+function sessionsAnswer<Item>(page: {
+  outcome: "sessions";
+  project?: { id: string; name: string };
+  items: Item[];
+  completeness: Completeness;
+  warnings?: string[];
+}) {
+  return {
+    outcome: page.outcome,
+    ...(page.project ? { project: page.project } : {}),
+    items: page.items,
+    completeness: page.completeness,
+    ...(page.warnings?.length ? { warnings: page.warnings } : {}),
+  };
+}
+
+/**
+ * The answer of `work_search_knowledge`, and with no items its frame F (`answerFrameLength`): a scoped read names its
+ * project once (with its root) instead of the projects and every item's project fields.
+ */
+function knowledgeAnswer<Item extends { projectId: string; projectName?: string }>(
+  result: AgentKnowledgeQueryResult<Item>,
+  compact: boolean,
+) {
+  const { project } = result;
+  return {
+    outcome: result.outcome,
+    ...(project ? { project: scopeProject(project) } : { projects: result.projects }),
+    ...(compact ? COMPACT_KNOWLEDGE_VIEW : {}),
+    ...(result.match ? { match: result.match } : {}),
+    items: project ? result.items.map(withoutProjectFields) : result.items,
+    completeness: result.completeness,
+    ...(result.relaxedMatches
+      ? { relaxedMatches: project ? result.relaxedMatches.map(withoutProjectFields) : result.relaxedMatches }
+      : {}),
+    ...(result.otherStatusMatches ? { otherStatusMatches: result.otherStatusMatches } : {}),
+    ...(result.otherStatusFullMatches ? { otherStatusFullMatches: result.otherStatusFullMatches } : {}),
+    ...(result.effectiveQuery ? { effectiveQuery: result.effectiveQuery } : {}),
+    ...(result.queryTruncated ? { queryTruncated: result.queryTruncated } : {}),
+    ...(result.termHits ? { termHits: result.termHits } : {}),
+    ...(result.termHitsTruncated ? { termHitsTruncated: result.termHitsTruncated } : {}),
+    ...(result.warnings?.length ? { warnings: result.warnings } : {}),
+    ...(result.hint ? { hint: result.hint } : {}),
+  };
 }
 
 function dispatcherForAnnotations(annotations: ToolAnnotations): ToolDispatcherDefinition {
@@ -781,7 +849,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_sessions", {
     title: "List work sessions",
     description:
-      "List finalized tracked-project Session digests, newest first, with optional keyword (q), inclusive from/to calendar dates in the server's local time zone, a projectRoot or projectId scope, voided (exclude by default, include, or only), and commitSha (a full sha or an unambiguous prefix of at least 7 hex characters; the recorded sha is the HEAD seen at finalize, which can be the commit before the work was committed; an ambiguous prefix returns ambiguous_commit_sha). Each digest has a truncated summary, verification status, changed-file count, and up to three nextSteps items currently marked pending; it omits changed-file paths, events, evidence, and full workSummary. Results are paged (pageSize up to 100) and include pageInfo.total; pass limit (up to 100) or cursor instead to read by cursor, with no total (display order: a Session finalized again while you page can move); a projectRoot or projectId scope names the project once as project { id, name } instead of on every digest. Read one full record with work_get_session. Non-tracked scopes are skipped quietly.",
+      "List finalized tracked-project Session digests, newest first, with optional keyword (q), inclusive from/to calendar dates in the server's local time zone, a projectRoot or projectId scope, voided (exclude by default, include, or only), and commitSha (a full sha or an unambiguous prefix of at least 7 hex characters; the recorded sha is the HEAD seen at finalize, which can be the commit before the work was committed; an ambiguous prefix returns ambiguous_commit_sha). Each digest has a truncated summary, verification status, changed-file count, and up to three nextSteps items currently marked pending; it omits changed-file paths, events, evidence, and full workSummary. Each page is filled up to the answer's size (about 24,000 characters), so its digest count varies; limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete; there is no total. This is display order: a Session finalized again while you page can move, so it may appear twice or not at all. A projectRoot or projectId scope names the project once as project { id, name } instead of on every digest. Read one full record with work_get_session. Non-tracked scopes are skipped quietly.",
     inputShape: mcpListSessionsInputSchemaBase.shape,
     schema: mcpListSessionsInputSchema,
     validationNotes: [
@@ -790,36 +858,37 @@ export function createWorkIntelligenceMcpServer(
     annotations: READ_ONLY,
     invalidMessage: "Invalid session list query.",
     run: (input) => {
-      // `cursor` or `limit` reads by cursor (page and pageSize are then ignored); without them it pages by number as before.
-      if (input.cursor !== undefined || input.limit !== undefined) {
-        const { page: _page, pageSize: _pageSize, ...scope } = input;
-        const result = store.listSessionsForAgentByCursor(scope);
-        if (result.outcome !== "sessions") return result;
-        const pendingItems = store.pendingOutstandingItemsForSessions(result.items.map((session) => session.id));
-        const digests = toSessionDigests(result.items, pendingItems);
-        const { project, items } =
-          input.projectRoot || input.projectId ? hoistItemProject(digests) : { project: undefined, items: digests };
-        return {
-          outcome: result.outcome,
-          ...(project ? { project } : {}),
-          items,
-          completeness: result.completeness,
-          ...(result.warnings ? { warnings: result.warnings } : {}),
-        };
-      }
-      const result = store.listSessionsForAgent(input);
+      const scoped = input.projectRoot !== undefined || input.projectId !== undefined;
+      const digests = new Map<string, AgentSessionDigest>();
+      const result = store.listSessionsForAgent({
+        ...input,
+        limit: input.limit ?? SESSION_DIGESTS_PAGE_LIMIT,
+        budget: {
+          capacity: AGENT_ANSWER_CHARACTERS,
+          frame: (frame) =>
+            answerFrameLength(
+              sessionsAnswer({
+                outcome: "sessions",
+                ...(frame.project ? { project: frame.project } : {}),
+                items: [],
+                completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.sessionsList, frame.windows),
+                warnings: frame.warnings,
+              }),
+            ),
+          // A digest without its open items is a lower bound of it; the page's open items are read once (`exact`).
+          weigh: (session) => itemWeight(agentSessionDigest(toSessionDigest(session, []), scoped)),
+          exact: (sessions) => {
+            const pending = store.pendingOutstandingItemsForSessions(sessions.map((session) => session.id));
+            return toSessionDigests(sessions, pending).map((digest) => {
+              const agentDigest = agentSessionDigest(digest, scoped);
+              digests.set(digest.id, agentDigest);
+              return itemWeight(agentDigest);
+            });
+          },
+        },
+      });
       if (result.outcome !== "sessions") return result;
-      const pendingItems = store.pendingOutstandingItemsForSessions(result.items.map((session) => session.id));
-      const digests = toSessionDigests(result.items, pendingItems);
-      if (!input.projectRoot && !input.projectId) return { ...result, items: digests };
-      const { project, items } = hoistItemProject(digests);
-      return {
-        outcome: result.outcome,
-        ...(project ? { project } : {}),
-        items,
-        pageInfo: result.pageInfo,
-        ...(result.warnings ? { warnings: result.warnings } : {}),
-      };
+      return sessionsAnswer({ ...result, items: result.items.map((session) => digests.get(session.id)!) });
     },
   });
 
@@ -1120,35 +1189,38 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_search_knowledge", {
     title: "Search recorded work knowledge",
     description:
-      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without projects or per-item projectId and projectName. view "compact" (for long lists and cleanup) keeps the same filters, order and pageInfo but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty) and needsReview, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history.',
+      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without projects or per-item projectId and projectName. Each page is filled up to the answer\'s size (about 24,000 characters); limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete; there is no total. Knowledge edited while you page can move (newest edit first), so it may appear twice or not at all. view "compact" (for long lists and cleanup) keeps the same filters, order and paging but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty) and needsReview, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history.',
     inputShape: mcpKnowledgeQuerySchema.shape,
     schema: mcpKnowledgeQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid knowledge query.",
     run: (input) => {
-      const compact = input.view === "compact";
-      const result = compact ? store.searchKnowledgeCompactForAgent(input) : store.searchKnowledgeForAgent(input);
-      if (result.outcome !== "knowledge") return result;
-      const view = compact ? COMPACT_KNOWLEDGE_VIEW : {};
-      if (!result.project) return { ...result, ...view };
-      return {
-        outcome: result.outcome,
-        project: scopeProject(result.project),
-        ...view,
-        ...(result.match ? { match: result.match } : {}),
-        items: result.items.map(withoutProjectFields),
-        pageInfo: result.pageInfo,
-        ...(result.relaxedMatches ? { relaxedMatches: result.relaxedMatches.map(withoutProjectFields) } : {}),
-        ...(result.otherStatusMatches ? { otherStatusMatches: result.otherStatusMatches } : {}),
-        ...(result.otherStatusFullMatches ? { otherStatusFullMatches: result.otherStatusFullMatches } : {}),
-        ...(result.effectiveQuery ? { effectiveQuery: result.effectiveQuery } : {}),
-        ...(result.queryTruncated ? { queryTruncated: result.queryTruncated } : {}),
-        ...(result.completeness ? { completeness: result.completeness } : {}),
-        ...(result.termHits ? { termHits: result.termHits } : {}),
-        ...(result.termHitsTruncated ? { termHitsTruncated: result.termHitsTruncated } : {}),
-        ...(result.warnings ? { warnings: result.warnings } : {}),
-        ...(result.hint ? { hint: result.hint } : {}),
+      const { view, ...query } = input;
+      const compact = view === "compact";
+      const scoped = input.projectRoot !== undefined || input.projectId !== undefined;
+      const budget = {
+        capacity: AGENT_ANSWER_CHARACTERS,
+        frame: (frame: KnowledgeListFrame) =>
+          answerFrameLength(
+            knowledgeAnswer(
+              {
+                outcome: "knowledge",
+                ...frame,
+                items: [],
+                completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList),
+              },
+              compact,
+            ),
+          ),
+        weigh: (item: KnowledgeRecord | CompactKnowledgeItem) => itemWeight(scoped ? withoutProjectFields(item) : item),
       };
+      const request = { ...query, limit: input.limit ?? KNOWLEDGE_ITEMS_PAGE_LIMIT, budget };
+      if (compact) {
+        const result = store.searchKnowledgeCompactForAgent(request);
+        return result.outcome === "knowledge" ? knowledgeAnswer(result, true) : result;
+      }
+      const result = store.searchKnowledgeForAgent(request);
+      return result.outcome === "knowledge" ? knowledgeAnswer(result, false) : result;
     },
   });
 

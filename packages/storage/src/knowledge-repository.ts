@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { parseListSearchTerms } from "@work-intelligence/core";
 import type {
   CompactKnowledgeItem,
+  KnowledgeCursorQuery,
+  KnowledgeCursorResult,
   KnowledgeKind,
   KnowledgeQuery,
   KnowledgeQueryResult,
@@ -17,10 +19,13 @@ import {
   KNOWLEDGE_SEARCH_ROW_BYTES,
   listSearchOverBoundWarning,
   runListSearchScan,
+  widestOverBoundWarning,
 } from "./list-search-scan.js";
 import { createPageInfo } from "./pagination.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
+import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
+import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
 
 export interface KnowledgeCount {
   count: number;
@@ -59,6 +64,12 @@ type CompactKnowledgeRow = {
   applies_to_count: number;
   needs_review: number;
 };
+
+/** A row of the Agent's list: its columns and its key. */
+type ListedRow<Row> = Row & KnowledgeKeyRow;
+
+type KnowledgeCursorQueryResult<Item> =
+  KnowledgeCursorResult<Item> | KnowledgeSkippedResult | { outcome: "invalid_cursor"; reason: string };
 
 type KnowledgeMapper = (row: KnowledgeRepositoryRow) => KnowledgeRecord;
 type KnowledgePage<Row> = { rows: Row[]; pageInfo: PageInfo; warnings: string[]; skippedRecords?: number };
@@ -135,37 +146,9 @@ export class KnowledgeRepository {
     columns: string,
     map: (row: Row) => Item,
   ): KnowledgeQueryResult<Item> | KnowledgeSkippedResult {
-    let scopedProject: ProjectRecord | undefined;
-    let projectId = options.projectId;
-
-    if (options.projectRoot) {
-      const decision = this.dependencies.checkProjectRoot(options.projectRoot);
-      if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
-      }
-      scopedProject = decision.project;
-      projectId = decision.project.id;
-    }
-
-    if (projectId) {
-      const decision = this.dependencies.checkProjectById(projectId);
-      if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
-      }
-      scopedProject = decision.project;
-      projectId = decision.project.id;
-    }
-
+    const scope = this.resolveScope(options);
+    if ("outcome" in scope) return scope;
+    const { project: scopedProject, projectId } = scope;
     const { where, parameters, terms, warnings } = this.whereClause(options);
     const pageSize = options.pageSize ?? options.limit ?? 50;
     const trackedProjects = this.dependencies.listTrackedProjects();
@@ -184,6 +167,129 @@ export class KnowledgeRepository {
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(skipped > 0 ? { searchSkippedRecords: skipped } : {}),
     };
+  }
+
+  /**
+   * The Agent's list: the same rows and order as `search`, read by keyset (`KNOWLEDGE_BY_UPDATED`). Each project is a
+   * seek of its (project, status, updated_at, walk_seq) index and the projects of a read across them are merged lazily,
+   * so a page reads its rows, its look-ahead row and one head row per project: O(log N + k) per page, O(N + pages) for
+   * the whole list. A query's words are tested on the rows the walk passes, so a page stops as soon as it is full
+   * instead of first collecting every match. The cursor is bound to the scope, kind, status and words as resolved here.
+   */
+  public searchByCursor(options: KnowledgeCursorQuery<KnowledgeRecord>): KnowledgeCursorQueryResult<KnowledgeRecord> {
+    return this.cursorRows(options, RECORD_COLUMNS, this.mapKnowledge);
+  }
+
+  public searchCompactByCursor(
+    options: KnowledgeCursorQuery<CompactKnowledgeItem>,
+  ): KnowledgeCursorQueryResult<CompactKnowledgeItem> {
+    return this.cursorRows(options, `${COMPACT_COLUMNS}, k.walk_seq`, toCompactKnowledgeItem);
+  }
+
+  private cursorRows<Row, Item>(
+    options: KnowledgeCursorQuery<Item>,
+    columns: string,
+    map: (row: Row) => Item,
+  ): KnowledgeCursorQueryResult<Item> {
+    const scope = this.resolveScope(options);
+    if ("outcome" in scope) return scope;
+    const { project, projectId } = scope;
+    const { where, parameters, terms, warnings } = this.whereClause(options);
+    const projects = project ? [project] : this.dependencies.listTrackedProjects();
+    const filter = keysetFilterOf({
+      projectId,
+      kind: options.kind,
+      status: options.status ?? "active",
+      convention: options.convention,
+      terms,
+    });
+    const items = new WeakMap<ListedRow<Row>, Item>();
+    const toItem = (row: ListedRow<Row>): Item => {
+      const known = items.get(row);
+      if (known !== undefined) return known;
+      const item = map(row);
+      items.set(row, item);
+      return item;
+    };
+    const { budget } = options;
+    // F before the rows are read: a search may still add its skipped-records warning, so it is reserved.
+    const keysetBudget = budget && {
+      capacity:
+        budget.capacity -
+        budget.frame({
+          ...(project ? { project } : {}),
+          projects,
+          warnings: [...warnings, ...(terms.length > 0 ? [widestOverBoundWarning(KNOWLEDGE_SEARCH_ROW_BYTES)] : [])],
+        }),
+      weigh: (row: ListedRow<Row>) => budget.weigh(toItem(row)),
+      ...(budget.exact ? { exact: (rows: readonly ListedRow<Row>[]) => budget.exact!(rows.map(toItem)) } : {}),
+    };
+    const read = () =>
+      runKeysetMerged<ListedRow<Row>, string>(
+        this.db,
+        KNOWLEDGE_BY_UPDATED,
+        { cursor: options.cursor, limit: options.limit, filter, ...(keysetBudget ? { budget: keysetBudget } : {}) },
+        projects.map((each) => each.id),
+        (plan, partition) => {
+          const source = knowledgeSource(partition);
+          return {
+            sql: `SELECT ${columns} FROM ${source.from}
+                  WHERE ${where} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+            parameters: [...source.parameters, ...parameters, ...plan.whereParameters],
+          };
+        },
+      );
+    const { value: page, scan } =
+      terms.length > 0
+        ? runListSearchScan(this.db, 1, read, KNOWLEDGE_SEARCH_ROW_BYTES)
+        : { value: read(), scan: undefined };
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    const truncated = scan ? listSearchOverBoundWarning(scan) : undefined;
+    const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
+    return {
+      outcome: "knowledge",
+      ...(project ? { project } : {}),
+      projects,
+      items: page.items.map(toItem),
+      completeness: page.completeness,
+      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
+      ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
+    };
+  }
+
+  /** The project a read is scoped to, through the policy gate; none for a read across the tracked projects. */
+  private resolveScope(
+    options: Pick<KnowledgeQuery, "projectRoot" | "projectId">,
+  ): { project?: ProjectRecord; projectId?: string } | KnowledgeSkippedResult {
+    let project: ProjectRecord | undefined;
+    let projectId = options.projectId;
+    if (options.projectRoot) {
+      const decision = this.dependencies.checkProjectRoot(options.projectRoot);
+      if (!decision.allowed || !decision.project) {
+        return {
+          outcome: "skipped",
+          projectRoot: decision.canonicalRoot,
+          projectStatus: decision.projectStatus,
+          reason: decision.reason ?? "Project recording is not enabled.",
+        };
+      }
+      project = decision.project;
+      projectId = decision.project.id;
+    }
+    if (projectId) {
+      const decision = this.dependencies.checkProjectById(projectId);
+      if (!decision.allowed || !decision.project) {
+        return {
+          outcome: "skipped",
+          projectRoot: decision.canonicalRoot,
+          projectStatus: decision.projectStatus,
+          reason: decision.reason ?? "Project recording is not enabled.",
+        };
+      }
+      project = decision.project;
+      projectId = decision.project.id;
+    }
+    return { ...(project ? { project } : {}), ...(projectId ? { projectId } : {}) };
   }
 
   public count(options: KnowledgeQuery & { status: KnowledgeStatus }): KnowledgeCount {

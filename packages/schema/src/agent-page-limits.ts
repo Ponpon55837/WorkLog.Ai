@@ -1,0 +1,64 @@
+import {
+  AGENT_ANSWER_CHARACTERS,
+  INSTANT_LAYOUT,
+  KEYSET_CURSOR_SHAPES,
+  KNOWLEDGE_KINDS,
+  KNOWLEDGE_STATUSES,
+  VERIFICATION_STATUSES,
+  itemWeight,
+  listFrameLength,
+  type CompactKnowledgeItem,
+  type SessionDigest,
+} from "@work-intelligence/core";
+
+/*
+ * L = floor((B - F) / w_min) of the Agent's lists read by cursor (`@work-intelligence/core` agent-answer has B and F).
+ * They live here, beside the `limit` bounds they set, because their lightest items take the shortest value of an enum
+ * the core index defines, which agent-answer cannot read while the index loads.
+ */
+
+/** The shortest of a field's values: the lightest item takes it. */
+function shortestOf(values: readonly string[]): string {
+  return values.reduce((shortest, value) => (value.length < shortest.length ? value : shortest));
+}
+
+/**
+ * The lightest Session digest: every free string empty, times at their one stored width, the shortest verification
+ * status, no changed file, no open item and no optional field, with the project read once at the top.
+ * @internal test-only: exported for the test that holds the MCP's digest form to it.
+ */
+export const LIGHTEST_SESSION_DIGEST: Omit<SessionDigest, "projectId" | "projectName"> = {
+  id: "",
+  title: "",
+  summary: "",
+  completedAt: INSTANT_LAYOUT,
+  updatedAt: INSTANT_LAYOUT,
+  verificationStatus: shortestOf([...VERIFICATION_STATUSES, "not_supplied"]) as SessionDigest["verificationStatus"],
+  changedFilesCount: 0,
+  openItems: [],
+};
+
+/** L of `work_list_sessions`: `floor((B - F) / w_min)`, F the smallest frame, w_min the lightest digest. */
+export const SESSION_DIGESTS_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS - listFrameLength("sessions", KEYSET_CURSOR_SHAPES.sessionsList)) /
+    itemWeight(LIGHTEST_SESSION_DIGEST),
+);
+
+/**
+ * The lightest Knowledge item of either view: the compact one, every free string empty, the shortest kind and status,
+ * its time at the one stored width, with the project read once at the top.
+ * @internal test-only: exported for the test that holds the MCP's compact form to it.
+ */
+export const LIGHTEST_KNOWLEDGE_ITEM: Omit<CompactKnowledgeItem, "projectId" | "projectName"> = {
+  id: "",
+  kind: shortestOf(KNOWLEDGE_KINDS) as CompactKnowledgeItem["kind"],
+  status: shortestOf(KNOWLEDGE_STATUSES) as CompactKnowledgeItem["status"],
+  title: "",
+  updatedAt: INSTANT_LAYOUT,
+};
+
+/** L of `work_search_knowledge`: `floor((B - F) / w_min)`, F the smallest frame, w_min the lightest item of either view. */
+export const KNOWLEDGE_ITEMS_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS - listFrameLength("knowledge", KEYSET_CURSOR_SHAPES.knowledgeList)) /
+    itemWeight(LIGHTEST_KNOWLEDGE_ITEM),
+);

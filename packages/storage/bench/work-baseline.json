@@ -571,10 +571,19 @@
     "listSessionsForAgent (commitSha prefix)": {
       "executions": 3,
       "rows": 1,
-      "bytes": 8,
-      "vmSteps": 89,
+      "bytes": 32,
+      "vmSteps": 69,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 8,
+          "to": 32,
+          "issue": "#699",
+          "reason": "#699 card 2, Sessions read by keyset cursor: the 32-byte database id the cursor binds replaces the 8-byte COUNT(*) row of the page-number total (no total any more); 20 fewer VM steps."
+        }
+      ]
     },
     "getDashboardSummary": {
       "executions": 5,
@@ -1943,9 +1952,9 @@
     },
     "searchKnowledgeForAgent (relaxed fallback)": {
       "executions": 31,
-      "rows": 35700,
-      "bytes": 300471,
-      "vmSteps": 261507,
+      "rows": 35699,
+      "bytes": 299997,
+      "vmSteps": 261486,
       "changes": 0,
       "appliesToUnits": 32620,
       "raised": [
@@ -2474,10 +2483,10 @@
       ]
     },
     "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)": {
-      "executions": 6,
-      "rows": 106,
-      "bytes": 15032,
-      "vmSteps": 3241,
+      "executions": 5,
+      "rows": 105,
+      "bytes": 15497,
+      "vmSteps": 2613,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2487,6 +2496,13 @@
           "to": 15032,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 5 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "bytes",
+          "from": 15032,
+          "to": 15497,
+          "issue": "#699",
+          "reason": "#699 card 2, compact Knowledge read by keyset cursor: one statement and one row fewer (no COUNT(*) total); +465 bytes for walk_seq, the keyset tail, on each of the 101 rows read, and the 32-byte database id; 628 fewer VM steps."
         }
       ]
     },

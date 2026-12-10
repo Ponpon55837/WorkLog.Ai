@@ -75,7 +75,7 @@ describe("Agent Knowledge search fallback", () => {
     const result = search(store, { projectRoot: root, q: "graft spring" });
     const list = store.searchKnowledge({ projectRoot: root, q: "graft spring" });
     if (list.outcome !== "knowledge") throw new Error("Expected the list search to answer.");
-    expect(result).toMatchObject({ match: "strict", pageInfo: { total: 1 } });
+    expect(result).toMatchObject({ match: "strict", items: [expect.anything()] });
     expect(result.items).toEqual(list.items);
     expect(result.items.map((item) => item.id)).toEqual([graft]);
     expect(result).not.toHaveProperty("relaxedMatches");
@@ -93,7 +93,7 @@ describe("Agent Knowledge search fallback", () => {
     record(store, root, "k3", { title: "Store pears in a cool cellar" });
 
     const result = search(store, { projectRoot: root, q: "apple graft union frostbite" });
-    expect(result).toMatchObject({ match: "relaxed", items: [], pageInfo: { total: 0 } });
+    expect(result).toMatchObject({ match: "relaxed", items: [] });
     expect(result.relaxedMatches?.map((match) => match.id)).toEqual([graft, prune]);
     expect(result.relaxedMatches?.[0]?.matchedTerms).toEqual(["apple", "graft", "union"]);
     expect(result.relaxedMatches?.[1]?.matchedTerms).toEqual(["apple"]);
@@ -220,7 +220,7 @@ describe("Agent Knowledge search fallback", () => {
     });
     expect(result.hint).toContain("first 8 words");
     const archived = search(store, { projectRoot: root, q: query, status: "archived" });
-    expect(archived).toMatchObject({ match: "strict", pageInfo: { total: 1 } });
+    expect(archived).toMatchObject({ match: "strict", items: [expect.anything()] });
     const effective = search(store, { projectRoot: root, q: result.effectiveQuery!, status: "archived" });
     expect(effective.items.map((item) => item.id)).toEqual(archived.items.map((item) => item.id));
   });
@@ -278,7 +278,7 @@ describe("Agent Knowledge search fallback", () => {
     const { store, root } = setup();
     record(store, root, "k1", { title: "Cider press cleaning", archived: true });
     const result = search(store, { projectRoot: root });
-    expect(result).toMatchObject({ items: [], pageInfo: { total: 0 } });
+    expect(result).toMatchObject({ items: [] });
     expect(result).not.toHaveProperty("match");
     expect(result).not.toHaveProperty("otherStatusMatches");
   });

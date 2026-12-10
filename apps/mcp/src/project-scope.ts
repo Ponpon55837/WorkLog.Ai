@@ -4,11 +4,6 @@ export interface ScopeProject {
   rootPath: string;
 }
 
-export interface ItemProject {
-  id: string;
-  name?: string;
-}
-
 type ProjectFields = { projectId: string; projectName?: string };
 type WithoutProjectFields<T> = Omit<T, "projectId" | "projectName">;
 
@@ -19,17 +14,4 @@ export function scopeProject(project: ScopeProject): ScopeProject {
 export function withoutProjectFields<T extends ProjectFields>(item: T): WithoutProjectFields<T> {
   const { projectId: _projectId, projectName: _projectName, ...rest } = item;
   return rest;
-}
-
-export function hoistItemProject<T extends ProjectFields>(
-  items: readonly T[],
-): { project?: ItemProject; items: Array<T | WithoutProjectFields<T>> } {
-  const [first] = items;
-  if (!first || items.some((item) => item.projectId !== first.projectId || item.projectName !== first.projectName)) {
-    return { items: [...items] };
-  }
-  return {
-    project: { id: first.projectId, ...(first.projectName ? { name: first.projectName } : {}) },
-    items: items.map(withoutProjectFields),
-  };
 }

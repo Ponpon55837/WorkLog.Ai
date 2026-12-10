@@ -457,7 +457,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
 
     const valid = await callOperation(client, "work_read", "work_list_sessions", {
       projectRoot: PROJECT_ROOT,
-      pageSize: 5,
+      limit: 5,
     });
     expect(valid.isError).toBeFalsy();
   });

@@ -67,38 +67,6 @@
       ]
     }
   ],
-  "knowledge.search.compact": [
-    {
-      "gate": "growth",
-      "phase": 3,
-      "issue": "#659",
-      "note": "Staleness reads the newest focused Sessions of the project; the rows gate below measures the cause",
-      "at": {
-        "M": {
-          "statements": 5,
-          "vmSteps": 46041
-        },
-        "L": {
-          "statements": 5,
-          "vmSteps": 225739
-        }
-      }
-    },
-    {
-      "gate": "rows",
-      "phase": 3,
-      "issue": "#659",
-      "note": "Staleness reads the newest focused Sessions of the project",
-      "at": {
-        "M": {
-          "rows": 209
-        },
-        "L": {
-          "rows": 905
-        }
-      }
-    }
-  ],
   "graph (first page)": [
     {
       "gate": "growth",

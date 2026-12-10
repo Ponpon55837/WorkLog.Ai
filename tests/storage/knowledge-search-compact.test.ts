@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import type { KnowledgeQuery } from "../../packages/core/src/index.js";
+import type { KnowledgeCursorQuery } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -38,13 +38,13 @@ function setup() {
   return { store, root, project, db, ids };
 }
 
-function compact(store: WorkIntelligenceStore, query: KnowledgeQuery) {
+function compact(store: WorkIntelligenceStore, query: Omit<KnowledgeCursorQuery, "budget">) {
   const result = store.searchKnowledgeCompactForAgent(query);
   if (result.outcome !== "knowledge") throw new Error(`Expected a Knowledge result; got ${result.outcome}.`);
   return result;
 }
 
-function full(store: WorkIntelligenceStore, query: KnowledgeQuery) {
+function full(store: WorkIntelligenceStore, query: Omit<KnowledgeCursorQuery, "budget">) {
   const result = store.searchKnowledgeForAgent(query);
   if (result.outcome !== "knowledge") throw new Error(`Expected a Knowledge result; got ${result.outcome}.`);
   return result;
@@ -59,7 +59,7 @@ describe("compact Knowledge search", () => {
   it("answers the same page as the full search with short items only", () => {
     const { store, root, project, ids } = setup();
 
-    const result = compact(store, { projectRoot: root, pageSize: 10 });
+    const result = compact(store, { projectRoot: root, limit: 10 });
 
     expect(result.items.map((item) => item.id)).toEqual(
       full(store, { projectRoot: root }).items.map((item) => item.id),
@@ -84,15 +84,19 @@ describe("compact Knowledge search", () => {
   it("pages and filters with the same where clause, including a text query", () => {
     const { store, root, ids } = setup();
 
-    const second = compact(store, { projectRoot: root, page: 2, pageSize: 2 });
+    const first = compact(store, { projectRoot: root, limit: 2 });
+    expect(first.items.map((item) => item.id)).toEqual([ids[3], ids[2]]);
+    if (first.completeness.state !== "partial" || !("nextCursor" in first.completeness))
+      throw new Error("expected a cursor");
+    const second = compact(store, { projectRoot: root, limit: 2, cursor: first.completeness.nextCursor });
     expect(second.items.map((item) => item.id)).toEqual([ids[1], ids[0]]);
-    expect(second.pageInfo).toMatchObject({ page: 2, total: 4, hasPrevious: true, hasNext: false });
+    expect(second.completeness).toEqual({ state: "complete" });
 
     const byKind = compact(store, { projectRoot: root, kind: "procedure" });
     expect(byKind.items.map((item) => item.id)).toEqual([ids[2], ids[0]]);
 
-    const byText = compact(store, { projectRoot: root, q: "grafting detail", pageSize: 1 });
-    expect(byText).toMatchObject({ match: "strict", pageInfo: { total: 1 } });
+    const byText = compact(store, { projectRoot: root, q: "grafting detail", limit: 1 });
+    expect(byText).toMatchObject({ match: "strict", completeness: { state: "complete" } });
     expect(byText.items.map((item) => item.id)).toEqual([ids[1]]);
   });
 

@@ -1,6 +1,7 @@
 import type { OutstandingItem } from "./index.js";
 import { INSTANT_LAYOUT } from "./instant.js";
 import { KEYSET_CURSOR_SHAPES, cursorLength, type KeysetCursorShape } from "./keyset-cursor.js";
+import type { Completeness } from "./query-contract.js";
 
 /**
  * B: the size of one Agent answer, in JavaScript characters of its serialized JSON. It comes from outside the repository
@@ -21,19 +22,52 @@ export interface ListFrame {
 }
 
 /**
+ * What a list read takes besides its cursor and limit to cut its page by its answer's size: `capacity` is B, `frame`
+ * gives F for what storage frames the page with, `weigh` an item's size in the answer and, for items that carry what is
+ * read once per page, `exact` their exact sizes (`weigh` is then a lower bound; see `KeysetBudget`).
+ */
+export interface AnswerBudget<Item, Frame = ListFrame> {
+  capacity: number;
+  frame(frame: Frame): number;
+  weigh(item: Item): number;
+  exact?(items: readonly Item[]): readonly number[];
+}
+
+/** The widest integer a JSON answer can hold, as the cursor length bound takes it. */
+const WIDEST_INTEGER = Number.MIN_SAFE_INTEGER;
+
+/**
+ * The longest completeness a page of a list can carry: the longer partial reason, the longest cursor of its list and,
+ * for each window the read may hit (a search's per-record size, for example), that window at its widest counts.
+ */
+export function widestCompleteness(shape: KeysetCursorShape, windows: readonly string[] = []): Completeness {
+  const [first, ...rest] = windows.map((window) => ({ window, examined: WIDEST_INTEGER, limit: WIDEST_INTEGER }));
+  return {
+    state: "partial",
+    reason: "response_budget",
+    nextCursor: "x".repeat(cursorLength(shape)),
+    ...(first ? { unresumable: first } : {}),
+    ...(rest.length > 0 ? { alsoUnresumable: rest } : {}),
+  };
+}
+
+/** F of an answer given with no items: its length minus the one separator its first item does not take. */
+export function answerFrameLength<Answer extends { readonly items: readonly unknown[] }>(answer: Answer): number {
+  return serializedLength(answer) - 1;
+}
+
+/**
  * F: an answer without its items, at the longest cursor its list can write and the longer partial reason, minus the
  * one separator its first item does not take (each item's weight counts its separator).
  */
 export function listFrameLength(outcome: string, shape: KeysetCursorShape, frame: ListFrame = {}): number {
-  return (
-    serializedLength({
-      outcome,
-      ...(frame.project ? { project: frame.project } : {}),
-      items: [],
-      completeness: { state: "partial", reason: "response_budget", nextCursor: "x".repeat(cursorLength(shape)) },
-      ...(frame.total === undefined ? {} : { total: frame.total }),
-    }) - 1
-  );
+  return answerFrameLength({
+    outcome,
+    ...(frame.project ? { project: frame.project } : {}),
+    items: [],
+    completeness: widestCompleteness(shape),
+    ...(frame.total === undefined ? {} : { total: frame.total }),
+  });
 }
 
 /** w: an item's size in the answer, with the separator before it. */

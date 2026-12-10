@@ -109,13 +109,6 @@ export const KNOWN_UNBOUNDED_PATHS: readonly (ReadBudgetPath & { phase: number }
     run: ({ store, projectId }) => store.searchKnowledge({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
   },
   {
-    name: "knowledge.search.compact",
-    items: READ_BUDGET_PAGE_SIZE,
-    phase: 3,
-    run: ({ store, projectId }) =>
-      store.searchKnowledgeCompactForAgent({ projectId, query: "hive", limit: READ_BUDGET_PAGE_SIZE }),
-  },
-  {
     name: "knowledgePages.list",
     items: READ_BUDGET_PAGE_SIZE,
     phase: 3,
@@ -148,6 +141,13 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
     items: READ_BUDGET_PAGE_SIZE,
     run: ({ store }) =>
       store.listSessionsByCursor({ trackedOnly: true, commitSha: "abcdef1" }, { limit: READ_BUDGET_PAGE_SIZE }),
+  },
+  {
+    // Text search walks the newest matches by key and stops at the page's look-ahead; it no longer reads every match's id.
+    name: "knowledge.search.compact",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId }) =>
+      store.searchKnowledgeCompactForAgent({ projectId, query: "hive", limit: READ_BUDGET_PAGE_SIZE }),
   },
   {
     name: "outstanding.ids",

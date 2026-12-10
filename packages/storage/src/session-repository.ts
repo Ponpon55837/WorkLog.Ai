@@ -1,7 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  AnswerBudget,
   PageInfo,
   SessionCursorListResult,
+  SessionListFrame,
   SessionListResult,
   SessionVoidedFilter,
   WorkSessionRecord,
@@ -19,6 +21,7 @@ import {
   listSearchRowGuard,
   SESSION_SEARCH_ROW_BYTES,
   runListSearchScan,
+  widestOverBoundWarning,
 } from "./list-search-scan.js";
 import { throughIndex } from "./database-schema.js";
 import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
@@ -33,7 +36,7 @@ import {
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
-import { SESSIONS_BY_COMPLETED } from "./query/keyset-specs.js";
+import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
 
 export type SessionRow = {
@@ -222,6 +225,12 @@ function zoneEcho(options: SessionListOptions): { timeZone?: string } {
   return range ? { timeZone: range.timeZone } : {};
 }
 
+/** A row of the list by cursor: the record's columns and its key. */
+type ListedSessionRow = SessionRow & SessionKeyRow;
+
+/** The window of a text search's per-record size cap, which a page by cursor names when it skipped a record. */
+const SESSION_SEARCH_ROW_BYTES_ID = "sessions.searchRowBytes";
+
 /** The completion filters, which a list by cursor states as its keyset range (`KeysetQuery.range`), not in its filter. */
 const COMPLETION_FILTERS = ["completedIn", "completedAfter", "completedBefore"] as const;
 
@@ -284,7 +293,12 @@ export class SessionRepository {
    */
   public listByCursor(
     options: Omit<SessionListOptions, "page" | "pageSize" | "limit"> = {},
-    request: { cursor?: string; limit?: number } = {},
+    request: {
+      cursor?: string;
+      limit?: number;
+      /** The Agent's answer budget: the page is the longest prefix that fits it (`takePage`). */
+      budget?: AnswerBudget<WorkSessionRecord, Omit<SessionListFrame, "project">>;
+    } = {},
   ): SessionCursorListResult | { outcome: "invalid_cursor"; reason: string } {
     // The completion bounds go to the keyset plan, which writes them and the cursor as one bound per side and binds
     // them to the cursor as its range.
@@ -293,8 +307,36 @@ export class SessionRepository {
     });
     const where = clauses.length > 0 ? clauses.join(" AND ") : "1 = 1";
     const filter = sessionListFilter(options, COMPLETION_FILTERS);
+    // Each row is mapped once, whether a weight or the page reads it first.
+    const records = new WeakMap<ListedSessionRow, WorkSessionRecord>();
+    const toRecord = (row: ListedSessionRow): WorkSessionRecord => {
+      const known = records.get(row);
+      if (known) return known;
+      const record = this.mapSession(this.withProjectNames([row], names)[0]!);
+      records.set(row, record);
+      return record;
+    };
+    const { budget } = request;
+    // F before the rows are read: a search may still add its skipped-records warning and window, so both are reserved.
+    const keysetBudget = budget && {
+      capacity:
+        budget.capacity -
+        budget.frame({
+          warnings: [...warnings, ...(terms.length > 0 ? [widestOverBoundWarning(SESSION_SEARCH_ROW_BYTES)] : [])],
+          windows: terms.length > 0 ? [SESSION_SEARCH_ROW_BYTES_ID] : [],
+        }),
+      weigh: (row: ListedSessionRow) => budget.weigh(toRecord(row)),
+      ...(budget.exact ? { exact: (rows: readonly ListedSessionRow[]) => budget.exact!(rows.map(toRecord)) } : {}),
+    };
+    const keysetRequest = {
+      cursor: request.cursor,
+      limit: request.limit,
+      filter,
+      range: completed,
+      ...(keysetBudget ? { budget: keysetBudget } : {}),
+    };
     const read = () =>
-      runKeyset(this.db, SESSIONS_BY_COMPLETED, { ...request, filter, range: completed }, (plan) => ({
+      runKeyset<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) => ({
         // No project join, so the index order serves the ORDER BY and LIMIT stops the scan.
         sql: `SELECT ${SESSION_LIST_COLUMNS}
                 FROM ${displaySource(options)}
@@ -310,12 +352,12 @@ export class SessionRepository {
     const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
     return {
       outcome: "sessions",
-      items: this.withProjectNames(page.items as unknown as SessionRow[], names).map(this.mapSession),
+      items: page.items.map(toRecord),
       // A record skipped by the text search's row cap is a match the page cannot show; the cursor still continues.
       completeness:
         scan && scan.overBound > 0
           ? combineCompleteness(page.completeness, [
-              windowHit("sessions.searchRowBytes", scan.overBound, scan.maxRowBytes, "work_budget"),
+              windowHit(SESSION_SEARCH_ROW_BYTES_ID, scan.overBound, scan.maxRowBytes, "work_budget"),
             ])
           : page.completeness,
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),

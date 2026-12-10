@@ -64,7 +64,14 @@ export interface KeysetQuery {
  */
 interface KeysetBudget<Row> {
   readonly capacity: number;
+  /** A row's size; with `exact`, a lower bound of it (the row without what `exact` reads for the whole page). */
   weigh(row: Row): number;
+  /**
+   * The exact sizes of a page's rows, for an answer whose items carry what is read once per page (a Session digest's
+   * open items, a Knowledge record's trust). Filter and refine: no row weighs less than its lower bound, so the longest
+   * prefix by exact sizes lies inside the longest prefix by lower bounds, and is cut from it.
+   */
+  exact?(rows: readonly Row[]): readonly number[];
 }
 
 export interface KeysetRequest<Row = unknown> extends KeysetQuery {
@@ -332,9 +339,23 @@ interface TakenPage<Row> {
  * weights sum to at most its capacity (the first row always goes in, so a page always moves). The row that does not go
  * in is the look-ahead row: it shows that the list goes on. A source that ends leaves no look-ahead row, and the page is
  * the list's last. Reads k + 1 rows for a page of k (k when the list ends), one pass, O(k) space; the source is closed
- * before it returns, which resets its statement.
+ * before it returns, which resets its statement. With `exact`, the page by lower bounds is weighed once more, after the
+ * source is closed, and cut to its longest prefix by exact sizes; the rows cut off are the next page's first.
  */
 function takePage<Row>(source: Iterator<Row>, limit: number, budget?: KeysetBudget<Row>): TakenPage<Row> {
+  const page = takeByWeight(source, limit, budget?.capacity ?? Infinity, (row) => budget?.weigh(row) ?? 0);
+  if (!budget?.exact || page.items.length === 0) return page;
+  const weights = budget.exact(page.items);
+  const fits = longestPrefix(weights, budget.capacity);
+  return fits < page.items.length ? { items: page.items.slice(0, fits), cut: "response_budget" } : page;
+}
+
+function takeByWeight<Row>(
+  source: Iterator<Row>,
+  limit: number,
+  capacity: number,
+  weigh: (row: Row) => number,
+): TakenPage<Row> {
   const items: Row[] = [];
   let used = 0;
   try {
@@ -342,15 +363,23 @@ function takePage<Row>(source: Iterator<Row>, limit: number, budget?: KeysetBudg
       const next = source.next();
       if (next.done) return { items };
       if (items.length >= limit) return { items, cut: "page_limit" };
-      if (budget) {
-        used += budget.weigh(next.value);
-        if (used > budget.capacity && items.length > 0) return { items, cut: "response_budget" };
-      }
+      used += weigh(next.value);
+      if (used > capacity && items.length > 0) return { items, cut: "response_budget" };
       items.push(next.value);
     }
   } finally {
     source.return?.();
   }
+}
+
+/** `max{ j : w1 + ... + wj <= capacity }`, at least 1: the first row always goes in. */
+function longestPrefix(weights: readonly number[], capacity: number): number {
+  let used = 0;
+  for (const [index, weight] of weights.entries()) {
+    used += weight;
+    if (used > capacity) return Math.max(index, 1);
+  }
+  return weights.length;
 }
 
 /**
