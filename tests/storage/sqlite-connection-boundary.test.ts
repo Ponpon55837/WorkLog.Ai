@@ -21,8 +21,8 @@ const SQLITE = "node:sqlite";
 const FACTORY = "packages/storage/src/database-open.ts";
 /*
  * memory: only `new DatabaseSync(":memory:")`. call: only calls of the listed functions, no connection. A connection to a
- * file, read-only ones included, comes only from the factory, which hands it over attached to the file at its path
- * (#659 M-r2, rule I5).
+ * file, read-only ones included, comes only from the factory, which holds S on its name from before the open, so it is
+ * handed over attached to the file at its path (#659 p1x6, rules R1, R2).
  */
 type Role = { kind: "memory" | "call"; members: readonly string[]; why: string };
 const ROLES = new Map<string, Role>([
@@ -372,7 +372,7 @@ describe("SQLite connection boundary", () => {
       memory,
       `import { DatabaseSync } from "node:sqlite"; Reflect.construct(DatabaseSync, [":memory:"]);`,
     ],
-    // #659 M-r2 (rule I5): a read-only connection opened outside the factory is not attached before it is handed over.
+    // #659 p1x6 (rule R2): a read-only connection opened outside the factory holds no S on its name.
     [
       "a read-only connection outside the factory",
       unlisted,

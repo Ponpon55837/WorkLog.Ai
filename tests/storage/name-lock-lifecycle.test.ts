@@ -17,30 +17,34 @@ import {
 } from "../helpers/restore-world.js";
 
 /*
- * #659 M-r2, advice-p1x5 Y1 (rules I5 and U, decision D2): a product connection over its whole usable life. A is a
- * connection from the product's factory; at one of three points a whole restore runs in another process from a backup of
- * this very database (restored once before, so the pages match), and if it published, another process opens the new file,
- * writes another table and stays open. Then A reads and, when writable, writes a marker. Each cell's outcome is pinned
- * and the isolation is asserted: the name holds one database (one source plus the writes made on it), A never reads both.
+ * #659 M-r2, then p1x6 (advice-p1x6 §5, A6): a product connection over its whole usable life. A is a connection from the
+ * product's factory; at one of four points a whole restore runs in another process from a backup of this very database
+ * (restored once before, so the pages match), and if it published, another process opens the new file, writes another
+ * table and stays open. Then A reads and, when writable, writes a marker. Each cell's outcome is pinned and the
+ * isolation is asserted: the name holds one database (one source plus the writes made on it), A never reads both.
+ * The points are cut at the constructions of `DatabaseSync` the open makes: the lock file's (S) and the database file's.
  */
-const hook = vi.hoisted(() => ({ afterIdentity: undefined as (() => void) | undefined }));
-vi.mock("../../packages/shared/src/file-identity.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../packages/shared/src/file-identity.js")>();
-  return {
-    ...actual,
-    readFileIdentity: (path: string) => {
-      const result = actual.readFileIdentity(path);
-      hook.afterIdentity?.();
-      return result;
-    },
-  };
+const hook = vi.hoisted(() => ({
+  before: undefined as ((path: string) => void) | undefined,
+  after: undefined as ((path: string) => void) | undefined,
+}));
+vi.mock("node:sqlite", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:sqlite")>();
+  class DatabaseSync extends actual.DatabaseSync {
+    public constructor(path: string, options: ConstructorParameters<typeof actual.DatabaseSync>[1] = {}) {
+      hook.before?.(String(path));
+      super(path, options);
+      hook.after?.(String(path));
+    }
+  }
+  return { ...actual, DatabaseSync };
 });
 
 const sandboxes: BarrierSandbox[] = [];
 const others: OtherProcess[] = [];
 afterEach(async () => {
-  hook.afterIdentity = undefined;
-  vi.restoreAllMocks();
+  hook.before = undefined;
+  hook.after = undefined;
   for (const other of others.splice(0)) await other.kill();
   for (const sandbox of sandboxes.splice(0)) {
     await sandbox.stopAll();
@@ -76,32 +80,16 @@ function place(mode: "WAL" | "DELETE") {
 
 const kinds = ["read-only", "writable"] as const;
 const modes = ["WAL", "DELETE"] as const;
-const points = ["before first read", "after identity, before handover", "idle after handover"] as const;
+const points = ["before S", "after S, before open", "after open, before first read", "idle after handover"] as const;
 /*
- * Before the first read nothing holds the name yet: a restore may publish, and A then opens the new file (I5). From the
- * identity check on, A holds S under rule U (rollback) or SQLite's lifelong shared lock (WAL), so the restore is refused
- * (decision D2: read-only rollback connections too). A writable open's "before first read" point comes after its
- * read-only look for an unfinished change, when in WAL mode the connection under test has already run a statement and
- * holds SQLite's shared lock, so the restore is refused there as well.
- *
- * Windows: before the first read A already has the database file open (SQLite opens it without FILE_SHARE_DELETE), and
- * Windows does not rename a file that is open so. The restore's claim (the first rename of `takeAside`) fails, nothing
- * has moved yet, and the restore stops with RESTORE_FILES_LOCKED and no `previousKeptAs`: the same refused state as
- * RESTORE_DATABASE_IN_USE, asserted below for both.
+ * Before S nothing holds the name yet: a restore may publish, and A then opens the new file. From S on, which A takes
+ * before anything touches the file, the restore cannot have X (rule R1) and is refused, in both journal modes, read-only
+ * or writable (rule R2). The same on every platform: on Windows the restore never reaches a rename of a file A has open.
  */
-const UNLOCKED_BEFORE_FIRST_READ = process.platform === "win32" ? "RESTORE_FILES_LOCKED" : "restored";
-const EXPECTED: Record<string, string> = {
-  "WAL/read-only/before first read": UNLOCKED_BEFORE_FIRST_READ,
-  "WAL/writable/before first read": "RESTORE_DATABASE_IN_USE",
-  "DELETE/read-only/before first read": UNLOCKED_BEFORE_FIRST_READ,
-  "DELETE/writable/before first read": UNLOCKED_BEFORE_FIRST_READ,
-};
-for (const mode of ["WAL", "DELETE"])
-  for (const kind of ["read-only", "writable"])
-    for (const point of ["after identity, before handover", "idle after handover"])
-      EXPECTED[`${mode}/${kind}/${point}`] = "RESTORE_DATABASE_IN_USE";
+const isLock = (path: string) => path.includes(".name-lock");
+const EXPECTED = (point: (typeof points)[number]) => (point === "before S" ? "restored" : "RESTORE_DATABASE_IN_USE");
 
-describe("#659 M-r2: rules I5 and U over a connection's life (advice-p1x5 Y1)", () => {
+describe("#659 p1x6: the readers-writer lock over a connection's life (advice-p1x6 A6)", () => {
   for (const mode of modes)
     for (const kind of kinds)
       for (const point of points)
@@ -113,8 +101,8 @@ describe("#659 M-r2: rules I5 and U over a connection's life (advice-p1x5 Y1)", 
           const swap = (): void => {
             if (swapped) return;
             swapped = true;
-            hook.afterIdentity = undefined;
-            vi.restoreAllMocks();
+            hook.before = undefined;
+            hook.after = undefined;
             restore = restoreInAnotherProcess(world.sandbox, {
               root: world.root,
               databasePath: world.databasePath,
@@ -128,24 +116,20 @@ describe("#659 M-r2: rules I5 and U over a connection's life (advice-p1x5 Y1)", 
               newcomer.ask(`db.exec(${JSON.stringify(insertAgentRead())}); 0`);
             }
           };
-          if (point === "before first read") {
-            // A writable open first looks read-only for an unfinished change; the open under test is the last one.
-            let constructed = 0;
+          if (point === "before S") {
+            hook.before = (path) => {
+              if (isLock(path)) swap();
+            };
+          } else if (point === "after S, before open") {
+            hook.before = (path) => {
+              if (!isLock(path)) swap();
+            };
+          } else if (point === "after open, before first read") {
+            // A writable open first looks read-only for an unfinished change; the connection under test is the last one.
+            let files = 0;
             const wanted = kind === "writable" ? 2 : 1;
-            const original = DatabaseSync.prototype.prepare;
-            vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (this: DatabaseSync, sql: string) {
-              if (/journal_size_limit|schema_version/.test(sql)) {
-                constructed += 1;
-                if (constructed === wanted) swap();
-              }
-              return original.call(this, sql);
-            });
-          } else if (point === "after identity, before handover") {
-            let calls = 0;
-            const last = kind === "writable" ? 4 : 2;
-            hook.afterIdentity = () => {
-              calls += 1;
-              if (calls === last) swap();
+            hook.after = (path) => {
+              if (!isLock(path) && ++files === wanted) swap();
             };
           }
           let a: DatabaseSync | undefined;
@@ -209,7 +193,7 @@ describe("#659 M-r2: rules I5 and U over a connection's life (advice-p1x5 Y1)", 
           const readList = read.startsWith("error") || read === "-" ? [] : read.split(",");
           expect(swapped).toBe(true);
           expect(opened).toBe("handed over");
-          expect(answer).toBe(EXPECTED[`${mode}/${kind}/${point}`]);
+          expect(answer).toBe(EXPECTED(point));
           expect(whole).toBe("ok");
           if (answer === "restored") {
             // One database at the name: the restored source and the writes made on it, A's included; never the old one.

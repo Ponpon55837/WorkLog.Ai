@@ -45,7 +45,7 @@ import { databaseName, holdDatabaseName } from "./database-open.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
-import { isDatabaseBusyError } from "./sqlite-errors.js";
+import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
 import { holdWriteLock } from "./sqlite-transaction.js";
 
 export { isSafeDatabaseBackupFileName };
@@ -989,20 +989,60 @@ function inUseError(): RestoreDatabaseError {
   return new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", IN_USE_MESSAGE);
 }
 
+const SQLITE_READONLY_ROLLBACK = 776;
+
 /**
- * Whether another connection holds the file, by the lock alone (`isDatabaseBusyError`), with no wait. Any other failure
- * is the file's own (a file with an unfinished change, `DATABASE_NEEDS_RECOVERY` from the factory's look before it opens
- * for writing; a file that is not a database; nothing there), never "stop the API server" (#677): such a file leaves
- * whole with its set, and the restore never depends on it being readable.
+ * Whether a regular file is at `path`, the one thing SQLite can hold revisions in. Nothing there, or a folder or
+ * another kind of entry in its place, holds no revisions to go past and no connection: certain, not an error to
+ * classify (`fileFailure`).
  */
-function isInUse(databasePath: string): boolean {
+function holdsDatabaseFile(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+}
+
+/**
+ * Rule V2, a classification of SQLite's primary result codes (general code): what a failed open, lock or read of a
+ * database file the restore is about to move, or has moved aside, says about it.
+ * - `damaged`: there is nothing in it a restore could read or must go past: not a database (SQLITE_NOTADB 26), damaged
+ *   (SQLITE_CORRUPT 11), or a hot rollback journal beside it (776, or `DATABASE_NEEDS_RECOVERY` from the factory's look
+ *   before a writable open), which no read may apply (#677). Such a file leaves whole with its set (the rescue of a
+ *   broken database) and counts as having no revisions.
+ * - `busy`: another connection holds its lock (SQLITE_BUSY 5, SQLITE_LOCKED 6).
+ * - `unknown`: anything else (SQLITE_IOERR 10, SQLITE_CANTOPEN 14, SQLITE_FULL 13, SQLITE_NOMEM 7, permissions, an error
+ *   with no code): the file may hold revisions that could not be read, which is never counted as none.
+ * Nothing to open is no error: the callers look first (`holdsDatabaseFile`).
+ */
+function fileFailure(error: unknown): "damaged" | "busy" | "unknown" {
+  if (
+    isNotDatabaseError(error) ||
+    (error as { errcode?: unknown } | null)?.errcode === SQLITE_READONLY_ROLLBACK ||
+    (error as { code?: unknown } | null)?.code === "DATABASE_NEEDS_RECOVERY"
+  )
+    return "damaged";
+  return isDatabaseBusyError(error) ? "busy" : "unknown";
+}
+
+/**
+ * Decision D3-B: one look, with no wait, at whether a connection outside the name lock holds the database at the
+ * name: an older Work Intelligence that predates the lock, sqlite3, a database browser. Best effort, general code, and
+ * no part of what keeps product connections apart (X alone does that, rule R1): one may open the file right after the
+ * look, which is why the documentation still asks to close such programs first. Called only under this restore's X,
+ * so the opens below take no S (E3, `holdDatabaseName`) instead of waiting on the restore's own X through the factory.
+ * The factory's read-only look comes first and answers a hot journal before anything could apply it (`damaged`, not in
+ * use: the file leaves whole with its set, #677); a file that is not a database or is damaged is not in use either.
+ * Busy is in use; any other failure (permissions, I/O) goes up as it is, before anything was moved.
+ */
+function heldOutsideTheLock(databasePath: string): boolean {
+  if (!holdsDatabaseFile(databasePath)) return false;
   let probe: DatabaseSync | undefined;
   try {
     probe = openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
     probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
     return false;
   } catch (error) {
-    return isDatabaseBusyError(error);
+    const failure = fileFailure(error);
+    if (failure === "unknown") throw error;
+    return failure === "busy";
   } finally {
     probe?.close();
   }
@@ -1063,10 +1103,20 @@ function assertRestoredCopyHealthy(db: DatabaseSync): void {
 }
 
 /**
- * Reads a kept set's revisions once, without writing (#677) and without its lock: its revisions; `undefined` when it
- * cannot be read (a hot rollback journal beside it, a damaged file, not a database), which a writable connection would
- * make SQLite apply; `RESTORE_DATABASE_IN_USE` when another connection holds it exclusively, since its revisions are
- * then there but unknown.
+ * What a failed read of a kept set's revisions leaves the restore (rule V2): `undefined`, no revisions to go past, for a
+ * damaged file (`fileFailure`); else the restore stops with the set kept: `RESTORE_DATABASE_IN_USE` when another holds
+ * it, the error itself for anything else (reported with the set as files that are held, `stoppedAfterTakingAside`).
+ */
+function noRevisionsOrStop(error: unknown): undefined {
+  const failure = fileFailure(error);
+  if (failure === "damaged") return undefined;
+  throw failure === "busy" ? inUseError() : error;
+}
+
+/**
+ * Reads a kept set's revisions once, without writing (#677) and without its lock: its revisions, or what
+ * `noRevisionsOrStop` makes of the failure. Read under the restore's X, after the set left the name, so no product
+ * connection is on it (rule R1) and what it reads is every revision a product connection gave that set.
  */
 function readCurrentRevisions(databasePath: string): ChangeRevisions | undefined {
   let reader: DatabaseSync | undefined;
@@ -1074,8 +1124,7 @@ function readCurrentRevisions(databasePath: string): ChangeRevisions | undefined
     reader = openDatabaseConnection(databasePath, { readOnly: true });
     return readChangeRevisions(reader);
   } catch (error) {
-    if (isDatabaseBusyError(error)) throw inUseError();
-    return undefined;
+    return noRevisionsOrStop(error);
   } finally {
     try {
       reader?.close();
@@ -1086,11 +1135,12 @@ function readCurrentRevisions(databasePath: string): ChangeRevisions | undefined
 }
 
 /**
- * The claim of the database file failed and nothing was moved. On Windows a file that is open cannot be renamed, so this
- * is also the answer while a Work Intelligence connection has the file open but has not read it yet (no lock to see).
+ * The claim of the database file failed and nothing was moved: on Windows a file another program has open cannot be
+ * renamed. A Work Intelligence connection is never the cause: it holds S from before it opens the file, so the restore
+ * never gets X while one is open (rule R1).
  */
 const LOCKED_MESSAGE =
-  "The current database's file is open in another program (an antivirus scanner, an indexer, or a Work Intelligence connection that was opening it), so it could not be moved; nothing was changed. Try again in a moment.";
+  "The current database's file is open in another program (an antivirus scanner, an indexer, a database browser), so it could not be moved; nothing was changed. Try again in a moment.";
 /**
  * What a kept set is made of, after its name (#659 M-r2, `takeAside`): the database file, the same file while it is
  * leaving the database's name, then the side files. The first found is the name a restore reports; a set that held only
@@ -1193,30 +1243,37 @@ function takeAside(databasePath: string): string | undefined {
 }
 
 /**
- * A kept set's revisions and, when its lock can be had, its safety backup (#659 M-r2, rules I4 and V). Opened by its
- * kept name with no wait and locked exclusively (SQLite folds a WAL left beside it into the file on that open, since
- * `takeAside` moved it to the same prefix): the backup then covers the whole set, and nobody can commit to it until
- * `holder` closes, after the restore published. Without the lock (busy, an unfinished change, not a database) there is
- * no backup and no holder; the revisions are read then without the lock, after the file left the database's name, an
- * upper bound of what any reader of that name saw (`readCurrentRevisions`; held exclusively by another, the restore
- * stops). A backup that cannot be written (a full disk, a read-only folder) leaves the set as it is too.
+ * A kept set's revisions and, when its lock can be had, its safety backup (#659 M-r2, rules I4, V1 and V2). Opened by
+ * its kept name with no wait and locked exclusively (SQLite folds a WAL left beside it into the file on that open,
+ * since `takeAside` moved it to the same prefix): the backup then covers the whole set, and nobody can commit to it
+ * until `holder` closes, after the restore published. A damaged file (`fileFailure`) has no lock, no backup and no
+ * revisions, and so has a set whose main entry is no file (`holdsDatabaseFile`). Any other failure to lock it (another program holds it, a file this user cannot write) leaves no backup;
+ * the revisions are then read without the lock (`readCurrentRevisions`). Revisions that cannot be read, here or there,
+ * stop the restore with the set kept (`noRevisionsOrStop`): they are never counted as none. A backup that cannot be
+ * written (a full disk, a read-only folder) leaves the set as it is, with its revisions read.
  */
 function holdKept(
   kept: string,
   databasePath: string,
   backupDirectory: string | undefined,
 ): { revisions?: ChangeRevisions; safetyBackup?: string; holder?: DatabaseSync } {
+  if (!holdsDatabaseFile(kept)) return {};
   let holder: DatabaseSync | undefined;
   try {
     holder = openDatabaseConnection(kept, { busyTimeoutMs: 0, backupDirectory });
     holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
   } catch (error) {
     holder?.close();
-    return { revisions: isDatabaseBusyError(error) ? readCurrentRevisions(kept) : undefined };
+    return { revisions: fileFailure(error) === "damaged" ? undefined : readCurrentRevisions(kept) };
   }
   let revisions: ChangeRevisions | undefined;
   try {
     revisions = readChangeRevisions(holder);
+  } catch (error) {
+    holder.close();
+    return { revisions: noRevisionsOrStop(error) };
+  }
+  try {
     const safetyBackup = backupDatabase(holder, databasePath, { directory: backupDirectory }).created.fileName;
     return { revisions, safetyBackup, holder };
   } catch {
@@ -1276,9 +1333,10 @@ function buildCopy(
 }
 
 /**
- * Rule V: each revision of the restored copy goes past both the copy's own and the replaced set's (`replaced`, read
- * after it left the database's name; ⊥ when it could not be read, counted as 0), and the copy gets a new database id,
- * so a reader keyed by `(database_id, revision)` never takes the restored file for the one it replaced.
+ * Rule V1 (closed form): R_new = max(R_replaced, R_source) + 1 for `data_revision` and `audit_revision` each, and a new
+ * `database_id`, so a reader keyed by `(database_id, revision)` never takes the restored file for the one it replaced.
+ * `replaced` is the set actually moved off the name, read under X (`holdKept`); `undefined` only when there was none
+ * or it is damaged (rule V2), counted as 0.
  */
 function stamp(staging: string, replaced: ChangeRevisions | undefined): void {
   const db = openDatabaseConnection(staging);
@@ -1331,17 +1389,17 @@ function swapIn(
 }
 
 /**
- * Replaces the database with a checked copy of `source` (#659 M-r2). In order: the source is checked; a database held
- * by another connection is refused (`RESTORE_DATABASE_IN_USE`, nothing touched); the copy is built and checked aside,
- * outside any lock (it may take long). Then the restore takes X on the database's name with no wait (rule M; held by
- * another restore, a creation, or a connection under rule U: `RESTORE_DATABASE_IN_USE`, nothing touched, nothing taken
- * over), and under it: the in-use look again, `takeAside` (finishing a set an earlier holder killed on the way left),
- * the safety backup and stamp (`swapIn`), the publish, the kept set's removal. After `takeAside` there is no "nothing
- * changed" outcome: the set is backed up and removed, or kept and reported (`previousKeptAs`), and a restore that stops
- * reports where it is. The in-use looks are the product's meaning, not the safety: a connection they miss keeps its set
- * (`holdKept` cannot lock it). A connection of this product is never handed over unattached and is never left on a name
- * that can be swapped under it (`openAttached`, rules I5 and U); a program that opens the file directly is outside
- * these rules (U1-A).
+ * Replaces the database with a checked copy of `source` (#659 M-r2, p1x6). In order: the source is checked; X on the
+ * database's name is taken with no wait and released at once, with one look for a connection outside the name lock
+ * under it (`heldOutsideTheLock`), so a name in use is refused before the copy is built (`RESTORE_DATABASE_IN_USE`,
+ * nothing touched); the copy is built and checked aside, outside any lock (it may take long). Then X again, with no
+ * wait (rule M; held by another restore, a creation, or S of any product connection: `RESTORE_DATABASE_IN_USE`, nothing
+ * touched, nothing taken over), and under it: the same look, `takeAside` (finishing a set an earlier holder killed on
+ * the way left), the safety backup and stamp (`swapIn`), the publish, the kept set's removal. After `takeAside` there
+ * is no "nothing changed" outcome: the set is backed up and removed, or kept and reported (`previousKeptAs`), and a
+ * restore that stops reports where it is. X is the one answer for product connections (rule R1): every one holds S
+ * from before it opens the file until it closes (`openAttached`), so none is on the name while the restore moves it.
+ * The look is only for programs outside the lock; one that opens the file after it is outside these rules (U1-A).
  */
 export function restoreDatabase(options: {
   source: string;
@@ -1362,7 +1420,9 @@ export function restoreDatabase(options: {
     throw new RestoreDatabaseError("RESTORE_SAME_FILE", "The file to restore is the current database.");
   }
   const inspected = inspectSnapshot(source);
-  if (isInUse(databasePath)) throw inUseError();
+  const free = holdDatabaseName(databasePath, 0, () => !heldOutsideTheLock(databasePath));
+  if (!free) throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", NAME_HELD_MESSAGE);
+  if (!free.done) throw inUseError();
 
   // This restore's own directory beside the database (the same disk): its copy is built, checked and published from a
   // name no other restore can reach, and whatever is left of it leaves with the directory.
@@ -1374,8 +1434,8 @@ export function restoreDatabase(options: {
   try {
     const remapped = buildCopy(source, staging, options.remap ?? [], options.initializeStaging);
     const swapped = holdDatabaseName(databasePath, 0, () => {
-      // The copy took a while: an Agent or the API may have opened the database since the first look.
-      if (isInUse(databasePath)) throw inUseError();
+      // The copy took a while: a program outside the lock may have opened the database since the first look.
+      if (heldOutsideTheLock(databasePath)) throw inUseError();
       const kept = takeAside(databasePath);
       try {
         return swapIn(staging, databasePath, options.databasePath, kept, options.backupDirectory);

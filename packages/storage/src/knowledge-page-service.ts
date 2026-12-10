@@ -627,7 +627,7 @@ function storedBaseline(value: string | null | undefined): string | null {
  * sets it even below the baseline it replaces (no `max`: a retry of an older read would otherwise inherit a newer
  * read's baseline and hide what changed in between). `min` keeps a token from a fast clock or a forged one from setting
  * a baseline in the future. A section the write leaves alone keeps `C′ = C`; a write with no read behind it (a save
- * without a token) keeps it or makes it unknown (`previousBaseline`).
+ * without a token) keeps it or makes it unknown (`previousBaselines`).
  */
 function readBaseline(readAt: string, now: string): string {
   return readAt < now ? readAt : now;
@@ -635,25 +635,35 @@ function readBaseline(readAt: string, now: string): string {
 
 /**
  * C′ for each section of a write with no read behind it, which brings no new evidence, so a baseline only stays or
- * becomes unknown (null): the baseline of the first stored section with its heading when the section cites none of
- * that section's sources it did not cite already, else unknown (a renamed section, a moved or added citation, a new
- * section).
+ * becomes unknown (null). A section has a predecessor only when its heading key occurs exactly once in the stored page
+ * and exactly once in the written one (`n_old(k) = n_new(k) = 1`); it keeps that predecessor's baseline when it cites
+ * none of the sources the predecessor did not cite already (`Sources_new ⊆ Sources_old`), else it is unknown (a renamed
+ * or repeated heading, a moved or added citation, a new section). Two linear counts and a set subset check:
+ * `O(n_old + n_new + r)` for `r` cited sources. `sections` are the sections as stored (after redaction), so the counts
+ * see the headings the page will hold.
  */
-function previousBaseline(row: PageRow): (heading: string, sourceSessionIds: readonly string[]) => string | null {
-  const byHeading = new Map<string, { baseline: string | null; sources: ReadonlySet<string> }>();
-  for (const section of parseStoredSections(row.sections_json)) {
+function previousBaselines(row: PageRow, sections: readonly KnowledgePageSection[]): (string | null)[] {
+  const stored = parseStoredSections(row.sections_json);
+  const before = countHeadings(stored);
+  const after = countHeadings(sections);
+  const predecessor = new Map<string, StoredKnowledgePageSection>();
+  for (const section of stored) {
     const key = headingKey(section.heading);
-    if (!byHeading.has(key)) {
-      byHeading.set(key, {
-        baseline: baselineOf(section, row.sourced_through),
-        sources: new Set(section.sourceSessionIds),
-      });
-    }
+    if (before.get(key) === 1 && after.get(key) === 1) predecessor.set(key, section);
   }
-  return (heading, sourceSessionIds) => {
-    const previous = byHeading.get(headingKey(heading));
-    return previous && sourceSessionIds.every((id) => previous.sources.has(id)) ? previous.baseline : null;
-  };
+  return sections.map((section) => {
+    const previous = predecessor.get(headingKey(section.heading));
+    if (previous === undefined) return null;
+    const sources = new Set(previous.sourceSessionIds);
+    return section.sourceSessionIds.every((id) => sources.has(id)) ? baselineOf(previous, row.sourced_through) : null;
+  });
+}
+
+/** How many sections carry each heading key. */
+function countHeadings(sections: readonly { heading: string }[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { heading } of sections) counts.set(headingKey(heading), (counts.get(headingKey(heading)) ?? 0) + 1);
+  return counts;
 }
 
 /** Each section's baseline, stored only where it differs from the page's `sourced_through` (`pageTime`). */
@@ -2182,15 +2192,14 @@ export class KnowledgePageService {
         this.insertVersion(current, version, redactedTitle.value, sectionsJson, author, options.idempotencyKey, now);
         // sourced_through is the save time; a Web edit is the user's own check, so its sections keep that default.
         // An Agent write sets each section's baseline from its read (`readBaseline`); with no read behind it, C′ = C
-        // or unknown (`previousBaseline`).
-        const previous = previousBaseline(current);
-        const baselines = sections.map((section) =>
+        // or unknown (`previousBaselines`).
+        const readAt = options.readAt;
+        const baselines =
           author === "web"
-            ? now
-            : options.readAt === undefined
-              ? previous(section.heading, section.sourceSessionIds)
-              : readBaseline(options.readAt, now),
-        );
+            ? sections.map(() => now)
+            : readAt === undefined
+              ? previousBaselines(current, redactedSections.value)
+              : sections.map(() => readBaseline(readAt, now));
         this.db
           .prepare(
             `UPDATE knowledge_pages

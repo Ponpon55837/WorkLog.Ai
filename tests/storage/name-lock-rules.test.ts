@@ -104,6 +104,16 @@ function rollbackDatabase(path: string, project = "Kept"): string {
   return path;
 }
 
+/** The same database in WAL mode, as a live database is (advice-p1x6 A13: the stable sources hold in every mode). */
+function inMode(path: string, mode: "DELETE" | "WAL"): string {
+  if (mode === "WAL") {
+    const db = new DatabaseSync(path);
+    db.exec("PRAGMA journal_mode = WAL");
+    db.close();
+  }
+  return path;
+}
+
 const lockFiles = (folder: string) => readdirSync(folder).filter((name) => name.endsWith(".name-lock"));
 const held = (path: string) => holdDatabaseName(path, 0, () => true) === undefined;
 
@@ -307,7 +317,7 @@ describe("D1: the CLI's SQLite export publishes under the same name lock", () =>
   });
 });
 
-describe("D2 and rule U: a read-only connection in rollback-journal mode", () => {
+describe("D2 and rule R2: a connection in any journal mode holds S; the stable sources E1–E4", () => {
   it("(a) holds S while idle after hand-over: a restore from another process is refused, the reader keeps the old database", async () => {
     const sandbox = place();
     const path = rollbackDatabase(sandbox.databasePath, "Live");
@@ -341,74 +351,81 @@ describe("D2 and rule U: a read-only connection in rollback-journal mode", () =>
     expect(() => openAttached(path, { readOnly: true })).toThrow();
   });
 
-  it("(b, E1) on a read-only file system with no lock file: inspected, and no lock file appears beside it", () => {
-    const sandbox = place();
-    const media = join(sandbox.root, "media");
-    mkdirSync(media);
-    const path = rollbackDatabase(join(media, "work-intelligence.sqlite"));
-    fsHooks.readOnlyFileSystem = media;
-    const reader = openAttached(path, { readOnly: true });
-    try {
-      expect(reader.prepare("SELECT name FROM projects").all()).toEqual([{ name: "Kept" }]);
-    } finally {
-      reader.close();
-    }
-    expect(lockFiles(media)).toEqual([]);
-  });
-
-  it("E4: a backup file is a sealed snapshot: read without S, no lock file beside it", () => {
-    const sandbox = place();
-    const backups = join(sandbox.root, "backups");
-    mkdirSync(backups);
-    const path = rollbackDatabase(join(backups, "work-intelligence-manual-20261210T000000Z.sqlite"));
-    const reader = openAttached(path, { readOnly: true });
-    try {
-      expect(reader.prepare("SELECT name FROM projects").all()).toEqual([{ name: "Kept" }]);
-      expect(lockFiles(backups)).toEqual([]);
-    } finally {
-      reader.close();
-    }
-    expect(lockFiles(backups)).toEqual([]);
-  });
-
-  it("E2/E3: a file in this process's own staging folder, or a name it holds X on, is read without S", () => {
-    const sandbox = place();
-    const staging = join(sandbox.root, `.wi-${process.pid}-${randomUUID()}.tmp`);
-    mkdirSync(staging);
-    const staged = rollbackDatabase(join(staging, "work-intelligence.sqlite"));
-    openAttached(staged, { readOnly: true }).close();
-    expect(lockFiles(staging)).toEqual([]);
-
-    const path = rollbackDatabase(sandbox.databasePath);
-    const read = holdDatabaseName(path, 0, () => {
-      const db = openAttached(path, { readOnly: true });
+  it.each(["DELETE", "WAL"] as const)(
+    "(b, E1) %s: on a read-only file system with no lock file: inspected, and no lock file appears beside it",
+    (mode) => {
+      const sandbox = place();
+      const media = join(sandbox.root, "media");
+      mkdirSync(media);
+      const path = inMode(rollbackDatabase(join(media, "work-intelligence.sqlite")), mode);
+      fsHooks.readOnlyFileSystem = media;
+      const reader = openAttached(path, { readOnly: true });
       try {
-        return db.prepare("SELECT name FROM projects").all();
+        expect(reader.prepare("SELECT name FROM projects").all()).toEqual([{ name: "Kept" }]);
       } finally {
-        db.close();
+        reader.close();
       }
-    });
-    expect(read).toEqual({ done: [{ name: "Kept" }] });
-  });
+      expect(lockFiles(media)).toEqual([]);
+    },
+  );
 
-  it("a writable connection in rollback-journal mode holds S too, and a WAL connection does not need it", () => {
-    const sandbox = place();
-    const path = rollbackDatabase(sandbox.databasePath);
-    const writer = openAttached(path);
-    try {
-      writer.exec(insertProject("Written"));
-      expect(held(path)).toBe(true);
-    } finally {
-      writer.close();
-    }
-    const wal = new DatabaseSync(path);
-    wal.exec("PRAGMA journal_mode = WAL");
-    wal.close();
-    const db = openAttached(path);
-    try {
-      expect(held(path)).toBe(false);
-    } finally {
-      db.close();
-    }
-  });
+  it.each(["DELETE", "WAL"] as const)(
+    "E4 %s: a backup file is a sealed snapshot: read without S, no lock file beside it",
+    (mode) => {
+      const sandbox = place();
+      const backups = join(sandbox.root, "backups");
+      mkdirSync(backups);
+      const path = inMode(rollbackDatabase(join(backups, "work-intelligence-manual-20261210T000000Z.sqlite")), mode);
+      const reader = openAttached(path, { readOnly: true });
+      try {
+        expect(reader.prepare("SELECT name FROM projects").all()).toEqual([{ name: "Kept" }]);
+        expect(lockFiles(backups)).toEqual([]);
+      } finally {
+        reader.close();
+      }
+      expect(lockFiles(backups)).toEqual([]);
+    },
+  );
+
+  it.each(["DELETE", "WAL"] as const)(
+    "E2/E3 %s: a file in this process's own staging folder, or a name it holds X on, is read without S",
+    (mode) => {
+      const sandbox = place();
+      const staging = join(sandbox.root, `.wi-${process.pid}-${randomUUID()}.tmp`);
+      mkdirSync(staging);
+      const staged = inMode(rollbackDatabase(join(staging, "work-intelligence.sqlite")), mode);
+      openAttached(staged, { readOnly: true }).close();
+      expect(lockFiles(staging)).toEqual([]);
+
+      const path = inMode(rollbackDatabase(sandbox.databasePath), mode);
+      const read = holdDatabaseName(path, 0, () => {
+        const db = openAttached(path, { readOnly: true });
+        try {
+          return db.prepare("SELECT name FROM projects").all();
+        } finally {
+          db.close();
+        }
+      });
+      expect(read).toEqual({ done: [{ name: "Kept" }] });
+    },
+  );
+
+  it.each(["DELETE", "WAL"] as const)(
+    "rule R2 %s: a connection holds S from its open until it closes, writable or read-only",
+    (mode) => {
+      const sandbox = place();
+      const path = inMode(rollbackDatabase(sandbox.databasePath), mode);
+      for (const options of [{}, { readOnly: true }]) {
+        const db = openAttached(path, options);
+        try {
+          expect(held(path)).toBe(true);
+          if (!("readOnly" in options)) db.exec(insertProject("Written"));
+          expect(held(path)).toBe(true);
+        } finally {
+          db.close();
+        }
+        expect(held(path)).toBe(false);
+      }
+    },
+  );
 });

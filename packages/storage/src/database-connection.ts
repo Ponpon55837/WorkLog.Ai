@@ -21,7 +21,7 @@ export {
 
 /*
  * What a connection to an existing database needs without upgrading it: the refusals before an open, the version
- * check and the error type. How a file is opened (every `new DatabaseSync` of a file, rules I5 and U, the name lock) is
+ * check and the error type. How a file is opened (every `new DatabaseSync` of a file, the readers-writer name lock, rule R2) is
  * `database-open.ts`, a leaf; every other product module imports `DatabaseSync` as a type only, which
  * tests/storage/sqlite-connection-boundary.test.ts checks (#672). Kept apart from `database-initialization.ts`, whose
  * upgrade carries the stored time hashes and so imports the services that compute them, so a read-only worker
@@ -147,11 +147,15 @@ function needsRecovery(message: string, databasePath: string, backupDirectory: s
  * Intelligence was writing. The one connection allowed to roll a hot journal back is `openWriteLock`, the desktop App's
  * undo, which does not come through here.
  */
-function assertNoUnfinishedChange(databasePath: string, backupDirectory: string | undefined): void {
+function assertNoUnfinishedChange(
+  look: () => DatabaseSync,
+  databasePath: string,
+  backupDirectory: string | undefined,
+): void {
   let reader: DatabaseSync | undefined;
   try {
-    // A read-only open reads the header page under a shared lock (`attach`), where SQLite checks for a hot journal.
-    reader = openAttached(databasePath, { readOnly: true });
+    // A read-only open reads the header page under a shared lock (`connect`), where SQLite checks for a hot journal.
+    reader = look();
   } catch (error) {
     if ((error as { errcode?: unknown } | null)?.errcode === SQLITE_READONLY_ROLLBACK) {
       throw needsRecovery(UNFINISHED_CHANGE_MESSAGE, databasePath, backupDirectory);
@@ -176,15 +180,16 @@ export function assertNothingLeftAt(databasePath: string, backupDirectory?: stri
 }
 
 /**
- * The one way product code connects to a database: `openAttached` (rules I5 and U), after refusing a writable open of a
- * file with an unfinished change (`assertNoUnfinishedChange`), before the connection exists and so before the page cache
- * setting, the one setting that reads the schema and so would apply a hot journal. A new database is a file made first
+ * The one way product code connects to a database: `openAttached` (rule R2, S on the name first), and for a writable
+ * open, under that same S, the refusal of a file with an unfinished change (`assertNoUnfinishedChange`), before the
+ * connection exists and so before the page cache setting, the one setting that reads the schema and so would apply a
+ * hot journal: one S per connection. A new database is a file made first
  * (`createDatabaseFile`, `wx` in a private staging directory) and opened afterwards, so SQLite never makes one here where
  * a file was expected and has gone (a moved or deleted database, a journal left without its file).
  */
 export function openDatabaseConnection(path: string, options: DatabaseConnectionOptions = {}): DatabaseSync {
-  if (path !== ":memory:" && options.readOnly !== true) assertNoUnfinishedChange(path, options.backupDirectory);
-  return openAttached(path, options);
+  if (options.readOnly === true) return openAttached(path, options);
+  return openAttached(path, options, (look) => assertNoUnfinishedChange(look, path, options.backupDirectory));
 }
 
 export function assertDatabaseSchemaVersion(db: DatabaseSync, expectedSchemaVersion: number): void {

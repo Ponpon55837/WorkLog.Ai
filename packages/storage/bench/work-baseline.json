@@ -1642,9 +1642,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 281,
-      "rows": 32747,
-      "bytes": 2444487,
+      "executions": 286,
+      "rows": 32746,
+      "bytes": 2444499,
       "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12951561,
@@ -1900,6 +1900,20 @@
           "to": 2444487,
           "issue": "#659",
           "reason": "#659 M-r2 rule U: every connection reads PRAGMA journal_mode once at open to decide whether it holds the shared name lock (one statement, one row per connection; the recall evaluator opens 6 connections)"
+        },
+        {
+          "measure": "executions",
+          "from": 281,
+          "to": 286,
+          "issue": "#659",
+          "reason": "p1x6 M-1: every product connection now holds S on its lock file, taken with three counted statements (PRAGMA journal_mode = MEMORY, PRAGMA busy_timeout, the read of S: SELECT count(*) FROM sqlite_master), run through prepare() so the probe counts them: +9 for the three opens of the recall evaluator. Rule U is gone with it: the PRAGMA journal_mode each product open of a WAL file ran to decide whether to take S, 4 of them here, -4. Net +5 executions; the bytes are the text of those rows, the row fewer is the dropped journal_mode answers net of the new ones."
+        },
+        {
+          "measure": "bytes",
+          "from": 2444487,
+          "to": 2444499,
+          "issue": "#659",
+          "reason": "p1x6 M-1: every product connection now holds S on its lock file, taken with three counted statements (PRAGMA journal_mode = MEMORY, PRAGMA busy_timeout, the read of S: SELECT count(*) FROM sqlite_master), run through prepare() so the probe counts them: +9 for the three opens of the recall evaluator. Rule U is gone with it: the PRAGMA journal_mode each product open of a WAL file ran to decide whether to take S, 4 of them here, -4. Net +5 executions; the bytes are the text of those rows, the row fewer is the dropped journal_mode answers net of the new ones."
         }
       ]
     },
