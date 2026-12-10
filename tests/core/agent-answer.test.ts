@@ -8,6 +8,7 @@ import {
   itemWeight,
   listFrameLength,
   serializedLength,
+  widestCompleteness,
 } from "../../packages/core/src/index.js";
 
 const shape = KEYSET_CURSOR_SHAPES.outstandingIds;
@@ -44,5 +45,19 @@ describe("an Agent answer's size (F + w1 + ... + wk)", () => {
     const lightest = itemWeight(LIGHTEST_OUTSTANDING_ITEM);
     expect(frame + OUTSTANDING_ITEMS_PAGE_LIMIT * lightest).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
     expect(frame + (OUTSTANDING_ITEMS_PAGE_LIMIT + 1) * lightest).toBeGreaterThan(AGENT_ANSWER_CHARACTERS);
+  });
+});
+
+describe("widestCompleteness", () => {
+  it("bounds every completeness a page can carry, one widest entry per window it may hit", () => {
+    expect(widestCompleteness(shape)).not.toHaveProperty("unresumable");
+    const one = widestCompleteness(shape, ["a.window"]);
+    expect(one).toMatchObject({ unresumable: { window: "a.window" } });
+    expect(one).not.toHaveProperty("alsoUnresumable");
+    const two = widestCompleteness(shape, ["a.window", "b.window"]);
+    expect(two).toMatchObject({ unresumable: { window: "a.window" }, alsoUnresumable: [{ window: "b.window" }] });
+    // Any real count is no wider than the widest integer the bound writes.
+    const real = { window: "a.window", examined: 9_007_199_254_740_991, limit: 1 };
+    expect(serializedLength({ ...one, unresumable: real })).toBeLessThanOrEqual(serializedLength(one));
   });
 });

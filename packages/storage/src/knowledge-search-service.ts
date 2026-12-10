@@ -1,10 +1,11 @@
 import { KNOWLEDGE_STATUSES, parseListSearchTerms } from "@work-intelligence/core";
 import type {
-  AgentKnowledgeQueryResult,
+  AgentKnowledgeQueryAnswer,
   CompactKnowledgeItem,
+  KnowledgeCursorQuery,
+  KnowledgeCursorResult,
   KnowledgeKind,
   KnowledgeQuery,
-  KnowledgeQueryResult,
   KnowledgeRecord,
   KnowledgeSkippedResult,
   KnowledgeStatus,
@@ -15,9 +16,14 @@ import type { KnowledgeRankHit, KnowledgeRankOptions, KnowledgeRanking } from ".
 import { excerptAround } from "./search-text.js";
 import { staleFlags } from "./stale-flags.js";
 
+type CursorAnswer<Item> =
+  KnowledgeCursorResult<Item> | KnowledgeSkippedResult | { outcome: "invalid_cursor"; reason: string };
+
 export interface KnowledgeSearchServiceDependencies {
-  searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
-  searchKnowledgeCompact(options: KnowledgeQuery): KnowledgeQueryResult<CompactKnowledgeItem> | KnowledgeSkippedResult;
+  searchKnowledgeByCursor(options: KnowledgeCursorQuery): CursorAnswer<KnowledgeRecord>;
+  searchKnowledgeCompactByCursor(
+    options: KnowledgeCursorQuery<CompactKnowledgeItem>,
+  ): CursorAnswer<CompactKnowledgeItem>;
   countKnowledge(options: KnowledgeQuery & { status: KnowledgeStatus }): KnowledgeCount;
   rankKnowledge(options: KnowledgeRankOptions): KnowledgeRanking;
   getKnowledgeWithTrustMany(knowledgeIds: string[]): Map<string, KnowledgeRecord>;
@@ -52,38 +58,46 @@ function toRelaxedMatch(record: KnowledgeRecord, hit: KnowledgeRankHit): Relaxed
 export class KnowledgeSearchService {
   public constructor(private readonly dependencies: KnowledgeSearchServiceDependencies) {}
 
-  public search(options: KnowledgeQuery = {}): AgentKnowledgeQueryResult | KnowledgeSkippedResult {
-    return this.answer(this.dependencies.searchKnowledge(options), options);
+  public search(options: KnowledgeCursorQuery = {}): AgentKnowledgeQueryAnswer {
+    return this.answer(options, (query) => this.dependencies.searchKnowledgeByCursor(query));
   }
 
   public searchCompact(
-    options: KnowledgeQuery = {},
-  ): AgentKnowledgeQueryResult<CompactKnowledgeItem> | KnowledgeSkippedResult {
-    return this.answer(this.dependencies.searchKnowledgeCompact(options), options);
+    options: KnowledgeCursorQuery<CompactKnowledgeItem> = {},
+  ): AgentKnowledgeQueryAnswer<CompactKnowledgeItem> {
+    return this.answer(options, (query) => this.dependencies.searchKnowledgeCompactByCursor(query));
   }
 
+  /**
+   * A query's page is a strict match when it holds items, and every later page continues it; only a first page with
+   * none is answered with relaxed matches and counts. The strict fields frame the page, so they are part of its F.
+   */
   private answer<Item>(
-    strict: KnowledgeQueryResult<Item> | KnowledgeSkippedResult,
-    options: KnowledgeQuery,
-  ): AgentKnowledgeQueryResult<Item> | KnowledgeSkippedResult {
+    options: KnowledgeCursorQuery<Item>,
+    read: (query: KnowledgeCursorQuery<Item>) => CursorAnswer<Item>,
+  ): AgentKnowledgeQueryAnswer<Item> {
     const query = options.query?.trim() || options.q?.trim() || "";
-    if (strict.outcome !== "knowledge" || !query) {
-      return strict;
-    }
+    if (!query) return read(options);
     const effective = parseListSearchTerms(query);
     const effectiveQuery =
       effective.warnings.length > 0
         ? effective.terms.map((term) => (/\s/u.test(term) ? `"${term}"` : term)).join(" ")
         : undefined;
-    if (strict.pageInfo.total > 0) {
+    const strictFrame = { match: "strict" as const, ...(effectiveQuery !== undefined ? { effectiveQuery } : {}) };
+    const { budget } = options;
+    const strict = read({
+      ...options,
+      ...(budget ? { budget: { ...budget, frame: (frame) => budget.frame({ ...frame, ...strictFrame }) } } : {}),
+    });
+    if (strict.outcome !== "knowledge") return strict;
+    if (strict.items.length > 0 || options.cursor !== undefined) {
       return {
         outcome: strict.outcome,
-        project: strict.project,
+        ...(strict.project ? { project: strict.project } : {}),
         projects: strict.projects,
-        match: "strict",
+        ...strictFrame,
         items: strict.items,
-        pageInfo: strict.pageInfo,
-        ...(effectiveQuery !== undefined ? { effectiveQuery } : {}),
+        completeness: strict.completeness,
         ...(strict.warnings ? { warnings: strict.warnings } : {}),
       };
     }
@@ -143,13 +157,13 @@ export class KnowledgeSearchService {
         ? ["The relaxed search cut the query's extra terms or paths; matchedTerms are partial."]
         : []),
     ];
+    // The list is empty and complete; the completeness speaks for the relaxed search's scans.
     return {
       outcome: strict.outcome,
       ...(strict.project ? { project: strict.project } : {}),
       projects: strict.projects,
       match: relaxedMatches.length > 0 ? "relaxed" : "none",
       items: strict.items,
-      pageInfo: strict.pageInfo,
       ...(relaxedMatches.length > 0 ? { relaxedMatches } : {}),
       ...(otherStatuses.length > 0 ? { otherStatusMatches } : {}),
       ...(Object.keys(otherStatusFullMatches).length > 0 ? { otherStatusFullMatches } : {}),

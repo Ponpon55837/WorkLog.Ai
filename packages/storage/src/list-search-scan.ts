@@ -129,9 +129,16 @@ export function setListSearchScanProbe(probe: ListSearchScanProbe | undefined): 
   scanProbe = probe;
 }
 
-export function listSearchOverBoundWarning(scan: ListSearchScan): string | undefined {
+export function listSearchOverBoundWarning(
+  scan: Pick<ListSearchScan, "overBound" | "maxRowBytes">,
+): string | undefined {
   if (scan.overBound === 0) return undefined;
   return `${scan.overBound} ${scan.overBound === 1 ? "record is" : "records are"} longer than the ${Math.round(scan.maxRowBytes / 1024)} KB a search reads per record and ${scan.overBound === 1 ? "was" : "were"} not searched, so the results may be incomplete.`;
+}
+
+/** The longest warning `listSearchOverBoundWarning` can write: what a budgeted page reserves before it reads. */
+export function widestOverBoundWarning(maxRowBytes: number): string {
+  return listSearchOverBoundWarning({ overBound: Number.MAX_SAFE_INTEGER, maxRowBytes })!;
 }
 
 /** The SQL must guard each word's test with `CASE WHEN wi_list_search_charge(<bytes>) THEN … ELSE 0 END`. */

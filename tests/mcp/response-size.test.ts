@@ -1035,7 +1035,7 @@ describe("synthetic MCP response-size baseline", () => {
       name: "work_read",
       arguments: {
         operation: "work_search_knowledge",
-        arguments: { projectRoot, q: "fictional orchard settlement reminder", pageSize: 10 },
+        arguments: { projectRoot, q: "fictional orchard settlement reminder", limit: 10 },
       },
     });
     vi.setSystemTime(Date.now() + 60_000);
@@ -1843,7 +1843,6 @@ describe("synthetic MCP response-size baseline", () => {
       project: { id: projectId, name: "Synthetic Cedar", rootPath: storedRoot },
       match: "none",
       items: [],
-      pageInfo: expect.objectContaining({ total: 0 }),
       termHits: [{ term: "zzyzxquux", count: 0 }],
       hint: expect.stringContaining("work_recall"),
     });
@@ -2146,7 +2145,7 @@ describe("synthetic MCP response-size baseline", () => {
     const strict = await serializedMcpPayload(client, "work_search_knowledge", {
       projectRoot,
       q: "retrieval budget",
-      pageSize: 1,
+      limit: 1,
     });
     console.info(`Relaxed Knowledge search size (characters): ${relaxed.length}`);
 
@@ -2163,7 +2162,11 @@ describe("synthetic MCP response-size baseline", () => {
       expect(match).not.toHaveProperty("body");
     }
     expect(relaxed.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.knowledgeSearchRelaxed);
-    expect(strict.value).toMatchObject({ match: "strict", pageInfo: { total: 4 } });
+    expect(strict.value).toMatchObject({
+      match: "strict",
+      items: [expect.anything()],
+      completeness: { state: "partial" },
+    });
 
     const reads = store.listAgentReads({}).items.filter((read) => read.tool === "work_search_knowledge");
     expect(reads.map(({ outcome, errorCode }) => ({ outcome, errorCode }))).toEqual([
@@ -2190,21 +2193,23 @@ describe("synthetic MCP response-size baseline", () => {
       expect(result.outcome).toBe("knowledge_recorded");
     }
 
-    const full = await serializedMcpPayload(client, "work_search_knowledge", { projectRoot, pageSize: 50 });
+    // The full view's page is cut by the answer budget well before 50 items, so the views compare per item.
+    const full = await serializedMcpPayload(client, "work_search_knowledge", { projectRoot, limit: 50 });
     const compact = await serializedMcpPayload(client, "work_search_knowledge", {
       projectRoot,
-      pageSize: 50,
+      limit: 50,
       view: "compact",
     });
-    const value = compact.value as { items: Array<Record<string, unknown>>; pageInfo: { total: number } };
+    const value = compact.value as { items: Array<Record<string, unknown>>; completeness?: unknown };
+    const fullItems = (full.value as { items: unknown[] }).items.length;
     console.info(
-      `Knowledge search page of 50 (characters): ${JSON.stringify({ full: full.length, compact: compact.length })}`,
+      `Knowledge search page of 50 (characters): ${JSON.stringify({ full: full.length, fullItems, compact: compact.length })}`,
     );
 
-    expect(value.pageInfo.total).toBe(50);
+    expect(value.completeness).toBeUndefined();
     expect(value.items).toHaveLength(50);
     expect(compact.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.knowledgeSearchCompactPage);
-    expect(compact.length * 5).toBeLessThan(full.length);
+    expect((compact.length / 50) * 5).toBeLessThan(full.length / fullItems);
     expect(Object.keys(value.items[0]!).sort()).toEqual([
       "appliesToCount",
       "id",

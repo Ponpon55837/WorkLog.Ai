@@ -1,4 +1,5 @@
 import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
+import { KNOWLEDGE_ITEMS_PAGE_LIMIT, SESSION_DIGESTS_PAGE_LIMIT } from "@work-intelligence/schema";
 import type { KeysetSpec } from "./keyset.js";
 
 /**
@@ -12,7 +13,6 @@ export interface SessionKeyRow {
   readonly walk_seq: number;
 }
 
-/** @internal test-only until the Knowledge cursor variant (P1-7). */
 export interface KnowledgeKeyRow {
   readonly updated_at: string;
   readonly walk_seq: number;
@@ -22,7 +22,10 @@ export interface WalkKeyRow {
   readonly walk_seq: number;
 }
 
-/** Display order, newest completion first: `completed_at` is rewritten when an open record completes in place. */
+/**
+ * Display order, newest completion first: `completed_at` is rewritten when an open record completes in place. The
+ * largest page is the Agent's (L, `SESSION_DIGESTS_PAGE_LIMIT`); the Web's cursor reads bound their own `limit`.
+ */
 export const SESSIONS_BY_COMPLETED: KeysetSpec<SessionKeyRow> = {
   ...KEYSET_CURSOR_SHAPES.sessionsList,
   class: "display",
@@ -31,7 +34,7 @@ export const SESSIONS_BY_COMPLETED: KeysetSpec<SessionKeyRow> = {
     { sql: "s.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
   ],
   defaultLimit: 50,
-  maxLimit: 100,
+  maxLimit: SESSION_DIGESTS_PAGE_LIMIT,
 };
 
 /** Walk order of Sessions, newest arrival first. */
@@ -43,7 +46,10 @@ export const SESSIONS_BY_WALK: KeysetSpec<WalkKeyRow> = {
   maxLimit: 500,
 };
 
-/** @internal test-only until the Knowledge cursor variant (P1-7). Display order; `updated_at` moves on every edit. */
+/**
+ * The Agent's Knowledge list. Display order, newest edit first; `updated_at` moves on every edit. The largest page is
+ * the Agent's (L, `KNOWLEDGE_ITEMS_PAGE_LIMIT`).
+ */
 export const KNOWLEDGE_BY_UPDATED: KeysetSpec<KnowledgeKeyRow> = {
   ...KEYSET_CURSOR_SHAPES.knowledgeList,
   class: "display",
@@ -52,7 +58,7 @@ export const KNOWLEDGE_BY_UPDATED: KeysetSpec<KnowledgeKeyRow> = {
     { sql: "k.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
   ],
   defaultLimit: 50,
-  maxLimit: 100,
+  maxLimit: KNOWLEDGE_ITEMS_PAGE_LIMIT,
 };
 
 /** @internal test-only until the Knowledge cursor variant (P1-7). Walk order, newest arrival first. */

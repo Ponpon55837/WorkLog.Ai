@@ -43,6 +43,7 @@ function readers(db: DatabaseSync) {
     checkProjectRoot: unavailable,
     getProjectById: (projectId) => projects.getById(projectId),
     searchKnowledge: unavailable,
+    searchKnowledgeByCursor: unavailable,
   });
   const pages = new KnowledgePageService(db, { checkProjectRoot: unavailable, checkProjectById: unavailable });
   const attention = new AttentionService(db, {

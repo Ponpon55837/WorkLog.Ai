@@ -1652,7 +1652,7 @@ try {
       benchStore.listSessionsPage({ query: "zzqxnomatchterm", page: 1, pageSize: 20 }),
     "listSessionDigests (page 100 + pending items)": () => listSessionDigestPage(benchStore, alpha.id),
     "listSessionsForAgent (commitSha prefix)": () =>
-      benchStore.listSessionsForAgent({ commitSha: "abc1234", page: 1, pageSize: 20 }),
+      benchStore.listSessionsForAgent({ commitSha: "abc1234", limit: 20 }),
     getDashboardSummary: () => benchStore.getDashboardSummary(),
     "getReport week": () => benchStore.getReport({ period: "week", date: "2026-03-11" }),
     "getReport (in-progress verification)": () => {
@@ -2043,7 +2043,7 @@ try {
       return result;
     },
     "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)": () => {
-      const result = worstText.store.searchKnowledgeCompactForAgent({ projectRoot: worstText.listRoot, pageSize: 100 });
+      const result = worstText.store.searchKnowledgeCompactForAgent({ projectRoot: worstText.listRoot, limit: 100 });
       if (result.outcome !== "knowledge" || result.items.length !== 100 || result.items[0].appliesToCount !== 30)
         throw new Error("The compact list must return a full page with appliesTo counts.");
       return result;

@@ -2,7 +2,7 @@ import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
 import type { Completeness, Page, ScanCompleteness } from "./query-contract.js";
-import type { ListFrame } from "./agent-answer.js";
+import type { AnswerBudget, ListFrame } from "./agent-answer.js";
 
 export * from "./agent-answer.js";
 export * from "./applies-to.js";
@@ -387,13 +387,7 @@ export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page"
  * The items' walk with each page cut by its answer's budget: `capacity` is B, `frame` gives F for what the page is framed
  * with (the scoped read's project, the first page's total) and `weigh` an item's size in the answer.
  */
-export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & {
-  budget?: {
-    capacity: number;
-    frame(frame: ListFrame): number;
-    weigh(item: OutstandingItem): number;
-  };
-};
+export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & { budget?: AnswerBudget<OutstandingItem> };
 
 /**
  * The items in walk order (arrival, oldest first): a walk that follows `completeness.nextCursor` lists every item that
@@ -1040,8 +1034,20 @@ export interface PageInfo {
 }
 
 /** A page read by cursor: the same rows and order as `SessionListResult`, continued from `completeness.nextCursor`, with no total. */
+/**
+ * What frames a page of the Agent's Session list besides its items: the scoped read's project, the filter's warnings
+ * and the scan windows its search can hit (their widest form, `widestCompleteness`, is reserved before rows are read).
+ */
+export interface SessionListFrame {
+  project?: { id: string; name: string };
+  warnings: string[];
+  windows: string[];
+}
+
 export interface SessionCursorListResult {
   outcome: "sessions";
+  /** An Agent read scoped to one project names it once here. */
+  project?: { id: string; name: string };
   items: WorkSessionRecord[];
   /** REST only: Knowledge whose source is a Session of this page, by Session ID; Sessions with none are left out. */
   createdKnowledge?: Record<string, number>;
@@ -1111,7 +1117,40 @@ export interface RelaxedKnowledgeMatch {
   needsReview?: true;
 }
 
-export interface AgentKnowledgeQueryResult<Item = KnowledgeRecord> extends KnowledgeQueryResult<Item> {
+/**
+ * What frames a page of the Agent's Knowledge list besides its items: the scoped read's project, the projects it reads
+ * and the filter's warnings (with a query, the longest skipped-records warning is reserved before rows are read).
+ */
+export interface KnowledgeListFrame {
+  project?: ProjectRecord;
+  projects: ProjectRecord[];
+  warnings: string[];
+  /** A query's answer: how it matched (a page with items is a strict match) and the cut query it used. */
+  match?: "strict";
+  effectiveQuery?: string;
+}
+
+/** The Agent's Knowledge list, by cursor only; with `budget`, each page is the longest prefix that fits the answer. */
+export interface KnowledgeCursorQuery<Item = KnowledgeRecord> extends Omit<
+  KnowledgeQuery,
+  "page" | "pageSize" | "view"
+> {
+  cursor?: string;
+  budget?: AnswerBudget<Item, KnowledgeListFrame>;
+}
+
+/** A page of the Agent's Knowledge list: display order (newest edit first), no total; `completeness.nextCursor` continues. */
+export interface KnowledgeCursorResult<Item = KnowledgeRecord> {
+  outcome: "knowledge";
+  project?: ProjectRecord;
+  projects: ProjectRecord[];
+  items: Item[];
+  completeness: Completeness;
+  warnings?: string[];
+  searchSkippedRecords?: number;
+}
+
+export interface AgentKnowledgeQueryResult<Item = KnowledgeRecord> extends KnowledgeCursorResult<Item> {
   match?: KnowledgeSearchMatch;
   relaxedMatches?: RelaxedKnowledgeMatch[];
   otherStatusMatches?: Partial<Record<KnowledgeStatus, number>>;
@@ -1121,9 +1160,10 @@ export interface AgentKnowledgeQueryResult<Item = KnowledgeRecord> extends Knowl
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   hint?: string;
-  /** Set on a relaxed search: partial when its appliesTo scan or path comparison left records unread. */
-  completeness?: Completeness;
 }
+
+export type AgentKnowledgeQueryAnswer<Item = KnowledgeRecord> =
+  AgentKnowledgeQueryResult<Item> | KnowledgeSkippedResult | { outcome: "invalid_cursor"; reason: string };
 
 export interface KnowledgeHistoryQuery {
   projectRoot: string;
@@ -4118,9 +4158,6 @@ export interface AmbiguousCommitShaResult {
   commitSha: string;
   reason: string;
 }
-
-export type SessionListQueryResult =
-  SessionListResult | SkippedResult | ProjectIdSkippedResult | AmbiguousCommitShaResult | CalendarRangeIssue;
 
 export type SessionCursorListQueryResult =
   | SessionCursorListResult

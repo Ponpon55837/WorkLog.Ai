@@ -104,9 +104,9 @@ describe("sessions list by cursor", () => {
   it("serves Agents by cursor with the scope rules of the page read", () => {
     const f = fixture();
     const { owner } = seed(f, "agent", 6);
-    const first = f.store.listSessionsForAgentByCursor({ projectId: owner.id, limit: 4 });
+    const first = f.store.listSessionsForAgent({ projectId: owner.id, limit: 4 });
     expect(first).toMatchObject({ outcome: "sessions", completeness: { state: "partial" } });
-    const skipped = f.store.listSessionsForAgentByCursor({ projectRoot: "/definitely/not/tracked", limit: 4 });
+    const skipped = f.store.listSessionsForAgent({ projectRoot: "/definitely/not/tracked", limit: 4 });
     expect(skipped.outcome).toBe("skipped");
   });
 });

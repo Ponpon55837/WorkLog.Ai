@@ -309,8 +309,7 @@ const READS: Record<string, Read> = {
     const page = store.listSessionsPage({ projectId: alpha.id, trackedOnly: true, page: 1, pageSize: 100 });
     return { page, pending: store.pendingOutstandingItemsForSessions(page.items.map(({ id }) => id)) };
   },
-  "listSessionsForAgent (commit prefix)": (store) =>
-    store.listSessionsForAgent({ commitSha: "abc0", page: 1, pageSize: 20 }),
+  "listSessionsForAgent (commit prefix)": (store) => store.listSessionsForAgent({ commitSha: "abc0", limit: 20 }),
   "listOutstandingItems (one project)": (store) =>
     store.listOutstandingItems({ projectId: alpha.id, status: "pending", page: 1, pageSize: 20 }),
   "listOutstandingItemIds (one project)": (store) =>

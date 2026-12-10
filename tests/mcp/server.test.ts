@@ -1218,13 +1218,6 @@ describe("Work Intelligence MCP server", () => {
     const finalized = await callJson<{ session: { id: string } }>(client, "work_finalize_session", firstPayload);
     await callJson(client, "work_finalize_session", finalizePayload(root, "mcp-list-002", "Second"));
 
-    const list = await callJson<{ items: Array<{ title: string }>; pageInfo: { total: number } }>(
-      client,
-      "work_list_sessions",
-      { projectRoot: root, pageSize: 1 },
-    );
-    expect(list.pageInfo.total).toBe(2);
-    expect(list.items).toHaveLength(1);
     expect(await callJson(client, "work_list_sessions", { q: "First" })).toMatchObject({
       items: [{ title: "First" }],
     });
@@ -1314,7 +1307,6 @@ describe("Work Intelligence MCP server", () => {
     expect(await callJson(client, "work_list_sessions", { projectRoot: root, commitSha: "DEF5678" })).toMatchObject({
       outcome: "sessions",
       items: [{ title: "commit-c" }],
-      pageInfo: { total: 1 },
     });
     expect(
       await callJson(client, "work_list_sessions", { projectRoot: root, commitSha: sha("abc1234b") }),
@@ -1324,9 +1316,9 @@ describe("Work Intelligence MCP server", () => {
       commitSha: "abc1234",
       reason: expect.any(String),
     });
-    expect(await callJson(client, "work_list_sessions", { commitSha: "0123456" })).toMatchObject({
+    expect(await callJson(client, "work_list_sessions", { commitSha: "0123456" })).toEqual({
+      outcome: "sessions",
       items: [],
-      pageInfo: { total: 0 },
     });
     for (const commitSha of ["abc123", "abc1234g", "abc%", `${"a".repeat(65)}`]) {
       const rejected = await callMcpOperation(client, "work_list_sessions", { commitSha });
@@ -1484,7 +1476,7 @@ describe("Work Intelligence MCP server", () => {
     const pendingBatch = vi.spyOn(store, "pendingOutstandingItemsForSessions");
     const listed = await callJson<{
       items: Array<{ id: string; title: string; openItems: string[] }>;
-    }>(client, "work_list_sessions", { projectRoot: root, voided: "include", pageSize: 100 });
+    }>(client, "work_list_sessions", { projectRoot: root, voided: "include", limit: 100 });
     expect(pendingBatch).toHaveBeenCalledTimes(1);
     expect(pendingBatch).toHaveBeenCalledWith(listed.items.map((session) => session.id));
     expect(listed.items.find((session) => session.id === source.session.id)?.openItems).toEqual([pendingText]);
@@ -3509,8 +3501,8 @@ describe("compact Knowledge search over MCP", () => {
       });
     }
 
-    const byDefault = await callJson(client, "work_search_knowledge", { projectRoot: root, pageSize: 2 });
-    expect(await callJson(client, "work_search_knowledge", { projectRoot: root, pageSize: 2, view: "full" })).toEqual(
+    const byDefault = await callJson(client, "work_search_knowledge", { projectRoot: root, limit: 2 });
+    expect(await callJson(client, "work_search_knowledge", { projectRoot: root, limit: 2, view: "full" })).toEqual(
       byDefault,
     );
     expect(byDefault).not.toHaveProperty("view");
@@ -3520,9 +3512,9 @@ describe("compact Knowledge search over MCP", () => {
       view: string;
       readFull: string;
       items: Array<Record<string, unknown>>;
-      pageInfo: { total: number; hasNext: boolean };
-    }>(client, "work_search_knowledge", { projectRoot: root, pageSize: 2, view: "compact" });
-    expect(scoped).toMatchObject({ outcome: "knowledge", view: "compact", pageInfo: { total: 3, hasNext: true } });
+      completeness: { state: string; nextCursor?: string };
+    }>(client, "work_search_knowledge", { projectRoot: root, limit: 2, view: "compact" });
+    expect(scoped).toMatchObject({ outcome: "knowledge", view: "compact", completeness: { state: "partial" } });
     expect(scoped.readFull).toContain("work_get_knowledge_history");
     expect(scoped.items.map((item) => item.id)).toEqual(
       (byDefault.items as Array<{ id: string }>).map((item) => item.id),
@@ -3539,8 +3531,8 @@ describe("compact Knowledge search over MCP", () => {
 
     const nextPage = await callJson<{ items: unknown[] }>(client, "work_search_knowledge", {
       projectRoot: root,
-      page: 2,
-      pageSize: 2,
+      cursor: scoped.completeness.nextCursor,
+      limit: 2,
       view: "compact",
     });
     expect(nextPage.items).toHaveLength(1);

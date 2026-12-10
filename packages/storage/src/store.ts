@@ -108,7 +108,8 @@ import type {
   KnowledgeHistoryResult,
   KnowledgeQuery,
   KnowledgeQueryResult,
-  AgentKnowledgeQueryResult,
+  AgentKnowledgeQueryAnswer,
+  KnowledgeCursorQuery,
   KnowledgeRecord,
   KnowledgeSkippedResult,
   MetadataBackfillApplyInput,
@@ -219,7 +220,8 @@ import type {
   SessionAgentReadResult,
   AmbiguousCommitShaResult,
   SessionCursorListQueryResult,
-  SessionListQueryResult,
+  SessionListFrame,
+  AnswerBudget,
   SessionNotFoundResult,
 } from "@work-intelligence/core";
 import { nowIso, serverClock, truncateText } from "@work-intelligence/shared";
@@ -412,8 +414,6 @@ type AgentSessionListInput = {
   to?: string;
   voided?: SessionVoidedFilter;
   commitSha?: string;
-  page?: number;
-  pageSize?: number;
 } & TrackedScopeInput;
 
 type HandoffImportPlan = {
@@ -684,6 +684,7 @@ export class WorkIntelligenceStore {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       getProjectById: (projectId) => this.getProjectById(projectId),
       searchKnowledge: (query) => this.knowledge.search(query),
+      searchKnowledgeByCursor: (query) => this.knowledge.searchByCursor(query),
     });
     this.sessionDecisions = new SessionDecisionService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
@@ -722,8 +723,8 @@ export class WorkIntelligenceStore {
     );
     this.searchIndex = new SearchRepository(this.db);
     this.knowledgeSearch = new KnowledgeSearchService({
-      searchKnowledge: (query) => this.searchKnowledge(query),
-      searchKnowledgeCompact: (query) => this.knowledge.searchCompact(query),
+      searchKnowledgeByCursor: (query) => this.knowledgeService.searchKnowledgeByCursor(query),
+      searchKnowledgeCompactByCursor: (query) => this.knowledge.searchCompactByCursor(query),
       countKnowledge: (query) => this.knowledge.count(query),
       rankKnowledge: (options) => this.searchIndex.rankKnowledge(options),
       getKnowledgeWithTrustMany: (knowledgeIds) => this.trackedKnowledgeWithTrust(knowledgeIds),
@@ -1703,13 +1704,14 @@ export class WorkIntelligenceStore {
     return this.knowledgeService.searchKnowledge(options);
   }
 
-  public searchKnowledgeForAgent(options: KnowledgeQuery = {}): AgentKnowledgeQueryResult | KnowledgeSkippedResult {
+  /** The Agent's Knowledge list by cursor; with `budget`, each page is the longest prefix that fits the answer. */
+  public searchKnowledgeForAgent(options: KnowledgeCursorQuery = {}): AgentKnowledgeQueryAnswer {
     return this.knowledgeSearch.search(options);
   }
 
   public searchKnowledgeCompactForAgent(
-    options: KnowledgeQuery = {},
-  ): AgentKnowledgeQueryResult<CompactKnowledgeItem> | KnowledgeSkippedResult {
+    options: KnowledgeCursorQuery<CompactKnowledgeItem> = {},
+  ): AgentKnowledgeQueryAnswer<CompactKnowledgeItem> {
     return this.knowledgeSearch.searchCompact(options);
   }
 
@@ -2618,24 +2620,39 @@ export class WorkIntelligenceStore {
     return runReadTransaction(this.db, () => this.readFullSessionForAgent(query));
   }
 
-  public listSessionsForAgent(input: AgentSessionListInput): SessionListQueryResult {
-    const prepared = this.prepareAgentSessionList(input);
-    if ("outcome" in prepared) return prepared;
-    return this.listSessionsPage({ ...prepared, page: input.page, pageSize: input.pageSize });
-  }
-
-  /** `listSessionsForAgent` by cursor, for a read that must not pay for depth: no total, `completeness.nextCursor` continues. */
-  public listSessionsForAgentByCursor(
-    input: Omit<AgentSessionListInput, "page" | "pageSize"> & { cursor?: string; limit?: number },
+  /**
+   * The Agent's Session list, by cursor only: display order, no total, `completeness.nextCursor` continues. A scoped read
+   * names its project once; with `budget`, each page is the longest prefix that fits the answer.
+   */
+  public listSessionsForAgent(
+    input: AgentSessionListInput & {
+      cursor?: string;
+      limit?: number;
+      budget?: AnswerBudget<WorkSessionRecord, SessionListFrame>;
+    },
   ): SessionCursorListQueryResult {
     const prepared = this.prepareAgentSessionList(input);
     if ("outcome" in prepared) return prepared;
-    return this.listSessionsByCursor(prepared, { cursor: input.cursor, limit: input.limit });
+    const { options, project } = prepared;
+    const { budget } = input;
+    const result = this.sessions.listByCursor(options, {
+      cursor: input.cursor,
+      limit: input.limit,
+      ...(budget
+        ? { budget: { ...budget, frame: (frame) => budget.frame({ ...frame, ...(project ? { project } : {}) }) } }
+        : {}),
+    });
+    return result.outcome === "sessions" && project ? { ...result, project } : result;
   }
 
   private prepareAgentSessionList(
-    input: Omit<AgentSessionListInput, "page" | "pageSize">,
-  ): SessionListOptions | SkippedResult | ProjectIdSkippedResult | AmbiguousCommitShaResult | CalendarRangeIssue {
+    input: AgentSessionListInput,
+  ):
+    | { options: SessionListOptions; project?: { id: string; name: string } }
+    | SkippedResult
+    | ProjectIdSkippedResult
+    | AmbiguousCommitShaResult
+    | CalendarRangeIssue {
     const scope = this.resolveTrackedScope(input);
     if ("outcome" in scope) {
       return scope;
@@ -2658,7 +2675,7 @@ export class WorkIntelligenceStore {
         reason: "The commitSha prefix matches Sessions of more than one commit; give more characters.",
       };
     }
-    return options;
+    return { options, ...(scope.project ? { project: { id: scope.project.id, name: scope.project.name } } : {}) };
   }
 
   public requestReportSynthesis(
@@ -2736,7 +2753,7 @@ export class WorkIntelligenceStore {
 
   private resolveTrackedScope(
     scope: TrackedScopeInput,
-  ): { projectId?: string } | SkippedResult | ProjectIdSkippedResult {
+  ): { projectId?: string; project?: ProjectRecord } | SkippedResult | ProjectIdSkippedResult {
     if (scope.projectRoot) {
       const decision = this.checkProjectRoot(scope.projectRoot);
       if (!decision.allowed || !decision.project) {
@@ -2750,14 +2767,14 @@ export class WorkIntelligenceStore {
           reason: "projectRoot and projectId refer to different projects.",
         };
       }
-      return { projectId: decision.project.id };
+      return { projectId: decision.project.id, project: decision.project };
     }
     if (scope.projectId) {
       const decision = this.checkProjectById(scope.projectId);
       if (!decision.allowed || !decision.project) {
         return skippedByProjectId(scope.projectId, decision);
       }
-      return { projectId: decision.project.id };
+      return { projectId: decision.project.id, project: decision.project };
     }
     return {};
   }

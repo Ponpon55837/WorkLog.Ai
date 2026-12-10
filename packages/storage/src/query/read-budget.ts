@@ -35,6 +35,11 @@ export const READ_BUDGETS = {
   "sessions.cursor (all projects, voided only)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
   "sessions.cursor (all projects, one Agent)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
   "sessions.cursor (all projects, commit)": { rowsPerItem: 2, rowsFixed: 12, bytesPerItem: 3500, bytesFixed: 500 },
+  // An Agent's compact Knowledge page with q (keyset by updated_at, walk_seq; the words are checked per row as it is read).
+  // Measured at 40 and 400 Sessions of history on the read-budget fixture: 14 rows and 2,169 / 2,186 bytes for ten items,
+  // the same at both sizes. Per item its compact row and the look-ahead row (about 156 bytes); fixed: the two project-row
+  // reads of the scope check and the 32-byte database id (about 470 bytes). Times 1.5.
+  "knowledge.search.compact": { rowsPerItem: 1, rowsFixed: 6, bytesPerItem: 240, bytesFixed: 760 },
   // Per item one 36-byte id. Fixed: the two project-row reads of the scope check (about 121 bytes plus the root path
   // each; the test fixture pins the root at 96 characters), the 32-byte database id and the look-ahead id. Times 1.5.
   "outstanding.ids": { rowsPerItem: 1, rowsFixed: 12, bytesPerItem: 54, bytesFixed: 760 },
