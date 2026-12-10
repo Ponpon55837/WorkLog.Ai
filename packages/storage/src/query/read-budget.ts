@@ -58,6 +58,11 @@ export const READ_BUDGETS = {
   // the text: on the advisor's probe shape (80 to 320 characters, one item in 40 at 4,000) a page cut by the 24,000
   // character answer read 19,118 bytes for 30 items (637 per item); times 1.5 (`outstanding-walk.test.ts`).
   "outstanding.walk": { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 6, bytesPerItem: 960, bytesFixed: 800 },
+  // A later page of one project's cleanup requests, by cursor: per item its row (the project name and the two counts
+  // are read by key inside it). Fixed: the scope check, the database id and the look-ahead row; no total. Measured
+  // with 36-character IDs at 40 and 400 requests: 9 rows and 1,296 bytes for 5 items, 24 rows and 3,651 bytes for 20
+  // (157 bytes per item, 511 fixed); times 1.5 (`cleanup-request-cursor.test.ts`).
+  "cleanup.requests": { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 6, bytesPerItem: 240, bytesFixed: 800 },
   "agentReads.list": {
     rowsPerItem: 1,
     rowsFixed: 12,

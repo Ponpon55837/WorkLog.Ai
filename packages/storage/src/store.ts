@@ -64,6 +64,8 @@ import type {
   CancelOutstandingCleanupRequestResult,
   CreateOutstandingCleanupRequestInput,
   CreateOutstandingCleanupRequestResult,
+  OutstandingCleanupRequestCursorQuery,
+  OutstandingCleanupRequestCursorResult,
   OutstandingCleanupRequestQuery,
   OutstandingCleanupRequestListResult,
   OutstandingCleanupContextQuery,
@@ -1561,6 +1563,13 @@ export class WorkIntelligenceStore {
     input: OutstandingCleanupRequestQuery = {},
   ): OutstandingCleanupRequestListResult {
     return this.outstandingCleanup.listRequests(input);
+  }
+
+  /** The requests newest first, each page cut by `budget` when given; `completeness.nextCursor` continues it. */
+  public listOutstandingCleanupRequestsForAgent(
+    input: OutstandingCleanupRequestCursorQuery = {},
+  ): OutstandingCleanupRequestCursorResult {
+    return this.outstandingCleanup.listRequestsByCursor(input);
   }
 
   public getOutstandingCleanupContext(input: OutstandingCleanupContextQuery): OutstandingCleanupContextResult {

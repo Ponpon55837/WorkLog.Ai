@@ -69,6 +69,7 @@ describe("keyset callers", () => {
       [
         "CANDIDATES_BY_CREATED",
         "CANDIDATES_BY_DECIDED",
+        "CLEANUP_REQUESTS_BY_REQUESTED",
         "FILE_HISTORY_SESSIONS",
         "GRAPH_WALK",
         "KNOWLEDGE_AUDIT_BY_OCCURRED",
@@ -133,6 +134,8 @@ describe("keyset callers", () => {
       "knowledge_page_versions",
       "outstanding_items",
       "session_links",
+      "evidence",
+      "outstanding_cleanup_requests",
     ];
     const offenders = storageFiles.flatMap(({ path, text }) =>
       stamped

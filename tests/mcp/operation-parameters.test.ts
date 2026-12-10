@@ -282,13 +282,13 @@ describe("work_list_outstanding_cleanup_requests projectRoot filter", () => {
     await call(client, "work_request_outstanding_cleanup", { projectRoot: otherRoot });
 
     const all = await call(client, "work_list_outstanding_cleanup_requests", {});
-    expect(all.json.requests).toHaveLength(2);
+    expect(all.json.items).toHaveLength(2);
     const filtered = await call(client, "work_list_outstanding_cleanup_requests", { projectRoot: root });
     expect(filtered.json).toMatchObject({
       outcome: "outstanding_cleanup_requests",
-      requests: [{ id: (first.json.request as { id: string }).id }],
+      items: [{ id: (first.json.request as { id: string }).id }],
     });
-    expect((filtered.json.requests as unknown[]).length).toBe(1);
+    expect((filtered.json.items as unknown[]).length).toBe(1);
 
     expect(
       (await call(client, "work_list_outstanding_cleanup_requests", { projectRoot: root, projectId: project.id }))

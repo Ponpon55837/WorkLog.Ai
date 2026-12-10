@@ -2016,6 +2016,27 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_outstanding_item_events_actor ON outstanding_item_events(actor_session_id, to_status, created_at, id)
         WHERE source = 'agent' AND from_status = 'pending';`,
   },
+  {
+    version: 64,
+    name: "cleanup-request-walk",
+    // The Agent reads the cleanup requests by keyset (#699 card 2b): newest request first, `(requested_at, walk_seq)`
+    // descending. A key must be unique, never rewritten and in the SQL order. `requested_at` repeats and the ID is free
+    // text no cursor holds; the rowid an in-place VACUUM may renumber is not a key (migration 59). So the table becomes
+    // stamped, as Evidence did: `walk_seq` is assigned at insert, never changed, never exported, and an import's rows
+    // get theirs as they arrive. Existing rows are numbered in `(requested_at, id)` order, the order every list of the
+    // table broke ties in: two rows' numbers compare as their own values do, whatever other rows the file holds, and
+    // every list keeps the order of the rows it already showed. The list index is rebuilt in the read's order, under
+    // its name, so the Web's pages and the Agent's cursor read one index: a seek per project, in key order.
+    sql: (db) => `${stampedTableSql(db, {
+      table: "outstanding_cleanup_requests",
+      stamps: ["walk_seq"],
+      previous: [],
+      order: "requested_at, id",
+    })}
+      DROP INDEX idx_outstanding_cleanup_requests_date;
+      CREATE INDEX idx_outstanding_cleanup_requests_date
+        ON outstanding_cleanup_requests(project_id, requested_at DESC, walk_seq DESC);`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

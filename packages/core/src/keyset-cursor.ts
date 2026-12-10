@@ -22,6 +22,7 @@ export const KEYSET_CURSOR_SHAPES = {
   outstandingIds: { name: "outstanding.ids", version: 2, kinds: ["integer"] },
   sessionsList: { name: "sessions.list", version: 2, kinds: ["timestamp", "integer"] },
   knowledgeList: { name: "knowledge.list", version: 2, kinds: ["timestamp", "integer"] },
+  cleanupRequests: { name: "outstandingCleanup.requests", version: 1, kinds: ["timestamp", "integer"] },
   candidatesByCreated: { name: "knowledgeCandidates.byCreated", version: 2, kinds: ["timestamp", "integer"] },
   candidatesByDecided: { name: "knowledgeCandidates.byDecided", version: 2, kinds: ["timestamp", "integer"] },
   reviewedKnowledge: { name: "agentReview.reviewedKnowledge", version: 2, kinds: ["timestamp", "integer"] },

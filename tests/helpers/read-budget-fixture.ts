@@ -51,6 +51,8 @@ export interface ReadBudgetFixture {
   allGraphCursor: string;
   /** The second page of the outstanding items' walk of "Apiary", pages cut by `TEN_ROW_BUDGET`. */
   outstandingWalkCursor: string;
+  /** The second page of the cleanup requests of "Apiary", ten requests a page. */
+  cleanupRequestCursor: string;
   close(): void;
 }
 
@@ -161,6 +163,17 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
     items: READ_BUDGET_PAGE_SIZE,
     run: ({ store, projectId, outstandingWalkCursor }) =>
       store.walkOutstandingItems({ projectId, budget: TEN_ROW_BUDGET, cursor: outstandingWalkCursor }),
+  },
+  {
+    // A later page of the cleanup requests: no total.
+    name: "cleanup.requests",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId, cleanupRequestCursor }) =>
+      store.listOutstandingCleanupRequestsForAgent({
+        projectId,
+        limit: READ_BUDGET_PAGE_SIZE,
+        cursor: cleanupRequestCursor,
+      }),
   },
   AGENT_READS_LIST_PATH,
   {
@@ -561,6 +574,24 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
   const outstandingWalkCursor = secondPageCursor(
     store.walkOutstandingItems({ projectId: project.id, budget: TEN_ROW_BUDGET }),
   );
+  // Completed cleanup requests in proportion to the history size.
+  const addCleanupRequest = store.databaseHandle.prepare(
+    `INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, completed_at, item_count)
+     VALUES (?, ?, ?, 'completed', ?, ?, 0)`,
+  );
+  for (let index = 0; index < Math.max(READ_BUDGET_PAGE_SIZE * 2 + 1, Math.floor(history / 2)); index += 1) {
+    const at = new Date(Date.UTC(2026, 2, 3, 0, 0, index)).toISOString();
+    addCleanupRequest.run(
+      `budget-cleanup-${String(index).padStart(5, "0")}`,
+      project.id,
+      `budget-cleanup-${index}`,
+      at,
+      at,
+    );
+  }
+  const cleanupRequestCursor = secondPageCursor(
+    store.listOutstandingCleanupRequestsForAgent({ projectId: project.id, limit: READ_BUDGET_PAGE_SIZE }),
+  );
   return {
     store,
     root,
@@ -576,6 +607,7 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
     allReviewedKnowledgeCursor,
     timelineCursor,
     outstandingWalkCursor,
+    cleanupRequestCursor,
     graphCursor,
     allGraphCursor,
     close() {

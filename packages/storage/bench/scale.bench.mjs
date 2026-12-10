@@ -88,6 +88,8 @@ const NON_EMPTY = {
   "knowledge.history": (result) => result.history.items.length > 0,
   "outstanding.list": (result) => result.items.length > 0,
   "outstanding.walk (next page)": (result) => result.outcome === "outstanding_items" && result.items.length > 0,
+  "cleanup.requests (next page)": (result) =>
+    result.outcome === "outstanding_cleanup_requests" && result.items.length > 0,
   "agentReads.list": (result) => result.items.length > 0,
   "graph (first page)": (result) => result.nodes.length > 0 && result.edges.length > 0,
   // The walk resumes where the first page stopped, so the next page lists nodes the first page did not.
@@ -144,6 +146,19 @@ function buildCases(context) {
   };
   const walkFirst = store.walkOutstandingItems({ projectId: big.id, limit: PAGE, budget: answer });
   if (walkFirst.completeness?.state !== "partial") throw new Error("The outstanding walk needs a second page.");
+  // The synthetic file's cleanup requests are the second project's (synthetic-scale.mjs).
+  const requester = refs.projects[1];
+  const requestAnswer = {
+    capacity: AGENT_ANSWER_CHARACTERS,
+    frame: (frame) => listFrameLength("outstanding_cleanup_requests", KEYSET_CURSOR_SHAPES.cleanupRequests, frame),
+    weigh: itemWeight,
+  };
+  const requestsFirst = store.listOutstandingCleanupRequestsForAgent({
+    projectId: requester.id,
+    limit: PAGE,
+    budget: requestAnswer,
+  });
+  if (requestsFirst.completeness?.state !== "partial") throw new Error("The cleanup request list needs a second page.");
   const cases = [
     {
       name: "sessions.list",
@@ -226,6 +241,20 @@ function buildCases(context) {
           limit: PAGE,
           budget: answer,
           cursor: walkFirst.completeness.nextCursor,
+        }),
+    },
+    {
+      // A cursor page of the cleanup requests reads its requests and one look-ahead row through
+      // idx_outstanding_cleanup_requests_date and counts nothing (#699 card 2b).
+      name: "cleanup.requests (next page)",
+      budget: "cleanup.requests",
+      items: PAGE,
+      run: () =>
+        store.listOutstandingCleanupRequestsForAgent({
+          projectId: requester.id,
+          limit: PAGE,
+          budget: requestAnswer,
+          cursor: requestsFirst.completeness.nextCursor,
         }),
     },
     {

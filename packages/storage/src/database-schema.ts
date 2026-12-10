@@ -285,7 +285,8 @@ export const NAMED_READ_INDEXES = {
   },
   idx_outstanding_cleanup_requests_date: {
     table: "outstanding_cleanup_requests",
-    sql: "CREATE INDEX idx_outstanding_cleanup_requests_date ON outstanding_cleanup_requests(project_id, requested_at, id)",
+    sql: `CREATE INDEX idx_outstanding_cleanup_requests_date
+        ON outstanding_cleanup_requests(project_id, requested_at DESC, walk_seq DESC)`,
   },
   idx_outstanding_cleanup_items_page: {
     table: "outstanding_cleanup_request_items",

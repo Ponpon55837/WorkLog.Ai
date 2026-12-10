@@ -93,7 +93,7 @@
       "reason": "cleanup requests and proposals pages (class B), snapshot items by position (class C), later Sessions page (class A, P1-3)"
     },
     "selectStar": {
-      "count": 8,
+      "count": 7,
       "reason": "snapshot, proposal and Session rows of one cleanup request; list columns in Phase 1 (P1-3); the open snapshots' sources whose fingerprints migration 57 carries"
     },
     "windows": {

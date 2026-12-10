@@ -15,6 +15,7 @@ import {
   type Completeness,
   type KnowledgeListFrame,
   type KnowledgeRecord,
+  type OutstandingCleanupRequest,
   type OutstandingItem,
   type SessionDigest,
 } from "@work-intelligence/core";
@@ -43,6 +44,7 @@ import {
   mcpCreateReportSynthesisRequestInputObjectSchema,
   mcpFinalizeSessionInputSchema,
   mcpListSessionsInputSchema,
+  CLEANUP_REQUESTS_PAGE_LIMIT,
   KNOWLEDGE_ITEMS_PAGE_LIMIT,
   SESSION_DIGESTS_PAGE_LIMIT,
   mcpListSessionsInputSchemaBase,
@@ -338,6 +340,34 @@ function knowledgeAnswer<Item extends { projectId: string; projectName?: string 
     ...(result.termHitsTruncated ? { termHitsTruncated: result.termHitsTruncated } : {}),
     ...(result.warnings?.length ? { warnings: result.warnings } : {}),
     ...(result.hint ? { hint: result.hint } : {}),
+  };
+}
+
+type AgentCleanupRequest =
+  OutstandingCleanupRequest | Omit<OutstandingCleanupRequest, "projectId" | "projectName" | "projectNameTruncated">;
+
+/**
+ * A cleanup request as the Agent reads it: without the project fields when the read names its project once at the top.
+ * @internal test-only: exported for the test that holds it to the lightest request `limit` is derived from.
+ */
+export function agentCleanupRequest(request: OutstandingCleanupRequest, projectAtTop: boolean): AgentCleanupRequest {
+  if (!projectAtTop) return request;
+  const { projectNameTruncated: _truncated, ...rest } = withoutProjectFields(request);
+  return rest;
+}
+
+/** The answer of `work_list_outstanding_cleanup_requests`, and with no items its frame F (`answerFrameLength`). */
+function cleanupRequestsAnswer<Item>(page: {
+  outcome: "outstanding_cleanup_requests";
+  project?: { id: string; name: string };
+  items: Item[];
+  completeness: Completeness;
+}) {
+  return {
+    outcome: page.outcome,
+    ...(page.project ? { project: page.project } : {}),
+    items: page.items,
+    completeness: page.completeness,
   };
 }
 
@@ -759,12 +789,36 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_outstanding_cleanup_requests", {
     title: "List outstanding cleanup requests",
     description:
-      "Read Web-created cleanup requests for tracked projects, newest first; pageSize defaults to 5 and is at most 5. projectRoot filters to one project (policy-gated; do not combine with projectId). Process pending requests with work_get_outstanding_cleanup_context, not historical item status updates. Non-tracked scopes skip quietly.",
+      "Read Web-created cleanup requests for tracked projects, newest first, optionally of one status. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every request that stays in the list is listed exactly once; there is no total. projectRoot or projectId (not both; policy-gated) scopes the read to one project, named once as project { id, name } instead of on every request. Process pending requests with work_get_outstanding_cleanup_context, not historical item status updates. Non-tracked scopes skip quietly.",
     inputShape: mcpOutstandingCleanupRequestQuerySchemaBase.shape,
     schema: mcpOutstandingCleanupRequestQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid outstanding cleanup request query.",
-    run: (input) => store.listOutstandingCleanupRequests(input),
+    run: (input) => {
+      const scoped = input.projectRoot !== undefined || input.projectId !== undefined;
+      const result = store.listOutstandingCleanupRequestsForAgent({
+        ...input,
+        limit: input.limit ?? CLEANUP_REQUESTS_PAGE_LIMIT,
+        budget: {
+          capacity: AGENT_ANSWER_CHARACTERS,
+          frame: (frame) =>
+            answerFrameLength(
+              cleanupRequestsAnswer({
+                outcome: "outstanding_cleanup_requests",
+                ...(frame.project ? { project: frame.project } : {}),
+                items: [],
+                completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.cleanupRequests),
+              }),
+            ),
+          weigh: (request) => itemWeight(agentCleanupRequest(request, scoped)),
+        },
+      });
+      if (result.outcome !== "outstanding_cleanup_requests") return result;
+      return cleanupRequestsAnswer({
+        ...result,
+        items: result.items.map((request) => agentCleanupRequest(request, scoped)),
+      });
+    },
   });
 
   registerStoreTool("work_request_outstanding_cleanup", {

@@ -187,6 +187,11 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (63, 'sessions-prefix-indexes-and-actor-events-index', 'fixture')",
   ).run();
+  // Migration 64 stamps cleanup requests from that counter, whose triggers these partial fixtures lack; its own test
+  // covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (64, 'cleanup-request-walk', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

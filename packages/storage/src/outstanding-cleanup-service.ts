@@ -14,10 +14,10 @@ import type {
   OutstandingCleanupProposalKind,
   OutstandingCleanupProposalListResult,
   OutstandingCleanupProposalQuery,
-  OutstandingCleanupRequest,
+  OutstandingCleanupRequestCursorQuery,
+  OutstandingCleanupRequestCursorResult,
   OutstandingCleanupRequestListResult,
   OutstandingCleanupRequestQuery,
-  OutstandingCleanupRequestStatus,
   OutstandingCleanupSession,
   OutstandingItemStatus,
   PolicyDecision,
@@ -31,7 +31,15 @@ import { OUTSTANDING_CLEANUP_VERDICT_STATUSES } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { createPageInfo } from "./pagination.js";
 import { throughIndex } from "./database-schema.js";
-import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import {
+  LISTED_REQUESTS_ORDER,
+  LISTED_REQUESTS_SELECT,
+  readCleanupRequestPage,
+  REQUEST_SELECT,
+  toRequest,
+  type RequestRow,
+} from "./outstanding-cleanup-requests.js";
+import { byIdList, idListJson, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { redactText } from "./secret-redaction.js";
 import type { SessionRow } from "./session-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -40,18 +48,6 @@ interface CleanupDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   checkProjectRoot(projectRoot: string): PolicyDecision;
 }
-
-type RequestRow = {
-  id: string;
-  project_id: string;
-  project_name: string;
-  status: OutstandingCleanupRequestStatus;
-  requested_at: string;
-  completed_at: string | null;
-  item_count: number;
-  examined_count: number;
-  proposal_count: number;
-};
 
 type SnapshotRow = {
   id: string;
@@ -98,20 +94,6 @@ const REQUEST_CLOSED_HINT =
 const MAX_SNAPSHOT_ITEMS = 10_000;
 const COMPLETED_AFTER_REQUEST_LIMIT = 10;
 const CONTEXT_BUDGET = 24_000;
-// One table read: the project and the two counts are lookups by key. Three indexes of the items start with request_id,
-// and once planner statistics said the table was small the examined count scanned it per request, so the count names
-// its index until the counts are stored (#659 phase 3).
-const REQUEST_SELECT = `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name,
-  (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_cleanup_items_page", "ci")}
-   WHERE ci.request_id = r.id AND ci.examined_submission_id IS NOT NULL) AS examined_count,
-  (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_cleanup_proposals_review", "cp")}
-   WHERE cp.request_id = r.id AND cp.review_status = 'accepted') AS proposal_count
-  FROM outstanding_cleanup_requests r`;
-/**
- * The requests of a list, by project and request time: the project, the time order and the page all come from this
- * one index. Without the name, the planner statistics chose between it, a scan of the table and its other indexes.
- */
-const LISTED_REQUESTS = throughIndex("idx_outstanding_cleanup_requests_date", "r");
 /**
  * One project's live Sessions completed in a range, newest first: a seek of the (project, voided, completed) index.
  * Unnamed, the statistics chose between it and the project's other Session indexes.
@@ -193,18 +175,12 @@ function sessionVersion(row: SessionRow): string {
   return row.updated_at ?? row.created_at;
 }
 
-function toRequest(row: RequestRow): OutstandingCleanupRequest {
+function skippedProject(projectId: string, policy: PolicyDecision): ProjectIdSkippedResult {
   return {
-    id: row.id,
-    projectId: row.project_id,
-    projectName: row.project_name.slice(0, 160),
-    ...(row.project_name.length > 160 ? { projectNameTruncated: true } : {}),
-    status: row.status,
-    requestedAt: row.requested_at,
-    ...(row.completed_at ? { completedAt: row.completed_at } : {}),
-    itemCount: row.item_count,
-    examinedCount: row.examined_count,
-    proposalCount: row.proposal_count,
+    outcome: "skipped",
+    projectId,
+    projectStatus: policy.projectStatus,
+    reason: policy.reason ?? "Project recording is not enabled.",
   };
 }
 
@@ -252,7 +228,63 @@ export class OutstandingCleanupService {
   ) {}
 
   public listRequests(input: OutstandingCleanupRequestQuery = {}): OutstandingCleanupRequestListResult {
-    let projectId = input.projectId;
+    const scope = this.listScope(input);
+    if ("outcome" in scope) return scope;
+    const { projectId } = scope;
+    // A project was checked above, so its read is one table; across projects, the tracked projects are read once.
+    const where = `WHERE ${projectId ? "r.project_id = ?" : TRACKED_PROJECT_SQL("r")} ${input.status ? "AND r.status = ?" : ""}`;
+    const parameters = [...(projectId ? [projectId] : []), ...(input.status ? [input.status] : [])];
+    const total = (
+      this.db
+        .prepare(`SELECT COUNT(*) AS count FROM ${throughIndex("idx_outstanding_cleanup_requests_date", "r")} ${where}`)
+        .get(...parameters) as { count: number }
+    ).count;
+    const pageInfo = createPageInfo(input.page, input.pageSize ?? 5, total, 100);
+    const rows = this.db
+      .prepare(`${LISTED_REQUESTS_SELECT} ${where} ${LISTED_REQUESTS_ORDER} LIMIT ? OFFSET ?`)
+      .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as RequestRow[];
+    return { outcome: "outstanding_cleanup_requests", requests: rows.map(toRequest), pageInfo };
+  }
+
+  /**
+   * The Agent's read of the requests, by cursor (`readCleanupRequestPage`): newest first, each page cut by its answer's
+   * budget, no total (the Web's page-number list has it). A scoped read names its project once.
+   */
+  public listRequestsByCursor(input: OutstandingCleanupRequestCursorQuery): OutstandingCleanupRequestCursorResult {
+    const scope = this.listScope(input);
+    if ("outcome" in scope) return scope;
+    const { projectId, project } = scope;
+    const frame = project ? { project } : {};
+    const answer = input.budget;
+    const budget = answer && {
+      capacity: answer.capacity - answer.frame(frame),
+      weigh: (row: RequestRow) => answer.weigh(toRequest(row)),
+    };
+    const projects = projectId
+      ? [projectId]
+      : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id);
+    const page = readCleanupRequestPage(
+      this.db,
+      projects,
+      { projectId, status: input.status },
+      { cursor: input.cursor, limit: input.limit, ...(budget ? { budget } : {}) },
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    return {
+      outcome: "outstanding_cleanup_requests",
+      ...frame,
+      items: page.items.map(toRequest),
+      completeness: page.completeness,
+    };
+  }
+
+  /** The project a list is scoped to, through the policy gate (a root or an ID); none for a list across the tracked ones. */
+  private listScope(
+    input: Pick<OutstandingCleanupRequestQuery, "projectId" | "projectRoot">,
+  ):
+    | { projectId?: string; project?: { id: string; name: string } }
+    | ProjectIdSkippedResult
+    | Extract<OutstandingCleanupRequestListResult, { outcome: "skipped"; projectRoot?: string }> {
     if (input.projectRoot) {
       const decision = this.dependencies.checkProjectRoot(input.projectRoot);
       if (!decision.allowed || !decision.project) {
@@ -263,28 +295,12 @@ export class OutstandingCleanupService {
           reason: decision.reason ?? "Project recording is not enabled.",
         };
       }
-      projectId = decision.project.id;
+      return { projectId: decision.project.id, project: { id: decision.project.id, name: decision.project.name } };
     }
-    if (projectId) {
-      const denied = this.denied(projectId);
-      if (denied) return denied;
-    }
-    // A project was checked above, so its read is one table; across projects, the tracked projects are read once.
-    const where = `WHERE ${projectId ? "r.project_id = ?" : TRACKED_PROJECT_SQL("r")} ${input.status ? "AND r.status = ?" : ""}`;
-    const parameters = [...(projectId ? [projectId] : []), ...(input.status ? [input.status] : [])];
-    const total = (
-      this.db.prepare(`SELECT COUNT(*) AS count FROM ${LISTED_REQUESTS} ${where}`).get(...parameters) as {
-        count: number;
-      }
-    ).count;
-    const pageInfo = createPageInfo(input.page, input.pageSize ?? 5, total, 100);
-    const rows = this.db
-      .prepare(
-        `${REQUEST_SELECT.replace(/FROM outstanding_cleanup_requests r$/, `FROM ${LISTED_REQUESTS}`)} ${where}
-         ORDER BY r.requested_at DESC, r.id DESC LIMIT ? OFFSET ?`,
-      )
-      .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as RequestRow[];
-    return { outcome: "outstanding_cleanup_requests", requests: rows.map(toRequest), pageInfo };
+    if (!input.projectId) return {};
+    const policy = this.dependencies.checkProjectById(input.projectId);
+    if (!policy.allowed || !policy.project) return skippedProject(input.projectId, policy);
+    return { projectId: input.projectId, project: { id: policy.project.id, name: policy.project.name } };
   }
 
   public context(input: OutstandingCleanupContextQuery): OutstandingCleanupContextResult {
@@ -717,14 +733,7 @@ export class OutstandingCleanupService {
 
   private denied(projectId: string): ProjectIdSkippedResult | undefined {
     const policy = this.dependencies.checkProjectById(projectId);
-    return policy.allowed && policy.project
-      ? undefined
-      : {
-          outcome: "skipped",
-          projectId,
-          projectStatus: policy.projectStatus,
-          reason: policy.reason ?? "Project recording is not enabled.",
-        };
+    return policy.allowed && policy.project ? undefined : skippedProject(projectId, policy);
   }
 
   private resolveContextRequest(input: OutstandingCleanupContextQuery): RequestRow | OutstandingCleanupContextResult {

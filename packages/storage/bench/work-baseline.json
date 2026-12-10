@@ -11,7 +11,7 @@
     "getContext (large report source request)": {
       "executions": 43,
       "rows": 2573,
-      "bytes": 336159,
+      "bytes": 336130,
       "vmSteps": 191697,
       "changes": 0,
       "appliesToUnits": 0,
@@ -743,7 +743,7 @@
     "getContext": {
       "executions": 35,
       "rows": 3503,
-      "bytes": 337049,
+      "bytes": 337020,
       "vmSteps": 219899,
       "changes": 0,
       "appliesToUnits": 0,
@@ -847,7 +847,7 @@
     "getContext with knowledge backlog (cold token)": {
       "executions": 51,
       "rows": 7596,
-      "bytes": 1011804,
+      "bytes": 1011775,
       "vmSteps": 864453,
       "changes": 0,
       "appliesToUnits": 6467648,
@@ -899,7 +899,7 @@
     "getContext with knowledge backlog (warm token)": {
       "executions": 43,
       "rows": 2573,
-      "bytes": 336159,
+      "bytes": 336130,
       "vmSteps": 187080,
       "changes": 0,
       "appliesToUnits": 0,
@@ -937,7 +937,7 @@
     "getContext (project with pages)": {
       "executions": 43,
       "rows": 2573,
-      "bytes": 336159,
+      "bytes": 336130,
       "vmSteps": 191697,
       "changes": 0,
       "appliesToUnits": 0,
@@ -968,7 +968,7 @@
     "getContext (related pending items)": {
       "executions": 130,
       "rows": 22851,
-      "bytes": 1392799,
+      "bytes": 1392770,
       "vmSteps": 639594,
       "changes": 0,
       "appliesToUnits": 29970,
@@ -1020,7 +1020,7 @@
     "getContext (paths, appliesTo-matched Knowledge)": {
       "executions": 110,
       "rows": 10951,
-      "bytes": 1605838,
+      "bytes": 1605809,
       "vmSteps": 736994,
       "changes": 0,
       "appliesToUnits": 32180,
@@ -1058,7 +1058,7 @@
     "getContext (paths, appliesTo-matched Knowledge, after a write)": {
       "executions": 118,
       "rows": 15982,
-      "bytes": 2282443,
+      "bytes": 2282414,
       "vmSteps": 1410525,
       "changes": 0,
       "appliesToUnits": 6685212,
@@ -1096,7 +1096,7 @@
     "getContext (task only, no inference)": {
       "executions": 117,
       "rows": 19802,
-      "bytes": 1373755,
+      "bytes": 1373726,
       "vmSteps": 513624,
       "changes": 0,
       "appliesToUnits": 0,
@@ -1141,7 +1141,7 @@
     "getContext (task only, inferred-path Knowledge)": {
       "executions": 124,
       "rows": 19854,
-      "bytes": 1383640,
+      "bytes": 1383611,
       "vmSteps": 514751,
       "changes": 0,
       "appliesToUnits": 33134,
@@ -1479,7 +1479,7 @@
     "listOutstandingCleanupRequests (page 5)": {
       "executions": 4,
       "rows": 8,
-      "bytes": 1413,
+      "bytes": 1288,
       "vmSteps": 3427,
       "changes": 0,
       "appliesToUnits": 0,
@@ -1496,7 +1496,7 @@
     "getOutstandingCleanupContext (5 items + 10 Sessions)": {
       "executions": 11,
       "rows": 35,
-      "bytes": 13586,
+      "bytes": 13557,
       "vmSteps": 30484,
       "changes": 0,
       "appliesToUnits": 0,
@@ -1513,7 +1513,7 @@
     "listOutstandingCleanupProposals (page 100)": {
       "executions": 7,
       "rows": 304,
-      "bytes": 103243,
+      "bytes": 103214,
       "vmSteps": 12265,
       "changes": 0,
       "appliesToUnits": 0,
@@ -1652,8 +1652,8 @@
     },
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 286,
-      "rows": 32746,
-      "bytes": 2444499,
+      "rows": 32750,
+      "bytes": 2444558,
       "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12951561,
@@ -1923,6 +1923,20 @@
           "to": 2444499,
           "issue": "#659",
           "reason": "p1x6 M-1: every product connection now holds S on its lock file, taken with three counted statements (PRAGMA journal_mode = MEMORY, PRAGMA busy_timeout, the read of S: SELECT count(*) FROM sqlite_master), run through prepare() so the probe counts them: +9 for the three opens of the recall evaluator. Rule U is gone with it: the PRAGMA journal_mode each product open of a WAL file ran to decide whether to take S, 4 of them here, -4. Net +5 executions; the bytes are the text of those rows, the row fewer is the dropped journal_mode answers net of the new ones."
+        },
+        {
+          "measure": "rows",
+          "from": 32746,
+          "to": 32750,
+          "issue": "#699",
+          "reason": "Migration 64 (#699 card 2b): the open-time schema check reads one more applied migration per open (3 opens: +3 rows, 24 bytes), lists the new unique index ux_outstanding_cleanup_requests_walk_seq (+1 row, its 40-byte name) and returns the rebuilt named index idx_outstanding_cleanup_requests_date, now (project_id, requested_at DESC, walk_seq DESC) (+24 bytes of definition); the context read of the open cleanup request names its columns instead of r.*, so it returns walk_seq (8 bytes) and no longer the 37-byte idempotency key (-29 bytes). Net +4 rows, +59 bytes."
+        },
+        {
+          "measure": "bytes",
+          "from": 2444499,
+          "to": 2444558,
+          "issue": "#699",
+          "reason": "Migration 64 (#699 card 2b): the open-time schema check reads one more applied migration per open (3 opens: +3 rows, 24 bytes), lists the new unique index ux_outstanding_cleanup_requests_walk_seq (+1 row, its 40-byte name) and returns the rebuilt named index idx_outstanding_cleanup_requests_date, now (project_id, requested_at DESC, walk_seq DESC) (+24 bytes of definition); the context read of the open cleanup request names its columns instead of r.*, so it returns walk_seq (8 bytes) and no longer the 37-byte idempotency key (-29 bytes). Net +4 rows, +59 bytes."
         }
       ]
     },
