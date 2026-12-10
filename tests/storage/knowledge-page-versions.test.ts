@@ -62,9 +62,35 @@ function vmStepsOf(db: DatabaseSync, run: () => unknown): Map<string, number> {
         steps.set(sql, (steps.get(sql) ?? 0) + statement.stat("vmStep"));
         return result;
       };
+    // A keyset page pulls its rows with `iterate` (`takePage`): its steps are read when the walk ends or is closed.
+    const iterated = (...args: never[]) => {
+      statement.resetStats();
+      const rows = (statement.iterate as (...values: never[]) => Iterator<unknown>)(...args);
+      let recorded = false;
+      const record = () => {
+        if (recorded) return;
+        recorded = true;
+        steps.set(sql, (steps.get(sql) ?? 0) + statement.stat("vmStep"));
+      };
+      return {
+        next() {
+          const next = rows.next();
+          if (next.done) record();
+          return next;
+        },
+        return(value?: unknown) {
+          record();
+          return rows.return?.(value) ?? { done: true, value };
+        },
+        [Symbol.iterator]() {
+          return this;
+        },
+      };
+    };
     return new Proxy(statement, {
       get(target, property) {
         if (property === "all" || property === "get") return counted(property);
+        if (property === "iterate") return iterated;
         const value: unknown = Reflect.get(target, property, target);
         return typeof value === "function" ? (value as (...values: unknown[]) => unknown).bind(target) : value;
       },
