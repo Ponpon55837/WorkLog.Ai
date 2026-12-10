@@ -489,7 +489,11 @@ describe("sidecar side effects of the read-only probe", () => {
     expect(result).toMatchObject({ status: "ok", projectCount: 2 });
     expect(sha256(path)).toBe(main.hash);
     expect(statSync(path).mtimeMs).toBe(main.mtime);
-    const left = readdirSync(directory).filter((name) => name !== "closed.sqlite");
+    // The name's lock file (#659 p1x6 rule R2: the read holds S from before it opens the file) is empty and stays.
+    const left = readdirSync(directory).filter(
+      (name) => name !== "closed.sqlite" && name !== "closed.sqlite.name-lock",
+    );
+    expect(readFileSync(join(directory, "closed.sqlite.name-lock")).length).toBe(0);
     for (const name of left) {
       expect(["closed.sqlite-wal", "closed.sqlite-shm"]).toContain(name);
     }
@@ -570,6 +574,24 @@ describe("the settled preflight (M-1)", () => {
     const settled = await preflightDatabase(path, { supportedSchemaVersion: 57, settled: true, lockAttemptMs: 20 });
     expect(releasedAt).toBeGreaterThan(0);
     expect(settled).toMatchObject({ status: "ok", schemaVersion: 57 });
+  });
+
+  // #659 p1x6 A10: a restore holds X on the name (here a connection of this process on the lock file): every product
+  // open waits on S, so the settled read waits it out and reads, never answering that the file cannot be written.
+  it("a restore holding the name's lock (X): waits, then reads the file as it is", async () => {
+    const path = join(tempDir(), "named.sqlite");
+    createDatabase(path, { wal: true, versions: [46], projects: 1 }).close();
+    const exclusive = new DatabaseSync(`${path}.name-lock`);
+    exclusive.exec("BEGIN EXCLUSIVE");
+    let releasedAt = 0;
+    setTimeout(() => {
+      exclusive.exec("ROLLBACK");
+      exclusive.close();
+      releasedAt = Date.now();
+    }, 400);
+    const settled = await preflightDatabase(path, { supportedSchemaVersion: 57, settled: true, lockAttemptMs: 20 });
+    expect(releasedAt).toBeGreaterThan(0);
+    expect(settled).toMatchObject({ status: "ok", schemaVersion: 46, projectCount: 1 });
   });
 
   it("an orphan commits, then its close checkpoints the WAL: the settled read during it ends on 57, not unreadable", async () => {
@@ -692,8 +714,13 @@ describe("a hot rollback journal beside the database (issue 677)", () => {
     }
     expect(readFileSync(path).equals(file)).toBe(true);
     expect(readFileSync(`${path}-journal`).equals(journal)).toBe(true);
-    // Nothing is kept anywhere: no folder beside the file or in a backups folder.
-    expect(readdirSync(directory).sort()).toEqual(["original.sqlite", "restored.sqlite", "restored.sqlite-journal"]);
+    // Nothing is kept anywhere: no folder beside the file or in a backups folder; only the name's empty lock file.
+    expect(readdirSync(directory).sort()).toEqual([
+      "original.sqlite",
+      "restored.sqlite",
+      "restored.sqlite-journal",
+      "restored.sqlite.name-lock",
+    ]);
   }, 60_000);
 
   it("the read under the write lock undoes it: the version from before, the cut-off write gone, nothing kept", async () => {

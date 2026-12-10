@@ -198,6 +198,14 @@ function codeOf(run: () => void): string | undefined {
   return undefined;
 }
 
+/**
+ * #659 p1x6 decision D3-B: the database file and its side files at the name, as they are when a restore's look for a
+ * program outside the name lock is about to run; a refused restore leaves exactly these in place.
+ */
+function filesAtName(databasePath: string): string[] {
+  return ["", "-wal", "-shm", "-journal"].filter((suffix) => existsSync(`${databasePath}${suffix}`));
+}
+
 describe("looking at a backup read-only", () => {
   it("reads the schema version and counts of a Work Intelligence database", () => {
     const { snapshot } = fixture();
@@ -273,11 +281,13 @@ describe("a restore that cannot finish never loses data", () => {
     const holder = new DatabaseSync(databasePath);
     try {
       holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+      const atName = filesAtName(databasePath);
       const started = performance.now();
       const code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
       const elapsed = performance.now() - started;
       expect(code).toBe("RESTORE_DATABASE_IN_USE");
       expect(elapsed).toBeLessThan(1_000);
+      expect(filesAtName(databasePath)).toEqual(atName);
     } finally {
       holder.close();
     }
@@ -290,6 +300,7 @@ describe("a restore that cannot finish never loses data", () => {
     closeStore(store);
     const before = projectNames(databasePath);
     let holder: DatabaseSync | undefined;
+    let atName: string[] = [];
     try {
       const code = codeOf(() =>
         restoreDatabase({
@@ -299,10 +310,13 @@ describe("a restore that cannot finish never loses data", () => {
             initializeStaging(database);
             holder = new DatabaseSync(databasePath);
             holder.exec("BEGIN IMMEDIATE");
+            atName = filesAtName(databasePath);
           },
         }),
       );
       expect(code).toBe("RESTORE_DATABASE_IN_USE");
+      expect(atName).toEqual(["", "-wal", "-shm"]);
+      expect(filesAtName(databasePath)).toEqual(atName);
     } finally {
       holder?.exec("ROLLBACK");
       holder?.close();
@@ -458,6 +472,7 @@ describe("a restore that cannot finish never loses data", () => {
         }),
       );
       expect(code).toBe("RESTORE_DATABASE_IN_USE");
+      expect(filesAtName(databasePath)).toEqual(["", "-wal", "-shm"]);
       expect(statSync(`${databasePath}-shm`).size).toBeGreaterThan(0);
       expect(statSync(`${databasePath}-wal`).size).toBeGreaterThan(0);
       agent!.exec("INSERT INTO agent_notes VALUES ('after the restore')");
@@ -779,6 +794,7 @@ describe("a restore that cannot finish never loses data", () => {
     rmSync(`${databasePath}-wal`, { force: true });
     rmSync(`${databasePath}-shm`, { force: true });
     let holder: DatabaseSync | undefined;
+    let atName: string[] = [];
     try {
       expect(
         codeOf(() =>
@@ -788,11 +804,13 @@ describe("a restore that cannot finish never loses data", () => {
             initializeStaging: (database) => {
               holder = new DatabaseSync(databasePath);
               holder.exec("BEGIN IMMEDIATE");
+              atName = filesAtName(databasePath);
               initializeStaging(database);
             },
           }),
         ),
       ).toBe("RESTORE_DATABASE_IN_USE");
+      expect(filesAtName(databasePath)).toEqual(atName);
     } finally {
       holder?.exec("ROLLBACK");
       holder?.close();
@@ -806,10 +824,12 @@ describe("a restore that cannot finish never loses data", () => {
     closeStore(store);
     const holder = new DatabaseSync(databasePath);
     holder.exec("BEGIN IMMEDIATE");
+    const atName = filesAtName(databasePath);
     try {
       expect(codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }))).toBe(
         "RESTORE_DATABASE_IN_USE",
       );
+      expect(filesAtName(databasePath)).toEqual(atName);
     } finally {
       holder.exec("ROLLBACK");
       holder.close();

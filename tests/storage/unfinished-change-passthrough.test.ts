@@ -17,9 +17,9 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
  * L2): the first line of a writable open, before the connection exists and so before the page cache setting, the one
  * setting that reads the schema and would apply a hot journal, is a read-only look that refuses a file with an
  * unfinished change (SQLite's 776) with `DATABASE_NEEDS_RECOVERY`. So every writer that opens through the factory stops
- * without writing: the store, maintenance, stored-time repair, redaction `--apply`, and the restore's in-use probe and
- * safety-backup writer (both `openDatabaseConnection(path, { busyTimeoutMs: 0 })`, which `isInUse` and the restore pass
- * up unchanged because only a lock counts as "in use"). Each of them wraps the factory in a catch; one that rewrote
+ * without writing: the store, maintenance, stored-time repair, redaction `--apply`, and the restore's look for an outside
+ * connection and safety-backup writer (both `openDatabaseConnection(path, { busyTimeoutMs: 0 })`, which the restore
+ * classifies by rule V2: only a lock counts as "in use", a hot journal is a damaged file kept whole). Each of them wraps the factory in a catch; one that rewrote
  * every error would tell the user to check permissions or stop the server instead of recovering. A restore keeps an
  * unreadable database whole under another name instead. The hot journal is real, left by a writer killed
  * mid-transaction; the factory is the real one.

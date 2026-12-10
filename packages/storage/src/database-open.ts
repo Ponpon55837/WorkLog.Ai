@@ -7,7 +7,6 @@ import {
   NAME_LOCK_MARK,
   stagingDirectoryOwner,
 } from "@work-intelligence/shared/database-path";
-import { readFileIdentity, sameFileIdentity, type FileIdentityResult } from "@work-intelligence/shared/file-identity";
 import { isDatabaseBusyError } from "./sqlite-errors.js";
 
 /*
@@ -17,11 +16,14 @@ import { isDatabaseBusyError } from "./sqlite-errors.js";
  * (`finalize-reminder.ts`) bundles this and nothing of the backup or migration modules. What an open refuses
  * beforehand (an unfinished change, the version) is `database-connection.ts`'s.
  *
- * The name lock is a readers-writer lock implemented by the operating system's file lock on `lock(p)`, an empty SQLite
- * file, taken through SQLite (Node has no other file lock). X (exclusive, `BEGIN EXCLUSIVE`) is held while a database
- * file appears at or leaves a name, or its side files are moved or removed: a restore's swap, a creation's publish, a
- * removal (rule M). S (shared, a read transaction left open) is held for its life by a connection that has nothing
- * else keeping the name from being swapped under it (rule U). S–S share; X excludes both. Both end with the process.
+ * The name lock is a readers-writer lock (shared/exclusive locking) implemented by the operating system's file lock on
+ * `lock(p)`, an empty SQLite file, taken through SQLite (Node has no other file lock). X (exclusive, `BEGIN EXCLUSIVE`)
+ * is held while a database file appears at or leaves a name, or its side files are moved or removed: a restore's swap,
+ * a creation's publish, a removal, an export's publish (rule M). S (shared, a read transaction left open) is held by
+ * every product connection to a file that can be swapped, from before it first touches the file or a side file until
+ * its main connection has closed (rule R2), whatever its journal mode and whether it writes. S–S share; X excludes
+ * both, so X(n) ⇒ S_count(n) = 0 (rule R1) and X is the one answer to "is the name in use by the product". Both end
+ * with the process.
  */
 
 export const DEFAULT_CACHE_SIZE_KIB = 16_000;
@@ -40,7 +42,7 @@ export interface DatabaseConnectionOptions {
   readOnly?: boolean;
   /**
    * Replaces a writable connection's 5 s wait, for one that must learn at once that the file is in use; 0 means no
-   * wait. A read-only connection waits only when this is given. Rule U's shared hold waits as long.
+   * wait. A read-only connection waits only when this is given. Its shared hold (S) waits as long.
    */
   busyTimeoutMs?: number;
   /** A writable connection's page cache is 16 MB unless given; a read-only connection sets one only when given. */
@@ -62,7 +64,7 @@ export interface WriteLock {
 
 type UriPaths = Pick<typeof nodePath, "resolve" | "sep">;
 
-/** The names this process holds X on, by `databaseName`: rule U is implied for a file of a held name. */
+/** The names this process holds X on, by `databaseName`: a file of a held name needs no S (E3), X is stronger. */
 const heldNames = new Set<string>();
 
 /**
@@ -114,11 +116,6 @@ export function databaseName(path: string): string {
   }
 }
 
-/** lock(p) = T(p) + ".name-lock". */
-export function nameLockPath(path: string): string {
-  return `${databaseName(path)}${NAME_LOCK_MARK}`;
-}
-
 /**
  * The settings every connection gets, and its first read of the file (`attach`): the wait and foreign keys are
  * constructor options, so the wait is in place before anything touches the file; a writable connection then gets the WAL
@@ -150,31 +147,15 @@ function connectionWaitMs(options: DatabaseConnectionOptions): number {
 }
 
 /**
- * Whether another file took `path` between the two readings: both have a file id and they differ, or the second finds
- * nothing there. A file system without file ids (`fileId` null) cannot tell, so it counts as the same file, as
- * `preflightDatabase` counts it; `sameFileIdentity` answers false there and so cannot be negated here.
- */
-function replacedBetween(before: FileIdentityResult, after: FileIdentityResult): boolean {
-  if (!before.ok) return false;
-  if (!after.ok) return true;
-  return (
-    before.identity.fileId !== null &&
-    after.identity.fileId !== null &&
-    !sameFileIdentity(before.identity, after.identity)
-  );
-}
-
-/**
- * A file no product process puts another file in place of while it is open, so rule U has nothing to guard; each
- * condition is checked, none is the caller's word:
+ * A file no product process puts another file in place of while it is open, so S has nothing to guard; each condition
+ * is checked on the name T(p), none is the caller's word:
  * - in this process's own staging directory (`stagingDirectoryOwner` is this pid): a private 0700 directory under a
  *   random name, which no other process knows and only this one removes while it runs;
  * - the name this process holds X on, or one of that name's kept sets (`<name>.replaced-…`): X excludes every swap;
  * - a backup file (`isBackupFileName`): written once under a fresh name by a no-clobber publish and only ever removed by
  *   pruning, never replaced (a database configured at a backup's name is outside this, docs/architecture.md).
  */
-function isStableFile(path: string): boolean {
-  const file = nodePath.resolve(path);
+function isStableFile(file: string): boolean {
   if (stagingDirectoryOwner(nodePath.basename(nodePath.dirname(file))) === process.pid) return true;
   for (const name of heldNames) if (file === name || file.startsWith(`${name}${KEPT_SET_MARK}`)) return true;
   return isBackupFileName(nodePath.basename(file));
@@ -222,18 +203,45 @@ function lockDatabase(lock: string, attemptMs: number): DatabaseSync {
   return db;
 }
 
+const SHARE = "BEGIN; SELECT count(*) FROM sqlite_master";
+const EXCLUDE = "BEGIN EXCLUSIVE";
+
 /**
- * S on `lock(path)` until the returned connection closes; busy while X is held past `attemptMs`. `undefined` only when
- * the lock file does not exist and its folder is on a read-only file system: no product process can take X there (X
- * needs the file, and nothing can make it), so there is nothing to hold. Any other failure to make or open the lock
- * file goes up as it is: a reader is never handed over without the hold it needs.
+ * The name lock of `name` (T(p)) in one mode, on lock(p) = T(p) + ".name-lock", held by the returned connection until it
+ * closes: S is a read transaction left open (`SHARE`), X is `BEGIN EXCLUSIVE` (not IMMEDIATE: RESERVED coexists with
+ * SHARED and so would not exclude S).
+ * S and X are taken by this one function against one deadline D = now + attemptMs on the monotonic clock, which covers
+ * opening the lock file, its journal setting and the wait for the lock, each run through `untilDeadline`; at D the last
+ * busy error SQLite gave goes up as it is. Any failure that is not busy (permissions, a full disk, I/O) goes up at once.
  */
-function shareDatabaseName(path: string, attemptMs: number): DatabaseSync | undefined {
-  const lock = nameLockPath(path);
-  if (!lstatSync(lock, { throwIfNoEntry: false }) && onReadOnlyFileSystem(nodePath.dirname(lock))) return undefined;
-  const db = lockDatabase(lock, attemptMs);
+function lockName(name: string, attemptMs: number, begin: typeof SHARE | typeof EXCLUDE): DatabaseSync {
+  const deadline = performance.now() + waitMs(attemptMs);
+  let busy: unknown;
+  const whenBusy = (error: unknown): undefined => {
+    if (!isDatabaseBusyError(error)) throw error;
+    busy = error;
+    return undefined;
+  };
+  const db = untilDeadline(deadline, (timeoutMs) => {
+    try {
+      return lockDatabase(`${name}${NAME_LOCK_MARK}`, timeoutMs);
+    } catch (error) {
+      return whenBusy(error);
+    }
+  });
+  if (!db) throw busy;
   try {
-    db.exec("BEGIN; SELECT count(*) FROM sqlite_master");
+    const taken = untilDeadline(deadline, (timeoutMs) => {
+      db.exec(`PRAGMA busy_timeout = ${timeoutMs}`);
+      try {
+        db.exec(begin);
+        return true;
+      } catch (error) {
+        if (db.isTransaction) db.exec("ROLLBACK");
+        return whenBusy(error);
+      }
+    });
+    if (!taken) throw busy;
   } catch (error) {
     db.close();
     throw error;
@@ -242,15 +250,18 @@ function shareDatabaseName(path: string, attemptMs: number): DatabaseSync | unde
 }
 
 /**
- * Rule U: whether a connection must hold S for its life. A connection attached in WAL mode holds SQLite's shared lock
- * on the database file for life, which a restore's in-use look sees, so it needs nothing more. One on a file in
- * rollback-journal mode holds no lock between transactions, so nothing would keep a restore from swapping the file
- * under it: a writable one would write the old file's pages into the new file, a read-only one would read the old file
- * or a mixture. It holds S, unless its file is stable (`isStableFile`).
+ * S on the name of `path` until the returned connection closes (rule R2); SQLite's busy error while X is held past
+ * `attemptMs`. `undefined`, holding nothing, only for a stable file (`isStableFile`, E2–E4) or when the lock file does
+ * not exist and its folder is on a read-only file system (E1): no product process can take X there (X needs the file,
+ * and nothing can make it). Any other failure to make or open the lock file goes up as it is: a connection is never
+ * handed over without the hold it needs.
  */
-function needsShare(db: DatabaseSync, path: string): boolean {
-  const mode = (db.prepare("PRAGMA journal_mode").get() as { journal_mode?: unknown } | undefined)?.journal_mode;
-  return String(mode).toLowerCase() !== "wal" && !isStableFile(path);
+function shareDatabaseName(path: string, attemptMs: number): DatabaseSync | undefined {
+  const name = databaseName(path);
+  if (isStableFile(name)) return undefined;
+  const lock = `${name}${NAME_LOCK_MARK}`;
+  if (!lstatSync(lock, { throwIfNoEntry: false }) && onReadOnlyFileSystem(nodePath.dirname(lock))) return undefined;
+  return lockName(name, attemptMs, SHARE);
 }
 
 function closingBoth(db: DatabaseSync, share: DatabaseSync): DatabaseSync {
@@ -269,49 +280,60 @@ function closingBoth(db: DatabaseSync, share: DatabaseSync): DatabaseSync {
  * How every product connection to a file is made (`openDatabaseConnection` adds the refusals before a writable open):
  * `":memory:"` as it is, anything else an existing file never created here.
  *
- * Rule I5: a connection is handed over only attached to the file at `path`. SQLite holds the file it opened by
- * descriptor but finds "-wal" by the path, at the connection's first read; a connection opened before a restore moved
- * the file and first used after the restore published another one would read the old file's pages through the new
- * file's WAL, and write into it. So `connect` reads once, and the file at `path` must be the same before the open and
- * after that read; another file there means a restore published meanwhile, and the open starts again, also when that
- * read failed (a read through the other file's WAL fails as that mixture reads). Optimistic read, then validate and
- * retry: two `realpath` and two `stat` calls more per open, and a read-only one a header read; it runs once plus once
- * per restore published during it. A file system without file ids is not compared (`replacedBetween`).
- *
- * Rule U (`needsShare`): S is taken after the first read and before the identity is compared, so once the comparison
- * passes nothing can take the name from the connection until it closes, which closes S too.
+ * Rule R2 (readers-writer lock): S on the file's name is taken first, before anything touches the file or a side file;
+ * then `beforeOpen` runs (a look at the file under the same S, `look` opening it read-only), then the connection is
+ * made; S is released after the connection closes. Any failure on the way releases S. While S is held no restore,
+ * creation or removal can take X, so the file at the name stays the one the connection opened, in every journal mode,
+ * until it closes: a connection is never handed over attached to a file that has left its name, which needs no reading
+ * of the file's identity. While X is held the open waits for it up to its own wait (`busyTimeoutMs`, a writable one 5 s,
+ * a read-only one none) and then opens the file then at the name, or fails with SQLite's busy error. Cost per open: one
+ * lock-file connection held for the connection's life (one more file descriptor), `PRAGMA journal_mode = MEMORY` and
+ * one read transaction on it, one close.
  */
-export function openAttached(path: string, options: DatabaseConnectionOptions = {}): DatabaseSync {
+export function openAttached(
+  path: string,
+  options: DatabaseConnectionOptions = {},
+  beforeOpen?: (look: () => DatabaseSync) => void,
+): DatabaseSync {
   if (path === ":memory:") return connect(path, options);
-  for (;;) {
-    const before = readFileIdentity(path);
-    let db: DatabaseSync;
-    try {
-      db = connect(path, options);
-    } catch (error) {
-      if (replacedBetween(before, readFileIdentity(path))) continue;
-      throw error;
-    }
-    let share: DatabaseSync | undefined;
-    try {
-      if (needsShare(db, path)) share = shareDatabaseName(path, connectionWaitMs(options));
-    } catch (error) {
-      db.close();
-      throw error;
-    }
-    if (!replacedBetween(before, readFileIdentity(path))) return share ? closingBoth(db, share) : db;
+  const share = shareDatabaseName(path, connectionWaitMs(options));
+  try {
+    beforeOpen?.(() => connect(path, { readOnly: true }));
+    const db = connect(path, options);
+    return share ? closingBoth(db, share) : db;
+  } catch (error) {
     share?.close();
-    db.close();
+    throw error;
   }
 }
 
-/** The one implementation of a write lock on a connection: `begin` is the only thing that differs between X and the preflight's. */
-function writeLock(db: DatabaseSync, begin: "BEGIN IMMEDIATE" | "BEGIN EXCLUSIVE"): WriteLock {
+/**
+ * The settled preflight's writer, and the only connection allowed to roll back a hot journal: the lock is all it
+ * takes. Opening it touches nothing: S on the name, the file and `BEGIN IMMEDIATE` all come at the first `acquire`, so
+ * a name held by X then reads as "not yet" (false, try again), never as a file that cannot be written; a hot journal is
+ * rolled back when `BEGIN IMMEDIATE` takes the lock, under S. It opens only an existing file (`rw`: a missing one
+ * answers SQLITE_CANTOPEN at `acquire`). No connection is returned, so nothing that reads the schema can run on it.
+ * `release` gives the lock back without writing (`ROLLBACK`), closes the file, then S. The file it holds is compared
+ * with the path by its caller, `preflightDatabase`, once the lock is taken.
+ */
+export function openWriteLock(path: string, attemptMs: number): WriteLock {
+  let share: DatabaseSync | undefined;
+  let db: DatabaseSync | undefined;
   let held = false;
   return {
     acquire: () => {
       try {
-        db.exec(begin);
+        if (!db) {
+          share = shareDatabaseName(path, attemptMs);
+          try {
+            db = new DatabaseSync(databaseFileUri(path, "rw"), { timeout: waitMs(attemptMs) });
+          } catch (error) {
+            share?.close();
+            share = undefined;
+            throw error;
+          }
+        }
+        db.exec("BEGIN IMMEDIATE");
       } catch (error) {
         if (isDatabaseBusyError(error)) return false;
         throw error;
@@ -321,60 +343,39 @@ function writeLock(db: DatabaseSync, begin: "BEGIN IMMEDIATE" | "BEGIN EXCLUSIVE
     },
     release: () => {
       try {
-        if (held) db.exec("ROLLBACK");
+        if (held) db?.exec("ROLLBACK");
       } finally {
         held = false;
-        db.close();
+        try {
+          db?.close();
+        } finally {
+          share?.close();
+        }
       }
     },
   };
 }
 
 /**
- * The settled preflight's writer, and the only connection allowed to roll back a hot journal: the lock is all it
- * takes. It runs no statement until `acquire`, so opening it reads nothing, waits on nothing and leaves a hot journal
- * as it is; the journal is rolled back when `acquire` takes the lock. It opens only an existing file. No connection is
- * returned, so nothing that reads the schema can run on it. Throws when the file cannot be opened for writing. It is
- * not attached before the lock (rule I5 reads first, which would meet the hot journal), so the file it holds is
- * compared with the path by its caller, `preflightDatabase`, once the lock is taken.
- */
-export function openWriteLock(path: string, attemptMs: number): WriteLock {
-  return writeLock(new DatabaseSync(databaseFileUri(path, "rw"), { timeout: waitMs(attemptMs) }), "BEGIN IMMEDIATE");
-}
-
-/**
  * X on the name of `databasePath` while `run` runs: `{ done }` with what it returned, or `undefined` when the name is
- * still held (X, or S by a connection under rule U) at the deadline. One deadline D = now + attemptMs on the monotonic
- * clock covers opening the lock file, its journal setting and the wait for the lock, each run through `untilDeadline`.
- * `BEGIN EXCLUSIVE`, not IMMEDIATE: RESERVED coexists with SHARED and so would not exclude S. Any failure that is not
- * busy (permissions, a full disk, I/O) goes up as it is.
+ * still held (X, or S by a product connection) at the deadline D = now + attemptMs (`lockName`). Any failure that is
+ * not busy goes up as it is. While `run` runs, a file of the name or of its kept sets is opened in this process without
+ * S (E3): X is stronger, and waiting on S would wait on X itself.
  */
 export function holdDatabaseName<T>(databasePath: string, attemptMs: number, run: () => T): { done: T } | undefined {
-  const deadline = performance.now() + waitMs(attemptMs);
   const name = databaseName(databasePath);
-  const db = untilDeadline(deadline, (timeoutMs) => {
-    try {
-      return lockDatabase(`${name}${NAME_LOCK_MARK}`, timeoutMs);
-    } catch (error) {
-      if (isDatabaseBusyError(error)) return undefined;
-      throw error;
-    }
-  });
-  if (!db) return undefined;
-  const lock = writeLock(db, "BEGIN EXCLUSIVE");
+  let lock: DatabaseSync;
   try {
-    const acquired = untilDeadline(deadline, (timeoutMs) => {
-      db.exec(`PRAGMA busy_timeout = ${timeoutMs}`);
-      return lock.acquire() || undefined;
-    });
-    if (!acquired) return undefined;
-    heldNames.add(name);
-    try {
-      return { done: run() };
-    } finally {
-      heldNames.delete(name);
-    }
+    lock = lockName(name, attemptMs, EXCLUDE);
+  } catch (error) {
+    if (isDatabaseBusyError(error)) return undefined;
+    throw error;
+  }
+  heldNames.add(name);
+  try {
+    return { done: run() };
   } finally {
-    lock.release();
+    heldNames.delete(name);
+    lock.close();
   }
 }

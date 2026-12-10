@@ -1,0 +1,545 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
+import { buildSync } from "esbuild";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BackupExportStore } from "../../packages/storage/src/backup-export-store.js";
+import { removeDatabaseFiles, restoreDatabase } from "../../packages/storage/src/backup.js";
+import { openDatabaseConnection } from "../../packages/storage/src/database-connection.js";
+import { holdDatabaseName, openAttached } from "../../packages/storage/src/database-open.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { BarrierSandbox, REPOSITORY_ROOT } from "../helpers/old-writer-barrier.js";
+import {
+  advanceRevisions,
+  cutOffWrite,
+  initializeStaging,
+  keptNames,
+  pause,
+  projectNames,
+  revisionsOf,
+} from "../helpers/restore-world.js";
+
+/*
+ * #659 p1x6 M-1 (advice-p1x6 §2, §6 A1–A5, A7–A12, A14; red team p1c p2, p7, p1): one readers-writer lock per database
+ * name. Every product connection holds S from before it touches the file until its main connection closes, in every
+ * journal mode; X(n) ⇒ S_count(n) = 0, so X is the one answer to "in use" for product connections. The other product
+ * connections run in processes of their own (`name-lock-opener.ts`, `name-lock-actor.ts`), as they would in use.
+ */
+const fsHooks = vi.hoisted(() => ({
+  beforeRename: undefined as ((from: string, to: string) => void) | undefined,
+  beforeLink: undefined as ((from: string, to: string) => void) | undefined,
+}));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    renameSync: vi.fn((from: string, to: string) => {
+      fsHooks.beforeRename?.(String(from), String(to));
+      actual.renameSync(from, to);
+    }),
+    linkSync: vi.fn((from: string, to: string) => {
+      fsHooks.beforeLink?.(String(from), String(to));
+      actual.linkSync(from, to);
+    }),
+  };
+});
+
+const OPENER = join(import.meta.dirname, "../helpers/name-lock-opener.ts");
+const ACTOR = join(import.meta.dirname, "../helpers/name-lock-actor.ts");
+const sandboxes: BarrierSandbox[] = [];
+const children: ChildProcess[] = [];
+
+interface Opened {
+  opened: boolean;
+  names?: string[];
+  errcode?: number;
+  code?: string;
+}
+
+/** A product connection in another process (`name-lock-opener.ts`), waited for synchronously through files. */
+class Opener {
+  public readonly dir: string;
+  public readonly child: ChildProcess;
+
+  public constructor(sandbox: BarrierSandbox, path: string, kind: "writable" | "read-only", wait: number | "default") {
+    this.dir = mkdtempSync(join(sandbox.root, "opener-"));
+    this.child = spawn(process.execPath, ["--import", sandbox.loaderUrl, OPENER, path, kind, String(wait), this.dir], {
+      env: sandbox.environment(),
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    children.push(this.child);
+  }
+
+  public has(name: string): boolean {
+    return existsSync(join(this.dir, name));
+  }
+
+  /** Waits on this thread (a restore's synchronous step may be waiting) for `name` and answers its JSON. */
+  public read<T = Opened>(name: string): T {
+    const started = Date.now();
+    while (!this.has(name)) {
+      if (Date.now() - started > 60_000) throw new Error(`The opener wrote no ${name}.`);
+      pause(5);
+    }
+    return JSON.parse(readFileSync(join(this.dir, name), "utf8")) as T;
+  }
+
+  public go(): { wrote: string; names: string[] } {
+    writeFileSync(join(this.dir, "go"), "");
+    return this.read("done");
+  }
+
+  public exited(): Promise<void> {
+    if (this.child.exitCode !== null || this.child.signalCode !== null) return Promise.resolve();
+    return new Promise((resolve) => this.child.once("exit", () => resolve()));
+  }
+}
+
+function actor(sandbox: BarrierSandbox, args: string[]): Promise<ChildProcess> {
+  const child = spawn(process.execPath, ["--import", sandbox.loaderUrl, ACTOR, ...args], {
+    env: sandbox.environment(),
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  children.push(child);
+  return new Promise((resolve, reject) => {
+    let out = "";
+    child.stdout!.on("data", (chunk) => {
+      out += chunk;
+      if (out.includes("\n")) resolve(child);
+    });
+    child.once("exit", (code) => {
+      if (!out.includes("\n")) reject(new Error(`The actor exited with ${code} before answering.`));
+    });
+  });
+}
+
+function kill(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  child.kill("SIGKILL");
+  return exited;
+}
+
+/** A database holding `Live` at the sandbox's name, in `mode`, and a backup holding `Apiary` and `Beehive`. */
+function world(mode: "WAL" | "DELETE" = "WAL") {
+  const sandbox = new BarrierSandbox();
+  sandboxes.push(sandbox);
+  const { root, databasePath } = sandbox;
+  const source = join(root, "source.sqlite");
+  const sourceStore = new WorkIntelligenceStore(join(root, "source-live.sqlite"));
+  for (const name of ["Apiary", "Beehive"]) sourceStore.addProject(name, `/synthetic/${name}`);
+  sourceStore.exportTo(source);
+  sourceStore.close();
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(join(root, `source-live.sqlite${suffix}`), { force: true });
+  const store = new WorkIntelligenceStore(databasePath);
+  store.addProject("Live", "/synthetic/Live");
+  store.close();
+  if (mode === "DELETE") {
+    const plain = new DatabaseSync(databasePath);
+    plain.exec("PRAGMA journal_mode = DELETE");
+    plain.close();
+  }
+  const backupDirectory = join(root, "backups");
+  const restore = () => restoreDatabase({ source, databasePath, backupDirectory, initializeStaging });
+  return { sandbox, root, databasePath, source, backupDirectory, restore };
+}
+
+function codeOf(run: () => unknown): string {
+  try {
+    run();
+    return "restored";
+  } catch (error) {
+    return String((error as { code?: unknown }).code);
+  }
+}
+
+const held = (path: string) => holdDatabaseName(path, 0, () => true) === undefined;
+const primary = (errcode: unknown) => Number(errcode) & 0xff;
+
+afterEach(async () => {
+  fsHooks.beforeRename = undefined;
+  fsHooks.beforeLink = undefined;
+  vi.restoreAllMocks();
+  for (const child of children.splice(0)) await kill(child);
+  for (const sandbox of sandboxes.splice(0)) {
+    await sandbox.stopAll();
+    rmSync(sandbox.root, { recursive: true, force: true });
+  }
+});
+
+describe("A1, A2 (red team p2): a product connection opened while a restore holds X, after its look, before takeAside", () => {
+  it.each([
+    ["WAL", "writable"],
+    ["WAL", "read-only"],
+    ["DELETE", "writable"],
+    ["DELETE", "read-only"],
+  ] as const)(
+    "%s / %s with no wait: the open fails busy; the restore finishes with its safety backup and no kept set",
+    (mode, kind) => {
+      const w = world(mode);
+      let opened: Opened | undefined;
+      fsHooks.beforeRename = (from, to) => {
+        if (from !== w.databasePath || !to.endsWith(".leaving")) return;
+        fsHooks.beforeRename = undefined;
+        opened = new Opener(w.sandbox, w.databasePath, kind, 0).read("opened");
+      };
+
+      const result = w.restore();
+
+      expect(opened).toMatchObject({ opened: false });
+      expect(primary(opened!.errcode)).toBe(5);
+      expect(result.safetyBackup).toBeDefined();
+      expect(result.previousKeptAs).toBeUndefined();
+      expect(keptNames(w.root)).toEqual([]);
+      expect(projectNames(w.databasePath)).toEqual(["Apiary", "Beehive"]);
+      expect(projectNames(join(w.backupDirectory, result.safetyBackup!))).toEqual(["Live"]);
+    },
+    60_000,
+  );
+
+  it.each([
+    ["WAL", "writable"],
+    ["DELETE", "read-only"],
+  ] as const)(
+    "%s / %s waiting: the open waits out the restore and gets the new database only; its write stays at the name",
+    async (mode, kind) => {
+      const w = world(mode);
+      let opener: Opener | undefined;
+      let answeredDuringX = true;
+      fsHooks.beforeRename = (from, to) => {
+        if (from !== w.databasePath || !to.endsWith(".leaving")) return;
+        fsHooks.beforeRename = undefined;
+        opener = new Opener(w.sandbox, w.databasePath, kind, 30_000);
+        opener.read("trying");
+        pause(400);
+        answeredDuringX = opener.has("opened");
+      };
+
+      const result = w.restore();
+
+      expect(answeredDuringX).toBe(false);
+      expect(result.safetyBackup).toBeDefined();
+      expect(keptNames(w.root)).toEqual([]);
+      expect(opener!.read("opened")).toEqual({ opened: true, names: ["Apiary", "Beehive"] });
+      const done = opener!.go();
+      await opener!.exited();
+      const expected = kind === "writable" ? ["AMarker", "Apiary", "Beehive"] : ["Apiary", "Beehive"];
+      expect(done.names).toEqual(expected);
+      expect(projectNames(w.databasePath)).toEqual(expected);
+    },
+    60_000,
+  );
+});
+
+describe("A3 (red team p7): rule V at the switch, with a product writer trying to open right before the publish", () => {
+  it("the writer is refused; each revision is max(replaced, source) + 1, a new database id, the data where it belongs", () => {
+    const w = world();
+    advanceRevisions(w.databasePath, 10, 6);
+    const old = revisionsOf(w.databasePath);
+    const source = revisionsOf(w.source);
+    let opened: Opened | undefined;
+    fsHooks.beforeLink = (_from, to) => {
+      if (to !== w.databasePath) return;
+      fsHooks.beforeLink = undefined;
+      opened = new Opener(w.sandbox, w.databasePath, "writable", 0).read("opened");
+    };
+
+    const result = w.restore();
+
+    expect(opened).toMatchObject({ opened: false });
+    expect(primary(opened!.errcode)).toBe(5);
+    const now = revisionsOf(w.databasePath);
+    expect(now.data).toBe(Math.max(old.data, source.data) + 1);
+    expect(now.audit).toBe(Math.max(old.audit, source.audit) + 1);
+    expect(now.databaseId).not.toBe(old.databaseId);
+    expect(now.databaseId).not.toBe(source.databaseId);
+    const reopened = new WorkIntelligenceStore(w.databasePath);
+    try {
+      expect(
+        reopened
+          .listProjects()
+          .map((project) => project.name)
+          .sort(),
+      ).toEqual(["Apiary", "Beehive"]);
+    } finally {
+      reopened.close();
+    }
+    const backup = join(w.backupDirectory, result.safetyBackup!);
+    expect(revisionsOf(backup)).toMatchObject({ data: old.data, audit: old.audit });
+    expect(projectNames(backup)).toContain("Live");
+  }, 60_000);
+});
+
+describe("A4 (red team p1, L-1) and A5: a delivered product connection is on the name", () => {
+  it("A4: removeDatabaseFiles answers false while a WAL product connection is open; the files stay and its later write is at the name", async () => {
+    const w = world();
+    const opener = new Opener(w.sandbox, w.databasePath, "writable", "default");
+    expect(opener.read("opened")).toMatchObject({ opened: true });
+    const before = readdirSync(w.root)
+      .filter((name) => name.startsWith("work-intelligence.sqlite"))
+      .sort();
+
+    expect(removeDatabaseFiles(w.databasePath, () => true)).toBe(false);
+
+    expect(
+      readdirSync(w.root)
+        .filter((name) => name.startsWith("work-intelligence.sqlite"))
+        .sort(),
+    ).toEqual(before);
+    expect(opener.go().wrote).toBe("ok");
+    await opener.exited();
+    expect(projectNames(w.databasePath)).toEqual(["AMarker", "Live"]);
+  }, 60_000);
+
+  it.each(["read-only", "writable"] as const)(
+    "A5: an idle %s WAL connection: the restore answers in use with nothing moved, no kept set",
+    async (kind) => {
+      const w = world();
+      const opener = new Opener(w.sandbox, w.databasePath, kind, "default");
+      expect(opener.read("opened")).toEqual({ opened: true, names: ["Live"] });
+      let error: { code?: string; previousKeptAs?: string } | undefined;
+      try {
+        w.restore();
+      } catch (caught) {
+        error = caught as typeof error;
+      }
+      expect(error?.code).toBe("RESTORE_DATABASE_IN_USE");
+      expect(error?.previousKeptAs).toBeUndefined();
+      expect(readdirSync(w.root).filter((name) => name.includes(".replaced-"))).toEqual([]);
+      expect(opener.go().names).toEqual(kind === "writable" ? ["AMarker", "Live"] : ["Live"]);
+      await opener.exited();
+    },
+    60_000,
+  );
+});
+
+describe("A7, A8: connections of this process", () => {
+  it("A7: two connections and an export store open at once; the restore is refused until the last one closes", () => {
+    const w = world();
+    const first = openDatabaseConnection(w.databasePath);
+    const second = openDatabaseConnection(w.databasePath);
+    const exporter = new BackupExportStore(w.databasePath, { expectedSchemaVersion: LATEST_SCHEMA_VERSION });
+    expect(first.prepare("SELECT count(*) AS n FROM projects").get()).toEqual({ n: 1 });
+    expect(second.prepare("SELECT count(*) AS n FROM projects").get()).toEqual({ n: 1 });
+    for (const close of [() => first.close(), () => exporter.close()]) {
+      expect(codeOf(w.restore)).toBe("RESTORE_DATABASE_IN_USE");
+      close();
+    }
+    expect(codeOf(w.restore)).toBe("RESTORE_DATABASE_IN_USE");
+    second.close();
+    expect(codeOf(w.restore)).toBe("restored");
+    expect(projectNames(w.databasePath)).toEqual(["Apiary", "Beehive"]);
+  });
+
+  it("A8: a restore or a removal of the name this process has open: in use or false, and nothing moves", () => {
+    const w = world();
+    const store = new WorkIntelligenceStore(w.databasePath);
+    try {
+      const before = readdirSync(w.root).sort();
+      expect(codeOf(w.restore)).toBe("RESTORE_DATABASE_IN_USE");
+      expect(removeDatabaseFiles(w.databasePath, () => true)).toBe(false);
+      expect(readdirSync(w.root).sort()).toEqual(before);
+      expect(store.listProjects().map((project) => project.name)).toEqual(["Live"]);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe("A9: what a restore opens under its own X", () => {
+  it("opens the name itself, a kept set of it and its staging copy without waiting on itself", () => {
+    const w = world();
+    const kept = `${w.databasePath}.replaced-20261210T000000Z-0badc0de`;
+    const copy = new DatabaseSync(w.databasePath);
+    copy.exec(`VACUUM INTO '${kept}'`);
+    copy.close();
+    const staging = join(w.root, `.wi-${process.pid}-00000000-0000-4000-8000-000000000000.tmp`);
+    mkdirSync(staging);
+    const staged = join(staging, "work-intelligence.sqlite");
+    const stager = new DatabaseSync(w.databasePath);
+    stager.exec(`VACUUM INTO '${staged}'`);
+    stager.close();
+    const started = performance.now();
+    const read = holdDatabaseName(w.databasePath, 0, () =>
+      [w.databasePath, kept, staged].map((path) => {
+        const db = openDatabaseConnection(path, { busyTimeoutMs: 5_000 });
+        try {
+          return (db.prepare("SELECT name FROM projects").all() as Array<{ name: string }>)[0]?.name;
+        } finally {
+          db.close();
+        }
+      }),
+    );
+    expect(read).toEqual({ done: ["Live", "Live", "Live"] });
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(readdirSync(staging).filter((name) => name.endsWith(".name-lock"))).toEqual([]);
+  });
+
+  it("a worker thread of the same process, with its own module instance, is held off the name while X is held", async () => {
+    const w = world();
+    const bundle = join(w.root, "database-open.bundle.mjs");
+    buildSync({
+      entryPoints: [join(REPOSITORY_ROOT, "packages/storage/src/database-open.ts")],
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      outfile: bundle,
+      alias: {
+        "@work-intelligence/shared/database-path": join(REPOSITORY_ROOT, "packages/shared/src/database-path.ts"),
+      },
+      logLevel: "silent",
+    });
+    const script = join(w.root, "worker.mjs");
+    writeFileSync(
+      script,
+      `import { workerData, parentPort } from "node:worker_threads";
+       const { openAttached } = await import(workerData.bundle);
+       try { openAttached(workerData.path, { readOnly: true }).close(); parentPort.postMessage("opened"); }
+       catch (error) { parentPort.postMessage("failed " + (error.errcode & 0xff)); }`,
+    );
+    const inWorker = () =>
+      new Promise<string>((resolve, reject) => {
+        const worker = new Worker(script, { workerData: { bundle, path: w.databasePath } });
+        worker.once("message", (message) => {
+          resolve(String(message));
+          void worker.terminate();
+        });
+        worker.once("error", reject);
+      });
+    expect(await inWorker()).toBe("opened");
+    const lock = new DatabaseSync(`${w.databasePath}.name-lock`);
+    lock.exec("BEGIN EXCLUSIVE");
+    try {
+      expect(await inWorker()).toBe("failed 5");
+    } finally {
+      lock.exec("ROLLBACK");
+      lock.close();
+    }
+    let answer: Promise<string> | undefined;
+    holdDatabaseName(w.databasePath, 0, () => {
+      answer = inWorker();
+      pause(1_000);
+    });
+    expect(await answer).toBe("failed 5");
+  }, 60_000);
+});
+
+describe("A11: an unfinished change, under one S per open", () => {
+  const sharesDuring = (run: () => void): number => {
+    const exec = vi.spyOn(DatabaseSync.prototype, "exec");
+    try {
+      run();
+    } catch {
+      // counted either way
+    }
+    const count = exec.mock.calls.filter(([sql]) => sql === "PRAGMA journal_mode = MEMORY").length;
+    exec.mockRestore();
+    return count;
+  };
+
+  it("a writable open takes S once, for its look and its open; read-only once", () => {
+    const w = world();
+    expect(sharesDuring(() => openDatabaseConnection(w.databasePath).close())).toBe(1);
+    expect(sharesDuring(() => openDatabaseConnection(w.databasePath, { readOnly: true }).close())).toBe(1);
+  });
+
+  it("a hot journal: the writable open stops with DATABASE_NEEDS_RECOVERY, the read-only open with 776, under one S each, released after", () => {
+    const w = world();
+    cutOffWrite(w.databasePath);
+    let code: unknown;
+    expect(
+      sharesDuring(() => {
+        try {
+          openDatabaseConnection(w.databasePath);
+        } catch (error) {
+          code = (error as { code?: unknown }).code;
+          throw error;
+        }
+      }),
+    ).toBe(1);
+    expect(code).toBe("DATABASE_NEEDS_RECOVERY");
+    expect(held(w.databasePath)).toBe(false);
+    let errcode: unknown;
+    try {
+      openAttached(w.databasePath, { readOnly: true });
+    } catch (error) {
+      errcode = (error as { errcode?: unknown }).errcode;
+    }
+    expect(errcode).toBe(776);
+    expect(held(w.databasePath)).toBe(false);
+    expect(existsSync(`${w.databasePath}-journal`)).toBe(true);
+  });
+});
+
+describe("A12: S waits for X against its own wait", () => {
+  it("X held 2 s, then released: a writable open waits for it and opens", async () => {
+    const w = world();
+    await actor(w.sandbox, ["x-for", w.databasePath, "2000"]);
+    const started = performance.now();
+    const db = openDatabaseConnection(w.databasePath);
+    const waited = performance.now() - started;
+    try {
+      expect(db.prepare("SELECT name FROM projects").all()).toEqual([{ name: "Live" }]);
+    } finally {
+      db.close();
+    }
+    expect(waited).toBeGreaterThanOrEqual(1_000);
+    expect(waited).toBeLessThan(4_900);
+  }, 30_000);
+
+  it("X held past 5 s: the writable open fails busy at about 5 s, one deadline", async () => {
+    const w = world();
+    await actor(w.sandbox, ["x", w.databasePath]);
+    const started = performance.now();
+    let errcode: unknown;
+    try {
+      openDatabaseConnection(w.databasePath).close();
+    } catch (error) {
+      errcode = (error as { errcode?: unknown }).errcode;
+    }
+    const waited = performance.now() - started;
+    expect(primary(errcode)).toBe(5);
+    expect(waited).toBeGreaterThanOrEqual(4_900);
+    expect(waited).toBeLessThan(6_500);
+  }, 30_000);
+});
+
+describe("A14: rule V2, a kept set whose revisions cannot be read", () => {
+  const failRevisionReadsOfKeptSets = (errcode: number, errstr: string) => {
+    const prepare = DatabaseSync.prototype.prepare;
+    vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (/change_revisions/.test(sql) && (this.location() ?? "").includes(".replaced-"))
+        throw Object.assign(new Error(errstr), { code: "ERR_SQLITE_ERROR", errcode, errstr });
+      return prepare.call(this, sql);
+    });
+  };
+
+  it.each([
+    [10, "disk I/O error", "RESTORE_FILES_LOCKED"],
+    [5, "database is locked", "RESTORE_DATABASE_IN_USE"],
+  ] as const)(
+    "errcode %i on the read: the restore stops with previousKeptAs, the set byte for byte, the name empty",
+    (errcode, errstr, expected) => {
+      const w = world("DELETE");
+      const bytes = readFileSync(w.databasePath);
+      failRevisionReadsOfKeptSets(errcode, errstr);
+      let error: { code?: string; previousKeptAs?: string } | undefined;
+      try {
+        w.restore();
+      } catch (caught) {
+        error = caught as typeof error;
+      }
+      vi.restoreAllMocks();
+      expect(error?.code).toBe(expected);
+      expect(error?.previousKeptAs).toMatch(/^work-intelligence\.sqlite\.replaced-/);
+      expect(readFileSync(join(w.root, error!.previousKeptAs!)).equals(bytes)).toBe(true);
+      expect(existsSync(w.databasePath)).toBe(false);
+      const backups = existsSync(w.backupDirectory) ? readdirSync(w.backupDirectory) : [];
+      expect(backups.filter((name) => name.endsWith(".sqlite"))).toEqual([]);
+    },
+  );
+});

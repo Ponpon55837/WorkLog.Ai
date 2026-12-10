@@ -125,13 +125,16 @@ describe("databaseFileUri", () => {
 });
 
 describe("openDatabaseConnection", () => {
+  // The name's lock file is taken before the file is touched (#659 p1x6 rule R2), so it is what an open of a missing
+  // file leaves: empty, holding no data and no lock (decision: lock files stay).
   it("never creates a missing file, writable or read-only, and leaves an orphaned journal as it is", () => {
     const directory = freshDirectory();
     const path = join(directory, "gone.sqlite");
     for (const options of [{}, { busyTimeoutMs: 0 }, { readOnly: true }]) {
       expect(() => openDatabaseConnection(path, options)).toThrow(expect.objectContaining({ errcode: 14 }));
     }
-    expect(readdirSync(directory)).toEqual([]);
+    expect(readdirSync(directory)).toEqual(["gone.sqlite.name-lock"]);
+    expect(readFileSync(join(directory, "gone.sqlite.name-lock")).length).toBe(0);
     // A journal left without its file: a plain open would make a file at the name and delete the journal.
     const source = join(directory, "source.sqlite");
     rollbackJournalDatabase(source);
@@ -160,7 +163,7 @@ describe("openDatabaseConnection", () => {
       expect(reader.prepare("SELECT sum(x) AS s FROM t").get(), name).toEqual({ s: 43 });
       reader.close();
     }
-    // Rollback-journal files, so each connection held its name's lock (rule U): the lock file's name is encoded too.
+    // Each connection held its name's lock (rule R2, every journal mode): the lock file's name is encoded too.
     expect(readdirSync(directory).sort()).toEqual(names.flatMap((name) => [name, `${name}.name-lock`]).sort());
   });
 
@@ -288,9 +291,36 @@ describe("openWriteLock", () => {
     expect(rows(path)).toBe(before);
   });
 
-  it("refuses a missing file and creates nothing", () => {
+  it("refuses a missing file at its first acquire and creates nothing but the name's lock file", () => {
     const directory = freshDirectory();
-    expect(() => openWriteLock(join(directory, "gone.sqlite"), 50)).toThrow(expect.objectContaining({ errcode: 14 }));
+    const lock = openWriteLock(join(directory, "gone.sqlite"), 50);
     expect(readdirSync(directory)).toEqual([]);
+    try {
+      expect(() => lock.acquire()).toThrow(expect.objectContaining({ errcode: 14 }));
+    } finally {
+      lock.release();
+    }
+    expect(readdirSync(directory)).toEqual(["gone.sqlite.name-lock"]);
+  });
+
+  // #659 p1x6 A10: opening touches nothing; S on the name comes at the first acquire, so X held by a restore reads as
+  // "not yet" (false), never as a file that cannot be written; held, the writer's S keeps X off the name.
+  it("answers false, not a failure, while X is held on the name; holding the lock, it holds S and X cannot be had", () => {
+    const path = join(freshDirectory(), "named.sqlite");
+    rollbackJournalDatabase(path);
+    const exclusive = new DatabaseSync(`${path}.name-lock`);
+    exclusive.exec("BEGIN EXCLUSIVE");
+    const lock = openWriteLock(path, 50);
+    try {
+      expect(lock.acquire()).toBe(false);
+      exclusive.exec("ROLLBACK");
+      expect(lock.acquire()).toBe(true);
+      expect(() => exclusive.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE")).toThrow(/locked|busy/i);
+    } finally {
+      lock.release();
+    }
+    if (exclusive.isTransaction) exclusive.exec("ROLLBACK");
+    exclusive.exec("BEGIN EXCLUSIVE; ROLLBACK");
+    exclusive.close();
   });
 });

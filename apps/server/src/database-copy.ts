@@ -70,7 +70,7 @@ export async function copyDatabaseConsistently(
   let published: FileIdentityResult;
   try {
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    // The open reads first (rule I5): a hot journal beside the source answers it with SQLITE_READONLY_ROLLBACK, which
+    // The read-only open reads the header at once: a hot journal beside the source answers it with SQLITE_READONLY_ROLLBACK, which
     // the copy's own error would report only as a read-only database (#677).
     database = openDatabaseConnection(source, { readOnly: true });
     // The target becomes a database's name, so it is published as one: under its name lock, never over a file (#659 M-r2).
