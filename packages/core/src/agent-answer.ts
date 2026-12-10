@@ -1,0 +1,73 @@
+import type { OutstandingItem } from "./index.js";
+import { INSTANT_LAYOUT } from "./instant.js";
+import { KEYSET_CURSOR_SHAPES, cursorLength, type KeysetCursorShape } from "./keyset-cursor.js";
+
+/**
+ * B: the size of one Agent answer, in JavaScript characters of its serialized JSON. It comes from outside the repository
+ * (what an Agent client takes in one tool result), so it is the one constant of budget paging; every list derives its
+ * page from it (`k = max{ j <= L : F + w1 + ... + wj <= B }`, `k >= 1`) and its `limit` bound from it (`L`).
+ */
+export const AGENT_ANSWER_CHARACTERS = 24_000;
+
+/** The length of a value's JSON, which the MCP returns as the text of its answer. */
+export function serializedLength(value: unknown): number {
+  return JSON.stringify(value).length;
+}
+
+/** What frames a list answer's items, beside its outcome and completeness: the project of a scoped read, a first page's total. */
+export interface ListFrame {
+  project?: { id: string; name: string };
+  total?: number;
+}
+
+/**
+ * F: an answer without its items, at the longest cursor its list can write and the longer partial reason, minus the
+ * one separator its first item does not take (each item's weight counts its separator).
+ */
+export function listFrameLength(outcome: string, shape: KeysetCursorShape, frame: ListFrame = {}): number {
+  return (
+    serializedLength({
+      outcome,
+      ...(frame.project ? { project: frame.project } : {}),
+      items: [],
+      completeness: { state: "partial", reason: "response_budget", nextCursor: "x".repeat(cursorLength(shape)) },
+      ...(frame.total === undefined ? {} : { total: frame.total }),
+    }) - 1
+  );
+}
+
+/** w: an item's size in the answer, with the separator before it. */
+export function itemWeight(item: unknown): number {
+  return serializedLength(item) + 1;
+}
+
+/** An outstanding item as an Agent reads it: with a read's project once at the top, its items drop the project fields. */
+export type AgentOutstandingItem = (OutstandingItem | Omit<OutstandingItem, "projectId" | "projectName">) & {
+  textTruncated?: true;
+};
+
+/**
+ * The lightest item: every free string empty, times at their one stored width, the shortest status, position 0 and no
+ * optional field, with the project read once at the top. @internal test-only: exported for the test that holds the
+ * MCP's item form to it.
+ */
+export const LIGHTEST_OUTSTANDING_ITEM: Omit<OutstandingItem, "projectId" | "projectName"> = {
+  id: "",
+  sourceSessionId: "",
+  sourceSessionTitle: "",
+  sourceSessionCompletedAt: INSTANT_LAYOUT,
+  position: 0,
+  text: "",
+  status: "pending",
+  createdAt: INSTANT_LAYOUT,
+  updatedAt: INSTANT_LAYOUT,
+};
+
+/**
+ * L = floor((B - F) / w_min): more items than this cannot fit one answer, so it is the only bound `limit` needs. F is
+ * the smallest frame (no project, no total), w_min the lightest item.
+ */
+export const OUTSTANDING_ITEMS_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS - listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds)) /
+    itemWeight(LIGHTEST_OUTSTANDING_ITEM),
+);

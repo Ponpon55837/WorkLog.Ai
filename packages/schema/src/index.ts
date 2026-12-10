@@ -41,6 +41,7 @@ import {
   SESSION_DECISION_ORIGINS,
   SESSION_DECISION_REVIEW_STATUSES,
   OUTSTANDING_ITEM_STATUSES,
+  OUTSTANDING_ITEMS_PAGE_LIMIT,
   OUTSTANDING_ITEM_CLOSED_BY,
   AGENT_REVIEW_REQUEST_STATUSES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
@@ -526,9 +527,16 @@ export const outstandingItemListQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(0).max(100).default(20),
 });
 
+/**
+ * The Agent's walk of the items: by cursor only. `limit` is at most L = floor((B - F) / w_min), the most items one
+ * answer can hold (`OUTSTANDING_ITEMS_PAGE_LIMIT`); without it a page is filled up to the answer's budget.
+ */
 export const mcpOutstandingItemListQuerySchema = outstandingItemListQuerySchema
-  .omit({ projectId: true, pageSize: true })
-  .extend({ pageSize: z.coerce.number().int().min(1).max(5).default(5) })
+  .omit({ projectId: true, page: true, pageSize: true })
+  .extend({
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+    limit: z.coerce.number().int().min(1).max(OUTSTANDING_ITEMS_PAGE_LIMIT).optional(),
+  })
   .strict();
 
 export const updateOutstandingItemStatusInputSchema = z.object({

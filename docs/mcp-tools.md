@@ -296,10 +296,18 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 
 ## `work_list_outstanding_items`
 
-唯讀取得來源 Session 的未結項清單，可用 `projectRoot` 限定一個 tracked 專案，並以 `status` 篩選 `pending`（預設）、`completed` 或 `not_needed`；用 `page`、`pageSize` 分頁，`pageSize` 預設 5、最多 5 筆。**完整序列化後的 MCP JSON 回應上限為 30,000 個 JavaScript 字元**；必要時會截短項目文字、Session 標題、專案名稱或時間戳，並以對應的 `Truncated` 旗標標示，識別碼保持完整。若識別碼本身放不進上限，`responseBudget` 會標出該頁項目並指向 Web UI 或專案匯出；分頁資訊仍會保留。每筆 `text` 最多回傳 4,000 字元；超過時另加上 `textTruncated: true`，完整文字仍保存在 storage，並可透過 REST 匯出／匯入保留。REST 清單仍可每頁讀取最多 100 筆完整文字。每筆含 project id／名稱、來源 Session id／標題／完成時間、文字、狀態與時間戳；傳入 `projectRoot` 時專案改在頂層 `project: { id, name }` 列一次，項目不再重複（專案名稱因預算被截短的頁面維持逐筆欄位）。傳入 `projectRoot` 時先通過專案追蹤政策；未追蹤範圍會安靜回傳 `skipped`，不讀取其他專案資料。這個操作不建立、刪除或更新項目；Web UI 負責狀態管理。只有經本次工作確認完成的 pending 項目，才可在 `work_finalize_session` 傳入其 id。
+唯讀取得來源 Session 的未結項清單，依項目進入清單的順序列出（舊到新）。可用 `projectRoot` 限定一個 tracked 專案，並以 `status` 篩選 `pending`（預設）、`completed` 或 `not_needed`。
+
+分頁只用游標：`completeness.state` 是 `partial` 時，把 `nextCursor` 當作 `cursor` 再讀，直到 `complete`（完整的一頁不帶 `completeness`）。整條走訪中一直符合篩選的項目恰好列出一次；讀者邊讀邊結案也不會漏項，走訪途中新增的項目會出現在後面的頁。每一頁裝到回應的上限為止（序列化後的 JSON 約 24,000 個 JavaScript 字元），所以一頁的筆數依項目長短而變，此時 `completeness.reason` 是 `response_budget`；`limit` 可以把一頁限制得更少（`page_limit`），上限由一筆最短項目能放幾筆算出。單筆項目本身就超過上限時，那一頁只放這一筆，下一頁照常往後。`total`（符合篩選的精確筆數）只在第一頁回傳。`cursor` 綁定篩選與資料庫，換了 `status`、`projectRoot` 或資料庫的 cursor 回傳 `invalid_cursor`。不再接受 `page`、`pageSize`，帶了會被拒絕，錯誤訊息指出改用 `cursor`。
+
+每筆含 project id／名稱、來源 Session id／標題／完成時間、文字、狀態與時間戳；傳入 `projectRoot` 時專案改在頂層 `project: { id, name }` 列一次，項目不再重複。每筆 `text` 最多回傳 4,000 字元；超過時另加上 `textTruncated: true`，完整文字仍保存在 storage，並可透過 REST 匯出／匯入保留。傳入 `projectRoot` 時先通過專案追蹤政策；未追蹤範圍會安靜回傳 `skipped`，不讀取其他專案資料。這個操作不建立、刪除或更新項目；Web UI 負責狀態管理。只有經本次工作確認完成的 pending 項目，才可在 `work_finalize_session` 傳入其 id。
 
 ```json
-{ "projectRoot": "C:\\work\\assistant", "status": "pending", "page": 1, "pageSize": 5 }
+{ "projectRoot": "C:\\work\\assistant", "status": "pending" }
+```
+
+```json
+{ "projectRoot": "C:\\work\\assistant", "status": "pending", "cursor": "<上一頁的 completeness.nextCursor>" }
 ```
 
 ## 未結項整理：建立、讀取與提交 operation

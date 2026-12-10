@@ -2,7 +2,9 @@ import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
 import type { Completeness, Page, ScanCompleteness } from "./query-contract.js";
+import type { ListFrame } from "./agent-answer.js";
 
+export * from "./agent-answer.js";
 export * from "./applies-to.js";
 export * from "./calendar-range.js";
 export * from "./day-boundaries.js";
@@ -380,6 +382,32 @@ export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page"
   cursor?: string;
   limit?: number;
 };
+
+/**
+ * The items' walk with each page cut by its answer's budget: `capacity` is B, `frame` gives F for what the page is framed
+ * with (the scoped read's project, the first page's total) and `weigh` an item's size in the answer.
+ */
+export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & {
+  budget?: {
+    capacity: number;
+    frame(frame: ListFrame): number;
+    weigh(item: OutstandingItem): number;
+  };
+};
+
+/**
+ * The items in walk order (arrival, oldest first): a walk that follows `completeness.nextCursor` lists every item that
+ * matched throughout it exactly once. `project` names a scoped read's project; `total` comes with the first page only.
+ */
+export type OutstandingItemWalkResult =
+  | ({
+      outcome: "outstanding_items";
+      items: OutstandingItem[];
+      completeness: Completeness;
+      timeZone?: string;
+    } & ListFrame)
+  | { outcome: "invalid_cursor"; reason: string }
+  | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
 
 /** Item IDs in ID order: an ID never changes, so a walk that follows `completeness.nextCursor` reaches every item that matched throughout the walk. */
 export type OutstandingItemIdsResult =

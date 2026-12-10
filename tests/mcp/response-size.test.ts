@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { projectDataExportSchema } from "../../packages/schema/src/index.js";
+import { AGENT_ANSWER_CHARACTERS } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
@@ -40,7 +41,7 @@ const RESPONSE_BUDGETS = {
   changedFileChangesFollowUp: 400,
   verificationGapsHint: 400,
   sessionUpdateReceipt: 1_200,
-  outstandingItemsPage: 30_000,
+  outstandingItemsPage: AGENT_ANSWER_CHARACTERS,
   outstandingCleanupContext: 24_000,
   contextWithOutstandingCleanup: 10_000,
   outstandingCleanupRequestPage: 8_000,
@@ -322,10 +323,7 @@ describe("synthetic MCP response-size baseline", () => {
     const { client, projectRoot, store } = await connectWithSyntheticHistory();
     const contextWithoutTask = await serializedMcpPayload(client, "work_get_context", { projectRoot });
     const contextWithTask = await serializedMcpPayload(client, "work_get_context", { projectRoot, task: query });
-    const outstandingItemsPage = await serializedMcpPayload(client, "work_list_outstanding_items", {
-      projectRoot,
-      pageSize: 5,
-    });
+    const outstandingItemsPage = await serializedMcpPayload(client, "work_list_outstanding_items", { projectRoot });
     const recallDefault = await serializedMcpPayload(client, "work_recall", { projectRoot, q: retrievalQuery });
     const recallFive = await serializedMcpPayload(client, "work_recall", {
       projectRoot,
@@ -372,7 +370,7 @@ describe("synthetic MCP response-size baseline", () => {
     };
     const outstandingPage = outstandingItemsPage.value as {
       items: Array<{ sourceSessionId: string; text: string; status: string }>;
-      pageInfo: { total: number };
+      total: number;
     };
     const sourceSessionIds = new Set(store.listSessions().map((session) => session.id));
 
@@ -417,7 +415,7 @@ describe("synthetic MCP response-size baseline", () => {
       ),
     ).toBe(true);
     expect(defaultContext.pendingOutstandingItems.every((item) => !item.textTruncated)).toBe(true);
-    expect(outstandingPage.pageInfo.total).toBe(4);
+    expect(outstandingPage.total).toBe(4);
     expect(outstandingPage.items).toHaveLength(4);
     expect(outstandingPage.items.every((item) => item.status === "pending" && item.text === longOpenItem)).toBe(true);
     expect(outstandingItemsPage.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingItemsPage);
@@ -543,22 +541,25 @@ describe("synthetic MCP response-size baseline", () => {
     };
     const fullListPage = await serializedMcpPayload(client, "work_list_outstanding_items", {
       projectRoot,
-      pageSize: 5,
+      limit: 5,
     });
     const fullList = fullListPage.value as {
       items: Array<{ id: string; sourceSessionId: string; text: string; status: string }>;
-      pageInfo: { total: number };
+      total: number;
     };
     const defaultListPage = await serializedMcpPayload(client, "work_list_outstanding_items", { projectRoot });
-    const defaultList = defaultListPage.value as { items: Array<{ id: string }>; pageInfo: { total: number } };
+    const defaultList = defaultListPage.value as {
+      items: Array<{ id: string }>;
+      total: number;
+      completeness: { state: string; reason?: string };
+    };
     const completedListPage = await serializedMcpPayload(client, "work_list_outstanding_items", {
       projectRoot,
       status: "completed",
-      pageSize: 5,
     });
     const completedList = completedListPage.value as {
       items: Array<{ id: string; text: string; status: string }>;
-      pageInfo: { total: number };
+      total: number;
     };
 
     expect(context.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.contextWithoutTask);
@@ -581,17 +582,20 @@ describe("synthetic MCP response-size baseline", () => {
     expect(contextValue.omitted?.some((section) => section.section === "pendingOutstandingItems")).toBe(true);
     expect(contextValue.omitted?.some((section) => section.readWith === "work_list_outstanding_items")).toBe(true);
     expect(fullText.length).toBeGreaterThanOrEqual(3_900);
-    expect(fullList.pageInfo.total).toBe(8);
+    expect(fullList.total).toBe(8);
     expect(fullList.items).toHaveLength(5);
     expect(fullList.items.every((item) => item.status === "pending" && item.text === fullText)).toBe(true);
     expect(fullList.items.every((item) => item.sourceSessionId.length > 0)).toBe(true);
     console.info(`Max MCP outstanding-item page size: ${fullListPage.length} UTF-16 code units`);
     expect(fullListPage.length).toBeGreaterThan(20_000);
     expect(fullListPage.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingItemsPage);
-    expect(defaultList.pageInfo.total).toBe(8);
+    // Without a limit the page holds what the answer fits: five 4,000-character items, then the budget cuts it.
+    expect(defaultList.total).toBe(8);
     expect(defaultList.items).toHaveLength(5);
+    expect(defaultList.completeness).toMatchObject({ state: "partial", reason: "response_budget" });
+    expect(defaultListPage.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingItemsPage);
     expect(completedList).toMatchObject({
-      pageInfo: { total: 1 },
+      total: 1,
       items: [expect.objectContaining({ id: completedItemId, text: fullText, status: "completed" })],
     });
   });
@@ -1644,12 +1648,12 @@ describe("synthetic MCP response-size baseline", () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     cleanups.push(() => client.close());
 
-    const page = await serializedMcpPayload(client, "work_list_outstanding_items", { projectRoot, pageSize: 5 });
+    const page = await serializedMcpPayload(client, "work_list_outstanding_items", { projectRoot });
     const payload = page.value as {
       items: Array<{ text: string; textTruncated?: boolean }>;
-      pageInfo: { total: number };
+      total: number;
     };
-    expect(payload.pageInfo.total).toBe(5);
+    expect(payload.total).toBe(5);
     expect(payload.items).toHaveLength(5);
     expect(
       payload.items.every(
@@ -1659,7 +1663,7 @@ describe("synthetic MCP response-size baseline", () => {
     expect(page.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingItemsPage);
   });
 
-  it("bounds oversized serialized metadata and marks shortened display fields", async () => {
+  it("returns an item whose stored metadata alone exceeds the answer alone, and moves past it", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-oversized-item-metadata-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = new WorkIntelligenceStore(":memory:");
@@ -1700,38 +1704,32 @@ describe("synthetic MCP response-size baseline", () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     cleanups.push(() => client.close());
 
-    const page = await serializedMcpPayload(client, "work_list_outstanding_items", { projectRoot, pageSize: 5 });
-    const payload = page.value as {
-      items: Array<{
-        projectName: string;
-        projectNameTruncated?: boolean;
-        sourceSessionTitle: string;
-        sourceSessionTitleTruncated?: boolean;
-        text: string;
-        textTruncated?: boolean;
-      }>;
-    };
-
-    expect(page.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingItemsPage);
-    expect(payload.items).toHaveLength(5);
-    expect(
-      payload.items.every(
-        (item) =>
-          item.text.length <= fullText.length &&
-          (item.text.length === fullText.length
-            ? item.textTruncated === undefined
-            : item.text.endsWith("…") && item.textTruncated === true),
-      ),
-    ).toBe(true);
-    expect(
-      payload.items.every(
-        (item) =>
-          item.projectName.length < oversizedMetadata.length &&
-          item.projectNameTruncated === true &&
-          item.sourceSessionTitle.length < oversizedMetadata.length &&
-          item.sourceSessionTitleTruncated === true,
-      ),
-    ).toBe(true);
+    // A page always holds its first item (otherwise the cursor could not move), so an item that does not fit an empty
+    // answer comes alone, whole: the answer is then F + w1, bounded by the field limits, not shortened or dropped.
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    for (let call = 0; call < 10; call += 1) {
+      const page = await serializedMcpPayload(client, "work_list_outstanding_items", {
+        projectRoot,
+        ...(cursor ? { cursor } : {}),
+      });
+      const payload = page.value as {
+        project: { name: string };
+        items: Array<Record<string, unknown> & { id: string; sourceSessionTitle: string }>;
+        completeness?: { state: string; nextCursor?: string };
+      };
+      expect(payload.project.name).toBe(oversizedMetadata);
+      expect(payload.items).toHaveLength(1);
+      expect(payload.items[0]!.sourceSessionTitle).toBe(oversizedMetadata);
+      expect(
+        Object.keys(payload.items[0]!).filter((key) => key.endsWith("Truncated") && key !== "textTruncated"),
+      ).toEqual([]);
+      ids.push(payload.items[0]!.id);
+      cursor = payload.completeness?.nextCursor;
+      if (!cursor) break;
+    }
+    expect(ids).toHaveLength(5);
+    expect(new Set(ids).size).toBe(5);
   });
 
   it("keeps cited-source review pointers bounded while preserving omitted counts and reasons", async () => {

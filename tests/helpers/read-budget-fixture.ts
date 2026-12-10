@@ -49,6 +49,8 @@ export interface ReadBudgetFixture {
   graphCursor: string;
   /** The second page of the graph walk of every tracked project (inside the Sessions). */
   allGraphCursor: string;
+  /** The second page of the outstanding items' walk of "Apiary", pages cut by `TEN_ROW_BUDGET`. */
+  outstandingWalkCursor: string;
   close(): void;
 }
 
@@ -61,6 +63,11 @@ export interface ReadBudgetPath {
 }
 
 const TRACKED_PROJECTS = 1 + READ_BUDGET_SIBLING_PROJECTS;
+/**
+ * An answer budget that holds ten items of weight one, with no frame: the page is cut by the budget, not by `limit`,
+ * which stays at the walk's largest, so a reader that fetched `limit` rows and trimmed them shows in the rows.
+ */
+export const TEN_ROW_BUDGET = { capacity: READ_BUDGET_PAGE_SIZE, frame: () => 0, weigh: () => 1 };
 const TIMELINE_SOURCES = 4;
 /** A graph page of ten Sessions; nodes and edges have room for all of them, so the Session limit ends the page. */
 const GRAPH_PAGE = { limit: READ_BUDGET_PAGE_SIZE, pageSize: 200, maxEdges: 400 };
@@ -148,6 +155,13 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
     run: ({ store, projectId }) => store.listOutstandingItemIds({ projectId, limit: READ_BUDGET_PAGE_SIZE }),
   },
   OUTSTANDING_LIST_PATH,
+  {
+    // A later page: the exact total comes with the first page only.
+    name: "outstanding.walk",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId, outstandingWalkCursor }) =>
+      store.walkOutstandingItems({ projectId, budget: TEN_ROW_BUDGET, cursor: outstandingWalkCursor }),
+  },
   AGENT_READS_LIST_PATH,
   {
     name: "report.presentationHistory",
@@ -544,6 +558,9 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
   const allReviewedKnowledgeCursor = secondPageCursor(
     store.listAgentReviewedKnowledge({ limit: READ_BUDGET_PAGE_SIZE }),
   );
+  const outstandingWalkCursor = secondPageCursor(
+    store.walkOutstandingItems({ projectId: project.id, budget: TEN_ROW_BUDGET }),
+  );
   return {
     store,
     root,
@@ -558,6 +575,7 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
     allCandidateCursor,
     allReviewedKnowledgeCursor,
     timelineCursor,
+    outstandingWalkCursor,
     graphCursor,
     allGraphCursor,
     close() {
