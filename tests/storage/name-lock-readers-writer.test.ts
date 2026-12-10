@@ -605,6 +605,33 @@ describe("A15, A16: rule V at the switch, whatever the replaced set holds", () =
     },
   );
 
+  /*
+   * Rule V2's cell for a name that holds side files and no database file (L-M1-4): counted as 0. A WAL without its
+   * database file may hold pages of `change_revisions`, but SQLite reads a WAL only beside its database file, so the
+   * set leaves whole under previousKeptAs, unread, and the restored file's new `database_id` keeps any reader keyed by
+   * `(database_id, revision)` from taking it for the set's revisions.
+   */
+  it("A15: only a WAL at the name, holding revisions past the source: counted as 0, kept as it was, a new id", () => {
+    const w = world();
+    const writer = new DatabaseSync(w.databasePath);
+    writer.exec("PRAGMA wal_autocheckpoint = 0");
+    writer.exec("UPDATE change_revisions SET data_revision = 500, audit_revision = 500");
+    const wal = readFileSync(`${w.databasePath}-wal`);
+    writer.close();
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${w.databasePath}${suffix}`, { force: true });
+    writeFileSync(`${w.databasePath}-wal`, wal);
+    const source = revisionsOf(w.source);
+
+    const result = w.restore();
+
+    expect(result.safetyBackup).toBeUndefined();
+    expect(result.previousKeptAs).toMatch(/^work-intelligence\.sqlite\.replaced-.*-wal$/);
+    expect(readFileSync(join(w.root, result.previousKeptAs!)).equals(wal)).toBe(true);
+    const now = revisionsOf(w.databasePath);
+    expect([now.data, now.audit]).toEqual([source.data + 1, source.audit + 1]);
+    expect(now.databaseId).not.toBe(source.databaseId);
+  });
+
   it.each(["safety backup", "previousKeptAs"] as const)(
     "A16: through the %s path, each revision is max(replaced, source) + 1 and the id is new",
     (path) => {

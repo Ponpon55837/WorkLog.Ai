@@ -1355,8 +1355,11 @@ function buildCopy(
 /**
  * Rule V1 (closed form): R_new = max(R_replaced, R_source) + 1 for `data_revision` and `audit_revision` each, and a new
  * `database_id`, so a reader keyed by `(database_id, revision)` never takes the restored file for the one it replaced.
- * `replaced` is the set actually moved off the name, read under X (`holdKept`); `undefined` only when there was none
- * or it is damaged (rule V2), counted as 0.
+ * `replaced` is the set actually moved off the name, read under X (`holdKept`); `undefined` only when there was none,
+ * it is damaged, or it holds side files and no database file (rule V2), counted as 0. A WAL without its database file
+ * may hold pages of `change_revisions`, but SQLite reads a WAL only beside its database file, so that set is kept
+ * unread (`previousKeptAs`) and the new `database_id` keeps a reader keyed by `(database_id, revision)` from taking the
+ * restored file for its continuation.
  */
 function stamp(staging: string, replaced: ChangeRevisions | undefined): void {
   const db = openDatabaseConnection(staging);
