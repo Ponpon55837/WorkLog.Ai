@@ -857,7 +857,10 @@ describe("the look for a program outside the name lock", () => {
     vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
       const at = this.location() ?? "";
       if (sql === "BEGIN EXCLUSIVE" && at.endsWith(".name-lock")) steps.push("X");
-      if (sql.includes("locking_mode = EXCLUSIVE") && at === databasePath) steps.push("look");
+      // SQLite reports the resolved path (macOS: /private/var for /var), so the database is told by its name; the kept
+      // set's lock is taken under its own name and the staging copy is never locked this way.
+      if (sql.includes("locking_mode = EXCLUSIVE") && basename(at) === basename(databasePath) && !staging.isCopy(at))
+        steps.push("look");
       exec.call(this, sql);
     });
     try {
