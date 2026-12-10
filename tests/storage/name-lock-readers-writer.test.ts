@@ -1,5 +1,14 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
@@ -23,7 +32,7 @@ import {
 } from "../helpers/restore-world.js";
 
 /*
- * #659 p1x6 M-1 (advice-p1x6 §2, §6 A1–A5, A7–A12, A14–A16; red team p1c p2, p7, p1): one readers-writer lock per database
+ * #659 p1x6 M-1 (advice-p1x6 §2, §6 A1–A5, A7–A16, A18; red team p1c p2, p7, p1): one readers-writer lock per database
  * name. Every product connection holds S from before it touches the file until its main connection closes, in every
  * journal mode; X(n) ⇒ S_count(n) = 0, so X is the one answer to "in use" for product connections. The other product
  * connections run in processes of their own (`name-lock-opener.ts`, `name-lock-actor.ts`), as they would in use.
@@ -600,4 +609,54 @@ describe("A15, A16: rule V at the switch, whatever the replaced set holds", () =
       expect(now.databaseId).not.toBe(revisionsOf(w.source).databaseId);
     },
   );
+});
+
+describe("A13, A18: what the lock and the outside look each answer for", () => {
+  it("A13: a connection opened through a link to the file or a linked folder holds S on the name it stands for, T(p)", () => {
+    // Rollback mode: an idle connection holds no lock on the database file, so only S can refuse the restore.
+    const w = world("DELETE");
+    const link = join(w.root, "alias.sqlite");
+    symlinkSync(w.databasePath, link);
+    symlinkSync(w.root, join(w.root, "linked"));
+    for (const alias of [link, join(w.root, "linked", "work-intelligence.sqlite")]) {
+      for (const readOnly of [false, true]) {
+        const db = openDatabaseConnection(alias, { readOnly });
+        db.prepare("SELECT count(*) FROM projects").get();
+        expect(codeOf(w.restore)).toBe("RESTORE_DATABASE_IN_USE");
+        db.close();
+      }
+    }
+    expect(codeOf(w.restore)).toBe("restored");
+  });
+
+  it("A18: an outside connection that takes its exclusive lock just after the swap's X is taken: in use, nothing moved", () => {
+    const w = world();
+    const atName = () => readdirSync(w.root).filter((name) => name.startsWith("work-intelligence.sqlite"));
+    const before = atName();
+    const exec = DatabaseSync.prototype.exec;
+    let exclusive = 0;
+    let outside: DatabaseSync | undefined;
+    vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
+      exec.call(this, sql);
+      // The first X is the early look's, the second the swap's.
+      if (sql === "BEGIN EXCLUSIVE" && (this.location() ?? "").endsWith(".name-lock") && ++exclusive === 2) {
+        outside = new DatabaseSync(w.databasePath);
+        outside.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+      }
+    });
+    let error: { code?: string; previousKeptAs?: string } | undefined;
+    try {
+      w.restore();
+    } catch (caught) {
+      error = caught as typeof error;
+    } finally {
+      vi.restoreAllMocks();
+      outside?.close();
+    }
+    expect(exclusive).toBe(2);
+    expect(error?.code).toBe("RESTORE_DATABASE_IN_USE");
+    expect(error?.previousKeptAs).toBeUndefined();
+    expect(atName()).toEqual(before);
+    expect(projectNames(w.databasePath)).toEqual(["Live"]);
+  });
 });
