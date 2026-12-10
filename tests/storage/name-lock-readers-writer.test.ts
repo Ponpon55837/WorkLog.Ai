@@ -16,9 +16,15 @@ import { Worker } from "node:worker_threads";
 import { buildSync } from "esbuild";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BackupExportStore } from "../../packages/storage/src/backup-export-store.js";
-import { removeDatabaseFiles, restoreDatabase } from "../../packages/storage/src/backup.js";
+import {
+  removeDatabaseFiles,
+  restoreDatabase,
+  SnapshotTargetRefusedError,
+  writeDatabaseCopy,
+} from "../../packages/storage/src/backup.js";
 import { openDatabaseConnection } from "../../packages/storage/src/database-connection.js";
-import { holdDatabaseName, openAttached } from "../../packages/storage/src/database-open.js";
+import { createDatabaseFile } from "../../packages/storage/src/database-file-permissions.js";
+import { databaseName, holdDatabaseName, openAttached } from "../../packages/storage/src/database-open.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox, REPOSITORY_ROOT } from "../helpers/old-writer-barrier.js";
@@ -167,7 +173,7 @@ function codeOf(run: () => unknown): string {
   }
 }
 
-const held = (path: string) => holdDatabaseName(path, 0, () => true) === undefined;
+const held = (path: string) => holdDatabaseName(databaseName(path), 0, () => true) === undefined;
 const primary = (errcode: unknown) => Number(errcode) & 0xff;
 
 afterEach(async () => {
@@ -374,7 +380,7 @@ describe("A9: what a restore opens under its own X", () => {
     stager.exec(`VACUUM INTO '${staged}'`);
     stager.close();
     const started = performance.now();
-    const read = holdDatabaseName(w.databasePath, 0, () =>
+    const read = holdDatabaseName(databaseName(w.databasePath), 0, () =>
       [w.databasePath, kept, staged].map((path) => {
         const db = openDatabaseConnection(path, { busyTimeoutMs: 5_000 });
         try {
@@ -430,7 +436,7 @@ describe("A9: what a restore opens under its own X", () => {
       lock.close();
     }
     let answer: Promise<string> | undefined;
-    holdDatabaseName(w.databasePath, 0, () => {
+    holdDatabaseName(databaseName(w.databasePath), 0, () => {
       answer = inWorker();
       pause(1_000);
     });
@@ -647,7 +653,7 @@ describe("A13, A18: what the lock and the outside look each answer for", () => {
     let outside: DatabaseSync | undefined;
     vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
       exec.call(this, sql);
-      // The first X is the early look's, the second the swap's.
+      // The first X is the early check for a product connection, the second the swap's.
       if (sql === "BEGIN EXCLUSIVE" && (this.location() ?? "").endsWith(".name-lock") && ++exclusive === 2) {
         outside = new DatabaseSync(w.databasePath);
         outside.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
@@ -667,5 +673,111 @@ describe("A13, A18: what the lock and the outside look each answer for", () => {
     expect(error?.previousKeptAs).toBeUndefined();
     expect(atName()).toEqual(before);
     expect(projectNames(w.databasePath)).toEqual(["Live"]);
+  });
+});
+
+/*
+ * L-M1-2, L-M1-3 (red team p1d): T is made in one place. Every caller of X turns its path into a name once
+ * (`databaseName`, the only maker of a `DatabaseName`), `holdDatabaseName` takes that name as it is, and inside X files
+ * are opened by the name it hands to `run`. Each case below goes through a link at the path while a product connection
+ * holds S on the name the link stands for, so a caller that took X on the path as written would not meet that S.
+ */
+describe("one T: every X is taken on the name the path stands for, and opens inside it use that name", () => {
+  const throughLink = (w: ReturnType<typeof world>, target = w.databasePath): string => {
+    const link = join(w.root, "alias.sqlite");
+    symlinkSync(target, link);
+    return link;
+  };
+
+  it("removeDatabaseFiles through a link to the file meets the product's S: false, nothing removed", () => {
+    const w = world("DELETE");
+    const link = throughLink(w);
+    const db = openDatabaseConnection(w.databasePath);
+    try {
+      const before = readdirSync(w.root).sort();
+      expect(removeDatabaseFiles(link, () => true)).toBe(false);
+      expect(readdirSync(w.root).sort()).toEqual(before);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("a restore through a link to the file meets the product's S: in use, nothing moved", () => {
+    const w = world("DELETE");
+    const link = throughLink(w);
+    const db = openDatabaseConnection(w.databasePath, { readOnly: true });
+    try {
+      const before = readdirSync(w.root).sort();
+      expect(
+        codeOf(() =>
+          restoreDatabase({
+            source: w.source,
+            databasePath: link,
+            backupDirectory: w.backupDirectory,
+            initializeStaging,
+          }),
+        ),
+      ).toBe("RESTORE_DATABASE_IN_USE");
+      expect(readdirSync(w.root).sort()).toEqual(before);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("an export to a link to nothing meets X on the name it points to: refused in use, nothing written", () => {
+    const w = world();
+    const target = join(w.root, "copy.sqlite");
+    const link = throughLink(w, target);
+    const source = openDatabaseConnection(w.source, { readOnly: true });
+    try {
+      const refused = holdDatabaseName(databaseName(target), 0, () => {
+        try {
+          writeDatabaseCopy(source, link);
+          return "written";
+        } catch (error) {
+          return error instanceof SnapshotTargetRefusedError && /in use/.test(error.message) ? "in use" : String(error);
+        }
+      });
+      expect(refused).toEqual({ done: "in use" });
+    } finally {
+      source.close();
+    }
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it("a creation through a link to nothing meets X on the name it points to: DATABASE_BUSY, nothing made", () => {
+    const w = world();
+    const target = join(w.root, "made.sqlite");
+    const link = throughLink(w, target);
+    const created = holdDatabaseName(databaseName(target), 0, () => codeOf(() => createDatabaseFile(link)));
+    expect(created).toEqual({ done: "DATABASE_BUSY" });
+    expect(existsSync(target)).toBe(false);
+  }, 30_000);
+
+  it("X taken through a linked folder: opens by the name it hands over do not wait on it; another spelling is refused", () => {
+    const w = world();
+    const linked = join(w.root, "linked");
+    symlinkSync(w.root, linked);
+    const real = w.databasePath;
+    const started = performance.now();
+    const read = holdDatabaseName(databaseName(join(linked, "work-intelligence.sqlite")), 0, (name) => {
+      const db = openDatabaseConnection(name, { busyTimeoutMs: 5_000 });
+      let names: string[];
+      try {
+        names = (db.prepare("SELECT name FROM projects").all() as Array<{ name: string }>).map((row) => row.name);
+      } finally {
+        db.close();
+      }
+      // The same file by its real path is another string: it takes S, and this X refuses it at once.
+      let other: unknown;
+      try {
+        openDatabaseConnection(real, { readOnly: true }).close();
+      } catch (error) {
+        other = primary((error as { errcode?: unknown }).errcode);
+      }
+      return { names, other };
+    });
+    expect(read).toEqual({ done: { names: ["Live"], other: 5 } });
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });

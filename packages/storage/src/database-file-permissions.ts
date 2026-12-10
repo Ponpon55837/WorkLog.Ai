@@ -58,10 +58,10 @@ export function createDatabaseFile(
     } finally {
       db.close();
     }
-    const published = holdDatabaseName(name, DEFAULT_BUSY_TIMEOUT_MS, () => {
-      if (lstatSync(name, { throwIfNoEntry: false })) return false;
-      assertNothingLeftAt(name, backupDirectory);
-      return publishDatabaseFile(file, name);
+    const published = holdDatabaseName(name, DEFAULT_BUSY_TIMEOUT_MS, (held) => {
+      if (lstatSync(held, { throwIfNoEntry: false })) return false;
+      assertNothingLeftAt(held, backupDirectory);
+      return publishDatabaseFile(file, held);
     });
     if (!published) throw new DatabaseInitializationError("DATABASE_BUSY", DATABASE_BUSY_MESSAGE);
     return published.done;

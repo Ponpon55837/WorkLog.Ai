@@ -17,6 +17,7 @@ import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  claimFailureMessage,
   inspectDatabaseBackup,
   listDatabaseBackups,
   restoreDatabase,
@@ -37,6 +38,8 @@ const failures = vi.hoisted(() => ({
   /** The restore's copy cannot be hard-linked to the database's name (a volume without hard links). */
   link: undefined as string | undefined,
   rename: undefined as { code: string; message: string; times: number } | undefined,
+  /** The claim of the database file (its rename to `<kept>.leaving`) is refused with this errno, every time. */
+  claim: undefined as string | undefined,
   /** The error object the last refused staging rename threw, so a test can tell it from a copy. */
   renameError: undefined as unknown,
   /** Renames from a kept `.replaced-` name back to the database's own name are refused with this code. */
@@ -98,6 +101,8 @@ vi.mock("node:fs", async (importOriginal) => {
         throw failures.renameError;
       }
       const [from, to] = [String(args[0]), String(args[1])];
+      if (failures.claim && to.endsWith(".leaving"))
+        throw Object.assign(new Error(`${failures.claim}: rename refused`), { code: failures.claim });
       const goingBack = from.includes(".replaced-") && !to.includes(".replaced-");
       const sideFile = /-(journal|wal|shm)$/.test(to);
       if (failures.renameBack && goingBack && (!failures.renameBackMainOnly || !sideFile)) {
@@ -120,6 +125,7 @@ let killSpy: { mockRestore: () => void } | undefined;
 afterEach(() => {
   failures.link = undefined;
   failures.rename = undefined;
+  failures.claim = undefined;
   failures.renameError = undefined;
   failures.renameBack = undefined;
   failures.renameBackMainOnly = false;
@@ -774,8 +780,8 @@ describe("a restore that cannot finish never loses data", () => {
     },
   );
 
-  // A file damaged past its first pages reads its revisions, so the first look for another user passed; one that opens
-  // it while the staging copy is made must not have the file renamed from under it.
+  // A file damaged past its first pages reads its revisions; one that opens it while the staging copy is made is seen by
+  // the one look for another user, under the swap's X, and must not have the file renamed from under it.
   it("looks again for another user before keeping a damaged database under the new name", () => {
     const { store, databasePath, snapshot } = fixture();
     closeStore(store);
@@ -835,5 +841,88 @@ describe("a restore that cannot finish never loses data", () => {
       holder.close();
     }
     expect(readdirSync(dirname(databasePath)).some((name) => name.includes(".replaced-"))).toBe(false);
+  });
+});
+
+/*
+ * Decision D3-B (L-M1-1, red team p1d): one look for a program outside the name lock, under the swap's X and before
+ * `takeAside`; the early X before the copy is built only asks whether a product connection holds the name.
+ */
+describe("the look for a program outside the name lock", () => {
+  it("runs once per restore, after the swap's X is taken and before anything moves", () => {
+    const { store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const steps: string[] = [];
+    const exec = DatabaseSync.prototype.exec;
+    vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
+      const at = this.location() ?? "";
+      if (sql === "BEGIN EXCLUSIVE" && at.endsWith(".name-lock")) steps.push("X");
+      if (sql.includes("locking_mode = EXCLUSIVE") && at === databasePath) steps.push("look");
+      exec.call(this, sql);
+    });
+    try {
+      restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(steps).toEqual(["X", "X", "look"]);
+    expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
+  });
+});
+
+/*
+ * L-M1-6 (red team p1d): a refused claim of the database file keeps `RESTORE_FILES_LOCKED`, and its words follow the
+ * rename's errno (`claimFailureMessage`): not permitted for EPERM and EACCES, held open by another program for EBUSY.
+ */
+describe("a claim of the database file that the file system refuses", () => {
+  it.each([
+    ["EPERM", /may not rename/],
+    ["EACCES", /may not rename/],
+    ["EBUSY", /open in another program/],
+  ] as const)("%s: RESTORE_FILES_LOCKED in words that match the cause, nothing moved", (code, words) => {
+    const { root, store, databasePath, snapshot } = fixture();
+    closeStore(store);
+    const before = Object.fromEntries(
+      filesAtName(databasePath).map((suffix) => [suffix, readFileSync(`${databasePath}${suffix}`).toString("base64")]),
+    );
+    failures.claim = code;
+
+    let thrown: unknown;
+    try {
+      restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(RestoreDatabaseError);
+    expect(thrown).toMatchObject({ code: "RESTORE_FILES_LOCKED", cause: { code } });
+    const { message, previousKeptAs } = thrown as RestoreDatabaseError;
+    expect(message).toMatch(words);
+    expect(message).toMatch(/nothing was changed/i);
+    if (code !== "EBUSY") expect(message).not.toMatch(/open in another program/);
+    expect(previousKeptAs).toBeUndefined();
+    failures.claim = undefined;
+    expect(
+      Object.fromEntries(
+        filesAtName(databasePath).map((suffix) => [
+          suffix,
+          readFileSync(`${databasePath}${suffix}`).toString("base64"),
+        ]),
+      ),
+    ).toEqual(before);
+    expect(readdirSync(root).some((name) => name.includes(".replaced-"))).toBe(false);
+    expect(stagingLeft(databasePath)).toEqual([]);
+  });
+
+  it("on Windows, where a file another program holds also answers EPERM or EACCES, names both causes", () => {
+    for (const code of ["EPERM", "EACCES"]) {
+      const words = claimFailureMessage({ code }, "win32");
+      expect(words).toMatch(/another program has it open/);
+      expect(words).toMatch(/may not rename/);
+    }
+    expect(claimFailureMessage({ code: "EBUSY" }, "win32")).toMatch(/open in another program/);
+    expect(claimFailureMessage({ code: "EBUSY" }, "win32")).not.toMatch(/may not rename/);
+    expect(claimFailureMessage({ code: "EROFS" }, "linux")).toMatch(/may not rename/);
+    expect(claimFailureMessage(new Error("no code"), "linux")).toMatch(/open in another program/);
   });
 });

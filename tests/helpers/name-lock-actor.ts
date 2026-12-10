@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { holdDatabaseName, openAttached } from "../../packages/storage/src/database-open.js";
+import { databaseName, holdDatabaseName, openAttached } from "../../packages/storage/src/database-open.js";
 
 // #659 M-r2 test helper: one holder of a database name's lock in a process of its own.
 //   x <path>                 holds X on the name and waits (prints "held"), until killed
@@ -13,13 +13,13 @@ const forever = (): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600_000);
 };
 if (mode === "x") {
-  holdDatabaseName(path, 0, forever);
+  holdDatabaseName(databaseName(path), 0, forever);
 } else if (mode === "s") {
   const db = openAttached(path, { readOnly: true });
   db.prepare("SELECT count(*) FROM sqlite_master").get();
   forever();
 } else if (mode === "x-then-s") {
-  holdDatabaseName(path, 0, () => {
+  holdDatabaseName(databaseName(path), 0, () => {
     process.stdout.write("held\n");
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(file));
   });
@@ -27,14 +27,14 @@ if (mode === "x") {
   db.prepare("SELECT count(*) FROM sqlite_master").get();
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600_000);
 } else if (mode === "x-for") {
-  holdDatabaseName(path, 0, () => {
+  holdDatabaseName(databaseName(path), 0, () => {
     process.stdout.write("held\n");
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(file));
   });
 } else if (mode === "count") {
   let missed = 0;
   for (let i = 0; i < Number(times); i += 1) {
-    const done = holdDatabaseName(path, 5_000, () => {
+    const done = holdDatabaseName(databaseName(path), 5_000, () => {
       writeFileSync(file!, String(Number(readFileSync(file!, "utf8")) + 1));
     });
     if (!done) missed += 1;

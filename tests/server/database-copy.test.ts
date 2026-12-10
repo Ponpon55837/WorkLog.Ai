@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { copyDatabaseConsistently, removeMadeDatabase } from "../../apps/server/src/database-copy.js";
-import { holdDatabaseName } from "../../packages/storage/src/database-open.js";
+import { databaseName, holdDatabaseName } from "../../packages/storage/src/database-open.js";
 import { readFileIdentity } from "../../packages/shared/src/file-identity.js";
 
 const directories: string[] = [];
@@ -246,7 +246,7 @@ describe("removeMadeDatabase (#659 M-r2: the App's cleanup, in the child, under 
     const path = join(directory, "work-intelligence-local.sqlite");
     writeFileSync(path, "x");
     writeFileSync(`${path}-wal`, "x");
-    const held = holdDatabaseName(path, 0, () => removeMadeDatabase(path));
+    const held = holdDatabaseName(databaseName(path), 0, () => removeMadeDatabase(path));
     expect(held).toEqual({ done: "kept" });
     expect(existsSync(path)).toBe(true);
     expect(removeMadeDatabase(path)).toBe("removed");
