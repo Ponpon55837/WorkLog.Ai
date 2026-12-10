@@ -77,6 +77,9 @@ DatabaseSync.prototype.close = function (this: DatabaseSync) {
   if (this.isOpen && preparedByProduct()) {
     let rows: number | undefined;
     try {
+      // Never wait on another process's lock at close: a product connection closed while busy (a name lock it could not
+      // take within its deadline) would otherwise wait its busy timeout again here, which the product does not do.
+      read(this, "PRAGMA busy_timeout = 0");
       const wrote = statisticsWriters.has(this) || (read(this, "SELECT total_changes() AS n") as { n: number }).n > 0;
       rows =
         wrote && read(this, "SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_stat1'")

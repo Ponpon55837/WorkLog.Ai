@@ -14,6 +14,10 @@
     "./backup-export": {
       "types": "./dist/backup-export.d.ts",
       "import": "./dist/backup-export.js"
+    },
+    "./database-open": {
+      "types": "./dist/database-open.d.ts",
+      "import": "./dist/database-open.js"
     }
   },
   "dependencies": {

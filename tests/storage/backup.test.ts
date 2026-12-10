@@ -132,10 +132,14 @@ describe("database backups", () => {
       database.close();
     }
 
-    expect(readdirSync(exportDirectory)).toEqual(["work-intelligence.sqlite"]);
+    // A path the user names is a database name: the copy is published under its name lock (#659 M-r2, decision D1).
+    expect(readdirSync(exportDirectory).sort()).toEqual([
+      "work-intelligence.sqlite",
+      "work-intelligence.sqlite.name-lock",
+    ]);
   });
 
-  it("uses the exclusive rename fallback for backup and export when hard links fail", () => {
+  it("uses the rename fallback for backup and export when hard links fail", () => {
     const { root, databasePath, store, directory } = setup();
     fileSystemFailures.link = { code: "EPERM", message: "Injected unsupported hard-link error." };
     const backup = store.createBackup();
@@ -153,7 +157,10 @@ describe("database backups", () => {
       database.close();
     }
 
-    expect(readdirSync(exportDirectory)).toEqual(["work-intelligence.sqlite"]);
+    expect(readdirSync(exportDirectory).sort()).toEqual([
+      "work-intelligence.sqlite",
+      "work-intelligence.sqlite.name-lock",
+    ]);
     expect(readdirSync(root).some((name) => name.startsWith(".wi-publish-"))).toBe(false);
   });
 

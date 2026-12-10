@@ -160,7 +160,8 @@ describe("openDatabaseConnection", () => {
       expect(reader.prepare("SELECT sum(x) AS s FROM t").get(), name).toEqual({ s: 43 });
       reader.close();
     }
-    expect(readdirSync(directory).sort()).toEqual([...names].sort());
+    // Rollback-journal files, so each connection held its name's lock (rule U): the lock file's name is encoded too.
+    expect(readdirSync(directory).sort()).toEqual(names.flatMap((name) => [name, `${name}.name-lock`]).sort());
   });
 
   // The Windows forms SQLite resolves itself: the runner's own drive reached as an administrative UNC share, and the

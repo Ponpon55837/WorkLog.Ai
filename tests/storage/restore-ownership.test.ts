@@ -1,22 +1,54 @@
 import { readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { restoreDatabase, type RestoreDatabaseResult } from "../../packages/storage/src/backup.js";
-import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox, type Waiter } from "../helpers/old-writer-barrier.js";
+import {
+  commitOnlyToWal,
+  folderBytes,
+  initializeStaging,
+  keptIds,
+  projectNames,
+  stagingLeft,
+} from "../helpers/restore-world.js";
 
-// External red team point 2: restore(A) answers success only for the copy that restore A itself built, checked and
-// published. Two restores of one database are interleaved at the swap and at a failure's cleanup, in one process (the
-// second restore runs inside the first one's `initializeStaging`) and in two real processes. Every success is checked
-// against what the database holds right after it: the source's projects, by name. A restore whose database was
-// replaced or written after its safety backup (another restore's swap, a write) refuses to swap (#659 M-r2), so what it
-// would replace is never lost: run again, it backs that database up first, as two restores one after the other.
+/*
+ * External red team point 2 and advice-p1x2 point a (#659 M-r2): two restores of one database, interleaved. A restore
+ * claims the database file by one rename and takes the name back only by a publish that never replaces a file (rules
+ * I1, I3): exactly one of two interleaved restores publishes, the other never touches the winner's database, and what
+ * either moved aside stays readable in a safety backup or a kept set. Interleaved in one process (the second restore runs
+ * whole at a rename or link of the first) and in two real processes.
+ */
 const WORKER = join(import.meta.dirname, "../helpers/migration-interruption-worker.ts");
 const BACKUP_A = ["Apiary", "Beehive"];
 const BACKUP_B = ["Cellar", "Dovecote", "Eyrie"];
+const LIVE = ["Granary", "Live"];
 const sandboxes: BarrierSandbox[] = [];
+
+const steps = vi.hoisted(() => ({
+  beforeRename: undefined as ((from: string, to: string) => void) | undefined,
+  afterRename: undefined as ((from: string, to: string) => void) | undefined,
+  beforeLink: undefined as ((from: string, to: string) => void) | undefined,
+  afterLink: undefined as ((from: string, to: string) => void) | undefined,
+}));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    renameSync: vi.fn((from: string, to: string) => {
+      steps.beforeRename?.(String(from), String(to));
+      actual.renameSync(from, to);
+      steps.afterRename?.(String(from), String(to));
+    }),
+    linkSync: vi.fn((from: string, to: string) => {
+      steps.beforeLink?.(String(from), String(to));
+      actual.linkSync(from, to);
+      steps.afterLink?.(String(from), String(to));
+    }),
+  };
+});
 
 interface World {
   readonly root: string;
@@ -46,50 +78,157 @@ function world(): World {
   const b = backupOf(root, "b", BACKUP_B);
   const store = new WorkIntelligenceStore(databasePath);
   try {
-    for (const project of ["Apiary", "Beehive", "Live"]) store.addProject(project, join(root, project.toLowerCase()));
+    for (const project of LIVE) store.addProject(project, join(root, project.toLowerCase()));
   } finally {
     store.close();
   }
   return { root, databasePath, backupDirectory: join(root, "backups"), a, b };
 }
 
-function projectNames(databasePath: string): string[] {
-  const database = new DatabaseSync(databasePath, { readOnly: true });
-  try {
-    return (database.prepare("SELECT name FROM projects ORDER BY name").all() as Array<{ name: string }>).map(
-      (row) => row.name,
-    );
-  } finally {
-    database.close();
-  }
+function restore(source: string, place: World, backupDirectory = place.backupDirectory): RestoreDatabaseResult {
+  return restoreDatabase({ source, databasePath: place.databasePath, backupDirectory, initializeStaging });
 }
 
-function initializeStaging(database: DatabaseSync): void {
-  initializeWorkIntelligenceDatabase(database, ":memory:");
+interface Outcome {
+  readonly result?: RestoreDatabaseResult;
+  readonly code?: string;
+  readonly keptAs?: string;
 }
 
-function restoreCode(run: () => unknown): string | undefined {
+function outcome(run: () => RestoreDatabaseResult): Outcome {
   try {
-    run();
+    return { result: run() };
   } catch (error) {
-    return (error as { code?: string }).code;
+    const { code, previousKeptAs } = error as { code?: string; previousKeptAs?: string };
+    return { code, keptAs: previousKeptAs };
   }
-  return undefined;
 }
 
-function restore(source: string, place: World, initialize = initializeStaging): RestoreDatabaseResult {
-  return restoreDatabase({
-    source,
-    databasePath: place.databasePath,
-    backupDirectory: place.backupDirectory,
-    initializeStaging: initialize,
+function sideFilesAtName(place: World): string[] {
+  return readdirSync(place.root).filter((name) => /^work-intelligence\.sqlite-(journal|wal|shm)$/.test(name));
+}
+
+/** Every database in the backups folder and every kept set, by the projects it holds. */
+function oldCopies(place: World): string[][] {
+  const backups = (() => {
+    try {
+      return readdirSync(place.backupDirectory).map((name) => join(place.backupDirectory, name));
+    } catch {
+      return [];
+    }
+  })();
+  const kept = readdirSync(place.root)
+    .filter((name) => /^work-intelligence\.sqlite\.replaced-[^.-]+-[0-9a-f]{8}$/.test(name))
+    .map((name) => join(place.root, name));
+  return [...backups, ...kept].map((path) => projectNames(path));
+}
+
+function hooksOff(): void {
+  steps.beforeRename = undefined;
+  steps.afterRename = undefined;
+  steps.beforeLink = undefined;
+  steps.afterLink = undefined;
+}
+
+afterEach(async () => {
+  hooksOff();
+  for (const sandbox of sandboxes.splice(0)) {
+    await sandbox.stopAll();
+    rmSync(sandbox.root, { recursive: true, force: true });
+  }
+});
+
+describe("two restores interleaved at the swap (one process)", () => {
+  // advice-p1x4 X5 in one process (replaces p1x2 2.8 case 9): A has moved the database aside and backed it up; B arrives
+  // right before A publishes. A holds the name (X), so B is refused and touches nothing; A publishes.
+  it("B arrives right before A publishes: B answers in use and changes no name or byte; A publishes and its data is kept", () => {
+    const place = world();
+    let answerB: Outcome | undefined;
+    let before: Record<string, string> | undefined;
+    let after: Record<string, string> | undefined;
+    steps.beforeLink = (_from, to) => {
+      if (to !== place.databasePath) return;
+      hooksOff();
+      before = folderBytes(place.root);
+      answerB = outcome(() => restore(place.b, place));
+      after = folderBytes(place.root);
+    };
+
+    const a = outcome(() => restore(place.a, place));
+
+    expect(answerB).toEqual({ code: "RESTORE_DATABASE_IN_USE", keptAs: undefined });
+    expect(after).toEqual(before);
+    // Read first: a read-only read of a WAL database leaves its side files.
+    const beside = sideFilesAtName(place);
+    expect(a.result?.projects).toBe(BACKUP_A.length);
+    expect(projectNames(place.databasePath)).toEqual(BACKUP_A);
+    expect(beside).toEqual([]);
+    expect(oldCopies(place)).toContainEqual(LIVE);
+    expect(stagingLeft(place.root)).toEqual([]);
   });
-}
 
-/** Staging left in the database's folder: a restore's own directory, or the shared name older versions used. */
-function stagingLeft(root: string): string[] {
-  return readdirSync(root).filter((name) => name.startsWith(".wi-") || name.includes(".restoring"));
-}
+  // The same when A has no safety backup (its backups folder cannot be created): B is still refused, A publishes and
+  // keeps the replaced set whole under its kept name (no move-back).
+  it("A without a safety backup: B arriving before the publish is refused; A publishes and keeps its set whole", () => {
+    const place = world();
+    const blocked = join(place.root, "not-a-folder");
+    writeFileSync(blocked, "a file where the backups folder would be");
+    let answerB: Outcome | undefined;
+    steps.beforeLink = (_from, to) => {
+      if (to !== place.databasePath) return;
+      hooksOff();
+      answerB = outcome(() => restore(place.b, place));
+    };
+
+    const a = outcome(() => restore(place.a, place, join(blocked, "backups")));
+
+    expect(answerB?.code).toBe("RESTORE_DATABASE_IN_USE");
+    expect(projectNames(place.databasePath)).toEqual(BACKUP_A);
+    expect(a.result?.previousKeptAs).toMatch(/^work-intelligence\.sqlite\.replaced-\d{8}T\d{6}Z-[0-9a-f]{8}$/);
+    expect(projectNames(join(place.root, a.result!.previousKeptAs!))).toEqual(LIVE);
+  });
+
+  // Case 10: B restores whole at each of A's steps after A claimed the file, then A goes on. The database has a WAL
+  // with a commit only in it when A claims the file, so the steps that move the side files happen.
+  const points: Array<[string, "rename" | "link", (place: World, from: string, to: string) => boolean]> = [
+    ["after A claimed the file", "rename", (_place, _from, to) => to.endsWith(".leaving")],
+    ["after A moved the WAL", "rename", (_place, from) => from.endsWith(".sqlite-wal")],
+    ["after A moved the shared memory", "rename", (_place, from) => from.endsWith(".sqlite-shm")],
+    ["after A closed the set", "rename", (_place, from) => from.endsWith(".leaving")],
+    ["after A's safety backup", "link", (place, _from, to) => to.startsWith(place.backupDirectory)],
+  ];
+  it.each(points)(
+    "B restores whole %s: exactly one publishes, at most one kept set, and the replaced data is readable",
+    (_name, kind, point) => {
+      const place = world();
+      steps.beforeRename = (from, to) => {
+        if (from !== place.databasePath || !to.endsWith(".leaving")) return;
+        steps.beforeRename = undefined;
+        commitOnlyToWal(place.databasePath, "OnlyInWal");
+      };
+      let answerB: Outcome | undefined;
+      const runB = (from: string, to: string): void => {
+        if (!point(place, from, to)) return;
+        hooksOff();
+        answerB = outcome(() => restore(place.b, place));
+      };
+      if (kind === "rename") steps.afterRename = runB;
+      else steps.afterLink = runB;
+
+      const a = outcome(() => restore(place.a, place));
+      const beside = sideFilesAtName(place);
+
+      expect(answerB).toBeDefined();
+      const published = [a, answerB!].filter((answer) => answer.result !== undefined);
+      expect(published).toHaveLength(1);
+      expect(projectNames(place.databasePath)).toEqual(published[0] === a ? BACKUP_A : BACKUP_B);
+      expect(beside).toEqual([]);
+      expect(keptIds(place.root).length).toBeLessThanOrEqual(1);
+      expect(oldCopies(place)).toContainEqual([...LIVE, "OnlyInWal"]);
+      expect(stagingLeft(place.root)).toEqual([]);
+    },
+  );
+});
 
 /** A restore in its own process, stopped inside its `initializeStaging` until `tell` says "continue" or "fail". */
 async function pausedRestore(place: World, source: string, name: string) {
@@ -120,109 +259,18 @@ async function pausedRestore(place: World, source: string, name: string) {
   };
 }
 
-afterEach(async () => {
-  for (const sandbox of sandboxes.splice(0)) {
-    await sandbox.stopAll();
-    rmSync(sandbox.root, { recursive: true, force: true });
-  }
-});
-
-describe("each restore publishes only the copy it built (one process)", () => {
-  it("B runs whole, to its swap, inside A's region: B's answer is its source, and A refuses to replace B's database", () => {
-    const place = world();
-    let answerB: RestoreDatabaseResult | undefined;
-    let afterB: string[] = [];
-
-    const codeA = restoreCode(() =>
-      restore(place.a, place, (database) => {
-        initializeStaging(database);
-        answerB = restore(place.b, place);
-        afterB = projectNames(place.databasePath);
-      }),
-    );
-
-    expect(answerB?.projects).toBe(BACKUP_B.length);
-    expect(afterB).toEqual(BACKUP_B);
-    expect(codeA).toBe("RESTORE_DATABASE_IN_USE");
-    expect(projectNames(place.databasePath)).toEqual(BACKUP_B);
-    expect(stagingLeft(place.root)).toEqual([]);
-    // Run again, A backs B's database up first and then swaps: two restores one after the other.
-    const again = restore(place.a, place);
-    expect(again.projects).toBe(BACKUP_A.length);
-    expect(projectNames(place.databasePath)).toEqual(BACKUP_A);
-    expect(projectNames(join(place.backupDirectory, again.safetyBackup!))).toEqual(BACKUP_B);
-  });
-
-  it("B swaps inside A's region and a program writes to B's database: A refuses, and the write stays", () => {
-    const place = world();
-
-    const codeA = restoreCode(() =>
-      restore(place.a, place, (database) => {
-        initializeStaging(database);
-        restore(place.b, place);
-        const writer = new WorkIntelligenceStore(place.databasePath);
-        try {
-          writer.addProject("Granary", join(place.root, "granary"));
-        } finally {
-          writer.close();
-        }
-      }),
-    );
-
-    expect(codeA).toBe("RESTORE_DATABASE_IN_USE");
-    expect(projectNames(place.databasePath)).toEqual([...BACKUP_B, "Granary"]);
-    expect(stagingLeft(place.root)).toEqual([]);
-  });
-
-  it("B fails and cleans up inside A's region: A's copy is untouched and A publishes it", () => {
-    const place = world();
-    let failureB: unknown;
-
-    const answerA = restore(place.a, place, (database) => {
-      initializeStaging(database);
-      try {
-        restore(place.b, place, () => {
-          throw new Error("B stops before its swap");
-        });
-      } catch (error) {
-        failureB = error;
-      }
-    });
-
-    expect(String(failureB)).toContain("B stops before its swap");
-    expect(answerA.projects).toBe(BACKUP_A.length);
-    expect(projectNames(place.databasePath)).toEqual(BACKUP_A);
-    expect(stagingLeft(place.root)).toEqual([]);
-  });
-
-  it("A fails and cleans up inside B's region: B's copy is untouched and B publishes it", () => {
-    const place = world();
-
-    const answerB = restore(place.b, place, (database) => {
-      initializeStaging(database);
-      expect(() =>
-        restore(place.a, place, () => {
-          throw new Error("A stops before its swap");
-        }),
-      ).toThrow("A stops before its swap");
-    });
-
-    expect(answerB.projects).toBe(BACKUP_B.length);
-    expect(projectNames(place.databasePath)).toEqual(BACKUP_B);
-    expect(stagingLeft(place.root)).toEqual([]);
-  });
-});
-
-describe("each restore publishes only the copy it built (two processes)", () => {
-  it("B runs whole, to its swap, while A waits inside its region; then A refuses to replace B's database", async () => {
+describe("two restores, each building its copy while the other runs (two processes)", () => {
+  it("B finishes while A builds; A then moves B's database aside, backs it up and publishes: two restores in a row", async () => {
     const place = world();
     const restoreA = await pausedRestore(place, place.a, "a");
     const restoreB = await pausedRestore(place, place.b, "b");
 
     expect(await restoreB.tell("continue")).toMatchObject({ restored: BACKUP_B.length, failed: undefined });
     expect(projectNames(place.databasePath)).toEqual(BACKUP_B);
-    expect(await restoreA.tell("continue")).toMatchObject({ restored: undefined, code: "RESTORE_DATABASE_IN_USE" });
-    expect(projectNames(place.databasePath)).toEqual(BACKUP_B);
+    expect(await restoreA.tell("continue")).toMatchObject({ restored: BACKUP_A.length, failed: undefined });
+    expect(projectNames(place.databasePath)).toEqual(BACKUP_A);
+    expect(oldCopies(place)).toEqual(expect.arrayContaining([LIVE, BACKUP_B]));
+    expect(keptIds(place.root)).toEqual([]);
     expect(stagingLeft(place.root)).toEqual([]);
   });
 

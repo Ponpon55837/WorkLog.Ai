@@ -2,12 +2,17 @@ import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { backup, DatabaseSync } from "node:sqlite";
+import { backup } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
-import { assertNodeSqliteSupported, LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "@work-intelligence/storage";
+import {
+  assertNodeSqliteSupported,
+  LATEST_SCHEMA_VERSION,
+  openDatabaseConnection,
+  WorkIntelligenceStore,
+} from "@work-intelligence/storage";
 import { createWorkIntelligenceMcpServer } from "./server.js";
 
 type RecallConfidence = "none" | "low" | "high";
@@ -312,12 +317,12 @@ async function evaluateQuestion(client: Client, question: RecallEvaluationQuesti
 
 /** @internal test-only */
 export async function createReadOnlySnapshot(sourcePath: string, snapshotPath: string): Promise<void> {
-  const source = new DatabaseSync(sourcePath, { readOnly: true });
+  const source = openDatabaseConnection(sourcePath, { readOnly: true });
   try {
     source.prepare("PRAGMA query_only = ON").run();
     await backup(source, snapshotPath);
     chmodSync(snapshotPath, 0o600);
-    const snapshot = new DatabaseSync(snapshotPath, { readOnly: true });
+    const snapshot = openDatabaseConnection(snapshotPath, { readOnly: true });
     try {
       const integrity = snapshot.prepare("PRAGMA quick_check;").get() as { quick_check?: string } | undefined;
       if (integrity?.quick_check !== "ok") throw new Error("SQLite evaluation snapshot failed quick_check.");

@@ -100,7 +100,8 @@ export class BarrierSandbox {
   public readonly snapshotPath = join(this.root, "snapshot-before-migration.sqlite");
   private readonly children: ChildProcess[] = [];
   private readonly tsconfigPath: string;
-  private readonly loader = tsxLoaderUrl();
+  /** The tsx loader a child takes with `--import` to run the repository's TypeScript. */
+  public readonly loaderUrl = tsxLoaderUrl();
 
   public constructor() {
     mkdirSync(this.projectRoot, { recursive: true });
@@ -137,7 +138,7 @@ export class BarrierSandbox {
   }
 
   public spawnIpc(script: string, args: string[] = [], extraEnvironment: Record<string, string> = {}): Waiter {
-    const child = spawn(process.execPath, ["--import", this.loader, script, ...args], {
+    const child = spawn(process.execPath, ["--import", this.loaderUrl, script, ...args], {
       env: this.environment(extraEnvironment),
       stdio: ["ignore", "pipe", "pipe", "ipc"],
     });
@@ -194,7 +195,7 @@ export class BarrierSandbox {
   }
 
   public spawnEntry(script: string, args: string[] = [], extraEnvironment: Record<string, string> = {}): LineProcess {
-    const child = spawn(process.execPath, ["--import", this.loader, join(REPOSITORY_ROOT, script), ...args], {
+    const child = spawn(process.execPath, ["--import", this.loaderUrl, join(REPOSITORY_ROOT, script), ...args], {
       env: this.environment(extraEnvironment),
       stdio: ["pipe", "pipe", "pipe"],
     });

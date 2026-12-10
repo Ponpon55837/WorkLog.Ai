@@ -53,6 +53,10 @@ export const mcpAliases = [
     replacement: fileURLToPath(new URL("../../packages/shared/src/index.ts", import.meta.url)),
   },
   {
+    find: "@work-intelligence/storage/database-open",
+    replacement: fileURLToPath(new URL("../../packages/storage/src/database-open.ts", import.meta.url)),
+  },
+  {
     find: "@work-intelligence/storage",
     replacement: fileURLToPath(new URL("../../packages/storage/src/index.ts", import.meta.url)),
   },

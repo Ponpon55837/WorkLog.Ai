@@ -993,8 +993,10 @@ describe("a stopped upgrade leaves the file as found (M3, T3)", () => {
     expect(refusal(here.path, here.backups).code).toBe("DATABASE_UNREADABLE_TIMES");
     expect(sha(here.path)).toBe(before);
     expect(header(here.path)).toEqual([1, 1]);
+    // The empty lock file a rollback-mode connection holds S on (#659 M-r2, rule U) stays beside the database.
     expect(readdirSync(here.directory).filter((name) => name.startsWith("work-intelligence.sqlite"))).toEqual([
       "work-intelligence.sqlite",
+      "work-intelligence.sqlite.name-lock",
     ]);
     expect(backupCount(here.backups)).toBe(0);
 

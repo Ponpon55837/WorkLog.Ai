@@ -1,23 +1,34 @@
 import * as nodePath from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type { UpgradeStop } from "@work-intelligence/schema";
 import { commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
 import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
 import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
 import { defaultBackupDirectory, listDatabaseBackups } from "./backup.js";
+import { openAttached, type DatabaseConnectionOptions } from "./database-open.js";
 import { getAppliedSchemaVersions } from "./schema-migrations.js";
 import { DatabaseSchemaChangedError } from "./schema-write-gate.js";
-import { isDatabaseBusyError } from "./sqlite-errors.js";
+
+export {
+  databaseFileUri,
+  databaseName,
+  DEFAULT_BUSY_TIMEOUT_MS,
+  DEFAULT_CACHE_SIZE_KIB,
+  holdDatabaseName,
+  openWriteLock,
+  WAL_SIZE_LIMIT_BYTES,
+  type DatabaseConnectionOptions,
+  type WriteLock,
+} from "./database-open.js";
 
 /*
- * What a connection to an existing database needs without upgrading it: the one factory that constructs SQLite
- * connections to a file, its settings, the version check and the error type. A writable connection is configured here,
- * before anything else runs on it, so the WAL size limit and the other connection settings cannot be skipped; every
- * other product module imports `DatabaseSync` as a type only, which tests/storage/sqlite-connection-boundary.test.ts
- * checks (#672). Kept apart from `database-initialization.ts`, whose upgrade carries the stored time hashes and so
- * imports the services that compute them, so a read-only worker (`backup-export-store.ts`) stays out of that import
- * graph.
+ * What a connection to an existing database needs without upgrading it: the refusals before an open, the version
+ * check and the error type. How a file is opened (every `new DatabaseSync` of a file, rules I5 and U, the name lock) is
+ * `database-open.ts`, a leaf; every other product module imports `DatabaseSync` as a type only, which
+ * tests/storage/sqlite-connection-boundary.test.ts checks (#672). Kept apart from `database-initialization.ts`, whose
+ * upgrade carries the stored time hashes and so imports the services that compute them, so a read-only worker
+ * (`backup-export-store.ts`) stays out of that import graph.
  */
 
 export type DatabaseInitializationErrorCode =
@@ -52,42 +63,6 @@ export class DatabaseInitializationError extends Error {
     this.name = "DatabaseInitializationError";
     if (options?.upgrade) this.upgrade = options.upgrade;
   }
-}
-
-export const DEFAULT_CACHE_SIZE_KIB = 16_000;
-export const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
-
-/*
- * After a checkpoint has copied every frame back, the connection that starts the next write rewinds the WAL and, at
- * that commit, truncates the file to this size; without it the file keeps the size of the largest transaction until
- * the last connection closes (#672). It is a setting of the connection that rewinds, so every writable connection gets
- * it here. The value is at least the auto-checkpoint threshold (999 frames, 3.9 MiB) plus the largest routine
- * transaction measured on synthetic data (bench/wal-limit.bench.mjs; docs/architecture.md has the derivation).
- */
-export const WAL_SIZE_LIMIT_BYTES = 16 * 1024 * 1024;
-
-export interface DatabaseConnectionOptions {
-  readOnly?: boolean;
-  /**
-   * Replaces a writable connection's 5 s wait, for one that must learn at once that the file is in use; 0 means no
-   * wait. A read-only connection waits only when this is given.
-   */
-  busyTimeoutMs?: number;
-  /** A writable connection's page cache is 16 MB unless given; a read-only connection sets one only when given. */
-  cacheSizeKib?: number;
-  /** Only names the backups folder in a `DATABASE_NEEDS_RECOVERY` message; the default is the database's own. */
-  backupDirectory?: string;
-}
-
-/** What a caller needs of the settled preflight's writer: the write lock, and nothing it could run a statement on. */
-export interface WriteLock {
-  /**
-   * Takes the write lock (`BEGIN IMMEDIATE`), waiting up to the open's `attemptMs`; false while another holds it. Called
-   * until it returns true and not after.
-   */
-  acquire(): boolean;
-  /** Gives the lock back without writing (`ROLLBACK`) and closes the connection. */
-  release(): void;
 }
 
 /**
@@ -163,31 +138,6 @@ function needsRecovery(message: string, databasePath: string, backupDirectory: s
   );
 }
 
-type UriPaths = Pick<typeof nodePath, "resolve" | "sep">;
-
-/**
- * The `file:` URI SQLite opens for a path. `mode` is part of the name SQLite opens, so `rw` cannot create a file the
- * way a plain path does: a missing file answers SQLITE_CANTOPEN (14) and leaves the folder as it was. Built by hand,
- * not by `pathToFileURL`, which turns a Windows UNC path into a URI authority SQLite refuses: every segment is
- * percent-encoded (a name with `?`, `#`, `%` or `&` stays a name), a drive letter stays as SQLite's own examples write
- * it (`file:///C:/…`), a UNC path keeps its two leading slashes as part of the path (`file:////server/share/…`), and a
- * `\\?\` prefix is dropped because it is a Win32 escape, not part of the path SQLite resolves.
- * @internal test-only `paths` lets the Windows forms be checked on any platform.
- */
-export function databaseFileUri(path: string, mode: "ro" | "rw", paths: UriPaths = nodePath): string {
-  let absolute = paths.resolve(path);
-  if (paths.sep === "\\") absolute = absolute.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "");
-  const encoded = absolute
-    .split(paths.sep)
-    .map((segment, index) => (index === 0 && /^[A-Za-z]:$/.test(segment) ? segment : encodeURIComponent(segment)))
-    .join("/");
-  return `file:${encoded.startsWith("/") ? "//" : "///"}${encoded}?mode=${mode}`;
-}
-
-function waitMs(ms: number): number {
-  return Math.max(0, Math.trunc(ms));
-}
-
 /**
  * A hot rollback journal beside the file stops a writable open with `DATABASE_NEEDS_RECOVERY` and nothing written: a
  * writable connection makes SQLite apply it, and nothing can tell whether that journal belongs to this file. So SQLite
@@ -203,10 +153,8 @@ function waitMs(ms: number): number {
 function assertNoUnfinishedChange(databasePath: string, backupDirectory: string | undefined): void {
   let reader: DatabaseSync | undefined;
   try {
-    reader = openDatabaseConnection(databasePath, { readOnly: true });
-    // Reads the header page under a shared lock, where SQLite checks for a hot journal, without parsing the schema
-    // (0.1 ms here; a read of sqlite_master parses every table and trigger, about 7 ms).
-    reader.prepare("PRAGMA schema_version").get();
+    // A read-only open reads the header page under a shared lock (`attach`), where SQLite checks for a hot journal.
+    reader = openAttached(databasePath, { readOnly: true });
   } catch (error) {
     if ((error as { errcode?: unknown } | null)?.errcode === SQLITE_READONLY_ROLLBACK) {
       throw needsRecovery(UNFINISHED_CHANGE_MESSAGE, databasePath, backupDirectory);
@@ -231,64 +179,15 @@ export function assertNothingLeftAt(databasePath: string, backupDirectory?: stri
 }
 
 /**
- * The one way product code connects to a database: `":memory:"` as it is, anything else an existing file that is never
- * created here. A new database is a file made first (`createDatabaseFile`, `wx` in a private staging directory) and
- * opened afterwards, so SQLite never makes one here where a file was expected and has gone (a moved or deleted
- * database, a journal left without its file). A writable open first refuses a file with an unfinished change
- * (`assertNoUnfinishedChange`), before the connection exists and so before the page cache setting, the one setting that
- * reads the schema and so would apply a hot journal. The wait and foreign keys are constructor options, so the wait is
- * in place before anything touches the file; a writable connection then gets the WAL limit, which touches nothing, and
- * its page cache. A read-only connection gets only what the caller names.
+ * The one way product code connects to a database: `openAttached` (rules I5 and U), after refusing a writable open of a
+ * file with an unfinished change (`assertNoUnfinishedChange`), before the connection exists and so before the page cache
+ * setting, the one setting that reads the schema and so would apply a hot journal. A new database is a file made first
+ * (`createDatabaseFile`, `wx` in a private staging directory) and opened afterwards, so SQLite never makes one here where
+ * a file was expected and has gone (a moved or deleted database, a journal left without its file).
  */
 export function openDatabaseConnection(path: string, options: DatabaseConnectionOptions = {}): DatabaseSync {
-  const readOnly = options.readOnly === true;
-  if (!readOnly && path !== ":memory:") assertNoUnfinishedChange(path, options.backupDirectory);
-  const busyTimeoutMs = options.busyTimeoutMs ?? (readOnly ? 0 : DEFAULT_BUSY_TIMEOUT_MS);
-  const db = new DatabaseSync(path === ":memory:" ? path : databaseFileUri(path, readOnly ? "ro" : "rw"), {
-    readOnly,
-    timeout: waitMs(busyTimeoutMs),
-    enableForeignKeyConstraints: true,
-  });
-  try {
-    if (!readOnly) db.prepare(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`).run();
-    const cacheSizeKib = options.cacheSizeKib ?? (readOnly ? undefined : DEFAULT_CACHE_SIZE_KIB);
-    if (cacheSizeKib !== undefined) db.prepare(`PRAGMA cache_size = -${Math.trunc(cacheSizeKib)}`).run();
-  } catch (error) {
-    db.close();
-    throw error;
-  }
-  return db;
-}
-
-/**
- * The settled preflight's writer, and the only connection allowed to roll back a hot journal: the lock is all it
- * takes. It runs no statement until `acquire`, so opening it reads nothing, waits on nothing and leaves a hot journal
- * as it is; the journal is rolled back when `acquire` takes the lock. It opens only an existing file. No connection is
- * returned, so nothing that reads the schema can run on it. Throws when the file cannot be opened for writing.
- */
-export function openWriteLock(path: string, attemptMs: number): WriteLock {
-  const db = new DatabaseSync(databaseFileUri(path, "rw"), { timeout: waitMs(attemptMs) });
-  let held = false;
-  return {
-    acquire: () => {
-      try {
-        db.exec("BEGIN IMMEDIATE");
-      } catch (error) {
-        if (isDatabaseBusyError(error)) return false;
-        throw error;
-      }
-      held = true;
-      return true;
-    },
-    release: () => {
-      try {
-        if (held) db.exec("ROLLBACK");
-      } finally {
-        held = false;
-        db.close();
-      }
-    },
-  };
+  if (path !== ":memory:" && options.readOnly !== true) assertNoUnfinishedChange(path, options.backupDirectory);
+  return openAttached(path, options);
 }
 
 export function assertDatabaseSchemaVersion(db: DatabaseSync, expectedSchemaVersion: number): void {

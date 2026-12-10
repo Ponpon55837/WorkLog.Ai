@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readInstant } from "@work-intelligence/core";
+import { openAttached } from "@work-intelligence/storage/database-open";
 import { databasePathFor } from "./database-location.js";
 import { readRegularTextFile } from "./regular-file-read.js";
 
@@ -474,7 +474,7 @@ export function readTrackedRoots(): string[] {
   if (!existsSync(path)) {
     return [];
   }
-  const db = new DatabaseSync(path, { readOnly: true });
+  const db = openAttached(path, { readOnly: true });
   try {
     return (
       db.prepare("SELECT root_path FROM projects WHERE status = 'tracked'").all() as Array<{

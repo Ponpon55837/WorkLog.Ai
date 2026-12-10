@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -138,6 +138,8 @@ describe("restoreDatabase verification of the migrated staging copy", () => {
     expect(caught).toMatchObject({ code: "RESTORE_VERIFY_FAILED" });
     expect(fingerprintDatabase(databasePath)).toEqual(before);
     expect(stagingLeft(databasePath)).toEqual([]);
-    expect(readdirSync(backupDirectory)).toHaveLength(1);
+    // The copy is checked before anything of the database moves (#659 M-r2): no safety backup is written for a restore
+    // that never took the current files aside.
+    expect(existsSync(backupDirectory)).toBe(false);
   });
 });

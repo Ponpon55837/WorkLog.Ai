@@ -13,7 +13,6 @@ import {
   renameSync,
   rmSync,
   statSync,
-  truncateSync,
   unlinkSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -34,11 +33,15 @@ import {
 } from "@work-intelligence/shared";
 import {
   KEPT_SET_MARK,
+  LEAVING_MARK,
   leftoversWithoutDatabase,
+  isReservedName,
   SQLITE_SIDE_FILE_SUFFIXES,
+  stagingDirectoryOwner,
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
+import { databaseName, holdDatabaseName } from "./database-open.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -248,18 +251,43 @@ function publishNoClobber(staging: string, target: string): void {
 }
 
 /**
- * The one way a finished database file takes a database's name: never over anything already there. True when it took
- * the name; false when another process published or created a database there first. A new database
- * (`createDatabaseFile`) and a restore to a name with no database both come through here.
+ * The one way a finished database file takes a database's name, never over anything already there; called only while
+ * that name is held exclusively (X, `holdDatabaseName`), so no product process can put a file there in between. True
+ * when it took the name; false when something is there. A hard link takes the name whole or fails with EEXIST; where the
+ * volume has no hard links (FAT, exFAT, some network shares) the holder looks once more and renames. No empty
+ * placeholder is ever at the name (a reader would open it and initialize a database in it, which the rename then
+ * replaces): under X it would guard against nobody in the product, and a program outside it (rule U1-A) is the one case
+ * the look and the rename leave open on such a volume. One `link`, or one `rename`: interrupted, the file is either at
+ * the name or still in its staging directory, which the next creation or restore removes.
  */
 export function publishDatabaseFile(file: string, databasePath: string): boolean {
+  if (pathExists(databasePath)) return false;
   try {
-    publishNoClobber(file, databasePath);
+    linkSync(file, databasePath);
     return true;
   } catch (error) {
-    if (error instanceof SnapshotTargetExistsError) return false;
-    throw error;
+    if ((error as { code?: unknown } | null)?.code === "EEXIST") return false;
   }
+  if (pathExists(databasePath)) return false;
+  renameSyncWithRetry(file, databasePath);
+  return true;
+}
+
+/**
+ * Removes a database from its name, its file first and then its side files, holding the name (X) so no creation or
+ * restore can put another database there in between and lose that one's WAL (rule M). Waits for nothing: false when the
+ * name is held (in use, or a restore or creation is at work) or `isTheOne`, looked at under the hold, says the file
+ * there is not the one meant; the caller then leaves it for its next try, as it does when a removal fails.
+ */
+export function removeDatabaseFiles(databasePath: string, isTheOne: () => boolean): boolean {
+  const name = databaseName(databasePath);
+  const removed = holdDatabaseName(name, 0, () => {
+    if (!isTheOne()) return false;
+    rmSync(name, { force: true });
+    for (const suffix of SQLITE_SIDE_FILE_SUFFIXES) rmSync(`${name}${suffix}`, { force: true });
+    return true;
+  });
+  return removed?.done ?? false;
 }
 
 /**
@@ -285,10 +313,8 @@ export function cleanupOrphanedStagingDirectories(
   }
 
   for (const entry of entries) {
-    const match = /^\.wi-(\d+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i.exec(entry.name);
-    if (!match) continue;
-    const ownerProcessId = Number(match[1]);
-    if (!Number.isSafeInteger(ownerProcessId) || ownerProcessId < 1 || isProcessAlive(ownerProcessId)) continue;
+    const ownerProcessId = stagingDirectoryOwner(entry.name);
+    if (ownerProcessId === undefined || isProcessAlive(ownerProcessId)) continue;
 
     const stagingDirectory = join(directory, entry.name);
     try {
@@ -302,8 +328,44 @@ export function cleanupOrphanedStagingDirectories(
 }
 
 /**
- * VACUUM INTO gives a consistent copy even while other connections write through WAL. With `retarget`, a target taken
- * by another process is replaced by the next name and the already verified copy is published again; returns the path.
+ * A verified copy of `db` in a private staging directory beside `target` (the same disk, so it can be published by a
+ * link or a rename): VACUUM INTO gives a consistent copy even while other connections write through WAL. The caller
+ * publishes it and removes the directory.
+ */
+function stageSnapshot(
+  db: DatabaseSync,
+  target: string,
+  verifySnapshot: (path: string, label: string) => void,
+): { directory: string; file: string } {
+  const targetDirectory = dirname(target);
+  cleanupOrphanedStagingDirectories(targetDirectory);
+  const directory = join(targetDirectory, stagingDirectoryName());
+  mkdirSync(directory, { mode: 0o700 });
+  const file = join(directory, "snapshot.sqlite");
+  try {
+    db.prepare("VACUUM INTO ?").run(file);
+    // The private staging directory protects the file while it is created; chmod it before publication.
+    chmodSync(file, 0o600);
+    verifySnapshot(file, "The snapshot");
+  } catch (error) {
+    removeStaging(directory);
+    throw error;
+  }
+  return { directory, file };
+}
+
+function removeStaging(directory: string): void {
+  try {
+    rmSync(directory, { recursive: true, force: true });
+  } catch {
+    // An orphaned staging directory is not a valid backup or database name, so it is harmless.
+  }
+}
+
+/**
+ * A snapshot at a name the product makes for it (a backup, the API's export in its private transfer folder), which no
+ * product process opens as a database. With `retarget`, a target taken by another process is replaced by the next name
+ * and the already verified copy is published again; returns the path.
  */
 export function writeSnapshot(
   db: DatabaseSync,
@@ -321,20 +383,12 @@ export function writeSnapshot(
   while (pathExists(published)) {
     moveToNextTarget(new SnapshotTargetExistsError());
   }
-  const targetDirectory = dirname(published);
-  cleanupOrphanedStagingDirectories(targetDirectory);
-  const stagingDirectory = join(targetDirectory, stagingDirectoryName());
-  mkdirSync(stagingDirectory, { mode: 0o700 });
-  const staging = join(stagingDirectory, "snapshot.sqlite");
+  const staged = stageSnapshot(db, published, verifySnapshot);
   try {
-    db.prepare("VACUUM INTO ?").run(staging);
-    // The private staging directory protects the file while it is created; chmod it before publication.
-    chmodSync(staging, 0o600);
-    verifySnapshot(staging, "The snapshot");
     for (;;) {
       try {
         // Prefer a hard link; an exclusive target reservation makes the rename fallback no-clobber.
-        publishNoClobber(staging, published);
+        publishNoClobber(staged.file, published);
         return published;
       } catch (error) {
         if (!(error instanceof SnapshotTargetExistsError)) throw error;
@@ -342,17 +396,70 @@ export function writeSnapshot(
       }
     }
   } finally {
-    try {
-      rmSync(stagingDirectory, { recursive: true, force: true });
-    } catch {
-      // An orphaned staging directory is not a valid backup name, so it is harmless.
+    removeStaging(staged.directory);
+  }
+}
+
+/** A database copy was not published at its target: the name is held, is reserved, or has a set left at it. */
+export class SnapshotTargetRefusedError extends Error {
+  public constructor(message: string) {
+    super(message);
+    this.name = "SnapshotTargetRefusedError";
+  }
+}
+
+/**
+ * A copy of `db` at a path the user names (`db:export <path>`, the App's copy to a local disk), which is a name a
+ * database can be opened or restored at, so it is published as a database name is (#659 M-r2, decision D1): the copy
+ * is made and verified outside the lock; then, holding the name (X on `lock(T(target))`, no wait), nothing is there,
+ * no set is left there (a restore interrupted at it, side files), and `publishDatabaseFile` puts it there whole, never
+ * over a file. A reserved name is refused before anything is made, so no lock file appears beside it. Returns the name
+ * it took, `T(target)`.
+ */
+export function writeDatabaseCopy(
+  db: DatabaseSync,
+  target: string,
+  verifySnapshot: (path: string, label: string) => void = assertHealthy,
+): string {
+  const name = databaseName(target);
+  if (isReservedName(name)) {
+    throw new SnapshotTargetRefusedError(
+      `"${basename(name)}" is a name kept for the files beside a database (a lock, side file or kept set); choose another name.`,
+    );
+  }
+  if (pathExists(name)) throw new SnapshotTargetExistsError();
+  const staged = stageSnapshot(db, name, verifySnapshot);
+  try {
+    const published = holdDatabaseName(name, 0, () => {
+      if (pathExists(name)) throw new SnapshotTargetExistsError();
+      if (leftoversWithoutDatabase(name)) {
+        throw new SnapshotTargetRefusedError(
+          `Files of an unfinished restore or a database's side files are at "${basename(name)}"; nothing was written there. Restore that database first, or choose another name.`,
+        );
+      }
+      if (!publishDatabaseFile(staged.file, name)) throw new SnapshotTargetExistsError();
+      return name;
+    });
+    if (!published) {
+      throw new SnapshotTargetRefusedError(
+        `"${basename(name)}" is in use, or a restore or creation of a database there is in progress; nothing was written there.`,
+      );
     }
+    return published.done;
+  } finally {
+    removeStaging(staged.directory);
   }
 }
 
 export interface ExportOptions {
   /** False for a staging copy read once and removed: SQLite then skips the fsyncs that are most of `VACUUM INTO`. */
   readonly durable?: boolean;
+  /**
+   * True for a target in a folder of the product's own that only it reads (the API's transfer folder): a snapshot name
+   * (`writeSnapshot`), not a database name, so no lock file beside it. Otherwise the path is the user's and the copy
+   * takes it as a database name (`writeDatabaseCopy`).
+   */
+  readonly privateTarget?: boolean;
 }
 
 function withoutSync<T>(db: DatabaseSync, run: () => T): T {
@@ -368,9 +475,9 @@ function withoutSync<T>(db: DatabaseSync, run: () => T): T {
 }
 
 export function exportDatabase(db: DatabaseSync, target: string, options: ExportOptions = {}): { bytes: number } {
-  if (options.durable === false) withoutSync(db, () => writeSnapshot(db, target));
-  else writeSnapshot(db, target);
-  return { bytes: statSync(target).size };
+  const write = (): string => (options.privateTarget ? writeSnapshot(db, target) : writeDatabaseCopy(db, target));
+  const published = options.durable === false ? withoutSync(db, write) : write();
+  return { bytes: statSync(published).size };
 }
 
 /**
@@ -871,26 +978,27 @@ function inspectSnapshot(source: string): { schemaVersion: number; projects: num
 }
 
 const IN_USE_MESSAGE = "The database is in use. Stop the API server and close Agents first.";
+const NAME_HELD_MESSAGE =
+  "The database is in use, or another restore or the creation of this database is in progress. Stop the API server and close Agents, wait for the other restore to finish, check the database, and restore again.";
 
 function inUseError(): RestoreDatabaseError {
   return new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", IN_USE_MESSAGE);
 }
 
 /**
- * Only a lock means another program has the file open (`isDatabaseBusyError`). Any other failure is the file's own and
- * goes up unchanged, never "stop the API server": a file with an unfinished change (`DATABASE_NEEDS_RECOVERY`, from the
- * factory's look before it opens for writing), a file that is not a database (#677).
+ * Whether another connection holds the file, by the lock alone (`isDatabaseBusyError`), with no wait. Any other failure
+ * is the file's own (a file with an unfinished change, `DATABASE_NEEDS_RECOVERY` from the factory's look before it opens
+ * for writing; a file that is not a database; nothing there), never "stop the API server" (#677): such a file leaves
+ * whole with its set, and the restore never depends on it being readable.
  */
 function isInUse(databasePath: string): boolean {
-  // No wait: a busy lock is the answer, whether the open's settings or the lock itself meets it.
   let probe: DatabaseSync | undefined;
   try {
     probe = openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
     probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
     return false;
   } catch (error) {
-    if (isDatabaseBusyError(error)) return true;
-    throw error;
+    return isDatabaseBusyError(error);
   } finally {
     probe?.close();
   }
@@ -951,9 +1059,10 @@ function assertRestoredCopyHealthy(db: DatabaseSync): void {
 }
 
 /**
- * Reads the database being replaced once, without writing (#677): its revisions, or `undefined` when it cannot be read
- * (a hot rollback journal beside it, a damaged file, not a database). A writable connection would make SQLite apply such
- * a journal, which may not even be this file's, so an unreadable file is never opened for writing here.
+ * Reads a kept set's revisions once, without writing (#677) and without its lock: its revisions; `undefined` when it
+ * cannot be read (a hot rollback journal beside it, a damaged file, not a database), which a writable connection would
+ * make SQLite apply; `RESTORE_DATABASE_IN_USE` when another connection holds it exclusively, since its revisions are
+ * then there but unknown.
  */
 function readCurrentRevisions(databasePath: string): ChangeRevisions | undefined {
   let reader: DatabaseSync | undefined;
@@ -974,111 +1083,258 @@ function readCurrentRevisions(databasePath: string): ChangeRevisions | undefined
 
 const LOCKED_MESSAGE =
   "The current database's files are held by another program (an antivirus scanner or an indexer). Try again in a moment.";
-/** The database file moves first and comes back last: it is never at a name without the journal that belongs to it. */
-const SET_FORWARD = ["", ...SQLITE_SIDE_FILE_SUFFIXES] as const;
-const SET_BACKWARD = [...SQLITE_SIDE_FILE_SUFFIXES, ""] as const;
-
 /**
- * The kept name to report: the database file when it is there, else the first side file that is (its name then ends in
- * that side file's suffix, which is how a reader tells that only side files were kept).
+ * What a kept set is made of, after its name (#659 M-r2, `takeAside`): the database file, the same file while it is
+ * leaving the database's name, then the side files. The first found is the name a restore reports; a set that held only
+ * side files is reported by the first of them (its name then ends in that suffix).
  */
-function keptName(kept: string): string {
-  return basename(SET_FORWARD.map((suffix) => `${kept}${suffix}`).find((path) => existsSync(path)) ?? kept);
-}
+const KEPT_SET_SUFFIXES = ["", LEAVING_MARK, ...SQLITE_SIDE_FILE_SUFFIXES] as const;
 
-/** Moves every file of a set from one name to another in `order`, stopping at the first that will not move. True when none is left at `from`. */
-function moveSet(from: string, to: string, order: readonly string[]): boolean {
-  for (const suffix of order) {
-    if (!existsSync(`${from}${suffix}`)) continue;
-    try {
-      renameSyncWithRetry(`${from}${suffix}`, `${to}${suffix}`);
-    } catch {
-      return false;
-    }
-  }
-  return true;
+/** The name a kept set is reported by, or `undefined` once nothing of it is left (its restore backed it up and removed it). */
+function keptName(kept: string | undefined): string | undefined {
+  const found = kept === undefined ? undefined : KEPT_SET_SUFFIXES.map((suffix) => `${kept}${suffix}`).find(pathExists);
+  return found === undefined ? undefined : basename(found);
 }
 
 /**
- * Puts a set moved aside back under the database's name, all or nothing: when the database file will not go back, the
- * side files that did go back return under the kept name, so the set stays whole in one place. Answers where it is;
- * "split" only when even that second move failed.
+ * A restore that had moved the current database's files aside stops: they stay whole, unchanged, where they are, and its
+ * error names them. The database's own name is left empty; the next restore fills it (and finishes moving a set that
+ * was still leaving). A `RestoreDatabaseError` keeps its code; any other failure is reported as files that are held.
  */
-function putBack(databasePath: string, kept: string): "back" | "kept" | "split" {
-  if (moveSet(kept, databasePath, SET_BACKWARD)) return "back";
-  return moveSet(databasePath, kept, SET_FORWARD) ? "kept" : "split";
-}
-
-/** The set could not take its place or be put back: the error names where it is. */
-function keptError(databasePath: string, kept: string, where: "kept" | "split", cause: unknown): RestoreDatabaseError {
+function stoppedAfterTakingAside(error: unknown, kept: string | undefined): unknown {
   const name = keptName(kept);
+  if (name === undefined || (error instanceof RestoreDatabaseError && error.previousKeptAs)) return error;
+  if (error instanceof RestoreDatabaseError) {
+    return new RestoreDatabaseError(error.code, error.message, { cause: error.cause, previousKeptAs: name });
+  }
   return new RestoreDatabaseError(
     "RESTORE_FILES_LOCKED",
-    where === "kept"
-      ? `The current database's files could not stay under their own name and could not be put back: they are kept together, unchanged, under names starting with "${name}" in the same folder.`
-      : `The current database's files could not be put back together: the database file is kept, unchanged, as "${name}", and some of its side files (such as "-journal") are still under "${basename(databasePath)}". Rename those to start with "${name}" before anything opens them.`,
-    { cause, previousKeptAs: name },
+    `The restore did not finish. The current database's files were not changed: they are kept together under names starting with "${name}" in the same folder. Close other programs that use this database and restore again.`,
+    { cause: error, previousKeptAs: name },
+  );
+}
+
+/** Renames `from`; false when nothing is there (the set has no such file). */
+function moveIfThere(from: string, to: string): boolean {
+  try {
+    renameSyncWithRetry(from, to);
+    return true;
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/** The kept sets in the database's folder whose database file is still leaving the database's name, by full path. */
+function leavingSets(databasePath: string): string[] {
+  const prefix = `${basename(databasePath)}${KEPT_SET_MARK}`;
+  return readdirSync(dirname(databasePath))
+    .filter((name) => name.startsWith(prefix) && name.endsWith(LEAVING_MARK))
+    .map((name) => join(dirname(databasePath), name.slice(0, -LEAVING_MARK.length)));
+}
+
+function undecidable(databasePath: string, names: readonly string[]): RestoreDatabaseError {
+  return new RestoreDatabaseError(
+    "RESTORE_FILES_LOCKED",
+    `The folder holds files that cannot be told apart (${names.join(", ")}): more than one database file is leaving "${basename(databasePath)}", or one is leaving while a database is there. Nothing was moved. Do not delete these files; report this.`,
   );
 }
 
 /**
- * Moves the database that could not be read, with every side file beside it, to one new name in the same folder, so the
- * set stays whole and unchanged and nothing is copied. A rename that fails puts the set back, before anything was
- * replaced. A stop between two renames can still leave the journal at the old name without its file: usually for
- * microseconds, but each rename can wait out a lock for the sum of `renameSyncWithRetry`'s delays (about 0.75 s, an
- * antivirus scanner on Windows), and a failure passes several in a row (the journal's, the database file's way back,
- * then the side files' move to the kept name): about 1.5 s when the file goes back, 2.25 s or more when it does not.
- * Nothing records that, and the next restore keeps that journal under a name of its own.
+ * Moves everything at the database's name (its file, then each side file) to one kept set in the same folder, and
+ * answers that set's name, or `undefined` when nothing was there (#659 M-r2). Called only while the restore holds the
+ * name (X, rule M), so it is the only process moving these names. Files only ever leave the name; nothing is ever moved
+ * back (rule I3), so no failure here can replace or split a set.
+ *
+ * The names are closed forms of one id τ: `kept(τ) = <db>.replaced-τ`, the database file's name while it leaves is
+ * `kept(τ).leaving`, a side file's is `kept(τ) + suffix`. The rename of the database file to `leaving(τ)` records in a
+ * name that the set is leaving (rule I1 by X: one holder at a time); while it exists the database's name holds no
+ * database file, so a side file still there belongs to τ (rule I2: under X nobody else can put a database file at the
+ * name, and SQLite makes side files only beside a file it has open there). A holder killed on the way leaves
+ * `leaving(τ)`; the next holder takes the same τ and moves the same files to the same names (ENOENT is "this set has no
+ * such file"), and the rename of `leaving(τ)` to `kept(τ)` closes the set last. Idempotent forward moves with the intent
+ * written in a name: one folder listing (O(n)), at most five renames.
+ *
+ * Refused with nothing moved: two sets leaving, or one leaving while a database file is at the name (only another
+ * program makes those), and a database file that will not move (another program holds it on Windows).
  */
-function setAsideUnreadable(databasePath: string): string {
-  const kept = `${databasePath}${KEPT_SET_MARK}${timestamp(new Date())}-${randomUUID().slice(0, 8)}`;
-  if (moveSet(databasePath, kept, SET_FORWARD)) return kept;
-  const where = putBack(databasePath, kept);
-  if (where === "back") throw new RestoreDatabaseError("RESTORE_FILES_LOCKED", LOCKED_MESSAGE);
-  throw keptError(databasePath, kept, where, undefined);
-}
-
-/** A second look for another user right before anything is moved; an error that is not a lock means nobody holds it. */
-function stillInUse(databasePath: string): boolean {
-  try {
-    return isInUse(databasePath);
-  } catch {
-    return false;
+function takeAside(databasePath: string): string | undefined {
+  const leaving = leavingSets(databasePath);
+  const there = pathExists(databasePath);
+  if (leaving.length > 1 || (leaving.length === 1 && there)) {
+    throw undecidable(
+      databasePath,
+      leaving.map((kept) => basename(`${kept}${LEAVING_MARK}`)),
+    );
   }
-}
-
-/** Nothing is removed yet: if the replacement is refused, the WAL was already checkpointed into the database. */
-function emptySideFile(path: string): boolean {
+  const kept = leaving[0] ?? `${databasePath}${KEPT_SET_MARK}${timestamp(new Date())}-${randomUUID().slice(0, 8)}`;
+  if (there) {
+    try {
+      renameSyncWithRetry(databasePath, `${kept}${LEAVING_MARK}`);
+    } catch (error) {
+      throw new RestoreDatabaseError("RESTORE_FILES_LOCKED", LOCKED_MESSAGE, { cause: error });
+    }
+  }
   try {
-    // Truncating never creates the file.
-    truncateSync(path, 0);
-    return true;
+    for (const suffix of SQLITE_SIDE_FILE_SUFFIXES) moveIfThere(`${databasePath}${suffix}`, `${kept}${suffix}`);
+    moveIfThere(`${kept}${LEAVING_MARK}`, kept);
   } catch (error) {
-    return (error as { code?: unknown } | null)?.code === "ENOENT";
+    throw stoppedAfterTakingAside(error, kept);
   }
+  return keptName(kept) === undefined ? undefined : kept;
 }
 
-function removeEmptiedSideFile(path: string): void {
+/**
+ * A kept set's revisions and, when its lock can be had, its safety backup (#659 M-r2, rules I4 and V). Opened by its
+ * kept name with no wait and locked exclusively (SQLite folds a WAL left beside it into the file on that open, since
+ * `takeAside` moved it to the same prefix): the backup then covers the whole set, and nobody can commit to it until
+ * `holder` closes, after the restore published. Without the lock (busy, an unfinished change, not a database) there is
+ * no backup and no holder; the revisions are read then without the lock, after the file left the database's name, an
+ * upper bound of what any reader of that name saw (`readCurrentRevisions`; held exclusively by another, the restore
+ * stops). A backup that cannot be written (a full disk, a read-only folder) leaves the set as it is too.
+ */
+function holdKept(
+  kept: string,
+  databasePath: string,
+  backupDirectory: string | undefined,
+): { revisions?: ChangeRevisions; safetyBackup?: string; holder?: DatabaseSync } {
+  let holder: DatabaseSync | undefined;
   try {
-    rmSync(path, { force: true });
+    holder = openDatabaseConnection(kept, { busyTimeoutMs: 0, backupDirectory });
+    holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+  } catch (error) {
+    holder?.close();
+    return { revisions: isDatabaseBusyError(error) ? readCurrentRevisions(kept) : undefined };
+  }
+  let revisions: ChangeRevisions | undefined;
+  try {
+    revisions = readChangeRevisions(holder);
+    const safetyBackup = backupDatabase(holder, databasePath, { directory: backupDirectory }).created.fileName;
+    return { revisions, safetyBackup, holder };
   } catch {
-    // Already empty, so SQLite starts from nothing beside the new file.
+    holder.close();
+    return { revisions };
   }
 }
 
 /**
- * The file a restore replaces: the one a symbolic link at `path` points to, where SQLite also keeps the side files, or
- * `path` itself. Only a link to an existing file is resolved, so any other path stays as given (a folder link such as
- * macOS's /var is left alone, and a dangling link is handled as before).
+ * Builds the restored copy at `staging` from `source` and checks it, touching nothing of the current database: copied
+ * through SQLite, not the file system, so writes still in the source's WAL are included; upgraded and remapped in one
+ * transaction; checked whole. Closed when it returns, so no WAL is left beside it.
  */
-function restoreTarget(path: string): string {
+function buildCopy(
+  source: string,
+  staging: string,
+  remap: readonly RestorePathRemap[],
+  initializeStaging: (database: DatabaseSync) => void,
+): RestoreDatabaseResult["remapped"] {
+  const remapped = { projects: 0, handoffSnapshots: 0 };
+  const reader = openDatabaseConnection(source, { readOnly: true });
   try {
-    return lstatSync(path).isSymbolicLink() && existsSync(path) ? realpathSync(path) : path;
-  } catch {
-    return path;
+    reader.prepare("VACUUM INTO ?").run(staging);
+  } finally {
+    reader.close();
+  }
+  chmodSync(staging, 0o600);
+  const db = openDatabaseConnection(staging);
+  try {
+    initializeStaging(db);
+    db.exec("BEGIN IMMEDIATE");
+    for (const entry of remap) {
+      const move = (table: string, column: string): number => {
+        const rows = db.prepare(`SELECT ${column} AS path FROM ${table} WHERE ${column} IS NOT NULL`).all() as Array<{
+          path: string;
+        }>;
+        let updated = 0;
+        for (const row of rows) {
+          const replacement = remapPathPrefix(row.path, entry);
+          if (replacement !== row.path) {
+            db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).run(replacement, row.path);
+            updated += 1;
+          }
+        }
+        return updated;
+      };
+      remapped.projects += move("projects", "root_path");
+      remapped.handoffSnapshots += move("raw_snapshots", "source_path");
+    }
+    db.exec("COMMIT");
+    assertRestoredCopyHealthy(db);
+  } finally {
+    // Closing rolls back a transaction left open; the copy is discarded with it.
+    db.close();
+  }
+  return remapped;
+}
+
+/**
+ * Rule V: each revision of the restored copy goes past both the copy's own and the replaced set's (`replaced`, read
+ * after it left the database's name; ⊥ when it could not be read, counted as 0), and the copy gets a new database id,
+ * so a reader keyed by `(database_id, revision)` never takes the restored file for the one it replaced.
+ */
+function stamp(staging: string, replaced: ChangeRevisions | undefined): void {
+  const db = openDatabaseConnection(staging);
+  try {
+    const restored = readChangeRevisions(db);
+    db.prepare(
+      `UPDATE change_revisions
+       SET database_id = ?, data_revision = ?, audit_revision = ?
+       WHERE singleton = 1`,
+    ).run(
+      randomUUID(),
+      Math.max(replaced?.dataRevision ?? 0, restored.dataRevision) + 1,
+      Math.max(replaced?.auditRevision ?? 0, restored.auditRevision) + 1,
+    );
+  } finally {
+    db.close();
   }
 }
 
+/**
+ * Puts the checked copy at the database's name after `takeAside` emptied it, and settles the set it moved: deleted only
+ * by this restore, holding the set's lock, with its safety backup written and its own copy published (rule I4); else
+ * kept where it is and reported. The name is taken only by `publishDatabaseFile`, never over a file there (rule I3): a
+ * database published there meanwhile (another restore) wins, and this restore stops in use with its set kept.
+ */
+function swapIn(
+  staging: string,
+  databasePath: string,
+  backupName: string,
+  kept: string | undefined,
+  backupDirectory: string | undefined,
+): Pick<RestoreDatabaseResult, "safetyBackup" | "previousKeptAs"> {
+  const held = kept !== undefined && pathExists(kept) ? holdKept(kept, backupName, backupDirectory) : {};
+  try {
+    stamp(staging, held.revisions);
+    if (!publishDatabaseFile(staging, databasePath)) throw inUseError();
+  } finally {
+    held.holder?.close();
+  }
+  if (kept === undefined) return {};
+  if (held.safetyBackup === undefined) return { previousKeptAs: keptName(kept) };
+  for (const suffix of KEPT_SET_SUFFIXES) {
+    try {
+      rmSync(`${kept}${suffix}`, { force: true });
+    } catch {
+      // A copy of what the safety backup holds; the restore is done.
+    }
+  }
+  return { safetyBackup: held.safetyBackup };
+}
+
+/**
+ * Replaces the database with a checked copy of `source` (#659 M-r2). In order: the source is checked; a database held
+ * by another connection is refused (`RESTORE_DATABASE_IN_USE`, nothing touched); the copy is built and checked aside,
+ * outside any lock (it may take long). Then the restore takes X on the database's name with no wait (rule M; held by
+ * another restore, a creation, or a connection under rule U: `RESTORE_DATABASE_IN_USE`, nothing touched, nothing taken
+ * over), and under it: the in-use look again, `takeAside` (finishing a set an earlier holder killed on the way left),
+ * the safety backup and stamp (`swapIn`), the publish, the kept set's removal. After `takeAside` there is no "nothing
+ * changed" outcome: the set is backed up and removed, or kept and reported (`previousKeptAs`), and a restore that stops
+ * reports where it is. The in-use looks are the product's meaning, not the safety: a connection they miss keeps its set
+ * (`holdKept` cannot lock it). A connection of this product is never handed over unattached and is never left on a name
+ * that can be swapped under it (`openAttached`, rules I5 and U); a program that opens the file directly is outside
+ * these rules (U1-A).
+ */
 export function restoreDatabase(options: {
   source: string;
   databasePath: string;
@@ -1087,9 +1343,10 @@ export function restoreDatabase(options: {
   backupDirectory?: string;
 }): RestoreDatabaseResult {
   const { source } = options;
-  // Replacing a link itself would cut the setup it stands for (#659 red team p1b L-r1). Backups keep the path as given,
-  // so they are named and placed as the store that opens that path names and places them.
-  const databasePath = restoreTarget(options.databasePath);
+  // The name the path stands for, T(p) (`databaseName`): a link at the path stays a link and the restore puts the file
+  // where it points, existing or not, under the same name lock any alias of the path takes (#659 red team p1b L-r1,
+  // M-r2). Backups keep the path as given, so they are named and placed as the store that opens that path does.
+  const databasePath = databaseName(options.databasePath);
   if (!existsSync(source)) {
     throw new RestoreDatabaseError("RESTORE_SOURCE_MISSING", "The file to restore does not exist.");
   }
@@ -1097,149 +1354,29 @@ export function restoreDatabase(options: {
     throw new RestoreDatabaseError("RESTORE_SAME_FILE", "The file to restore is the current database.");
   }
   const inspected = inspectSnapshot(source);
-  // The restore never depends on the database it replaces being readable: one that is not is kept whole under another
-  // name below instead of being backed up (#677).
-  const present = existsSync(databasePath);
-  const current = present ? readCurrentRevisions(databasePath) : undefined;
-  // Side files with no database file beside them (a stray rollback journal) leave with it too, never emptied unseen.
-  let unreadable = (present && current === undefined) || leftoversWithoutDatabase(databasePath) === "side-files";
-  if (current && isInUse(databasePath)) throw inUseError();
+  if (isInUse(databasePath)) throw inUseError();
 
-  let safetyBackup: string | undefined;
-  const previousRevisions = current ?? { databaseId: "", dataRevision: 0, auditRevision: 0 };
-  if (current) {
-    let writer: DatabaseSync | undefined;
-    try {
-      // No wait: a reader that keeps the checkpoint from finishing means the database is in use.
-      writer = openDatabaseConnection(databasePath, { busyTimeoutMs: 0, backupDirectory: options.backupDirectory });
-      safetyBackup = backupDatabase(writer, options.databasePath, { directory: options.backupDirectory }).created
-        .fileName;
-      // Everything the WAL holds goes into the database file, so the WAL beside it can be emptied before the replacement.
-      const checkpoint = writer.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy?: number } | undefined;
-      if (checkpoint?.busy) throw inUseError();
-    } catch (error) {
-      // A file damaged past its first pages reads its revisions and then fails its backup: it is kept whole instead.
-      if (isDatabaseBusyError(error)) throw inUseError();
-      const code = sqliteResultCode(error);
-      if (code !== SQLITE_CORRUPT && code !== SQLITE_NOTADB) throw error;
-      unreadable = true;
-    } finally {
-      writer?.close();
-    }
-  }
-
-  // This restore's own directory beside the database (the same disk, so the swap is a rename): its copy is built,
-  // checked and published from a name no other restore can reach, and whatever is left of it leaves with the directory.
+  // This restore's own directory beside the database (the same disk): its copy is built, checked and published from a
+  // name no other restore can reach, and whatever is left of it leaves with the directory.
   const directory = dirname(databasePath);
   cleanupOrphanedStagingDirectories(directory);
   const own = join(directory, stagingDirectoryName());
   mkdirSync(own, { mode: 0o700 });
   const staging = join(own, basename(databasePath));
   try {
-    const remapped = { projects: 0, handoffSnapshots: 0 };
-    // A leftover WAL or rollback journal would be applied to the new file, so the old side files must be neutralized,
-    // and that is settled before the replacement: if a lock keeps them from being emptied, nothing has changed yet and
-    // the restore is refused. An unreadable database leaves with its side files, so none of them is emptied.
-    const sideFiles = SQLITE_SIDE_FILE_SUFFIXES.map((suffix) => `${databasePath}${suffix}`);
-    let setAside: string | undefined;
-    // Copying through SQLite, not the file system, includes writes still in the source's WAL.
-    const reader = openDatabaseConnection(source, { readOnly: true });
-    try {
-      reader.prepare("VACUUM INTO ?").run(staging);
-    } finally {
-      reader.close();
-    }
-    chmodSync(staging, 0o600);
-    const db = openDatabaseConnection(staging);
-    try {
-      options.initializeStaging(db);
-      db.exec("BEGIN IMMEDIATE");
-      for (const entry of options.remap ?? []) {
-        const move = (table: string, column: string): number => {
-          const rows = db.prepare(`SELECT ${column} AS path FROM ${table} WHERE ${column} IS NOT NULL`).all() as Array<{
-            path: string;
-          }>;
-          let updated = 0;
-          for (const row of rows) {
-            const replacement = remapPathPrefix(row.path, entry);
-            if (replacement !== row.path) {
-              db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).run(replacement, row.path);
-              updated += 1;
-            }
-          }
-          return updated;
-        };
-        remapped.projects += move("projects", "root_path");
-        remapped.handoffSnapshots += move("raw_snapshots", "source_path");
-      }
-      const restoredRevisions = readChangeRevisions(db);
-      db.prepare(
-        `UPDATE change_revisions
-         SET database_id = ?, data_revision = ?, audit_revision = ?
-         WHERE singleton = 1`,
-      ).run(
-        randomUUID(),
-        Math.max(previousRevisions.dataRevision, restoredRevisions.dataRevision) + 1,
-        Math.max(previousRevisions.auditRevision, restoredRevisions.auditRevision) + 1,
-      );
-      db.exec("COMMIT");
-      assertRestoredCopyHealthy(db);
-    } finally {
-      // Closing rolls back a transaction left open; the copy is discarded with it.
-      db.close();
-    }
-    // The staging copy took a while: an Agent or the API may have opened the database since the first check, and
-    // emptying its WAL or moving the file from under it could drop what it writes. Look once more right before anything
-    // is touched. A look that fails for any other reason (the file is no longer a database, a folder took its name, an
-    // unfinished change) is the answer as it is. A program that wrote and closed meanwhile (a hook, a command, another
-    // restore's swap) holds nothing to see, so the revisions read before the safety backup are read again: any
-    // difference means the file is no longer the one the safety backup holds, and replacing it would lose that write.
-    if (current && (unreadable ? stillInUse(databasePath) : existsSync(databasePath) && isInUse(databasePath))) {
-      throw inUseError();
-    }
-    if (current && !unreadable) {
-      const now = readCurrentRevisions(databasePath);
-      if (!now || !sameChangeRevisions(now, current)) throw inUseError();
-    }
-    if (unreadable) setAside = setAsideUnreadable(databasePath);
-    const result: RestoreDatabaseResult = {
-      ...inspected,
-      schemaVersion: LATEST_SCHEMA_VERSION,
-      remapped,
-      ...(safetyBackup ? { safetyBackup } : {}),
-      ...(setAside ? { previousKeptAs: keptName(setAside) } : {}),
-    };
-    if (!present) {
-      // No database was there when the restore began: the restored file takes the name the way a new database does,
-      // never over one another process created meanwhile, whose side files are its own and are left alone. The set kept
-      // aside (stray side files) stays under its kept name rather than going back beside someone else's database.
-      let published: boolean;
+    const remapped = buildCopy(source, staging, options.remap ?? [], options.initializeStaging);
+    const swapped = holdDatabaseName(databasePath, 0, () => {
+      // The copy took a while: an Agent or the API may have opened the database since the first look.
+      if (isInUse(databasePath)) throw inUseError();
+      const kept = takeAside(databasePath);
       try {
-        published = publishDatabaseFile(staging, databasePath);
+        return swapIn(staging, databasePath, options.databasePath, kept, options.backupDirectory);
       } catch (error) {
-        const where = setAside ? putBack(databasePath, setAside) : "back";
-        throw setAside && where !== "back" ? keptError(databasePath, setAside, where, error) : error;
+        throw stoppedAfterTakingAside(error, kept);
       }
-      if (!published) {
-        throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", IN_USE_MESSAGE, {
-          ...(setAside ? { previousKeptAs: keptName(setAside) } : {}),
-        });
-      }
-      return result;
-    }
-    if (!sideFiles.every(emptySideFile)) {
-      throw new RestoreDatabaseError("RESTORE_FILES_LOCKED", LOCKED_MESSAGE);
-    }
-    try {
-      renameSyncWithRetry(staging, databasePath);
-    } catch (error) {
-      // A file lock (Windows EBUSY / EPERM) that outlasted the retries refuses the replacement, and a set moved aside goes
-      // back under its names. The error keeps its errno unless the set could not go back; then it names where the set is.
-      const where = setAside ? putBack(databasePath, setAside) : "back";
-      throw setAside && where !== "back" ? keptError(databasePath, setAside, where, error) : error;
-    }
-    for (const side of sideFiles) removeEmptiedSideFile(side);
-    return result;
+    });
+    if (!swapped) throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", NAME_HELD_MESSAGE);
+    return { ...inspected, schemaVersion: LATEST_SCHEMA_VERSION, remapped, ...swapped.done };
   } finally {
     try {
       rmSync(own, { recursive: true, force: true });
