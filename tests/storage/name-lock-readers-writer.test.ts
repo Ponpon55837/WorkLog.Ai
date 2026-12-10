@@ -23,7 +23,7 @@ import {
 } from "../helpers/restore-world.js";
 
 /*
- * #659 p1x6 M-1 (advice-p1x6 §2, §6 A1–A5, A7–A12, A14; red team p1c p2, p7, p1): one readers-writer lock per database
+ * #659 p1x6 M-1 (advice-p1x6 §2, §6 A1–A5, A7–A12, A14–A16; red team p1c p2, p7, p1): one readers-writer lock per database
  * name. Every product connection holds S from before it touches the file until its main connection closes, in every
  * journal mode; X(n) ⇒ S_count(n) = 0, so X is the one answer to "in use" for product connections. The other product
  * connections run in processes of their own (`name-lock-opener.ts`, `name-lock-actor.ts`), as they would in use.
@@ -540,6 +540,64 @@ describe("A14: rule V2, a kept set whose revisions cannot be read", () => {
       expect(existsSync(w.databasePath)).toBe(false);
       const backups = existsSync(w.backupDirectory) ? readdirSync(w.backupDirectory) : [];
       expect(backups.filter((name) => name.endsWith(".sqlite"))).toEqual([]);
+    },
+  );
+});
+
+describe("A15, A16: rule V at the switch, whatever the replaced set holds", () => {
+  /** Overwrites the root page of `change_revisions` with bytes that are not a b-tree page. */
+  const damageRevisionsPage = (path: string): void => {
+    const db = new DatabaseSync(path);
+    const { page_size: size } = db.prepare("PRAGMA page_size").get() as { page_size: number };
+    const { rootpage } = db.prepare("SELECT rootpage FROM sqlite_master WHERE name = 'change_revisions'").get() as {
+      rootpage: number;
+    };
+    db.close();
+    const bytes = readFileSync(path);
+    bytes.fill(0x5a, (rootpage - 1) * size, rootpage * size);
+    writeFileSync(path, bytes);
+  };
+
+  it.each([
+    ["is not a database", (path: string): void => writeFileSync(path, "not a database, only some text of its own")],
+    ["has its revisions page damaged", damageRevisionsPage],
+    ["has a hot journal", (path: string): void => void cutOffWrite(path)],
+  ] as const)(
+    "A15: the set %s: restored past the source alone with a new id, the set kept under previousKeptAs as it was",
+    (_label, damage) => {
+      const w = world("DELETE");
+      for (const suffix of ["-wal", "-shm"]) rmSync(`${w.databasePath}${suffix}`, { force: true });
+      damage(w.databasePath);
+      const bytes = readFileSync(w.databasePath);
+      const source = revisionsOf(w.source);
+
+      const result = w.restore();
+
+      expect(result.safetyBackup).toBeUndefined();
+      expect(readFileSync(join(w.root, result.previousKeptAs!)).equals(bytes)).toBe(true);
+      const now = revisionsOf(w.databasePath);
+      expect([now.data, now.audit]).toEqual([source.data + 1, source.audit + 1]);
+      expect(now.databaseId).not.toBe(source.databaseId);
+    },
+  );
+
+  it.each(["safety backup", "previousKeptAs"] as const)(
+    "A16: through the %s path, each revision is max(replaced, source) + 1 and the id is new",
+    (path) => {
+      const w = world();
+      advanceRevisions(w.source, 40, 10);
+      advanceRevisions(w.databasePath, 16, 42);
+      const replaced = revisionsOf(w.databasePath);
+      if (path === "previousKeptAs") writeFileSync(w.backupDirectory, "not a folder");
+
+      const result = w.restore();
+
+      expect(result.safetyBackup === undefined).toBe(path === "previousKeptAs");
+      expect(result.previousKeptAs === undefined).toBe(path === "safety backup");
+      const now = revisionsOf(w.databasePath);
+      expect([now.data, now.audit]).toEqual([41, 43]);
+      expect(now.databaseId).not.toBe(replaced.databaseId);
+      expect(now.databaseId).not.toBe(revisionsOf(w.source).databaseId);
     },
   );
 });

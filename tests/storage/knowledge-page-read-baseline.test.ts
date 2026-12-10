@@ -607,3 +607,169 @@ describe("a save without a token never borrows a newer baseline (#697)", () => {
     expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
   });
 });
+// advice-p1x6 M-2: a tokenless save carries a baseline over only from a unique predecessor (the heading key once in the
+// old page and once in the new, sources a subset); anything else is unknown. Sections are read by position here, since
+// the cases have equal headings.
+function world() {
+  const w = setup();
+  const list = () =>
+    (w.page().reviewSections ?? []).map(
+      (section) => `${section.heading}:${section.sources.flatMap((s) => s.reasons).join("|")}`,
+    );
+  const stored = () => {
+    const row = w.db.prepare("SELECT sections_json, sourced_through FROM knowledge_pages WHERE slug = ?").get(SLUG) as {
+      sections_json: string;
+      sourced_through: string | null;
+    };
+    return (
+      JSON.parse(row.sections_json) as Array<{ heading: string; content: string; sourcedThrough?: string | null }>
+    ).map(
+      (section) =>
+        [section.content, "sourcedThrough" in section ? section.sourcedThrough : row.sourced_through] as const,
+    );
+  };
+  const notes = (a: string, b: string): KnowledgePageSection[] => [
+    { heading: "Notes", content: a, sourceSessionIds: [w.first] },
+    { heading: "Notes", content: b, sourceSessionIds: [w.first] },
+  ];
+  /** Two "Notes" sections citing `first`; after a correction only the first is reviewed, so their baselines differ. */
+  const twoNotesFirstReviewed = () => {
+    expect(w.save("n1", { sections: notes("first v1", "second v1") }, tokenOf(w.read()))).toMatchObject({
+      outcome: "knowledge_page_saved",
+    });
+    w.correct(w.first);
+    expect(list()).toEqual(["Notes:source_updated_after_save", "Notes:source_updated_after_save"]);
+    expect(
+      w.save(
+        "n2",
+        { upsertSections: [{ heading: "Notes", content: "first v2", sourceSessionIds: [w.first] }] },
+        tokenOf(w.read()),
+      ),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(list()).toEqual(["Notes:source_updated_after_save"]);
+    const [newer, older] = stored().map(([, baseline]) => baseline);
+    expect(newer! > older!).toBe(true);
+    return { newer, older };
+  };
+  return { ...w, list, stored, notes, twoNotesFirstReviewed };
+}
+
+describe("advice-p1x6 M-2: only a unique predecessor hands its baseline on", () => {
+  it("K1 (p8): the second of two equal headings never gets the first one's newer baseline", () => {
+    const w = world();
+    w.twoNotesFirstReviewed();
+    expect(w.save("n3", { sections: w.notes("first v2", "second v1") })).toMatchObject({
+      outcome: "knowledge_page_saved",
+    });
+    expect(w.stored().map(([, baseline]) => baseline)).toEqual([null, null]);
+    expect(w.list()).toEqual(["Notes:source_state_unknown", "Notes:source_state_unknown"]);
+  });
+
+  it("K2: a heading once in the old page and twice in the new is unknown for both", () => {
+    const w = world();
+    w.correct(w.first);
+    expect(
+      w.save("s2", {
+        sections: [
+          { heading: "Hive A", content: "Frames face south (v).", sourceSessionIds: [w.first] },
+          { heading: " hive a", content: "A new claim.", sourceSessionIds: [w.first] },
+          { heading: "Hive B", content: "Supers go on in May (v).", sourceSessionIds: [w.second] },
+        ],
+      }),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    const [a1, a2, b] = w.stored();
+    expect([a1![1], a2![1]]).toEqual([null, null]);
+    expect(b![1]).not.toBeNull();
+    expect(w.list()).toEqual(["Hive A:source_state_unknown", " hive a:source_state_unknown"]);
+  });
+
+  it("K3: two equal headings swapped keep nothing (the reviewed one's baseline does not move to the other)", () => {
+    const w = world();
+    w.twoNotesFirstReviewed();
+    expect(w.save("n3", { sections: w.notes("second v1", "first v2") })).toMatchObject({
+      outcome: "knowledge_page_saved",
+    });
+    expect(w.stored().map(([, baseline]) => baseline)).toEqual([null, null]);
+  });
+
+  it("K4: one of two equal headings removed leaves the other unknown, whichever it was", () => {
+    const w = world();
+    w.twoNotesFirstReviewed();
+    expect(
+      w.save("n3", { sections: [{ heading: "Notes", content: "second v1", sourceSessionIds: [w.first] }] }),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(w.stored()).toEqual([["second v1", null]]);
+    expect(w.list()).toEqual(["Notes:source_state_unknown"]);
+  });
+
+  it("K5: a unique heading with a citation removed keeps its baseline exactly; the other section too", () => {
+    const w = world();
+    expect(
+      w.save(
+        "u2",
+        {
+          sections: [
+            { heading: "Hive A", content: "Frames face south.", sourceSessionIds: [w.first, w.second] },
+            { heading: "Hive B", content: "Supers go on in May.", sourceSessionIds: [w.second] },
+          ],
+        },
+        tokenOf(w.read()),
+      ),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    const before = w.stored().map(([, baseline]) => baseline);
+    w.correct(w.first);
+    expect(
+      w.save("u3", {
+        sections: [
+          { heading: "Hive A", content: "Frames face south.", sourceSessionIds: [w.first] },
+          { heading: "Hive B", content: "Supers go on in May.", sourceSessionIds: [w.second] },
+        ],
+      }),
+    ).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(w.stored().map(([, baseline]) => baseline)).toEqual(before);
+    expect(w.list()).toEqual(["Hive A:source_updated_after_save"]);
+  });
+
+  it("K6: a save from a read clears the unknown state of both equal headings", () => {
+    const w = world();
+    w.twoNotesFirstReviewed();
+    w.save("n3", { sections: w.notes("first v2", "second v1") });
+    expect(w.save("n4", { sections: w.notes("first v3", "second v3") }, tokenOf(w.read()))).toMatchObject({
+      outcome: "knowledge_page_saved",
+    });
+    expect(w.list()).toEqual([]);
+  });
+
+  it("K7: the counts see the headings as stored, after redaction", () => {
+    const w = world();
+    const secret = (letter: string) => `Deploy ghp_${letter.repeat(36)}`;
+    const deploy = (heading: string): KnowledgePageSection => ({
+      heading,
+      content: "Use the deploy key.",
+      sourceSessionIds: [w.first],
+    });
+    const hiveB: KnowledgePageSection = {
+      heading: "Hive B",
+      content: "Supers go on in May.",
+      sourceSessionIds: [w.second],
+    };
+    expect(w.save("r1", { sections: [deploy(secret("A")), hiveB] }, tokenOf(w.read()))).toMatchObject({
+      outcome: "knowledge_page_saved",
+    });
+    const kept = w.stored()[0]?.[1];
+    expect(kept).not.toBeNull();
+    // The same heading again: stored, it is the one redacted heading of the old page, so its baseline stays.
+    expect(w.save("r2", { sections: [deploy(secret("A")), hiveB] })).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(w.stored()[0]).toEqual(["Use the deploy key.", kept]);
+    // Two different secrets redact to one heading: twice in the new page, so both are unknown.
+    expect(w.save("r3", { sections: [deploy(secret("A")), deploy(secret("B")), hiveB] })).toMatchObject({
+      outcome: "knowledge_page_saved",
+    });
+    expect(
+      w
+        .stored()
+        .map(([, baseline]) => baseline)
+        .slice(0, 2),
+    ).toEqual([null, null]);
+  });
+});
