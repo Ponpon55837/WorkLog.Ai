@@ -196,7 +196,9 @@ function buildCases(context) {
       run: () => store.searchKnowledge({ projectId: big.id, page: 1, pageSize: PAGE }),
     },
     {
+      // Text search walks the newest matches by key and stops at the page's look-ahead row (#699 card 2).
       name: "knowledge.search.compact",
+      budget: "knowledge.search.compact",
       items: PAGE,
       run: () => store.searchKnowledgeCompactForAgent({ projectId: big.id, query: "billing", limit: PAGE }),
     },
