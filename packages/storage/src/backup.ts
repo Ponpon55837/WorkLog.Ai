@@ -1085,8 +1085,12 @@ function readCurrentRevisions(databasePath: string): ChangeRevisions | undefined
   }
 }
 
+/**
+ * The claim of the database file failed and nothing was moved. On Windows a file that is open cannot be renamed, so this
+ * is also the answer while a Work Intelligence connection has the file open but has not read it yet (no lock to see).
+ */
 const LOCKED_MESSAGE =
-  "The current database's files are held by another program (an antivirus scanner or an indexer). Try again in a moment.";
+  "The current database's file is open in another program (an antivirus scanner, an indexer, or a Work Intelligence connection that was opening it), so it could not be moved; nothing was changed. Try again in a moment.";
 /**
  * What a kept set is made of, after its name (#659 M-r2, `takeAside`): the database file, the same file while it is
  * leaving the database's name, then the side files. The first found is the name a restore reports; a set that held only

@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -83,12 +83,18 @@ const points = ["before first read", "after identity, before handover", "idle af
  * (decision D2: read-only rollback connections too). A writable open's "before first read" point comes after its
  * read-only look for an unfinished change, when in WAL mode the connection under test has already run a statement and
  * holds SQLite's shared lock, so the restore is refused there as well.
+ *
+ * Windows: before the first read A already has the database file open (SQLite opens it without FILE_SHARE_DELETE), and
+ * Windows does not rename a file that is open so. The restore's claim (the first rename of `takeAside`) fails, nothing
+ * has moved yet, and the restore stops with RESTORE_FILES_LOCKED and no `previousKeptAs`: the same refused state as
+ * RESTORE_DATABASE_IN_USE, asserted below for both.
  */
+const UNLOCKED_BEFORE_FIRST_READ = process.platform === "win32" ? "RESTORE_FILES_LOCKED" : "restored";
 const EXPECTED: Record<string, string> = {
-  "WAL/read-only/before first read": "restored",
+  "WAL/read-only/before first read": UNLOCKED_BEFORE_FIRST_READ,
   "WAL/writable/before first read": "RESTORE_DATABASE_IN_USE",
-  "DELETE/read-only/before first read": "restored",
-  "DELETE/writable/before first read": "restored",
+  "DELETE/read-only/before first read": UNLOCKED_BEFORE_FIRST_READ,
+  "DELETE/writable/before first read": UNLOCKED_BEFORE_FIRST_READ,
 };
 for (const mode of ["WAL", "DELETE"])
   for (const kind of ["read-only", "writable"])
@@ -213,7 +219,10 @@ describe("#659 M-r2: rules I5 and U over a connection's life (advice-p1x5 Y1)", 
             );
             expect(newSeesAfter).toBe(atName);
           } else {
-            // Refused: A read the old database whole and the name still holds it, with A's write when it made one.
+            // Refused with nothing moved: no kept set beside the name, none reported.
+            expect((restore as { previousKeptAs?: string }).previousKeptAs).toBeUndefined();
+            expect(readdirSync(world.root).filter((name) => name.includes(".replaced-"))).toEqual([]);
+            // A read the old database whole and the name still holds it, with A's write when it made one.
             expect(readList).toEqual(["Cellar", "Dovecote", "Live"]);
             expect(atName.split(",")).toEqual(
               kind === "writable" ? ["AMarker", "Cellar", "Dovecote", "Live"] : readList,

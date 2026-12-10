@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { restoreDatabase, type RestoreDatabaseResult } from "../../packages/storage/src/backup.js";
 import { createDatabaseFile } from "../../packages/storage/src/database-file-permissions.js";
@@ -51,7 +52,7 @@ const sandboxes: BarrierSandbox[] = [];
 const others: OtherProcess[] = [];
 const HOLD = join(import.meta.dirname, "../helpers/name-lock-hold.ts");
 const CREATE = `
-  import { createDatabaseFile } from ${JSON.stringify(join(import.meta.dirname, "../../packages/storage/src/database-file-permissions.ts"))};
+  import { createDatabaseFile } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "../../packages/storage/src/database-file-permissions.ts")).href)};
   const started = Date.now();
   try { console.log(JSON.stringify({ published: createDatabaseFile(process.argv.at(-1)), waited: Date.now() - started >= 1000 })); }
   catch (error) { console.log(JSON.stringify({ code: error.code, waited: Date.now() - started >= 4000 })); }

@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -39,6 +39,27 @@ function names(path: string): string[] {
     db.close();
   }
 }
+/**
+ * Runs the killed restore until it says it reached its point, then kills it from here: the signal it ended by, and the
+ * point it last said it reached. Killed by its parent, a process is reported with the signal on every platform.
+ */
+function killWhenReached(
+  sandbox: BarrierSandbox,
+  args: string[],
+): Promise<{ reached?: string; signal: string | null }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ["--import", sandbox.loaderUrl, KILLED, ...args], {
+      env: sandbox.environment(),
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    let out = "";
+    child.stdout!.on("data", (chunk) => {
+      out += chunk;
+      if (/^reached /m.test(out)) child.kill("SIGKILL");
+    });
+    child.once("exit", (_code, signal) => resolve({ reached: /^reached (\S+)$/m.exec(out)?.[1], signal }));
+  });
+}
 afterEach(async () => {
   for (const sandbox of sandboxes.splice(0)) {
     await sandbox.stopAll();
@@ -49,7 +70,7 @@ afterEach(async () => {
 describe("#659 M-r2: the holder is killed at each of seven points (advice-p1x5 Y5)", () => {
   it.each(POINTS)(
     "%s",
-    (point) => {
+    async (point) => {
       const sandbox = new BarrierSandbox();
       sandboxes.push(sandbox);
       const root = sandbox.root;
@@ -73,13 +94,16 @@ describe("#659 M-r2: the holder is killed at each of seven points (advice-p1x5 Y
       db.exec("INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('00000000-0000-4000-8000-0000000000aa', 'OnlyInWal', '/synthetic/wal', 'tracked', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')");
       process.kill(process.pid, "SIGKILL");`,
       ]);
-      const run = (script: string, args: string[]) =>
-        spawnSync(process.execPath, ["--import", sandbox.loaderUrl, script, ...args], {
+      const killed = await killWhenReached(sandbox, [sources[0], path, backupDirectory, point]);
+      const opened = JSON.parse(
+        spawnSync(process.execPath, ["--import", sandbox.loaderUrl, WORKER, path], {
           env: sandbox.environment(),
           encoding: "utf8",
-        });
-      const killed = run(KILLED, [sources[0], path, backupDirectory, point]);
-      const opened = JSON.parse(run(WORKER, [path]).stdout.trim().split("\n").pop() ?? "{}") as {
+        })
+          .stdout.trim()
+          .split("\n")
+          .pop() ?? "{}",
+      ) as {
         ok?: boolean;
         code?: string;
       };
@@ -110,7 +134,7 @@ describe("#659 M-r2: the holder is killed at each of seven points (advice-p1x5 Y
       for (const name of readdirSync(root)) {
         if (/\.replaced-[^.]*$/.test(name) && names(join(root, name)).includes("OnlyInWal")) where.push(mask(name));
       }
-      expect(killed.signal).toBe("SIGKILL");
+      expect(killed).toEqual({ reached: point, signal: "SIGKILL" });
       expect(opened.ok === true || opened.code === "DATABASE_NEEDS_RECOVERY").toBe(true);
       expect(restored).toMatchObject({ projects: 1 });
       expect(names(path)).toEqual(["From-b"]);

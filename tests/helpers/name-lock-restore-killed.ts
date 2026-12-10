@@ -1,14 +1,17 @@
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 
-// #659 M-r2 test helper: one whole restore in a process of its own that is killed (SIGKILL, so no handler runs and the
-// operating system takes its locks back) at one of seven points of the change it makes while holding the name.
+// #659 M-r2 test helper: one whole restore in a process of its own that stops at one of seven points of the change it
+// makes while holding the name, says so on stdout ("reached <point>") and blocks there until the test kills it (SIGKILL,
+// so no handler runs and the operating system takes its locks back). The test, not this process, sends the signal: on
+// Windows a process that ends itself is reported with an exit code and no signal, one ended by its parent with the signal.
 const [source, databasePath, backupDirectory, point] = process.argv.slice(2) as [string, string, string, string];
-const die = (at: string) => {
-  if (at !== point) return;
-  process.stdout.write(`killed at ${at}\n`);
-  process.kill(process.pid, "SIGKILL");
+const halt = (at: string) => {
+  process.stdout.write(`reached ${at}\n`);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600_000);
+};
+const die = (at: string) => {
+  if (at === point) halt(at);
 };
 const { renameSync, linkSync } = fs;
 let sideFiles = 0;
@@ -38,9 +41,7 @@ if (point === "3-one-side-file-moved") {
   holdDatabaseName(databasePath, 0, () => {
     renameSync(databasePath, `${kept}.leaving`);
     renameSync(`${databasePath}-wal`, `${kept}-wal`);
-    process.stdout.write("killed at 3-one-side-file-moved\n");
-    process.kill(process.pid, "SIGKILL");
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600_000);
+    halt(point);
   });
 }
 const { initializeWorkIntelligenceDatabase, restoreDatabase } = await import("../../packages/storage/src/index.js");
