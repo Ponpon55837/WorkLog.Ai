@@ -207,6 +207,8 @@ describe("migration 64: cleanup requests carry walk_seq", () => {
     ] as const)
       insertRequest(old, item.project_id, id, time);
     insertRequest(old, item.project_id, "r-open", at(3), "pending");
+    // The sample's roots are POSIX paths, which Windows does not take as absolute: the project gets a root of this OS.
+    old.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(directory, item.project_id);
     old
       .prepare(
         `INSERT INTO outstanding_cleanup_request_items (id, request_id, project_id, item_id, source_session_id, position,
