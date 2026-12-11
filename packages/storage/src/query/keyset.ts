@@ -22,10 +22,11 @@ export interface KeysetColumn<Row> {
 }
 
 /**
- * A walk list is for readers that must reach every row: its key is `walk_seq` alone, assigned at insert and never
- * changed, so a row that stays eligible is listed exactly once. A display list is ordered by a business time a write can
- * change, with `walk_seq` as its unique tail: each page is right for the data it reads, but a row whose time changes
- * during a walk is where its new time puts it. `keyset-callers.test.ts` keeps exhaustive readers on walk lists.
+ * A walk list is for readers that must reach every row: its key is one column, unique in the list and never changed
+ * once the row is written, so a row that stays eligible is listed exactly once. It is `walk_seq` (assigned at insert),
+ * or a frozen snapshot's `position` (written once at 0..n-1 with the snapshot, never rewritten). A display list is
+ * ordered by a business time a write can change, with `walk_seq` as its unique tail: each page is right for the data it
+ * reads, but a row whose time changes during a walk is where its new time puts it. `keyset-callers.test.ts` keeps exhaustive readers on walk lists.
  */
 type KeysetClass = "walk" | "display";
 

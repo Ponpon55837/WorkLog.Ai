@@ -1,5 +1,7 @@
 import {
   AGENT_ANSWER_CHARACTERS,
+  AGENT_REVIEW_ITEM_KINDS,
+  AGENT_REVIEW_ITEM_STATES,
   INSTANT_LAYOUT,
   KEYSET_CURSOR_SHAPES,
   KNOWLEDGE_KINDS,
@@ -14,12 +16,15 @@ import {
   answerFrameLength,
   itemWeight,
   listFrameLength,
+  type AgentReviewContextItem,
   widestCompleteness,
   type CompactKnowledgeItem,
+  type OutstandingCleanupItem,
   type CountedSources,
   type MetadataBackfillItem,
   type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
+  type OutstandingCleanupSession,
   type ReportSourcePreview,
   type ReportSynthesisRequest,
   type SessionDigest,
@@ -95,6 +100,76 @@ export const LIGHTEST_CLEANUP_REQUEST: Omit<OutstandingCleanupRequest, "projectI
 export const CLEANUP_REQUESTS_PAGE_LIMIT = Math.floor(
   (AGENT_ANSWER_CHARACTERS - listFrameLength("outstanding_cleanup_requests", KEYSET_CURSOR_SHAPES.cleanupRequests)) /
     itemWeight(LIGHTEST_CLEANUP_REQUEST),
+);
+
+/*
+ * The snapshot contexts frame their items with more than a list does (the request, the hint, a first page's blocks), so
+ * the list's frame is a lower bound of theirs and L computed from it bounds their pages too.
+ */
+
+/**
+ * The lightest item of an Agent review context: the shortest kind and state, an empty ID and no overlap; an item that is
+ * not open carries nothing else. @internal test-only: exported for the test that holds the context's items to it.
+ */
+export const LIGHTEST_REVIEW_CONTEXT_ITEM: AgentReviewContextItem = {
+  itemKind: shortestOf(AGENT_REVIEW_ITEM_KINDS) as AgentReviewContextItem["itemKind"],
+  id: "",
+  state: shortestOf(AGENT_REVIEW_ITEM_STATES) as AgentReviewContextItem["state"],
+  overlaps: [],
+};
+
+/** L of `work_get_agent_review_context`: `floor((B - F) / w_min)`. */
+export const REVIEW_CONTEXT_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS - listFrameLength("agent_review_context", KEYSET_CURSOR_SHAPES.reviewContext)) /
+    itemWeight(LIGHTEST_REVIEW_CONTEXT_ITEM),
+);
+
+/**
+ * The lightest snapshot item of a cleanup context: every free string empty, its source time at the one stored width and
+ * the shorter boolean. @internal test-only: exported for the test that holds the context's items to it.
+ */
+export const LIGHTEST_CLEANUP_CONTEXT_ITEM: OutstandingCleanupItem = {
+  id: "",
+  sourceSessionId: "",
+  sourceSessionTitle: "",
+  sourceSessionCompletedAt: INSTANT_LAYOUT,
+  text: "",
+  examined: true,
+  stale: true,
+};
+
+/** L of a cleanup context's items: `floor((B - F) / w_min)`. */
+export const CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS - listFrameLength("outstanding_cleanup_context", KEYSET_CURSOR_SHAPES.cleanupContextItems)) /
+    itemWeight(LIGHTEST_CLEANUP_CONTEXT_ITEM),
+);
+
+/**
+ * The lightest later Session of a cleanup context: every free string empty, its time at the one stored width, the
+ * shortest verification status, no outcome and no pull request. @internal test-only: exported for the test that holds
+ * the context's Sessions to it.
+ */
+export const LIGHTEST_CLEANUP_CONTEXT_SESSION: OutstandingCleanupSession = {
+  id: "",
+  title: "",
+  summary: "",
+  completedAt: INSTANT_LAYOUT,
+  outcomes: [],
+  outcomesOmitted: 0,
+  outcomesTruncated: true,
+  verificationStatus: shortestOf([
+    ...VERIFICATION_STATUSES,
+    "not_supplied",
+  ]) as OutstandingCleanupSession["verificationStatus"],
+  pullRequests: [],
+  pullRequestsOmitted: 0,
+};
+
+/** L of a cleanup context's later Sessions: `floor((B - F) / w_min)`. */
+export const CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS -
+    listFrameLength("outstanding_cleanup_context", KEYSET_CURSOR_SHAPES.cleanupLaterSessions)) /
+    itemWeight(LIGHTEST_CLEANUP_CONTEXT_SESSION),
 );
 
 /** A calendar date as a request stores it: one width, `YYYY-MM-DD`. */

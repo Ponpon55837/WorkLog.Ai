@@ -8,6 +8,7 @@ import {
   requestAgentReviewInputSchema,
   sessionDecisionListQuerySchema,
   knowledgeCandidateListQuerySchema,
+  outstandingCleanupContextQuerySchema,
   submitAgentReviewVerdictsInputSchema,
 } from "../../packages/schema/src/index.js";
 
@@ -89,8 +90,19 @@ describe("Agent review inputs", () => {
       true,
     );
     expect(agentReviewContextQuerySchema.safeParse({}).success).toBe(false);
-    expect(agentReviewContextQuerySchema.parse({ requestId: "request-1" })).toMatchObject({ page: 1, pageSize: 10 });
-    expect(agentReviewContextQuerySchema.safeParse({ requestId: "request-1", pageSize: 11 }).success).toBe(false);
+    expect(agentReviewContextQuerySchema.parse({ requestId: "request-1" })).toEqual({ requestId: "request-1" });
+    expect(agentReviewContextQuerySchema.safeParse({ requestId: "request-1", cursor: "c".repeat(8) }).success).toBe(
+      true,
+    );
+    // The page is cut by the answer budget: the page-number keys are gone, not ignored.
+    expect(agentReviewContextQuerySchema.safeParse({ requestId: "request-1", page: 2 }).success).toBe(false);
+    expect(agentReviewContextQuerySchema.safeParse({ requestId: "request-1", pageSize: 5 }).success).toBe(false);
+    expect(outstandingCleanupContextQuerySchema.safeParse({ requestId: "r", cursor: "c".repeat(8) }).success).toBe(
+      true,
+    );
+    for (const key of ["itemPage", "sessionPage", "itemPageSize", "sessionPageSize"]) {
+      expect(outstandingCleanupContextQuerySchema.safeParse({ requestId: "r", [key]: 1 }).success, key).toBe(false);
+    }
     expect(agentReviewRequestQuerySchema.parse({})).toMatchObject({ pageSize: 5 });
     expect(agentReviewRequestQuerySchema.safeParse({ status: "unknown" }).success).toBe(false);
     expect(

@@ -3444,13 +3444,14 @@ export interface OutstandingCleanupRequestCursorQuery extends Omit<
   budget?: AnswerBudget<OutstandingCleanupRequest>;
 }
 
+/**
+ * One request's cleanup context, read by cursor: the snapshot's items in position order, then the later Sessions newest
+ * first, each page cut by the answer's budget. `cursor` is the previous page's `completeness.nextCursor`.
+ */
 export interface OutstandingCleanupContextQuery {
   requestId?: string;
   projectRoot?: string;
-  itemPage?: number;
-  sessionPage?: number;
-  itemPageSize?: number;
-  sessionPageSize?: number;
+  cursor?: string;
 }
 
 export interface OutstandingCleanupItem {
@@ -3549,8 +3550,7 @@ export interface OutstandingCleanupRejectedResult {
     | "idempotency_conflict"
     | "request_closed"
     | "active_request_exists"
-    | "too_many_items"
-    | "context_too_large";
+    | "too_many_items";
   itemIds?: string[];
   evidenceIssues?: OutstandingCleanupEvidenceIssue[];
   requestId?: string;
@@ -3593,14 +3593,15 @@ export type OutstandingCleanupContextResult =
       outcome: "outstanding_cleanup_context";
       request: OutstandingCleanupRequest;
       items: OutstandingCleanupItem[];
-      itemPageInfo: PageInfo;
       sessions: OutstandingCleanupSession[];
-      sessionPageInfo: PageInfo;
+      /** On the first page only (a read without a cursor). */
       completedAfterRequest?: OutstandingCleanupCompletedAfterRequest;
       hint: string;
       truncated: boolean;
+      completeness: Completeness;
     }
   | { outcome: "no_open_request"; projectId: string }
+  | { outcome: "invalid_cursor"; reason: string }
   | KnowledgeCandidateSkippedResult
   | OutstandingCleanupFailure;
 export type SubmitOutstandingCleanupProposalsResult =
@@ -3631,7 +3632,8 @@ export const AGENT_REVIEW_ITEM_KINDS = ["decision", "candidate", "knowledge"] as
 export type AgentReviewItemKind = (typeof AGENT_REVIEW_ITEM_KINDS)[number];
 export type AgentReviewVerdictKind = "confirm" | "reject" | "promote" | "accept" | "archive" | "supersede";
 export type AgentReviewItemOutcome = "applied" | "skipped_stale" | "skipped_reviewed";
-export type AgentReviewItemState = "open" | "applied" | "skipped" | "stale" | "reviewed";
+export const AGENT_REVIEW_ITEM_STATES = ["open", "applied", "skipped", "stale", "reviewed"] as const;
+export type AgentReviewItemState = (typeof AGENT_REVIEW_ITEM_STATES)[number];
 
 export interface AgentReviewRequest {
   id: string;
@@ -3672,11 +3674,11 @@ export interface RequestAgentReviewInput {
   idempotencyKey?: string;
 }
 
+/** One page of a request's snapshot, by cursor: `cursor` is the previous page's `completeness.nextCursor`. */
 export interface AgentReviewContextQuery {
   requestId?: string;
   projectRoot?: string;
-  page?: number;
-  pageSize?: number;
+  cursor?: string;
 }
 
 export interface AgentReviewKnowledgeDraft {
@@ -3775,12 +3777,15 @@ export interface AgentReviewContext {
   request: AgentReviewRequest;
   items: AgentReviewContextItem[];
   sessions: AgentReviewSessionContext[];
-  pageInfo: PageInfo;
+  /** On the first page only (a read without a cursor). */
   existingKnowledge?: ExistingKnowledge;
   existingKnowledgeOmitted?: number;
   truncated: boolean;
   hint: string;
-  /** Partial when an overlap comparison of this page (live for decisions, at submission for candidates) left records unread (#551, window `candidates.overlap`). */
+  /**
+   * Partial with `nextCursor` while the snapshot goes on past this page; `unresumable` when an overlap comparison of this
+   * page (live for decisions, at submission for candidates) left records unread (#551, window `candidates.overlap`).
+   */
   completeness: Completeness;
 }
 
@@ -3789,7 +3794,6 @@ export type AgentReviewRejectedReason =
   | "request_not_open"
   | "request_closed"
   | "not_agent_reviewed"
-  | "context_too_large"
   /** An overturn named a decision that no longer stands; `requestId` names the request of the one that does. */
   | "decision_changed"
   /** An overturn named a Knowledge revision that is no longer current: the record changed after it was read. */
@@ -3845,6 +3849,7 @@ export type AgentReviewPendingListResult = { outcome: "agent_review_pending"; pr
 export type AgentReviewContextResult =
   | AgentReviewContext
   | { outcome: "request_not_open"; request: AgentReviewRequest; reason: string }
+  | { outcome: "invalid_cursor"; reason: string }
   | AgentReviewFailure;
 
 export interface AgentReviewVerdictResult {

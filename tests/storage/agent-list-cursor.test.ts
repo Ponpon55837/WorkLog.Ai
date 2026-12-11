@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { Completeness } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
+import { useSequentialIds } from "../helpers/sequential-ids.js";
+
+// Pages compared at two history sizes read the newest rows alike (useSequentialIds).
+useSequentialIds();
 
 type Store = Fixture["store"];
 type Page = { items: Array<{ id: string }>; completeness: Completeness };

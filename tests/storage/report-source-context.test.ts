@@ -6,6 +6,10 @@ import type { ReportSynthesisContextQuery } from "../../packages/core/src/index.
 import { saveReportSummaryInputSchema } from "../../packages/schema/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { useSequentialIds } from "../helpers/sequential-ids.js";
+
+// A deep page and a shallow one compare equal: both are away from the sources' end (useSequentialIds).
+useSequentialIds();
 
 function fixtureSaveInput(requestId: string, sourceSessionIds: string[]) {
   return {

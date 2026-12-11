@@ -15,6 +15,7 @@ const CONFUSED_KEY_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
   kind: ["itemKind", "status"],
   verdict: ["status"],
   page: ["cursor"],
+  itemPage: ["cursor"],
   pageSize: ["limit"],
   sessionPage: ["cursor"],
   evidencePage: ["cursor"],

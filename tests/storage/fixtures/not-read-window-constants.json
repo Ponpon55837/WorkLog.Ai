@@ -10,7 +10,6 @@
     },
     "packages/storage/src/agent-review-service.ts": {
       "BODY_LIMIT": "text",
-      "CONTEXT_BUDGET": "text",
       "KNOWLEDGE_REASON_LIMIT": "text",
       "RATIONALE_LIMIT": "text",
       "SESSION_OUTCOME_LIMIT": "text",
@@ -82,9 +81,6 @@
       "RECENT_RAW_LIMIT": "work-budget",
       "STALENESS_HISTORY_UNIT_LIMIT": "work-budget",
       "STALENESS_MATCH_UNIT_LIMIT": "work-budget"
-    },
-    "packages/storage/src/outstanding-cleanup-service.ts": {
-      "CONTEXT_BUDGET": "text"
     },
     "packages/storage/src/outstanding-item-relevance.ts": {
       "RELATED_PENDING_UNIT_LIMIT": "work-budget"

@@ -82,10 +82,19 @@ function setup() {
     if (result.outcome !== "agent_review_request") throw new Error(`Expected a request, got ${result.outcome}.`);
     return result.request;
   };
-  const context = (requestId: string, page = 1): AgentReviewContext => {
-    const result = store.getAgentReviewContext({ requestId, page });
+  const context = (requestId: string, cursor?: string): AgentReviewContext => {
+    const result = store.getAgentReviewContext({ requestId, ...(cursor ? { cursor } : {}) });
     if (result.outcome !== "agent_review_context") throw new Error("Expected context.");
     return result;
+  };
+  /** Every page of the request's context, following `completeness.nextCursor`. */
+  const pages = (requestId: string): AgentReviewContext[] => {
+    const read = [context(requestId)];
+    for (let last = read[0]!; last.completeness.state === "partial" && "nextCursor" in last.completeness;) {
+      last = context(requestId, last.completeness.nextCursor);
+      read.push(last);
+    }
+    return read;
   };
   const submit = (
     requestId: string,
@@ -124,6 +133,7 @@ function setup() {
     read,
     open,
     context,
+    pages,
     submit,
     overturn,
     reviewed,
@@ -336,7 +346,7 @@ describe("Agent review context of a Knowledge item", () => {
     expect(item.doubt!.possiblyStale).toBeUndefined();
   });
 
-  it("keeps item fields whole and trims the later Sessions first when the page is full", () => {
+  it("keeps item fields whole and pages the items when they outgrow one answer", () => {
     const fixture = setup();
     const body = "b".repeat(1_500);
     const ids = Array.from({ length: 10 }, (_, index) => fixture.record(`area-${index}`, [`area-${index}/**`], body));
@@ -349,14 +359,13 @@ describe("Agent review context of a Knowledge item", () => {
       }
     });
     for (let index = 0; index < 20; index += 1) fixture.record(`other-${index}`, [], "Other.");
-    const page = fixture.context(fixture.open().id);
+    const read = fixture.pages(fixture.open().id);
+    const items = read.flatMap((page) => page.items);
 
-    expect(page.items.map((item) => item.id)).toEqual(ids);
-    expect(page.items.every((item) => item.body === body && !item.bodyTruncated && !item.titleTruncated)).toBe(true);
-    const omitted = page.items.reduce((sum, item) => sum + (item.laterSessionsOmitted ?? 0), 0);
-    expect(omitted).toBeGreaterThan(0);
-    expect(page.truncated).toBe(true);
-    expect(JSON.stringify(page).length).toBeLessThanOrEqual(24_000);
+    expect(read.length).toBeGreaterThan(1);
+    expect(items.map((item) => item.id)).toEqual(ids);
+    expect(items.every((item) => item.body === body && !item.bodyTruncated && !item.titleTruncated)).toBe(true);
+    for (const page of read) expect(JSON.stringify(page).length).toBeLessThanOrEqual(24_000);
   });
 });
 

@@ -2066,23 +2066,6 @@
         }
       ]
     },
-    "getOutstandingCleanupContext (5 items + 10 Sessions)": {
-      "executions": 11,
-      "rows": 35,
-      "bytes": 13557,
-      "vmSteps": 30484,
-      "changes": 0,
-      "appliesToUnits": 0,
-      "raised": [
-        {
-          "measure": "bytes",
-          "from": 13370,
-          "to": 13586,
-          "issue": "#659",
-          "reason": "fixture-root: root 20 -> 128 characters; difference = 2 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
-        }
-      ]
-    },
     "listOutstandingCleanupProposals (page 100)": {
       "executions": 7,
       "rows": 304,
@@ -2226,7 +2209,7 @@
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 292,
       "rows": 32759,
-      "bytes": 2366847,
+      "bytes": 2366855,
       "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12951561,
@@ -2545,6 +2528,13 @@
           "to": 32759,
           "issue": "#699",
           "reason": "#699 card 4: the evaluator's context call has a project, so its pending block changes as in 'getContext (project with pages)', and migration 65 changes what each open of the snapshot reads. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 32,754 -> 32,759 = 32,754 + 3 (SELECT version FROM schema_migrations on each of the 3 opens (version 65 added): 195 -> 198) - 231 (the schema-object read, old text: 231 -> 0) - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) - 1 (the follow-up aggregate, old text (four sums): 1 -> 0) + 234 (the schema-object read (sqlite_master tables and indexes), new text naming idx_report_synthesis_requests_list: 0 -> 234) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1) + 1 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2366847,
+          "to": 2366855,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line 6e07bcb6 against it merged with #699 card 3a. bytes: 2,366,847 - 16,010 (the open-time schema-object read, old text, one execution: sqlite_autoindex_agent_review_request_items_3 returned NULL as its form) + 16,018 (the same read with the (request_id, position) index the review context now walks named as a read index, one execution, the same 234 rows: its form origin u, 8 characters, instead of NULL) = 2,366,855."
         }
       ],
       "lowered": [
@@ -3027,10 +3017,10 @@
       "appliesToUnits": 0
     },
     "agentReview (500 pending decisions: snapshot, first context page)": {
-      "executions": 544,
-      "rows": 562,
-      "bytes": 103738,
-      "vmSteps": 303180,
+      "executions": 575,
+      "rows": 907,
+      "bytes": 154361,
+      "vmSteps": 297068,
       "changes": 1506,
       "appliesToUnits": 0,
       "ftsSegments": 0,
@@ -3062,16 +3052,46 @@
           "to": 103738,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 544,
+          "to": 575,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 121 positions; the old page read 10 rows), its items built in galloping batches (1, 2, 4, ... : 7 batches), and the COUNT(*) and OFFSET reads are gone. executions: 544 + 7 (the galloping batches of snapshot rows, new) + 6 (the decisions of the built items, 1 -> 7) + 6 (the trust revision read, per batch, 1 -> 7) + 6 (the overlap read of Knowledge, per batch, 1 -> 7) + 6 (the overlap read of candidates, per batch, 1 -> 7) - 1 (the OFFSET page of the snapshot, gone) + 1 (the cursor's database identity, new) - 1 (otherDecisions by page (old), gone) - 1 (the snapshot COUNT(*), gone) + 1 (the keyset page (positions through (request_id, position)), new) + 1 (otherDecisions leaving out the snapshot (new), new) = 575."
+        },
+        {
+          "measure": "rows",
+          "from": 562,
+          "to": 907,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 121 positions; the old page read 10 rows), its items built in galloping batches (1, 2, 4, ... : 7 batches), and the COUNT(*) and OFFSET reads are gone. rows: 562 + 127 (the galloping batches of snapshot rows, new) + 121 (the keyset page (positions through (request_id, position)), new) + 117 (the decisions of the built items, 10 -> 127) - 16 (otherDecisions by page (old), gone) - 10 (the OFFSET page of the snapshot, gone) + 6 (the trust revision read, per batch, 1 -> 7) + 1 (the cursor's database identity, new) - 1 (the snapshot COUNT(*), gone) = 907."
+        },
+        {
+          "measure": "bytes",
+          "from": 103738,
+          "to": 154361,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 121 positions; the old page read 10 rows), its items built in galloping batches (1, 2, 4, ... : 7 batches), and the COUNT(*) and OFFSET reads are gone. bytes: 103,738 + 31,513 (the galloping batches of snapshot rows, new) + 21,982 (the decisions of the built items, 1,850 -> 23,832) - 2,630 (the OFFSET page of the snapshot, gone) - 1,522 (otherDecisions by page (old), gone) + 968 (the keyset page (positions through (request_id, position)), new) + 288 (the trust revision read, per batch, 48 -> 336) + 32 (the cursor's database identity, new) - 8 (the snapshot COUNT(*), gone) = 154,361."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "vmSteps",
+          "from": 303180,
+          "to": 297068,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 121 positions; the old page read 10 rows), its items built in galloping batches (1, 2, 4, ... : 7 batches), and the COUNT(*) and OFFSET reads are gone. vmSteps: 303,180 - 21,752 (otherDecisions by page (old), gone) + 10,050 (otherDecisions leaving out the snapshot (new), new) + 3,630 (the decisions of the built items, 320 -> 3,950) + 2,645 (the galloping batches of snapshot rows, new) - 1,512 (the snapshot COUNT(*), gone) + 614 (the keyset page (positions through (request_id, position)), new) - 245 (the OFFSET page of the snapshot, gone) + 204 (the overlap read of candidates, per batch, 34 -> 238) + 126 (the trust revision read, per batch, 21 -> 147) + 120 (the overlap read of Knowledge, per batch, 20 -> 140) + 8 (the cursor's database identity, new) = 297,068."
         }
       ]
     },
     "agentReview (200 possibly stale Knowledge: snapshot, first context page)": {
-      "executions": 253,
-      "rows": 1461,
-      "bytes": 198639,
-      "vmSteps": 147141,
+      "executions": 298,
+      "rows": 3174,
+      "bytes": 388869,
+      "vmSteps": 201711,
       "changes": 606,
-      "appliesToUnits": 3349950,
+      "appliesToUnits": 10741348,
       "ftsSegments": 0,
       "raised": [
         {
@@ -3129,6 +3149,41 @@
           "to": 198639,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the Knowledge review page's project: SELECT name FROM projects WHERE id = ? AND status = 'tracked', +1 execution, +1 row and its bytes (16 here; 6 for the 500-decision case's project)."
+        },
+        {
+          "measure": "executions",
+          "from": 253,
+          "to": 298,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 30 positions; the old page read 10 rows), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. executions: 253 + 8 (the staleness window start, per built Knowledge, 3 -> 11) + 8 (the project of each built item, 6 -> 14) + 8 (the later Sessions of each built Knowledge, 3 -> 11) + 5 (the galloping batches of snapshot rows, new) + 4 (the trust revision read, per batch, 1 -> 5) + 4 (the feedback summary of the built Knowledge, 1 -> 5) + 4 (the Knowledge texts for staleness, 2 -> 6) + 4 (the Knowledge rows of the built items, 1 -> 5) - 1 (the OFFSET page of the snapshot, gone) + 1 (the cursor's database identity, new) - 1 (the snapshot COUNT(*), gone) + 1 (the keyset page (positions through (request_id, position)), new) = 298."
+        },
+        {
+          "measure": "rows",
+          "from": 1461,
+          "to": 3174,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 30 positions; the old page read 10 rows), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. rows: 1,461 + 1,600 (the later Sessions of each built Knowledge, 600 -> 2,200) + 31 (the galloping batches of snapshot rows, new) + 30 (the keyset page (positions through (request_id, position)), new) + 21 (the Knowledge texts for staleness, 210 -> 231) + 21 (the Knowledge rows of the built items, 10 -> 31) - 10 (the OFFSET page of the snapshot, gone) + 8 (the staleness window start, per built Knowledge, 3 -> 11) + 8 (the project of each built item, 6 -> 14) + 4 (the trust revision read, per batch, 1 -> 5) + 1 (the cursor's database identity, new) - 1 (the snapshot COUNT(*), gone) = 3,174."
+        },
+        {
+          "measure": "bytes",
+          "from": 198639,
+          "to": 388869,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 30 positions; the old page read 10 rows), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. bytes: 198,639 + 174,240 (the later Sessions of each built Knowledge, 65,340 -> 239,580) + 6,975 (the galloping batches of snapshot rows, new) + 6,069 (the Knowledge rows of the built items, 2,850 -> 8,919) + 2,436 (the Knowledge texts for staleness, 24,520 -> 26,956) - 2,410 (the OFFSET page of the snapshot, gone) + 2,208 (the project of each built item, 1,656 -> 3,864) + 256 (the staleness window start, per built Knowledge, 96 -> 352) + 240 (the keyset page (positions through (request_id, position)), new) + 192 (the trust revision read, per batch, 48 -> 240) + 32 (the cursor's database identity, new) - 8 (the snapshot COUNT(*), gone) = 388,869."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 147141,
+          "to": 201711,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 30 positions; the old page read 10 rows), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. vmSteps: 147,141 + 30,560 (the staleness window start, per built Knowledge, 11,460 -> 42,020) + 22,568 (the later Sessions of each built Knowledge, 8,463 -> 31,031) + 774 (the Knowledge rows of the built items, 355 -> 1,129) + 695 (the galloping batches of snapshot rows, new) - 611 (the snapshot COUNT(*), gone) + 254 (the Knowledge texts for staleness, 2,122 -> 2,376) - 245 (the OFFSET page of the snapshot, gone) + 172 (the feedback summary of the built Knowledge, 62 -> 234) + 159 (the keyset page (positions through (request_id, position)), new) + 152 (the project of each built item, 114 -> 266) + 84 (the trust revision read, per batch, 21 -> 105) + 8 (the cursor's database identity, new) = 201,711."
+        },
+        {
+          "measure": "appliesToUnits",
+          "from": 3349950,
+          "to": 10741348,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 30 positions; the old page read 10 rows), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. appliesToUnits, split per budget with a probe that tags each createAppliesToBudget call with its caller: every staleness check (KnowledgeService.computeStaleness) and every later-Sessions read (KnowledgeService.laterSessionsOf) opens three budgets, history (later Sessions loaded) + match (pattern against path) + label; the cached in-doubt check of the review list is unchanged, and the old page made one stalenessOf + laterSessionsOf pair for its 10 rows where the new page makes one pair per galloping batch (1 -> 5 pairs). appliesToUnits: 3,349,950 - 1,050,580 (old page staleness, 1,040,390 + 7,880 + 2,310, gone) - 1,050,540 (old page later Sessions, 1,040,390 + 7,860 + 2,290, gone) + 795,261 (batch 1 staleness, 789,500 + 5,530 + 231) + 795,257 (batch 1 later Sessions, 789,500 + 5,528 + 229) + 801,022 (batch 2 staleness, 789,500 + 11,060 + 462) + 801,014 (batch 2 later Sessions, 789,500 + 11,056 + 458) + 1,044,466 (batch 3 staleness, 1,040,390 + 3,152 + 924) + 1,044,450 (batch 3 later Sessions, 1,040,390 + 3,144 + 916) + 1,048,622 (batch 4 staleness, 1,040,390 + 6,344 + 1,888) + 1,048,590 (batch 4 later Sessions, 1,040,390 + 6,328 + 1,872) + 1,056,950 (batch 5 staleness, 1,040,390 + 12,736 + 3,824) + 1,056,886 (batch 5 later Sessions, 1,040,390 + 12,704 + 3,792) = 10,741,348; the unchanged in-doubt check is 1,040,390 + 159,920 + 48,520 = 1,248,830 in both."
         }
       ]
     },
@@ -3511,6 +3566,74 @@
           "to": 19999168,
           "issue": "#659",
           "reason": "mcp-a round 4 (merged into the integration line): matching compares every stored appliesTo entry, so a stored glob above the 16-star write bound is simulated and charged instead of never matching while reads said complete (red team M1). The case now measures 30 x 20 such pairs until the match budget runs out; its units are bounded by APPLIES_TO_MATCH_UNIT_LIMIT (20,000,000), as the other budget cases are."
+        }
+      ]
+    },
+    "getOutstandingCleanupContext (first page)": {
+      "executions": 7,
+      "rows": 93,
+      "bytes": 79250,
+      "vmSteps": 7256,
+      "changes": 0,
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "executions",
+          "from": 11,
+          "to": 86,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot items by position filled to B = 24,000 characters (its keyset read takes 79 rows; the old page read 5); the items fill it, so no later Session is read on it, and the four COUNT(*)/OFFSET reads are gone. executions: 11 + 78 (each item's source Session, 1 -> 79) + 1 (the cursor's database identity, new) - 1 (the OFFSET page of later Sessions, gone) - 1 (the OFFSET page of items, gone) + 1 (the keyset page of items (by position), new) - 1 (the later Sessions' pull-request links (no later Session on the first page now), gone) - 1 (the snapshot COUNT(*), gone) - 1 (the later-Session COUNT(*), gone) = 86."
+        },
+        {
+          "measure": "rows",
+          "from": 35,
+          "to": 172,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot items by position filled to B = 24,000 characters (its keyset read takes 79 rows; the old page read 5); the items fill it, so no later Session is read on it, and the four COUNT(*)/OFFSET reads are gone. rows: 35 + 79 (the keyset page of items (by position), new) + 74 (each item's source Session, 5 -> 79) - 10 (the OFFSET page of later Sessions, gone) - 5 (the OFFSET page of items, gone) + 1 (the cursor's database identity, new) - 1 (the snapshot COUNT(*), gone) - 1 (the later-Session COUNT(*), gone) = 172."
+        },
+        {
+          "measure": "bytes",
+          "from": 13557,
+          "to": 84452,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot items by position filled to B = 24,000 characters (its keyset read takes 79 rows; the old page read 5); the items fill it, so no later Session is read on it, and the four COUNT(*)/OFFSET reads are gone. bytes: 13,557 + 46,414 (each item's source Session, 3,089 -> 49,503) + 32,731 (the keyset page of items (by position), new) - 6,191 (the OFFSET page of later Sessions, gone) - 2,075 (the OFFSET page of items, gone) + 32 (the cursor's database identity, new) - 8 (the snapshot COUNT(*), gone) - 8 (the later-Session COUNT(*), gone) = 84,452."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "vmSteps",
+          "from": 30484,
+          "to": 9783,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot items by position filled to B = 24,000 characters (its keyset read takes 79 rows; the old page read 5); the items fill it, so no later Session is read on it, and the four COUNT(*)/OFFSET reads are gone. vmSteps: 30,484 - 24,962 (the later-Session COUNT(*), gone) + 4,360 (each item's source Session, 222 -> 4,582) + 2,066 (the keyset page of items (by position), new) - 1,457 (the snapshot COUNT(*), gone) - 425 (the OFFSET page of later Sessions, gone) - 152 (the OFFSET page of items, gone) - 139 (the later Sessions' pull-request links (no later Session on the first page now), gone) + 8 (the cursor's database identity, new) = 9,783."
+        },
+        {
+          "measure": "executions",
+          "from": 86,
+          "to": 7,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: #699 card 3a at 9fc723b2 against it with the page statement joining each snapshot row to its source Session. The page read each item's source Session by its own statement (SELECT * FROM sessions ... id IN json_each(?), one per distinct source: 79 on this page, an N + 1 read); the keyset page statement now carries the source columns by a LEFT JOIN on sqlite_autoindex_sessions_1 (a nested-loop join, one primary-key seek per row), so the page is one statement of 79 rows whatever k is. executions: 86 - 79 (the source Session of each item, one statement per item, gone) - 1 (the keyset page without its sources, gone) + 1 (the keyset page joined to its sources, new) = 7."
+        },
+        {
+          "measure": "rows",
+          "from": 172,
+          "to": 93,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: #699 card 3a at 9fc723b2 against it with the page statement joining each snapshot row to its source Session. The page read each item's source Session by its own statement (SELECT * FROM sessions ... id IN json_each(?), one per distinct source: 79 on this page, an N + 1 read); the keyset page statement now carries the source columns by a LEFT JOIN on sqlite_autoindex_sessions_1 (a nested-loop join, one primary-key seek per row), so the page is one statement of 79 rows whatever k is. rows: 172 - 79 (the source Session of each item, 79 statements of one row, gone) - 79 (the keyset page without its sources, gone) + 79 (the keyset page joined to its sources, new) = 93."
+        },
+        {
+          "measure": "bytes",
+          "from": 84452,
+          "to": 79250,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: #699 card 3a at 9fc723b2 against it with the page statement joining each snapshot row to its source Session. The page read each item's source Session by its own statement (SELECT * FROM sessions ... id IN json_each(?), one per distinct source: 79 on this page, an N + 1 read); the keyset page statement now carries the source columns by a LEFT JOIN on sqlite_autoindex_sessions_1 (a nested-loop join, one primary-key seek per row), so the page is one statement of 79 rows whatever k is. bytes: 84,452 - 49,503 (the source Session of each item, every column of sessions, gone) - 32,731 (the keyset page without its sources, gone) + 77,032 (the keyset page joined to its sources, 17 source columns per row, new) = 79,250."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 9783,
+          "to": 7256,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: #699 card 3a at 9fc723b2 against it with the page statement joining each snapshot row to its source Session. The page read each item's source Session by its own statement (SELECT * FROM sessions ... id IN json_each(?), one per distinct source: 79 on this page, an N + 1 read); the keyset page statement now carries the source columns by a LEFT JOIN on sqlite_autoindex_sessions_1 (a nested-loop join, one primary-key seek per row), so the page is one statement of 79 rows whatever k is. vmSteps: 9,783 - 4,582 (the source Session of each item, gone) - 2,066 (the keyset page without its sources, gone) + 4,121 (the keyset page joined to its sources, new) = 7,256."
         }
       ]
     }
@@ -4124,6 +4247,12 @@
       "name": "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out) [analyzed]",
       "issue": "#659",
       "reason": "#659 Phase 1 (statfree, task A): the database has no planner statistics. Opening a file writable empties sqlite_stat1 and reloads it, and Database maintenance no longer runs ANALYZE, so the analyzed state this case measured no longer exists; its work without statistics stays under the case's own name."
+    },
+    {
+      "name": "getOutstandingCleanupContext (5 items + 10 Sessions)",
+      "issue": "#699",
+      "reason": "#699 card 3a: the cleanup context no longer has fixed pages of 5 items and 10 Sessions; it is read by cursor and filled to the answer budget, so the case measures the first page under its new name.",
+      "renamedTo": "getOutstandingCleanupContext (first page)"
     }
   ]
 }

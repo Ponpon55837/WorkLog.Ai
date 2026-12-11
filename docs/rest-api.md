@@ -226,7 +226,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | --- | --- | --- |
 | POST | `/api/outstanding-cleanup/requests` | JSON `{projectId,idempotencyKey}`，建立固定 pending 快照 |
 | GET | `/api/outstanding-cleanup/requests` | `projectId?`、`status?`、`page?`、`pageSize?`（1–100） |
-| GET | `/api/outstanding-cleanup/requests/:requestId/context` | `itemPage?`／`sessionPage?`，itemPageSize 1–5、sessionPageSize 1–10；`sessionPage` 第 1 頁另帶 `completedAfterRequest`（請求開立後才完成的 Session 指標，至多 10 筆，只有 `id`、`title`、`completedAt`，附 `total`） |
+| GET | `/api/outstanding-cleanup/requests/:requestId/context` | `cursor?`（上一頁 `completeness.nextCursor`）；每頁放到約 24,000 字元為止，先放快照項目、再放之後完成的 Session；第一頁另帶 `completedAfterRequest`（請求開立後才完成的 Session 指標，至多 10 筆，只有 `id`、`title`、`completedAt`，附 `total`） |
 | GET | `/api/outstanding-cleanup/requests/:requestId/proposals` | `reviewStatus?`（accepted 表示已套用；pending 只存在於匯入的舊資料）、page、pageSize（1–100）；每筆帶 `kind`（`resolution`／`acknowledged`）與項目目前的 `itemStatus` |
 | POST | `/api/outstanding-cleanup/requests/:requestId/proposals` | `{idempotencyKey,examinedItemIds,proposals}`；path requestId 為準。每筆 `status` 為 `completed`、`not_needed` 或 `acknowledged`（記錄為已知限制，存成 not_needed，只需理由、不附證據 Session）；提交即直接改變項目狀態並寫稽核事件，任一筆過期或不合格則整批拒絕、不寫入（過期為 409；證據不合格為 400 `invalid_input`，details 帶 `reason: invalid_evidence`、`itemIds` 與逐筆原因 `evidenceIssues: [{ itemId, sessionId, code }]`）。證據 Session 可在請求開立後才完成，但須同專案、未作廢、finalized、已完成、晚於項目來源且不在未來。同一請求中先前只標記已檢查、沒有判定的項目，之後仍可補上判定（重新檢查資格與證據）；全部項目都檢視過後請求即完成，再提交回 409 `request_closed`（details.hint 提示開新請求）。沒有接受／拒絕端點；使用者以 `PATCH /api/outstanding-items/batch` 把項目改回 pending 來重新開啟 |
 | POST | `/api/outstanding-cleanup/requests/:requestId/cancel` | JSON `{}`；已套用的判定與未結項狀態維持不變 |

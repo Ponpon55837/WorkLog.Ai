@@ -48,6 +48,8 @@ const WALK_READERS: Readonly<Record<string, string>> = {
   "session-walk.ts": "Session IDs for a walk that must reach every Session (no screen; tests and sweeps)",
   "outstanding-item-service.ts": "item IDs for select-all; the Web collects them into a set",
   "session-links.ts": "a Session's links, shown in the order they were linked",
+  "agent-review-service.ts": "a review request's fixed snapshot, by position, read to its end by the Agent",
+  "outstanding-cleanup-service.ts": "a cleanup request's fixed snapshot, by position, read to its end by the Agent",
   "metadata-backfill-service.ts": "a backfill request's open gaps, by position in the request's saved Session list",
   "session-repository.ts":
     "a report request's saved sources, in the order the request saved them (positions never move)",
@@ -65,6 +67,23 @@ const EXHAUSTIVE_READERS = [
   "metadata-backfill-service.ts",
 ];
 
+/**
+ * Display lists that an exhaustive reader also shows, each with why the read need not reach every row. The other reads
+ * of the file still must; the exception names the spec, not the file.
+ *
+ * CLEANUP_LATER_SESSIONS cannot be a walk: its range is completion time (floor, requestedAt], newest first, and
+ * `walk_seq` is not monotone in completion time (finalize takes the Agent's `completedAt`, imports backfill), so a walk
+ * would scan every Session inserted after the floor to filter them, a page no longer bounded by its k rows; and a start
+ * record rewritten in place takes a new completion time, so its key is not immutable. Its read is still bounded: each
+ * page is one seek from the cursor and k + 1 rows (O(log N + k)), the cursor's key falls strictly page by page with
+ * next(floor) below it, so pages <= rows in the range + rows rewritten during the read, and each rewrite is a write.
+ * What display costs is that a row moved during the read may be missed or read twice; the snapshot beside it is a walk.
+ */
+const DISPLAY_IN_EXHAUSTIVE_READERS: Readonly<Record<string, string>> = {
+  CLEANUP_LATER_SESSIONS:
+    "the live Sessions after a cleanup snapshot, shown beside it as of each page; the snapshot itself is a walk",
+};
+
 describe("keyset callers", () => {
   const specs = keysetSpecs();
 
@@ -76,6 +95,8 @@ describe("keyset callers", () => {
         "BACKFILL_REQUESTS_BY_REQUESTED",
         "CANDIDATES_BY_CREATED",
         "CANDIDATES_BY_DECIDED",
+        "CLEANUP_CONTEXT_ITEMS",
+        "CLEANUP_LATER_SESSIONS",
         "CLEANUP_REQUESTS_BY_REQUESTED",
         "FILE_HISTORY_SESSIONS",
         "GRAPH_WALK",
@@ -88,6 +109,7 @@ describe("keyset callers", () => {
         "PRESENTATION_HISTORY_BY_REVISION",
         "REPORT_REQUEST_SOURCES",
         "REVIEWED_KNOWLEDGE",
+        "REVIEW_CONTEXT_ITEMS",
         "SESSIONS_BY_COMPLETED",
         "SESSIONS_BY_WALK",
         "SESSION_LINKS_BY_WALK",
@@ -105,7 +127,9 @@ describe("keyset callers", () => {
   });
 
   it("keeps display lists out of every reader that must reach every row", () => {
-    for (const spec of specs.filter((candidate) => candidate.class === "display")) {
+    for (const spec of specs.filter(
+      (candidate) => candidate.class === "display" && !(candidate.name in DISPLAY_IN_EXHAUSTIVE_READERS),
+    )) {
       const readers = readersOf(spec);
       expect(
         readers.filter((reader) => EXHAUSTIVE_READERS.includes(reader)),

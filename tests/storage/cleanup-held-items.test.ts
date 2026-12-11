@@ -7,6 +7,10 @@ import { openSnapshotFingerprints } from "../../packages/storage/src/outstanding
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
+import { useSequentialIds } from "../helpers/sequential-ids.js";
+
+// 10 and 1,000 closed requests: the open request and its rows are the newest in both (useSequentialIds).
+useSequentialIds();
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -142,4 +146,48 @@ describe("the items an open cleanup request holds", () => {
       expect(measure(1_000)).toEqual(few);
     },
   );
+});
+
+/**
+ * The open-status lists (#699 card 3a): a project has at most one open request (the unique partial index
+ * `idx_outstanding_cleanup_active_project`), so a list filtered by an open status reads that index, one probe per
+ * project, never the project's closed history.
+ */
+describe("the lists of pending cleanup requests", () => {
+  /** The reads of the cleanup requests behind the Web list, the Agent list and the context by root, all pending. */
+  function pendingReads(file: ReturnType<typeof heldFile>, closed: number) {
+    const { store, db } = withClosed(file, closed);
+    const { result, reads } = observeReads(db, () => ({
+      web: store.listOutstandingCleanupRequests({ projectId: file.projectId, status: "pending", pageSize: 5 }),
+      webAll: store.listOutstandingCleanupRequests({ status: "pending", pageSize: 5 }),
+      agent: store.listOutstandingCleanupRequestsForAgent({ projectId: file.projectId, status: "pending" }),
+      agentAll: store.listOutstandingCleanupRequestsForAgent({ status: "pending" }),
+      context: store.getOutstandingCleanupContext({ projectRoot: file.directory }),
+    }));
+    expect(result.web).toMatchObject({ requests: [{ id: file.requestId }], pageInfo: { total: 1 } });
+    expect(result.webAll).toMatchObject({ requests: [{ id: file.requestId }], pageInfo: { total: 1 } });
+    expect(result.agent).toMatchObject({ items: [{ id: file.requestId }] });
+    expect(result.agentAll).toMatchObject({ items: [{ id: file.requestId }] });
+    expect(result.context).toMatchObject({ outcome: "outstanding_cleanup_context", request: { id: file.requestId } });
+    return reads.filter(
+      (read) => /FROM outstanding_cleanup_requests r\b|AS r\b/.test(read.sql) && /r\.status/.test(read.sql),
+    );
+  }
+
+  it("read the project's open request by the unique partial index", () => {
+    const reads = pendingReads(heldFile(), 10);
+    expect(reads.length).toBeGreaterThanOrEqual(5);
+    for (const read of reads) {
+      expect(read.plan, read.sql).toMatch(/USING INDEX idx_outstanding_cleanup_active_project/);
+      expect(read.plan, read.sql).not.toMatch(/idx_outstanding_cleanup_requests_date|SCAN r\b(?! USING)/);
+    }
+  });
+
+  // O(log N) per project: the closed requests are not in the index the lists read.
+  it.runIf(vmStepsAvailable())("take the same steps behind 10 and 1,000 closed requests", () => {
+    const file = heldFile();
+    const few = pendingReads(file, 10).map(({ sql, rows, vmSteps }) => ({ sql, rows, vmSteps }));
+    const many = pendingReads(file, 1_000).map(({ sql, rows, vmSteps }) => ({ sql, rows, vmSteps }));
+    expect(many).toEqual(few);
+  });
 });

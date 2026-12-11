@@ -27,13 +27,23 @@ import type {
   SubmitOutstandingCleanupProposalsResult,
   VerificationStatus,
 } from "@work-intelligence/core";
-import { OUTSTANDING_CLEANUP_VERDICT_STATUSES } from "@work-intelligence/core";
+import {
+  AGENT_ANSWER_CHARACTERS,
+  KEYSET_CURSOR_SHAPES,
+  OUTSTANDING_CLEANUP_VERDICT_STATUSES,
+  answerFrameLength,
+  itemWeight,
+  serializedLength,
+  widestCompleteness,
+  type Completeness,
+} from "@work-intelligence/core";
+import { CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT, CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import { createPageInfo } from "./pagination.js";
 import { throughIndex } from "./database-schema.js";
 import {
   LISTED_REQUESTS_ORDER,
-  LISTED_REQUESTS_SELECT,
+  listedRequestsOf,
   OPEN_CLEANUP_REQUEST,
   OPEN_CLEANUP_REQUESTS,
   OPEN_CLEANUP_SNAPSHOTS,
@@ -43,6 +53,15 @@ import {
   type RequestRow,
 } from "./outstanding-cleanup-requests.js";
 import { byIdList, idListJson, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import {
+  readDatabaseId,
+  readKeysetCursor,
+  resumeCursor,
+  runKeyset,
+  type KeysetRefusal,
+  type KeysetSpec,
+} from "./query/keyset.js";
+import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
 import type { SessionRow } from "./session-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -96,7 +115,8 @@ const REQUEST_CLOSED_HINT =
   "請求已完成或已取消，不再接受提交。仍 pending 的項目請用 work_request_outstanding_cleanup 開新請求（會再次納入）。";
 const MAX_SNAPSHOT_ITEMS = 10_000;
 const COMPLETED_AFTER_REQUEST_LIMIT = 10;
-const CONTEXT_BUDGET = 24_000;
+const CONTEXT_HINT =
+  "把 completeness.nextCursor 當作 cursor 讀到 complete：先是固定項目，接著是之後完成的來源 Session（sessions）。截短摘要只是指標，請讀完整 Session 核對成果與 PR。明確完成或已被取代才提交附證據 ID 的 verdict；範圍排除或已知限制、沒有後續動作的項目用 acknowledged（只需理由）。completedAfterRequest（僅第 1 頁）列出請求開立後才完成的 Session 指標（id、標題、完成時間與總數）：它們也可作為證據，先用 work_get_session 讀完整內容再引用，不在 sessions 清單內。證據不足只回報已檢查、不提交 verdict（請求未完成前，之後讀到證據可再提交該項目的 verdict；全部項目都檢視過後請求即完成，需用 work_request_outstanding_cleanup 開新請求）。stale 項目不提交；verdict 會立即變更項目狀態，使用者可在 Web 重新開啟。";
 /**
  * One project's live Sessions completed in a range, newest first: a seek of the (project, voided, completed) index.
  * Unnamed, the statistics chose between it and the project's other Session indexes.
@@ -105,13 +125,107 @@ const PROJECT_LIVE_SESSIONS = throughIndex("idx_sessions_project_voided_complete
 /** One request's snapshot rows in position order, from the unique (request, position) key. */
 const REQUEST_PAGE = throughIndex("sqlite_autoindex_outstanding_cleanup_request_items_3", "ci");
 /**
+ * A request's snapshot in position order. The rows are written once, when the request opens, at positions 0..n-1, and a
+ * row's position never changes, so the key is unique and fixed: a read that follows the cursor reads every item once.
+ */
+const CLEANUP_CONTEXT_ITEMS: KeysetSpec<SnapshotRow> = {
+  ...KEYSET_CURSOR_SHAPES.cleanupContextItems,
+  class: "walk",
+  columns: [{ sql: "ci.position", direction: "asc", kind: "integer", read: (row) => row.position }],
+  defaultLimit: CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT,
+  maxLimit: CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT,
+};
+/**
+ * The later Sessions of a cleanup context, newest first: `(completed_at, walk_seq)` descending, the order of
+ * `PROJECT_LIVE_SESSIONS`. A display list: a Session voided, or newly finalized, between pages leaves or joins it without
+ * moving the others, but a start record rewritten in place takes its new completion time, and a read already past both
+ * times can miss or repeat it (`keyset-callers.test.ts` names this read).
+ */
+const CLEANUP_LATER_SESSIONS: KeysetSpec<SessionRow & { walk_seq: number }> = {
+  ...KEYSET_CURSOR_SHAPES.cleanupLaterSessions,
+  class: "display",
+  columns: [
+    { sql: "s.completed_at", direction: "desc", kind: "timestamp", read: (row) => row.completed_at },
+    { sql: "s.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
+  ],
+  defaultLimit: CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT,
+  maxLimit: CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT,
+};
+
+/**
+ * The instant one millisecond after `instant`: stored instants are canonical and to the millisecond, so `x <= instant`
+ * iff `x < nextInstant(instant)`, which writes an inclusive bound as a key range's exclusive end.
+ */
+function nextInstant(instant: string): string {
+  return new Date(Date.parse(instant) + 1).toISOString();
+}
+/**
  * The snapshot rows `walk` reads (alias `ci`), each with its item's current state by the item's key. Joined without
  * names, the statistics chose which side drove and which index read the snapshots of a list of ids.
  */
-function snapshotSelect(walk: string): string {
-  return `SELECT ci.*, i.status AS current_status, i.updated_at AS current_updated_at, i.text AS current_text
+function snapshotSelect(walk: string, joined = ""): string {
+  return `SELECT ci.*, i.status AS current_status, i.updated_at AS current_updated_at, i.text AS current_text${joined}
   FROM ${walk}
   CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = ci.item_id AND i.project_id = ci.project_id`;
+}
+
+/** The source Session columns a context item reads: its title, and what `snapshotIsStale` compares. */
+const SOURCE_COLUMNS = [
+  "id",
+  "project_id",
+  "status",
+  "title",
+  "summary",
+  "work_summary_json",
+  "verification_json",
+  "completed_at",
+  "created_at",
+  "updated_at",
+  "commit_sha",
+  "git_branch",
+  "changed_files_json",
+  "changed_files_confirmed",
+  "changed_files_provenance_json",
+  "changed_file_changes_json",
+  "voided_at",
+] as const;
+
+type SourceColumn = (typeof SOURCE_COLUMNS)[number];
+type SnapshotWithSourceRow = SnapshotRow & { [K in SourceColumn as `src_${K}`]: unknown };
+
+/**
+ * A context page's snapshot rows, each with its source Session in the same statement: one primary-key seek per row
+ * (a nested-loop join), so a page of k items is one statement of k + 1 rows whatever k is, not one read per source.
+ * A source that is gone or now in another project leaves the `src_` columns NULL (the item reads as stale).
+ */
+function snapshotWithSourceSelect(walk: string): string {
+  const columns = SOURCE_COLUMNS.map((column) => `, s.${column} AS src_${column}`).join("");
+  return `${snapshotSelect(walk, columns)}
+  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = ci.source_session_id AND s.project_id = ci.project_id`;
+}
+
+/** The source Session a context row carries, or undefined when it is gone or moved. */
+function sourceOf(row: SnapshotWithSourceRow): SessionRow | undefined {
+  if (row.src_id === null) return undefined;
+  return Object.fromEntries(SOURCE_COLUMNS.map((column) => [column, row[`src_${column}`]])) as unknown as SessionRow;
+}
+
+/** A snapshot row as the Agent reads it, with the source Session its page statement joined. */
+function contextItem(row: SnapshotWithSourceRow): OutstandingCleanupItem {
+  const source = sourceOf(row);
+  const text = bounded(row.text, 400);
+  const title = bounded(source?.title ?? "", 160);
+  return {
+    id: row.item_id,
+    sourceSessionId: row.source_session_id,
+    sourceSessionTitle: title.text,
+    sourceSessionCompletedAt: row.source_completed_at,
+    text: text.text,
+    ...(text.truncated ? { textTruncated: true } : {}),
+    ...(title.truncated ? { sourceSessionTitleTruncated: true } : {}),
+    examined: Boolean(row.examined_submission_id),
+    stale: snapshotIsStale(row, source),
+  };
 }
 
 function parseObject(value: string | null): Record<string, unknown> {
@@ -234,17 +348,17 @@ export class OutstandingCleanupService {
     const scope = this.listScope(input);
     if ("outcome" in scope) return scope;
     const { projectId } = scope;
-    // A project was checked above, so its read is one table; across projects, the tracked projects are read once.
-    const where = `WHERE ${projectId ? "r.project_id = ?" : TRACKED_PROJECT_SQL("r")} ${input.status ? "AND r.status = ?" : ""}`;
+    // A project was checked above, so its read is one table; across projects, the tracked projects are read once. An
+    // open status reads the open requests alone, at most one per project (`listedRequestsOf`).
+    const listed = listedRequestsOf(input.status);
+    const where = `WHERE ${projectId ? "r.project_id = ?" : TRACKED_PROJECT_SQL("r")} ${listed.terms}`;
     const parameters = [...(projectId ? [projectId] : []), ...(input.status ? [input.status] : [])];
     const total = (
-      this.db
-        .prepare(`SELECT COUNT(*) AS count FROM ${throughIndex("idx_outstanding_cleanup_requests_date", "r")} ${where}`)
-        .get(...parameters) as { count: number }
+      this.db.prepare(`SELECT COUNT(*) AS count FROM ${listed.from} ${where}`).get(...parameters) as { count: number }
     ).count;
     const pageInfo = createPageInfo(input.page, input.pageSize ?? 5, total, 100);
     const rows = this.db
-      .prepare(`${LISTED_REQUESTS_SELECT} ${where} ${LISTED_REQUESTS_ORDER} LIMIT ? OFFSET ?`)
+      .prepare(`${listed.select} ${where} ${LISTED_REQUESTS_ORDER} LIMIT ? OFFSET ?`)
       .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as RequestRow[];
     return { outcome: "outstanding_cleanup_requests", requests: rows.map(toRequest), pageInfo };
   }
@@ -306,112 +420,54 @@ export class OutstandingCleanupService {
     return { projectId: input.projectId, project: { id: policy.project.id, name: policy.project.name } };
   }
 
+  /**
+   * One page of a request's cleanup context from `cursor`: the snapshot's items in position order, then the later
+   * Sessions newest first, as one read. Each page is the longest prefix of that sequence whose answer fits B, at least one
+   * entry (`runKeyset` with a budget: keyset on `position`, then on `(completed_at, walk_seq)`, next-fit on the prefix);
+   * a page whose items end goes on with the Sessions in the room left, and when not even the first Session fits there it
+   * ends after its last item instead. The first page also carries completedAfterRequest, part of its frame F.
+   * Cost per page: O(log N + k) rows, plus one pass over the snapshot's source times on a page that reads Sessions (their
+   * lower end); the whole context O(N + pages).
+   */
   public context(input: OutstandingCleanupContextQuery): OutstandingCleanupContextResult {
     const resolved = this.resolveContextRequest(input);
     if ("outcome" in resolved) return resolved;
     const request = resolved;
     const denied = this.denied(request.project_id);
     if (denied) return denied;
-    const total = (
-      this.db.prepare(`SELECT COUNT(*) AS count FROM ${REQUEST_PAGE} WHERE ci.request_id = ?`).get(request.id) as {
-        count: number;
-      }
-    ).count;
-    const itemPageInfo = createPageInfo(input.itemPage, input.itemPageSize ?? 5, total, 5, { clampPage: false });
-    const rows = this.db
-      .prepare(`${snapshotSelect(REQUEST_PAGE)} WHERE ci.request_id = ? ORDER BY ci.position, ci.id LIMIT ? OFFSET ?`)
-      .all(request.id, itemPageInfo.pageSize, (itemPageInfo.page - 1) * itemPageInfo.pageSize) as SnapshotRow[];
-    const sources = this.sessions(
-      rows.map((row) => row.source_session_id),
-      request.project_id,
-    );
-    const items: OutstandingCleanupItem[] = rows.map((row) => {
-      const source = sources.get(row.source_session_id);
-      const text = bounded(row.text, 400);
-      const title = bounded(source?.title ?? "", 160);
-      return {
-        id: row.item_id,
-        sourceSessionId: row.source_session_id,
-        sourceSessionTitle: title.text,
-        sourceSessionCompletedAt: row.source_completed_at,
-        text: text.text,
-        ...(text.truncated ? { textTruncated: true } : {}),
-        ...(title.truncated ? { sourceSessionTitleTruncated: true } : {}),
-        examined: Boolean(row.examined_submission_id),
-        stale: snapshotIsStale(row, source),
-      };
-    });
-    const earliestSource = rows.map((row) => row.source_completed_at).sort()[0] ?? request.requested_at;
-    const sourceWhere =
-      "project_id = ? AND voided_at IS NULL AND status = 'finalized' AND execution_status = 'completed' AND completed_at > ? AND completed_at <= ? AND created_at <= ?";
-    const sourceParameters = [request.project_id, earliestSource, request.requested_at, request.requested_at];
-    const sessionTotal = (
-      this.db
-        .prepare(`SELECT COUNT(*) AS count FROM ${PROJECT_LIVE_SESSIONS} WHERE ${sourceWhere}`)
-        .get(...sourceParameters) as {
-        count: number;
-      }
-    ).count;
-    const sessionPageInfo = createPageInfo(input.sessionPage, input.sessionPageSize ?? 10, sessionTotal, 10, {
-      clampPage: false,
-    });
-    const sessionRows = this.db
-      .prepare(
-        `SELECT * FROM ${PROJECT_LIVE_SESSIONS} WHERE ${sourceWhere} ORDER BY completed_at DESC, walk_seq DESC LIMIT ? OFFSET ?`,
-      )
-      .all(
-        ...sourceParameters,
-        sessionPageInfo.pageSize,
-        (sessionPageInfo.page - 1) * sessionPageInfo.pageSize,
-      ) as SessionRow[];
+    const scope = { databaseId: readDatabaseId(this.db) };
+    const itemQuery = { filter: { requestId: request.id } };
+    let from: readonly CursorValue[] | undefined;
+    let sessionsCursor: string | undefined;
+    if (input.cursor !== undefined) {
+      const items = readKeysetCursor(CLEANUP_CONTEXT_ITEMS, input.cursor, itemQuery, scope);
+      if (!("outcome" in items)) from = items;
+      else if (items.reason === "other_query") sessionsCursor = input.cursor;
+      else return { outcome: "invalid_cursor", reason: items.reason };
+    }
     const completedAfterRequest =
-      sessionPageInfo.page === 1 ? this.completedAfterRequest(request.project_id, request.requested_at) : undefined;
-    const references = this.pullRequests(sessionRows.map((row) => row.id));
-    const sessions: OutstandingCleanupSession[] = sessionRows.map((row) => {
-      const title = bounded(row.title, 160);
-      const summary = bounded(row.summary, 400);
-      const workSummary = parseObject(row.work_summary_json);
-      const outcomes = Array.isArray(workSummary.outcomes)
-        ? workSummary.outcomes.filter((value): value is string => typeof value === "string")
-        : [];
-      const shownOutcomes = outcomes.slice(0, 3).map((value) => bounded(value, 240));
-      const verification = parseObject(row.verification_json).status;
-      const verificationStatus: VerificationStatus | "not_supplied" =
-        verification === "passed" ||
-        verification === "failed" ||
-        verification === "in_progress" ||
-        verification === "not_run"
-          ? verification
-          : "not_supplied";
-      const links = references.get(row.id) ?? { values: [], total: 0 };
-      return {
-        id: row.id,
-        title: title.text,
-        ...(title.truncated ? { titleTruncated: true } : {}),
-        summary: summary.text,
-        ...(summary.truncated ? { summaryTruncated: true } : {}),
-        completedAt: row.completed_at,
-        outcomes: shownOutcomes.map((value) => value.text),
-        outcomesOmitted: Math.max(0, outcomes.length - shownOutcomes.length),
-        outcomesTruncated: shownOutcomes.some((value) => value.truncated),
-        verificationStatus,
-        ...(row.git_branch ? { branch: row.git_branch.slice(0, 120) } : {}),
-        ...(row.git_branch && row.git_branch.length > 120 ? { branchTruncated: true } : {}),
-        ...(row.commit_sha ? { commitSha: row.commit_sha.slice(0, 80) } : {}),
-        ...(row.commit_sha && row.commit_sha.length > 80 ? { commitShaTruncated: true } : {}),
-        pullRequests: links.values,
-        pullRequestsOmitted: Math.max(0, links.total - links.values.length),
-      };
-    });
-    const result: Extract<OutstandingCleanupContextResult, { outcome: "outstanding_cleanup_context" }> = {
+      input.cursor === undefined ? this.completedAfterRequest(request.project_id, request.requested_at) : undefined;
+    const frame: Extract<OutstandingCleanupContextResult, { outcome: "outstanding_cleanup_context" }> = {
       outcome: "outstanding_cleanup_context",
       request: toRequest(request),
-      items,
-      itemPageInfo,
-      sessions,
-      sessionPageInfo,
+      items: [],
+      sessions: [],
       ...(completedAfterRequest ? { completedAfterRequest } : {}),
-      hint: "逐頁檢查固定項目與之後的來源；截短摘要只是指標，請讀完整 Session 核對成果與 PR。明確完成或已被取代才提交附證據 ID 的 verdict；範圍排除或已知限制、沒有後續動作的項目用 acknowledged（只需理由）。completedAfterRequest（僅第 1 頁）列出請求開立後才完成的 Session 指標（id、標題、完成時間與總數）：它們也可作為證據，先用 work_get_session 讀完整內容再引用，不在上方 sessions 分頁內。證據不足只回報已檢查、不提交 verdict（請求未完成前，之後讀到證據可再提交該項目的 verdict；全部項目都檢視過後請求即完成，需用 work_request_outstanding_cleanup 開新請求）。stale 項目不提交；verdict 會立即變更項目狀態，使用者可在 Web 重新開啟。",
+      hint: CONTEXT_HINT,
+      truncated: false,
+      completeness: [KEYSET_CURSOR_SHAPES.cleanupContextItems, KEYSET_CURSOR_SHAPES.cleanupLaterSessions]
+        .map((shape) => widestCompleteness(shape))
+        .reduce((wider, next) => (serializedLength(next) > serializedLength(wider) ? next : wider)),
+    };
+    const capacity = AGENT_ANSWER_CHARACTERS - answerFrameLength(frame);
+    const answer = (
+      items: OutstandingCleanupItem[],
+      sessions: OutstandingCleanupSession[],
+      completeness: Completeness,
+    ): OutstandingCleanupContextResult => ({
+      ...frame,
+      items,
+      sessions,
       truncated:
         request.project_name.length > 160 ||
         items.some((item) => item.textTruncated || item.sourceSessionTitleTruncated) ||
@@ -426,12 +482,142 @@ export class OutstandingCleanupService {
             session.outcomesOmitted > 0 ||
             session.pullRequestsOmitted > 0,
         ),
-    };
-    this.fitContext(result);
-    if (JSON.stringify(result).length > CONTEXT_BUDGET) {
-      return { outcome: "rejected", reason: "context_too_large", requestId: request.id };
+      completeness,
+    });
+
+    if (sessionsCursor !== undefined) {
+      const sessions = this.laterSessionPage(request, sessionsCursor, capacity, false, scope);
+      if ("outcome" in sessions) return { outcome: "invalid_cursor", reason: sessions.reason };
+      return answer([], sessions.items, sessions.completeness);
     }
-    return result;
+    const built = new Map<number, OutstandingCleanupItem>();
+    const itemPage = runKeyset(
+      this.db,
+      CLEANUP_CONTEXT_ITEMS as KeysetSpec<SnapshotWithSourceRow>,
+      {
+        ...itemQuery,
+        cursor: input.cursor,
+        budget: {
+          capacity,
+          weigh: (row: SnapshotWithSourceRow) => {
+            const item = contextItem(row);
+            built.set(row.position, item);
+            return itemWeight(item);
+          },
+        },
+      },
+      (plan) => ({
+        sql: `${snapshotWithSourceSelect(REQUEST_PAGE)} WHERE ci.request_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        parameters: [request.id, ...plan.whereParameters],
+      }),
+      scope,
+    );
+    if ("outcome" in itemPage) return { outcome: "invalid_cursor", reason: itemPage.reason };
+    const items = itemPage.items.map((row) => built.get(row.position)!);
+    if (itemPage.completeness.state !== "complete") return answer(items, [], itemPage.completeness);
+    const room = capacity - items.reduce((sum, item) => sum + itemWeight(item), 0);
+    const sessions = this.laterSessionPage(request, undefined, room, items.length > 0, scope);
+    if ("outcome" in sessions) return { outcome: "invalid_cursor", reason: sessions.reason };
+    const last = itemPage.items[itemPage.items.length - 1];
+    if (sessions.overflow && last) {
+      return answer(items, [], {
+        state: "partial",
+        reason: "response_budget",
+        nextCursor: resumeCursor(CLEANUP_CONTEXT_ITEMS, last, from, itemQuery, scope),
+      });
+    }
+    return answer(items, sessions.items, sessions.completeness);
+  }
+
+  /**
+   * A page of the Sessions that can be evidence for the snapshot: the project's live, finalized, completed Sessions
+   * created by the request and completed after its earliest item's source and by the request, newest first. The range
+   * `(floor, requestedAt]` is the key range `[next(floor), next(requestedAt))` on stored instants (canonical, to the
+   * millisecond, where `x <= t` iff `x < next(t)`), so it and the cursor are one bound on each side of the index range.
+   * With `afterItems` the page shares an answer with items: its first Session takes no separator, and one that does not
+   * fit the room left is not taken (`overflow`); alone, the first Session always goes in.
+   */
+  private laterSessionPage(
+    request: RequestRow,
+    cursor: string | undefined,
+    capacity: number,
+    afterItems: boolean,
+    scope: { databaseId: string },
+  ): { items: OutstandingCleanupSession[]; completeness: Completeness; overflow: boolean } | KeysetRefusal {
+    const { floor } = this.db
+      .prepare(`SELECT MIN(ci.source_completed_at) AS floor FROM ${REQUEST_PAGE} WHERE ci.request_id = ?`)
+      .get(request.id) as { floor: string | null };
+    const built = new Map<number, OutstandingCleanupSession>();
+    const weights: number[] = [];
+    const page = runKeyset(
+      this.db,
+      CLEANUP_LATER_SESSIONS,
+      {
+        cursor,
+        filter: { requestId: request.id },
+        range: { from: nextInstant(floor ?? request.requested_at), before: nextInstant(request.requested_at) },
+        budget: {
+          capacity,
+          weigh: (row: SessionRow & { walk_seq: number }) => {
+            const session = this.laterSession(row);
+            built.set(row.walk_seq, session);
+            const weight = serializedLength(session) + (afterItems && weights.length === 0 ? 0 : 1);
+            weights.push(weight);
+            return weight;
+          },
+        },
+      },
+      (plan) => ({
+        sql: `SELECT s.* FROM ${PROJECT_LIVE_SESSIONS}
+              WHERE s.project_id = ? AND s.voided_at IS NULL AND s.status = 'finalized'
+                AND s.execution_status = 'completed' AND s.created_at <= ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        parameters: [request.project_id, request.requested_at, ...plan.whereParameters],
+      }),
+      scope,
+    );
+    if ("outcome" in page) return page;
+    return {
+      items: page.items.map((row) => built.get(row.walk_seq)!),
+      completeness: page.completeness,
+      overflow: afterItems && page.items.length > 0 && weights[0]! > capacity,
+    };
+  }
+
+  private laterSession(row: SessionRow): OutstandingCleanupSession {
+    const title = bounded(row.title, 160);
+    const summary = bounded(row.summary, 400);
+    const workSummary = parseObject(row.work_summary_json);
+    const outcomes = Array.isArray(workSummary.outcomes)
+      ? workSummary.outcomes.filter((value): value is string => typeof value === "string")
+      : [];
+    const shownOutcomes = outcomes.slice(0, 3).map((value) => bounded(value, 240));
+    const verification = parseObject(row.verification_json).status;
+    const verificationStatus: VerificationStatus | "not_supplied" =
+      verification === "passed" ||
+      verification === "failed" ||
+      verification === "in_progress" ||
+      verification === "not_run"
+        ? verification
+        : "not_supplied";
+    const links = this.pullRequests([row.id]).get(row.id) ?? { values: [], total: 0 };
+    return {
+      id: row.id,
+      title: title.text,
+      ...(title.truncated ? { titleTruncated: true } : {}),
+      summary: summary.text,
+      ...(summary.truncated ? { summaryTruncated: true } : {}),
+      completedAt: row.completed_at,
+      outcomes: shownOutcomes.map((value) => value.text),
+      outcomesOmitted: Math.max(0, outcomes.length - shownOutcomes.length),
+      outcomesTruncated: shownOutcomes.some((value) => value.truncated),
+      verificationStatus,
+      ...(row.git_branch ? { branch: row.git_branch.slice(0, 120) } : {}),
+      ...(row.git_branch && row.git_branch.length > 120 ? { branchTruncated: true } : {}),
+      ...(row.commit_sha ? { commitSha: row.commit_sha.slice(0, 80) } : {}),
+      ...(row.commit_sha && row.commit_sha.length > 80 ? { commitShaTruncated: true } : {}),
+      pullRequests: links.values,
+      pullRequestsOmitted: Math.max(0, links.total - links.values.length),
+    };
   }
 
   public listProposals(input: OutstandingCleanupProposalQuery): OutstandingCleanupProposalListResult {
@@ -752,11 +938,11 @@ export class OutstandingCleanupService {
         reason: decision.reason ?? "Project recording is not enabled.",
       };
     }
+    // At most one open request per project: one probe of the unique partial index, no order needed.
+    const listed = listedRequestsOf("pending");
     const open = this.db
-      .prepare(
-        `${REQUEST_SELECT} WHERE r.project_id = ? AND r.status = 'pending' ORDER BY r.requested_at DESC, r.id DESC LIMIT 1`,
-      )
-      .get(decision.project.id) as RequestRow | undefined;
+      .prepare(`${listed.select} WHERE r.project_id = ? ${listed.terms}`)
+      .get(decision.project.id, "pending") as RequestRow | undefined;
     return open ?? { outcome: "no_open_request", projectId: decision.project.id };
   }
 
@@ -914,56 +1100,5 @@ export class OutstandingCleanupService {
       result.set(row.session_id, group);
     }
     return result;
-  }
-
-  private fitContext(
-    result: Extract<OutstandingCleanupContextResult, { outcome: "outstanding_cleanup_context" }>,
-  ): void {
-    if (result.request.projectName.length > 160) {
-      result.request.projectName = result.request.projectName.slice(0, 160);
-      result.request.projectNameTruncated = true;
-      result.truncated = true;
-    }
-    // Shorten each field rather than skip rows: a page must not silently lose examined item IDs.
-    let limit = 200;
-    while (JSON.stringify(result).length > CONTEXT_BUDGET && limit >= 25) {
-      for (const item of result.items) {
-        if (item.text.length > limit) {
-          item.text = item.text.slice(0, limit);
-          item.textTruncated = true;
-        }
-        if (item.sourceSessionTitle.length > limit) {
-          item.sourceSessionTitle = item.sourceSessionTitle.slice(0, limit);
-          item.sourceSessionTitleTruncated = true;
-        }
-      }
-      for (const session of result.completedAfterRequest?.sessions ?? []) {
-        if (session.title.length > limit) {
-          session.title = session.title.slice(0, limit);
-          session.titleTruncated = true;
-        }
-      }
-      for (const session of result.sessions) {
-        if (session.summary.length > limit) {
-          session.summary = session.summary.slice(0, limit);
-          session.summaryTruncated = true;
-        }
-        if (session.title.length > limit) {
-          session.title = session.title.slice(0, limit);
-          session.titleTruncated = true;
-        }
-        session.outcomes = session.outcomes.map((outcome) => {
-          if (outcome.length <= limit) return outcome;
-          session.outcomesTruncated = true;
-          return outcome.slice(0, limit);
-        });
-        if (session.pullRequests.length) {
-          session.pullRequestsOmitted += session.pullRequests.length;
-          session.pullRequests = [];
-        }
-      }
-      result.truncated = true;
-      limit = Math.floor(limit / 2);
-    }
   }
 }

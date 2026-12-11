@@ -8,7 +8,7 @@ Process a request only because the user opened it on Web or asked for it. Call `
 
 ## Read the context
 
-The context pages through a fixed snapshot of at most 500 items, up to 10 per page and 24,000 serialized characters. Each item is a pending Agent-autonomous decision, a proposed Knowledge candidate, or an active Knowledge in doubt, with advisory `overlaps` and a `state`. Decisions and candidates carry `sourceSessionId`; the page's `sessions` list holds each source Session excerpt once (outcomes and its other decisions); Knowledge carries `kind`, `title`, `body`, `tags`, `references`, `appliesTo`, `createdAt`, `lastConfirmedAt` and the doubt:
+The context reads a fixed snapshot of at most 500 items, each page filled up to about 24,000 serialized characters, so its item count varies. When `completeness.state` is `partial` with `nextCursor`, pass it as `cursor` and read again until it is `complete`: every snapshot item comes exactly once. Each item is a pending Agent-autonomous decision, a proposed Knowledge candidate, or an active Knowledge in doubt, with advisory `overlaps` and a `state`. Decisions and candidates carry `sourceSessionId`; the page's `sessions` list holds each source Session excerpt once (outcomes and its other decisions); Knowledge carries `kind`, `title`, `body`, `tags`, `references`, `appliesTo`, `createdAt`, `lastConfirmedAt` and the doubt:
 
 - `doubt.possiblyStale`: later Sessions changed the files it applies to (`reason`, `sessionCount`, and `directSessions` and `areaSessions`: how many of them changed a path the Knowledge mentions and how many only changed other covered files). `doubt.contradicted`: a later Session contradicted it (`sessionId`, `sessionTitle`, `at`). Only these two qualify; changes to related files alone do not.
 - `laterSessions` (newest first, each with `id`, `title`, `completedAt`, up to 5 `paths` and `scope`: `direct` when it changed a path the Knowledge mentions, `area` when it only changed other covered files) are the Sessions that changed its files; `laterSessionsOmitted` counts those that did not fit.
@@ -19,7 +19,7 @@ The `state` values:
 - `stale`: changed after the snapshot. `reviewed`: decided elsewhere. Give neither a verdict.
 - `applied` and `skipped`: this request already decided them.
 
-Page 1 also carries `existingKnowledge` (titles grouped by status, `active`, `archived`, `rejected`, then by kind), so a promotion or acceptance does not repeat or revive them. Truncated fields (`truncated`, `*Truncated` markers) are previews: read the full source Session with `work_get_session` (`view: "handoff"`) before judging an item whose excerpt lacks the detail. Titles counted in `existingKnowledgeOmitted` did not fit; check them with `work_search_knowledge` before promoting. Read every page the snapshot needs.
+The first page (no `cursor`) also carries `existingKnowledge` (titles grouped by status, `active`, `archived`, `rejected`, then by kind), so a promotion or acceptance does not repeat or revive them. Truncated fields (`truncated`, `*Truncated` markers) are previews: read the full source Session with `work_get_session` (`view: "handoff"`) before judging an item whose excerpt lacks the detail. Titles counted in `existingKnowledgeOmitted` did not fit; check them with `work_search_knowledge` before promoting. Read every page until the snapshot is complete.
 
 ## Decide with evidence
 
