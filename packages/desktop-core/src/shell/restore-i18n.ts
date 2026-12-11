@@ -140,7 +140,7 @@ const zhTW: RestoreMessages = {
     "legacy-disable": "停用舊的登入服務",
   },
   locked:
-    "無法取代資料庫檔案：它可能正被其他程式鎖定（例如防毒軟體、雲端同步或檔案總管的預覽）。原本的資料庫沒有任何變更。請暫時關閉這些程式後再試一次。",
+    "無法取代資料庫檔案：它可能正被其他程式鎖定（例如防毒軟體、雲端同步或檔案總管的預覽），或目前的使用者沒有寫入它的權限。原本的資料庫沒有任何變更。請暫時關閉這些程式、確認資料庫檔案與它旁邊的鎖檔可以寫入後，再試一次。",
   noSpace: "磁碟空間不足，無法還原。原本的資料庫沒有任何變更。請釋出空間後再試。",
   verifyFailed: "還原用的副本在升級後沒有通過檢查，所以沒有取代目前的資料庫。請改用其他備份。",
   sameFile: "這個檔案就是目前使用的資料庫，不需要還原。",
@@ -251,7 +251,7 @@ const en: RestoreMessages = {
     "legacy-disable": "disabling the old login service",
   },
   locked:
-    "The database file could not be replaced: another program may be locking it (for example antivirus, cloud sync or a file-explorer preview). The original database was not changed. Close those programs for a moment and try again.",
+    "The database file could not be replaced: another program may be locking it (for example antivirus, cloud sync or a file-explorer preview), or the current user may not write it. The original database was not changed. Close those programs for a moment, make sure the database file and the lock file beside it can be written, and try again.",
   noSpace:
     "There is not enough disk space to restore. The original database was not changed. Free some space and try again.",
   verifyFailed:
