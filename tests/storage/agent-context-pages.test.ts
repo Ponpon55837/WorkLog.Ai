@@ -18,6 +18,22 @@ vi.mock("@work-intelligence/core", async (load) => {
   return Object.defineProperty({ ...actual }, "AGENT_ANSWER_CHARACTERS", { get: () => budget.characters });
 });
 
+/**
+ * Record ids in creation order, for the cost tests. A seek's VM steps depend on where its key sits in the B-tree: the
+ * index's last key ends the scan at the end of the tree, one step short of the key comparison every other key needs
+ * (measured: one Session id of 240 seeks in 29 steps, the others in 30). With random ids that key lands on any page, so
+ * two pages of the same shape differed by a step. Sequential ids put each B-tree's last keys (the newest Session, the
+ * last snapshot row) on the snapshot's first or last page, neither of which the cost tests compare, so the pages they
+ * compare have the same content shape.
+ */
+const ids = vi.hoisted(() => ({ sequential: false, next: 0 }));
+vi.mock("node:crypto", async (load) => {
+  const actual = await load<typeof import("node:crypto")>();
+  const randomUUID = () =>
+    ids.sequential ? `00000000-0000-4000-8000-${String((ids.next += 1)).padStart(12, "0")}` : actual.randomUUID();
+  return { ...actual, default: { ...actual, randomUUID }, randomUUID };
+});
+
 type ReviewPage = Extract<AgentReviewContextResult, { outcome: "agent_review_context" }>;
 type CleanupPage = Extract<OutstandingCleanupContextResult, { outcome: "outstanding_cleanup_context" }>;
 
@@ -26,6 +42,7 @@ const directories: string[] = [];
 
 afterEach(() => {
   budget.characters = 24_000;
+  ids.sequential = false;
   for (const store of stores.splice(0)) store.close();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -201,8 +218,21 @@ describe("the Agent review context, by cursor", () => {
         );
         if (page.items.length > 1) expect(JSON.stringify(page).length, `${characters}`).toBeLessThanOrEqual(characters);
       }
-      // existingKnowledge is part of the first page's frame, once.
-      expect(pages[0]!.existingKnowledge).toEqual(whole[0]!.existingKnowledge);
+      // existingKnowledge is part of the first page's frame, once: the strongest titles of the whole list, in at most
+      // half the answer (E <= floor(B / 2)), the rest counted as omitted.
+      const titles = (page: ReviewPage) =>
+        Object.entries(page.existingKnowledge ?? {}).flatMap(([status, kinds]) =>
+          Object.entries(kinds ?? {}).flatMap(([kind, list]) =>
+            (list as string[]).map((t) => `${status}/${kind}/${t}`),
+          ),
+        );
+      const kept = titles(pages[0]!);
+      expect(kept.length, `${characters}`).toBeGreaterThan(0);
+      expect(kept, `${characters}`).toEqual(titles(whole[0]!).slice(0, kept.length));
+      expect(JSON.stringify(pages[0]!.existingKnowledge).length).toBeLessThanOrEqual(Math.floor(characters / 2));
+      expect((pages[0]!.existingKnowledgeOmitted ?? 0) - (whole[0]!.existingKnowledgeOmitted ?? 0)).toBe(
+        titles(whole[0]!).length - kept.length,
+      );
       expect(pages.slice(1).every((page) => page.existingKnowledge === undefined)).toBe(true);
       expect(pages.at(-1)!.completeness).toEqual({ state: "complete" });
     }
@@ -238,6 +268,7 @@ describe("the Agent review context, by cursor", () => {
   // Acceptance 3: page n costs what page 2 costs. Uniform items make every full page hold the same items, so the
   // reads of an early and a late page can be compared statement by statement.
   it("reads a late page in the same rows (and VM steps) as an early one", () => {
+    ids.sequential = true;
     const f = project("Uniform review");
     for (let session = 0; session < 240; session += 1) {
       finalize(f, `s${String(session).padStart(3, "0")}`, minute(session), {
@@ -328,6 +359,7 @@ describe("the outstanding cleanup context, by cursor", () => {
   });
 
   it("reads a late item page in the same rows (and VM steps) as an early one", () => {
+    ids.sequential = true;
     const f = project("Uniform cleanup");
     // One source per item, so every page reads the same sources' rows for its items.
     for (let source = 0; source < 200; source += 1) {

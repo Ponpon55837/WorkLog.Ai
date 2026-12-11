@@ -307,13 +307,17 @@ function existingKnowledgeWeight(entry: ExistingKnowledgeEntry): number {
   return JSON.stringify(entry.title).length + 1;
 }
 
-/** The grouped titles within `EXISTING_KNOWLEDGE_CHAR_CAP`, strongest duplicate guards first, and how many were left out. */
+/**
+ * The grouped titles within `characters` (the candidate handoff's `EXISTING_KNOWLEDGE_CHAR_CAP` unless given), strongest
+ * duplicate guards first, and how many were left out.
+ */
 export function capExistingKnowledge(
   entries: readonly ExistingKnowledgeEntry[],
   omitted: number,
+  characters: number = EXISTING_KNOWLEDGE_CHAR_CAP,
 ): { existingKnowledge: ExistingKnowledge; omitted: number } {
   const prepared = prepareExistingKnowledge(entries);
-  let remaining = EXISTING_KNOWLEDGE_CHAR_CAP - JSON.stringify(reserveExistingKnowledge(prepared)).length;
+  let remaining = characters - JSON.stringify(reserveExistingKnowledge(prepared)).length;
   const kept = prepared.filter((entry) => (remaining -= existingKnowledgeWeight(entry)) >= 0);
   return { existingKnowledge: groupExistingKnowledge(kept), omitted: omitted + prepared.length - kept.length };
 }

@@ -925,7 +925,10 @@ export class AgentReviewService {
    */
   private contextPage(request: AgentReviewRequest, cursor: string | undefined): AgentReviewContextResult {
     const existing = cursor === undefined ? loadExistingKnowledge(this.db, request.projectId) : undefined;
-    const capped = existing && capExistingKnowledge(existing.entries, existing.omitted);
+    // E <= floor(B / 2): the first page's existingKnowledge never takes more than half the answer, so the page keeps at
+    // least B/2 - F' for its items (F' the rest of the frame) and E stays within B at every B.
+    const capped =
+      existing && capExistingKnowledge(existing.entries, existing.omitted, Math.floor(AGENT_ANSWER_CHARACTERS / 2));
     const frame: ContextResult = {
       outcome: "agent_review_context",
       request,
