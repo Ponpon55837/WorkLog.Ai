@@ -29,6 +29,8 @@ import type {
   ReportSynthesisContextResult,
   ReportSynthesisRequest,
   ReportSynthesisRequestDetailResult,
+  ReportSynthesisRequestCursorQuery,
+  ReportSynthesisRequestCursorResult,
   ReportSynthesisRequestListQueryResult,
   ReportSynthesisRequestLookupResult,
   ReportSynthesisRequestQuery,
@@ -59,7 +61,8 @@ import {
   SESSION_TITLE_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
-import { requestListFrom } from "./query/request-list.js";
+import { OPEN_REQUEST_STATUSES, readRequestPage } from "./request-lists.js";
+import { keysetFilterOf } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
 import {
   REPORT_GROUP_COLUMNS,
@@ -96,6 +99,7 @@ interface ReportSynthesisStoreReader {
 
 type ReportSynthesisRequestRow = {
   id: string;
+  walk_seq: number;
   idempotency_key: string;
   scope_type: "all" | "project";
   project_id: string | null;
@@ -329,7 +333,8 @@ export class ReportSynthesisService {
     private readonly repository: ReportSynthesisRequestRepository,
   ) {}
 
-  private recoverStaleReportSynthesisRequests(): void {
+  /** Puts requests whose Agent went silent back to pending (also before the attention list reads the table). */
+  public recoverStaleReportSynthesisRequests(): void {
     this.repository.recoverStale();
   }
 
@@ -562,7 +567,46 @@ export class ReportSynthesisService {
     });
   }
 
+  /** The newest requests (a first page of the cursor read, without a budget), for the Web and a context block. */
   public listReportSynthesisRequests(options: ReportSynthesisRequestQuery = {}): ReportSynthesisRequestListQueryResult {
+    const { limit, ...filters } = options;
+    const page = this.listReportSynthesisRequestsByCursor({ ...filters, limit: limit ?? 20 });
+    if (page.outcome === "invalid_cursor") throw new Error("A first page has no cursor to refuse.");
+    if (page.outcome !== "report_synthesis_requests") return page;
+    return { outcome: "report_synthesis_requests", requests: page.items };
+  }
+
+  /**
+   * The newest open (pending or processing) requests a context block shows: those of the project (which the context checked) and of no project, or
+   * every tracked project's and no project's when none is given. Two partitions per project (`readRequestPage`), not
+   * one per status, and `limit` rows.
+   */
+  public listOpenReportSynthesisRequests(projectId: string | undefined, limit: number): ReportSynthesisRequest[] {
+    this.recoverStaleReportSynthesisRequests();
+    const page = readRequestPage<ReportSynthesisRequestRow>(
+      this.db,
+      "report_synthesis_requests",
+      {
+        projectId,
+        withNoProject: true,
+        statuses: OPEN_REQUEST_STATUSES,
+        checks: [],
+        checkParameters: [],
+        checkFilter: {},
+      },
+      { limit },
+    );
+    if ("outcome" in page) throw new Error("A first page has no cursor to refuse.");
+    return page.items.map(toReportSynthesisRequest);
+  }
+
+  /**
+   * The requests newest first, by cursor (`readRequestPage`): each page cut by its answer's budget when one is given,
+   * no total. A project is checked first; the report filters are checks on each request the walk finds.
+   */
+  public listReportSynthesisRequestsByCursor(
+    options: ReportSynthesisRequestCursorQuery = {},
+  ): ReportSynthesisRequestCursorResult {
     this.recoverStaleReportSynthesisRequests();
     if (options.projectId) {
       const project = this.store.getProjectById(options.projectId);
@@ -585,38 +629,49 @@ export class ReportSynthesisService {
       }
     }
 
-    const clauses = [`(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`];
-    const parameters: Array<string | number> = [];
-    if (options.projectId) {
-      clauses.push("r.project_id = ?");
-      parameters.push(options.projectId);
-    }
+    const checks: string[] = [];
+    const checkParameters: Array<string | number> = [];
     if (options.scopeType) {
-      clauses.push("r.scope_type = ?");
-      parameters.push(options.scopeType);
+      checks.push("r.scope_type = ?");
+      checkParameters.push(options.scopeType);
     }
-    if (options.requestId) {
-      clauses.push("r.id = ?");
-      parameters.push(options.requestId);
-    }
-    if (options.status) {
-      clauses.push("r.status = ?");
-      parameters.push(options.status);
-    }
-    addSynthesisRangeFilter(options, "r", clauses, parameters);
-    const limit = Math.min(Math.max(Math.trunc(options.limit ?? 20), 1), 100);
-    const rows = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${requestListFrom("report_synthesis_requests", options)}
-         WHERE ${clauses.join(" AND ")}
-         ORDER BY r.requested_at DESC, r.id DESC
-         LIMIT ?`,
-      )
-      .all(...parameters, limit) as ReportSynthesisRequestRow[];
+    addSynthesisRangeFilter(options, "r", checks, checkParameters);
+    const answer = options.budget;
+    const page = readRequestPage<ReportSynthesisRequestRow>(
+      this.db,
+      "report_synthesis_requests",
+      {
+        projectId: options.projectId,
+        status: options.status,
+        requestId: options.requestId,
+        checks,
+        checkParameters,
+        checkFilter: keysetFilterOf({
+          scopeType: options.scopeType,
+          period: options.period,
+          date: options.date,
+          from: options.from,
+          to: options.to,
+        }),
+      },
+      {
+        cursor: options.cursor,
+        limit: options.limit,
+        ...(answer
+          ? {
+              budget: {
+                capacity: answer.capacity - answer.frame({}),
+                weigh: (row: ReportSynthesisRequestRow) => answer.weigh(toReportSynthesisRequest(row)),
+              },
+            }
+          : {}),
+      },
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
     return {
       outcome: "report_synthesis_requests",
-      requests: rows.map(toReportSynthesisRequest),
+      items: page.items.map(toReportSynthesisRequest),
+      completeness: page.completeness,
     };
   }
 

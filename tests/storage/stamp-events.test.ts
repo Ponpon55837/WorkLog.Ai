@@ -24,6 +24,8 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   session_links: ["walk_seq"],
   evidence: ["walk_seq"],
   outstanding_cleanup_requests: ["walk_seq"],
+  report_synthesis_requests: ["walk_seq"],
+  metadata_backfill_requests: ["walk_seq"],
 };
 /** The search and related-work marks an update of a row leaves, by table, and how many (one per marking trigger). */
 const MARKS: Readonly<Record<string, { sql: string; count: number }>> = {
@@ -56,8 +58,8 @@ function sampleCopy(): string {
 }
 
 /**
- * The schema-46 sample upgraded, with a row in every stamped table (the sample has no Agent review item, feedback or
- * cleanup request).
+ * The schema-46 sample upgraded, with a row in every stamped table (the sample has no Agent review item, feedback,
+ * cleanup, report synthesis or metadata backfill request).
  */
 function upgradedSample(): DatabaseSync {
   const store = new WorkIntelligenceStore(sampleCopy());
@@ -84,6 +86,15 @@ function upgradedSample(): DatabaseSync {
   db.prepare(
     `INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, item_count)
      VALUES ('cleanup-1', ?, 'cleanup-key-1', 'completed', ?, 0)`,
+  ).run(projectId, TIME);
+  db.prepare(
+    `INSERT INTO report_synthesis_requests (id, idempotency_key, scope_type, project_id, period, range_from, range_to,
+       status, requested_at)
+     VALUES ('synthesis-1', 'synthesis-key-1', 'project', ?, 'day', '2026-01-01', '2026-01-01', 'completed', ?)`,
+  ).run(projectId, TIME);
+  db.prepare(
+    `INSERT INTO metadata_backfill_requests (id, idempotency_key, scope_type, project_id, status, requested_at)
+     VALUES ('backfill-1', 'backfill-key-1', 'project', ?, 'completed', ?)`,
   ).run(projectId, TIME);
   // Rows are deleted and written again below; what is under test is the triggers, not the references.
   db.exec("PRAGMA foreign_keys = OFF");

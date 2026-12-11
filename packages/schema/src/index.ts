@@ -84,18 +84,29 @@ export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attenti
 export { usageScanRequestSchema } from "./usage.js";
 import { cursorSchema } from "./cursor.js";
 import {
+  BACKFILL_CONTEXT_PAGE_LIMIT,
+  BACKFILL_PREVIEW_PAGE_LIMIT,
+  BACKFILL_REQUESTS_PAGE_LIMIT,
   CLEANUP_REQUESTS_PAGE_LIMIT,
   KNOWLEDGE_ITEMS_PAGE_LIMIT,
   SESSION_DIGESTS_PAGE_LIMIT,
+  SYNTHESIS_REQUESTS_PAGE_LIMIT,
 } from "./agent-page-limits.js";
 export { cursorSchema } from "./cursor.js";
 export {
+  BACKFILL_CONTEXT_PAGE_LIMIT,
+  BACKFILL_PREVIEW_PAGE_LIMIT,
+  BACKFILL_REQUESTS_PAGE_LIMIT,
   CLEANUP_REQUESTS_PAGE_LIMIT,
   KNOWLEDGE_ITEMS_PAGE_LIMIT,
+  LIGHTEST_BACKFILL_ITEM,
+  LIGHTEST_BACKFILL_REQUEST,
   LIGHTEST_CLEANUP_REQUEST,
   LIGHTEST_KNOWLEDGE_ITEM,
   LIGHTEST_SESSION_DIGEST,
+  LIGHTEST_SYNTHESIS_REQUEST,
   SESSION_DIGESTS_PAGE_LIMIT,
+  SYNTHESIS_REQUESTS_PAGE_LIMIT,
 } from "./agent-page-limits.js";
 export { flattenInputError } from "./union-errors.js";
 export {
@@ -949,6 +960,18 @@ export const reportSynthesisRequestQueryObjectSchema = z.object({
 });
 export const reportSynthesisRequestQuerySchema =
   reportSynthesisRequestQueryObjectSchema.superRefine(checkCustomReportRange);
+/**
+ * The Agent's read of the requests: by cursor only. `limit` is at most L = floor((B - F) / w_min), the most requests one
+ * answer can hold (`SYNTHESIS_REQUESTS_PAGE_LIMIT`); without it a page is filled up to the answer's budget.
+ */
+export const mcpReportSynthesisRequestQueryObjectSchema = reportSynthesisRequestQueryObjectSchema
+  .extend({
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+    limit: z.number().int().min(1).max(SYNTHESIS_REQUESTS_PAGE_LIMIT).optional(),
+  })
+  .strict();
+export const mcpReportSynthesisRequestQuerySchema =
+  mcpReportSynthesisRequestQueryObjectSchema.superRefine(checkCustomReportRange);
 
 export const reportSynthesisContextQuerySchema = z.object({
   requestId: z.string().trim().min(1).max(200),
@@ -1642,6 +1665,17 @@ export const metadataBackfillPreviewQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
   limit: z.number().int().min(1).max(500).default(50),
 });
+/**
+ * The Agent's read of the Sessions with gaps: by cursor only, `limit` at most L (`BACKFILL_PREVIEW_PAGE_LIMIT`); without
+ * it a page is filled up to the answer's budget.
+ */
+export const mcpMetadataBackfillPreviewQuerySchema = z
+  .object({
+    projectRoot: z.string().trim().min(1).max(1_000).optional(),
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+    limit: z.number().int().min(1).max(BACKFILL_PREVIEW_PAGE_LIMIT).optional(),
+  })
+  .strict();
 
 export const metadataBackfillApplyInputSchema = z.object({
   requestId: z.string().trim().min(1).max(200).optional(),
@@ -1667,11 +1701,25 @@ export const metadataBackfillRequestQuerySchema = z.object({
   requestId: z.string().trim().min(1).max(200).optional(),
   limit: z.number().int().min(1).max(100).default(20),
 });
+/** The Agent's read of the requests: by cursor only, `limit` at most L (`BACKFILL_REQUESTS_PAGE_LIMIT`). */
+export const mcpMetadataBackfillRequestQuerySchema = metadataBackfillRequestQuerySchema
+  .extend({
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+    limit: z.number().int().min(1).max(BACKFILL_REQUESTS_PAGE_LIMIT).optional(),
+  })
+  .strict();
 
-export const metadataBackfillRequestContextQuerySchema = z.object({
-  requestId: z.string().trim().min(1).max(200),
-  limit: z.number().int().min(1).max(500).default(100),
-});
+/**
+ * A request's open gaps, by cursor only (REST and the Agent read the same list): `limit` at most L
+ * (`BACKFILL_CONTEXT_PAGE_LIMIT`); without it the Agent's page is filled up to its answer's budget.
+ */
+export const metadataBackfillRequestContextQuerySchema = z
+  .object({
+    requestId: z.string().trim().min(1).max(200),
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+    limit: z.number().int().min(1).max(BACKFILL_CONTEXT_PAGE_LIMIT).optional(),
+  })
+  .strict();
 
 export const cancelMetadataBackfillRequestInputSchema = z.object({
   requestId: z.string().trim().min(1).max(200),

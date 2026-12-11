@@ -9,9 +9,9 @@
   },
   "cases": {
     "getContext (large report source request)": {
-      "executions": 43,
-      "rows": 2573,
-      "bytes": 336130,
+      "executions": 51,
+      "rows": 2574,
+      "bytes": 257798,
       "vmSteps": 191697,
       "changes": 0,
       "appliesToUnits": 0,
@@ -36,13 +36,27 @@
           "to": 2573,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 43,
+          "to": 51,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 2573,
+          "to": 2574,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
     "report fixed-source context page": {
       "executions": 35,
       "rows": 4983,
-      "bytes": 395273,
+      "bytes": 395281,
       "vmSteps": 983891,
       "changes": 0,
       "appliesToUnits": 0,
@@ -67,13 +81,20 @@
           "to": 4983,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "bytes",
+          "from": 395273,
+          "to": 395281,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
     "report Agent context budget": {
       "executions": 35,
       "rows": 4981,
-      "bytes": 394502,
+      "bytes": 394510,
       "vmSteps": 982813,
       "changes": 0,
       "appliesToUnits": 0,
@@ -98,13 +119,20 @@
           "to": 4981,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "bytes",
+          "from": 394502,
+          "to": 394510,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
     "report Agent context later page": {
       "executions": 35,
       "rows": 4983,
-      "bytes": 395273,
+      "bytes": 395281,
       "vmSteps": 983891,
       "changes": 0,
       "appliesToUnits": 0,
@@ -129,6 +157,13 @@
           "to": 4983,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "bytes",
+          "from": 395273,
+          "to": 395281,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
@@ -197,10 +232,10 @@
       ]
     },
     "getAttention (mixed sources)": {
-      "executions": 25,
-      "rows": 3053,
-      "bytes": 275243,
-      "vmSteps": 470899,
+      "executions": 23,
+      "rows": 3051,
+      "bytes": 196889,
+      "vmSteps": 470752,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -741,9 +776,9 @@
       ]
     },
     "getContext": {
-      "executions": 35,
-      "rows": 3503,
-      "bytes": 337020,
+      "executions": 49,
+      "rows": 3508,
+      "bytes": 258832,
       "vmSteps": 219899,
       "changes": 0,
       "appliesToUnits": 0,
@@ -775,6 +810,20 @@
           "to": 337049,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 35,
+          "to": 49,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 3503,
+          "to": 3508,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
@@ -845,9 +894,9 @@
       ]
     },
     "getContext with knowledge backlog (cold token)": {
-      "executions": 51,
-      "rows": 7596,
-      "bytes": 1011775,
+      "executions": 59,
+      "rows": 7597,
+      "bytes": 933443,
       "vmSteps": 864453,
       "changes": 0,
       "appliesToUnits": 6467648,
@@ -893,13 +942,27 @@
           "to": 7596,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "executions",
+          "from": 51,
+          "to": 59,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 7596,
+          "to": 7597,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
     "getContext with knowledge backlog (warm token)": {
-      "executions": 43,
-      "rows": 2573,
-      "bytes": 336130,
+      "executions": 51,
+      "rows": 2574,
+      "bytes": 257798,
       "vmSteps": 187080,
       "changes": 0,
       "appliesToUnits": 0,
@@ -931,13 +994,27 @@
           "to": 187080,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. Not from the merge: the one-project outstanding list inside getContext walks the Sessions in a co-routine subquery (contracts red team round 2, M2): 6,349 -> 10,231 steps without statistics (after ANALYZE it was 12,407 with a Bloom filter and is now 10,231)."
+        },
+        {
+          "measure": "executions",
+          "from": 43,
+          "to": 51,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 2573,
+          "to": 2574,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
     "getContext (project with pages)": {
-      "executions": 43,
-      "rows": 2573,
-      "bytes": 336130,
+      "executions": 51,
+      "rows": 2574,
+      "bytes": 257798,
       "vmSteps": 191697,
       "changes": 0,
       "appliesToUnits": 0,
@@ -962,13 +1039,27 @@
           "to": 2573,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 43,
+          "to": 51,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 2573,
+          "to": 2574,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
     "getContext (related pending items)": {
-      "executions": 130,
-      "rows": 22851,
-      "bytes": 1392770,
+      "executions": 138,
+      "rows": 22852,
+      "bytes": 1314438,
       "vmSteps": 639594,
       "changes": 0,
       "appliesToUnits": 29970,
@@ -1014,13 +1105,27 @@
           "to": 22851,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "executions",
+          "from": 130,
+          "to": 138,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 22851,
+          "to": 22852,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
     "getContext (paths, appliesTo-matched Knowledge)": {
-      "executions": 110,
-      "rows": 10951,
-      "bytes": 1605809,
+      "executions": 118,
+      "rows": 10952,
+      "bytes": 1527477,
       "vmSteps": 736994,
       "changes": 0,
       "appliesToUnits": 32180,
@@ -1052,13 +1157,27 @@
           "to": 10951,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 110,
+          "to": 118,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 10951,
+          "to": 10952,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
     "getContext (paths, appliesTo-matched Knowledge, after a write)": {
-      "executions": 118,
-      "rows": 15982,
-      "bytes": 2282414,
+      "executions": 126,
+      "rows": 15983,
+      "bytes": 2204082,
       "vmSteps": 1410525,
       "changes": 0,
       "appliesToUnits": 6685212,
@@ -1090,13 +1209,27 @@
           "to": 15982,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 118,
+          "to": 126,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 15982,
+          "to": 15983,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
     "getContext (task only, no inference)": {
-      "executions": 117,
-      "rows": 19802,
-      "bytes": 1373726,
+      "executions": 125,
+      "rows": 19803,
+      "bytes": 1295394,
       "vmSteps": 513624,
       "changes": 0,
       "appliesToUnits": 0,
@@ -1135,13 +1268,27 @@
           "to": 19802,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "executions",
+          "from": 117,
+          "to": 125,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 19802,
+          "to": 19803,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
     "getContext (task only, inferred-path Knowledge)": {
-      "executions": 124,
-      "rows": 19854,
-      "bytes": 1383611,
+      "executions": 132,
+      "rows": 19855,
+      "bytes": 1305279,
       "vmSteps": 514751,
       "changes": 0,
       "appliesToUnits": 33134,
@@ -1187,6 +1334,20 @@
           "to": 19854,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "executions",
+          "from": 124,
+          "to": 132,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 19854,
+          "to": 19855,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
         }
       ]
     },
@@ -1651,9 +1812,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 286,
-      "rows": 32750,
-      "bytes": 2444558,
+      "executions": 294,
+      "rows": 32757,
+      "bytes": 2366538,
       "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12951561,
@@ -1937,6 +2098,34 @@
           "to": 2444558,
           "issue": "#699",
           "reason": "Migration 64 (#699 card 2b): the open-time schema check reads one more applied migration per open (3 opens: +3 rows, 24 bytes), lists the new unique index ux_outstanding_cleanup_requests_walk_seq (+1 row, its 40-byte name) and returns the rebuilt named index idx_outstanding_cleanup_requests_date, now (project_id, requested_at DESC, walk_seq DESC) (+24 bytes of definition); the context read of the open cleanup request names its columns instead of r.*, so it returns walk_seq (8 bytes) and no longer the 37-byte idempotency key (-29 bytes). Net +4 rows, +59 bytes."
+        },
+        {
+          "measure": "executions",
+          "from": 286,
+          "to": 294,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 32750,
+          "to": 32756,
+          "issue": "#699",
+          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "rows",
+          "from": 32756,
+          "to": 32757,
+          "issue": "#699",
+          "reason": "card 4: migration 65 keeps idx_report_synthesis_requests_status (the stale-request recovery now seeks it through throughIndex) beside the new list index, so the upgraded file has one more index for the evaluator to read"
+        },
+        {
+          "measure": "bytes",
+          "from": 2366397,
+          "to": 2366538,
+          "issue": "#699",
+          "reason": "card 4: migration 65 keeps idx_report_synthesis_requests_status (the stale-request recovery now seeks it through throughIndex) beside the new list index, so the upgraded file has one more index for the evaluator to read"
         }
       ]
     },

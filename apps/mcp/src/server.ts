@@ -4,6 +4,7 @@ import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/
 import {
   AGENT_ANSWER_CHARACTERS,
   answerFrameLength,
+  countedSources,
   isCalendarRangeIssue,
   itemWeight,
   KEYSET_CURSOR_SHAPES,
@@ -15,6 +16,7 @@ import {
   type Completeness,
   type KnowledgeListFrame,
   type KnowledgeRecord,
+  type MetadataBackfillItem,
   type OutstandingCleanupRequest,
   type OutstandingItem,
   type SessionDigest,
@@ -63,9 +65,13 @@ import {
   submitAgentReviewVerdictsInputSchema,
   submitAgentReviewVerdictsInputSchemaBase,
   metadataBackfillApplyInputSchema,
-  metadataBackfillPreviewQuerySchema,
+  mcpMetadataBackfillPreviewQuerySchema,
   metadataBackfillRequestContextQuerySchema,
-  metadataBackfillRequestQuerySchema,
+  mcpMetadataBackfillRequestQuerySchema,
+  BACKFILL_CONTEXT_PAGE_LIMIT,
+  BACKFILL_PREVIEW_PAGE_LIMIT,
+  BACKFILL_REQUESTS_PAGE_LIMIT,
+  SYNTHESIS_REQUESTS_PAGE_LIMIT,
   projectStatusQuerySchema,
   recallQuerySchema,
   recallQuerySchemaBase,
@@ -76,8 +82,8 @@ import {
   mcpReportQueryObjectSchema,
   mcpReportQuerySchema,
   mcpReportSynthesisContextQuerySchema,
-  reportSynthesisRequestQuerySchema,
-  reportSynthesisRequestQueryObjectSchema,
+  mcpReportSynthesisRequestQuerySchema,
+  mcpReportSynthesisRequestQueryObjectSchema,
   retryReportSynthesisRequestInputSchema,
   saveKnowledgePageInputSchema,
   saveKnowledgePageInputSchemaBase,
@@ -368,6 +374,51 @@ function cleanupRequestsAnswer<Item>(page: {
     ...(page.project ? { project: page.project } : {}),
     items: page.items,
     completeness: page.completeness,
+  };
+}
+
+/**
+ * The answer of a request list (`work_list_report_synthesis_requests`, `work_list_metadata_backfill_requests`), and with
+ * no items its frame F. Each request carries the count of its source Sessions, not their IDs (`countedSources`).
+ */
+function requestsAnswer<Item>(page: { outcome: string; items: Item[]; completeness: Completeness }) {
+  return { outcome: page.outcome, items: page.items, completeness: page.completeness };
+}
+
+/** The answer of `work_preview_metadata_backfill`, and with no items its frame F. */
+function backfillPreviewAnswer(page: {
+  outcome: "backfill_preview";
+  project?: { id: string; name: string };
+  items: MetadataBackfillItem[];
+  completeness: Completeness;
+}) {
+  return {
+    outcome: page.outcome,
+    ...(page.project ? { project: page.project } : {}),
+    items: page.items,
+    completeness: page.completeness,
+  };
+}
+
+/** The answer of `work_get_metadata_backfill_context`, and with no items its frame F: the request, with its counted sources. */
+function backfillContextAnswer<Request>(page: {
+  outcome: "metadata_backfill_context";
+  request: Request;
+  items: MetadataBackfillItem[];
+  completeness: Completeness;
+}) {
+  return { outcome: page.outcome, request: page.request, items: page.items, completeness: page.completeness };
+}
+
+/** The answer budget of a request list: B, its fixed frame (no project), and each request as the Agent reads it. */
+function requestListBudget<Request extends { sourceSessionIds: string[] }>(
+  outcome: string,
+  shape: (typeof KEYSET_CURSOR_SHAPES)["synthesisRequests" | "backfillRequests"],
+) {
+  return {
+    capacity: AGENT_ANSWER_CHARACTERS,
+    frame: () => listFrameLength(outcome, shape),
+    weigh: (request: Request) => itemWeight(countedSources(request)),
   };
 }
 
@@ -1460,16 +1511,24 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_report_synthesis_requests", {
     title: "Find report synthesis requests",
     description:
-      "Find the newest pending or processing report synthesis request (tracked-project scopes only). " +
+      "Find report synthesis requests (tracked-project scopes only), newest first; filter by status (pending or processing for open work), requestId, project, scope or period. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every request that stays in the list is listed exactly once; there is no total. Each request carries sourceSessionCount; work_get_report_context reads its sources. " +
       implementationDetail,
-    inputShape: reportSynthesisRequestQueryObjectSchema.shape,
-    schema: reportSynthesisRequestQuerySchema,
+    inputShape: mcpReportSynthesisRequestQueryObjectSchema.shape,
+    schema: mcpReportSynthesisRequestQuerySchema,
     validationNotes: [
       "If either custom from/to date is supplied, both must be supplied in order and span no more than 366 days.",
     ],
     annotations: READ_ONLY,
     invalidMessage: "Invalid report synthesis request query.",
-    run: (input) => store.listReportSynthesisRequests(input),
+    run: (input) => {
+      const result = store.listReportSynthesisRequestsByCursor({
+        ...input,
+        limit: input.limit ?? SYNTHESIS_REQUESTS_PAGE_LIMIT,
+        budget: requestListBudget("report_synthesis_requests", KEYSET_CURSOR_SHAPES.synthesisRequests),
+      });
+      if (result.outcome !== "report_synthesis_requests") return result;
+      return requestsAnswer({ ...result, items: result.items.map(countedSources) });
+    },
   });
 
   registerStoreTool("work_get_report_context", {
@@ -1533,12 +1592,32 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_preview_metadata_backfill", {
     title: "Preview session metadata backfill",
     description:
-      "List tracked Sessions whose verification is missing or not_run, or whose changed-files metadata is empty. Read-only; it never guesses file changes. An optional projectRoot is policy-gated.",
-    inputShape: metadataBackfillPreviewQuerySchema.shape,
-    schema: metadataBackfillPreviewQuerySchema,
+      "List tracked Sessions whose verification is missing or not_run, or whose changed-files metadata is empty, newest completion first. Read-only; it never guesses file changes. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete; there is no total. An optional projectRoot is policy-gated and names the project once as project { id, name }.",
+    inputShape: mcpMetadataBackfillPreviewQuerySchema.shape,
+    schema: mcpMetadataBackfillPreviewQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid metadata backfill preview query.",
-    run: (input) => store.previewMetadataBackfill(input),
+    run: (input) => {
+      const result = store.previewMetadataBackfillByCursor({
+        ...input,
+        limit: input.limit ?? BACKFILL_PREVIEW_PAGE_LIMIT,
+        budget: {
+          capacity: AGENT_ANSWER_CHARACTERS,
+          frame: (frame) =>
+            answerFrameLength(
+              backfillPreviewAnswer({
+                outcome: "backfill_preview",
+                ...(frame.project ? { project: frame.project } : {}),
+                items: [],
+                completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillPreview),
+              }),
+            ),
+          weigh: (item) => itemWeight(item),
+        },
+      });
+      if (result.outcome !== "backfill_preview") return result;
+      return backfillPreviewAnswer(result);
+    },
   });
 
   registerStoreTool("work_request_metadata_backfill", {
@@ -1555,18 +1634,28 @@ export function createWorkIntelligenceMcpServer(
 
   registerStoreTool("work_list_metadata_backfill_requests", {
     title: "Find metadata backfill requests",
-    description: "Find the newest pending or processing metadata backfill request. " + implementationDetail,
-    inputShape: metadataBackfillRequestQuerySchema.shape,
-    schema: metadataBackfillRequestQuerySchema,
+    description:
+      "Find metadata backfill requests, newest first; filter by status (pending or processing for open work), requestId, project or scope. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every request that stays in the list is listed exactly once; there is no total. Each request carries sourceSessionCount; work_get_metadata_backfill_context reads its Sessions. " +
+      implementationDetail,
+    inputShape: mcpMetadataBackfillRequestQuerySchema.shape,
+    schema: mcpMetadataBackfillRequestQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid metadata backfill request query.",
-    run: (input) => store.listMetadataBackfillRequests(input),
+    run: (input) => {
+      const result = store.listMetadataBackfillRequestsByCursor({
+        ...input,
+        limit: input.limit ?? BACKFILL_REQUESTS_PAGE_LIMIT,
+        budget: requestListBudget("metadata_backfill_requests", KEYSET_CURSOR_SHAPES.backfillRequests),
+      });
+      if (result.outcome !== "metadata_backfill_requests") return result;
+      return requestsAnswer({ ...result, items: result.items.map(countedSources) });
+    },
   });
 
   registerStoreTool("work_get_metadata_backfill_context", {
     title: "Get metadata backfill context",
     description:
-      "Obtain the bounded list of tracked Sessions with current metadata and unresolved gaps for a backfill request, before inspecting their worktree, diff, or handoff evidence. This advances a pending request to processing. Do not infer changed files from the returned counts or text. " +
+      "Obtain the request's saved Sessions that still have a gap, with their current metadata, in the order the request saved them, before inspecting their worktree, diff, or handoff evidence. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every Session that keeps a gap is listed exactly once while others are filled. The request carries sourceSessionCount. A page with a gap advances a pending request to processing; a read from the start that finds none completes it. Do not infer changed files from the returned counts or text. " +
       implementationDetail +
       " " +
       metadataBackfillContract,
@@ -1574,7 +1663,27 @@ export function createWorkIntelligenceMcpServer(
     schema: metadataBackfillRequestContextQuerySchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid metadata backfill context query.",
-    run: (input) => store.getMetadataBackfillContext(input),
+    run: (input) => {
+      const result = store.getMetadataBackfillContext({
+        ...input,
+        limit: input.limit ?? BACKFILL_CONTEXT_PAGE_LIMIT,
+        budget: {
+          capacity: AGENT_ANSWER_CHARACTERS,
+          frame: (frame) =>
+            answerFrameLength(
+              backfillContextAnswer({
+                outcome: "metadata_backfill_context",
+                request: countedSources(frame.request),
+                items: [],
+                completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),
+              }),
+            ),
+          weigh: (item) => itemWeight(item),
+        },
+      });
+      if (result.outcome !== "metadata_backfill_context") return result;
+      return backfillContextAnswer({ ...result, request: countedSources(result.request) });
+    },
   });
 
   registerStoreTool("work_apply_metadata_backfill", {

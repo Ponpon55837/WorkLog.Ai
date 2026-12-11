@@ -2037,6 +2037,36 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_outstanding_cleanup_requests_date
         ON outstanding_cleanup_requests(project_id, requested_at DESC, walk_seq DESC);`,
   },
+  {
+    version: 65,
+    name: "request-list-walk",
+    // The Agent reads the report synthesis and metadata backfill requests by keyset (#699 card 4), newest request
+    // first, `(requested_at, walk_seq)` descending, as migration 64 did for the cleanup requests and for the same
+    // reason: `requested_at` repeats and the ID is free text no cursor holds, and the rowid an in-place VACUUM may
+    // renumber is no key. So both tables become stamped: `walk_seq` is assigned at insert, never changed, never
+    // exported, and an import's rows get theirs as they arrive. Existing rows are numbered in `(requested_at, id)`
+    // order, the order both lists broke ties in, so two rows' numbers compare as their own values do. Each list reads
+    // one index in its order, `(project_id, status, requested_at DESC, walk_seq DESC)`: a seek per (project, status)
+    // the filter names, merged lazily. The backfill table's project index becomes it; the synthesis table gets it
+    // beside its status index, which the stale-request recovery before every request read still seeks.
+    sql: (db) => `${stampedTableSql(db, {
+      table: "report_synthesis_requests",
+      stamps: ["walk_seq"],
+      previous: [],
+      order: "requested_at, id",
+    })}
+      ${stampedTableSql(db, {
+        table: "metadata_backfill_requests",
+        stamps: ["walk_seq"],
+        previous: [],
+        order: "requested_at, id",
+      })}
+      CREATE INDEX idx_report_synthesis_requests_list
+        ON report_synthesis_requests(project_id, status, requested_at DESC, walk_seq DESC);
+      DROP INDEX idx_metadata_backfill_requests_scope;
+      CREATE INDEX idx_metadata_backfill_requests_scope
+        ON metadata_backfill_requests(project_id, status, requested_at DESC, walk_seq DESC);`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

@@ -192,6 +192,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (64, 'cleanup-request-walk', 'fixture')",
   ).run();
+  // Migration 65 stamps the report synthesis and metadata backfill requests the same way; its own test covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (65, 'request-list-walk', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

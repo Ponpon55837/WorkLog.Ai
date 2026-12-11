@@ -48,7 +48,7 @@ if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
 const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
 );
-const { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, itemWeight, listFrameLength } = await import(
+const { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, countedSources, itemWeight, listFrameLength } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
 );
 
@@ -90,6 +90,10 @@ const NON_EMPTY = {
   "outstanding.walk (next page)": (result) => result.outcome === "outstanding_items" && result.items.length > 0,
   "cleanup.requests (next page)": (result) =>
     result.outcome === "outstanding_cleanup_requests" && result.items.length > 0,
+  "synthesis.requests (next page)": (result) =>
+    result.outcome === "report_synthesis_requests" && result.items.length > 0,
+  "backfill.requests (next page)": (result) =>
+    result.outcome === "metadata_backfill_requests" && result.items.length > 0,
   "agentReads.list": (result) => result.items.length > 0,
   "graph (first page)": (result) => result.nodes.length > 0 && result.edges.length > 0,
   // The walk resumes where the first page stopped, so the next page lists nodes the first page did not.
@@ -159,6 +163,28 @@ function buildCases(context) {
     budget: requestAnswer,
   });
   if (requestsFirst.completeness?.state !== "partial") throw new Error("The cleanup request list needs a second page.");
+  // The synthesis and backfill requests are the second project's too; the Agent weighs a request with its sources counted.
+  const countedAnswer = (outcome, shape) => ({
+    capacity: AGENT_ANSWER_CHARACTERS,
+    frame: () => listFrameLength(outcome, shape),
+    weigh: (request) => itemWeight(countedSources(request)),
+  });
+  const synthesisAnswer = countedAnswer("report_synthesis_requests", KEYSET_CURSOR_SHAPES.synthesisRequests);
+  const synthesisFirst = store.listReportSynthesisRequestsByCursor({
+    projectId: requester.id,
+    limit: PAGE,
+    budget: synthesisAnswer,
+  });
+  if (synthesisFirst.completeness?.state !== "partial")
+    throw new Error("The synthesis request list needs a second page.");
+  const backfillAnswer = countedAnswer("metadata_backfill_requests", KEYSET_CURSOR_SHAPES.backfillRequests);
+  const backfillFirst = store.listMetadataBackfillRequestsByCursor({
+    projectId: requester.id,
+    limit: PAGE,
+    budget: backfillAnswer,
+  });
+  if (backfillFirst.completeness?.state !== "partial")
+    throw new Error("The backfill request list needs a second page.");
   const cases = [
     {
       name: "sessions.list",
@@ -255,6 +281,31 @@ function buildCases(context) {
           limit: PAGE,
           budget: requestAnswer,
           cursor: requestsFirst.completeness.nextCursor,
+        }),
+    },
+    {
+      // A cursor page of the report synthesis requests: one seek per status of the project through
+      // idx_report_synthesis_requests_list, merged lazily; its requests and one look-ahead row, no count (#699 card 4).
+      name: "synthesis.requests (next page)",
+      items: PAGE,
+      run: () =>
+        store.listReportSynthesisRequestsByCursor({
+          projectId: requester.id,
+          limit: PAGE,
+          budget: synthesisAnswer,
+          cursor: synthesisFirst.completeness.nextCursor,
+        }),
+    },
+    {
+      // The same for the metadata backfill requests, through idx_metadata_backfill_requests_scope (#699 card 4).
+      name: "backfill.requests (next page)",
+      items: PAGE,
+      run: () =>
+        store.listMetadataBackfillRequestsByCursor({
+          projectId: requester.id,
+          limit: PAGE,
+          budget: backfillAnswer,
+          cursor: backfillFirst.completeness.nextCursor,
         }),
     },
     {

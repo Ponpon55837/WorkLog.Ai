@@ -633,11 +633,11 @@
       "note": "Several derived reads recomputed per call",
       "at": {
         "M": {
-          "statements": 203,
+          "statements": 211,
           "vmSteps": 4659802
         },
         "L": {
-          "statements": 523,
+          "statements": 531,
           "vmSteps": 105463323
         }
       },
@@ -657,6 +657,22 @@
           "to": 523,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "measure": "executions",
+          "from": 203,
+          "to": 211,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending request block reads the open report synthesis and metadata backfill requests by keyset (readRequestPage): per table 4 seeks, (the project, no project) x (pending, processing), through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, and the database id the keyset reads to bind its cursor, in place of one scan of the newest 100 requests and their source ID lists. That is +8 executions and +2 rows per call, the same at every tier, not growth (bytes fall by about 78 KB in the work baseline). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "measure": "executions",
+          "from": 523,
+          "to": 531,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending request block reads the open report synthesis and metadata backfill requests by keyset (readRequestPage): per table 4 seeks, (the project, no project) x (pending, processing), through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, and the database id the keyset reads to bind its cursor, in place of one scan of the newest 100 requests and their source ID lists. That is +8 executions and +2 rows per call, the same at every tier, not growth (bytes fall by about 78 KB in the work baseline). Measured on Node 26.14.0."
         }
       ]
     },
@@ -667,10 +683,10 @@
       "note": "Several derived reads recomputed per call",
       "at": {
         "M": {
-          "rows": 24258
+          "rows": 24260
         },
         "L": {
-          "rows": 117371
+          "rows": 117373
         }
       },
       "raised": [
@@ -689,6 +705,22 @@
           "to": 117371,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "M",
+          "measure": "rows",
+          "from": 24258,
+          "to": 24260,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending request block reads the open report synthesis and metadata backfill requests by keyset (readRequestPage): per table 4 seeks, (the project, no project) x (pending, processing), through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, and the database id the keyset reads to bind its cursor, in place of one scan of the newest 100 requests and their source ID lists. That is +8 executions and +2 rows per call, the same at every tier, not growth (bytes fall by about 78 KB in the work baseline). Measured on Node 26.14.0."
+        },
+        {
+          "tier": "L",
+          "measure": "rows",
+          "from": 117371,
+          "to": 117373,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending request block reads the open report synthesis and metadata backfill requests by keyset (readRequestPage): per table 4 seeks, (the project, no project) x (pending, processing), through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, and the database id the keyset reads to bind its cursor, in place of one scan of the newest 100 requests and their source ID lists. That is +8 executions and +2 rows per call, the same at every tier, not growth (bytes fall by about 78 KB in the work baseline). Measured on Node 26.14.0."
         }
       ]
     },

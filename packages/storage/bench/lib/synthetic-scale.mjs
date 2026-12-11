@@ -25,6 +25,7 @@ export const TIERS = {
     versions: 10,
     outstanding: 2_500,
     cleanupRequests: 100,
+    agentRequests: 100,
     links: 500,
     agentReads: 500,
   },
@@ -42,6 +43,7 @@ export const TIERS = {
     versions: 50,
     outstanding: 10_000,
     cleanupRequests: 400,
+    agentRequests: 400,
     links: 2_000,
     agentReads: 2_000,
   },
@@ -59,6 +61,7 @@ export const TIERS = {
     versions: 200,
     outstanding: 50_000,
     cleanupRequests: 2_000,
+    agentRequests: 2_000,
     links: 10_000,
     agentReads: 5_000,
   },
@@ -557,6 +560,24 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
       const at = new Date(START_MS + Math.floor((SPAN_MS * (request + 1)) / (spec.cleanupRequests + 1)));
       const id = `ocr-1-${request}`;
       addCleanupRequest.run(id, projects[1].id, id, at.toISOString(), at.toISOString());
+    }
+    // Completed report synthesis and metadata backfill requests of the second project, spread over the span the same
+    // way: a cursor page of either request list has the whole history behind it (#699 card 4).
+    const addSynthesisRequest = database.prepare(
+      `INSERT INTO report_synthesis_requests (id, idempotency_key, scope_type, project_id, period, range_from, range_to,
+         status, requested_at, completed_at, source_session_ids_json)
+       VALUES (?, ?, 'project', ?, 'day', ?, ?, 'completed', ?, ?, '[]')`,
+    );
+    const addBackfillRequest = database.prepare(
+      `INSERT INTO metadata_backfill_requests (id, idempotency_key, scope_type, project_id, status, requested_at,
+         completed_at, source_session_ids_json)
+       VALUES (?, ?, 'project', ?, 'completed', ?, ?, '[]')`,
+    );
+    for (let request = 0; request < spec.agentRequests; request += 1) {
+      const at = new Date(START_MS + Math.floor((SPAN_MS * (request + 1)) / (spec.agentRequests + 1))).toISOString();
+      const day = at.slice(0, 10);
+      addSynthesisRequest.run(`rsr-1-${request}`, `rsr-1-${request}`, projects[1].id, day, day, at, at);
+      addBackfillRequest.run(`mbr-1-${request}`, `mbr-1-${request}`, projects[1].id, at, at);
     }
     const linkTemplate = {
       id: "",

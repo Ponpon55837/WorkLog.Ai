@@ -1656,6 +1656,25 @@ export interface ReportSynthesisRequestNotFoundResult {
 
 export type ReportSynthesisRequestListQueryResult = ReportSynthesisRequestListResult | SkippedReportResult;
 
+/**
+ * The Agent's read of the requests, by cursor only: `cursor` continues the list and `limit` caps one page, which
+ * `budget` cuts by its answer's size (`AnswerBudget`; the list's frame holds no project).
+ */
+export interface ReportSynthesisRequestCursorQuery extends Omit<ReportSynthesisRequestQuery, "limit"> {
+  cursor?: string;
+  limit?: number;
+  budget?: AnswerBudget<ReportSynthesisRequest>;
+}
+
+/**
+ * The requests newest first, `(requestedAt, walk_seq)` descending: a read that follows `completeness.nextCursor` lists
+ * every request that stays in its filter exactly once (`requestedAt` is written once, `walk_seq` never changes).
+ */
+export type ReportSynthesisRequestCursorResult =
+  | { outcome: "report_synthesis_requests"; items: ReportSynthesisRequest[]; completeness: Completeness }
+  | { outcome: "invalid_cursor"; reason: string }
+  | SkippedReportResult;
+
 export interface ReportSynthesisRequestCreatedResult {
   outcome: "report_synthesis_request";
   duplicate: boolean;
@@ -2109,6 +2128,26 @@ export interface MetadataBackfillItem {
   gaps: MetadataBackfillGap[];
 }
 
+/** The Agent's read of the Sessions with gaps, by cursor only (see `MetadataBackfillPreviewCursorResult`). */
+export interface MetadataBackfillPreviewCursorQuery {
+  projectRoot?: string;
+  cursor?: string;
+  limit?: number;
+  budget?: AnswerBudget<MetadataBackfillItem>;
+}
+
+/**
+ * The tracked Sessions with gaps, newest completion first, `(completedAt, walk_seq)` descending; `project` names a
+ * scoped read's project. No totals: they would count a scan of every Session on every page.
+ */
+export type MetadataBackfillPreviewCursorResult =
+  | ({ outcome: "backfill_preview"; items: MetadataBackfillItem[]; completeness: Completeness } & Pick<
+      ListFrame,
+      "project"
+    >)
+  | { outcome: "invalid_cursor"; reason: string }
+  | SkippedResult;
+
 export interface MetadataBackfillPreview {
   outcome: "backfill_preview";
   project?: ProjectRecord;
@@ -2200,18 +2239,40 @@ export type CancelMetadataBackfillRequestResult =
 
 export type MetadataBackfillRequestListQueryResult = MetadataBackfillRequestListResult | ProjectIdSkippedResult;
 
-export interface MetadataBackfillRequestContextQuery {
-  requestId: string;
+/** The Agent's read of the requests, by cursor only (as `ReportSynthesisRequestCursorQuery`). */
+export interface MetadataBackfillRequestCursorQuery extends Omit<MetadataBackfillRequestQuery, "limit"> {
+  cursor?: string;
   limit?: number;
+  budget?: AnswerBudget<MetadataBackfillRequest>;
 }
 
+/** The requests newest first, `(requestedAt, walk_seq)` descending (as `ReportSynthesisRequestCursorResult`). */
+export type MetadataBackfillRequestCursorResult =
+  | { outcome: "metadata_backfill_requests"; items: MetadataBackfillRequest[]; completeness: Completeness }
+  | { outcome: "invalid_cursor"; reason: string }
+  | ProjectIdSkippedResult;
+
+/**
+ * A request's open gaps, by cursor: `cursor` continues the list and `limit` caps one page, which `budget` cuts by its
+ * answer's size (its frame is the request).
+ */
+export interface MetadataBackfillRequestContextQuery {
+  requestId: string;
+  cursor?: string;
+  limit?: number;
+  budget?: AnswerBudget<MetadataBackfillItem, { request: MetadataBackfillRequest }>;
+}
+
+/**
+ * The request's saved Sessions that still have a gap, in the order the request saved them: the key is a Session's
+ * position in that frozen list, so a read that follows `completeness.nextCursor` lists every Session that keeps a gap
+ * exactly once while others are filled between its pages.
+ */
 export interface MetadataBackfillRequestContextResult {
   outcome: "metadata_backfill_context";
   request: MetadataBackfillRequest;
   items: MetadataBackfillItem[];
-  resolvedSessionIds: string[];
-  sourceSessionIds: string[];
-  truncated: boolean;
+  completeness: Completeness;
 }
 
 export interface MetadataBackfillRequestNotFoundResult {
@@ -2227,6 +2288,7 @@ export interface MetadataBackfillRequestNotReadyResult {
 
 export type MetadataBackfillRequestContextQueryResult =
   | MetadataBackfillRequestContextResult
+  | { outcome: "invalid_cursor"; reason: string }
   | MetadataBackfillRequestNotFoundResult
   | MetadataBackfillRequestNotReadyResult
   | SkippedResult

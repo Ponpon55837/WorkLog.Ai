@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { throughIndex } from "./database-schema.js";
 
 const REPORT_SYNTHESIS_PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -21,9 +22,10 @@ export class ReportSynthesisRequestRepository {
       const cutoff = now - REPORT_SYNTHESIS_PROCESSING_TIMEOUT_MS;
       const rows = this.db
         .prepare(
-          `SELECT id, started_at
-           FROM report_synthesis_requests
-           WHERE status = 'processing' AND started_at IS NOT NULL`,
+          // Seeks the processing requests by status: the list index leads with the project (migration 65).
+          `SELECT r.id, r.started_at
+           FROM ${throughIndex("idx_report_synthesis_requests_status", "r")}
+           WHERE r.status = 'processing' AND r.started_at IS NOT NULL`,
         )
         .all() as Array<{ id: string; started_at: string | null }>;
       const staleRows = rows.filter((row) => {
