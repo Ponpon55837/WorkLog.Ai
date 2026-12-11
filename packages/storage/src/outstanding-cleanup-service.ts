@@ -34,6 +34,9 @@ import { throughIndex } from "./database-schema.js";
 import {
   LISTED_REQUESTS_ORDER,
   LISTED_REQUESTS_SELECT,
+  OPEN_CLEANUP_REQUEST,
+  OPEN_CLEANUP_REQUESTS,
+  OPEN_CLEANUP_SNAPSHOTS,
   readCleanupRequestPage,
   REQUEST_SELECT,
   toRequest,
@@ -163,9 +166,9 @@ export function openSnapshotFingerprints(db: DatabaseSync): Map<string, { stored
   const rows = db
     .prepare(
       `SELECT ci.id AS snapshot_id, ci.source_fingerprint AS stored, s.*
-       FROM outstanding_cleanup_request_items ci
-       JOIN outstanding_cleanup_requests r ON r.id = ci.request_id AND r.status IN ('pending', 'awaiting_review')
-       JOIN sessions s ON s.id = ci.source_session_id`,
+       FROM ${OPEN_CLEANUP_SNAPSHOTS}
+       JOIN sessions s ON s.id = ci.source_session_id
+       WHERE ${OPEN_CLEANUP_REQUEST}`,
     )
     .all() as Array<SessionRow & { snapshot_id: string; stored: string }>;
   return new Map(rows.map((row) => [row.snapshot_id, { stored: row.stored, current: sessionFingerprint(row) }]));
@@ -473,7 +476,7 @@ export class OutstandingCleanupService {
           return { outcome: "outstanding_cleanup_request_created", request: toRequest(request), duplicate: true };
       }
       const active = this.db
-        .prepare("SELECT id FROM outstanding_cleanup_requests WHERE project_id = ? AND status = 'pending'")
+        .prepare(`SELECT r.id FROM ${OPEN_CLEANUP_REQUESTS} WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ?`)
         .get(input.projectId) as { id: string } | undefined;
       if (active) return { outcome: "rejected", reason: "active_request_exists", requestId: active.id };
       const pending = this.db

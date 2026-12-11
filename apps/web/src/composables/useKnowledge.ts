@@ -14,8 +14,11 @@ import { useSessionDecisionsStore } from "../stores/session-decisions";
 import { useKnowledgeEditorStore } from "../stores/knowledge-editor";
 import { errorMessage } from "../utils/format";
 import { appliesToBreadthNotice } from "../utils/knowledge-trust";
+import { useApi } from "./useApi";
 import { useToast } from "./useToast";
 import { t } from "../i18n";
+
+let latestEditorOpen = 0;
 
 function knowledgeProject(item: KnowledgeRecord): ProjectRecord | undefined {
   return useProjectsStore().projects.find((project) => project.id === item.projectId);
@@ -80,6 +83,41 @@ function openKnowledgeEditor(item: KnowledgeRecord): void {
     status: item.status,
   };
   useKnowledgeEditorStore().knowledgeEditorError = "";
+}
+
+/**
+ * Opens the editor of one Knowledge by its id and project, wherever the Knowledge list stands: one read of the record by
+ * its key, never a walk of the list. Only the latest call opens; a refusal names its reason and changes nothing else.
+ */
+async function openKnowledgeEditorById(projectId: string | undefined, knowledgeId: string): Promise<boolean> {
+  const request = ++latestEditorOpen;
+  const { showToast } = useToast();
+  const lookup = await useProjectsStore().findTrackedProject(projectId);
+  if (request !== latestEditorOpen) return false;
+  if (lookup.outcome !== "tracked") {
+    showToast(
+      lookup.outcome === "unchecked"
+        ? t("knowledge.couldNotCheckKnowledgeProject")
+        : t("knowledge.knowledgeProjectNotFound"),
+      "danger",
+    );
+    return false;
+  }
+  try {
+    const result = await useApi().client.getKnowledgeHistory(knowledgeId, {
+      projectRoot: lookup.project.rootPath,
+      limit: 1,
+    });
+    if (request !== latestEditorOpen) return false;
+    if (result.outcome === "knowledge_history" && result.knowledge.projectId === lookup.project.id) {
+      openKnowledgeEditor(result.knowledge);
+      return true;
+    }
+    showToast(result.outcome === "skipped" ? result.reason : t("knowledge.knowledgeGone"), "danger");
+  } catch (error) {
+    if (request === latestEditorOpen) showToast(errorMessage(error, t("knowledge.couldNotLoadTheKnowledge")), "danger");
+  }
+  return false;
 }
 
 function openAgentDecisionEditor(item: SessionDecisionRecord, project: ProjectRecord): void {
@@ -290,6 +328,7 @@ export function useKnowledgeActions() {
     knowledgeEditorSaving,
     knowledgeEditorError,
     openKnowledgeEditor,
+    openKnowledgeEditorById,
     openAgentDecisionEditor,
     closeKnowledgeEditor,
     saveKnowledge,

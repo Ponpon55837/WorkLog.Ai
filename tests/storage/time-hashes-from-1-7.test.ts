@@ -1,7 +1,6 @@
-import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   initializeWorkIntelligenceDatabase,
   restoreDatabase,
@@ -18,15 +17,8 @@ import { copyOf17Database, export17, hashOutcomes, TIME_HASH_FACTS } from "../he
  * what the real 1.7.28 build wrote.
  */
 
-const directories: string[] = [];
-
-afterEach(() => {
-  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
-});
-
 function fixture() {
   const copy = copyOf17Database();
-  directories.push(copy.directory);
   return { ...copy, backup: { directory: join(copy.directory, "backups") } };
 }
 
@@ -81,10 +73,10 @@ describe("hashes 1.7.28 stored over offset times (B32 MF-B)", () => {
   });
 
   it.each(IMPORT_PATHS)("stay current when a 1.7 export with offset times is imported (%s)", (path) => {
-    const { directory, backup } = fixture();
-    const store = new WorkIntelligenceStore(join(directory, "imported.sqlite"), { backup });
+    const copy = fixture();
+    const store = new WorkIntelligenceStore(join(copy.directory, "imported.sqlite"), { backup: copy.backup });
     try {
-      const bundle = export17(directory) as ProjectDataExport;
+      const bundle = export17(copy) as ProjectDataExport;
       const input = importInputThrough(path, bundle);
       const preview = store.previewProjectDataImport(input);
       expect(preview.instantsRewritten).toBeGreaterThan(0);

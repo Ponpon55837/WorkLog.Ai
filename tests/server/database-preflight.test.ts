@@ -2,7 +2,6 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -30,6 +29,7 @@ import {
 import { maintainForApp } from "../../apps/server/src/database-maintenance-app.js";
 import { startApi } from "../../apps/server/src/start-api.js";
 import type { DbProbe, DbProbeResult } from "../../packages/desktop-core/src/db-source/types.js";
+import { copySample } from "../helpers/sample-copy.js";
 
 const directories: string[] = [];
 
@@ -659,8 +659,7 @@ describe("a hot rollback journal beside the database (issue 677)", () => {
 
   /** A pre-upgrade backup (VACUUM INTO writes a rollback-journal header) restored, then an upgrade on it killed mid-way. */
   function restoredBackupWithHotJournal(directory: string): string {
-    const original = join(directory, "original.sqlite");
-    copyFileSync(FIXTURE_46, original);
+    const original = copySample(FIXTURE_46).databasePath;
     const path = join(directory, "restored.sqlite");
     const source = new DatabaseSync(original);
     source.prepare("VACUUM INTO ?").run(path);
@@ -716,7 +715,6 @@ describe("a hot rollback journal beside the database (issue 677)", () => {
     expect(readFileSync(`${path}-journal`).equals(journal)).toBe(true);
     // Nothing is kept anywhere: no folder beside the file or in a backups folder; only the name's empty lock file.
     expect(readdirSync(directory).sort()).toEqual([
-      "original.sqlite",
       "restored.sqlite",
       "restored.sqlite-journal",
       "restored.sqlite.name-lock",
@@ -733,7 +731,7 @@ describe("a hot rollback journal beside the database (issue 677)", () => {
     expect(existsSync(`${path}-journal`)).toBe(false);
     expect(tablesOf(path)).not.toContain("half_done");
     expect(integrityOf(path)).toBe("ok");
-    expect(readdirSync(directory).sort()).toEqual(["original.sqlite", "restored.sqlite", "restored.sqlite.name-lock"]);
+    expect(readdirSync(directory).sort()).toEqual(["restored.sqlite", "restored.sqlite.name-lock"]);
   }, 60_000);
 
   it("after the undo the file passes the check before commit and the next update completes", async () => {
@@ -750,8 +748,7 @@ describe("a hot rollback journal beside the database (issue 677)", () => {
   // "permission" (SQLITE_READONLY_ROLLBACK has the primary code of READONLY).
   it("the check before commit answers needs-recovery for a journal left after the first check", async () => {
     const directory = tempDir();
-    const original = join(directory, "original.sqlite");
-    copyFileSync(FIXTURE_46, original);
+    const original = copySample(FIXTURE_46).databasePath;
     const path = join(directory, "plain.sqlite");
     const source = new DatabaseSync(original);
     source.prepare("VACUUM INTO ?").run(path);

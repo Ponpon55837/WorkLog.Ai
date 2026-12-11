@@ -294,6 +294,13 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_outstanding_cleanup_requests_date
         ON outstanding_cleanup_requests(project_id, requested_at DESC, walk_seq DESC)`,
   },
+  // Partial and unique: a project has at most one open cleanup request. A statement that names it states the index's
+  // WHERE clause as written here (`OPEN_CLEANUP_REQUEST`, outstanding-cleanup-requests.ts).
+  idx_outstanding_cleanup_active_project: {
+    table: "outstanding_cleanup_requests",
+    sql: `CREATE UNIQUE INDEX idx_outstanding_cleanup_active_project ON outstanding_cleanup_requests(project_id)
+        WHERE status IN ('pending', 'awaiting_review')`,
+  },
   idx_outstanding_cleanup_items_page: {
     table: "outstanding_cleanup_request_items",
     sql: "CREATE INDEX idx_outstanding_cleanup_items_page ON outstanding_cleanup_request_items(request_id, position)",

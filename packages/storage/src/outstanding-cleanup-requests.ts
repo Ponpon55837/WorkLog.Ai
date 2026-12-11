@@ -29,6 +29,24 @@ export type RequestRow = {
   walk_seq: number;
 };
 
+/**
+ * The open cleanup requests, alias `r`: the unique partial index `idx_outstanding_cleanup_active_project` holds them, at
+ * most one per project, so a project's open request is one probe of it, however many closed requests the project has.
+ * A statement reads it as `FROM ${OPEN_CLEANUP_REQUESTS} ... WHERE ${OPEN_CLEANUP_REQUEST}`. The test is the index's
+ * WHERE clause as written: SQLite reads a partial index only for a WHERE that contains its terms, and does not derive
+ * `status IN ('pending', 'awaiting_review')` from `status = 'pending'` (then it seeks the list index by project and
+ * reads every request the project ever had). No row has been `awaiting_review` since migration 43, which closed them,
+ * as an import of an older file does (`normalizeLegacyCleanupRows`), so the open requests are the pending ones.
+ */
+export const OPEN_CLEANUP_REQUESTS = throughIndex("idx_outstanding_cleanup_active_project", "r");
+export const OPEN_CLEANUP_REQUEST = "r.status IN ('pending', 'awaiting_review')";
+/**
+ * The snapshot rows of the open requests, alias `ci`, each request's rows read by the request's key: what a cleanup
+ * holds. A caller adds its scope (`r.project_id = ...`, an item) after `WHERE ${OPEN_CLEANUP_REQUEST}`.
+ */
+export const OPEN_CLEANUP_SNAPSHOTS = `${OPEN_CLEANUP_REQUESTS}
+  CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_request_items_2", "ci")} ON ci.request_id = r.id`;
+
 // One table read: the project and the two counts are lookups by key. Three indexes of the items start with request_id,
 // and once planner statistics said the table was small the examined count scanned it per request, so the count names
 // its index until the counts are stored (#659 phase 3).

@@ -5,6 +5,7 @@ import { AttentionService } from "./attention-service.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgeService } from "./knowledge-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
+import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
 import { ProjectRepository } from "./project-repository.js";
 import type { StoredTimeHashCarrier } from "./schema-migrations.js";
 import { quoteIdentifier } from "./stored-times.js";
@@ -112,12 +113,7 @@ const ATTENTION_PREFERENCES: HashHolder = {
 const CLEANUP_SNAPSHOTS: HashHolder = {
   table: "outstanding_cleanup_request_items",
   holds: (db) =>
-    db
-      .prepare(
-        `SELECT 1 FROM outstanding_cleanup_request_items ci
-         JOIN outstanding_cleanup_requests r ON r.id = ci.request_id AND r.status IN ('pending', 'awaiting_review') LIMIT 1`,
-      )
-      .get() !== undefined,
+    db.prepare(`SELECT 1 FROM ${OPEN_CLEANUP_SNAPSHOTS} WHERE ${OPEN_CLEANUP_REQUEST} LIMIT 1`).get() !== undefined,
   read: openSnapshotFingerprints,
   write(db, key, value) {
     db.prepare("UPDATE outstanding_cleanup_request_items SET source_fingerprint = ? WHERE id = ?").run(value, key);
