@@ -339,5 +339,29 @@
     "status": "open",
     "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
     "name": "#659 V5: an event whose details are 120 levels deep exports and imports again"
+  },
+  {
+    "issue": 675,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-675-cross-item-redaction.test.ts",
+    "name": "#675 X1a: a private key appended to a summary in two calls is stored masked, as its export is"
+  },
+  {
+    "issue": 675,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-675-cross-item-redaction.test.ts",
+    "name": "#675 X1b: a private block closed by a later summary append is not stored"
+  },
+  {
+    "issue": 675,
+    "phase": 3,
+    "kind": "test",
+    "status": "open",
+    "file": "tests/redesign/open/issue-675-cross-item-redaction.test.ts",
+    "name": "#675 X2: a private block opened in one outcome and closed in the next is not stored without a warning"
   }
 ]
