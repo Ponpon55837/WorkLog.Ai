@@ -409,7 +409,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # The install's apt step can stall on a mirror for half an hour. A timeout fails the job and keeps the step's log;
+      # 8 minutes is the cheapest limit at a 600 s rerun cost (docs/testing.md, "安裝上限").
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+        timeout-minutes: 8
 
       # Builds production packages, then runs Playwright against an isolated temp SQLite.
       # A failing test is retried in place by Playwright; the project is not rerun from scratch (scripts/run-e2e.mjs).
