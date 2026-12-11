@@ -364,4 +364,33 @@ describe("the outstanding cleanup context, by cursor", () => {
     // Pages 2 and 12, both inside the items.
     expect(read(cursors[11]!)).toEqual(read(cursors[0]!));
   });
+
+  // A page's sources come with its rows, in the page's one statement (a join on the source's primary key): the number of
+  // statements a page runs is a constant, whatever its k.
+  it("reads a page's sources in the page statement: the same statements at any k", () => {
+    const f = project("Sources in the page");
+    for (let source = 0; source < 120; source += 1) {
+      finalize(f, `source-${String(source).padStart(3, "0")}`, minute(source), {
+        nextSteps: [`Step ${String(source).padStart(4, "0")} ${"s".repeat(spread(source, 50, 600))}`],
+      });
+    }
+    const requestId = openCleanup(f);
+    const cursorAfterFirst = () => {
+      const first = f.store.getOutstandingCleanupContext({ requestId });
+      if (first.outcome !== "outstanding_cleanup_context") throw new Error(first.outcome);
+      return nextCursorOf(first)!;
+    };
+    const statements = (characters: number) => {
+      budget.characters = characters;
+      const cursor = cursorAfterFirst();
+      const { result, reads } = observeReads(f.db, () => f.store.getOutstandingCleanupContext({ requestId, cursor }));
+      if (result.outcome !== "outstanding_cleanup_context") throw new Error(result.outcome);
+      return { items: result.items.length, sql: reads.map((read) => read.sql.replace(/\s+/g, " ")) };
+    };
+    const small = statements(4_000);
+    const large = statements(24_000);
+    expect(large.items).toBeGreaterThan(3 * small.items);
+    expect(large.sql).toEqual(small.sql);
+    expect(large.sql.filter((sql) => /FROM sessions\b/.test(sql) && !/JOIN sessions/.test(sql))).toEqual([]);
+  });
 });

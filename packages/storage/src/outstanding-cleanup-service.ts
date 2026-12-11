@@ -163,10 +163,69 @@ function nextInstant(instant: string): string {
  * The snapshot rows `walk` reads (alias `ci`), each with its item's current state by the item's key. Joined without
  * names, the statistics chose which side drove and which index read the snapshots of a list of ids.
  */
-function snapshotSelect(walk: string): string {
-  return `SELECT ci.*, i.status AS current_status, i.updated_at AS current_updated_at, i.text AS current_text
+function snapshotSelect(walk: string, joined = ""): string {
+  return `SELECT ci.*, i.status AS current_status, i.updated_at AS current_updated_at, i.text AS current_text${joined}
   FROM ${walk}
   CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = ci.item_id AND i.project_id = ci.project_id`;
+}
+
+/** The source Session columns a context item reads: its title, and what `snapshotIsStale` compares. */
+const SOURCE_COLUMNS = [
+  "id",
+  "project_id",
+  "status",
+  "title",
+  "summary",
+  "work_summary_json",
+  "verification_json",
+  "completed_at",
+  "created_at",
+  "updated_at",
+  "commit_sha",
+  "git_branch",
+  "changed_files_json",
+  "changed_files_confirmed",
+  "changed_files_provenance_json",
+  "changed_file_changes_json",
+  "voided_at",
+] as const;
+
+type SourceColumn = (typeof SOURCE_COLUMNS)[number];
+type SnapshotWithSourceRow = SnapshotRow & { [K in SourceColumn as `src_${K}`]: unknown };
+
+/**
+ * A context page's snapshot rows, each with its source Session in the same statement: one primary-key seek per row
+ * (a nested-loop join), so a page of k items is one statement of k + 1 rows whatever k is, not one read per source.
+ * A source that is gone or now in another project leaves the `src_` columns NULL (the item reads as stale).
+ */
+function snapshotWithSourceSelect(walk: string): string {
+  const columns = SOURCE_COLUMNS.map((column) => `, s.${column} AS src_${column}`).join("");
+  return `${snapshotSelect(walk, columns)}
+  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = ci.source_session_id AND s.project_id = ci.project_id`;
+}
+
+/** The source Session a context row carries, or undefined when it is gone or moved. */
+function sourceOf(row: SnapshotWithSourceRow): SessionRow | undefined {
+  if (row.src_id === null) return undefined;
+  return Object.fromEntries(SOURCE_COLUMNS.map((column) => [column, row[`src_${column}`]])) as unknown as SessionRow;
+}
+
+/** A snapshot row as the Agent reads it, with the source Session its page statement joined. */
+function contextItem(row: SnapshotWithSourceRow): OutstandingCleanupItem {
+  const source = sourceOf(row);
+  const text = bounded(row.text, 400);
+  const title = bounded(source?.title ?? "", 160);
+  return {
+    id: row.item_id,
+    sourceSessionId: row.source_session_id,
+    sourceSessionTitle: title.text,
+    sourceSessionCompletedAt: row.source_completed_at,
+    text: text.text,
+    ...(text.truncated ? { textTruncated: true } : {}),
+    ...(title.truncated ? { sourceSessionTitleTruncated: true } : {}),
+    examined: Boolean(row.examined_submission_id),
+    stale: snapshotIsStale(row, source),
+  };
 }
 
 function parseObject(value: string | null): Record<string, unknown> {
@@ -432,24 +491,23 @@ export class OutstandingCleanupService {
       return answer([], sessions.items, sessions.completeness);
     }
     const built = new Map<number, OutstandingCleanupItem>();
-    const sources = new Map<string, SessionRow | undefined>();
     const itemPage = runKeyset(
       this.db,
-      CLEANUP_CONTEXT_ITEMS,
+      CLEANUP_CONTEXT_ITEMS as KeysetSpec<SnapshotWithSourceRow>,
       {
         ...itemQuery,
         cursor: input.cursor,
         budget: {
           capacity,
-          weigh: (row: SnapshotRow) => {
-            const item = this.contextItem(row, sources);
+          weigh: (row: SnapshotWithSourceRow) => {
+            const item = contextItem(row);
             built.set(row.position, item);
             return itemWeight(item);
           },
         },
       },
       (plan) => ({
-        sql: `${snapshotSelect(REQUEST_PAGE)} WHERE ci.request_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        sql: `${snapshotWithSourceSelect(REQUEST_PAGE)} WHERE ci.request_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
         parameters: [request.id, ...plan.whereParameters],
       }),
       scope,
@@ -469,30 +527,6 @@ export class OutstandingCleanupService {
       });
     }
     return answer(items, sessions.items, sessions.completeness);
-  }
-
-  /** A snapshot row as the Agent reads it, its source Session read once per page. */
-  private contextItem(row: SnapshotRow, sources: Map<string, SessionRow | undefined>): OutstandingCleanupItem {
-    if (!sources.has(row.source_session_id)) {
-      sources.set(
-        row.source_session_id,
-        this.sessions([row.source_session_id], row.project_id).get(row.source_session_id),
-      );
-    }
-    const source = sources.get(row.source_session_id);
-    const text = bounded(row.text, 400);
-    const title = bounded(source?.title ?? "", 160);
-    return {
-      id: row.item_id,
-      sourceSessionId: row.source_session_id,
-      sourceSessionTitle: title.text,
-      sourceSessionCompletedAt: row.source_completed_at,
-      text: text.text,
-      ...(text.truncated ? { textTruncated: true } : {}),
-      ...(title.truncated ? { sourceSessionTitleTruncated: true } : {}),
-      examined: Boolean(row.examined_submission_id),
-      stale: snapshotIsStale(row, source),
-    };
   }
 
   /**

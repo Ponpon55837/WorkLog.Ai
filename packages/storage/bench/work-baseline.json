@@ -2847,7 +2847,7 @@
           "from": 3349950,
           "to": 10741348,
           "issue": "#699",
-          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 30 positions; the old page read 10 rows), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. appliesToUnits 3,349,950 -> 10,741,348: the probe does not split appliesTo units by statement; they are the matches of the built Knowledge's appliesTo against the changed files of their later Sessions, which the page reads 3 -> 11 times (rows 600 -> 2,200, the formula of rows)."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (its keyset read takes 30 positions; the old page read 10 rows), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. appliesToUnits, split per budget with a probe that tags each createAppliesToBudget call with its caller: every staleness check (KnowledgeService.computeStaleness) and every later-Sessions read (KnowledgeService.laterSessionsOf) opens three budgets, history (later Sessions loaded) + match (pattern against path) + label; the cached in-doubt check of the review list is unchanged, and the old page made one stalenessOf + laterSessionsOf pair for its 10 rows where the new page makes one pair per galloping batch (1 -> 5 pairs). appliesToUnits: 3,349,950 - 1,050,580 (old page staleness, 1,040,390 + 7,880 + 2,310, gone) - 1,050,540 (old page later Sessions, 1,040,390 + 7,860 + 2,290, gone) + 795,261 (batch 1 staleness, 789,500 + 5,530 + 231) + 795,257 (batch 1 later Sessions, 789,500 + 5,528 + 229) + 801,022 (batch 2 staleness, 789,500 + 11,060 + 462) + 801,014 (batch 2 later Sessions, 789,500 + 11,056 + 458) + 1,044,466 (batch 3 staleness, 1,040,390 + 3,152 + 924) + 1,044,450 (batch 3 later Sessions, 1,040,390 + 3,144 + 916) + 1,048,622 (batch 4 staleness, 1,040,390 + 6,344 + 1,888) + 1,048,590 (batch 4 later Sessions, 1,040,390 + 6,328 + 1,872) + 1,056,950 (batch 5 staleness, 1,040,390 + 12,736 + 3,824) + 1,056,886 (batch 5 later Sessions, 1,040,390 + 12,704 + 3,792) = 10,741,348; the unchanged in-doubt check is 1,040,390 + 159,920 + 48,520 = 1,248,830 in both."
         }
       ]
     },
@@ -3234,10 +3234,10 @@
       ]
     },
     "getOutstandingCleanupContext (first page)": {
-      "executions": 86,
-      "rows": 172,
-      "bytes": 84452,
-      "vmSteps": 9783,
+      "executions": 7,
+      "rows": 93,
+      "bytes": 79250,
+      "vmSteps": 7256,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -3270,6 +3270,34 @@
           "to": 9783,
           "issue": "#699",
           "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot items by position filled to B = 24,000 characters (its keyset read takes 79 rows; the old page read 5); the items fill it, so no later Session is read on it, and the four COUNT(*)/OFFSET reads are gone. vmSteps: 30,484 - 24,962 (the later-Session COUNT(*), gone) + 4,360 (each item's source Session, 222 -> 4,582) + 2,066 (the keyset page of items (by position), new) - 1,457 (the snapshot COUNT(*), gone) - 425 (the OFFSET page of later Sessions, gone) - 152 (the OFFSET page of items, gone) - 139 (the later Sessions' pull-request links (no later Session on the first page now), gone) + 8 (the cursor's database identity, new) = 9,783."
+        },
+        {
+          "measure": "executions",
+          "from": 86,
+          "to": 7,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: #699 card 3a at 9fc723b2 against it with the page statement joining each snapshot row to its source Session. The page read each item's source Session by its own statement (SELECT * FROM sessions ... id IN json_each(?), one per distinct source: 79 on this page, an N + 1 read); the keyset page statement now carries the source columns by a LEFT JOIN on sqlite_autoindex_sessions_1 (a nested-loop join, one primary-key seek per row), so the page is one statement of 79 rows whatever k is. executions: 86 - 79 (the source Session of each item, one statement per item, gone) - 1 (the keyset page without its sources, gone) + 1 (the keyset page joined to its sources, new) = 7."
+        },
+        {
+          "measure": "rows",
+          "from": 172,
+          "to": 93,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: #699 card 3a at 9fc723b2 against it with the page statement joining each snapshot row to its source Session. The page read each item's source Session by its own statement (SELECT * FROM sessions ... id IN json_each(?), one per distinct source: 79 on this page, an N + 1 read); the keyset page statement now carries the source columns by a LEFT JOIN on sqlite_autoindex_sessions_1 (a nested-loop join, one primary-key seek per row), so the page is one statement of 79 rows whatever k is. rows: 172 - 79 (the source Session of each item, 79 statements of one row, gone) - 79 (the keyset page without its sources, gone) + 79 (the keyset page joined to its sources, new) = 93."
+        },
+        {
+          "measure": "bytes",
+          "from": 84452,
+          "to": 79250,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: #699 card 3a at 9fc723b2 against it with the page statement joining each snapshot row to its source Session. The page read each item's source Session by its own statement (SELECT * FROM sessions ... id IN json_each(?), one per distinct source: 79 on this page, an N + 1 read); the keyset page statement now carries the source columns by a LEFT JOIN on sqlite_autoindex_sessions_1 (a nested-loop join, one primary-key seek per row), so the page is one statement of 79 rows whatever k is. bytes: 84,452 - 49,503 (the source Session of each item, every column of sessions, gone) - 32,731 (the keyset page without its sources, gone) + 77,032 (the keyset page joined to its sources, 17 source columns per row, new) = 79,250."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 9783,
+          "to": 7256,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: #699 card 3a at 9fc723b2 against it with the page statement joining each snapshot row to its source Session. The page read each item's source Session by its own statement (SELECT * FROM sessions ... id IN json_each(?), one per distinct source: 79 on this page, an N + 1 read); the keyset page statement now carries the source columns by a LEFT JOIN on sqlite_autoindex_sessions_1 (a nested-loop join, one primary-key seek per row), so the page is one statement of 79 rows whatever k is. vmSteps: 9,783 - 4,582 (the source Session of each item, gone) - 2,066 (the keyset page without its sources, gone) + 4,121 (the keyset page joined to its sources, new) = 7,256."
         }
       ]
     }
