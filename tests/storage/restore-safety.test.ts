@@ -24,7 +24,6 @@ import {
 } from "../../packages/storage/src/backup.js";
 import { createDatabaseFile } from "../../packages/storage/src/database-file-permissions.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
-import { databaseFileUri } from "../../packages/storage/src/database-open.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -118,15 +117,57 @@ vi.mock("node:fs", async (importOriginal) => {
   };
 });
 
-/** Every connection opened while `opens.recording`: the file it names and the wait SQLite was given (`timeout`). */
-const opens = vi.hoisted(() => ({ recording: false, seen: [] as Array<{ location: string; timeout: unknown }> }));
+/**
+ * While `waits.database` names a file: for each statement a connection to that file runs, the statement and the busy
+ * timeout the connection had as it began, read from the connection itself (`PRAGMA busy_timeout`). Any statement can
+ * meet a lock (a read takes a shared one), and the wait can be changed after the open, so the wait is read per
+ * statement, not taken from the open. `exec` text is run one statement at a time for that; a text that cannot be split
+ * on `;` (a trigger body) is refused, not checked as a whole.
+ */
+const waits = vi.hoisted(() => ({
+  database: undefined as string | undefined,
+  seen: [] as Array<{ sql: string; busyTimeout: number }>,
+}));
 
 vi.mock("node:sqlite", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:sqlite")>();
+  const RUNS = new Set<PropertyKey>(["run", "get", "all", "iterate"]);
   class RecordedDatabaseSync extends actual.DatabaseSync {
-    public constructor(...args: ConstructorParameters<typeof actual.DatabaseSync>) {
-      if (opens.recording) opens.seen.push({ location: String(args[0]), timeout: args[1]?.timeout });
-      super(...args);
+    public override exec(sql: string): void {
+      if (!this.atDatabase()) return super.exec(sql);
+      if (/\bTRIGGER\b/i.test(sql))
+        throw new Error("restore-safety: cannot check the wait of each statement in this text");
+      for (const statement of sql
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean)) {
+        this.noteWait(statement);
+        super.exec(statement);
+      }
+    }
+
+    public override prepare(sql: string): ReturnType<typeof actual.DatabaseSync.prototype.prepare> {
+      const statement = super.prepare(sql);
+      if (!this.atDatabase()) return statement;
+      return new Proxy(statement, {
+        get: (target, key) => {
+          const value: unknown = Reflect.get(target, key, target);
+          if (typeof value !== "function") return value;
+          return (...args: unknown[]) => {
+            if (RUNS.has(key)) this.noteWait(sql);
+            return (value as (...inner: unknown[]) => unknown).apply(target, args);
+          };
+        },
+      });
+    }
+
+    private atDatabase(): boolean {
+      return waits.database !== undefined && this.isOpen && this.location() === waits.database;
+    }
+
+    private noteWait(sql: string): void {
+      const row = super.prepare("PRAGMA busy_timeout").get() as { timeout: number };
+      waits.seen.push({ sql, busyTimeout: row.timeout });
     }
   }
   return { ...actual, DatabaseSync: RecordedDatabaseSync };
@@ -290,36 +331,43 @@ describe("a restore that cannot finish never loses data", () => {
   });
 
   /*
-   * #672 N1: the connection settings read the schema, so they meet another process's exclusive lock (maintenance,
-   * redaction, an exclusive upgrade) before the probe's own lock does. The probe asks for no wait, so the answer is
-   * "in use" at once; with the 5 s default it would be a raw "database is locked" after the wait. The test reads the wait
-   * each connection to the file was given, not the clock: a wait of any length fails it, however fast the machine.
+   * #672 N1: the probe asks for no wait, so a file another connection holds is "in use" at once; with the 5 s default it
+   * would be a raw "database is locked" after the wait. Where the lock is met depends on the lock: the connection
+   * settings (the first, `journal_size_limit`, reads the header) meet an exclusive lock (maintenance, redaction, an
+   * exclusive upgrade); a write lock lets them read, and the probe's own `BEGIN EXCLUSIVE` meets it. The test reads the
+   * wait each statement on the file began with, not the clock: a wait of any length, set at the open or after it, fails
+   * it however fast the machine.
    */
-  it("answers in use at once while another connection holds an exclusive lock", () => {
+  it.each([
+    {
+      lock: "an exclusive lock",
+      take: "PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;",
+      meets: /^PRAGMA journal_size_limit\b/,
+    },
+    { lock: "a write lock", take: "BEGIN IMMEDIATE", meets: /^BEGIN EXCLUSIVE$/ },
+  ])("answers in use at once while another connection holds $lock", ({ take, meets }) => {
     const { store, databasePath, snapshot } = fixture();
     closeStore(store);
     const holder = new DatabaseSync(databasePath);
     try {
-      holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+      holder.exec(take);
       const atName = filesAtName(databasePath);
-      opens.seen.length = 0;
-      opens.recording = true;
+      waits.seen.length = 0;
+      waits.database = databasePath;
       let code: string | undefined;
       try {
         code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
       } finally {
-        opens.recording = false;
+        waits.database = undefined;
       }
       expect(code).toBe("RESTORE_DATABASE_IN_USE");
-      // SQLite waits on a lock only as long as the connection's busy timeout says; every connection the restore opened
-      // to the database file was given none, so the answer cannot have waited, on any machine.
-      const atDatabase = opens.seen.filter(({ location }) =>
-        (["ro", "rw", "rwc"] as const).some((mode) => location === databaseFileUri(databasePath, mode)),
-      );
-      expect(atDatabase.length).toBeGreaterThan(0);
-      expect(atDatabase.map(({ timeout }) => timeout)).toEqual(atDatabase.map(() => 0));
+      // The last statement the restore ran on the file is the one that met the lock; SQLite waits there only as long as
+      // the connection's busy timeout is as it begins, and every statement began with none.
+      expect(waits.seen.at(-1)?.sql).toMatch(meets);
+      expect(waits.seen.filter(({ busyTimeout }) => busyTimeout !== 0)).toEqual([]);
       expect(filesAtName(databasePath)).toEqual(atName);
     } finally {
+      if (holder.isTransaction) holder.exec("ROLLBACK");
       holder.close();
     }
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
