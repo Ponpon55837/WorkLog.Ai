@@ -6,8 +6,13 @@ import {
   KEYSET_CURSOR_SHAPES,
   KNOWLEDGE_KINDS,
   KNOWLEDGE_STATUSES,
+  METADATA_BACKFILL_REQUEST_STATUSES,
+  METADATA_BACKFILL_SCOPE_TYPES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
+  REPORT_SYNTHESIS_SCOPE_TYPES,
+  REPORT_SYNTHESIS_STATUSES,
   VERIFICATION_STATUSES,
+  WORK_REPORT_PERIODS,
   answerFrameLength,
   itemWeight,
   listFrameLength,
@@ -15,9 +20,13 @@ import {
   widestCompleteness,
   type CompactKnowledgeItem,
   type OutstandingCleanupItem,
+  type CountedSources,
+  type MetadataBackfillItem,
+  type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
   type OutstandingCleanupSession,
   type ReportSourcePreview,
+  type ReportSynthesisRequest,
   type SessionDigest,
 } from "@work-intelligence/core";
 
@@ -161,6 +170,97 @@ export const CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT = Math.floor(
   (AGENT_ANSWER_CHARACTERS -
     listFrameLength("outstanding_cleanup_context", KEYSET_CURSOR_SHAPES.cleanupLaterSessions)) /
     itemWeight(LIGHTEST_CLEANUP_CONTEXT_SESSION),
+);
+
+/** A calendar date as a request stores it: one width, `YYYY-MM-DD`. */
+const CALENDAR_DATE_LAYOUT = "YYYY-MM-DD";
+
+/**
+ * The lightest report synthesis request: empty ID and key, the shortest scope, period and status, its dates and time at
+ * their one stored width, no optional field and no source Session, as the Agent reads it (`CountedSources`).
+ * @internal test-only: exported for the test that holds the MCP's request form to it.
+ */
+export const LIGHTEST_SYNTHESIS_REQUEST: CountedSources<ReportSynthesisRequest> = {
+  id: "",
+  idempotencyKey: "",
+  scopeType: shortestOf(REPORT_SYNTHESIS_SCOPE_TYPES) as ReportSynthesisRequest["scopeType"],
+  period: shortestOf(WORK_REPORT_PERIODS) as ReportSynthesisRequest["period"],
+  range: { from: CALENDAR_DATE_LAYOUT, to: CALENDAR_DATE_LAYOUT },
+  status: shortestOf(REPORT_SYNTHESIS_STATUSES) as ReportSynthesisRequest["status"],
+  requestedAt: INSTANT_LAYOUT,
+  sourceSessionCount: 0,
+};
+
+/** L of `work_list_report_synthesis_requests`: `floor((B - F) / w_min)`, F the list's frame, w_min the lightest request. */
+export const SYNTHESIS_REQUESTS_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS - listFrameLength("report_synthesis_requests", KEYSET_CURSOR_SHAPES.synthesisRequests)) /
+    itemWeight(LIGHTEST_SYNTHESIS_REQUEST),
+);
+
+/**
+ * The lightest metadata backfill request, as `LIGHTEST_SYNTHESIS_REQUEST`.
+ * @internal test-only: exported for the test that holds the MCP's request form to it.
+ */
+export const LIGHTEST_BACKFILL_REQUEST: CountedSources<MetadataBackfillRequest> = {
+  id: "",
+  idempotencyKey: "",
+  scopeType: shortestOf(METADATA_BACKFILL_SCOPE_TYPES) as MetadataBackfillRequest["scopeType"],
+  status: shortestOf(METADATA_BACKFILL_REQUEST_STATUSES) as MetadataBackfillRequest["status"],
+  requestedAt: INSTANT_LAYOUT,
+  sourceSessionCount: 0,
+};
+
+/** L of `work_list_metadata_backfill_requests`: `floor((B - F) / w_min)`. */
+export const BACKFILL_REQUESTS_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS - listFrameLength("metadata_backfill_requests", KEYSET_CURSOR_SHAPES.backfillRequests)) /
+    itemWeight(LIGHTEST_BACKFILL_REQUEST),
+);
+
+/**
+ * The lightest Session with a gap: every free string empty, its time at the one stored width, no changed file, the
+ * shortest verification status and one gap, the shorter of the two (every listed Session has one).
+ * @internal test-only: exported for the test that holds the MCP's item form to it.
+ */
+export const LIGHTEST_BACKFILL_ITEM: MetadataBackfillItem = {
+  sessionId: "",
+  projectId: "",
+  projectName: "",
+  projectRoot: "",
+  title: "",
+  completedAt: INSTANT_LAYOUT,
+  changedFilesCount: 0,
+  changedFilesProvenanceCount: 0,
+  changedFileChangesCount: 0,
+  changedFiles: [],
+  changedFilesProvenance: [],
+  changedFileChanges: [],
+  verificationStatus: shortestOf([
+    ...VERIFICATION_STATUSES,
+    "not_supplied",
+  ]) as MetadataBackfillItem["verificationStatus"],
+  rawSnapshotCount: 0,
+  gaps: ["verification"],
+};
+
+/** L of `work_preview_metadata_backfill`: `floor((B - F) / w_min)`, F the smallest frame (no project). */
+export const BACKFILL_PREVIEW_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS - listFrameLength("backfill_preview", KEYSET_CURSOR_SHAPES.backfillPreview)) /
+    itemWeight(LIGHTEST_BACKFILL_ITEM),
+);
+
+/**
+ * L of `work_get_metadata_backfill_context`: `floor((B - F) / w_min)`, F the smallest frame (the lightest request as the
+ * Agent reads it), w_min the lightest Session with a gap.
+ */
+export const BACKFILL_CONTEXT_PAGE_LIMIT = Math.floor(
+  (AGENT_ANSWER_CHARACTERS -
+    answerFrameLength({
+      outcome: "metadata_backfill_context",
+      request: LIGHTEST_BACKFILL_REQUEST,
+      items: [],
+      completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),
+    })) /
+    itemWeight(LIGHTEST_BACKFILL_ITEM),
 );
 
 /** The largest answer an Agent report read may ask for (`maxCharacters`); 24,000 (B) is its default. */

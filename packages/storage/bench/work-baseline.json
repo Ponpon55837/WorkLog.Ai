@@ -9,10 +9,10 @@
   },
   "cases": {
     "getContext (large report source request)": {
-      "executions": 43,
-      "rows": 2573,
-      "bytes": 336130,
-      "vmSteps": 191680,
+      "executions": 49,
+      "rows": 2572,
+      "bytes": 257734,
+      "vmSteps": 191697,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -36,13 +36,36 @@
           "to": 2573,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 43,
+          "to": 49,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 43 -> 49 = 43 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 4 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 4) + 4 (the backfill keyset seeks, one per (project, status) partition: 0 -> 4)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 2573,
+          "to": 2572,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 2,573 -> 2,572 = 2,573 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 336130,
+          "to": 257734,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 336,130 -> 257,734 = 336,130 - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362)."
         }
       ]
     },
     "report fixed-source context page": {
       "executions": 11,
       "rows": 54,
-      "bytes": 98919,
+      "bytes": 98927,
       "vmSteps": 3776,
       "changes": 0,
       "appliesToUnits": 0,
@@ -67,6 +90,13 @@
           "to": 4983,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "bytes",
+          "from": 98919,
+          "to": 98927,
+          "issue": "#699",
+          "reason": "#699 card 4: migration 65 stamps report_synthesis_requests with walk_seq, and the report context reads its request row whole. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 98,919 -> 98,927 = 98,919 + 8 (the request row by id (SELECT r.*, now with walk_seq): 78,404 -> 78,412)."
         }
       ],
       "lowered": [
@@ -103,7 +133,7 @@
     "report Agent context budget": {
       "executions": 35,
       "rows": 3135,
-      "bytes": 395355,
+      "bytes": 395363,
       "vmSteps": 922805,
       "changes": 0,
       "appliesToUnits": 0,
@@ -135,6 +165,13 @@
           "to": 395355,
           "issue": "#699",
           "reason": "#699 card 3b: +853 = +829 + 32 - 8, measured per statement with the read probe (bySql) on Node 26.14.0, base 50d4c62 against d4ae5e2c. (1) The source page statement (keyset on the saved position, replacing ORDER BY ids.key LIMIT ? OFFSET ?): +829 = +200 (the new position column, 8 bytes x 25 returned rows) + 629 (the 25th row, the keyset look-ahead that tells whether a next page exists; base returned 24 rows, 14,833 bytes, and sorted 1,847 more it did not return; now 25 rows, 15,662 bytes, none sorted). (2) +32: SELECT database_id FROM change_revisions LIMIT 1, one row, read once to bind the next-page cursor to this database. (3) -8: the SUM(LENGTH(rs.content)) handoff-total statement, one 8-byte row, is gone. The evidence statement is unchanged (0 bytes): e.id was already selected, so the attachment id adds nothing here. rows 4981 -> 3135 is -1,847 sorted rows +1 look-ahead +1 database_id -1 SUM."
+        },
+        {
+          "measure": "bytes",
+          "from": 395355,
+          "to": 395363,
+          "issue": "#699",
+          "reason": "#699 card 4: migration 65 stamps report_synthesis_requests with walk_seq, and the report context reads its request row whole. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 395,355 -> 395,363 = 395,355 + 8 (the request row by id (SELECT r.*, now with walk_seq): 78,404 -> 78,412)."
         }
       ],
       "lowered": [
@@ -157,7 +194,7 @@
     "report Agent context later page": {
       "executions": 11,
       "rows": 54,
-      "bytes": 98915,
+      "bytes": 98923,
       "vmSteps": 3776,
       "changes": 0,
       "appliesToUnits": 0,
@@ -182,6 +219,13 @@
           "to": 4983,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "bytes",
+          "from": 98915,
+          "to": 98923,
+          "issue": "#699",
+          "reason": "#699 card 4: migration 65 stamps report_synthesis_requests with walk_seq, and the report context reads its request row whole. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 98,915 -> 98,923 = 98,915 + 8 (the request row by id (SELECT r.*, now with walk_seq): 78,404 -> 78,412)."
         }
       ],
       "lowered": [
@@ -326,9 +370,9 @@
       ]
     },
     "getAttention (mixed sources)": {
-      "executions": 25,
-      "rows": 3053,
-      "bytes": 275243,
+      "executions": 23,
+      "rows": 3051,
+      "bytes": 196889,
       "vmSteps": 470899,
       "changes": 0,
       "appliesToUnits": 0,
@@ -353,6 +397,29 @@
           "to": 275243,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 25,
+          "to": 23,
+          "issue": "#699",
+          "reason": "#699 card 4: attention's refreshRequests called listReportSynthesisRequests({ limit: 1 }) and listMetadataBackfillRequests({ limit: 1 }) only for the stale-request recovery they start with; it now calls the recoveries alone, so both list SELECTs leave the read. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 25 -> 23 = 25 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1)."
+        },
+        {
+          "measure": "rows",
+          "from": 3053,
+          "to": 3051,
+          "issue": "#699",
+          "reason": "#699 card 4: attention's refreshRequests called listReportSynthesisRequests({ limit: 1 }) and listMetadataBackfillRequests({ limit: 1 }) only for the stale-request recovery they start with; it now calls the recoveries alone, so both list SELECTs leave the read. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 3,053 -> 3,051 = 3,053 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0)."
+        },
+        {
+          "measure": "bytes",
+          "from": 275243,
+          "to": 196889,
+          "issue": "#699",
+          "reason": "#699 card 4: attention's refreshRequests called listReportSynthesisRequests({ limit: 1 }) and listMetadataBackfillRequests({ limit: 1 }) only for the stale-request recovery they start with; it now calls the recoveries alone, so both list SELECTs leave the read. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 275,243 -> 196,889 = 275,243 - 78,354 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 78,354 -> 0)."
         }
       ]
     },
@@ -1031,10 +1098,10 @@
       ]
     },
     "getContext": {
-      "executions": 35,
-      "rows": 3503,
-      "bytes": 337020,
-      "vmSteps": 218907,
+      "executions": 47,
+      "rows": 3506,
+      "bytes": 258768,
+      "vmSteps": 219899,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1065,6 +1132,29 @@
           "to": 337049,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 35,
+          "to": 47,
+          "issue": "#699",
+          "reason": "#699 card 4: without a project the pending block's keyset read builds its partitions from the tracked projects (T = 2 in the fixture): (no project + T) x (pending, processing) = 6 seeks per table and one tracked-ID read per table, in place of the two list SELECTs. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 35 -> 47 = 35 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 2 (SELECT p.id FROM projects (the tracked projects the partitions are built from): 0 -> 2) + 6 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 6) + 6 (the backfill keyset seeks, one per (project, status) partition: 0 -> 6)."
+        },
+        {
+          "measure": "rows",
+          "from": 3503,
+          "to": 3506,
+          "issue": "#699",
+          "reason": "#699 card 4: without a project the pending block's keyset read builds its partitions from the tracked projects (T = 2 in the fixture): (no project + T) x (pending, processing) = 6 seeks per table and one tracked-ID read per table, in place of the two list SELECTs. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 3,503 -> 3,506 = 3,503 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) + 4 (SELECT p.id FROM projects (the tracked projects the partitions are built from): 0 -> 4) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "bytes",
+          "from": 337020,
+          "to": 258768,
+          "issue": "#699",
+          "reason": "#699 card 4: without a project the pending block's keyset read builds its partitions from the tracked projects (T = 2 in the fixture): (no project + T) x (pending, processing) = 6 seeks per table and one tracked-ID read per table, in place of the two list SELECTs. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 337,020 -> 258,768 = 337,020 - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) + 144 (SELECT p.id FROM projects (the tracked projects the partitions are built from): 0 -> 144) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362)."
         }
       ]
     },
@@ -1079,10 +1169,19 @@
     "metadata follow-up counts (after a write)": {
       "executions": 2,
       "rows": 2,
-      "bytes": 80,
+      "bytes": 88,
       "vmSteps": 716512,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 80,
+          "to": 88,
+          "issue": "#699",
+          "reason": "#699 card 4 review: the follow-up aggregate also returns COUNT(*) AS scanned_sessions in the same pass, which the Web preview reads instead of a COUNT of its own. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 80 -> 88 = 80 - 32 (the follow-up aggregate, old text (four sums): 32 -> 0) + 40 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 40)."
+        }
+      ]
     },
     "first read after 5,000 dirty documents": {
       "executions": 131482,
@@ -1135,10 +1234,10 @@
       ]
     },
     "getContext with knowledge backlog (cold token)": {
-      "executions": 51,
-      "rows": 7596,
-      "bytes": 1011775,
-      "vmSteps": 863461,
+      "executions": 57,
+      "rows": 7595,
+      "bytes": 933387,
+      "vmSteps": 864453,
       "changes": 0,
       "appliesToUnits": 6467648,
       "raised": [
@@ -1183,14 +1282,37 @@
           "to": 7596,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "executions",
+          "from": 51,
+          "to": 57,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 51 -> 57 = 51 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) - 1 (the follow-up aggregate, old text (four sums): 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 4 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 4) + 4 (the backfill keyset seeks, one per (project, status) partition: 0 -> 4) + 1 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 1)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 7596,
+          "to": 7595,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 7,596 -> 7,595 = 7,596 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) - 1 (the follow-up aggregate, old text (four sums): 1 -> 0) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1) + 1 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 1011775,
+          "to": 933387,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 1,011,775 -> 933,387 = 1,011,775 - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) - 32 (the follow-up aggregate, old text (four sums): 32 -> 0) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362) + 40 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 40)."
         }
       ]
     },
     "getContext with knowledge backlog (warm token)": {
-      "executions": 43,
-      "rows": 2573,
-      "bytes": 336130,
-      "vmSteps": 186181,
+      "executions": 49,
+      "rows": 2572,
+      "bytes": 257734,
+      "vmSteps": 187080,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1221,14 +1343,37 @@
           "to": 187080,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. Not from the merge: the one-project outstanding list inside getContext walks the Sessions in a co-routine subquery (contracts red team round 2, M2): 6,349 -> 10,231 steps without statistics (after ANALYZE it was 12,407 with a Bloom filter and is now 10,231)."
+        },
+        {
+          "measure": "executions",
+          "from": 43,
+          "to": 49,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 43 -> 49 = 43 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 4 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 4) + 4 (the backfill keyset seeks, one per (project, status) partition: 0 -> 4)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 2573,
+          "to": 2572,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 2,573 -> 2,572 = 2,573 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 336130,
+          "to": 257734,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 336,130 -> 257,734 = 336,130 - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362)."
         }
       ]
     },
     "getContext (project with pages)": {
-      "executions": 43,
-      "rows": 2573,
-      "bytes": 336130,
-      "vmSteps": 191680,
+      "executions": 49,
+      "rows": 2572,
+      "bytes": 257734,
+      "vmSteps": 191697,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1252,14 +1397,37 @@
           "to": 2573,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 43,
+          "to": 49,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 43 -> 49 = 43 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 4 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 4) + 4 (the backfill keyset seeks, one per (project, status) partition: 0 -> 4)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 2573,
+          "to": 2572,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 2,573 -> 2,572 = 2,573 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 336130,
+          "to": 257734,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 336,130 -> 257,734 = 336,130 - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362)."
         }
       ]
     },
     "getContext (related pending items)": {
-      "executions": 130,
-      "rows": 22851,
-      "bytes": 1392770,
-      "vmSteps": 638602,
+      "executions": 136,
+      "rows": 22850,
+      "bytes": 1314374,
+      "vmSteps": 639594,
       "changes": 0,
       "appliesToUnits": 29970,
       "raised": [
@@ -1304,14 +1472,37 @@
           "to": 22851,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "executions",
+          "from": 130,
+          "to": 136,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 130 -> 136 = 130 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 4 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 4) + 4 (the backfill keyset seeks, one per (project, status) partition: 0 -> 4)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 22851,
+          "to": 22850,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 22,851 -> 22,850 = 22,851 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 1392770,
+          "to": 1314374,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 1,392,770 -> 1,314,374 = 1,392,770 - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362)."
         }
       ]
     },
     "getContext (paths, appliesTo-matched Knowledge)": {
-      "executions": 110,
-      "rows": 10951,
-      "bytes": 1605809,
-      "vmSteps": 736002,
+      "executions": 116,
+      "rows": 10950,
+      "bytes": 1527413,
+      "vmSteps": 736994,
       "changes": 0,
       "appliesToUnits": 32180,
       "raised": [
@@ -1342,14 +1533,37 @@
           "to": 10951,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 110,
+          "to": 116,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 110 -> 116 = 110 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 4 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 4) + 4 (the backfill keyset seeks, one per (project, status) partition: 0 -> 4)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 10951,
+          "to": 10950,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 10,951 -> 10,950 = 10,951 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 1605809,
+          "to": 1527413,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 1,605,809 -> 1,527,413 = 1,605,809 - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362)."
         }
       ]
     },
     "getContext (paths, appliesTo-matched Knowledge, after a write)": {
-      "executions": 118,
-      "rows": 15982,
-      "bytes": 2282414,
-      "vmSteps": 1409533,
+      "executions": 124,
+      "rows": 15981,
+      "bytes": 2204026,
+      "vmSteps": 1410525,
       "changes": 0,
       "appliesToUnits": 6685212,
       "raised": [
@@ -1380,14 +1594,37 @@
           "to": 15982,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "executions",
+          "from": 118,
+          "to": 124,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 118 -> 124 = 118 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) - 1 (the follow-up aggregate, old text (four sums): 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 4 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 4) + 4 (the backfill keyset seeks, one per (project, status) partition: 0 -> 4) + 1 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 1)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 15982,
+          "to": 15981,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 15,982 -> 15,981 = 15,982 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) - 1 (the follow-up aggregate, old text (four sums): 1 -> 0) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1) + 1 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2282414,
+          "to": 2204026,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 2,282,414 -> 2,204,026 = 2,282,414 - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) - 32 (the follow-up aggregate, old text (four sums): 32 -> 0) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362) + 40 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 40)."
         }
       ]
     },
     "getContext (task only, no inference)": {
-      "executions": 117,
-      "rows": 19802,
-      "bytes": 1373726,
-      "vmSteps": 512632,
+      "executions": 123,
+      "rows": 19801,
+      "bytes": 1295330,
+      "vmSteps": 513624,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -1425,14 +1662,37 @@
           "to": 19802,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "executions",
+          "from": 117,
+          "to": 123,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 117 -> 123 = 117 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 4 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 4) + 4 (the backfill keyset seeks, one per (project, status) partition: 0 -> 4)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 19802,
+          "to": 19801,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 19,802 -> 19,801 = 19,802 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 1373726,
+          "to": 1295330,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 1,373,726 -> 1,295,330 = 1,373,726 - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362)."
         }
       ]
     },
     "getContext (task only, inferred-path Knowledge)": {
-      "executions": 124,
-      "rows": 19854,
-      "bytes": 1383611,
-      "vmSteps": 513759,
+      "executions": 130,
+      "rows": 19853,
+      "bytes": 1305215,
+      "vmSteps": 514751,
       "changes": 0,
       "appliesToUnits": 33134,
       "raised": [
@@ -1477,6 +1737,29 @@
           "to": 19854,
           "issue": "#659",
           "reason": "Contracts round 3 (#659), merge of the integration line e1d70807; measured per statement on Node 26.14.0 against e1d70807's storage with the same bench. The integration line changed this case too, so the merge took its numbers, which lack contracts round 2's read of the project by key: SELECT name, status FROM projects WHERE id = ? once per one-project list (it is also the tracked check), +1 execution, +1 row, +12 bytes; the statements around it are the round-2 forms with fewer VM steps."
+        },
+        {
+          "measure": "executions",
+          "from": 124,
+          "to": 130,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 124 -> 130 = 124 - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 4 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 4) + 4 (the backfill keyset seeks, one per (project, status) partition: 0 -> 4)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 19854,
+          "to": 19853,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 19,854 -> 19,853 = 19,854 - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 1383611,
+          "to": 1305215,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage: (the project, no project) x (pending, processing) = 4 seeks per table) in place of the two list SELECTs; the first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The list SELECT returned both synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs); the seeks return only the open one. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 1,383,611 -> 1,305,215 = 1,383,611 - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362)."
         }
       ]
     },
@@ -1924,9 +2207,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 286,
-      "rows": 32754,
-      "bytes": 2444931,
+      "executions": 292,
+      "rows": 32759,
+      "bytes": 2366855,
       "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12951561,
@@ -2233,11 +2516,34 @@
           "reason": "Migration 66 (idx_outstanding_cleanup_evidence_session, #699 card 3c): `SELECT version FROM schema_migrations` returns one more row (version 66, 8 bytes) on each of the 3 opens (+3 rows, +24 bytes); the schema-object read (`SELECT m.name, CASE ... FROM sqlite_master m`, once) returns the new index's row (+1 row: its 40-byte name and 126-byte stored definition) and now gives the two primary-key indexes the deletion check names, sqlite_autoindex_outstanding_cleanup_requests_1 and _proposals_1, their form 'origin pk' instead of NULL (+18 bytes)."
         },
         {
+          "measure": "executions",
+          "from": 286,
+          "to": 292,
+          "issue": "#699",
+          "reason": "#699 card 4: the evaluator's context call has a project, so its pending block changes as in 'getContext (project with pages)', and migration 65 changes what each open of the snapshot reads. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 286 -> 292 = 286 - 1 (the schema-object read, old text: 1 -> 0) - 1 (the synthesis stale-request recovery read, old text: 1 -> 0) - 1 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 1 -> 0) - 1 (listMetadataBackfillRequests' list SELECT: 1 -> 0) - 1 (the follow-up aggregate, old text (four sums): 1 -> 0) + 1 (the schema-object read (sqlite_master tables and indexes), new text naming idx_report_synthesis_requests_list: 0 -> 1) + 1 (the same recovery read through throughIndex(idx_report_synthesis_requests_status): 0 -> 1) + 4 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 4) + 4 (the backfill keyset seeks, one per (project, status) partition: 0 -> 4) + 1 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 1)."
+        },
+        {
+          "measure": "rows",
+          "from": 32754,
+          "to": 32759,
+          "issue": "#699",
+          "reason": "#699 card 4: the evaluator's context call has a project, so its pending block changes as in 'getContext (project with pages)', and migration 65 changes what each open of the snapshot reads. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 32,754 -> 32,759 = 32,754 + 3 (SELECT version FROM schema_migrations on each of the 3 opens (version 65 added): 195 -> 198) - 231 (the schema-object read, old text: 231 -> 0) - 2 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 2 -> 0) - 1 (the follow-up aggregate, old text (four sums): 1 -> 0) + 234 (the schema-object read (sqlite_master tables and indexes), new text naming idx_report_synthesis_requests_list: 0 -> 234) + 1 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 1) + 1 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2366847,
+          "to": 2366855,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line 6e07bcb6 against it merged with #699 card 3a. bytes: 2,366,847 - 16,010 (the open-time schema-object read, old text, one execution: sqlite_autoindex_agent_review_request_items_3 returned NULL as its form) + 16,018 (the same read with the (request_id, position) index the review context now walks named as a read index, one execution, the same 234 rows: its form origin u, 8 characters, instead of NULL) = 2,366,855."
+        }
+      ],
+      "lowered": [
+        {
           "measure": "bytes",
           "from": 2444923,
-          "to": 2444931,
+          "to": 2366847,
           "issue": "#699",
-          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). bytes: 2,444,923 + 8 (the open-time schema-object read, 15,740 -> 15,748, one execution: sqlite_autoindex_agent_review_request_items_3, the (request_id, position) index the review context now walks, is a named read index, so its form 'origin u' (8 characters) is returned instead of NULL) = 2,444,931."
+          "reason": "#699 card 4: the evaluator's context call has a project, so its pending block changes as in 'getContext (project with pages)', and migration 65 changes what each open of the snapshot reads. Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 2,444,923 -> 2,366,847 = 2,444,923 + 24 (SELECT version FROM schema_migrations on each of the 3 opens (version 65 added): 1,560 -> 1,584) + 18 (metadata_backfill_requests' stored definition (its walk_seq column): 487 -> 505) - 15,740 (the schema-object read, old text: 15,740 -> 0) - 156,758 (listReportSynthesisRequests' list SELECT (newest first, every status, source ID lists included): 156,758 -> 0) - 32 (the follow-up aggregate, old text (four sums): 32 -> 0) + 16,010 (the schema-object read (sqlite_master tables and indexes), new text naming idx_report_synthesis_requests_list: 0 -> 16,010) + 78,362 (the synthesis keyset seeks, one per (project, status) partition: 0 -> 78,362) + 40 (the follow-up aggregate, now with COUNT(*) AS scanned_sessions: 0 -> 40)."
         }
       ]
     },
@@ -2330,10 +2636,10 @@
       ]
     },
     "previewMetadataBackfill": {
-      "executions": 2,
-      "rows": 1001,
-      "bytes": 786437,
-      "vmSteps": 363939,
+      "executions": 5,
+      "rows": 56,
+      "bytes": 41099,
+      "vmSteps": 19337,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2343,6 +2649,36 @@
           "to": 786437,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 1000 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 2,
+          "to": 5,
+          "issue": "#699",
+          "reason": "#699 card 4 review: the Web preview no longer reads every live tracked Session per call: its items are the keyset walk to its limit (50) and its totals and scannedSessions come from the follow-up aggregate cached per data revision (this case finds it cached; the case 'metadata follow-up counts (after a write)' measures the aggregate). Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). executions: 2 -> 5 = 2 - 1 (COUNT(*) of the live tracked Sessions (the old scannedSessions): 1 -> 0) - 1 (the old walk of every live tracked Session, gap test, every gap row returned: 1 -> 0) + 1 (SELECT p.id FROM projects (the tracked projects the partitions are built from): 0 -> 1) + 2 (readBackfillPreviewPage's seeks, one per tracked project, to the 50th gap and the look-ahead: 0 -> 2) + 1 (SELECT database_id (the next-page cursor's binding, read only when a cursor is written): 0 -> 1) + 1 (the data-revision read of the follow-up aggregate's cache: 0 -> 1)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 1001,
+          "to": 56,
+          "issue": "#699",
+          "reason": "#699 card 4 review: the Web preview no longer reads every live tracked Session per call: its items are the keyset walk to its limit (50) and its totals and scannedSessions come from the follow-up aggregate cached per data revision (this case finds it cached; the case 'metadata follow-up counts (after a write)' measures the aggregate). Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). rows: 1,001 -> 56 = 1,001 - 1 (COUNT(*) of the live tracked Sessions (the old scannedSessions): 1 -> 0) - 1,000 (the old walk of every live tracked Session, gap test, every gap row returned: 1,000 -> 0) + 2 (SELECT p.id FROM projects (the tracked projects the partitions are built from): 0 -> 2) + 52 (readBackfillPreviewPage's seeks, one per tracked project, to the 50th gap and the look-ahead: 0 -> 52) + 1 (SELECT database_id (the next-page cursor's binding, read only when a cursor is written): 0 -> 1) + 1 (the data-revision read of the follow-up aggregate's cache: 0 -> 1)."
+        },
+        {
+          "measure": "bytes",
+          "from": 786437,
+          "to": 41099,
+          "issue": "#699",
+          "reason": "#699 card 4 review: the Web preview no longer reads every live tracked Session per call: its items are the keyset walk to its limit (50) and its totals and scannedSessions come from the follow-up aggregate cached per data revision (this case finds it cached; the case 'metadata follow-up counts (after a write)' measures the aggregate). Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). bytes: 786,437 -> 41,099 = 786,437 - 8 (COUNT(*) of the live tracked Sessions (the old scannedSessions): 8 -> 0) - 786,429 (the old walk of every live tracked Session, gap test, every gap row returned: 786,429 -> 0) + 72 (SELECT p.id FROM projects (the tracked projects the partitions are built from): 0 -> 72) + 40,947 (readBackfillPreviewPage's seeks, one per tracked project, to the 50th gap and the look-ahead: 0 -> 40,947) + 32 (SELECT database_id (the next-page cursor's binding, read only when a cursor is written): 0 -> 32) + 48 (the data-revision read of the follow-up aggregate's cache: 0 -> 48)."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 363939,
+          "to": 19337,
+          "issue": "#699",
+          "reason": "#699 card 4 review: the Web preview no longer reads every live tracked Session per call: its items are the keyset walk to its limit (50) and its totals and scannedSessions come from the follow-up aggregate cached per data revision (this case finds it cached; the case 'metadata follow-up counts (after a write)' measures the aggregate). Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line ff51881b against it merged with #699 card 4 (read-paths.bench.mjs 5000 --work, the old build through WI_BACKUP_BENCH_BUILD_ROOT). vmSteps: 363,939 -> 19,337 = 363,939 - 15,072 (COUNT(*) of the live tracked Sessions (the old scannedSessions): 15,072 -> 0) - 348,867 (the old walk of every live tracked Session, gap test, every gap row returned: 348,867 -> 0) + 14 (SELECT p.id FROM projects (the tracked projects the partitions are built from): 0 -> 14) + 19,294 (readBackfillPreviewPage's seeks, one per tracked project, to the 50th gap and the look-ahead: 0 -> 19,294) + 8 (SELECT database_id (the next-page cursor's binding, read only when a cursor is written): 0 -> 8) + 21 (the data-revision read of the follow-up aggregate's cache: 0 -> 21)."
         }
       ]
     },

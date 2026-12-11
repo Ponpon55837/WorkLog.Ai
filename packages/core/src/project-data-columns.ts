@@ -402,4 +402,6 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   knowledge_page_versions: ["walk_seq"],
   outstanding_items: ["walk_seq"],
   outstanding_cleanup_requests: ["walk_seq"],
+  report_synthesis_requests: ["walk_seq"],
+  metadata_backfill_requests: ["walk_seq"],
 };

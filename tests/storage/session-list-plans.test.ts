@@ -374,11 +374,15 @@ describe("Sessions list query plans", () => {
           return opened.recall({ q: "listed" });
         },
         idx_search_chunks_raw_content_hash: (opened) => opened.recall({ q: "listed" }),
-        // A request list walks the index its narrowest filter leads.
-        idx_report_synthesis_requests_scope: (opened) => opened.listReportSynthesisRequests({ projectId: project.id }),
+        // A request list seeks its index once per (project, status); a report request's group is looked up by its scope.
+        idx_report_synthesis_requests_list: (opened) => opened.listReportSynthesisRequests({ projectId: project.id }),
+        // A stale processing request is looked for before every request read.
         idx_report_synthesis_requests_status: (opened) => opened.listReportSynthesisRequests({ status: "pending" }),
+        idx_report_synthesis_requests_scope: (opened) =>
+          opened.getReportSynthesisState({ period: "day", date: "2026-01-01" }),
         idx_metadata_backfill_requests_scope: (opened) =>
           opened.listMetadataBackfillRequests({ projectId: project.id }),
+        // A stale processing request is looked for before every request read.
         idx_metadata_backfill_requests_status: (opened) => opened.listMetadataBackfillRequests({ status: "pending" }),
         idx_report_summaries_created: (opened) => opened.listReportSummaries({}),
         idx_report_summaries_project_created: (opened) => opened.listReportSummaries({ projectId: project.id }),

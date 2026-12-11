@@ -26,6 +26,7 @@ export interface MaintenanceMessages {
   readonly inUse: string;
   readonly missing: string;
   readonly invalid: string;
+  readonly readOnly: string;
   readonly integrityFailed: string;
   readonly backupFailed: string;
   readonly needsRecovery: string;
@@ -69,6 +70,8 @@ const zhTW: MaintenanceMessages = {
   inUse: "資料庫正被其他程式使用，整理沒有開始。請關閉會讀取它的程式後再試。原本的資料庫沒有任何變更。",
   missing: "找不到資料庫檔案，整理沒有開始。",
   invalid: "這個檔案無法讀取，或不是 Work Intelligence 的資料庫。沒有變更任何資料。",
+  readOnly:
+    "目前的使用者不能寫入這個資料庫檔案，整理沒有開始，也沒有建立備份。請確認檔案與所在資料夾可以寫入（未設為唯讀、不在唯讀磁碟上）後再試。",
   integrityFailed: "資料庫完整性檢查沒有通過，整理已停止。請從備份還原。",
   backupFailed: "整理前的備份失敗，所以整理沒有開始。請確認備份資料夾可以寫入且空間足夠。原本的資料庫沒有任何變更。",
   needsRecovery:
@@ -116,6 +119,8 @@ const en: MaintenanceMessages = {
     "Another program is using the database, so maintenance did not start. Close whatever reads it and try again. The original database was not changed.",
   missing: "The database file was not found, so maintenance did not start.",
   invalid: "This file could not be read or is not a Work Intelligence database. Nothing was changed.",
+  readOnly:
+    "The current user cannot write to this database file, so maintenance did not start and no backup was made. Make sure the file and its folder are writable (not set read-only, not on a read-only disk), then try again.",
   integrityFailed: "The database failed its integrity check, so maintenance stopped. Restore from a backup.",
   backupFailed:
     "The backup before maintenance failed, so maintenance did not start. Make sure the backup folder is writable and has space. The original database was not changed.",
@@ -195,6 +200,8 @@ function reasonText(messages: MaintenanceMessages, reason: MaintenanceFailureRea
       return messages.missing;
     case "invalid":
       return messages.invalid;
+    case "read-only":
+      return messages.readOnly;
     case "integrity-failed":
       return messages.integrityFailed;
     case "backup-failed":

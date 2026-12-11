@@ -83,7 +83,7 @@
   },
   "packages/storage/src/metadata-backfill-service.ts": {
     "selectStar": {
-      "count": 9,
+      "count": 8,
       "reason": "backfill request and Session rows by id"
     }
   },
@@ -149,8 +149,8 @@
   },
   "packages/storage/src/report-synthesis-service.ts": {
     "selectStar": {
-      "count": 12,
-      "reason": "report request and summary rows by id, by idempotency key, the latest of one group (LIMIT 1) or one page"
+      "count": 11,
+      "reason": "report request and summary rows by id, by idempotency key, the latest of one group (LIMIT 1) or a summary page"
     }
   },
   "packages/storage/src/schema-migrations.ts": {

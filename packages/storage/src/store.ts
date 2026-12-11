@@ -118,6 +118,12 @@ import type {
   MetadataBackfillBatchResult,
   MetadataBackfillPreviewResult,
   MetadataBackfillRequestContextQuery,
+  MetadataBackfillPreviewCursorQuery,
+  MetadataBackfillPreviewCursorResult,
+  MetadataBackfillRequestCursorQuery,
+  MetadataBackfillRequestCursorResult,
+  ReportSynthesisRequestCursorQuery,
+  ReportSynthesisRequestCursorResult,
   MetadataBackfillRequestContextQueryResult,
   MetadataBackfillRequestListQueryResult,
   MetadataBackfillRequestQuery,
@@ -782,8 +788,8 @@ export class WorkIntelligenceStore {
     this.attention = new AttentionService(this.db, {
       checkProjectById: (id) => this.checkProjectById(id),
       refreshRequests: (kind) => {
-        if (kind === "synthesis") this.reportSynthesis.listReportSynthesisRequests({ limit: 1 });
-        else this.metadataBackfillService.listMetadataBackfillRequests({ limit: 1 });
+        if (kind === "synthesis") this.reportSynthesis.recoverStaleReportSynthesisRequests();
+        else this.metadataBackfillService.recoverStaleRequests();
       },
       knowledgeInDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
       knowledgeInDoubtOf: (projectId, id) => this.knowledgeService.inDoubtOf(projectId, id),
@@ -807,8 +813,10 @@ export class WorkIntelligenceStore {
         return new Map(trusted.map((knowledge) => [knowledge.id, knowledge]));
       },
       searchKnowledge: (query) => this.searchKnowledge(query),
-      listReportSynthesisRequests: (query) => this.listReportSynthesisRequests(query),
-      listMetadataBackfillRequests: (query) => this.listMetadataBackfillRequests(query),
+      listOpenReportSynthesisRequests: (projectId, limit) =>
+        this.reportSynthesis.listOpenReportSynthesisRequests(projectId, limit),
+      listOpenMetadataBackfillRequests: (projectId, limit) =>
+        this.metadataBackfillService.listOpenMetadataBackfillRequests(projectId, limit),
       previewMetadataBackfill: (previewOptions) => this.previewMetadataBackfill(previewOptions),
       countMetadataBackfillFollowUps: (countOptions) => this.countMetadataBackfillFollowUps(countOptions),
       openKnowledgeCandidateRequests: (projectId) => this.knowledgeCandidates.openRequests(projectId),
@@ -1023,6 +1031,13 @@ export class WorkIntelligenceStore {
     return this.metadataBackfillService.previewMetadataBackfill(options);
   }
 
+  /** The Sessions with gaps, newest completion first, each page cut by `budget` when given; `nextCursor` continues it. */
+  public previewMetadataBackfillByCursor(
+    options: MetadataBackfillPreviewCursorQuery = {},
+  ): MetadataBackfillPreviewCursorResult {
+    return this.metadataBackfillService.previewMetadataBackfillByCursor(options);
+  }
+
   public countMetadataBackfillFollowUps(
     options: { projectRoot?: string } = {},
   ): ReturnType<MetadataBackfillService["countMetadataBackfillFollowUps"]> {
@@ -1037,6 +1052,13 @@ export class WorkIntelligenceStore {
     options: MetadataBackfillRequestQuery = {},
   ): MetadataBackfillRequestListQueryResult {
     return this.metadataBackfillService.listMetadataBackfillRequests(options);
+  }
+
+  /** The requests newest first, each page cut by `budget` when given; `completeness.nextCursor` continues it. */
+  public listMetadataBackfillRequestsByCursor(
+    options: MetadataBackfillRequestCursorQuery = {},
+  ): MetadataBackfillRequestCursorResult {
+    return this.metadataBackfillService.listMetadataBackfillRequestsByCursor(options);
   }
 
   public cancelMetadataBackfillRequest(requestId: string): CancelMetadataBackfillRequestResult {
@@ -1373,6 +1395,13 @@ export class WorkIntelligenceStore {
 
   public listReportSynthesisRequests(options: ReportSynthesisRequestQuery = {}): ReportSynthesisRequestListQueryResult {
     return this.reportSynthesis.listReportSynthesisRequests(options);
+  }
+
+  /** The requests newest first, each page cut by `budget` when given; `completeness.nextCursor` continues it. */
+  public listReportSynthesisRequestsByCursor(
+    options: ReportSynthesisRequestCursorQuery = {},
+  ): ReportSynthesisRequestCursorResult {
+    return this.reportSynthesis.listReportSynthesisRequestsByCursor(options);
   }
 
   public getReportSynthesisRequest(requestId: string): ReportSynthesisRequestLookupResult {

@@ -71,6 +71,8 @@ export function maintenanceFailureOf(outcome: DatabaseMaintainOutcome): Maintena
       return "missing";
     case "invalid":
       return "invalid";
+    case "read-only":
+      return "read-only";
     case "integrity-failed":
       return "integrity-failed";
     case "backup-failed":

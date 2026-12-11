@@ -625,25 +625,6 @@ const WALK = {
     (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY
     s.completed_at DESC, s.walk_seq DESC LIMIT ?`,
   ),
-  /** The Sessions whose metadata a backfill would fill. */
-  METADATA_GAPS: normalized(
-    `SELECT s.*, tracked_project.name AS project_name, tracked_project.root_path AS project_root, (SELECT
-    COUNT(*) FROM raw_snapshots rs INDEXED BY idx_snapshots_session_captured WHERE rs.session_id = s.id) AS
-    raw_snapshot_count FROM sessions s INDEXED BY idx_sessions_completed LEFT JOIN projects tracked_project
-    INDEXED BY sqlite_autoindex_projects_1 ON tracked_project.id = s.project_id WHERE s.voided_at IS NULL AND
-    tracked_project.status IS 'tracked' AND (CASE WHEN json_valid(s.changed_files_json) THEN CASE WHEN
-    json_type(s.changed_files_json) = 'array' AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN
-    json_valid(s.changed_files_json) THEN CASE WHEN json_type(s.changed_files_json) = 'array' THEN
-    s.changed_files_json ELSE '[]' END ELSE '[]' END) AS changed_file WHERE changed_file.type <> 'text') AND
-    (json_array_length(s.changed_files_json) > 0 OR s.changed_files_confirmed = 1) THEN 0 ELSE 1 END ELSE 1 END
-    = 1 OR CASE WHEN s.verification_json IS NULL OR NOT json_valid(s.verification_json) THEN 1 WHEN
-    json_type(s.verification_json) IN ('null', 'false') THEN 1 WHEN json_type(s.verification_json) IN
-    ('integer', 'real') AND json_extract(s.verification_json, '$') = 0 THEN 1 WHEN
-    json_type(s.verification_json) = 'text' AND json_extract(s.verification_json, '$') = '' THEN 1 ELSE 0 END =
-    1 OR CASE WHEN json_valid(s.verification_json) AND json_type(s.verification_json, '$.status') = 'text' AND
-    json_extract(s.verification_json, '$.status') = 'not_run' THEN 1 ELSE 0 END = 1) ORDER BY s.completed_at
-    DESC, s.walk_seq DESC`,
-  ),
   /** The newest recorded decisions of a context without a project root. */
   RECENT_DECISIONS: normalized(
     `SELECT s.id, s.title, s.completed_at, json_extract(s.work_summary_json, '$.decisions') AS decisions_json
@@ -703,7 +684,6 @@ const PHASE_3: ReadonlyArray<{ read: string; sql: string; issue: "#659"; reason:
     ["listSessionsPage (all projects, page 20)", WALK.LIST_PAGE],
     ["listSessionsByCursor (all projects)", WALK.LIST_CURSOR],
     ["getDashboardSummary", WALK.RECENT_SESSIONS],
-    ["previewMetadataBackfill (all projects)", WALK.METADATA_GAPS],
     ["getContext (FTS and recent decisions) (prefix excluded)", WALK.RECENT_SESSIONS],
     ["getContext (FTS and recent decisions) (prefix excluded)", WALK.RECENT_DECISIONS],
     ["getReport (decisions, events, evidence) (first page)", WALK.REPORT_STARTED],

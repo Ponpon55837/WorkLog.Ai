@@ -1,41 +1,22 @@
 name: Scale bench
 
 # Scale tiers of packages/storage/bench/scale.bench.mjs (docs/testing.md, "規模基準"). The scale tiers are never part of
-# a pull request's time; the one job that is, on pull requests to any branch that change these paths, is the WAL size
-# limit's routine part (about two minutes, beside the Quality jobs), because a change to a write path changes what it
-# measures (#672).
+# a pull request's time; the one job that is, on every pull request to any branch, is the WAL size limit's routine part
+# (about two minutes, beside the Quality jobs), because a change to a write path changes what it measures (#672).
 # GitHub runs `schedule` and `workflow_dispatch` only for workflow files on the default branch, so until the 1.8.0 merge
-# the M tier runs on branch pushes and the L tier runs when the head commit's title (its first line) contains [scale-l];
-# a mention further down the message does not count.
-# After the merge, narrow `push` to `pull_request` with the same paths; the routine part keeps running on pull requests.
-# The paths are what the bench runs: it drives WorkIntelligenceStore directly (lib/synthetic-scale.mjs), whose code
-# imports packages/core, schema, shared and project-policy, and the lockfile and root package.json pick the versions of
-# what they load. It loads no code from apps/, so a change there cannot move its numbers and is not a trigger. Of the read work that goes through
-# apps/, the MCP recall evaluator is in the read-paths work baseline, which CI's Storage (Node 26) job checks on every
-# push and PR without a paths filter; server and MCP handlers are not measured by either bench (docs/testing.md,
-# "讀取工作量").
+# the M tier runs on every branch push. The L tier runs on every push to the integration branch
+# claude/backend-redesign-1.8, and on a push to a stream branch when the head commit's title (its first line) contains
+# [scale-l]; a mention further down the message does not count. After the merge, narrow `push` to `pull_request`; the
+# routine part keeps running on pull requests.
+# No trigger has a paths filter. Every job builds the whole workspace, and what the jobs run is not one subtree: the
+# upgrade bench starts apps/server's desktop child and reads packages/desktop-core, and the issue reproductions drive
+# the built web and server in a browser. A list of paths would leave out code that moves the results, and GitHub matches
+# a filter against only the first 300 files of a diff, so whether a push ran would not be a function of its content.
+# tests/scripts/scale-bench-triggers.test.ts checks the triggers, the concurrency group and the L switch.
 on:
   push:
     branches: [claude/backend-redesign-1.8, "claude/backend-redesign-1.8-*"]
-    paths:
-      - packages/storage/**
-      - packages/core/**
-      - packages/schema/**
-      - packages/shared/**
-      - packages/project-policy/**
-      - pnpm-lock.yaml
-      - package.json
-      - .github/workflows/scale-bench.yml
   pull_request:
-    paths:
-      - packages/storage/**
-      - packages/core/**
-      - packages/schema/**
-      - packages/shared/**
-      - packages/project-policy/**
-      - pnpm-lock.yaml
-      - package.json
-      - .github/workflows/scale-bench.yml
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
@@ -47,7 +28,10 @@ on:
         default: "S,M"
 
 concurrency:
-  group: scale-bench-${{ github.ref }}
+  # A pull request's newer run replaces its older one. Every other run (push, schedule, dispatch) is its own group, as
+  # ci.yml does on main: a push carries the only L tier its tree will get, so a later push must not cancel it, and
+  # cancel-in-progress: false is not enough, because a group keeps one pending run and cancels the one already pending.
+  group: scale-bench-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -59,7 +43,8 @@ defaults:
     shell: bash
 
 jobs:
-  # The L tier's switch: [scale-l] in the title of a pushed head commit. Expressions cannot split the message into lines.
+  # The L tier's switch for a push: every push to the integration branch, or [scale-l] in the title of the pushed head
+  # commit. Expressions cannot split the message into lines.
   switch:
     name: L tier switch
     runs-on: ubuntu-latest
@@ -69,10 +54,15 @@ jobs:
     steps:
       - id: title
         env:
+          REF: ${{ github.ref }}
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           title="${MESSAGE%%$'\n'*}"
-          if [[ "$title" == *"[scale-l]"* ]]; then echo "scale_l=true"; else echo "scale_l=false"; fi >> "$GITHUB_OUTPUT"
+          if [[ "$REF" == "refs/heads/claude/backend-redesign-1.8" || "$title" == *"[scale-l]"* ]]; then
+            echo "scale_l=true"
+          else
+            echo "scale_l=false"
+          fi >> "$GITHUB_OUTPUT"
 
   scale-m:
     name: Scale tiers S and M
@@ -184,7 +174,10 @@ jobs:
       - name: Equivalence on tiers W, S and M
         run: pnpm run test:equivalence 2>&1 | tee equivalence-report.txt
 
+      # The install's apt step can stall on a mirror for half an hour. A timeout fails the job and keeps the step's log;
+      # 8 minutes is the cheapest limit at a 600 s rerun cost (docs/testing.md, "安裝上限").
       - run: pnpm exec playwright install --with-deps chromium
+        timeout-minutes: 8
 
       # Reproductions of the claimed issues: open ones fail by assertion on both builds, fixed ones fail on base and pass here.
       - name: Issue reproductions

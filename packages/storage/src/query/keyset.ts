@@ -431,12 +431,33 @@ export function runKeyset<Row>(
   /** A caller that already holds the scope (`keysetScope`) passes it, so the identity is read at most once per call. */
   knownScope?: KeysetScope,
 ): KeysetPage<Row> | KeysetRefusal {
+  return runKeysetRows(
+    db,
+    spec,
+    request,
+    (plan) => {
+      const { sql, parameters } = build(plan);
+      return db.prepare(sql).iterate(...parameters, plan.fetchLimit) as Iterator<Row>;
+    },
+    knownScope,
+  );
+}
+
+/**
+ * One page of a list whose rows `rows` yields in key order from the plan's position, for a list no index orders (a
+ * frozen list read by its position): the same plan, next-fit page and cursor as `runKeyset`, which reads through it.
+ */
+export function runKeysetRows<Row>(
+  db: DatabaseSync,
+  spec: KeysetSpec<Row>,
+  request: KeysetRequest<Row>,
+  rows: (plan: KeysetPlan) => Iterator<Row>,
+  knownScope?: KeysetScope,
+): KeysetPage<Row> | KeysetRefusal {
   const scope = knownScope ?? keysetScope(db);
   const plan = planKeyset(spec, request, scope);
   if ("outcome" in plan) return plan;
-  const { sql, parameters } = build(plan);
-  const rows = db.prepare(sql).iterate(...parameters, plan.fetchLimit) as Iterator<Row>;
-  return finishKeyset(spec, plan, takePage(rows, plan.limit, request.budget), request, scope);
+  return finishKeyset(spec, plan, takePage(rows(plan), plan.limit, request.budget), request, scope);
 }
 
 /** Orders two key tuples of `spec` as its ORDER BY does: negative when `left` comes first. */

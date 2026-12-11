@@ -454,21 +454,21 @@ describe("database backups", () => {
   });
 
   it("keeps the backup just written when another of its group ties with it in the same second", () => {
-    // manual- and pre-delete- share the manual group and sort equal (same second, both the first of it). Writing them in
-    // both orders makes one of the two runs write the one the folder lists second, whatever order it lists them in.
+    // manual- and pre-maintenance- share the manual group and sort equal (same second, both the first of it). Writing
+    // them in both orders makes one of the two runs write the one the folder lists second, whatever order it lists them in.
     for (const order of [
-      ["manual", "pre-delete"],
-      ["pre-delete", "manual"],
+      ["manual", "pre-maintenance"],
+      ["pre-maintenance", "manual"],
     ] as const) {
       const { databasePath, directory } = setup();
       const db = new DatabaseSync(databasePath);
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
       try {
-        const write = (kind: "manual" | "pre-delete") =>
+        const write = (kind: "manual" | "pre-maintenance") =>
           kind === "manual"
             ? backupDatabase(db, databasePath, { keep: 1 })
-            : backupBeforeWrite(db, databasePath, "project_deletion", { keep: 1 }).keep(db);
+            : backupDatabaseBeforeMaintenance(db, databasePath, { keep: 1 });
         write(order[0]);
         const last = write(order[1]);
         expect(last.backups.map((backup) => backup.fileName)).toEqual([last.created.fileName]);
@@ -559,8 +559,8 @@ describe("database backups", () => {
   it("classifies migration, deletion, and maintenance snapshots by purpose", () => {
     const { databasePath } = setup({ keep: 10 });
     const db = new DatabaseSync(databasePath);
-    backupDatabaseBeforeMigration(db, databasePath, LATEST_SCHEMA_VERSION, { keep: 10 }).keep(db);
-    backupBeforeWrite(db, databasePath, "project_deletion", { keep: 10 }).keep(db);
+    backupDatabaseBeforeMigration(db, databasePath, LATEST_SCHEMA_VERSION, { keep: 10 }).keep();
+    backupBeforeWrite(db, databasePath, "project_deletion", { keep: 10 }).keep();
     backupDatabaseBeforeMaintenance(db, databasePath, { keep: 10 });
     db.close();
 
@@ -571,21 +571,33 @@ describe("database backups", () => {
     ).toEqual(["deletion", "maintenance", "migration"]);
   });
 
-  it("keeps safety snapshots in the non-automatic retention group", () => {
+  it("keeps project deletion snapshots in a group of their own, counted as manual backups are", () => {
     const { databasePath, directory } = setup({ keep: 1 });
     const db = new DatabaseSync(databasePath);
-    const safety = backupBeforeWrite(db, databasePath, "project_deletion", { keep: 1 }).keep(db);
+    const first = backupBeforeWrite(db, databasePath, "project_deletion", { keep: 1 }).keep();
     const manual = backupDatabase(db, databasePath, {
       now: new Date(Date.now() + 2_000),
       kind: "manual",
       keep: 1,
     });
+    // A manual backup does not push the deletion's snapshot out; the next deletion's does.
+    expect(
+      listDatabaseBackups(databasePath, directory)
+        .map((backup) => backup.fileName)
+        .sort(),
+    ).toEqual([first.created.fileName, manual.created.fileName].sort());
+    const second = backupBeforeWrite(db, databasePath, "project_deletion", {
+      keep: 1,
+      now: new Date(Date.now() + 4_000),
+    } as never).keep();
     db.close();
 
-    expect(listDatabaseBackups(databasePath, directory).map((backup) => backup.fileName)).toEqual([
-      manual.created.fileName,
-    ]);
-    expect(existsSync(join(directory, safety.created.fileName))).toBe(false);
+    expect(
+      listDatabaseBackups(databasePath, directory)
+        .map((backup) => backup.fileName)
+        .sort(),
+    ).toEqual([manual.created.fileName, second.created.fileName].sort());
+    expect(existsSync(join(directory, first.created.fileName))).toBe(false);
   });
 
   it("keeps Session deletion snapshots in their own small group so they never push out manual backups", () => {
@@ -593,7 +605,7 @@ describe("database backups", () => {
     const db = new DatabaseSync(databasePath);
     const manual = backupDatabase(db, databasePath, { kind: "manual", keep: 2 });
     const sessionDeletions = Array.from({ length: SESSION_DELETION_BACKUP_KEEP + 2 }, () =>
-      backupBeforeWrite(db, databasePath, "session_deletion", { keep: 2 }).keep(db),
+      backupBeforeWrite(db, databasePath, "session_deletion", { keep: 2 }).keep(),
     );
     db.close();
 
@@ -612,7 +624,7 @@ describe("database backups", () => {
     const written = (options: BackupWriteOptions): BackupRetentionOptions => options;
     const manual = backupDatabase(db, databasePath, { kind: "manual", keep: 1, now: at(1) });
     const migrations = Array.from({ length: MIGRATION_BACKUP_KEEP + 3 }, (_, index) =>
-      backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })).keep(db),
+      backupDatabaseBeforeMigration(db, databasePath, 46, written({ keep: 1, now: at(10 + index) })).keep(),
     );
     db.close();
 

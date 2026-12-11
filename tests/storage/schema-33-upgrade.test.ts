@@ -235,7 +235,16 @@ describe("schema 31 to 33 upgrade", () => {
           `SELECT MAX(walk_seq) + (SELECT COUNT(*) FROM report_synthesis_requests) AS highest FROM (${stampedTables(
             reading,
           )
-            .filter((table) => table !== "evidence")
+            // Tables stamped after migration 59 (64 and 65) are numbered above the Evidence.
+            .filter(
+              (table) =>
+                ![
+                  "evidence",
+                  "outstanding_cleanup_requests",
+                  "report_synthesis_requests",
+                  "metadata_backfill_requests",
+                ].includes(table),
+            )
             .map((table) => `SELECT walk_seq FROM ${table}`)
             .join(" UNION ALL ")})`,
         )
@@ -244,8 +253,18 @@ describe("schema 31 to 33 upgrade", () => {
         reading.prepare("SELECT walk_seq FROM evidence ORDER BY rowid").all() as Array<{ walk_seq: number }>
       ).map((row) => row.walk_seq);
       expect(evidence).toEqual(evidence.map((_, index) => highest + 1 + index));
+      // Migrations 64 and 65 then number their tables' rows above the Evidence, one step each.
+      const later = ["outstanding_cleanup_requests", "report_synthesis_requests", "metadata_backfill_requests"]
+        .flatMap((table) =>
+          (reading.prepare(`SELECT walk_seq FROM ${table}`).all() as Array<{ walk_seq: number }>).map(
+            (row) => row.walk_seq,
+          ),
+        )
+        .sort((left, right) => left - right);
+      const numbered = highest + evidence.length;
+      expect(later).toEqual(later.map((_, index) => numbered + 1 + index));
       expect(reading.prepare("SELECT data_revision FROM change_revisions").get()).toEqual({
-        data_revision: highest + evidence.length,
+        data_revision: numbered + later.length,
       });
     } finally {
       reading.close();

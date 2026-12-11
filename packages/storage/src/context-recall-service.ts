@@ -17,8 +17,7 @@ import type {
   KnowledgeRecord,
   KnowledgeSkippedResult,
   MetadataBackfillPreviewResult,
-  MetadataBackfillRequestListQueryResult,
-  MetadataBackfillRequestQuery,
+  MetadataBackfillRequest,
   OutstandingCleanupRequestListResult,
   OutstandingCleanupRequestQuery,
   OutstandingItem,
@@ -35,8 +34,7 @@ import type {
   ContextRelatedOutstandingItems,
   RelevantDecisionDigest,
   RelevantKnowledgePageDigest,
-  ReportSynthesisRequestListQueryResult,
-  ReportSynthesisRequestQuery,
+  ReportSynthesisRequest,
   SearchQueryResult,
   SearchResult,
   SkippedResult,
@@ -164,8 +162,8 @@ interface ContextRecallStoreReader {
   appliedKnowledgeIdsBySessions(sessionIds: readonly string[]): Map<string, string[]>;
   getKnowledgeWithTrustMany(knowledgeIds: string[]): Map<string, KnowledgeRecord>;
   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
-  listReportSynthesisRequests(options: ReportSynthesisRequestQuery): ReportSynthesisRequestListQueryResult;
-  listMetadataBackfillRequests(options: MetadataBackfillRequestQuery): MetadataBackfillRequestListQueryResult;
+  listOpenReportSynthesisRequests(projectId: string | undefined, limit: number): ReportSynthesisRequest[];
+  listOpenMetadataBackfillRequests(projectId: string | undefined, limit: number): MetadataBackfillRequest[];
   listOutstandingCleanupRequests(options: OutstandingCleanupRequestQuery): OutstandingCleanupRequestListResult;
   previewMetadataBackfill(options: { projectRoot?: string; limit?: number }): MetadataBackfillPreviewResult;
   countMetadataBackfillFollowUps(options: { projectRoot?: string }): MetadataBackfillTotals | undefined;
@@ -1868,39 +1866,21 @@ export class ContextRecallService {
   }
 
   private getPendingRequests(projectId?: string): ContextResult["pendingRequests"] {
-    const active = new Set(["pending", "processing"]);
-    const inScope = (request: { projectId?: string }) =>
-      !projectId || !request.projectId || request.projectId === projectId;
-    const byNewest = (left: { requestedAt: string }, right: { requestedAt: string }) =>
-      right.requestedAt.localeCompare(left.requestedAt);
-    const reports = this.store.listReportSynthesisRequests({ limit: 100 });
-    const backfills = this.store.listMetadataBackfillRequests({ limit: 100 });
+    const reports = this.store.listOpenReportSynthesisRequests(projectId, 5);
+    const backfills = this.store.listOpenMetadataBackfillRequests(projectId, 5);
     const cleanups = this.store.listOutstandingCleanupRequests({ projectId, status: "pending", pageSize: 5 });
     const knowledgeCandidates = this.store.openKnowledgeCandidateRequests(projectId);
     const knowledgeBacklog =
       projectId && knowledgeCandidates.length === 0 ? this.store.knowledgeCandidateBacklog(projectId) : undefined;
     return {
-      reportSynthesis:
-        reports.outcome === "report_synthesis_requests"
-          ? reports.requests
-              .filter((request) => active.has(request.status) && inScope(request))
-              .sort(byNewest)
-              .slice(0, 5)
-              .map((request) => ({
-                ...request,
-                sourceSessionIds: request.sourceSessionIds.slice(0, 5),
-                ...(request.sourceSessionIds.length > 5
-                  ? { sourceSessionIdsOmittedCount: request.sourceSessionIds.length - 5 }
-                  : {}),
-              }))
-          : [],
-      metadataBackfill:
-        backfills.outcome === "metadata_backfill_requests"
-          ? backfills.requests
-              .filter((request) => active.has(request.status) && inScope(request))
-              .sort(byNewest)
-              .slice(0, 5)
-          : [],
+      reportSynthesis: reports.map((request) => ({
+        ...request,
+        sourceSessionIds: request.sourceSessionIds.slice(0, 5),
+        ...(request.sourceSessionIds.length > 5
+          ? { sourceSessionIdsOmittedCount: request.sourceSessionIds.length - 5 }
+          : {}),
+      })),
+      metadataBackfill: backfills,
       ...(cleanups.outcome === "outstanding_cleanup_requests" && cleanups.requests.length > 0
         ? { outstandingCleanup: cleanups.requests }
         : {}),
