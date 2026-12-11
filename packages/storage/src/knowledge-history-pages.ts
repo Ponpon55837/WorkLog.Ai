@@ -7,7 +7,7 @@ import {
   type KnowledgeFeedbackRecord,
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
-import { readDatabaseId, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
+import { keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
 import { SESSION_TITLE_SQL } from "./query/single-candidate.js";
 import { toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codecs.js";
 
@@ -71,7 +71,7 @@ export function readAuditPage(
   knowledgeId: string,
   projectId: string,
   request: HistoryPageRequest,
-  scope: KeysetScope = { databaseId: readDatabaseId(db) },
+  scope: KeysetScope = keysetScope(db),
 ): HistoryPage<KnowledgeAuditRecord> {
   const page = runKeyset(
     db,
@@ -94,7 +94,7 @@ export function readFeedbackPage(
   db: DatabaseSync,
   knowledgeId: string,
   request: HistoryPageRequest,
-  scope: KeysetScope = { databaseId: readDatabaseId(db) },
+  scope: KeysetScope = keysetScope(db),
 ): HistoryPage<KnowledgeFeedbackRecord> {
   const page = runKeyset(
     db,
@@ -134,7 +134,7 @@ export function readHistoryCursorPage(
   knowledgeId: string,
   projectId: string,
   request: HistoryPageRequest & { cursor: string },
-  scope: KeysetScope = { databaseId: readDatabaseId(db) },
+  scope: KeysetScope = keysetScope(db),
 ): HistoryCursorPage {
   const audit = readAuditPage(db, knowledgeId, projectId, request, scope);
   if (!("outcome" in audit)) return { list: "history", ...audit };

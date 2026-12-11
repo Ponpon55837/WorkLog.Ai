@@ -27,7 +27,7 @@ import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-s
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
   clampLimit,
-  readDatabaseId,
+  keysetScope,
   readKeysetCursor,
   resumeCursor,
   runKeyset,
@@ -231,7 +231,7 @@ export class FileHistoryService {
       const key = normalizePath(path, contexts);
       if (!requested.has(key)) requested.set(key, path.trim());
     }
-    const scope: KeysetScope = { databaseId: readDatabaseId(this.db) };
+    const scope: KeysetScope = keysetScope(this.db);
     const limit = clampLimit(FILE_HISTORY_SESSIONS, query.limit);
     if (query.cursor !== undefined) {
       const [key, path] = [...requested][0]!;

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CEILING_MEASURES, readKnownViolations, toleranceBand } from "./lib/work-gates.mjs";
+import { CEILING_MEASURES, readKnownViolations, recordMove, toleranceBand } from "./lib/work-gates.mjs";
 
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
@@ -146,13 +146,13 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
 
 /**
  * Writes each known growth, rows, aggregated or budget violation's ceiling (`at[tier]`: the measures its gate compares,
- * lib/work-gates.mjs CEILING_MEASURES) from a report, for every tier above S the report has, in the directions the work baseline allows: a lower value is written, a raise
- * inside the band keeps the recorded value, and a raise beyond it needs `reason` and `issue` and adds a `raised` entry.
- * A case the report does not have keeps its ceilings. Returns the updated entries and the refusals.
+ * lib/work-gates.mjs CEILING_MEASURES) from a report, for every tier above S the report has, in the directions the work
+ * baseline allows (lib/work-gates.mjs, recordMove): a move inside the band keeps the recorded value, and one beyond it,
+ * up or down, needs `reason` and `issue` and adds a `raised` or `lowered` entry with its tier. A case the report does
+ * not have keeps its ceilings. Returns the updated entries and the refusals.
  */
 export function recordCeilings(report, knownViolations, { reason, issue } = {}) {
   const refusals = [];
-  const explained = Boolean(reason?.trim()) && /^#\d+$/.test(issue ?? "");
   const updated = JSON.parse(JSON.stringify(knownViolations));
   for (const tier of ["M", "L"]) {
     const cases = byName(report.results[tier]);
@@ -171,16 +171,10 @@ export function recordCeilings(report, knownViolations, { reason, issue } = {}) 
             if (was[field] !== undefined) next[field] = was[field];
             continue;
           }
-          if (was[field] === undefined || value <= was[field]) next[field] = value;
-          else if (value <= toleranceBand(measure, was[field]).high) next[field] = was[field];
-          else if (!explained)
-            refusals.push(
-              `${name} (${known.gate}) at ${tier}: ${measure} ${was[field]} -> ${value} is a raise; pass --reason and --issue=#n`,
-            );
-          else {
-            next[field] = value;
-            (known.raised ??= []).push({ tier, measure, from: was[field], to: value, issue, reason: reason.trim() });
-          }
+          const move = recordMove(measure, was[field], value, { reason, issue });
+          if (move.refusal) refusals.push(`${name} (${known.gate}) at ${tier}: ${move.refusal}`);
+          if (move.record) (known[move.list] ??= []).push({ tier, ...move.record });
+          next[field] = move.value;
         }
         at[tier] = next;
       }

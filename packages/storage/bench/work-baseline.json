@@ -150,20 +150,66 @@
       ]
     },
     "exportReportPresentation (snapshot and Markdown)": {
-      "executions": 8,
-      "rows": 7,
-      "bytes": 816,
+      "executions": 7,
+      "rows": 6,
+      "bytes": 784,
       "vmSteps": 203,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 8,
+          "to": 7,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 7,
+          "to": 6,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 816,
+          "to": 784,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
+      ]
     },
     "getReportPresentation (version and source gate)": {
-      "executions": 8,
-      "rows": 7,
-      "bytes": 816,
+      "executions": 7,
+      "rows": 6,
+      "bytes": 784,
       "vmSteps": 203,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 8,
+          "to": 7,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 7,
+          "to": 6,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 816,
+          "to": 784,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
+      ]
     },
     "getRelatedWork (file overlap)": {
       "executions": 5,
@@ -315,9 +361,9 @@
       ]
     },
     "getSessionDetail (200 architecture nodes)": {
-      "executions": 13,
-      "rows": 6,
-      "bytes": 24284,
+      "executions": 12,
+      "rows": 5,
+      "bytes": 24252,
       "vmSteps": 290,
       "changes": 0,
       "appliesToUnits": 0,
@@ -329,12 +375,35 @@
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 13,
+          "to": 12,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 6,
+          "to": 5,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 24284,
+          "to": 24252,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
       ]
     },
     "getSessionDetailForAgent (full + revision, 200 nodes)": {
-      "executions": 15,
-      "rows": 8,
-      "bytes": 25058,
+      "executions": 14,
+      "rows": 7,
+      "bytes": 25026,
       "vmSteps": 352,
       "changes": 0,
       "appliesToUnits": 0,
@@ -345,13 +414,36 @@
           "to": 25058,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 15,
+          "to": 14,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 8,
+          "to": 7,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 25058,
+          "to": 25026,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },
     "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": {
-      "executions": 15,
-      "rows": 8,
-      "bytes": 25058,
+      "executions": 14,
+      "rows": 7,
+      "bytes": 25026,
       "vmSteps": 352,
       "changes": 0,
       "appliesToUnits": 0,
@@ -363,12 +455,35 @@
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 15,
+          "to": 14,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 8,
+          "to": 7,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 25058,
+          "to": 25026,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
       ]
     },
     "getSessionProjection (completion, 200 nodes omitted)": {
-      "executions": 19,
-      "rows": 10,
-      "bytes": 25015,
+      "executions": 17,
+      "rows": 8,
+      "bytes": 24951,
       "vmSteps": 455,
       "changes": 0,
       "appliesToUnits": 0,
@@ -380,12 +495,35 @@
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 19,
+          "to": 17,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 10,
+          "to": 8,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 25015,
+          "to": 24951,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
       ]
     },
     "getSessionProjection (handoff, 200 nodes omitted)": {
-      "executions": 20,
-      "rows": 10,
-      "bytes": 25029,
+      "executions": 18,
+      "rows": 8,
+      "bytes": 24965,
       "vmSteps": 484,
       "changes": 0,
       "appliesToUnits": 0,
@@ -397,12 +535,35 @@
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 20,
+          "to": 18,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 10,
+          "to": 8,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 25029,
+          "to": 24965,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
       ]
     },
     "getSessionProjection (selected native source)": {
-      "executions": 17,
-      "rows": 10,
-      "bytes": 48445,
+      "executions": 16,
+      "rows": 9,
+      "bytes": 48413,
       "vmSteps": 369,
       "changes": 0,
       "appliesToUnits": 0,
@@ -413,6 +574,29 @@
           "to": 48445,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 17,
+          "to": 16,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 10,
+          "to": 9,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 48445,
+          "to": 48413,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },
@@ -569,9 +753,9 @@
       ]
     },
     "listSessionsForAgent (commitSha prefix)": {
-      "executions": 3,
-      "rows": 1,
-      "bytes": 32,
+      "executions": 2,
+      "rows": 0,
+      "bytes": 0,
       "vmSteps": 69,
       "changes": 0,
       "appliesToUnits": 0,
@@ -582,6 +766,29 @@
           "to": 32,
           "issue": "#699",
           "reason": "#699 card 2, Sessions read by keyset cursor: the 32-byte database id the cursor binds replaces the 8-byte COUNT(*) row of the page-number total (no total any more); 20 fewer VM steps."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 3,
+          "to": 2,
+          "issue": "#699",
+          "reason": "The Session page for a commit prefix no Session matches (runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 1,
+          "to": 0,
+          "issue": "#699",
+          "reason": "The Session page for a commit prefix no Session matches (runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 32,
+          "to": 0,
+          "issue": "#699",
+          "reason": "The Session page for a commit prefix no Session matches (runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },
@@ -1652,8 +1859,8 @@
     },
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 286,
-      "rows": 32750,
-      "bytes": 2444715,
+      "rows": 32754,
+      "bytes": 2444923,
       "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12951561,
@@ -1944,6 +2151,20 @@
           "to": 2444715,
           "issue": "#699",
           "reason": "The open-time schema check reads the definition of one more named index, idx_outstanding_cleanup_active_project (157 characters), which the held-item checks now name (#699 card 2c)."
+        },
+        {
+          "measure": "rows",
+          "from": 32750,
+          "to": 32754,
+          "issue": "#699",
+          "reason": "Migration 66 (idx_outstanding_cleanup_evidence_session, #699 card 3c): `SELECT version FROM schema_migrations` returns one more row (version 66, 8 bytes) on each of the 3 opens (+3 rows, +24 bytes); the schema-object read (`SELECT m.name, CASE ... FROM sqlite_master m`, once) returns the new index's row (+1 row: its 40-byte name and 126-byte stored definition) and now gives the two primary-key indexes the deletion check names, sqlite_autoindex_outstanding_cleanup_requests_1 and _proposals_1, their form 'origin pk' instead of NULL (+18 bytes)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2444715,
+          "to": 2444923,
+          "issue": "#699",
+          "reason": "Migration 66 (idx_outstanding_cleanup_evidence_session, #699 card 3c): `SELECT version FROM schema_migrations` returns one more row (version 66, 8 bytes) on each of the 3 opens (+3 rows, +24 bytes); the schema-object read (`SELECT m.name, CASE ... FROM sqlite_master m`, once) returns the new index's row (+1 row: its 40-byte name and 126-byte stored definition) and now gives the two primary-key indexes the deletion check names, sqlite_autoindex_outstanding_cleanup_requests_1 and _proposals_1, their form 'origin pk' instead of NULL (+18 bytes)."
         }
       ]
     },
@@ -1972,9 +2193,9 @@
       ]
     },
     "searchKnowledgeForAgent (relaxed fallback)": {
-      "executions": 31,
-      "rows": 35699,
-      "bytes": 299997,
+      "executions": 30,
+      "rows": 35698,
+      "bytes": 299965,
       "vmSteps": 261486,
       "changes": 0,
       "appliesToUnits": 32620,
@@ -1992,6 +2213,29 @@
           "to": 32620,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 168 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 31,
+          "to": 30,
+          "issue": "#699",
+          "reason": "The Knowledge page (knowledge-service.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 35699,
+          "to": 35698,
+          "issue": "#699",
+          "reason": "The Knowledge page (knowledge-service.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 299997,
+          "to": 299965,
+          "issue": "#699",
+          "reason": "The Knowledge page (knowledge-service.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },
@@ -2153,9 +2397,9 @@
       ]
     },
     "getTimeline (month)": {
-      "executions": 22,
-      "rows": 464,
-      "bytes": 67950,
+      "executions": 21,
+      "rows": 463,
+      "bytes": 67918,
       "vmSteps": 84524,
       "changes": 852,
       "appliesToUnits": 0,
@@ -2181,6 +2425,29 @@
           "to": 852,
           "issue": "#659",
           "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 22,
+          "to": 21,
+          "issue": "#699",
+          "reason": "The timeline page (timeline-repository.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 464,
+          "to": 463,
+          "issue": "#699",
+          "reason": "The timeline page (timeline-repository.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 67950,
+          "to": 67918,
+          "issue": "#699",
+          "reason": "The timeline page (timeline-repository.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },
@@ -2723,9 +2990,9 @@
       ]
     },
     "getGraph (10-Knowledge project beside 30,000 Knowledge, first page)": {
-      "executions": 22,
-      "rows": 21,
-      "bytes": 2641,
+      "executions": 21,
+      "rows": 20,
+      "bytes": 2609,
       "vmSteps": 672,
       "changes": 2,
       "appliesToUnits": 0,
@@ -2744,6 +3011,29 @@
           "to": 2,
           "issue": "#659",
           "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 22,
+          "to": 21,
+          "issue": "#699",
+          "reason": "The graph's Knowledge page (graph-builder.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 21,
+          "to": 20,
+          "issue": "#699",
+          "reason": "The graph's Knowledge page (graph-builder.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2641,
+          "to": 2609,
+          "issue": "#699",
+          "reason": "The graph's Knowledge page (graph-builder.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },

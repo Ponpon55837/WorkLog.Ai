@@ -100,11 +100,39 @@ describe("check-work-baseline", () => {
     expect(await check(head({ vmSteps: 12000 }, [entry]), again)).toHaveLength(1);
   });
 
-  it("allows a new case, a lowered value and a value inside the tolerance without a reason", async () => {
+  it("allows a new case and a value inside the tolerance without a reason", async () => {
     const added = { cases: { ...base.cases, recall: { executions: 99, rows: 1, bytes: 1, vmSteps: 1 } } };
     expect(await check(base, added)).toEqual([]);
-    expect(await check(base, head({ executions: 3, vmSteps: 100 }))).toEqual([]);
     expect(await check(base, head({ vmSteps: 5100 }))).toEqual([]);
+    expect(await check(base, head({ vmSteps: 4900 }))).toEqual([]);
+  });
+
+  // #699 card 3c: a value below its band is a change like one above it. One row fewer passed in silence, and a vrf1
+  // review had to match the statements by hand to find that it was a read no longer needed, not a result lost.
+  it("refuses a lowering without a lowered entry, and accepts one with a matching entry", async () => {
+    const fewer = head({ rows: 39 });
+    expect(await check(base, fewer)).toEqual([
+      expect.stringContaining(
+        "search: rows lowered 40 -> 39 (40 at base, its highest value since the merge base) without lowered entries",
+      ),
+    ]);
+    const lower = { measure: "rows", from: 40, to: 39, issue: "#699", reason: "one project row read no more" };
+    expect(await check(base, { cases: { search: { ...fewer.cases.search, lowered: [lower] } } })).toEqual([]);
+    // The mirror of a raise's record: a from above the ceiling carries the value too; one below the ceiling's band, a
+    // to above the value, or a record without an issue or a reason does not.
+    const steps = { ...lower, measure: "vmSteps", from: 5000, to: 3000 };
+    const lowerSteps = (record: object) => ({
+      cases: { search: { ...head({ vmSteps: 3000 }).cases.search, lowered: [{ ...steps, ...record }] } },
+    });
+    expect(await check(base, lowerSteps({}))).toEqual([]);
+    expect(await check(base, lowerSteps({ from: 6000 }))).toEqual([]);
+    for (const wrong of [{ from: 4000 }, { to: 4000 }, { issue: "699" }, { reason: " " }])
+      expect(await check(base, lowerSteps(wrong))).toHaveLength(1);
+    // The list says which way the value moved: a raised entry carries no lowering, and a lowered entry must go down.
+    expect(await check(base, head({ rows: 39 }, [{ ...lower, from: 39, to: 40 }]))).toEqual([
+      expect.stringContaining("rows lowered 40 -> 39"),
+    ]);
+    expect(await check(base, lowerSteps({ to: 6000 }))).toEqual([expect.stringContaining("from must be above to")]);
   });
 
   it("refuses a renamed case whose raise has no reason, and a case that leaves without a retired record", async () => {
@@ -586,13 +614,37 @@ describe("the record files, round 5", () => {
     const run = verdict(repo);
     expect(run.status).toBe(1);
     expect(run.output).toMatch(/FAIL .*work-baseline\.json at HEAD: (not JSON|search: vmSteps: "3000" is not a count)/);
-    write(repo, BASELINE, head({ vmSteps: 3000 }));
+    // Fixed, and the lowering 5000 -> 3000 it makes carries its record (#699 card 3c).
+    write(repo, BASELINE, {
+      cases: { search: { ...head({ vmSteps: 3000 }).cases.search, lowered: [raise(5000, 3000)] } },
+    });
     repo.commit("fixed");
     expect(verdict(repo)).toEqual({ status: 0, output: expect.stringContaining("all carry a record") });
     // What is not a count sets no floor; the fixed version does.
-    write(repo, BASELINE, head({ vmSteps: 5000 }));
+    write(repo, BASELINE, {
+      cases: { search: { ...head({ vmSteps: 5000 }).cases.search, lowered: [raise(5000, 3000)] } },
+    });
     repo.commit("back up");
     expect(verdict(repo).output).toContain("vmSteps raised 3000 -> 5000 (3000 at");
+  });
+
+  // #699 card 3c: a ceiling moved down beyond its band is recorded like one moved up, with its tier.
+  it("refuses a ceiling lowered without a lowered entry of its tier", () => {
+    const history = [{ label: "base", file: growth({ M: ceiling }) }];
+    expect(ledgerProblems("ceilings", history, growth({ M: { ...ceiling, vmSteps: 1000 } }))).toEqual([
+      expect.stringContaining("sessions.list (growth) at M: vmSteps lowered 36159 -> 1000"),
+    ]);
+    const lowered = { tier: "M", ...raise(36159, 1000) };
+    expect(
+      ledgerProblems("ceilings", history, growth({ M: { ...ceiling, vmSteps: 1000 } }, { lowered: [lowered] })),
+    ).toEqual([]);
+    expect(
+      ledgerProblems(
+        "ceilings",
+        history,
+        growth({ M: { ...ceiling, vmSteps: 1000 } }, { lowered: [{ ...lowered, tier: "L" }] }),
+      ),
+    ).toHaveLength(1);
   });
 
   it("L6: a ceiling holds only the measures its gate compares, and the others leave with their records", () => {
@@ -681,13 +733,20 @@ describe("the record files, round 5", () => {
 describe("a pull request's merge and the merge pushed to main", () => {
   const raise = (from: number, to: number) => ({ measure: "vmSteps", from, to, issue: "#659", reason: "reads more" });
   // Indented, one value a line, so git merges the two sides' edits of different cases without a conflict.
+  // The branch lowers recall 5000 -> 3000 with its record (#699 card 3c), and keeps the record from then on.
+  const lowered = { measure: "vmSteps", from: 5000, to: 3000, issue: "#699", reason: "reads less" };
   const file = (search: number, recall: number, searchRaised?: unknown[], recallRaised?: unknown[]) =>
     JSON.stringify(
       {
         cases: {
           search: { ...values, vmSteps: search, ...(searchRaised ? { raised: searchRaised } : {}) },
           ...Object.fromEntries(Array.from({ length: 4 }, (_, index) => [`pad ${index}`, values])),
-          recall: { ...values, vmSteps: recall, ...(recallRaised ? { raised: recallRaised } : {}) },
+          recall: {
+            ...values,
+            vmSteps: recall,
+            ...(recallRaised ? { raised: recallRaised } : {}),
+            ...(recall !== 5000 ? { lowered: [lowered] } : {}),
+          },
         },
       },
       null,
@@ -884,7 +943,9 @@ describe("the history as it was (red team gates round 6, H1)", () => {
     // From the commit before the broken one, the raise is judged as usual; the broken version is left out and counted.
     const earlier = verdict(repo, "--base", "HEAD~2");
     expect(earlier.output).toContain("Y: vmSteps raised 5000 -> 9000");
-    write(repo, BASELINE, { cases: { X: values, Y: values } });
+    // Taking the raise back is a lowering 9000 -> 5000 against the history, recorded like any (#699 card 3c).
+    const back = { measure: "vmSteps", from: 9000, to: 5000, issue: "#699", reason: "the raise taken back" };
+    write(repo, BASELINE, { cases: { X: values, Y: { ...values, lowered: [back] } } });
     repo.commit("push 2, without the raise");
     expect(verdict(repo, "--base", "HEAD~3")).toEqual({
       status: 0,
