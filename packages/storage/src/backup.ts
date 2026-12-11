@@ -41,7 +41,7 @@ import {
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
-import { type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
+import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -989,6 +989,7 @@ function inUseError(): RestoreDatabaseError {
 }
 
 const SQLITE_READONLY_ROLLBACK = 776;
+const SQLITE_IOERR_LOCK = 3850;
 
 /**
  * Whether a regular file is at `path`, the one thing SQLite can hold revisions in. Nothing there, or a folder or
@@ -1029,26 +1030,41 @@ function fileFailure(error: unknown): "damaged" | "busy" | "unknown" {
  * so the opens below take no S (E3, `holdDatabaseName`) instead of waiting on the restore's own X through the factory.
  * The factory's read-only look comes first and answers a hot journal before anything could apply it (`damaged`, not in
  * use: the file leaves whole with its set, #677); a file that is not a database or is damaged is not in use either.
- * Busy is in use; any other failure (permissions, I/O) goes up as it is, before anything was moved.
- * A file this user cannot write is opened read-only by SQLite without saying so (`mode=rw` falls back), so the look then
- * holds a read lock only: in rollback mode it still sees a program holding the file's exclusive lock (busy) but not one
- * in the middle of a write; in WAL mode SQLite cannot lock the file at all and answers SQLITE_IOERR_LOCK (3850), which
- * goes up as it is, nothing moved. Neither is a claim that the file is free: the look is best effort either way.
+ * Busy is in use; any other failure goes up as it is, before anything was moved.
+ * "Not in use" rests on one thing only: the look held the file's exclusive lock, shown to be held (rule W,
+ * `holdFileExclusively`). A file this user cannot write is opened read-only by SQLite without saying so, and the lock
+ * then cannot be shown, so it cannot be known that no other program is in the middle of a write: decision D3-C refuses
+ * the restore with `RESTORE_FILES_LOCKED` (`notLockable`), nothing moved, in both journal modes (in rollback mode rule W
+ * answers SQLITE_READONLY; in WAL mode SQLite cannot lock the file at all, SQLITE_IOERR_LOCK).
  */
 function heldOutsideTheLock(databasePath: DatabaseName): boolean {
   if (!holdsDatabaseFile(databasePath)) return false;
   let probe: DatabaseSync | undefined;
   try {
     probe = openDatabaseConnection(databasePath, { busyTimeoutMs: 0 });
-    probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+    holdFileExclusively(probe);
     return false;
   } catch (error) {
     const failure = fileFailure(error);
-    if (failure === "unknown") throw error;
+    if (failure === "unknown") throw notLockable(error) ?? error;
     return failure === "busy";
   } finally {
     probe?.close();
   }
+}
+
+/**
+ * The exclusive lock of `db`'s file, kept until the connection closes (`locking_mode = EXCLUSIVE`) and shown to be held
+ * (rule W, `assertWriteLock`); busy while any other connection holds a lock on the file, SQLITE_READONLY when this user
+ * cannot write it. The transaction ends with `ROLLBACK`, which in exclusive locking mode keeps the lock (measured on
+ * Node 24's SQLite: another connection is still refused busy), so the file is left byte for byte as it was even where
+ * the proof freed pages (a file in incremental auto-vacuum mode); `COMMIT` would write them (#677: a look changes
+ * nothing). Used by the two locks the restore takes on files it does not own: the look (D3) and a kept set (`holdKept`).
+ */
+function holdFileExclusively(db: DatabaseSync): void {
+  db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+  assertWriteLock(db);
+  db.exec("ROLLBACK");
 }
 
 /**
@@ -1143,6 +1159,12 @@ const NOT_PERMITTED_MESSAGE =
   "This user may not rename the current database's file (the file is read-only or locked against changes, or its folder cannot be written to), so it could not be moved; nothing was changed. Check the permissions of the file and its folder, then restore again.";
 const WINDOWS_DENIED_MESSAGE =
   "The current database's file could not be moved: another program has it open (an antivirus scanner, an indexer, a database browser), or this user may not rename it; Windows reports both the same way. Nothing was changed. Close such programs, check the file's permissions, and restore again.";
+const NOT_WRITABLE_MESSAGE =
+  "This user may not write the current database's file, so the restore could not lock it and cannot tell whether another program is in the middle of a write to it; nothing was changed. Make the file writable for this user, or move it away yourself, then restore again.";
+const WINDOWS_NOT_WRITABLE_MESSAGE =
+  "This user may not write the current database's file (it is marked read-only, or its permissions do not allow this user to write it), so the restore could not lock it and cannot tell whether another program is in the middle of a write to it; nothing was changed. Clear the read-only attribute or give this user write access, or move the file away yourself, then restore again.";
+const NOT_LOCKABLE_MESSAGE =
+  "SQLite could not lock the current database's file (a disk I/O error while locking): this user may not write the file or the files beside it, or its file system does not support locking. Nothing was changed. Check the permissions of the file and its folder, then restore again.";
 
 /**
  * What a failed claim of the database file (its rename in `takeAside`, after which nothing was moved) says, from the
@@ -1151,14 +1173,33 @@ const WINDOWS_DENIED_MESSAGE =
  * - EPERM, EACCES, EROFS: the rename was not permitted (a read-only or immutable file, a folder this user cannot write,
  *   a read-only volume). On Windows a file another program holds open answers EPERM or EACCES too, so there the
  *   message names both causes.
+ * - SQLITE_READONLY (8, any extended code; a hot journal's 776 never gets here, it is a damaged file) from the look
+ *   (decision D3-C, `notLockable`): this user may not write the file, so its lock could not be shown to be held (rule
+ *   W); SQLITE_IOERR_LOCK (3850): the same file in WAL mode, which SQLite cannot lock at all.
  * - anything else (EBUSY and the like): another program holds the file.
  * The code stays `RESTORE_FILES_LOCKED` either way; only the words follow the cause.
  * @internal test-only `platform` lets the Windows wording be checked on any platform.
  */
 export function claimFailureMessage(error: unknown, platform: NodeJS.Platform = process.platform): string {
+  const errcode = (error as { errcode?: unknown } | null)?.errcode;
+  if (errcode === SQLITE_IOERR_LOCK) return NOT_LOCKABLE_MESSAGE;
+  if (sqliteResultCode(error) === SQLITE_READONLY) {
+    return platform === "win32" ? WINDOWS_NOT_WRITABLE_MESSAGE : NOT_WRITABLE_MESSAGE;
+  }
   const code = (error as { code?: unknown } | null)?.code;
   if (code !== "EPERM" && code !== "EACCES" && code !== "EROFS") return HELD_OPEN_MESSAGE;
   return platform === "win32" ? WINDOWS_DENIED_MESSAGE : NOT_PERMITTED_MESSAGE;
+}
+
+/**
+ * Decision D3-C: the look could not hold the current database file's lock because this user may not write the file
+ * (SQLITE_READONLY from rule W in rollback mode, SQLITE_IOERR_LOCK in WAL mode), so "nobody else is using it" cannot be
+ * shown and the restore stops, nothing moved; `undefined` for any other failure, which goes up as it is.
+ */
+function notLockable(error: unknown): RestoreDatabaseError | undefined {
+  const errcode = (error as { errcode?: unknown } | null)?.errcode;
+  if (sqliteResultCode(error) !== SQLITE_READONLY && errcode !== SQLITE_IOERR_LOCK) return undefined;
+  return new RestoreDatabaseError("RESTORE_FILES_LOCKED", claimFailureMessage(error), { cause: error });
 }
 
 /**
@@ -1266,8 +1307,11 @@ function takeAside(databasePath: DatabaseName): string | undefined {
  * A kept set's revisions and, when its lock can be had, its safety backup (#659 M-r2, rules I4, V1 and V2). Opened by
  * its kept name with no wait and locked exclusively (SQLite folds a WAL left beside it into the file on that open,
  * since `takeAside` moved it to the same prefix): the backup then covers the whole set, and nobody can commit to it
- * until `holder` closes, after the restore published. A damaged file (`fileFailure`) has no lock, no backup and no
- * revisions, and so has a set whose main entry is no file (`holdsDatabaseFile`). Any other failure to lock it (another program holds it, a file this user cannot write) leaves no backup;
+ * until `holder` closes, after the restore published. The lock is shown to be held (`holdFileExclusively`, rule W): a set
+ * this user cannot write answers SQLITE_READONLY instead of a shared lock taken for an exclusive one. A damaged file
+ * (`fileFailure`) has no lock, no backup and no revisions, and so has a set whose main entry is no file
+ * (`holdsDatabaseFile`). Any other failure to lock it (another program holds it, a file this user cannot write) leaves
+ * no backup, so the set is kept and reported (`previousKeptAs`);
  * the revisions are then read without the lock (`readCurrentRevisions`). Revisions that cannot be read, here or there,
  * stop the restore with the set kept (`noRevisionsOrStop`): they are never counted as none. A backup that cannot be
  * written (a full disk, a read-only folder) leaves the set as it is, with its revisions read.
@@ -1281,7 +1325,7 @@ function holdKept(
   let holder: DatabaseSync | undefined;
   try {
     holder = openDatabaseConnection(kept, { busyTimeoutMs: 0, backupDirectory });
-    holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+    holdFileExclusively(holder);
   } catch (error) {
     holder?.close();
     return { revisions: fileFailure(error) === "damaged" ? undefined : readCurrentRevisions(kept) };

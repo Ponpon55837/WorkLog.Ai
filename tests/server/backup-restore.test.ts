@@ -28,9 +28,12 @@ function snapshotOf(directory: string, name: string): string {
 }
 
 describe("classifyRestoreFailure", () => {
-  it.each(["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"])("maps the file error %s to locked", (code) => {
-    expect(classifyRestoreFailure(Object.assign(new Error("synthetic"), { code }))).toBe("locked");
-  });
+  it.each(["EBUSY", "EPERM", "EACCES", "ENOTEMPTY", "NAME_LOCK_NOT_WRITABLE"])(
+    "maps the file error %s to locked",
+    (code) => {
+      expect(classifyRestoreFailure(Object.assign(new Error("synthetic"), { code }))).toBe("locked");
+    },
+  );
 
   it("maps a full disk to no-space, and anything else to failed", () => {
     expect(classifyRestoreFailure(Object.assign(new Error("synthetic"), { code: "ENOSPC" }))).toBe("no-space");

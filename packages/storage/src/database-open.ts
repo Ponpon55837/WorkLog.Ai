@@ -7,7 +7,7 @@ import {
   NAME_LOCK_MARK,
   stagingDirectoryOwner,
 } from "@work-intelligence/shared/database-path";
-import { isDatabaseBusyError } from "./sqlite-errors.js";
+import { databaseUnavailableReason, isDatabaseBusyError } from "./sqlite-errors.js";
 
 /*
  * How a SQLite file is opened and how a database's name is locked (#659 M-r2): every `new DatabaseSync` of a file in
@@ -221,9 +221,31 @@ const SHARE = (lock: DatabaseSync): void => {
   lock.exec("BEGIN");
   lock.prepare("SELECT count(*) FROM sqlite_master").get();
 };
-/** X: `BEGIN EXCLUSIVE` (not IMMEDIATE: RESERVED coexists with SHARED and so would not exclude S). */
+/**
+ * Rule W (general code, one statement): a lock taken for what it excludes counts as taken only once its holder has shown
+ * it holds the strength asked for. A file this user cannot write is opened read-only without a word (`mode=rw` and
+ * `rwc` fall back; Windows' `winOpen` does the same), and on such a connection `BEGIN IMMEDIATE` and `BEGIN EXCLUSIVE`
+ * succeed as read transactions: the lock asked for is not the lock held. Inside the transaction just begun, this runs a
+ * statement that needs a write transaction, which a read-only connection is refused with SQLite's own SQLITE_READONLY
+ * (8), whatever any other connection holds, so the answer is this connection's own. `PRAGMA incremental_vacuum` is that
+ * statement because it writes nothing to a file not in incremental auto-vacuum mode (none made here is); in one that is,
+ * it frees pages inside the transaction, so a caller that must leave the file as it was ends that transaction with
+ * `ROLLBACK`. Why not the existing checks: `assertWritable`'s rewrite of `user_version` dirties the header page, so a
+ * rollback-journal file gets a journal beside it while the lock is held, which a process stopped there leaves behind
+ * (#677: a look leaves nothing); `access(W_OK)` predicts for the real user, it does not answer for this connection.
+ * Cost: one prepared statement per lock.
+ */
+export function assertWriteLock(db: DatabaseSync): void {
+  db.prepare("PRAGMA incremental_vacuum").run();
+}
+
+/**
+ * X: `BEGIN EXCLUSIVE` (not IMMEDIATE: RESERVED coexists with SHARED and so would not exclude S), shown to be held (rule
+ * W). On a lock file this user cannot write it is refused with SQLITE_READONLY, never taken as a shared lock.
+ */
 const EXCLUDE = (lock: DatabaseSync): void => {
   lock.exec("BEGIN EXCLUSIVE");
+  assertWriteLock(lock);
 };
 
 /**
@@ -331,7 +353,9 @@ export function openAttached(
  * takes. Opening it touches nothing: S on the name, the file and `BEGIN IMMEDIATE` all come at the first `acquire`, so
  * a name held by X then reads as "not yet" (false, try again), never as a file that cannot be written; a hot journal is
  * rolled back when `BEGIN IMMEDIATE` takes the lock, under S. It opens only an existing file (`rw`: a missing one
- * answers SQLITE_CANTOPEN at `acquire`). No connection is returned, so nothing that reads the schema can run on it.
+ * answers SQLITE_CANTOPEN at `acquire`), and the lock is shown to be held (rule W, `assertWriteLock`): on a file this
+ * user cannot write, `acquire` throws SQLITE_READONLY instead of answering true for a shared lock, so its caller's plain
+ * read stands. No connection is returned, so nothing that reads the schema can run on it.
  * `release` gives the lock back without writing (`ROLLBACK`), closes the file, then S. The file it holds is compared
  * with the path by its caller, `preflightDatabase`, once the lock is taken.
  */
@@ -353,6 +377,7 @@ export function openWriteLock(path: string, attemptMs: number): WriteLock {
           }
         }
         db.exec("BEGIN IMMEDIATE");
+        assertWriteLock(db);
       } catch (error) {
         if (isDatabaseBusyError(error)) return false;
         throw error;
@@ -375,11 +400,22 @@ export function openWriteLock(path: string, attemptMs: number): WriteLock {
   };
 }
 
+function nameLockNotWritable(name: DatabaseName, cause: unknown): Error {
+  return Object.assign(
+    new Error(
+      `This user may not write the name lock file ${name}${NAME_LOCK_MARK}, so the lock that keeps other connections off the database could not be taken; nothing was changed. Give this user write access to that file (or remove it while no Work Intelligence process is running), then try again.`,
+      { cause },
+    ),
+    { code: "NAME_LOCK_NOT_WRITABLE" },
+  );
+}
+
 /**
  * X on `name` while `run` runs: `{ done }` with what it returned, or `undefined` when the name is still held (X, or S
- * by a product connection) at the deadline D = now + attemptMs (`lockName`). Any failure that is not busy goes up as it
- * is. `name` is already T(p): the caller made it (`databaseName`) and needs it before the hold too, so it is not made
- * again here. While `run` runs, a file of the name or of its kept sets, opened by the name handed to `run`, is opened
+ * by a product connection) at the deadline D = now + attemptMs (`lockName`). A lock file this user cannot write is
+ * refused (rule W): `NAME_LOCK_NOT_WRITABLE`, naming the lock file, with SQLite's SQLITE_READONLY as its cause. Any
+ * other failure that is not busy goes up as it is. `name` is already T(p): the caller made it (`databaseName`) and
+ * needs it before the hold too, so it is not made again here. While `run` runs, a file of the name or of its kept sets, opened by the name handed to `run`, is opened
  * in this process without S (E3): X is stronger, and waiting on S would wait on X itself. Another spelling of the same
  * file (through a linked folder, which T leaves as written) is a different string, takes S, and is refused busy by this
  * very X: the conservative answer, never a file handed over without a hold.
@@ -394,7 +430,7 @@ export function holdDatabaseName<T>(
     lock = lockName(name, attemptMs, EXCLUDE);
   } catch (error) {
     if (isDatabaseBusyError(error)) return undefined;
-    throw error;
+    throw databaseUnavailableReason(error) === "read_only" ? nameLockNotWritable(name, error) : error;
   }
   heldNames.add(name);
   try {
