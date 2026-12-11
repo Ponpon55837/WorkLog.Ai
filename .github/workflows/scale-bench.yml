@@ -174,7 +174,10 @@ jobs:
       - name: Equivalence on tiers W, S and M
         run: pnpm run test:equivalence 2>&1 | tee equivalence-report.txt
 
+      # The install's apt step can stall on a mirror for half an hour. A timeout fails the job and keeps the step's log;
+      # 8 minutes is the cheapest limit at a 600 s rerun cost (docs/testing.md, "安裝上限").
       - run: pnpm exec playwright install --with-deps chromium
+        timeout-minutes: 8
 
       # Reproductions of the claimed issues: open ones fail by assertion on both builds, fixed ones fail on base and pass here.
       - name: Issue reproductions

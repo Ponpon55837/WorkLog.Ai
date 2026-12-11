@@ -64,6 +64,8 @@ pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 
 `.github/workflows/release.yml`（推送 `v*` tag，或在 `main` 手動觸發並輸入版本時執行）使用相同結構：Quality 矩陣與三個瀏覽器的 E2E job 同時開始，每個 OS 的測試只跑一次，`Publish GitHub Release` 需等全部成功；發行 workflow 的 E2E 失敗時改以 `release-playwright-results-<瀏覽器>` 上傳 `test-results/`。
 
+**安裝上限**：每個 `playwright install --with-deps` 步驟都設 `timeout-minutes: 8`，共三處：`ci.yml` 與 `release.yml` 的 E2E，以及 `scale-bench.yml` 的 Equivalence。安裝慢的原因在 apt：卡住的 log 全程在等 `us-west-2.ec2.archive.ubuntu.com` 沒回應的套件，再退回 `archive.ubuntu.com`，不是瀏覽器下載。逾時只讓那個步驟失敗，job 也跟著失敗（沒有 `continue-on-error`），步驟的 log 留在 run 裡；依失敗分類只重跑失敗的 job。8 分鐘來自成本試算，不是「平常值的 10 倍」：成功的安裝時間是連續的長尾（2026-11-28 起 1,819 次成功安裝，最長 2,354 秒，被手動停下的最短 3,347 秒），分不出「卡住」這個狀態，所以上限是在成本之間取捨。總成本 = Σmin(T, L) ＋ 超過上限的次數 × 重跑成本 R；R 取一次 E2E job 的時間（p50 6.5–8.2 分鐘），即 600 秒，最省的 L 是 450 秒（79,140 秒，15 分鐘上限是 82,056 秒），取整到 8 分鐘。`tests/scripts/playwright-install-limit.test.ts` 檢查 `.github/workflows` 裡每個 `playwright install` 步驟都有 `timeout-minutes`、值不超過 8，而且沒有 `continue-on-error`。根本的做法是用 Playwright 官方容器，讓 apt 離開關鍵路徑；它改了 E2E 的執行環境，所以另外做對照，換用的條件是映像版本等於 lockfile 的 `@playwright/test` 版本，而且三個瀏覽器的測試清單與結果一致。換用之後安裝步驟不存在，這個上限也跟著拿掉。
+
 Coverage 使用模組局部門檻；各套件分開量測，因此沒有設定跨套件合併總門檻。core、project-policy、shared 於 2026-09-26 的 macOS 基線分別為 100%／100%／100%／100%、99.27%／98.55%／100%／99.26%、95.45%／81.25%／100%／95.45%（statements／branches／functions／lines）；project-policy 的 Windows branches 為 92.75%，因平台路徑分隔符走不同條件。
 
 A1 新增合成 runtime 的 `getMcpRuntimeStatus (cached identity)` p90 ≤ 50 ms，以及 `MCP guarded finalize (schema check)` p90 ≤ 250 ms。前者複製建置檔到測試目錄再量測暖快取狀態讀取，後者在同一 write transaction 核對 schema 後 finalize；不使用實際資料庫或 Agent 設定。
