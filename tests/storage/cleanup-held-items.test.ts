@@ -7,6 +7,10 @@ import { openSnapshotFingerprints } from "../../packages/storage/src/outstanding
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
+import { useSequentialIds } from "../helpers/sequential-ids.js";
+
+// 10 and 1,000 closed requests: the open request and its rows are the newest in both (useSequentialIds).
+useSequentialIds();
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];

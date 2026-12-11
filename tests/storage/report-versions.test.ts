@@ -15,6 +15,10 @@ import {
   type ReportGroup,
   type ReportReplacement,
 } from "../../packages/storage/src/report-versions.js";
+import { useSequentialIds } from "../helpers/sequential-ids.js";
+
+// Per-row VM steps at two sizes are exact integers only when both sizes read the newest rows alike (useSequentialIds).
+useSequentialIds();
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];

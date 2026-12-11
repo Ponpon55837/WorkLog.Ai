@@ -6,6 +6,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
+import { useSequentialIds } from "../helpers/sequential-ids.js";
+
+// 10 and 1,000 unrelated proposals: the deleted Session's evidence reads the same keys in both (useSequentialIds).
+useSequentialIds();
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];

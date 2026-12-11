@@ -8,6 +8,10 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { ledgerKeyProblems } from "../helpers/ledger-key.js";
 import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { useSequentialIds } from "../helpers/sequential-ids.js";
+
+// E1 and E2 hold reads before and after rows are added: the ids follow creation order in every file (useSequentialIds).
+useSequentialIds();
 
 // A read's work grows only with its scope (docs/architecture.md, "跨專案讀取由專案驅動"). Driven from the tracked
 // projects in scope, a read costs W = c0 + wP * P + wN * N: P the tracked projects in scope, N the rows the answer must

@@ -10,6 +10,10 @@ import {
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { expectBoundedPlan } from "../helpers/query-plan.js";
 import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
+import { useSequentialIds } from "../helpers/sequential-ids.js";
+
+// 10 and 3,000 paused links ahead: the live links are the newest rows in both (useSequentialIds).
+useSequentialIds();
 
 // The one bounded candidate reader of a Session's links (review MF1-b; plan R2 and A2.3): one statement per endpoint,
 // eligibility decided in Node, a meter on raw rows, the cursor at the last row decided.
