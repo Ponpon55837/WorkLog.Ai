@@ -2655,6 +2655,15 @@
           "issue": "#699",
           "reason": "#699 card 3a: the first context page is now filled to the 24,000-character answer budget (next-fit over the snapshot positions, at least one item) instead of a fixed 10 items, so it holds more items; the items are built in galloping batches of 1, 2, 4, ... (at most 2k+1 built for k on the page, O(log k) reads), and the COUNT and OFFSET reads of the old page are gone. Per page the cost is O(log N + k) with k bounded by the budget, the same at any depth (tests/storage/agent-context-pages.test.ts). VM steps fall 303,180 -> 297,068 without the COUNT and OFFSET."
         }
+      ],
+      "lowered": [
+        {
+          "measure": "vmSteps",
+          "from": 303180,
+          "to": 297068,
+          "issue": "#699",
+          "reason": "#699 card 3a, measured on Node 26.14.0: the first context page no longer counts the snapshot (SELECT COUNT(*) over the request's 500 items) nor skips to its page with OFFSET; it seeks the snapshot by position (runKeyset over (request_id, position)) and builds the items in galloping batches. The larger budget-filled page reads more rows (562 -> 907), but the deleted COUNT and OFFSET scans cost more steps than the added rows: 303,180 -> 297,068."
+        }
       ]
     },
     "agentReview (200 possibly stale Knowledge: snapshot, first context page)": {
@@ -3169,6 +3178,15 @@
           "to": 84452,
           "issue": "#699",
           "reason": "#699 card 3a: the cleanup context is a keyset read over the snapshot items and then the later Sessions (cursor, not page numbers), filled to the 24,000-character answer budget instead of a fixed 5 items and 10 Sessions, so the first page holds more items; the COUNT and OFFSET reads are gone. Per page O(log N + k), k bounded by the budget; VM steps fall 30,484 -> 9,783."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "vmSteps",
+          "from": 30484,
+          "to": 9783,
+          "issue": "#699",
+          "reason": "#699 card 3a, measured on Node 26.14.0: the cleanup context (renamed from \"5 items + 10 Sessions\") no longer counts the snapshot's items and the later Sessions (two COUNT(*) reads) nor skips to the page with OFFSET; items are a keyset read by position and the later Sessions a keyset read on (completed_at, walk_seq) from next(requestedAt), each a seek plus its page's rows, so the first page takes 9,783 steps against 30,484 while returning more rows (35 -> 172) for its budget-filled page."
         }
       ]
     }
