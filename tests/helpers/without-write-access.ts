@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -34,24 +34,29 @@ function setModes(directory: string, readOnly: readonly string[]): void {
 
 /**
  * Runs `run` as a user who can read `files` and cannot write them, and can write every other file of `directory`; an
- * async `run` keeps that user until it settles.
+ * async `run` keeps that user until it settles. Write access to `files` comes back when `run` ends, so the case can
+ * check them afterwards the way it would any file: the mode outlives `run` and, unlike the effective user, binds every
+ * user but root, so leaving it would make the case's later steps pass as root and fail as anyone else.
  */
 export function withoutWriteAccessTo<T>(directory: string, files: readonly string[], run: () => T): T {
   setModes(directory, files);
-  if (!RUNS_AS_ROOT) return run();
-  process.seteuid!(NOBODY);
+  const restore = (): void => {
+    if (RUNS_AS_ROOT) process.seteuid!(0);
+    for (const path of files) if (existsSync(path)) chmodSync(path, 0o666);
+  };
+  if (RUNS_AS_ROOT) process.seteuid!(NOBODY);
   let result: T;
   try {
     result = run();
   } catch (error) {
-    process.seteuid!(0);
+    restore();
     throw error;
   }
   if (!(result instanceof Promise)) {
-    process.seteuid!(0);
+    restore();
     return result;
   }
-  return result.finally(() => process.seteuid!(0)) as T;
+  return result.finally(restore) as T;
 }
 
 /** Removes a case's folder; a file with the read-only attribute cannot be removed on Windows until it is cleared. */
