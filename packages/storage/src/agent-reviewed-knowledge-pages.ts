@@ -3,7 +3,7 @@ import { KEYSET_CURSOR_SHAPES, type AgentReviewedKnowledge, type Completeness } 
 import { effectiveDecisionIdSql } from "./agent-decision-order.js";
 import { throughIndex } from "./database-schema.js";
 import { TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
-import { readDatabaseId, runKeysetMerged, type KeysetPlan, type KeysetSpec } from "./query/keyset.js";
+import { keysetScope, runKeysetMerged, type KeysetPlan, type KeysetSpec } from "./query/keyset.js";
 
 type ReviewedKnowledgeRow = {
   id: string;
@@ -44,7 +44,7 @@ export type ReviewedKnowledgePage =
       rows: ReviewedKnowledgeRow[];
       completeness: Completeness;
       total?: number;
-      /** The database identity the page was read from (Knowledge revisions carry it). */
+      /** The database identity the page was read from (Knowledge revisions carry it), read when first asked. */
       databaseId: string;
     }
   | { outcome: "invalid_cursor"; reason: string };
@@ -72,7 +72,7 @@ export function readReviewedKnowledgePage(
   const projects = projectId
     ? [projectId]
     : (db.prepare(`${TRACKED_PROJECT_IDS_SQL} ORDER BY p.id`).all() as Array<{ id: string }>).map((row) => row.id);
-  const scope = { databaseId: readDatabaseId(db) };
+  const scope = keysetScope(db);
   const page = runKeysetMerged(
     db,
     REVIEWED_KNOWLEDGE,
@@ -88,7 +88,14 @@ export function readReviewedKnowledgePage(
   );
   if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
   // A cursor call continues the list alone; the count belongs to the first page.
-  if (request.cursor) return { rows: page.items, completeness: page.completeness, databaseId: scope.databaseId };
+  if (request.cursor)
+    return {
+      rows: page.items,
+      completeness: page.completeness,
+      get databaseId() {
+        return scope.databaseId;
+      },
+    };
   // The partial index holds the applied, not overturned decisions, superseded ones included: the count reads each of
   // them once and keeps those that are their item's effective decision; it never reads skipped or overturned ones.
   const count = db.prepare(
@@ -96,5 +103,12 @@ export function readReviewedKnowledgePage(
   );
   let total = 0;
   for (const project of projects) total += (count.get(project) as { total: number }).total;
-  return { rows: page.items, completeness: page.completeness, total, databaseId: scope.databaseId };
+  return {
+    rows: page.items,
+    completeness: page.completeness,
+    total,
+    get databaseId() {
+      return scope.databaseId;
+    },
+  };
 }

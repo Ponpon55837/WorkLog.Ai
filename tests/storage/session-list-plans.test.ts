@@ -249,6 +249,9 @@ describe("Sessions list query plans", () => {
       });
       // A Session after the page's review, so its context reads the late Sessions (the partial receipt index).
       finalize("named-indexes-later", "2026-01-02T00:00:00.000Z");
+      // A voided Session to delete permanently, so the deletion's pending-cleanup check reads the evidence index.
+      const deletable = finalize("named-indexes-deletable", "2026-01-02T12:00:00.000Z");
+      store.setSessionVoid({ sessionId: deletable, voided: true, reason: "Deleted by the named-index read." });
       const pageId = (store.databaseHandle.prepare("SELECT id FROM knowledge_pages").get() as { id: string }).id;
       // Knowledge to list, so the trust counts read the feedback index.
       store.recordKnowledge({
@@ -307,6 +310,7 @@ describe("Sessions list query plans", () => {
         idx_outstanding_cleanup_active_project: (opened) =>
           opened.createOutstandingCleanupRequest({ projectId: project.id, idempotencyKey: `named-${Math.random()}` }),
         idx_outstanding_cleanup_proposals_review: (opened) => opened.listOutstandingCleanupRequests({}),
+        idx_outstanding_cleanup_evidence_session: (opened) => opened.deleteSession(deletable),
         idx_knowledge_project_status_updated_walk: (opened) =>
           opened.getAttention({ projectId: project.id, kind: "knowledge" }),
         idx_projects_status_updated: (opened) => opened.getGraph({}),

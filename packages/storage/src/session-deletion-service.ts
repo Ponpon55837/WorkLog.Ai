@@ -4,6 +4,7 @@ import type { DeleteSessionResult, SessionDeletionCounts } from "@work-intellige
 import { nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
+import { throughIndex } from "./database-schema.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import type { SearchRepository } from "./search-repository.js";
@@ -165,21 +166,25 @@ export class SessionDeletionService {
     if (!session.voided_at) {
       throw new SessionDeletionError("session_not_voided");
     }
-    // A pending cleanup proposal for another Session's item would silently lose part of its evidence.
+    // A pending cleanup proposal for another Session's item would silently lose part of its evidence. The rows that can
+    // say so are this Session's evidence rows, and only those: evidence names its Session and that Session's project
+    // (a foreign key), so they are one seek of the foreign key's child-key index (migration 66), each followed to its
+    // proposal, request and item by primary key. The cost is this Session's evidence, whatever other proposals hold.
     const cited = this.db
       .prepare(
         `SELECT 1 AS found
-         FROM outstanding_cleanup_proposal_evidence e
-         JOIN outstanding_cleanup_proposals p ON p.id = e.proposal_id
-         JOIN outstanding_cleanup_requests r ON r.id = p.request_id
-         JOIN outstanding_cleanup_request_items ri ON ri.id = p.request_item_id
-         WHERE e.session_id = ?
+         FROM ${throughIndex("idx_outstanding_cleanup_evidence_session", "e")}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_proposals_1", "p")} ON p.id = e.proposal_id
+         CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_requests_1", "r")} ON r.id = p.request_id
+         CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_request_items_1", "ri")}
+           ON ri.id = p.request_item_id
+         WHERE e.session_id = ? AND e.project_id = ?
            AND p.review_status = 'pending'
            AND r.status <> 'cancelled'
            AND ri.source_session_id <> e.session_id
          LIMIT 1`,
       )
-      .get(sessionId);
+      .get(sessionId, session.project_id);
     if (cited) {
       throw new SessionDeletionError("session_cited_by_pending_cleanup");
     }

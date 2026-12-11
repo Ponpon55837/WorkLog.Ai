@@ -4,7 +4,7 @@ import {
   type ReportPresentationHistoryEntry,
   type ReportPresentationHistoryPage,
 } from "@work-intelligence/core";
-import { readDatabaseId, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
+import { keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
 
 interface RevisionRow {
   revision: number;
@@ -29,7 +29,7 @@ export function readPresentationHistoryPage(
   db: DatabaseSync,
   summaryId: string,
   request: { cursor?: string; limit?: number },
-  scope: KeysetScope = { databaseId: readDatabaseId(db) },
+  scope: KeysetScope = keysetScope(db),
 ): ReportPresentationHistoryPage | { outcome: "invalid_cursor"; reason: string } {
   const page = runKeyset(
     db,

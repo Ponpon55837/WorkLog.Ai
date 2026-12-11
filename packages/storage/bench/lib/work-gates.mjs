@@ -195,6 +195,27 @@ function explains(entry) {
   );
 }
 
+/**
+ * The two record lists of a key, one per direction a value moves beyond its band: `raised` above the band's high edge,
+ * `lowered` below its low edge. A band is symmetric (toleranceBand), so the two are mirror images: `past(a, b)` is
+ * "a lies beyond b in this direction", `edge` the band's edge on that side, `extreme` picks the history's value the
+ * head is judged against (the lowest for a raise, the highest for a lowering). A lowering is recorded like a raise: a
+ * smaller count is not always less work done right; one result fewer reads as a lowered `rows` (#699 card 3c).
+ */
+const DIRECTIONS = {
+  raised: {
+    past: (a, b) => a > b,
+    edge: (band) => band.high,
+    extreme: "lowest",
+  },
+  lowered: {
+    past: (a, b) => a < b,
+    edge: (band) => band.low,
+    extreme: "highest",
+  },
+};
+export const RECORD_LISTS = Object.keys(DIRECTIONS);
+
 // A record is the raise or retirement it allows; its reason and issue may be reworded later, never dropped. Records
 // with the same measure, from and to are interchangeable, so a raised list is a multiset of them: two records of one
 // step are two raises with their own reasons (the base's B32 gate and a later merge both took a case 274 -> 275), and
@@ -231,8 +252,27 @@ export const CEILING_MEASURES = {
 };
 const GATES = new Set([...Object.keys(CEILING_MEASURES), "write"]);
 /**
- * The fields of a known violation's `raised` record: its tier, the step and why. A record with another field names a
- * scope no ceiling has (an older version's statistics state), so it belongs to no row of the ledger.
+ * What a record tool writes for one measure moving from its recorded value `was` (undefined for a new key) to `value`:
+ * `{ value }` to write, and for a move beyond the band of `was` the `list` and `record` that carry it, or a `refusal`
+ * when the move has no `reason` and `issue`. Inside the band the recorded value stays, either way, so steps inside it
+ * cannot add up to a drift. The work baseline (`--update-baseline`) and the known violations' ceilings
+ * (`--record-ceilings`, which adds the tier) write through it, so both record the same moves the history check asks
+ * for (ledgerProblems).
+ */
+export function recordMove(measure, was, value, { reason, issue } = {}) {
+  if (was === undefined) return { value };
+  const band = toleranceBand(measure, was);
+  const list = RECORD_LISTS.find((name) => DIRECTIONS[name].past(value, DIRECTIONS[name].edge(band)));
+  if (list === undefined) return { value: was };
+  const word = list === "raised" ? "raise" : "lowering";
+  if (!(Boolean(reason?.trim()) && ISSUE.test(issue ?? "")))
+    return { value: was, refusal: `${measure} ${was} -> ${value} is a ${word}; pass --reason and --issue=#n` };
+  return { value, list, record: { measure, from: was, to: value, issue, reason: reason.trim() } };
+}
+
+/**
+ * The fields of a known violation's `raised` or `lowered` record: its tier, the step and why. A record with another
+ * field names a scope no ceiling has (an older version's statistics state), so it belongs to no row of the ledger.
  */
 const CEILING_RECORD_FIELDS = new Set(["tier", "measure", "from", "to", "issue", "reason"]);
 const ofTier = (record, tier) =>
@@ -247,16 +287,18 @@ function countProblems(where, value) {
 }
 
 /**
- * The problems of a `raised` list whose records may name `measures`; `extra` checks each record's other fields. Two
- * records of one step are two raises only with different reasons: the same record listed twice would explain the step
- * twice (see recordKey).
+ * The problems of a record list (`list`, "raised" or "lowered") whose records may name `measures`; `extra` checks each
+ * record's other fields. A record moves its value the list's way (`from` below `to` for a raise, above it for a
+ * lowering). Two records of one step are two moves only with different reasons: the same record listed twice would
+ * explain the step twice (see recordKey).
  */
-function recordProblems(where, raised, measures, extra = () => []) {
-  if (raised === undefined) return [];
-  if (!Array.isArray(raised)) return [`${where}: raised must be a list`];
+function recordProblems(where, list, records, measures, extra = () => []) {
+  if (records === undefined) return [];
+  if (!Array.isArray(records)) return [`${where}: ${list} must be a list`];
+  const { past } = DIRECTIONS[list];
   const seen = new Set();
-  return raised.flatMap((record) => {
-    const at = `${where}: raised ${JSON.stringify(record)}`;
+  return records.flatMap((record) => {
+    const at = `${where}: ${list} ${JSON.stringify(record)}`;
     if (!isObject(record)) return [`${at}: not an object`];
     const reason = typeof record.reason === "string" ? record.reason.trim() : record.reason;
     const cause = JSON.stringify([record.tier, recordKey(record), record.issue, reason]);
@@ -266,8 +308,8 @@ function recordProblems(where, raised, measures, extra = () => []) {
       ...(measures.includes(record.measure) ? [] : [`${at}: measure must be one of ${measures.join(", ")}`]),
       ...countProblems(`${at}: from`, record.from),
       ...countProblems(`${at}: to`, record.to),
-      ...(isCount(record.from) && isCount(record.to) && record.from >= record.to
-        ? [`${at}: from must be below to`]
+      ...(isCount(record.from) && isCount(record.to) && !past(record.to, record.from)
+        ? [`${at}: from must be ${list === "raised" ? "below" : "above"} to`]
         : []),
       ...(explains(record) ? [] : [`${at}: needs an issue ("#n") and a reason`]),
       ...(twice ? [`${at}: listed twice; a second record of the same step needs its own reason`] : []),
@@ -285,7 +327,7 @@ function baselineProblems(file) {
       ...BASELINE_MEASURES.flatMap((measure) =>
         entry[measure] === undefined ? [] : countProblems(`${name}: ${measure}`, entry[measure]),
       ),
-      ...recordProblems(name, entry.raised, BASELINE_MEASURES),
+      ...RECORD_LISTS.flatMap((list) => recordProblems(name, list, entry[list], BASELINE_MEASURES)),
     ];
   });
 }
@@ -352,13 +394,14 @@ function ceilingProblems(file) {
                 ]),
           );
       }
-      problems.push(
-        ...recordProblems(where, entry.raised, measures, (record, at) =>
-          typeof record.tier === "string" && Object.keys(record).every((field) => CEILING_RECORD_FIELDS.has(field))
-            ? []
-            : [`${at}: needs a tier and no field but ${[...CEILING_RECORD_FIELDS].join(", ")}`],
-        ),
-      );
+      for (const list of RECORD_LISTS)
+        problems.push(
+          ...recordProblems(where, list, entry[list], measures, (record, at) =>
+            typeof record.tier === "string" && Object.keys(record).every((field) => CEILING_RECORD_FIELDS.has(field))
+              ? []
+              : [`${at}: needs a tier and no field but ${[...CEILING_RECORD_FIELDS].join(", ")}`],
+          ),
+        );
     }
   }
   return problems;
@@ -387,7 +430,7 @@ const isRecord = (record, measures) =>
 
 /**
  * The two kinds of record file as ledgers of keys. A key is a baseline case, or a known violation's entry and tier
- * (`<case> (<gate>) at <tier>`, statements as `executions`, the entry's `raised` of that tier),
+ * (`<case> (<gate>) at <tier>`, statements as `executions`, the entry's `raised` and `lowered` of that tier),
  * with the measures its gate compares (CEILING_MEASURES). Its `group` is what leaves the file as a whole: a baseline
  * case (only through `retired`), a known violation's entry (freely: the gate it excused applies again, which is
  * stricter). `scope` is what a record of the key carries besides its measure, from and to.
@@ -404,13 +447,18 @@ const LEDGERS = {
         group: name,
         scope: {},
         values: Object.fromEntries(BASELINE_MEASURES.flatMap((m) => (entry?.[m] === undefined ? [] : [[m, entry[m]]]))),
-        raised: (Array.isArray(entry?.raised) ? entry.raised : []).filter((record) =>
-          isRecord(record, BASELINE_MEASURES),
+        records: Object.fromEntries(
+          RECORD_LISTS.map((list) => [
+            list,
+            (Array.isArray(entry?.[list]) ? entry[list] : []).filter((record) => isRecord(record, BASELINE_MEASURES)),
+          ]),
         ),
       })),
-    rawRaised: (file) =>
+    rawRecords: (file) =>
       Object.entries(isObject(file?.cases) ? file.cases : {}).flatMap(([name, entry]) =>
-        (Array.isArray(entry?.raised) ? entry.raised : []).filter(isObject).map((record) => [name, record]),
+        RECORD_LISTS.flatMap((list) =>
+          (Array.isArray(entry?.[list]) ? entry[list] : []).filter(isObject).map((record) => [name, list, record]),
+        ),
       ),
     groups: (file) => Object.keys(isObject(file?.cases) ? file.cases : {}),
     retired: (file) => (Array.isArray(file?.retired) ? file.retired : []),
@@ -430,21 +478,28 @@ const LEDGERS = {
             values: Object.fromEntries(
               compared.flatMap(([field, measure]) => (work?.[field] === undefined ? [] : [[measure, work[field]]])),
             ),
-            raised: (Array.isArray(entry.raised) ? entry.raised : [])
-              .filter((record) => isRecord(record, measures) && ofTier(record, tier))
-              .map(({ measure, from, to, issue, reason }) => ({ measure, from, to, issue, reason })),
+            records: Object.fromEntries(
+              RECORD_LISTS.map((list) => [
+                list,
+                (Array.isArray(entry[list]) ? entry[list] : [])
+                  .filter((record) => isRecord(record, measures) && ofTier(record, tier))
+                  .map(({ measure, from, to, issue, reason }) => ({ measure, from, to, issue, reason })),
+              ]),
+            ),
           }));
         }),
       ),
-    rawRaised: (file) =>
+    rawRecords: (file) =>
       Object.entries(isObject(file) ? file : {}).flatMap(([name, entries]) =>
         (Array.isArray(entries) ? entries.filter(isObject) : []).flatMap((entry) =>
-          (Array.isArray(entry.raised) ? entry.raised : []).filter(isObject).map((record) => {
-            // The tier when it is a row the entry has at the base; any other value (text in another case, a tier it
-            // does not have, none) names no row, so the record counts for the whole item.
-            const row = typeof record.tier === "string" && isObject(entry.at) && Object.hasOwn(entry.at, record.tier);
-            return [`${name} (${entry.gate})`, record, row ? record.tier : "*"];
-          }),
+          RECORD_LISTS.flatMap((list) =>
+            (Array.isArray(entry[list]) ? entry[list] : []).filter(isObject).map((record) => {
+              // The tier when it is a row the entry has at the base; any other value (text in another case, a tier it
+              // does not have, none) names no row, so the record counts for the whole item.
+              const row = typeof record.tier === "string" && isObject(entry.at) && Object.hasOwn(entry.at, record.tier);
+              return [`${name} (${entry.gate})`, list, record, row ? record.tier : "*"];
+            }),
+          ),
         ),
       ),
     groups: (file) =>
@@ -454,25 +509,29 @@ const LEDGERS = {
 };
 
 /**
- * Whether `records` (raises of one measure) carry a value from `floor` up to `now`: each record starts inside the band
- * of what the floor and the records before it reached. A record may start below the floor: the branch's own check
- * floors at the branch's lowest value, a pull request's merge or the merge pushed to main at the target's, and the
- * record written for the lower one serves both (red team gates round 5, M1). So `from` bounds a record's start from
- * above (a record cannot claim a smaller raise than the value made), not from below: a record from 0 lets the branch
- * lower the key and raise it back to its `to` again, never past it (round 6, L1).
+ * Whether `records` (moves of one measure the way of `list`) carry a value from `reference` to `now`: each record starts
+ * inside the band of what the reference and the records before it reached. For a raise the reference is the key's
+ * lowest value and the reach is a band's high edge; a lowering mirrors it (the highest value, the low edge). A record
+ * may start beyond the reference on the near side: the branch's own check takes the branch's extreme value, a pull
+ * request's merge or the merge pushed to main the target's, and the record written for one serves both (red team
+ * gates round 5, M1). So `from` bounds a record's start on the far side only (a record cannot claim a smaller move
+ * than the value made): a raise from 0 lets the branch lower the key and raise it back to its `to` again, never past it
+ * (round 6, L1). The reach grows to a fixed point over the records: at most one pass per record, O(r^2) for r records.
  */
-function covers(measure, records, floor, now) {
-  let reach = toleranceBand(measure, floor).high;
-  const left = records.filter((entry) => explains(entry) && entry.to > entry.from);
-  for (let grown = true; grown && now > reach;) {
+function covers(list, measure, records, reference, now) {
+  const { past, edge } = DIRECTIONS[list];
+  let reach = edge(toleranceBand(measure, reference));
+  const left = records.filter((entry) => explains(entry) && past(entry.to, entry.from));
+  for (let grown = true; grown && past(now, reach);) {
     grown = false;
     for (const entry of left.splice(0))
-      if (entry.from <= reach) {
-        reach = Math.max(reach, toleranceBand(measure, entry.to).high);
+      if (!past(entry.from, reach)) {
+        const next = edge(toleranceBand(measure, entry.to));
+        if (past(next, reach)) reach = next;
         grown = true;
       } else left.push(entry);
   }
-  return now <= reach;
+  return !past(now, reach);
 }
 
 /**
@@ -489,22 +548,25 @@ function covers(measure, records, floor, now) {
  *   one by one with the same isCount, nothing converted: a value that is not a count is not read, and
  *   only a version that is not JSON at all (a syntax error, a BOM) is left out. The merge base is what the change
  *   started from, so there a version that is not JSON fails the check instead; a value that is not a count reads as no
- *   value, as a key that was not there (round 8, M2; red team gates round 6, H1). Its records are read raw (rawRaised): by
+ *   value, as a key that was not there (round 8, M2; red team gates round 6, H1). Its records are read raw (rawRecords): by
  *   item and measure, from and to, whatever shape they have now, so the head cannot complete an old record and use it
  *   (round 8, M1).
  * - A head value above the band of the key's lowest value in the history needs `raised` entries (with a reason and an
  *   issue) that the merge base did not have under the key or any name it was renamed from, and that carry the value
- *   from that lowest value up to the head's, each step from inside the band of the last. A pending mark does not
+ *   from that lowest value up to the head's, each step from inside the band of the last. A head value below the band of
+ *   the key's highest value needs `lowered` entries carrying it down the same way (#699 card 3c: a lowering is a change
+ *   like a raise; one result fewer is a lowered `rows`, and it passed in silence before). A pending mark does not
  *   exempt a case. The problem names the one record that would carry it (the tools write a record only from the value
- *   the file holds, so a floor the file no longer holds, as after a merge that took the higher side, is written by
+ *   the file holds, so an extreme the file no longer holds, as after a merge that took the other side, is written by
  *   hand; round 4, L3).
- * - `retired` entries, and `raised` entries the merge base did not have, are append-only: one that any version had
- *   must still be at the head (round 3, L1), so a retired baseline case cannot come back under its name. A record the
- *   merge base already had explains no raise, so it may go (round 4, L7).
+ * - `retired` entries, and `raised` and `lowered` entries the merge base did not have, are append-only: one that any
+ *   version had must still be at the head (round 3, L1), so a retired baseline case cannot come back under its name. A
+ *   record the merge base already had explains no move, so it may go (round 4, L7).
  * - A key any version had must stay at the head, unless its group left: a baseline case only through a `retired` entry
  *   (`renamedTo` names the case that takes its history: the new name is judged against both), a known violation's
  *   entry freely. A measure any version of a staying key had must stay.
- * New keys and lowered values need nothing. Pending marks are checked on their own (`pendingProblems`).
+ * New keys and values inside the band of every value the key had need nothing. Pending marks are checked on their own
+ * (`pendingProblems`).
  */
 export function ledgerProblems(kind, history, head) {
   const ledger = LEDGERS[kind];
@@ -534,24 +596,25 @@ export function ledgerProblems(kind, history, head) {
       ...problems,
       `the file is not JSON at the base (${history[0].label}), so nothing says what the change started from; if the base is a commit on main, revert it (docs/testing.md)`,
     ];
-  // What the merge base already had, read as it was: its raw raised lists, by item and record, whatever shape the record
-  // has now (a record the current rules would not read is still one the base had), counted: a multiset (recordKey).
+  // What the merge base already had, read as it was: its raw record lists, by item, list and record, whatever shape the
+  // record has now (a record the current rules would not read is still one the base had), counted: a multiset
+  // (recordKey).
   const baseRecords = new Map();
-  for (const [item, record, scope] of history.length > 0 ? ledger.rawRaised(history[0].file) : []) {
-    const key = `${item}|${scope ?? "*"}|${baseKeyOf(record)}`;
+  for (const [item, list, record, scope] of history.length > 0 ? ledger.rawRecords(history[0].file) : []) {
+    const key = `${item}|${list}|${scope ?? "*"}|${baseKeyOf(record)}`;
     baseRecords.set(key, (baseRecords.get(key) ?? 0) + 1);
   }
-  // The records of `raised` the base did not have, for an item known as any of `items` at `scope` (round 9, M1: a base
+  // The records of `list` the base did not have, for an item known as any of `items` at `scope` (round 9, M1: a base
   // record naming a tier only covers that tier; one that does not name one covers the item at
   // any). Multiset difference: each base record of a step takes one head record of that step, so a head that holds a
   // step once more than the base added that record (contracts round 3, L5). A base record read loosely (its measure or
   // every measure, round 10) takes every head record it matches, as before.
-  const beyondBase = (items, scope, raised) => {
+  const beyondBase = (items, scope, list, records) => {
     const taken = new Map();
-    return raised.filter((record) => {
+    return records.filter((record) => {
       const keys = items.flatMap((item) =>
         [scope?.tier === undefined ? "*" : scope.tier, "*"].flatMap((s) =>
-          lookupKeys(record).map((key, index) => ({ key: `${item}|${s}|${key}`, loose: index > 0 })),
+          lookupKeys(record).map((key, index) => ({ key: `${item}|${list}|${s}|${key}`, loose: index > 0 })),
         ),
       );
       if (keys.some(({ key, loose }) => loose && baseRecords.has(key))) return false;
@@ -573,16 +636,25 @@ export function ledgerProblems(kind, history, head) {
         );
       }
     for (const row of ledger.rows(file)) {
-      const known = seen.get(row.name) ?? { group: row.group, values: [], raised: [] };
+      const known = seen.get(row.name) ?? {
+        group: row.group,
+        values: [],
+        records: Object.fromEntries(RECORD_LISTS.map((list) => [list, []])),
+      };
       // A value that is not a count is read as no value (nothing is converted), as if the key had not been there.
       const values = {};
       for (const [measure, value] of Object.entries(row.values)) if (isCount(value)) values[measure] = value;
       known.values.push({ label, values });
       // The records this version added since the base, kept when they differ from the last version's.
-      const records = beyondBase([row.item], row.scope, row.raised);
-      const last = known.raised.at(-1);
-      if (records.length > 0 && JSON.stringify(records.map(recordKey)) !== JSON.stringify(last?.records.map(recordKey)))
-        known.raised.push({ label, records });
+      for (const list of RECORD_LISTS) {
+        const records = beyondBase([row.item], row.scope, list, row.records[list]);
+        const last = known.records[list].at(-1);
+        if (
+          records.length > 0 &&
+          JSON.stringify(records.map(recordKey)) !== JSON.stringify(last?.records.map(recordKey))
+        )
+          known.records[list].push({ label, records });
+      }
       seen.set(row.name, known);
     }
   }
@@ -608,48 +680,58 @@ export function ledgerProblems(kind, history, head) {
     const past = names.flatMap((old) => seen.get(old)?.values ?? []);
     // A record carried over from the merge base under an old name explains nothing either (round 4, L1).
     const items = kind === "ceilings" ? [now.item] : names;
-    const added = beyondBase(items, now.scope, now.raised);
-    // Append-only, with one way to correct a record: narrowing it (the same measure and to, a from at least its own,
-    // still a raise) allows less and keeps the raise to `to` recorded (contracts round 3, L5: a from of 273 written for
-    // a raise from 274). Every record a version added since the base needs its own head record narrowing it: a
-    // matching of that version's records into the head's, which exists exactly when Hall's condition holds (the head
-    // records that can take a record are those of its measure and to from its from up, nested sets): for every record,
-    // the head records from its from up number at least the version's records from its from up.
-    const fromUp = (record) => (other) =>
-      other.measure === record.measure && other.to === record.to && other.from >= record.from;
-    const gone = new Set();
-    for (const { label: at, records } of seen.get(name)?.raised ?? [])
-      for (const record of records) {
-        const key = recordKey(record);
-        if (gone.has(key) || added.filter(fromUp(record)).length >= records.filter(fromUp(record)).length) continue;
-        gone.add(key);
+    for (const list of RECORD_LISTS) {
+      const added = beyondBase(items, now.scope, list, now.records[list]);
+      // Append-only, with one way to correct a record: narrowing it (the same measure and to, a from at least as close
+      // to `to` as its own, still a move the list's way) allows less and keeps the move to `to` recorded (contracts
+      // round 3, L5: a from of 273 written for a raise from 274). Every record a version added since the base needs
+      // its own head record narrowing it: a matching of that version's records into the head's, which exists exactly
+      // when Hall's condition holds (the head records that can take a record are those of its measure and to with a
+      // from at least as close, nested sets): for every record, the head records from its from on number at least the
+      // version's records from its from on.
+      const { past: beyond } = DIRECTIONS[list];
+      const fromOn = (record) => (other) =>
+        other.measure === record.measure && other.to === record.to && !beyond(record.from, other.from);
+      const gone = new Set();
+      for (const { label: at, records } of seen.get(name)?.records[list] ?? [])
+        for (const record of records) {
+          const key = recordKey(record);
+          if (gone.has(key) || added.filter(fromOn(record)).length >= records.filter(fromOn(record)).length) continue;
+          gone.add(key);
+          problems.push(
+            `${name}: the ${list} entry ${key} recorded at ${at} is gone from the head; ${list} entries are append-only (a record may only be narrowed: the same measure and to, a from closer to it)`,
+          );
+        }
+      for (const measure of BASELINE_MEASURES) {
+        const had = past.filter((version) => version.values[measure] !== undefined);
+        if (had.length === 0) continue;
+        const value = now.values[measure];
+        if (value === undefined) {
+          // Reported once, under the first list.
+          if (list === RECORD_LISTS[0])
+            problems.push(`${label}: ${measure} is in the history (${had[0].label}) but gone from the head`);
+          continue;
+        }
+        // The history's value farthest from the way of this list: the lowest for a raise, the highest for a lowering.
+        const extreme = had.reduce((pick, version) =>
+          beyond(pick.values[measure], version.values[measure]) ? version : pick,
+        );
+        const reference = extreme.values[measure];
+        if (
+          covers(
+            list,
+            measure,
+            added.filter((record) => record.measure === measure),
+            reference,
+            value,
+          )
+        )
+          continue;
+        const record = { ...now.scope, measure, from: reference, to: value, issue: "#n", reason: "<why>" };
         problems.push(
-          `${name}: the raised entry ${key} recorded at ${at} is gone from the head; raised entries are append-only (a record may only be narrowed: the same measure and to, a higher from)`,
+          `${label}: ${measure} ${list} ${reference} -> ${value} (${reference} at ${extreme.label}, its ${DIRECTIONS[list].extreme} value since the merge base) without ${list} entries carrying ${reference} to ${value}; add ${JSON.stringify(record)} to its ${list} list (read-paths --work --update-baseline and scale-compare --record-ceilings write it when the file holds ${reference}; otherwise by hand, docs/testing.md)`,
         );
       }
-    for (const measure of BASELINE_MEASURES) {
-      const had = past.filter((version) => version.values[measure] !== undefined);
-      if (had.length === 0) continue;
-      const value = now.values[measure];
-      if (value === undefined) {
-        problems.push(`${label}: ${measure} is in the history (${had[0].label}) but gone from the head`);
-        continue;
-      }
-      const lowest = had.reduce((low, version) => (version.values[measure] < low.values[measure] ? version : low));
-      const floor = lowest.values[measure];
-      if (
-        covers(
-          measure,
-          added.filter((record) => record.measure === measure),
-          floor,
-          value,
-        )
-      )
-        continue;
-      const record = { ...now.scope, measure, from: floor, to: value, issue: "#n", reason: "<why>" };
-      problems.push(
-        `${label}: ${measure} raised ${floor} -> ${value} (${floor} at ${lowest.label}, its lowest value since the merge base) without raised entries carrying ${floor} to ${value}; add ${JSON.stringify(record)} to its raised list (read-paths --work --update-baseline and scale-compare --record-ceilings write it when the file holds ${floor}; otherwise by hand, docs/testing.md)`,
-      );
     }
   }
   return problems;

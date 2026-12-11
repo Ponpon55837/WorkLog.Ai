@@ -8,6 +8,7 @@ import {
   mergedInKeyOrder,
   planKeyset,
   runKeyset,
+  runKeysetMerged,
   type KeyColumnSql,
   type KeyRange,
   type KeysetColumn,
@@ -371,6 +372,49 @@ describe("keyset helper", () => {
     if ("outcome" in page) throw new Error("unexpected refusal");
     expect(page.items).toHaveLength(5);
   });
+
+  // The identity binds a cursor, so it is read exactly when a cursor is checked or written: a first page that ends the
+  // list reads it never, and a call that both checks and writes one reads it once.
+  it.each(["runKeyset", "runKeysetMerged"] as const)(
+    "%s reads the database identity only to check or write a cursor",
+    (reader) => {
+      const db = setup(30);
+      let reads = 0;
+      const counted = new Proxy(db, {
+        get(target, key) {
+          if (key === "prepare")
+            return (sql: string) => {
+              if (sql.includes("change_revisions")) reads += 1;
+              return target.prepare(sql);
+            };
+          const value = Reflect.get(target, key) as unknown;
+          return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+      const page = (request: { cursor?: string; limit: number }) => {
+        reads = 0;
+        const result =
+          reader === "runKeyset"
+            ? runKeyset<Row>(counted, makeSpec(), { ...request, filter: FILTER }, build)
+            : runKeysetMerged<Row, string>(counted, makeSpec(), { ...request, filter: FILTER }, ["p1"], (plan) =>
+                build(plan),
+              );
+        if ("outcome" in result) throw new Error("unexpected refusal");
+        return { reads, completeness: result.completeness };
+      };
+      expect(page({ limit: 30 })).toEqual({ reads: 0, completeness: { state: "complete" } });
+      const first = page({ limit: 10 });
+      expect(first.reads).toBe(1);
+      if (!("nextCursor" in first.completeness)) throw new Error("partial without cursor");
+      const middle = page({ cursor: first.completeness.nextCursor, limit: 10 });
+      expect(middle.reads).toBe(1);
+      if (!("nextCursor" in middle.completeness)) throw new Error("partial without cursor");
+      expect(page({ cursor: middle.completeness.nextCursor, limit: 10 })).toEqual({
+        reads: 1,
+        completeness: { state: "complete" },
+      });
+    },
+  );
 
   it("accepts its own cursors in the public input schema", () => {
     const cursor = cursorForRow(
