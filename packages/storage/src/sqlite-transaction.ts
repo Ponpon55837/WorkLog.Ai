@@ -62,22 +62,6 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
 }
 
 /**
- * Runs `run` while this connection holds the database's write lock, for work that is not itself a database write
- * (removing the backups a published one ranked out, #659 M-r1): inside an immediate transaction already open here it
- * runs there; otherwise in an empty `BEGIN IMMEDIATE` … `COMMIT` of its own, with no write gate and no after-commit work.
- * A lock it cannot take throws as `BEGIN IMMEDIATE` does (busy after the connection's busy timeout).
- */
-export function holdWriteLock<T>(db: DatabaseSync, run: () => T): T {
-  if (immediateTransactions.has(db)) return run();
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    return run();
-  } finally {
-    db.exec("COMMIT");
-  }
-}
-
-/**
  * Runs `operation` in one read transaction, so every statement of it sees the database at one moment. Inside any
  * transaction already open on this connection it runs in that one.
  */

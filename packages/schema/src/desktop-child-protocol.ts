@@ -280,6 +280,7 @@ const maintainResultSchema = z.strictObject({
     "in-use",
     "missing",
     "invalid",
+    "read-only",
     "integrity-failed",
     "backup-failed",
     "needs-recovery",

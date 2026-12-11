@@ -51,7 +51,10 @@ export async function maintainForApp(request: {
           return { mode, status: "failed" };
       }
     }
-    if (error instanceof DatabaseInitializationError) return { mode, status: "invalid" };
+    if (error instanceof DatabaseInitializationError) {
+      // The maintenance lock refused a file this user cannot write, before any backup (rule W).
+      return { mode, status: error.code === "DATABASE_READ_ONLY" ? "read-only" : "invalid" };
+    }
     return { mode, status: "failed" };
   }
 }

@@ -9,6 +9,7 @@ import {
   type PendingBackup,
   type PreWriteBackupKind,
 } from "./backup.js";
+import { assertWriteLock } from "./database-open.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { runAfterImmediateTransaction, runImmediateTransaction } from "./sqlite-transaction.js";
 
@@ -45,13 +46,10 @@ function unchangedSince(db: DatabaseSync, before: BeforeWrite, reachedCommit: bo
   }
 }
 
-/**
- * Older snapshots are pruned once the write has committed, under `db`'s write lock again (#659 M-r1, rule R); a failure
- * to prune (that lock busy past the timeout) leaves one more copy.
- */
-function keep(db: DatabaseSync, backup: PendingBackup): void {
+/** Older snapshots are pruned once the write has committed (#659 M-r1); a failure to prune leaves one more copy. */
+function keep(backup: PendingBackup): void {
   try {
-    backup.keep(db);
+    backup.keep();
   } catch {
     // The new snapshot is written; an old one left over is pruned after the next write of its group.
   }
@@ -69,7 +67,8 @@ function discard(backup: PendingBackup): void {
 /**
  * One immediate transaction whose write is backed up first, under the same lock (#659 M-r1): a write the gate refuses
  * leaves no backup and removes none. `BEGIN IMMEDIATE` runs the write gate (`setImmediateTransactionGate`) under the
- * write lock; `backUp()`, called by `write` before its first change, copies the file as it is from a separate read-only
+ * write lock; `backUp()`, called by `write` before its first change, shows that lock to be a write lock on `db` itself
+ * (rule W, `assertWriteLock`: a probe that changes nothing, so the transaction may commit), then copies the file as it is from a separate read-only
  * connection (`backupFromSeparateReader`) and names it; the write follows in the same transaction. Nothing can upgrade
  * the file between the gate's verdict and COMMIT, so the order alone, not timing, keeps the rule. The backup then
  * follows the write as an upgrade's follows the upgrade: older snapshots of its group are pruned after COMMIT; a write
@@ -86,6 +85,10 @@ export function runImmediateTransactionWithBackup<T>(
   let reachedCommit = false;
   const backUp = (): string => {
     if (pending) return pending.backup.fileName;
+    // Rule W before the backup takes its name: `BEGIN IMMEDIATE` succeeds as a read transaction on a connection that
+    // cannot write, and such a writer would publish a backup into its group while another writer's is in use (rule G).
+    // Refused here with SQLITE_READONLY, as its first change would be, before anything is named or ranked out.
+    assertWriteLock(db);
     const before = { revisions: readChangeRevisions(db), writeAheadLog: usesWriteAheadLog(db) };
     let written: PendingBackup;
     try {
@@ -99,7 +102,7 @@ export function runImmediateTransactionWithBackup<T>(
     // A transaction that rolls back (this one, or an outer one it runs in) lets go of what the backup ranked out.
     runAfterImmediateTransaction(
       db,
-      () => keep(db, written),
+      () => keep(written),
       () => written.close(),
     );
     return written.fileName;

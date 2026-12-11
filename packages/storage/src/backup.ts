@@ -46,7 +46,6 @@ import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
-import { holdWriteLock } from "./sqlite-transaction.js";
 
 export { isSafeDatabaseBackupFileName };
 export const DEFAULT_BACKUP_KEEP = 3;
@@ -59,7 +58,33 @@ export const SESSION_DELETION_BACKUP_KEEP = 3;
  */
 export const MIGRATION_BACKUP_KEEP = 2;
 
-type RetentionBucket = "automatic" | "session_deletion" | "import" | "migration" | "manual";
+/**
+ * Rule G (#659 M-r1, a theorem from rule P and locks that exist; pruning takes none): a backup is in use from the moment
+ * it takes its name until the write it was taken for has ended (no time at all for a backup no write follows). While a
+ * backup is in use, no other backup of its group takes a name. So what any backup `b` ranks out (`D(b)`, fixed before
+ * `b` took its name, rule P) holds no backup in use when it is removed. Each group keeps the rule by one of two
+ * disciplines, and no group mixes them:
+ * - Pending groups (before a project deletion, a Session deletion, an import, an upgrade): every backup is taken under
+ *   its write's own write lock, shown to be one on that connection before the backup takes its name (rule W,
+ *   `assertWriteLock` in `runImmediateTransactionWithBackup`; an upgrade's `assertWritable`, or the maintenance lock for
+ *   one in exclusive locking mode), and prunes after that write committed. Write locks exclude each other, so the
+ *   group's backups take their names one writer at a time, and one in use when `D(b)` goes took its name after `b`'s
+ *   writer let the lock go: it is not in `D(b)`, whatever the names sort as.
+ * - Standalone groups (manual, automatic): a backup prunes as soon as it has its name. One of them that a write does
+ *   follow is taken under a lock that keeps every other backup of this database from being made until that write ends:
+ *   the backup before maintenance under the maintenance lock (exclusive, shown to be held: no other connection reads the
+ *   file), and a restore's safety backup under the name lock's X (every connection that could back the database up
+ *   needs its S). Manual and automatic backups are followed by nothing.
+ * A new kind of backup must fit one of these; the types below only keep a pending backup out of a standalone group.
+ * Splitting a group keeps every backup the old grouping kept: each group is ranked in the one order of
+ * `listDatabaseBackups` and keeps its first K, and a backup's rank among a subset is at most its rank among the whole
+ * (`rank_new(b) ≤ rank_old(b)`), so `D_new(b) ⊆ D_old(b)` for one backup; for a run of them this holds while no clock is
+ * set back and no two run at once, and otherwise the new rule only keeps more.
+ * The rule is about one database: a backup folder and file-name prefix shared by two databases is outside it (#700).
+ */
+type StandaloneBucket = "automatic" | "manual";
+type PendingBucket = "project_deletion" | "session_deletion" | "import" | "migration";
+type RetentionBucket = StandaloneBucket | PendingBucket;
 
 export interface BackupRetentionOptions {
   directory?: string;
@@ -98,6 +123,7 @@ const kindsAgree: Assert<Equal<BackupNameKind, DatabaseBackupKind>> = true;
 void kindsAgree;
 
 function retentionBucket(kind: DatabaseBackupKind): RetentionBucket {
+  if (kind === "deletion") return "project_deletion";
   return kind === "automatic" || kind === "session_deletion" || kind === "import" || kind === "migration"
     ? kind
     : "manual";
@@ -494,7 +520,8 @@ interface HeldBackup {
   readonly fd: number;
 }
 
-interface WrittenBackup {
+interface WrittenBackup<Bucket extends RetentionBucket = RetentionBucket> {
+  readonly bucket: Bucket;
   readonly directory: string;
   readonly target: string;
   readonly kind: "manual" | "automatic";
@@ -509,8 +536,10 @@ interface WrittenBackup {
 
 /**
  * Opens the backups of `bucket` past the newest `room` of them: the folder as it is before the caller publishes its own
- * (rules P and I), so a backup that takes its name after this one is never among them. One that cannot be opened (gone
- * already) is not held and so never removed here; the next backup of the group ranks it again.
+ * (rules P and I), so a backup that takes its name after this one is never among them. Grouped, then kept in the order
+ * `listDatabaseBackups` already gives (newest first): the group's first `room` stay. One listing of m entries, one sort
+ * of the b backups and one pass over the d ranked out: O(m + b log b + d), file I/O apart. One that cannot be opened
+ * (gone already, or refused) is not held and so never removed here; the group's next prune ranks it again.
  */
 function holdStale(databasePath: string, directory: string, bucket: RetentionBucket, room: number): HeldBackup[] {
   return listDatabaseBackups(databasePath, directory)
@@ -541,14 +570,17 @@ function namesHeldFile(path: string, fd: number): boolean {
 
 /**
  * Removes each held backup whose name still names it, and closes it. A name another backup took meanwhile is left to
- * that backup; one already gone is skipped. Throws the first failure, leaving the rest held for `letGo`.
+ * that backup; one already gone is skipped. One that cannot be removed (the file is open in another program on
+ * Windows, the folder refuses) stays where it is: the group's next prune lists the folder again and ranks it out again.
+ * So a prune never fails a backup that has its name, and after one with no other backup of its group made meanwhile the
+ * group holds at most K + f backups, f the files this prune could not remove.
  */
 function removeHeld(held: HeldBackup[]): void {
   for (let next = held.shift(); next; next = held.shift()) {
     try {
       if (namesHeldFile(next.path, next.fd)) unlinkSync(next.path);
-    } catch (error) {
-      if ((error as { code?: unknown } | null)?.code !== "ENOENT") throw error;
+    } catch {
+      // Left for the group's next prune.
     } finally {
       closeSync(next.fd);
     }
@@ -560,15 +592,15 @@ function letGo(held: HeldBackup[]): void {
   for (let next = held.shift(); next; next = held.shift()) closeSync(next.fd);
 }
 
-function writeBackupFile(
+function writeBackupFile<Bucket extends RetentionBucket>(
   db: DatabaseSync,
   databasePath: string,
   options: BackupWriteOptions,
   filePrefix: string,
-  bucket: RetentionBucket,
+  bucket: Bucket,
   /** Only a manual or automatic backup passes it (`BackupWriteOptions.expectedSchemaVersion`). */
   expectedSchemaVersion?: number,
-): WrittenBackup {
+): WrittenBackup<Bucket> {
   const directory = options.directory ?? defaultBackupDirectory(databasePath);
   const kind = options.kind ?? "manual";
   const keep = Math.max(1, Math.trunc(options.keep ?? DEFAULT_BACKUP_KEEP));
@@ -607,7 +639,7 @@ function writeBackupFile(
   const doomed = holdStale(databasePath, directory, bucket, kindKeep - 1);
   try {
     const target = writeSnapshot(db, nextTarget(), verify, nextTarget);
-    return { directory, target, kind, keep, automaticKeep, kindKeep, bytes, doomed };
+    return { bucket, directory, target, kind, keep, automaticKeep, kindKeep, bytes, doomed };
   } catch (error) {
     letGo(doomed);
     throw error;
@@ -615,15 +647,13 @@ function writeBackupFile(
 }
 
 /**
- * Removes what `written` ranked out, under the database's write lock (rule R): no other write's pending backup exists
- * while it is held, so none is removed. A pre-write or pre-migration backup comes here only after its write committed.
+ * A backup that has its name is made, whatever its prune could remove: removes what `written` ranked out (`removeHeld`)
+ * and answers with the folder as it then is. No lock is taken: nothing ranked out is in use (rule G, `RetentionBucket`).
+ * A pre-write or pre-migration backup comes here only after its write committed.
  */
-function removeRankedOut(db: DatabaseSync, written: WrittenBackup): void {
-  try {
-    holdWriteLock(db, () => removeHeld(written.doomed));
-  } finally {
-    letGo(written.doomed);
-  }
+function settle(databasePath: string, written: WrittenBackup): DatabaseBackupCreated {
+  removeHeld(written.doomed);
+  return createdResult(databasePath, written);
 }
 
 function createdResult(databasePath: string, written: WrittenBackup): DatabaseBackupCreated {
@@ -639,14 +669,9 @@ function createdResult(databasePath: string, written: WrittenBackup): DatabaseBa
   return { outcome: "database_backups", keep, automaticKeep, backups: kept, created };
 }
 
-/** A backup no write follows: a write lock it cannot take now leaves what it ranked out to the group's next backup. */
-function settleStandalone(db: DatabaseSync, databasePath: string, written: WrittenBackup): DatabaseBackupCreated {
-  try {
-    removeRankedOut(db, written);
-  } catch (error) {
-    if (!isDatabaseBusyError(error)) throw error;
-  }
-  return createdResult(databasePath, written);
+/** A backup of a standalone group (rule G): what it ranked out goes as soon as it has its name. */
+function settleStandalone(databasePath: string, written: WrittenBackup<StandaloneBucket>): DatabaseBackupCreated {
+  return settle(databasePath, written);
 }
 
 export function deleteDatabaseBackup(
@@ -704,23 +729,20 @@ export function deleteDatabaseBackup(
 export interface PendingBackup {
   readonly fileName: string;
   readonly bytes: number;
-  /** The write committed: the snapshot stays, and what it ranked out goes under `db`'s write lock. */
-  keep(db: DatabaseSync): DatabaseBackupCreated;
+  /** The write committed: the snapshot stays, and what it ranked out goes. */
+  keep(): DatabaseBackupCreated;
   /** The write was shown to have rolled back whole: the snapshot copies the file as it still is, so it goes. */
   discard(): void;
   /** Lets go of what it ranked out without removing it; `keep` and `discard` end with it, and a second call does nothing. */
   close(): void;
 }
 
-function pendingBackup(databasePath: string, written: WrittenBackup): PendingBackup {
+function pendingBackup(databasePath: string, written: WrittenBackup<PendingBucket>): PendingBackup {
   const close = (): void => letGo(written.doomed);
   return {
     fileName: basename(written.target),
     bytes: written.bytes,
-    keep: (db) => {
-      removeRankedOut(db, written);
-      return createdResult(databasePath, written);
-    },
+    keep: () => settle(databasePath, written),
     discard: () => {
       try {
         rmSync(written.target, { force: true });
@@ -763,7 +785,7 @@ export function backupDatabaseBeforeMigration(
   // What earlier attempts left goes down to the kept count first (an attempt that did not commit prunes nothing, and
   // one killed or not shown to have rolled back leaves its copy), so the snapshots of upgrades never pass that count by
   // more than this one. Only such an extra copy is removed here; an attempt that discards this one leaves the count.
-  // The caller holds the write lock (rule R), so what is ranked out here goes at once.
+  // The caller holds the write lock, as every writer of this group does, so none of its backups is pending (rule G).
   const stale = holdStale(
     databasePath,
     options.directory ?? defaultBackupDirectory(databasePath),
@@ -788,8 +810,8 @@ export function backupDatabaseBeforeMigration(
 /** The writes a person asks for that are backed up first, with each one's file name prefix and retention group. */
 export type PreWriteBackupKind = "project_deletion" | "session_deletion" | "import";
 
-const PRE_WRITE_BACKUPS: Record<PreWriteBackupKind, readonly [string, RetentionBucket]> = {
-  project_deletion: ["pre-delete-", "manual"],
+const PRE_WRITE_BACKUPS: Record<PreWriteBackupKind, readonly [string, PendingBucket]> = {
+  project_deletion: ["pre-delete-", "project_deletion"],
   session_deletion: ["pre-session-delete-", "session_deletion"],
   import: ["pre-import-", "import"],
 };
@@ -816,7 +838,7 @@ export function backupDatabaseBeforeMaintenance(
   options: BackupRetentionOptions = {},
 ): DatabaseBackupCreated {
   const written = writeBackupFile(db, databasePath, { ...options, kind: "manual" }, "pre-maintenance-", "manual");
-  return settleStandalone(db, databasePath, written);
+  return settleStandalone(databasePath, written);
 }
 
 export function backupDatabase(
@@ -827,7 +849,7 @@ export function backupDatabase(
   const kind = options.kind ?? "manual";
   const bucket = kind === "automatic" ? "automatic" : "manual";
   const written = writeBackupFile(db, databasePath, options, `${kind}-`, bucket, options.expectedSchemaVersion);
-  return settleStandalone(db, databasePath, written);
+  return settleStandalone(databasePath, written);
 }
 
 /**

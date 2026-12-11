@@ -37,6 +37,7 @@ import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { databaseUnavailableMessage, databaseUnavailableReason, isDiskIoError } from "./sqlite-errors.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "./database-connection.js";
+import { assertWriteLock } from "./database-open.js";
 import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
 import {
   journalBytesOnDisk,
@@ -716,13 +717,10 @@ function failedAfterCommit(
   );
 }
 
-/**
- * Older pre-migration snapshots are pruned once the upgrade has committed, under `db`'s write lock (#659 M-r1, rule R);
- * a failure to prune leaves one more copy.
- */
-function keepBackup(db: DatabaseSync, backup: PendingBackup | undefined): void {
+/** Older pre-migration snapshots are pruned once the upgrade has committed (#659 M-r1); a failure leaves one more copy. */
+function keepBackup(backup: PendingBackup | undefined): void {
   try {
-    backup?.keep(db);
+    backup?.keep();
   } catch {
     // The new snapshot is written; an old one left over is pruned by the next upgrade's backup.
   }
@@ -818,11 +816,22 @@ function readMaxPageCount(db: DatabaseSync): number {
  * no upgrade lands between the verdict and the writes. A lock that cannot be taken is answered by `lockError`.
  */
 export function acquireMaintenanceLock(db: DatabaseSync, lockError: (error: unknown) => Error): void {
+  // Rule W: on a file this user cannot write, the lock taken is a shared one; refused here as read-only, before the
+  // backup and before anything it ranks out is removed. Busy and a file that is not a database stay `lockError`'s. The
+  // proof's transaction ends with ROLLBACK (the lock stays, in exclusive locking mode), so the file is left as it was.
   try {
-    db.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+    db.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+    assertWriteLock(db);
   } catch (error) {
-    throw lockError(error);
+    // SQLite ends the transaction itself on some failures (I/O), and a ROLLBACK that fails must not hide this error.
+    try {
+      if (db.isTransaction) db.exec("ROLLBACK");
+    } catch {
+      // Keep the original error.
+    }
+    throw databaseUnavailableReason(error) === "read_only" ? (unavailableError(error) ?? error) : lockError(error);
   }
+  db.exec("ROLLBACK");
   assertSchemaVersionSupported(db);
 }
 
@@ -924,7 +933,7 @@ export function initializeWorkIntelligenceDatabase(
     committed = true;
     if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
     useWriteAheadLog(db);
-    keepBackup(db, backup);
+    keepBackup(backup);
   } catch (error) {
     try {
       if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
@@ -932,7 +941,7 @@ export function initializeWorkIntelligenceDatabase(
       // SQLite left in its error state (a rollback it could not finish) refuses this too; the upgrade's error stands.
     }
     if (committed) {
-      keepBackup(db, backup);
+      keepBackup(backup);
       throw failedAfterCommit(error, backup, state.migrationPending);
     }
     const settled = settleBackup(db, backup, before, reachedCommit);

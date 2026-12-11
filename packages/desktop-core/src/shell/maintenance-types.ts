@@ -25,6 +25,7 @@ export const MAINTENANCE_FAILURE_REASONS = [
   "in-use",
   "missing",
   "invalid",
+  "read-only",
   "integrity-failed",
   "backup-failed",
   "needs-recovery",

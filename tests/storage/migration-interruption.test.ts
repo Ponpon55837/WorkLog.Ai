@@ -178,7 +178,7 @@ describe("an upgrade killed at a known point", () => {
     const directory = location.backupDirectory;
     const users = [
       backupDatabase(raw, location.databasePath, { directory, kind: "manual", now: at(1) }),
-      backupBeforeWrite(raw, location.databasePath, "project_deletion", timed({ directory, now: at(2) })).keep(raw),
+      backupBeforeWrite(raw, location.databasePath, "project_deletion", timed({ directory, now: at(2) })).keep(),
       backupDatabaseBeforeMaintenance(raw, location.databasePath, timed({ directory, now: at(3) })),
     ].map((written) => written.created.fileName);
     raw.close();
