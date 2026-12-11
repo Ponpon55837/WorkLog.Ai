@@ -2237,7 +2237,7 @@
           "from": 2444923,
           "to": 2444931,
           "issue": "#699",
-          "reason": "#699 card 3a (remeasured on the merge of card 3c, bd6122f1): the Agent review context walks a snapshot by its position through the unique index (request_id, position), so that index is now a named read index and the open-time schema check returns its form 'origin u' (8 bytes) instead of NULL."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). bytes: 2,444,923 + 8 (the open-time schema-object read, 15,740 -> 15,748, one execution: sqlite_autoindex_agent_review_request_items_3, the (request_id, position) index the review context now walks, is a named read index, so its form 'origin u' (8 characters) is returned instead of NULL) = 2,444,931."
         }
       ]
     },
@@ -2722,21 +2722,21 @@
           "from": 544,
           "to": 575,
           "issue": "#699",
-          "reason": "#699 card 3a: the first context page is now filled to the 24,000-character answer budget (next-fit over the snapshot positions, at least one item) instead of a fixed 10 items, so it holds more items; the items are built in galloping batches of 1, 2, 4, ... (at most 2k+1 built for k on the page, O(log k) reads), and the COUNT and OFFSET reads of the old page are gone. Per page the cost is O(log N + k) with k bounded by the budget, the same at any depth (tests/storage/agent-context-pages.test.ts). VM steps fall 303,180 -> 297,068 without the COUNT and OFFSET."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (121 items instead of 10), its items built in galloping batches (1, 2, 4, ... : 7 batches), and the COUNT(*) and OFFSET reads are gone. executions: 544 + 7 (the galloping batches of snapshot rows, new) + 6 (the decisions of the built items, 1 -> 7) + 6 (the trust revision read, per batch, 1 -> 7) + 6 (the overlap read of Knowledge, per batch, 1 -> 7) + 6 (the overlap read of candidates, per batch, 1 -> 7) - 1 (the OFFSET page of the snapshot, gone) + 1 (the cursor's database identity, new) - 1 (otherDecisions by page (old), gone) - 1 (the snapshot COUNT(*), gone) + 1 (the keyset page (positions through (request_id, position)), new) + 1 (otherDecisions leaving out the snapshot (new), new) = 575."
         },
         {
           "measure": "rows",
           "from": 562,
           "to": 907,
           "issue": "#699",
-          "reason": "#699 card 3a: the first context page is now filled to the 24,000-character answer budget (next-fit over the snapshot positions, at least one item) instead of a fixed 10 items, so it holds more items; the items are built in galloping batches of 1, 2, 4, ... (at most 2k+1 built for k on the page, O(log k) reads), and the COUNT and OFFSET reads of the old page are gone. Per page the cost is O(log N + k) with k bounded by the budget, the same at any depth (tests/storage/agent-context-pages.test.ts). VM steps fall 303,180 -> 297,068 without the COUNT and OFFSET."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (121 items instead of 10), its items built in galloping batches (1, 2, 4, ... : 7 batches), and the COUNT(*) and OFFSET reads are gone. rows: 562 + 127 (the galloping batches of snapshot rows, new) + 121 (the keyset page (positions through (request_id, position)), new) + 117 (the decisions of the built items, 10 -> 127) - 16 (otherDecisions by page (old), gone) - 10 (the OFFSET page of the snapshot, gone) + 6 (the trust revision read, per batch, 1 -> 7) + 1 (the cursor's database identity, new) - 1 (the snapshot COUNT(*), gone) = 907."
         },
         {
           "measure": "bytes",
           "from": 103738,
           "to": 154361,
           "issue": "#699",
-          "reason": "#699 card 3a: the first context page is now filled to the 24,000-character answer budget (next-fit over the snapshot positions, at least one item) instead of a fixed 10 items, so it holds more items; the items are built in galloping batches of 1, 2, 4, ... (at most 2k+1 built for k on the page, O(log k) reads), and the COUNT and OFFSET reads of the old page are gone. Per page the cost is O(log N + k) with k bounded by the budget, the same at any depth (tests/storage/agent-context-pages.test.ts). VM steps fall 303,180 -> 297,068 without the COUNT and OFFSET."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (121 items instead of 10), its items built in galloping batches (1, 2, 4, ... : 7 batches), and the COUNT(*) and OFFSET reads are gone. bytes: 103,738 + 31,513 (the galloping batches of snapshot rows, new) + 21,982 (the decisions of the built items, 1,850 -> 23,832) - 2,630 (the OFFSET page of the snapshot, gone) - 1,522 (otherDecisions by page (old), gone) + 968 (the keyset page (positions through (request_id, position)), new) + 288 (the trust revision read, per batch, 48 -> 336) + 32 (the cursor's database identity, new) - 8 (the snapshot COUNT(*), gone) = 154,361."
         }
       ],
       "lowered": [
@@ -2745,7 +2745,7 @@
           "from": 303180,
           "to": 297068,
           "issue": "#699",
-          "reason": "#699 card 3a, measured on Node 26.14.0: the first context page no longer counts the snapshot (SELECT COUNT(*) over the request's 500 items) nor skips to its page with OFFSET; it seeks the snapshot by position (runKeyset over (request_id, position)) and builds the items in galloping batches. The larger budget-filled page reads more rows (562 -> 907), but the deleted COUNT and OFFSET scans cost more steps than the added rows: 303,180 -> 297,068."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (121 items instead of 10), its items built in galloping batches (1, 2, 4, ... : 7 batches), and the COUNT(*) and OFFSET reads are gone. vmSteps: 303,180 - 21,752 (otherDecisions by page (old), gone) + 10,050 (otherDecisions leaving out the snapshot (new), new) + 3,630 (the decisions of the built items, 320 -> 3,950) + 2,645 (the galloping batches of snapshot rows, new) - 1,512 (the snapshot COUNT(*), gone) + 614 (the keyset page (positions through (request_id, position)), new) - 245 (the OFFSET page of the snapshot, gone) + 204 (the overlap read of candidates, per batch, 34 -> 238) + 126 (the trust revision read, per batch, 21 -> 147) + 120 (the overlap read of Knowledge, per batch, 20 -> 140) + 8 (the cursor's database identity, new) = 297,068."
         }
       ]
     },
@@ -2819,35 +2819,35 @@
           "from": 253,
           "to": 298,
           "issue": "#699",
-          "reason": "#699 card 3a: the first context page is now filled to the 24,000-character answer budget (next-fit over the snapshot positions, at least one item) instead of a fixed 10 items, so it holds more items; the items are built in galloping batches of 1, 2, 4, ... (at most 2k+1 built for k on the page, O(log k) reads), and the COUNT and OFFSET reads of the old page are gone. Each item here carries a possibly stale Knowledge record with its appliesTo, so the larger page reads more Knowledge rows, their staleness windows and appliesTo patterns (rows, bytes, VM steps and appliesToUnits grow with k, which the budget bounds). Per page the cost is O(log N + k), the same at any depth."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (30 items instead of 10), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. executions: 253 + 8 (the staleness window start, per built Knowledge, 3 -> 11) + 8 (the project of each built item, 6 -> 14) + 8 (the later Sessions of each built Knowledge, 3 -> 11) + 5 (the galloping batches of snapshot rows, new) + 4 (the trust revision read, per batch, 1 -> 5) + 4 (the feedback summary of the built Knowledge, 1 -> 5) + 4 (the Knowledge texts for staleness, 2 -> 6) + 4 (the Knowledge rows of the built items, 1 -> 5) - 1 (the OFFSET page of the snapshot, gone) + 1 (the cursor's database identity, new) - 1 (the snapshot COUNT(*), gone) + 1 (the keyset page (positions through (request_id, position)), new) = 298."
         },
         {
           "measure": "rows",
           "from": 1461,
           "to": 3174,
           "issue": "#699",
-          "reason": "#699 card 3a: the first context page is now filled to the 24,000-character answer budget (next-fit over the snapshot positions, at least one item) instead of a fixed 10 items, so it holds more items; the items are built in galloping batches of 1, 2, 4, ... (at most 2k+1 built for k on the page, O(log k) reads), and the COUNT and OFFSET reads of the old page are gone. Each item here carries a possibly stale Knowledge record with its appliesTo, so the larger page reads more Knowledge rows, their staleness windows and appliesTo patterns (rows, bytes, VM steps and appliesToUnits grow with k, which the budget bounds). Per page the cost is O(log N + k), the same at any depth."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (30 items instead of 10), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. rows: 1,461 + 1,600 (the later Sessions of each built Knowledge, 600 -> 2,200) + 31 (the galloping batches of snapshot rows, new) + 30 (the keyset page (positions through (request_id, position)), new) + 21 (the Knowledge texts for staleness, 210 -> 231) + 21 (the Knowledge rows of the built items, 10 -> 31) - 10 (the OFFSET page of the snapshot, gone) + 8 (the staleness window start, per built Knowledge, 3 -> 11) + 8 (the project of each built item, 6 -> 14) + 4 (the trust revision read, per batch, 1 -> 5) + 1 (the cursor's database identity, new) - 1 (the snapshot COUNT(*), gone) = 3,174."
         },
         {
           "measure": "bytes",
           "from": 198639,
           "to": 388869,
           "issue": "#699",
-          "reason": "#699 card 3a: the first context page is now filled to the 24,000-character answer budget (next-fit over the snapshot positions, at least one item) instead of a fixed 10 items, so it holds more items; the items are built in galloping batches of 1, 2, 4, ... (at most 2k+1 built for k on the page, O(log k) reads), and the COUNT and OFFSET reads of the old page are gone. Each item here carries a possibly stale Knowledge record with its appliesTo, so the larger page reads more Knowledge rows, their staleness windows and appliesTo patterns (rows, bytes, VM steps and appliesToUnits grow with k, which the budget bounds). Per page the cost is O(log N + k), the same at any depth."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (30 items instead of 10), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. bytes: 198,639 + 174,240 (the later Sessions of each built Knowledge, 65,340 -> 239,580) + 6,975 (the galloping batches of snapshot rows, new) + 6,069 (the Knowledge rows of the built items, 2,850 -> 8,919) + 2,436 (the Knowledge texts for staleness, 24,520 -> 26,956) - 2,410 (the OFFSET page of the snapshot, gone) + 2,208 (the project of each built item, 1,656 -> 3,864) + 256 (the staleness window start, per built Knowledge, 96 -> 352) + 240 (the keyset page (positions through (request_id, position)), new) + 192 (the trust revision read, per batch, 48 -> 240) + 32 (the cursor's database identity, new) - 8 (the snapshot COUNT(*), gone) = 388,869."
         },
         {
           "measure": "vmSteps",
           "from": 147141,
           "to": 201711,
           "issue": "#699",
-          "reason": "#699 card 3a: the first context page is now filled to the 24,000-character answer budget (next-fit over the snapshot positions, at least one item) instead of a fixed 10 items, so it holds more items; the items are built in galloping batches of 1, 2, 4, ... (at most 2k+1 built for k on the page, O(log k) reads), and the COUNT and OFFSET reads of the old page are gone. Each item here carries a possibly stale Knowledge record with its appliesTo, so the larger page reads more Knowledge rows, their staleness windows and appliesTo patterns (rows, bytes, VM steps and appliesToUnits grow with k, which the budget bounds). Per page the cost is O(log N + k), the same at any depth."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (30 items instead of 10), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. vmSteps: 147,141 + 30,560 (the staleness window start, per built Knowledge, 11,460 -> 42,020) + 22,568 (the later Sessions of each built Knowledge, 8,463 -> 31,031) + 774 (the Knowledge rows of the built items, 355 -> 1,129) + 695 (the galloping batches of snapshot rows, new) - 611 (the snapshot COUNT(*), gone) + 254 (the Knowledge texts for staleness, 2,122 -> 2,376) - 245 (the OFFSET page of the snapshot, gone) + 172 (the feedback summary of the built Knowledge, 62 -> 234) + 159 (the keyset page (positions through (request_id, position)), new) + 152 (the project of each built item, 114 -> 266) + 84 (the trust revision read, per batch, 21 -> 105) + 8 (the cursor's database identity, new) = 201,711."
         },
         {
           "measure": "appliesToUnits",
           "from": 3349950,
           "to": 10741348,
           "issue": "#699",
-          "reason": "#699 card 3a: the first context page is now filled to the 24,000-character answer budget (next-fit over the snapshot positions, at least one item) instead of a fixed 10 items, so it holds more items; the items are built in galloping batches of 1, 2, 4, ... (at most 2k+1 built for k on the page, O(log k) reads), and the COUNT and OFFSET reads of the old page are gone. Each item here carries a possibly stale Knowledge record with its appliesTo, so the larger page reads more Knowledge rows, their staleness windows and appliesTo patterns (rows, bytes, VM steps and appliesToUnits grow with k, which the budget bounds). Per page the cost is O(log N + k), the same at any depth."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot by position filled to B = 24,000 characters (30 items instead of 10), its items built in galloping batches (5 batches); each built Knowledge reads its staleness window and later Sessions (3 -> 11 Knowledge built), and the COUNT(*) and OFFSET reads are gone. appliesToUnits 3,349,950 -> 10,741,348: the probe does not split appliesTo units by statement; they are the matches of the built Knowledge's appliesTo against the changed files of their later Sessions, which the page reads 3 -> 11 times (rows 600 -> 2,200, the formula of rows)."
         }
       ]
     },
@@ -3246,21 +3246,21 @@
           "from": 11,
           "to": 86,
           "issue": "#699",
-          "reason": "#699 card 3a: the cleanup context is a keyset read over the snapshot items and then the later Sessions (cursor, not page numbers), filled to the 24,000-character answer budget instead of a fixed 5 items and 10 Sessions, so the first page holds more items; the COUNT and OFFSET reads are gone. Per page O(log N + k), k bounded by the budget; VM steps fall 30,484 -> 9,783."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot items by position filled to B = 24,000 characters (79 items instead of 5); the items fill it, so no later Session is read on it, and the four COUNT(*)/OFFSET reads are gone. executions: 11 + 78 (each item's source Session, 1 -> 79) + 1 (the cursor's database identity, new) - 1 (the OFFSET page of later Sessions, gone) - 1 (the OFFSET page of items, gone) + 1 (the keyset page of items (by position), new) - 1 (the later Sessions' pull-request links (no later Session on the first page now), gone) - 1 (the snapshot COUNT(*), gone) - 1 (the later-Session COUNT(*), gone) = 86."
         },
         {
           "measure": "rows",
           "from": 35,
           "to": 172,
           "issue": "#699",
-          "reason": "#699 card 3a: the cleanup context is a keyset read over the snapshot items and then the later Sessions (cursor, not page numbers), filled to the 24,000-character answer budget instead of a fixed 5 items and 10 Sessions, so the first page holds more items; the COUNT and OFFSET reads are gone. Per page O(log N + k), k bounded by the budget; VM steps fall 30,484 -> 9,783."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot items by position filled to B = 24,000 characters (79 items instead of 5); the items fill it, so no later Session is read on it, and the four COUNT(*)/OFFSET reads are gone. rows: 35 + 79 (the keyset page of items (by position), new) + 74 (each item's source Session, 5 -> 79) - 10 (the OFFSET page of later Sessions, gone) - 5 (the OFFSET page of items, gone) + 1 (the cursor's database identity, new) - 1 (the snapshot COUNT(*), gone) - 1 (the later-Session COUNT(*), gone) = 172."
         },
         {
           "measure": "bytes",
           "from": 13557,
           "to": 84452,
           "issue": "#699",
-          "reason": "#699 card 3a: the cleanup context is a keyset read over the snapshot items and then the later Sessions (cursor, not page numbers), filled to the 24,000-character answer budget instead of a fixed 5 items and 10 Sessions, so the first page holds more items; the COUNT and OFFSET reads are gone. Per page O(log N + k), k bounded by the budget; VM steps fall 30,484 -> 9,783."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot items by position filled to B = 24,000 characters (79 items instead of 5); the items fill it, so no later Session is read on it, and the four COUNT(*)/OFFSET reads are gone. bytes: 13,557 + 46,414 (each item's source Session, 3,089 -> 49,503) + 32,731 (the keyset page of items (by position), new) - 6,191 (the OFFSET page of later Sessions, gone) - 2,075 (the OFFSET page of items, gone) + 32 (the cursor's database identity, new) - 8 (the snapshot COUNT(*), gone) - 8 (the later-Session COUNT(*), gone) = 84,452."
         }
       ],
       "lowered": [
@@ -3269,7 +3269,7 @@
           "from": 30484,
           "to": 9783,
           "issue": "#699",
-          "reason": "#699 card 3a, measured on Node 26.14.0: the cleanup context (renamed from \"5 items + 10 Sessions\") no longer counts the snapshot's items and the later Sessions (two COUNT(*) reads) nor skips to the page with OFFSET; items are a keyset read by position and the later Sessions a keyset read on (completed_at, walk_seq) from next(requestedAt), each a seek plus its page's rows, so the first page takes 9,783 steps against 30,484 while returning more rows (35 -> 172) for its budget-filled page."
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1: the integration line ff51881b against it merged with #699 card 3a (f9f87be2). The first page is a keyset read of the snapshot items by position filled to B = 24,000 characters (79 items instead of 5); the items fill it, so no later Session is read on it, and the four COUNT(*)/OFFSET reads are gone. vmSteps: 30,484 - 24,962 (the later-Session COUNT(*), gone) + 4,360 (each item's source Session, 222 -> 4,582) + 2,066 (the keyset page of items (by position), new) - 1,457 (the snapshot COUNT(*), gone) - 425 (the OFFSET page of later Sessions, gone) - 152 (the OFFSET page of items, gone) - 139 (the later Sessions' pull-request links (no later Session on the first page now), gone) + 8 (the cursor's database identity, new) = 9,783."
         }
       ]
     }
