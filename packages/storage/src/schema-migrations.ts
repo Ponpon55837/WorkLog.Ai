@@ -2067,6 +2067,17 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_metadata_backfill_requests_scope
         ON metadata_backfill_requests(project_id, status, requested_at DESC, walk_seq DESC);`,
   },
+  {
+    version: 66,
+    name: "cleanup-evidence-session",
+    // A cleanup proposal's evidence names a Session through `(session_id, project_id) REFERENCES sessions(id,
+    // project_id) ON DELETE CASCADE`, and no index led with that key: deleting a Session scanned every evidence row
+    // of every project for the cascade, and its pending-cleanup check scanned every proposal (#699 card 3c). The
+    // index is the child key of that foreign key, so the cascade and the check seek the deleted Session's own rows.
+    // 66, not 65: card 4's stream holds 65 (numbers are per stream, SCHEMA_MIGRATION_VERSIONS).
+    sql: `CREATE INDEX idx_outstanding_cleanup_evidence_session
+        ON outstanding_cleanup_proposal_evidence(session_id, project_id);`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

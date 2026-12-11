@@ -147,6 +147,21 @@ describe("scale-compare", () => {
         reason: "reads every hotspot",
       },
     ]);
+    // Down the same way (#699 card 3c): inside the band the ceiling stays, beyond it a lowering needs a reason.
+    const back = raised.knownViolations;
+    expect(
+      (recordCeilings(report({ lVmSteps: 8900 }), back).knownViolations.recall?.[0]?.at as Record<string, unknown>).L,
+    ).toEqual({ statements: 2, vmSteps: 9000 });
+    expect(recordCeilings(report(), back).refusals).toEqual([
+      "recall (growth) at L: vmSteps 9000 -> 4000 is a lowering; pass --reason and --issue=#n",
+    ]);
+    const lowered = recordCeilings(report(), back, { reason: "reads one hotspot again", issue: "#699" });
+    expect(lowered.knownViolations.recall?.[0]).toMatchObject({
+      at: { L: { statements: 2, vmSteps: 4000 } },
+      lowered: [
+        { tier: "L", measure: "vmSteps", from: 9000, to: 4000, issue: "#699", reason: "reads one hotspot again" },
+      ],
+    });
   });
 
   it("reads the JSON block of a timestamped job log and the case tables of an older log", () => {

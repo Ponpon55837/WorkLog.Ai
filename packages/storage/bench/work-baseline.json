@@ -9,9 +9,9 @@
   },
   "cases": {
     "getContext (large report source request)": {
-      "executions": 51,
-      "rows": 2574,
-      "bytes": 257798,
+      "executions": 49,
+      "rows": 2572,
+      "bytes": 257734,
       "vmSteps": 191697,
       "changes": 0,
       "appliesToUnits": 0,
@@ -40,16 +40,25 @@
         {
           "measure": "executions",
           "from": 43,
-          "to": 51,
+          "to": 49,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
         {
           "measure": "rows",
           "from": 2573,
-          "to": 2574,
+          "to": 2572,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "bytes",
+          "from": 336130,
+          "to": 257734,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
@@ -87,7 +96,7 @@
           "from": 395273,
           "to": 395281,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: migration 65 stamps report_synthesis_requests with walk_seq, and the report context reads its request row whole: one more 8-byte integer, +8 bytes, the same rows. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
@@ -125,7 +134,7 @@
           "from": 394502,
           "to": 394510,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: migration 65 stamps report_synthesis_requests with walk_seq, and the report context reads its request row whole: one more 8-byte integer, +8 bytes, the same rows. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
@@ -163,7 +172,7 @@
           "from": 395273,
           "to": 395281,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: migration 65 stamps report_synthesis_requests with walk_seq, and the report context reads its request row whole: one more 8-byte integer, +8 bytes, the same rows. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
@@ -185,20 +194,66 @@
       ]
     },
     "exportReportPresentation (snapshot and Markdown)": {
-      "executions": 8,
-      "rows": 7,
-      "bytes": 816,
+      "executions": 7,
+      "rows": 6,
+      "bytes": 784,
       "vmSteps": 203,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 8,
+          "to": 7,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 7,
+          "to": 6,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 816,
+          "to": 784,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
+      ]
     },
     "getReportPresentation (version and source gate)": {
-      "executions": 8,
-      "rows": 7,
-      "bytes": 816,
+      "executions": 7,
+      "rows": 6,
+      "bytes": 784,
       "vmSteps": 203,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 8,
+          "to": 7,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 7,
+          "to": 6,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 816,
+          "to": 784,
+          "issue": "#699",
+          "reason": "The presentation revision page (report-presentation-history.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
+      ]
     },
     "getRelatedWork (file overlap)": {
       "executions": 5,
@@ -235,7 +290,7 @@
       "executions": 23,
       "rows": 3051,
       "bytes": 196889,
-      "vmSteps": 470752,
+      "vmSteps": 470899,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -259,6 +314,29 @@
           "to": 275243,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 25,
+          "to": 23,
+          "issue": "#699",
+          "reason": "#699 card 4: attention's refreshRequests ran listReportSynthesisRequests({ limit: 1 }) and listMetadataBackfillRequests({ limit: 1 }) only for the stale-request recovery they start with; it now calls the recoveries alone (recoverStaleReportSynthesisRequests, recoverStaleRequests), so the two list SELECTs leave the read: -2 executions, the -2 rows they returned and their bytes, almost all of it the newest synthesis request's source ID list (the pending year report of alpha, about 78 KB). The recovery statements are unchanged. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "rows",
+          "from": 3053,
+          "to": 3051,
+          "issue": "#699",
+          "reason": "#699 card 4: attention's refreshRequests ran listReportSynthesisRequests({ limit: 1 }) and listMetadataBackfillRequests({ limit: 1 }) only for the stale-request recovery they start with; it now calls the recoveries alone (recoverStaleReportSynthesisRequests, recoverStaleRequests), so the two list SELECTs leave the read: -2 executions, the -2 rows they returned and their bytes, almost all of it the newest synthesis request's source ID list (the pending year report of alpha, about 78 KB). The recovery statements are unchanged. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "bytes",
+          "from": 275243,
+          "to": 196889,
+          "issue": "#699",
+          "reason": "#699 card 4: attention's refreshRequests ran listReportSynthesisRequests({ limit: 1 }) and listMetadataBackfillRequests({ limit: 1 }) only for the stale-request recovery they start with; it now calls the recoveries alone (recoverStaleReportSynthesisRequests, recoverStaleRequests), so the two list SELECTs leave the read: -2 executions, the -2 rows they returned and their bytes, almost all of it the newest synthesis request's source ID list (the pending year report of alpha, about 78 KB). The recovery statements are unchanged. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
@@ -350,9 +428,9 @@
       ]
     },
     "getSessionDetail (200 architecture nodes)": {
-      "executions": 13,
-      "rows": 6,
-      "bytes": 24284,
+      "executions": 12,
+      "rows": 5,
+      "bytes": 24252,
       "vmSteps": 290,
       "changes": 0,
       "appliesToUnits": 0,
@@ -364,12 +442,35 @@
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 1 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 13,
+          "to": 12,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 6,
+          "to": 5,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 24284,
+          "to": 24252,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
       ]
     },
     "getSessionDetailForAgent (full + revision, 200 nodes)": {
-      "executions": 15,
-      "rows": 8,
-      "bytes": 25058,
+      "executions": 14,
+      "rows": 7,
+      "bytes": 25026,
       "vmSteps": 352,
       "changes": 0,
       "appliesToUnits": 0,
@@ -380,13 +481,36 @@
           "to": 25058,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 15,
+          "to": 14,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 8,
+          "to": 7,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 25058,
+          "to": 25026,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },
     "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": {
-      "executions": 15,
-      "rows": 8,
-      "bytes": 25058,
+      "executions": 14,
+      "rows": 7,
+      "bytes": 25026,
       "vmSteps": 352,
       "changes": 0,
       "appliesToUnits": 0,
@@ -398,12 +522,35 @@
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 15,
+          "to": 14,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 8,
+          "to": 7,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 25058,
+          "to": 25026,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
       ]
     },
     "getSessionProjection (completion, 200 nodes omitted)": {
-      "executions": 19,
-      "rows": 10,
-      "bytes": 25015,
+      "executions": 17,
+      "rows": 8,
+      "bytes": 24951,
       "vmSteps": 455,
       "changes": 0,
       "appliesToUnits": 0,
@@ -415,12 +562,35 @@
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 19,
+          "to": 17,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 10,
+          "to": 8,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 25015,
+          "to": 24951,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
       ]
     },
     "getSessionProjection (handoff, 200 nodes omitted)": {
-      "executions": 20,
-      "rows": 10,
-      "bytes": 25029,
+      "executions": 18,
+      "rows": 8,
+      "bytes": 24965,
       "vmSteps": 484,
       "changes": 0,
       "appliesToUnits": 0,
@@ -432,12 +602,35 @@
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
         }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 20,
+          "to": 18,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 10,
+          "to": 8,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 25029,
+          "to": 24965,
+          "issue": "#699",
+          "reason": "Both Session link pages the projection reads (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs twice; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        }
       ]
     },
     "getSessionProjection (selected native source)": {
-      "executions": 17,
-      "rows": 10,
-      "bytes": 48445,
+      "executions": 16,
+      "rows": 9,
+      "bytes": 48413,
       "vmSteps": 369,
       "changes": 0,
       "appliesToUnits": 0,
@@ -448,6 +641,29 @@
           "to": 48445,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 3 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 17,
+          "to": 16,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 10,
+          "to": 9,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 48445,
+          "to": 48413,
+          "issue": "#699",
+          "reason": "The Session link page (session-links.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },
@@ -604,9 +820,9 @@
       ]
     },
     "listSessionsForAgent (commitSha prefix)": {
-      "executions": 3,
-      "rows": 1,
-      "bytes": 32,
+      "executions": 2,
+      "rows": 0,
+      "bytes": 0,
       "vmSteps": 69,
       "changes": 0,
       "appliesToUnits": 0,
@@ -617,6 +833,29 @@
           "to": 32,
           "issue": "#699",
           "reason": "#699 card 2, Sessions read by keyset cursor: the 32-byte database id the cursor binds replaces the 8-byte COUNT(*) row of the page-number total (no total any more); 20 fewer VM steps."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 3,
+          "to": 2,
+          "issue": "#699",
+          "reason": "The Session page for a commit prefix no Session matches (runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 1,
+          "to": 0,
+          "issue": "#699",
+          "reason": "The Session page for a commit prefix no Session matches (runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 32,
+          "to": 0,
+          "issue": "#699",
+          "reason": "The Session page for a commit prefix no Session matches (runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },
@@ -776,9 +1015,9 @@
       ]
     },
     "getContext": {
-      "executions": 49,
-      "rows": 3508,
-      "bytes": 258832,
+      "executions": 47,
+      "rows": 3506,
+      "bytes": 258768,
       "vmSteps": 219899,
       "changes": 0,
       "appliesToUnits": 0,
@@ -814,16 +1053,25 @@
         {
           "measure": "executions",
           "from": 35,
-          "to": 49,
+          "to": 47,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: without a project the pending block's keyset read has one seek per (no project, each tracked project) x (pending, processing) and reads the tracked project IDs first: per table 1 + 2 x (1 + T) statements in place of 1, with T = 2 tracked projects in the fixture, +6 per table, +12 executions. Rows: each tracked-ID read returns T = 2 rows (+4, 36-byte IDs, +144 bytes) and the completed synthesis request is no longer returned (-1 row, its about 78 KB source ID list): +3 rows, -78,396 + 144 = -78,252 bytes. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         },
         {
           "measure": "rows",
           "from": 3503,
-          "to": 3508,
+          "to": 3506,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: without a project the pending block's keyset read has one seek per (no project, each tracked project) x (pending, processing) and reads the tracked project IDs first: per table 1 + 2 x (1 + T) statements in place of 1, with T = 2 tracked projects in the fixture, +6 per table, +12 executions. Rows: each tracked-ID read returns T = 2 rows (+4, 36-byte IDs, +144 bytes) and the completed synthesis request is no longer returned (-1 row, its about 78 KB source ID list): +3 rows, -78,396 + 144 = -78,252 bytes. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "bytes",
+          "from": 337020,
+          "to": 258768,
+          "issue": "#699",
+          "reason": "#699 card 4: without a project the pending block's keyset read has one seek per (no project, each tracked project) x (pending, processing) and reads the tracked project IDs first: per table 1 + 2 x (1 + T) statements in place of 1, with T = 2 tracked projects in the fixture, +6 per table, +12 executions. Rows: each tracked-ID read returns T = 2 rows (+4, 36-byte IDs, +144 bytes) and the completed synthesis request is no longer returned (-1 row, its about 78 KB source ID list): +3 rows, -78,396 + 144 = -78,252 bytes. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
@@ -848,7 +1096,7 @@
           "from": 80,
           "to": 88,
           "issue": "#699",
-          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
+          "reason": "#699 card 4: the follow-up aggregate also returns COUNT(*) AS scanned_sessions (one 8-byte integer, in the same pass over the live tracked Sessions), so the Web preview reads its Sessions counted from the cached aggregate instead of a COUNT of its own: +8 bytes, no other change. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
@@ -903,9 +1151,9 @@
       ]
     },
     "getContext with knowledge backlog (cold token)": {
-      "executions": 59,
-      "rows": 7597,
-      "bytes": 933451,
+      "executions": 57,
+      "rows": 7595,
+      "bytes": 933387,
       "vmSteps": 864453,
       "changes": 0,
       "appliesToUnits": 6467648,
@@ -955,30 +1203,32 @@
         {
           "measure": "executions",
           "from": 51,
-          "to": 59,
+          "to": 57,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
         {
           "measure": "rows",
           "from": 7596,
-          "to": 7597,
+          "to": 7595,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         },
         {
           "measure": "bytes",
-          "from": 933443,
-          "to": 933451,
+          "from": 1011775,
+          "to": 933387,
           "issue": "#699",
-          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
     "getContext with knowledge backlog (warm token)": {
-      "executions": 51,
-      "rows": 2574,
-      "bytes": 257798,
+      "executions": 49,
+      "rows": 2572,
+      "bytes": 257734,
       "vmSteps": 187080,
       "changes": 0,
       "appliesToUnits": 0,
@@ -1014,23 +1264,32 @@
         {
           "measure": "executions",
           "from": 43,
-          "to": 51,
+          "to": 49,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
         {
           "measure": "rows",
           "from": 2573,
-          "to": 2574,
+          "to": 2572,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "bytes",
+          "from": 336130,
+          "to": 257734,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
     "getContext (project with pages)": {
-      "executions": 51,
-      "rows": 2574,
-      "bytes": 257798,
+      "executions": 49,
+      "rows": 2572,
+      "bytes": 257734,
       "vmSteps": 191697,
       "changes": 0,
       "appliesToUnits": 0,
@@ -1059,23 +1318,32 @@
         {
           "measure": "executions",
           "from": 43,
-          "to": 51,
+          "to": 49,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
         {
           "measure": "rows",
           "from": 2573,
-          "to": 2574,
+          "to": 2572,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "bytes",
+          "from": 336130,
+          "to": 257734,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
     "getContext (related pending items)": {
-      "executions": 138,
-      "rows": 22852,
-      "bytes": 1314438,
+      "executions": 136,
+      "rows": 22850,
+      "bytes": 1314374,
       "vmSteps": 639594,
       "changes": 0,
       "appliesToUnits": 29970,
@@ -1125,23 +1393,32 @@
         {
           "measure": "executions",
           "from": 130,
-          "to": 138,
+          "to": 136,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
         {
           "measure": "rows",
           "from": 22851,
-          "to": 22852,
+          "to": 22850,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "bytes",
+          "from": 1392770,
+          "to": 1314374,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
     "getContext (paths, appliesTo-matched Knowledge)": {
-      "executions": 118,
-      "rows": 10952,
-      "bytes": 1527477,
+      "executions": 116,
+      "rows": 10950,
+      "bytes": 1527413,
       "vmSteps": 736994,
       "changes": 0,
       "appliesToUnits": 32180,
@@ -1177,23 +1454,32 @@
         {
           "measure": "executions",
           "from": 110,
-          "to": 118,
+          "to": 116,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
         {
           "measure": "rows",
           "from": 10951,
-          "to": 10952,
+          "to": 10950,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "bytes",
+          "from": 1605809,
+          "to": 1527413,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
     "getContext (paths, appliesTo-matched Knowledge, after a write)": {
-      "executions": 126,
-      "rows": 15983,
-      "bytes": 2204090,
+      "executions": 124,
+      "rows": 15981,
+      "bytes": 2204026,
       "vmSteps": 1410525,
       "changes": 0,
       "appliesToUnits": 6685212,
@@ -1229,30 +1515,32 @@
         {
           "measure": "executions",
           "from": 118,
-          "to": 126,
+          "to": 124,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
         {
           "measure": "rows",
           "from": 15982,
-          "to": 15983,
+          "to": 15981,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         },
         {
           "measure": "bytes",
-          "from": 2204082,
-          "to": 2204090,
+          "from": 2282414,
+          "to": 2204026,
           "issue": "#699",
-          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
     "getContext (task only, no inference)": {
-      "executions": 125,
-      "rows": 19803,
-      "bytes": 1295394,
+      "executions": 123,
+      "rows": 19801,
+      "bytes": 1295330,
       "vmSteps": 513624,
       "changes": 0,
       "appliesToUnits": 0,
@@ -1295,23 +1583,32 @@
         {
           "measure": "executions",
           "from": 117,
-          "to": 125,
+          "to": 123,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
         {
           "measure": "rows",
           "from": 19802,
-          "to": 19803,
+          "to": 19801,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "bytes",
+          "from": 1373726,
+          "to": 1295330,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
     "getContext (task only, inferred-path Knowledge)": {
-      "executions": 132,
-      "rows": 19855,
-      "bytes": 1305279,
+      "executions": 130,
+      "rows": 19853,
+      "bytes": 1305215,
       "vmSteps": 514751,
       "changes": 0,
       "appliesToUnits": 33134,
@@ -1361,16 +1658,25 @@
         {
           "measure": "executions",
           "from": 124,
-          "to": 132,
+          "to": 130,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
         {
           "measure": "rows",
           "from": 19854,
-          "to": 19855,
+          "to": 19853,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "bytes",
+          "from": 1383611,
+          "to": 1305215,
+          "issue": "#699",
+          "reason": "#699 card 4: work_get_context's pending block reads the open report synthesis and metadata backfill requests by keyset (listOpen*Requests -> readRequestPage), one seek per (project, no project) x (pending, processing) = 4 per table, 8 in all, through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests per table (all statuses, filtered in JS): +8 - 2 = +6 executions. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, card 3c). The fixture holds two synthesis requests of alpha (the completed presentation request and the pending year report, each with alpha's year of Session IDs) and no backfill request: the old SELECT returned both, the seeks return the pending one, so -1 row and that completed row's source ID list (about 78 KB) leave the read. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
@@ -1835,9 +2141,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 294,
-      "rows": 32757,
-      "bytes": 2366703,
+      "executions": 292,
+      "rows": 32759,
+      "bytes": 2366847,
       "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12951561,
@@ -2130,46 +2436,41 @@
           "reason": "The open-time schema check reads the definition of one more named index, idx_outstanding_cleanup_active_project (157 characters), which the held-item checks now name (#699 card 2c)."
         },
         {
-          "measure": "executions",
-          "from": 286,
-          "to": 294,
-          "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
-        {
           "measure": "rows",
           "from": 32750,
-          "to": 32756,
+          "to": 32754,
           "issue": "#699",
-          "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
-        },
-        {
-          "measure": "rows",
-          "from": 32756,
-          "to": 32757,
-          "issue": "#699",
-          "reason": "card 4: migration 65 keeps idx_report_synthesis_requests_status (the stale-request recovery now seeks it through throughIndex) beside the new list index, so the upgraded file has one more index for the evaluator to read"
+          "reason": "Migration 66 (idx_outstanding_cleanup_evidence_session, #699 card 3c): `SELECT version FROM schema_migrations` returns one more row (version 66, 8 bytes) on each of the 3 opens (+3 rows, +24 bytes); the schema-object read (`SELECT m.name, CASE ... FROM sqlite_master m`, once) returns the new index's row (+1 row: its 40-byte name and 126-byte stored definition) and now gives the two primary-key indexes the deletion check names, sqlite_autoindex_outstanding_cleanup_requests_1 and _proposals_1, their form 'origin pk' instead of NULL (+18 bytes)."
         },
         {
           "measure": "bytes",
-          "from": 2366397,
-          "to": 2366538,
+          "from": 2444715,
+          "to": 2444923,
           "issue": "#699",
-          "reason": "card 4: migration 65 keeps idx_report_synthesis_requests_status (the stale-request recovery now seeks it through throughIndex) beside the new list index, so the upgraded file has one more index for the evaluator to read"
+          "reason": "Migration 66 (idx_outstanding_cleanup_evidence_session, #699 card 3c): `SELECT version FROM schema_migrations` returns one more row (version 66, 8 bytes) on each of the 3 opens (+3 rows, +24 bytes); the schema-object read (`SELECT m.name, CASE ... FROM sqlite_master m`, once) returns the new index's row (+1 row: its 40-byte name and 126-byte stored definition) and now gives the two primary-key indexes the deletion check names, sqlite_autoindex_outstanding_cleanup_requests_1 and _proposals_1, their form 'origin pk' instead of NULL (+18 bytes)."
         },
         {
           "measure": "executions",
           "from": 286,
-          "to": 294,
+          "to": 292,
           "issue": "#699",
-          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
+          "reason": "#699 card 4: the evaluator's context call has a project, so its pending block changes as in 'getContext (project with pages)': +6 executions, -1 row, -78,396 bytes. Migration 65 adds rows to what each open reads: `SELECT version FROM schema_migrations` returns version 65 on each of the 3 opens (+3 rows, +24 bytes), and the schema-object read (sqlite_master tables and indexes) returns three more indexes, idx_report_synthesis_requests_list (a named read index, so with its definition) and the unique ux_report_synthesis_requests_walk_seq and ux_metadata_backfill_requests_walk_seq (+3 rows): +6 executions, +5 rows, -78,076 bytes in all. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         },
         {
           "measure": "rows",
-          "from": 32750,
-          "to": 32757,
+          "from": 32754,
+          "to": 32759,
           "issue": "#699",
-          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
+          "reason": "#699 card 4: the evaluator's context call has a project, so its pending block changes as in 'getContext (project with pages)': +6 executions, -1 row, -78,396 bytes. Migration 65 adds rows to what each open reads: `SELECT version FROM schema_migrations` returns version 65 on each of the 3 opens (+3 rows, +24 bytes), and the schema-object read (sqlite_master tables and indexes) returns three more indexes, idx_report_synthesis_requests_list (a named read index, so with its definition) and the unique ux_report_synthesis_requests_walk_seq and ux_metadata_backfill_requests_walk_seq (+3 rows): +6 executions, +5 rows, -78,076 bytes in all. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "bytes",
+          "from": 2444923,
+          "to": 2366847,
+          "issue": "#699",
+          "reason": "#699 card 4: the evaluator's context call has a project, so its pending block changes as in 'getContext (project with pages)': +6 executions, -1 row, -78,396 bytes. Migration 65 adds rows to what each open reads: `SELECT version FROM schema_migrations` returns version 65 on each of the 3 opens (+3 rows, +24 bytes), and the schema-object read (sqlite_master tables and indexes) returns three more indexes, idx_report_synthesis_requests_list (a named read index, so with its definition) and the unique ux_report_synthesis_requests_walk_seq and ux_metadata_backfill_requests_walk_seq (+3 rows): +6 executions, +5 rows, -78,076 bytes in all. Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
@@ -2198,9 +2499,9 @@
       ]
     },
     "searchKnowledgeForAgent (relaxed fallback)": {
-      "executions": 31,
-      "rows": 35699,
-      "bytes": 299997,
+      "executions": 30,
+      "rows": 35698,
+      "bytes": 299965,
       "vmSteps": 261486,
       "changes": 0,
       "appliesToUnits": 32620,
@@ -2218,6 +2519,29 @@
           "to": 32620,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 168 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 31,
+          "to": 30,
+          "issue": "#699",
+          "reason": "The Knowledge page (knowledge-service.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 35699,
+          "to": 35698,
+          "issue": "#699",
+          "reason": "The Knowledge page (knowledge-service.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 299997,
+          "to": 299965,
+          "issue": "#699",
+          "reason": "The Knowledge page (knowledge-service.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },
@@ -2258,7 +2582,30 @@
           "from": 2,
           "to": 5,
           "issue": "#699",
-          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
+          "reason": "#699 card 4 review: the Web preview no longer reads every live tracked Session. Before: COUNT(*) of the live tracked Sessions (1 row) and one walk of all of them through idx_sessions_completed testing each for gaps, all 1,000 gap rows returned into JS to count totals and cut to the limit: 2 executions, 1,001 rows, O(N) VM steps on every call. Now: the tracked project IDs (1 execution, T = 2 rows), the keyset walk readBackfillPreviewPage (one seek per tracked project through idx_sessions_project_voided_completed, merged lazily: 2 executions, the 50 items of the default limit, the look-ahead row and each partition's head, 53 rows), and the data-revision read of the follow-up aggregate's cache (1 execution, 1 row), whose totals and scannedSessions this case finds cached: 5 executions, 56 rows. Bytes and VM steps follow the rows passed, which are the Sessions up to the 50th gap and not N. After a write the first call also pays the aggregate once per revision (the case 'metadata follow-up counts (after a write)'). Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 1001,
+          "to": 56,
+          "issue": "#699",
+          "reason": "#699 card 4 review: the Web preview no longer reads every live tracked Session. Before: COUNT(*) of the live tracked Sessions (1 row) and one walk of all of them through idx_sessions_completed testing each for gaps, all 1,000 gap rows returned into JS to count totals and cut to the limit: 2 executions, 1,001 rows, O(N) VM steps on every call. Now: the tracked project IDs (1 execution, T = 2 rows), the keyset walk readBackfillPreviewPage (one seek per tracked project through idx_sessions_project_voided_completed, merged lazily: 2 executions, the 50 items of the default limit, the look-ahead row and each partition's head, 53 rows), and the data-revision read of the follow-up aggregate's cache (1 execution, 1 row), whose totals and scannedSessions this case finds cached: 5 executions, 56 rows. Bytes and VM steps follow the rows passed, which are the Sessions up to the 50th gap and not N. After a write the first call also pays the aggregate once per revision (the case 'metadata follow-up counts (after a write)'). Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "bytes",
+          "from": 786437,
+          "to": 41099,
+          "issue": "#699",
+          "reason": "#699 card 4 review: the Web preview no longer reads every live tracked Session. Before: COUNT(*) of the live tracked Sessions (1 row) and one walk of all of them through idx_sessions_completed testing each for gaps, all 1,000 gap rows returned into JS to count totals and cut to the limit: 2 executions, 1,001 rows, O(N) VM steps on every call. Now: the tracked project IDs (1 execution, T = 2 rows), the keyset walk readBackfillPreviewPage (one seek per tracked project through idx_sessions_project_voided_completed, merged lazily: 2 executions, the 50 items of the default limit, the look-ahead row and each partition's head, 53 rows), and the data-revision read of the follow-up aggregate's cache (1 execution, 1 row), whose totals and scannedSessions this case finds cached: 5 executions, 56 rows. Bytes and VM steps follow the rows passed, which are the Sessions up to the 50th gap and not N. After a write the first call also pays the aggregate once per revision (the case 'metadata follow-up counts (after a write)'). Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 363939,
+          "to": 19337,
+          "issue": "#699",
+          "reason": "#699 card 4 review: the Web preview no longer reads every live tracked Session. Before: COUNT(*) of the live tracked Sessions (1 row) and one walk of all of them through idx_sessions_completed testing each for gaps, all 1,000 gap rows returned into JS to count totals and cut to the limit: 2 executions, 1,001 rows, O(N) VM steps on every call. Now: the tracked project IDs (1 execution, T = 2 rows), the keyset walk readBackfillPreviewPage (one seek per tracked project through idx_sessions_project_voided_completed, merged lazily: 2 executions, the 50 items of the default limit, the look-ahead row and each partition's head, 53 rows), and the data-revision read of the follow-up aggregate's cache (1 execution, 1 row), whose totals and scannedSessions this case finds cached: 5 executions, 56 rows. Bytes and VM steps follow the rows passed, which are the Sessions up to the 50th gap and not N. After a write the first call also pays the aggregate once per revision (the case 'metadata follow-up counts (after a write)'). Measured: read-paths.bench.mjs 5000 --work, Node 26.14.0, WI_REQUIRE_VM_STEPS=1, against the integration's baseline at bd6122f1."
         }
       ]
     },
@@ -2386,9 +2733,9 @@
       ]
     },
     "getTimeline (month)": {
-      "executions": 22,
-      "rows": 464,
-      "bytes": 67950,
+      "executions": 21,
+      "rows": 463,
+      "bytes": 67918,
       "vmSteps": 84524,
       "changes": 852,
       "appliesToUnits": 0,
@@ -2414,6 +2761,29 @@
           "to": 852,
           "issue": "#659",
           "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 22,
+          "to": 21,
+          "issue": "#699",
+          "reason": "The timeline page (timeline-repository.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 464,
+          "to": 463,
+          "issue": "#699",
+          "reason": "The timeline page (timeline-repository.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 67950,
+          "to": 67918,
+          "issue": "#699",
+          "reason": "The timeline page (timeline-repository.ts, runKeysetMerged): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },
@@ -2956,9 +3326,9 @@
       ]
     },
     "getGraph (10-Knowledge project beside 30,000 Knowledge, first page)": {
-      "executions": 22,
-      "rows": 21,
-      "bytes": 2641,
+      "executions": 21,
+      "rows": 20,
+      "bytes": 2609,
       "vmSteps": 672,
       "changes": 2,
       "appliesToUnits": 0,
@@ -2977,6 +3347,29 @@
           "to": 2,
           "issue": "#659",
           "reason": "Timeline round 2 merged into the integration line (#659, review F3b; red team timeline2 L2): a timeline page and each graph Session batch hold their anchors in one connection-local table (withPageAnchors: create it if absent, clear it, fill it; three statements per list that return no rows). A graph batch's body, Knowledge, Evidence and link reads read that list instead of json_each, so a graph page runs three more statements per batch (default first page: batches of 4, 8 and 16 Sessions, 37 -> 49 executions) and a timeline page three per list (19 -> 22). changes counts the anchor rows written to and cleared from the temp table (SQLite total_changes includes the temp schema): graph 100, timeline 852 (month) and 1,000 (year) on these pages; nothing is written to the database file, and ftsSegments is now reported for these cases only because the reading connection wrote temp rows (the search index is unchanged). Measured on Node 26.14.0."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 22,
+          "to": 21,
+          "issue": "#699",
+          "reason": "The graph's Knowledge page (graph-builder.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "rows",
+          "from": 21,
+          "to": 20,
+          "issue": "#699",
+          "reason": "The graph's Knowledge page (graph-builder.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
+        },
+        {
+          "measure": "bytes",
+          "from": 2641,
+          "to": 2609,
+          "issue": "#699",
+          "reason": "The graph's Knowledge page (graph-builder.ts, runKeyset): `SELECT database_id AS databaseId FROM change_revisions LIMIT 1` (keyset identity, one row of a 32-byte database_id) no longer runs; the page ends complete, so no cursor is checked or written and keysetScope never reads the identity (#699 card 3c)."
         }
       ]
     },

@@ -10,10 +10,11 @@ import { performance } from "node:perf_hooks";
 import process from "node:process";
 import {
   BASELINE_MEASURES,
+  RECORD_LISTS,
   compareToBaseline,
   pendingProblem,
   recordFileProblems,
-  toleranceBand,
+  recordMove,
 } from "./work-gates.mjs";
 
 /**
@@ -223,13 +224,15 @@ export function checkAgainstBaseline(baseline, measured, clock) {
 }
 
 /**
- * `--update-baseline`: moves the baseline to the measured values, only in the directions the base check accepts.
+ * `--update-baseline`: moves the baseline to the measured values, only in the directions the base check accepts
+ * (lib/work-gates.mjs, recordMove).
  *
- * - A value below the recorded one is written: the anchor follows every improvement.
- * - A value above the recorded one but inside its band is not written: the recorded value stays, so steps inside the
- *   band cannot add up to a drift (35 raises of 2% double a value) without a reason.
- * - A value above its band needs `reason` and `issue`, and adds `{ measure, from, to, issue, reason }` to `raised`; a
- *   raised entry stays when the measure goes back down (the history check keeps `raised` append-only).
+ * - A value inside the band of the recorded one is not written: the recorded value stays, so steps inside the band
+ *   cannot add up to a drift (35 raises of 2% double a value, 35 drops of 2% halve it) without a reason.
+ * - A value beyond its band, either way, needs `reason` and `issue`, and adds `{ measure, from, to, issue, reason }` to
+ *   `raised` (above) or `lowered` (below). A lowering is a change like a raise: one result fewer reads as a lowered
+ *   `rows`, and it passed in silence when the tool wrote every lower value (#699 card 3c). Both lists are append-only
+ *   (the history check), so a raised entry stays when the measure goes back down, and a lowered one when it goes up.
  * - A new case needs no reason. A case marked `pending` keeps the mark, which must still hold.
  * - A recorded case this run did not measure stays as it is (a `--case` run updates one case), unless `retire` names
  *   it: then it moves to `retired` with the reason and issue, and `renamedTo` names its new case if it was renamed.
@@ -262,7 +265,7 @@ export function updateBaseline(baseline, measured, { reason, issue, retire = [],
     const was = baseline.cases[name] ?? renamedFrom;
     const pendingIssue = pendingProblem(name, baseline.cases[name]?.pending, clock);
     if (pendingIssue) refusals.push(pendingIssue);
-    const raised = [...(baseline.cases[name]?.raised ?? [])];
+    const records = Object.fromEntries(RECORD_LISTS.map((list) => [list, [...(baseline.cases[name]?.[list] ?? [])]]));
     const written = {};
     for (const measure of BASELINE_MEASURES) {
       const value = values[measure];
@@ -270,23 +273,15 @@ export function updateBaseline(baseline, measured, { reason, issue, retire = [],
         if (was?.[measure] !== undefined) refusals.push(`${name}: ${measure} is recorded but was not measured`);
         continue;
       }
-      if (was?.[measure] === undefined || value <= was[measure]) {
-        written[measure] = value;
-        continue;
-      }
-      if (value <= toleranceBand(measure, was[measure]).high) {
-        written[measure] = was[measure];
-        continue;
-      }
-      if (!explained)
-        refusals.push(`${name}: ${measure} ${was[measure]} -> ${value} is a raise; pass --reason and --issue=#n`);
-      else raised.push({ measure, from: was[measure], to: value, issue, reason: reason.trim() });
-      written[measure] = value;
+      const move = recordMove(measure, was?.[measure], value, { reason, issue });
+      if (move.refusal) refusals.push(`${name}: ${move.refusal}`);
+      if (move.record) records[move.list].push(move.record);
+      written[measure] = move.value;
     }
     cases[name] = {
       ...(baseline.cases[name]?.pending ? { pending: baseline.cases[name].pending } : {}),
       ...written,
-      ...(raised.length > 0 ? { raised } : {}),
+      ...Object.fromEntries(RECORD_LISTS.flatMap((list) => (records[list].length > 0 ? [[list, records[list]]] : []))),
     };
   }
   if (refusals.length > 0) return { refusals };

@@ -357,8 +357,13 @@ describe("timeline link reads per page (#659 scale goal 7)", () => {
       const { totals } = withReadProbe(f.db, () => f.store.getTimeline({ ...RANGE, limit: 500 }));
       const anchored = [...totals.bySql].filter(([sql]) => ANCHORED.test(sql));
       const perSession = [...totals.bySql].filter(([sql]) => /WHERE l\.(session_id|related_session_id) = \?/.test(sql));
+      // The database identity is read only to write a next-page cursor (#699 card 3c): once on the 400-Session page,
+      // never on the 3-Session one, which ends complete. It is per page, not per Session, so it is left out here.
+      const identity = [...totals.bySql].filter(([sql]) =>
+        /SELECT database_id AS databaseId FROM change_revisions/.test(sql),
+      );
       return {
-        executions: totals.executions,
+        executions: totals.executions - identity.reduce((sum, [, statement]) => sum + statement.executions, 0),
         anchored: anchored.reduce((sum, [, statement]) => sum + statement.executions, 0),
         perSession: perSession.length,
       };
