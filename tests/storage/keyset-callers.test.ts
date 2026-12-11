@@ -66,6 +66,14 @@ const EXHAUSTIVE_READERS = [
 /**
  * Display lists that an exhaustive reader also shows, each with why the read need not reach every row. The other reads
  * of the file still must; the exception names the spec, not the file.
+ *
+ * CLEANUP_LATER_SESSIONS cannot be a walk: its range is completion time (floor, requestedAt], newest first, and
+ * `walk_seq` is not monotone in completion time (finalize takes the Agent's `completedAt`, imports backfill), so a walk
+ * would scan every Session inserted after the floor to filter them, a page no longer bounded by its k rows; and a start
+ * record rewritten in place takes a new completion time, so its key is not immutable. Its read is still bounded: each
+ * page is one seek from the cursor and k + 1 rows (O(log N + k)), the cursor's key falls strictly page by page with
+ * next(floor) below it, so pages <= rows in the range + rows rewritten during the read, and each rewrite is a write.
+ * What display costs is that a row moved during the read may be missed or read twice; the snapshot beside it is a walk.
  */
 const DISPLAY_IN_EXHAUSTIVE_READERS: Readonly<Record<string, string>> = {
   CLEANUP_LATER_SESSIONS:

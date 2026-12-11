@@ -303,6 +303,12 @@ export const NAMED_READ_INDEXES = {
     table: "outstanding_cleanup_proposals",
     sql: "CREATE INDEX idx_outstanding_cleanup_proposals_review ON outstanding_cleanup_proposals(request_id, review_status, created_at, id)",
   },
+  // The child key of the evidence's foreign key to its Session (migration 66): the Session deletion's cascade and its
+  // pending-cleanup check seek it.
+  idx_outstanding_cleanup_evidence_session: {
+    table: "outstanding_cleanup_proposal_evidence",
+    sql: "CREATE INDEX idx_outstanding_cleanup_evidence_session ON outstanding_cleanup_proposal_evidence(session_id, project_id)",
+  },
   idx_knowledge_project_status_updated_walk: {
     table: "knowledge",
     sql: "CREATE INDEX idx_knowledge_project_status_updated_walk ON knowledge(project_id, status, updated_at DESC, walk_seq DESC)",
@@ -503,6 +509,8 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_knowledge_2: { table: "knowledge", origin: "u" },
   sqlite_autoindex_evidence_1: { table: "evidence", origin: "pk" },
   sqlite_autoindex_outstanding_items_1: { table: "outstanding_items", origin: "pk" },
+  sqlite_autoindex_outstanding_cleanup_requests_1: { table: "outstanding_cleanup_requests", origin: "pk" },
+  sqlite_autoindex_outstanding_cleanup_proposals_1: { table: "outstanding_cleanup_proposals", origin: "pk" },
   sqlite_autoindex_outstanding_cleanup_request_items_1: { table: "outstanding_cleanup_request_items", origin: "pk" },
   sqlite_autoindex_outstanding_cleanup_request_items_2: { table: "outstanding_cleanup_request_items", origin: "u" },
   sqlite_autoindex_outstanding_cleanup_request_items_3: { table: "outstanding_cleanup_request_items", origin: "u" },

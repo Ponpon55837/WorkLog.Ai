@@ -3,7 +3,7 @@ import { COMPLETE, type Page, type SessionLinkDirection, type SessionLinkRecord 
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
   clampLimit,
-  readDatabaseId,
+  keysetScope,
   readKeysetCursor,
   resumeCursor,
   type KeysetFilter,
@@ -50,7 +50,7 @@ export function readSessionLinks(
   request: { cursor?: string; limit?: number } = {},
 ): Page<SessionLinkRecord> | KeysetRefusal {
   return runReadTransaction(db, () => {
-    const scope = { databaseId: readDatabaseId(db) };
+    const scope = keysetScope(db);
     const filter: KeysetFilter = { sessionId, mode: DETAIL_MODE };
     let from: readonly CursorValue[] | undefined;
     if (request.cursor !== undefined) {

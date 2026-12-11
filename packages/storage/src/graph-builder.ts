@@ -25,7 +25,7 @@ import type { CursorValue } from "./query/cursor-codec.js";
 import {
   clampLimit,
   mergedInKeyOrder,
-  readDatabaseId,
+  keysetScope,
   readKeysetCursor,
   resumeCursor,
   type KeysetFilter,
@@ -481,7 +481,7 @@ export class GraphBuilder {
     limits: { sessionLimit: number; nodeLimit: number; edgeLimit: number },
   ): RecordedGraphResult {
     const { sessionLimit, nodeLimit, edgeLimit } = limits;
-    const scope: KeysetScope = { databaseId: readDatabaseId(this.db) };
+    const scope: KeysetScope = keysetScope(this.db);
     const filter: KeysetFilter = { projectId: scopedProject?.id ?? "" };
     let from: GraphPosition | undefined;
     if (options.cursor !== undefined) {

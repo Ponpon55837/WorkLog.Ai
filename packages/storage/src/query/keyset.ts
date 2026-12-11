@@ -24,9 +24,9 @@ export interface KeysetColumn<Row> {
 /**
  * A walk list is for readers that must reach every row: its key is one column, unique in the list and never changed
  * once the row is written, so a row that stays eligible is listed exactly once. It is `walk_seq` (assigned at insert),
- * or a frozen snapshot's `position` (written once at 0..n-1 with the snapshot, never rewritten). A display list is ordered by a business time a write can
- * change, with `walk_seq` as its unique tail: each page is right for the data it reads, but a row whose time changes
- * during a walk is where its new time puts it. `keyset-callers.test.ts` keeps exhaustive readers on walk lists.
+ * or a frozen snapshot's `position` (written once at 0..n-1 with the snapshot, never rewritten). A display list is
+ * ordered by a business time a write can change, with `walk_seq` as its unique tail: each page is right for the data it
+ * reads, but a row whose time changes during a walk is where its new time puts it. `keyset-callers.test.ts` keeps exhaustive readers on walk lists.
  */
 type KeysetClass = "walk" | "display";
 
@@ -291,6 +291,20 @@ export function readDatabaseId(db: DatabaseSync): string {
   return row.databaseId;
 }
 
+/**
+ * The scope of `db`'s lists with the database identity read on first use and kept (call by need). A cursor binds the
+ * identity, so it is read exactly when a cursor is checked (a request that sent one) or written (a page that ended
+ * before its list); a first page that ends the list reads it never.
+ */
+export function keysetScope(db: DatabaseSync): KeysetScope {
+  let databaseId: string | undefined;
+  return {
+    get databaseId() {
+      return (databaseId ??= readDatabaseId(db));
+    },
+  };
+}
+
 /** The SQL of one page: the cursor's key condition, the order and the limit with its look-ahead row. @internal test-only: exported for the keyset tests; readers go through `runKeyset` and `runKeysetMerged`. */
 export function planKeyset<Row>(
   spec: KeysetSpec<Row>,
@@ -414,10 +428,10 @@ export function runKeyset<Row>(
   spec: KeysetSpec<Row>,
   request: KeysetRequest<Row>,
   build: (plan: KeysetPlan) => { sql: string; parameters: readonly SQLInputValue[] },
-  /** A caller that already holds the database identity passes it, so it is not read on every page. */
+  /** A caller that already holds the scope (`keysetScope`) passes it, so the identity is read at most once per call. */
   knownScope?: KeysetScope,
 ): KeysetPage<Row> | KeysetRefusal {
-  const scope = knownScope ?? { databaseId: readDatabaseId(db) };
+  const scope = knownScope ?? keysetScope(db);
   const plan = planKeyset(spec, request, scope);
   if ("outcome" in plan) return plan;
   const { sql, parameters } = build(plan);
@@ -542,7 +556,7 @@ export function runKeysetMerged<Row, Partition>(
   build: (plan: KeysetPlan, partition: Partition) => { sql: string; parameters: readonly SQLInputValue[] },
   knownScope?: KeysetScope,
 ): KeysetPage<Row> | KeysetRefusal {
-  const scope = knownScope ?? { databaseId: readDatabaseId(db) };
+  const scope = knownScope ?? keysetScope(db);
   const plan = planKeyset(spec, request, scope);
   if ("outcome" in plan) return plan;
   const sources = partitions.map((partition) => {

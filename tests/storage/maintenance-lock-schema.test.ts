@@ -9,7 +9,7 @@ import { DatabaseInitializationError } from "../../packages/storage/src/database
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
-import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { LATEST_SCHEMA_VERSION, SCHEMA_MIGRATION_VERSIONS } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
@@ -128,9 +128,11 @@ describe("maintenance lock and the supported schema", () => {
 
   it("db:redact --apply still works on an older schema", () => {
     const { databasePath, backupDirectory } = databaseWithSecret();
+    // Numbers are assigned per work stream, so the version before the latest is the previous entry, not latest - 1.
+    const previous = SCHEMA_MIGRATION_VERSIONS.at(-2)!;
     const db = new DatabaseSync(databasePath);
     try {
-      undoMigrationsAfter(db, LATEST_SCHEMA_VERSION - 1);
+      undoMigrationsAfter(db, previous);
     } finally {
       db.close();
     }
@@ -138,7 +140,7 @@ describe("maintenance lock and the supported schema", () => {
     const result = redactDatabase({ databasePath, apply: true, backup: { directory: backupDirectory } });
 
     expect(result).toMatchObject({ mode: "applied", affectedSessions: 1 });
-    expect(highestVersion(databasePath)).toBe(LATEST_SCHEMA_VERSION - 1);
+    expect(highestVersion(databasePath)).toBe(previous);
     expect(readdirSync(backupDirectory)).toHaveLength(1);
   });
 
