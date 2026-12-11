@@ -48,6 +48,8 @@ const WALK_READERS: Readonly<Record<string, string>> = {
   "session-walk.ts": "Session IDs for a walk that must reach every Session (no screen; tests and sweeps)",
   "outstanding-item-service.ts": "item IDs for select-all; the Web collects them into a set",
   "session-links.ts": "a Session's links, shown in the order they were linked",
+  "agent-review-service.ts": "a review request's fixed snapshot, by position, read to its end by the Agent",
+  "outstanding-cleanup-service.ts": "a cleanup request's fixed snapshot, by position, read to its end by the Agent",
 };
 
 /** Readers that must reach every row: none may page a display list, whose rows can move across the cursor. */
@@ -61,6 +63,15 @@ const EXHAUSTIVE_READERS = [
   "database-maintenance.ts",
 ];
 
+/**
+ * Display lists that an exhaustive reader also shows, each with why the read need not reach every row. The other reads
+ * of the file still must; the exception names the spec, not the file.
+ */
+const DISPLAY_IN_EXHAUSTIVE_READERS: Readonly<Record<string, string>> = {
+  CLEANUP_LATER_SESSIONS:
+    "the live Sessions after a cleanup snapshot, shown beside it as of each page; the snapshot itself is a walk",
+};
+
 describe("keyset callers", () => {
   const specs = keysetSpecs();
 
@@ -69,6 +80,8 @@ describe("keyset callers", () => {
       [
         "CANDIDATES_BY_CREATED",
         "CANDIDATES_BY_DECIDED",
+        "CLEANUP_CONTEXT_ITEMS",
+        "CLEANUP_LATER_SESSIONS",
         "CLEANUP_REQUESTS_BY_REQUESTED",
         "FILE_HISTORY_SESSIONS",
         "GRAPH_WALK",
@@ -80,6 +93,7 @@ describe("keyset callers", () => {
         "PAGE_VERSIONS_BY_VERSION",
         "PRESENTATION_HISTORY_BY_REVISION",
         "REVIEWED_KNOWLEDGE",
+        "REVIEW_CONTEXT_ITEMS",
         "SESSIONS_BY_COMPLETED",
         "SESSIONS_BY_WALK",
         "SESSION_LINKS_BY_WALK",
@@ -96,7 +110,9 @@ describe("keyset callers", () => {
   });
 
   it("keeps display lists out of every reader that must reach every row", () => {
-    for (const spec of specs.filter((candidate) => candidate.class === "display")) {
+    for (const spec of specs.filter(
+      (candidate) => candidate.class === "display" && !(candidate.name in DISPLAY_IN_EXHAUSTIVE_READERS),
+    )) {
       const readers = readersOf(spec);
       expect(
         readers.filter((reader) => EXHAUSTIVE_READERS.includes(reader)),

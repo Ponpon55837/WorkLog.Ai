@@ -1839,20 +1839,15 @@ try {
       }
       return result;
     },
-    "getOutstandingCleanupContext (5 items + 10 Sessions)": () => {
-      const result = benchStore.getOutstandingCleanupContext({
-        requestId: cleanupRequestId,
-        itemPage: 1,
-        itemPageSize: 5,
-        sessionPage: 1,
-        sessionPageSize: 10,
-      });
+    "getOutstandingCleanupContext (first page)": () => {
+      const result = benchStore.getOutstandingCleanupContext({ requestId: cleanupRequestId });
       if (
         result.outcome !== "outstanding_cleanup_context" ||
         result.items.length === 0 ||
-        result.sessions.length === 0
+        (result.sessions.length === 0 && result.completeness.state !== "partial")
       ) {
-        throw new Error("Cleanup context benchmark must return synthetic items and later Session pointers.");
+        // The items come first; the later Session pointers follow in the room they leave, or on a later page.
+        throw new Error("Cleanup context benchmark must return synthetic items, then later Session pointers.");
       }
       return result;
     },
@@ -1999,7 +1994,11 @@ try {
       if (created.outcome !== "agent_review_request" || created.duplicate || created.request.itemCount !== 500)
         throw new Error("The review benchmark must snapshot all 500 pending decisions.");
       const context = reviewStore.getAgentReviewContext({ requestId: created.request.id });
-      if (context.outcome !== "agent_review_context" || context.items.length !== 10)
+      if (
+        context.outcome !== "agent_review_context" ||
+        context.items.length === 0 ||
+        context.completeness.state !== "partial"
+      )
         throw new Error("The review benchmark must read one full context page.");
       reviewStore.cancelAgentReviewRequest(created.request.id);
       return context;
@@ -2013,7 +2012,12 @@ try {
       if (created.outcome !== "agent_review_request" || created.duplicate || created.request.knowledgeCount !== 200)
         throw new Error("The Knowledge review benchmark must snapshot all 200 possibly stale items.");
       const context = knowledgeReviewStore.getAgentReviewContext({ requestId: created.request.id });
-      if (context.outcome !== "agent_review_context" || context.items.length !== 10 || !context.items[0].laterSessions)
+      if (
+        context.outcome !== "agent_review_context" ||
+        context.items.length === 0 ||
+        context.completeness.state !== "partial" ||
+        !context.items[0].laterSessions
+      )
         throw new Error("The Knowledge review benchmark must read one full context page with later Sessions.");
       knowledgeReviewStore.cancelAgentReviewRequest(created.request.id);
       return context;

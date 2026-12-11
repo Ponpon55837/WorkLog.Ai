@@ -48,7 +48,7 @@ const OVERLAPS_PER_CANDIDATE = 3;
 const OVERLAP_TITLE_CHARS = 120;
 const OVERLAP_BODY_CHARS = 4_000;
 const OVERLAP_SCAN_LIMIT = 1_000;
-const OVERLAP_WINDOW_ID = "candidates.overlap";
+export const OVERLAP_WINDOW_ID = "candidates.overlap";
 const KNOWLEDGE_SCOPE_SQL = `FROM knowledge k
   WHERE k.project_id = ? AND k.status IN ('active', 'archived') AND k.created_at <= ?
     AND NOT EXISTS (SELECT 1 FROM knowledge_candidates c WHERE c.request_id = ? AND c.knowledge_id = k.id)`;

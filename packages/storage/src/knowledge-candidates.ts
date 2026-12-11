@@ -267,7 +267,7 @@ export function loadExistingKnowledge(
 }
 
 /** Drops repeated titles per status and kind, shortens them, and orders them for fitting: the strongest duplicate guards first. */
-export function prepareExistingKnowledge(entries: readonly ExistingKnowledgeEntry[]): ExistingKnowledgeEntry[] {
+function prepareExistingKnowledge(entries: readonly ExistingKnowledgeEntry[]): ExistingKnowledgeEntry[] {
   const seen = new Set<string>();
   const unique = entries.filter((entry) => {
     const key = JSON.stringify([entry.status, entry.kind, entry.title]);
@@ -284,7 +284,7 @@ export function prepareExistingKnowledge(entries: readonly ExistingKnowledgeEntr
     );
 }
 
-export function groupExistingKnowledge(entries: readonly ExistingKnowledgeEntry[]): ExistingKnowledge {
+function groupExistingKnowledge(entries: readonly ExistingKnowledgeEntry[]): ExistingKnowledge {
   const grouped: ExistingKnowledge = {};
   for (const status of EXISTING_STATUS_ORDER) {
     for (const entry of entries) {
@@ -297,17 +297,18 @@ export function groupExistingKnowledge(entries: readonly ExistingKnowledgeEntry[
 }
 
 /** The grouped shape with empty titles: what the group and kind keys cost, whichever titles are kept. */
-export function reserveExistingKnowledge(entries: readonly ExistingKnowledgeEntry[]): ExistingKnowledge {
+function reserveExistingKnowledge(entries: readonly ExistingKnowledgeEntry[]): ExistingKnowledge {
   const reserved: ExistingKnowledge = {};
   for (const { status, kind } of entries) (reserved[status] ??= {})[kind] = [""];
   return reserved;
 }
 
-export function existingKnowledgeWeight(entry: ExistingKnowledgeEntry): number {
+function existingKnowledgeWeight(entry: ExistingKnowledgeEntry): number {
   return JSON.stringify(entry.title).length + 1;
 }
 
-function capExistingKnowledge(
+/** The grouped titles within `EXISTING_KNOWLEDGE_CHAR_CAP`, strongest duplicate guards first, and how many were left out. */
+export function capExistingKnowledge(
   entries: readonly ExistingKnowledgeEntry[],
   omitted: number,
 ): { existingKnowledge: ExistingKnowledge; omitted: number } {

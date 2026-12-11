@@ -112,6 +112,28 @@ function allPendingItems(store: WorkIntelligenceStore, projectId: string) {
   return items;
 }
 
+type CleanupContextPage = Extract<
+  ReturnType<WorkIntelligenceStore["getOutstandingCleanupContext"]>,
+  { outcome: "outstanding_cleanup_context" }
+>;
+
+/** Every page of a request's cleanup context, following `completeness.nextCursor` from a read without one. */
+function contextPages(store: WorkIntelligenceStore, requestId: string): CleanupContextPage[] {
+  const pages: CleanupContextPage[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = store.getOutstandingCleanupContext({ requestId, ...(cursor ? { cursor } : {}) });
+    if (page.outcome !== "outstanding_cleanup_context")
+      throw new Error(`Expected cleanup context, got ${page.outcome}.`);
+    pages.push(page);
+    cursor =
+      page.completeness.state === "partial" && "nextCursor" in page.completeness
+        ? page.completeness.nextCursor
+        : undefined;
+  } while (cursor);
+  return pages;
+}
+
 function createRequest(
   store: WorkIntelligenceStore,
   projectId: string,
@@ -185,11 +207,11 @@ describe("outstanding cleanup requests", () => {
     ).toMatchObject({ outcome: "rejected", reason: "active_request_exists", requestId: created.request.id });
 
     finalize(store, root, "cleanup-snapshot-later-source", ["Added after the snapshot"], "2026-09-23T12:00:00.000Z");
-    const context = store.getOutstandingCleanupContext({ requestId: created.request.id, itemPageSize: 50 });
+    const context = store.getOutstandingCleanupContext({ requestId: created.request.id });
     expect(context).toMatchObject({
       outcome: "outstanding_cleanup_context",
       request: { itemCount: 2 },
-      itemPageInfo: { total: 2 },
+      completeness: { state: "complete" },
     });
     if (context.outcome !== "outstanding_cleanup_context") throw new Error("Expected cleanup context.");
     expect(context.items.map((item) => item.id).sort()).toEqual(snapshotItems.map((item) => item.id).sort());
@@ -220,7 +242,7 @@ describe("outstanding cleanup requests", () => {
       outcome: "outstanding_cleanup_request_active",
       request: { id: created.request.id },
     });
-    const context = store.getOutstandingCleanupContext({ requestId: created.request.id, itemPageSize: 5 });
+    const context = store.getOutstandingCleanupContext({ requestId: created.request.id });
     if (context.outcome !== "outstanding_cleanup_context") throw new Error("Expected cleanup context.");
     expect(context.items.map((item) => item.id).sort()).toEqual(
       pendingItems(store, projectId)
@@ -297,7 +319,7 @@ describe("outstanding cleanup requests", () => {
     ).toMatchObject({ outcome: "skipped", projectId: untracked.id });
   });
 
-  it("bounds context pages and returns only same-project finalized Sessions later than the snapshot", () => {
+  it("pages the context inside the budget and returns only same-project finalized Sessions later than the snapshot", () => {
     const { store, root, projectId } = createTrackedProject("Cleanup bounded context fixture");
     const sourceTitle = `Long source title ${"bounded title detail ".repeat(14)}`;
     const longItem = `Verify bounded cleanup evidence ${"supporting context ".repeat(40)}`;
@@ -345,31 +367,19 @@ describe("outstanding cleanup requests", () => {
     vi.setSystemTime(new Date("2026-09-22T12:01:00.000Z"));
     const insertedAfterCutoff = finalize(store, root, "cleanup-context-late-backfill", [], "2026-09-05T12:00:00.000Z");
 
-    const context = store.getOutstandingCleanupContext({
-      requestId: request.id,
-      itemPage: 1,
-      itemPageSize: 99,
-      sessionPage: 1,
-      sessionPageSize: 99,
-    });
-    expect(context.outcome).toBe("outstanding_cleanup_context");
-    if (context.outcome !== "outstanding_cleanup_context") throw new Error("Expected bounded cleanup context.");
-    expect(context.items).toHaveLength(5);
-    expect(context.itemPageInfo).toMatchObject({ pageSize: 5, total: 6, hasNext: true });
-    expect(context.sessions).toHaveLength(10);
-    expect(context.sessionPageInfo).toMatchObject({ pageSize: 10, total: 12, hasNext: true });
+    const pages = contextPages(store, request.id);
+    expect(pages.length).toBeGreaterThan(1);
+    for (const page of pages) expect(JSON.stringify(page).length).toBeLessThanOrEqual(24_000);
+    expect(pages.slice(1).every((page) => page.completedAfterRequest === undefined)).toBe(true);
+    const context = {
+      items: pages.flatMap((page) => page.items),
+      sessions: pages.flatMap((page) => page.sessions),
+      truncated: pages.some((page) => page.truncated),
+    };
+    expect(context.items).toHaveLength(6);
+    expect(context.sessions).toHaveLength(12);
+    expect(new Set(context.sessions.map((session) => session.id)).size).toBe(12);
     expect(context.items.every((item) => item.sourceSessionId === source.id)).toBe(true);
-    const beyond = store.getOutstandingCleanupContext({ requestId: request.id, itemPage: 1, sessionPage: 9 });
-    if (beyond.outcome !== "outstanding_cleanup_context") throw new Error("Expected an empty session page.");
-    expect(beyond.sessions).toEqual([]);
-    expect(beyond.sessionPageInfo).toMatchObject({
-      page: 9,
-      totalPages: 2,
-      from: 0,
-      to: 0,
-      hasPrevious: true,
-      hasNext: false,
-    });
     expect(context.items[0]).toMatchObject({ sourceSessionTitleTruncated: true });
     expect(context.items.some((item) => item.textTruncated)).toBe(true);
     expect(context.sessions.some((session) => session.titleTruncated)).toBe(true);
@@ -611,7 +621,7 @@ describe("outstanding cleanup requests", () => {
     expect(pendingItems(store, project.id)).toHaveLength(4);
   });
 
-  it("lists Sessions completed after the request on page 1 only, without changing the main list totals", () => {
+  it("lists Sessions completed after the request on the first page, without changing the evidence Sessions", () => {
     const { store, root, projectId } = createTrackedProject("Cleanup completed after request fixture");
     finalize(store, root, "cleanup-pointer-source", ["Check later work"]);
     const inside = finalize(store, root, "cleanup-pointer-inside", [], EVIDENCE_TIME);
@@ -632,7 +642,7 @@ describe("outstanding cleanup requests", () => {
     const first = store.getOutstandingCleanupContext({ requestId: request.id });
     if (first.outcome !== "outstanding_cleanup_context") throw new Error("Expected cleanup context.");
     expect(first.sessions.map((session) => session.id)).toEqual([inside.id]);
-    expect(first.sessionPageInfo).toMatchObject({ total: 1 });
+    expect(first.completeness).toEqual({ state: "complete" });
     expect(first.completedAfterRequest?.total).toBe(12);
     expect(first.completedAfterRequest?.sessions).toHaveLength(10);
     expect(first.completedAfterRequest?.sessions[0]).toMatchObject({
@@ -644,10 +654,6 @@ describe("outstanding cleanup requests", () => {
     expect(Object.keys(first.completedAfterRequest!.sessions[1]!).sort()).toEqual(["completedAt", "id", "title"]);
     expect(first.truncated).toBe(true);
 
-    const second = store.getOutstandingCleanupContext({ requestId: request.id, sessionPage: 2 });
-    if (second.outcome !== "outstanding_cleanup_context") throw new Error("Expected cleanup context.");
-    expect(second.completedAfterRequest).toBeUndefined();
-    expect(second.sessionPageInfo).toMatchObject({ page: 2, total: 1 });
     expect(JSON.stringify(first).length).toBeLessThanOrEqual(24_000);
   });
 

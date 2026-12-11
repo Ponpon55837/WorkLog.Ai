@@ -209,6 +209,36 @@ async function serializedMcpPayload(
   return { length: text!.length, bytes: Buffer.byteLength(text!), value: JSON.parse(text!) as unknown };
 }
 
+/** Every page of an Agent review context through MCP, with the longest answer; each must fit the budget. */
+async function agentReviewContextPages(
+  client: Client,
+  projectRoot: string,
+): Promise<{ pages: Array<Record<string, unknown> & { items: unknown[]; truncated: boolean }>; maxLength: number }> {
+  const pages: Array<Record<string, unknown> & { items: unknown[]; truncated: boolean }> = [];
+  let maxLength = 0;
+  for (let cursor: string | undefined, first = true; first || cursor; first = false) {
+    const payload = await serializedMcpPayload(
+      client,
+      "work_get_agent_review_context",
+      { projectRoot, ...(cursor ? { cursor } : {}) },
+      "work_write_idempotent",
+    );
+    expect(payload.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.agentReviewContext);
+    maxLength = Math.max(maxLength, payload.length);
+    const page = payload.value as Record<string, unknown> & {
+      outcome: string;
+      items: unknown[];
+      truncated: boolean;
+      completeness?: { state: string; nextCursor?: string };
+    };
+    expect(page.outcome).toBe("agent_review_context");
+    pages.push(page);
+    // A complete answer carries no completeness through MCP.
+    cursor = page.completeness?.state === "partial" ? page.completeness.nextCursor : undefined;
+  }
+  return { pages, maxLength };
+}
+
 async function serializedFinalizePayload(client: Client, args: Record<string, unknown>): Promise<SerializedMcpPayload> {
   const result = await client.callTool({
     name: "work_write_idempotent",
@@ -1232,21 +1262,34 @@ describe("synthetic MCP response-size baseline", () => {
     if (created.outcome !== "outstanding_cleanup_request_created") {
       throw new Error(`Expected a cleanup request; received ${created.outcome}.`);
     }
-    const directContext = store.getOutstandingCleanupContext({
-      requestId: created.request.id,
-      itemPage: 1,
-      itemPageSize: 5,
-      sessionPage: 1,
-      sessionPageSize: 10,
-    });
-    if (directContext.outcome !== "outstanding_cleanup_context") {
-      throw new Error("Expected bounded direct cleanup context.");
+    type CleanupContextPage = Extract<
+      ReturnType<typeof store.getOutstandingCleanupContext>,
+      { outcome: "outstanding_cleanup_context" }
+    >;
+    // A complete answer carries no completeness through MCP.
+    const nextCursorOf = (page: CleanupContextPage): string | undefined =>
+      page.completeness?.state === "partial" && "nextCursor" in page.completeness
+        ? page.completeness.nextCursor
+        : undefined;
+    const directPages: CleanupContextPage[] = [];
+    for (let cursor: string | undefined, first = true; first || cursor; first = false) {
+      const page = store.getOutstandingCleanupContext({ requestId: created.request.id, ...(cursor ? { cursor } : {}) });
+      if (page.outcome !== "outstanding_cleanup_context") throw new Error("Expected direct cleanup context.");
+      directPages.push(page);
+      cursor = nextCursorOf(page);
     }
+    const directContext = {
+      items: directPages.flatMap((page) => page.items),
+      sessions: directPages.flatMap((page) => page.sessions),
+      truncated: directPages.some((page) => page.truncated),
+    };
     expect(directContext.items).toHaveLength(5);
-    expect(directContext.sessions).toHaveLength(10);
-    expect(directContext.sessions.map((session) => session.id)).toEqual(laterSessionIds.slice().reverse());
-    expect(directContext.sessions.every((session) => session.pullRequests.length > 0)).toBe(true);
-    expect(directContext.sessions.every((session) => session.pullRequestsOmitted > 0)).toBe(true);
+    // Newest first: the ten later Sessions, then the 20 of the synthetic history completed after the earliest item's
+    // source (a page-number read showed the first ten).
+    expect(directContext.sessions).toHaveLength(30);
+    expect(directContext.sessions.slice(0, 10).map((session) => session.id)).toEqual(laterSessionIds.slice().reverse());
+    expect(directContext.sessions.slice(0, 10).every((session) => session.pullRequests.length > 0)).toBe(true);
+    expect(directContext.sessions.slice(0, 10).every((session) => session.pullRequestsOmitted > 0)).toBe(true);
     expect(directContext.truncated).toBe(true);
 
     const requestsPayload = await serializedMcpPayload(client, "work_list_outstanding_cleanup_requests", {
@@ -1276,21 +1319,27 @@ describe("synthetic MCP response-size baseline", () => {
       expect.objectContaining({ id: created.request.id, itemCount: 5, status: "pending" }),
     ]);
 
-    const contextPayload = await serializedMcpPayload(client, "work_get_outstanding_cleanup_context", {
-      requestId: created.request.id,
-      itemPage: 1,
-      itemPageSize: 5,
-      sessionPage: 1,
-      sessionPageSize: 10,
-    });
-    const context = contextPayload.value as typeof directContext;
-    expect(contextPayload.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingCleanupContext);
+    const mcpPages: CleanupContextPage[] = [];
+    let maxContextLength = 0;
+    for (let cursor: string | undefined, first = true; first || cursor; first = false) {
+      const payload = await serializedMcpPayload(client, "work_get_outstanding_cleanup_context", {
+        requestId: created.request.id,
+        ...(cursor ? { cursor } : {}),
+      });
+      expect(payload.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingCleanupContext);
+      maxContextLength = Math.max(maxContextLength, payload.length);
+      const page = payload.value as CleanupContextPage;
+      mcpPages.push(page);
+      cursor = nextCursorOf(page);
+    }
+    const context = {
+      items: mcpPages.flatMap((page) => page.items),
+      sessions: mcpPages.flatMap((page) => page.sessions),
+      truncated: mcpPages.some((page) => page.truncated),
+    };
+    expect(mcpPages.length).toBeGreaterThan(1);
     expect(context.items.map((item) => item.id)).toEqual(directContext.items.map((item) => item.id));
     expect(context.sessions.map((session) => session.id)).toEqual(directContext.sessions.map((session) => session.id));
-    expect(context.itemPageInfo).toMatchObject({ pageSize: 5, total: 5, hasNext: false });
-    expect(context.sessionPageInfo.pageSize).toBe(10);
-    expect(context.sessions).toHaveLength(10);
-    expect(context.sessions.every((session) => session.pullRequests.length > 0)).toBe(true);
     expect(context.items.some((item) => item.textTruncated || item.sourceSessionTitleTruncated)).toBe(true);
     expect(
       context.sessions.some(
@@ -1298,8 +1347,8 @@ describe("synthetic MCP response-size baseline", () => {
       ),
     ).toBe(true);
     expect(context.truncated).toBe(true);
-    expect(contextPayload.length).toBeGreaterThan(15_000);
-    console.info(`Max MCP cleanup evidence context size: ${contextPayload.length} UTF-16 code units`);
+    expect(maxContextLength).toBeGreaterThan(15_000);
+    console.info(`Max MCP cleanup evidence context size: ${maxContextLength} UTF-16 code units`);
 
     const submitted = store.submitOutstandingCleanupProposals({
       requestId: created.request.id,
@@ -1381,23 +1430,12 @@ describe("synthetic MCP response-size baseline", () => {
     );
     expect(request.value).toMatchObject({ outcome: "agent_review_request", request: { itemCount: 18 } });
 
-    const context = await serializedMcpPayload(
-      client,
-      "work_get_agent_review_context",
-      { projectRoot },
-      "work_write_idempotent",
-    );
-    const value = context.value as {
-      outcome: string;
-      items: unknown[];
-      truncated: boolean;
-      pageInfo: { total: number };
-    };
-    expect(value).toMatchObject({ outcome: "agent_review_context", truncated: true, pageInfo: { total: 18 } });
-    expect(value.items.length).toBeGreaterThan(0);
-    expect(context.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.agentReviewContext);
-    expect(context.length).toBeGreaterThan(12_000);
-    console.info(`Max MCP Agent review context size: ${context.length} UTF-16 code units`);
+    const { pages, maxLength } = await agentReviewContextPages(client, projectRoot);
+    expect(pages.flatMap((page) => page.items)).toHaveLength(18);
+    expect(pages.some((page) => page.truncated)).toBe(true);
+    expect(pages.every((page) => page.items.length > 0)).toBe(true);
+    expect(maxLength).toBeGreaterThan(12_000);
+    console.info(`Max MCP Agent review context size: ${maxLength} UTF-16 code units`);
   });
 
   it("bounds the Agent review context page with long Knowledge in doubt, many later Sessions and existing Knowledge", async () => {
@@ -1467,27 +1505,16 @@ describe("synthetic MCP response-size baseline", () => {
     );
     expect(request.value).toMatchObject({ outcome: "agent_review_request", request: { knowledgeCount: 12 } });
 
-    const context = await serializedMcpPayload(
-      client,
-      "work_get_agent_review_context",
-      { projectRoot },
-      "work_write_idempotent",
-    );
-    const value = context.value as {
-      outcome: string;
-      items: Array<{ itemKind: string; laterSessions?: unknown[]; laterSessionsOmitted?: number }>;
-      truncated: boolean;
-      pageInfo: { total: number };
-    };
-    expect(value).toMatchObject({ outcome: "agent_review_context", truncated: true, pageInfo: { total: 12 } });
-    expect(value.items.length).toBeGreaterThan(0);
-    expect(value.items.every((item) => item.itemKind === "knowledge")).toBe(true);
-    expect(context.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.agentReviewContext);
-    expect(context.length).toBeGreaterThan(12_000);
-    console.info(`Max MCP Agent review Knowledge context size: ${context.length} UTF-16 code units`);
+    const { pages, maxLength } = await agentReviewContextPages(client, projectRoot);
+    const items = pages.flatMap((page) => page.items) as Array<{ itemKind: string }>;
+    expect(items).toHaveLength(12);
+    expect(items.every((item) => item.itemKind === "knowledge")).toBe(true);
+    expect(pages.some((page) => page.truncated)).toBe(true);
+    expect(maxLength).toBeGreaterThan(12_000);
+    console.info(`Max MCP Agent review Knowledge context size: ${maxLength} UTF-16 code units`);
   });
 
-  it("rejects imported cleanup context when preserving a long source identity exceeds the response budget", async () => {
+  it("returns an imported item whose long source identity outgrows the budget alone, identity intact", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-long-cleanup-identity-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const source = new WorkIntelligenceStore(":memory:");
@@ -1557,19 +1584,22 @@ describe("synthetic MCP response-size baseline", () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     cleanups.push(() => client.close());
 
+    // A page always takes its first item (else the cursor could not move), so the answer is at most max(B, F + w1):
+    // the excess is this one item's, whose identity no field limit bounds once imported.
     const context = await serializedMcpPayload(client, "work_get_outstanding_cleanup_context", {
       requestId: created.request.id,
-      itemPage: 1,
-      itemPageSize: 5,
-      sessionPage: 1,
-      sessionPageSize: 10,
     });
-    expect(context.value).toMatchObject({
-      outcome: "rejected",
-      reason: "context_too_large",
-      requestId: created.request.id,
-    });
-    expect(context.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingCleanupContext);
+    const value = context.value as {
+      outcome: string;
+      items: Array<{ sourceSessionId: string }>;
+      sessions: unknown[];
+      completeness?: unknown;
+    };
+    expect(value.outcome).toBe("outstanding_cleanup_context");
+    expect(value.completeness).toBeUndefined();
+    expect(value.items.map((item) => item.sourceSessionId)).toEqual([longSessionId]);
+    expect(value.sessions).toEqual([]);
+    expect(context.length).toBeGreaterThan(RESPONSE_BUDGETS.outstandingCleanupContext);
   });
 
   it("preserves long imported item text while bounding MCP pages", async () => {

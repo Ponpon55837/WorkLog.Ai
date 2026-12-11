@@ -11,11 +11,11 @@
   },
   "packages/storage/src/agent-review-service.ts": {
     "offset": {
-      "count": 2,
-      "reason": "review requests page (class B) and snapshot items by position (class C)"
+      "count": 1,
+      "reason": "review requests page (class B)"
     },
     "selectStar": {
-      "count": 11,
+      "count": 10,
       "reason": "snapshot, decision and Knowledge rows of one review request; the open items whose fingerprints migration 57 carries"
     }
   },
@@ -89,8 +89,8 @@
   },
   "packages/storage/src/outstanding-cleanup-service.ts": {
     "offset": {
-      "count": 4,
-      "reason": "cleanup requests and proposals pages (class B), snapshot items by position (class C), later Sessions page (class A, P1-3)"
+      "count": 2,
+      "reason": "cleanup requests and proposals pages (class B)"
     },
     "selectStar": {
       "count": 7,

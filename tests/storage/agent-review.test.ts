@@ -96,6 +96,27 @@ function openReview(fixture: Fixture, key = "review-1"): AgentReviewRequest {
   return result.request;
 }
 
+type ContextPage = Extract<
+  ReturnType<WorkIntelligenceStore["getAgentReviewContext"]>,
+  { outcome: "agent_review_context" }
+>;
+
+/** Every page of a request's context, following `completeness.nextCursor` from a read without one. */
+function contextPages(fixture: Fixture, input: { requestId?: string; projectRoot?: string }): ContextPage[] {
+  const pages: ContextPage[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = fixture.store.getAgentReviewContext({ ...input, ...(cursor ? { cursor } : {}) });
+    if (page.outcome !== "agent_review_context") throw new Error(`Expected context, received ${page.outcome}.`);
+    pages.push(page);
+    cursor =
+      page.completeness.state === "partial" && "nextCursor" in page.completeness
+        ? page.completeness.nextCursor
+        : undefined;
+  } while (cursor);
+  return pages;
+}
+
 function submitted(
   fixture: Fixture,
   requestId: string,
@@ -257,7 +278,7 @@ describe("Agent review context", () => {
     ]);
     expect(context.items[2]).toMatchObject({ title: "Cache keys include the lockfile", kind: "gotcha" });
     expect(context.existingKnowledge).toEqual({});
-    expect(context.pageInfo).toMatchObject({ page: 1, total: 3 });
+    expect(context.completeness).toEqual({ state: "complete" });
     expect(context.truncated).toBe(false);
     expect(JSON.stringify(context).length).toBeLessThanOrEqual(24_000);
   });
@@ -313,22 +334,24 @@ describe("Agent review context", () => {
 
   it("gives each page exactly the Sessions its items reference", () => {
     const fixture = setup();
-    const a = finalize(fixture, "a", ["A1", "A2"]);
-    const b = finalize(fixture, "b", ["B1", "B2"]);
+    const long = "d".repeat(1_990);
+    const sessionIds = Array.from(
+      { length: 8 },
+      (_, index) =>
+        finalize(fixture, `s${index}`, [`A${index}-${long}`, `B${index}-${long}`], `2026-10-01T09:0${index}:00.000Z`)
+          .sessionId,
+    );
     openReview(fixture);
 
-    const pages = [1, 2].map((page) =>
-      fixture.store.getAgentReviewContext({ projectRoot: fixture.root, pageSize: 2, page }),
-    );
+    const pages = contextPages(fixture, { projectRoot: fixture.root });
+    expect(pages.length).toBeGreaterThan(1);
     const ids = pages.map((page) => {
-      if (page.outcome !== "agent_review_context") throw new Error("Expected context.");
       expect(page.sessions.map((session) => session.id).sort()).toEqual(
         [...new Set(page.items.map((item) => item.sourceSessionId!))].sort(),
       );
       return page.sessions.map((session) => session.id);
     });
-    expect(ids.flat().sort()).toEqual([a.sessionId, b.sessionId].sort());
-    expect(ids[0]).toHaveLength(1);
+    expect(new Set(ids.flat())).toEqual(new Set(sessionIds));
   });
 
   it("keeps the truncation flags on the Session entry and counts them in truncated", () => {
@@ -380,34 +403,17 @@ describe("Agent review context", () => {
       insert.run(`bulk-${index}`, sessionId, fixture.projectId, index, `Bulk decision ${index}`);
     }
     openReview(fixture);
-    const first = fixture.store.getAgentReviewContext({ projectRoot: fixture.root });
-    const third = fixture.store.getAgentReviewContext({ projectRoot: fixture.root, page: 3 });
-    if (first.outcome !== "agent_review_context" || third.outcome !== "agent_review_context") {
-      throw new Error("Expected context pages.");
-    }
-    expect(first.items).toHaveLength(10);
-    expect(first.existingKnowledge).toBeDefined();
-    expect(third.items).toHaveLength(5);
-    expect(third.existingKnowledge).toBeUndefined();
-    expect(third.pageInfo).toMatchObject({ page: 3, total: 25 });
-
-    const beyond = fixture.store.getAgentReviewContext({ projectRoot: fixture.root, page: 4 });
-    if (beyond.outcome !== "agent_review_context") throw new Error("Expected an empty context page.");
-    expect(beyond.items).toEqual([]);
-    expect(beyond.sessions).toEqual([]);
-    expect(beyond.existingKnowledge).toBeUndefined();
-    expect(beyond.pageInfo).toMatchObject({
-      page: 4,
-      totalPages: 3,
-      total: 25,
-      from: 0,
-      to: 0,
-      hasPrevious: true,
-      hasNext: false,
-    });
+    const pages = contextPages(fixture, { projectRoot: fixture.root });
+    expect(pages.flatMap((page) => page.items.map((item) => item.text))).toEqual([
+      "Seed decision",
+      ...Array.from({ length: 24 }, (_, index) => `Bulk decision ${index + 1}`),
+    ]);
+    expect(pages[0]!.existingKnowledge).toBeDefined();
+    expect(pages.slice(1).every((page) => page.existingKnowledge === undefined)).toBe(true);
+    expect(pages.at(-1)!.completeness).toEqual({ state: "complete" });
   });
 
-  it("shortens long text to stay inside the budget without dropping items", () => {
+  it("pages long items inside the budget without shortening or dropping them", () => {
     const fixture = setup();
     const long = "x".repeat(1_990);
     const outcomes = JSON.stringify({ outcomes: Array.from({ length: 3 }, () => "o".repeat(230)) });
@@ -417,14 +423,15 @@ describe("Agent review context", () => {
       return ids[0]!;
     });
     const request = openReview(fixture);
-    const context = fixture.store.getAgentReviewContext({ requestId: request.id });
-    if (context.outcome !== "agent_review_context") throw new Error("Expected context.");
-    expect(context.items.map((item) => item.id).sort()).toEqual([...decisionIds].sort());
-    expect(context.truncated).toBe(true);
-    expect(JSON.stringify(context).length).toBeLessThanOrEqual(24_000);
+    const pages = contextPages(fixture, { requestId: request.id });
+    expect(pages.length).toBeGreaterThan(1);
+    const items = pages.flatMap((page) => page.items);
+    expect(items.map((item) => item.id).sort()).toEqual([...decisionIds].sort());
+    expect(items.some((item) => item.textTruncated)).toBe(false);
+    for (const page of pages) expect(JSON.stringify(page).length).toBeLessThanOrEqual(24_000);
   });
 
-  it("keeps item text whole and trims existing Knowledge to the remaining budget, keeping archived before active", () => {
+  it("caps existing Knowledge on the first page, keeping archived before active, and pages the items after it", () => {
     const fixture = setup();
     const long = "y".repeat(1_400);
     const decisionIds = Array.from(
@@ -449,23 +456,21 @@ describe("Agent review context", () => {
       fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, status: "archived" });
     }
     const request = openReview(fixture);
-    const context = fixture.store.getAgentReviewContext({ requestId: request.id });
-    if (context.outcome !== "agent_review_context") throw new Error("Expected context.");
-    expect(context.items.map((item) => item.id).sort()).toEqual([...decisionIds].sort());
-    expect(context.items.map((item) => item.text)).toEqual(
-      Array.from({ length: 10 }, (_, index) => `${index}-${long}`),
-    );
-    expect(context.items.some((item) => item.textTruncated)).toBe(false);
-    const kept = context.existingKnowledge?.active?.decision ?? [];
+    const pages = contextPages(fixture, { requestId: request.id });
+    const items = pages.flatMap((page) => page.items);
+    expect(items.map((item) => item.id).sort()).toEqual([...decisionIds].sort());
+    expect(items.map((item) => item.text)).toEqual(Array.from({ length: 10 }, (_, index) => `${index}-${long}`));
+    expect(items.some((item) => item.textTruncated)).toBe(false);
+    const [context] = pages;
+    const kept = context!.existingKnowledge?.active?.decision ?? [];
     expect(kept.length).toBeGreaterThan(0);
-    expect(context.existingKnowledgeOmitted).toBeGreaterThan(0);
-    expect(kept.length + (context.existingKnowledgeOmitted ?? 0)).toBe(230);
-    expect(context.existingKnowledge?.archived?.decision).toHaveLength(20);
+    expect(context!.existingKnowledgeOmitted).toBeGreaterThan(0);
+    expect(kept.length + (context!.existingKnowledgeOmitted ?? 0)).toBe(230);
+    expect(context!.existingKnowledge?.archived?.decision).toHaveLength(20);
     expect(kept.every((title) => title.length <= 120)).toBe(true);
-    const titleWeight = 123;
-    const reservedGroupKeys = 60;
-    expect(JSON.stringify(context).length + titleWeight + reservedGroupKeys).toBeGreaterThan(24_000 - 200);
-    expect(JSON.stringify(context).length).toBeLessThanOrEqual(24_000);
+    expect(JSON.stringify(context!.existingKnowledge).length).toBeLessThanOrEqual(12_000);
+    expect(pages.slice(1).every((page) => page.existingKnowledge === undefined)).toBe(true);
+    for (const page of pages) expect(JSON.stringify(page).length).toBeLessThanOrEqual(24_000);
   });
 
   it("groups existing Knowledge titles by status and kind, newest first, without ids or repeated titles", () => {

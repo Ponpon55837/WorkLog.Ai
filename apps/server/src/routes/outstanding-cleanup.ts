@@ -96,10 +96,7 @@ export const outstandingCleanupRoutes: Route[] = [
       outstandingCleanupContextQuerySchema,
       ({ url, params }) => ({
         requestId: params.requestId,
-        itemPage: numberParam(url, "itemPage"),
-        sessionPage: numberParam(url, "sessionPage"),
-        itemPageSize: numberParam(url, "itemPageSize"),
-        sessionPageSize: numberParam(url, "sessionPageSize"),
+        cursor: textParam(url, "cursor"),
       }),
       ({ store }, input) => store.getOutstandingCleanupContext(input),
     ),

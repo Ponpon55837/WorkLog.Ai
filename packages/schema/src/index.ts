@@ -90,9 +90,15 @@ import {
 } from "./agent-page-limits.js";
 export { cursorSchema } from "./cursor.js";
 export {
+  CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT,
+  CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT,
   CLEANUP_REQUESTS_PAGE_LIMIT,
   KNOWLEDGE_ITEMS_PAGE_LIMIT,
+  LIGHTEST_CLEANUP_CONTEXT_ITEM,
+  LIGHTEST_CLEANUP_CONTEXT_SESSION,
   LIGHTEST_CLEANUP_REQUEST,
+  LIGHTEST_REVIEW_CONTEXT_ITEM,
+  REVIEW_CONTEXT_PAGE_LIMIT,
   LIGHTEST_KNOWLEDGE_ITEM,
   LIGHTEST_SESSION_DIGEST,
   SESSION_DIGESTS_PAGE_LIMIT,
@@ -1846,12 +1852,14 @@ export const agentReviewRequestQuerySchema = z.object({
   page: cleanupPageSchema,
   pageSize: z.number().int().min(1).max(20).default(5),
 });
-export const agentReviewContextQuerySchemaBase = z.object({
-  requestId: agentReviewIdSchema.optional(),
-  projectRoot: z.string().trim().min(1).max(1_000).optional(),
-  page: z.number().int().min(1).max(1_000_000).default(1),
-  pageSize: z.number().int().min(1).max(10).default(10),
-});
+/** A snapshot read by cursor only: each page is cut by the answer's budget, so it takes no page size. */
+export const agentReviewContextQuerySchemaBase = z
+  .object({
+    requestId: agentReviewIdSchema.optional(),
+    projectRoot: z.string().trim().min(1).max(1_000).optional(),
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+  })
+  .strict();
 export const agentReviewContextQuerySchema = agentReviewContextQuerySchemaBase.refine(
   (value) => Boolean(value.requestId || value.projectRoot),
   { message: "Provide requestId or projectRoot." },
@@ -1988,14 +1996,14 @@ export const agentReviewedKnowledgeQuerySchema = z
 
 export const agentReviewRequestIdSchema = z.object({ requestId: agentReviewIdSchema });
 export const outstandingCleanupRequestIdSchema = z.object({ requestId: cleanupIdSchema });
-export const outstandingCleanupContextQuerySchemaBase = z.object({
-  requestId: cleanupIdSchema.optional(),
-  projectRoot: z.string().trim().min(1).max(1_000).optional(),
-  itemPage: cleanupPageSchema,
-  sessionPage: cleanupPageSchema,
-  itemPageSize: z.number().int().min(1).max(5).optional(),
-  sessionPageSize: z.number().int().min(1).max(10).optional(),
-});
+/** A snapshot and its later Sessions read by cursor only: each page is cut by the answer's budget. */
+export const outstandingCleanupContextQuerySchemaBase = z
+  .object({
+    requestId: cleanupIdSchema.optional(),
+    projectRoot: z.string().trim().min(1).max(1_000).optional(),
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+  })
+  .strict();
 export const outstandingCleanupContextQuerySchema = outstandingCleanupContextQuerySchemaBase.refine(
   (value) => Boolean(value.requestId) !== Boolean(value.projectRoot),
   { message: "Provide exactly one of requestId or projectRoot." },

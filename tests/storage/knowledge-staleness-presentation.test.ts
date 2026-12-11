@@ -190,7 +190,7 @@ describe("Knowledge staleness flags with direct and area labels", () => {
     const request = store.requestAgentReview({ projectRoot: root, idempotencyKey: "review-1" });
     if (request.outcome !== "agent_review_request") throw new Error("Expected a request");
 
-    const page = store.getAgentReviewContext({ requestId: request.request.id, page: 1 });
+    const page = store.getAgentReviewContext({ requestId: request.request.id });
     if (page.outcome !== "agent_review_context") throw new Error("Expected context");
     const item = page.items.find((candidate) => candidate.id === id)!;
     expect(item.doubt?.possiblyStale).toEqual({

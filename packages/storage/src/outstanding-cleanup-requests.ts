@@ -63,10 +63,30 @@ export const REQUEST_SELECT = `SELECT r.id, r.project_id, r.status, r.requested_
  * index, `(project_id, requested_at DESC, walk_seq DESC)`. Without the name, the planner statistics chose between it, a
  * scan of the table and its other indexes.
  */
-export const LISTED_REQUESTS_SELECT = REQUEST_SELECT.replace(
-  /FROM outstanding_cleanup_requests r$/,
-  `FROM ${throughIndex("idx_outstanding_cleanup_requests_date", "r")}`,
-);
+const LISTED_REQUESTS = throughIndex("idx_outstanding_cleanup_requests_date", "r");
+
+/** The statuses the unique partial index holds: a project has at most one request in them. */
+const OPEN_STATUSES: readonly OutstandingCleanupRequestStatus[] = ["pending", "awaiting_review"];
+
+/**
+ * Where a list of requests filtered by `status` reads them, and the filter's SQL terms (binding the status, if any).
+ * An open status reads the open requests alone: at most one per project (the unique partial index), so the read costs
+ * O(log N) per project however many closed requests the project has. Any other filter reads the list index, where the
+ * project's requests are in list order.
+ */
+export function listedRequestsOf(status: OutstandingCleanupRequestStatus | undefined): {
+  from: string;
+  select: string;
+  terms: string;
+} {
+  const open = status !== undefined && OPEN_STATUSES.includes(status);
+  const from = open ? OPEN_CLEANUP_REQUESTS : LISTED_REQUESTS;
+  return {
+    from,
+    select: REQUEST_SELECT.replace(/FROM outstanding_cleanup_requests r$/, `FROM ${from}`),
+    terms: open ? `AND ${OPEN_CLEANUP_REQUEST} AND r.status = ?` : status ? "AND r.status = ?" : "",
+  };
+}
 
 /** A list's order of the requests, as the list index holds it. */
 export const LISTED_REQUESTS_ORDER = "ORDER BY r.requested_at DESC, r.walk_seq DESC";
@@ -108,7 +128,8 @@ const CLEANUP_REQUESTS_BY_REQUESTED: KeysetSpec<RequestRow> = {
  * One page of the requests of `projects` (one, or the tracked ones) in the list's order: each project is one seek of the
  * list index in key order and the projects are merged lazily, so a page reads its rows, its look-ahead row and one head
  * row per project, and its budget cuts it as it is read (`runKeysetMerged`): O(log N + k) per page, O(N + pages) for the
- * whole list. The cursor is bound to the scope and the status as resolved by the caller.
+ * whole list; an open status reads at most one request per project (`listedRequestsOf`). The cursor is bound to the
+ * scope and the status as resolved by the caller.
  */
 export function readCleanupRequestPage(
   db: DatabaseSync,
@@ -116,14 +137,14 @@ export function readCleanupRequestPage(
   scope: { projectId?: string; status?: OutstandingCleanupRequestStatus },
   request: Pick<KeysetRequest<RequestRow>, "cursor" | "limit" | "budget">,
 ): KeysetPage<RequestRow> | KeysetRefusal {
+  const listed = listedRequestsOf(scope.status);
   return runKeysetMerged<RequestRow, string>(
     db,
     CLEANUP_REQUESTS_BY_REQUESTED,
     { ...request, filter: keysetFilterOf(scope) },
     projects,
     (plan, projectId) => ({
-      sql: `${LISTED_REQUESTS_SELECT} WHERE r.project_id = ? ${scope.status ? "AND r.status = ?" : ""}
-            ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+      sql: `${listed.select} WHERE r.project_id = ? ${listed.terms} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [projectId, ...(scope.status ? [scope.status] : []), ...plan.whereParameters],
     }),
   );

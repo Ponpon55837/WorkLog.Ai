@@ -83,20 +83,22 @@ async function createViaWeb(page: Page, projectId: string): Promise<string> {
   return new URL(page.url()).searchParams.get("cleanupRequest") ?? "";
 }
 async function submit(request: APIRequestContext, requestId: string, evidenceId: string): Promise<void> {
-  const first = await request.get(`/api/outstanding-cleanup/requests/${requestId}/context`);
-  const context = (await first.json()) as Extract<
-    OutstandingCleanupContextResult,
-    { outcome: "outstanding_cleanup_context" }
-  >;
-  const ids = context.items.map((item) => item.id);
-  for (let page = 2; page <= context.itemPageInfo.totalPages; page++) {
-    const next = await request.get(`/api/outstanding-cleanup/requests/${requestId}/context?itemPage=${page}`);
-    ids.push(
-      ...(
-        (await next.json()) as Extract<OutstandingCleanupContextResult, { outcome: "outstanding_cleanup_context" }>
-      ).items.map((item) => item.id),
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const response = await request.get(
+      `/api/outstanding-cleanup/requests/${requestId}/context${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
     );
-  }
+    const context = (await response.json()) as Extract<
+      OutstandingCleanupContextResult,
+      { outcome: "outstanding_cleanup_context" }
+    >;
+    ids.push(...context.items.map((item) => item.id));
+    cursor =
+      context.completeness.state === "partial" && "nextCursor" in context.completeness
+        ? context.completeness.nextCursor
+        : undefined;
+  } while (cursor);
   const response = await request.post(`/api/outstanding-cleanup/requests/${requestId}/proposals`, {
     data: {
       requestId,
