@@ -11,7 +11,7 @@ import {
   type MetadataBackfillItem,
   type MetadataBackfillRequest,
 } from "../../packages/core/src/index.js";
-import { BACKFILL_CONTEXT_PAGE_LIMIT } from "../../packages/schema/src/index.js";
+import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "../../packages/schema/src/index.js";
 import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 type Store = Fixture["store"];
@@ -126,6 +126,35 @@ describe("work_preview_metadata_backfill by keyset cursor", () => {
       expect(sessionsOf(pages)).toEqual(web.items.map((item) => item.sessionId));
       for (const page of pages) for (const item of page.items) expect(item.gaps.length).toBeGreaterThan(0);
       expect(pages.at(-1)!.completeness).toEqual({ state: "complete" });
+      // The Web's totals come from the per-revision aggregate, its items from the walk: the two agree, malformed rows
+      // included, and `truncated` is the walk's look-ahead (more than `limit` follow, or not).
+      const walked = pages.flatMap((page) => page.items);
+      expect(web.truncated).toBe(false);
+      expect(web.totals).toEqual({
+        needsBackfill: walked.length,
+        changedFilesMissing: walked.filter((item) => item.gaps.includes("changed_files")).length,
+        verificationMissing: walked.filter((item) => item.verificationStatus === "not_supplied").length,
+        verificationNotRun: walked.filter((item) => item.verificationStatus === "not_run").length,
+      });
+      for (const limit of [walked.length, walked.length - 1]) {
+        const cut = f.store.previewMetadataBackfill({ ...(projectRoot ? { projectRoot } : {}), limit });
+        if (cut.outcome !== "backfill_preview") throw new Error(cut.outcome);
+        expect(cut.items.map((item) => item.sessionId)).toEqual(sessionsOf(pages).slice(0, limit));
+        expect(cut.truncated).toBe(limit < walked.length);
+      }
+    }
+  });
+
+  it("reads the Web's preview past one page of L, and says it is truncated only when more follow", () => {
+    const f = fixture();
+    seedGaps(f, BACKFILL_PREVIEW_PAGE_LIMIT * 2 + 5);
+    const walked = sessionsOf(readAll((cursor) => f.store.previewMetadataBackfillByCursor({ cursor })));
+    for (const limit of [BACKFILL_PREVIEW_PAGE_LIMIT + 1, walked.length - 1, walked.length, 500]) {
+      const web = f.store.previewMetadataBackfill({ limit });
+      if (web.outcome !== "backfill_preview") throw new Error(web.outcome);
+      expect(web.items.map((item) => item.sessionId)).toEqual(walked.slice(0, limit));
+      expect(web.truncated).toBe(limit < walked.length);
+      expect(web.totals.needsBackfill).toBe(walked.length);
     }
   });
 

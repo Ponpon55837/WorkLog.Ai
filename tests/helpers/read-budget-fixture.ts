@@ -53,6 +53,9 @@ export interface ReadBudgetFixture {
   outstandingWalkCursor: string;
   /** The second page of the cleanup requests of "Apiary", ten requests a page. */
   cleanupRequestCursor: string;
+  /** The second pages of the report synthesis and metadata backfill requests of "Apiary", ten requests a page. */
+  synthesisRequestCursor: string;
+  backfillRequestCursor: string;
   close(): void;
 }
 
@@ -173,6 +176,27 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
         projectId,
         limit: READ_BUDGET_PAGE_SIZE,
         cursor: cleanupRequestCursor,
+      }),
+  },
+  {
+    // A later page of the report synthesis requests: each with the count of its 100 source Sessions, not the list.
+    name: "synthesis.requests",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId, synthesisRequestCursor }) =>
+      store.listReportSynthesisRequestsByCursor({
+        projectId,
+        limit: READ_BUDGET_PAGE_SIZE,
+        cursor: synthesisRequestCursor,
+      }),
+  },
+  {
+    name: "backfill.requests",
+    items: READ_BUDGET_PAGE_SIZE,
+    run: ({ store, projectId, backfillRequestCursor }) =>
+      store.listMetadataBackfillRequestsByCursor({
+        projectId,
+        limit: READ_BUDGET_PAGE_SIZE,
+        cursor: backfillRequestCursor,
       }),
   },
   AGENT_READS_LIST_PATH,
@@ -592,6 +616,32 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
   const cleanupRequestCursor = secondPageCursor(
     store.listOutstandingCleanupRequestsForAgent({ projectId: project.id, limit: READ_BUDGET_PAGE_SIZE }),
   );
+  // Completed report synthesis and metadata backfill requests in proportion to the history size, each saving 100 source
+  // Session IDs (3,700 bytes of JSON): a page that read the lists instead of their counts goes over its byte budget.
+  const sources = JSON.stringify(
+    Array.from({ length: 100 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`),
+  );
+  const addSynthesisRequest = store.databaseHandle.prepare(
+    `INSERT INTO report_synthesis_requests (id, idempotency_key, scope_type, project_id, period, range_from, range_to,
+       status, requested_at, completed_at, source_session_ids_json)
+     VALUES (?, ?, 'project', ?, 'day', '2026-03-04', '2026-03-04', 'completed', ?, ?, ?)`,
+  );
+  const addBackfillRequest = store.databaseHandle.prepare(
+    `INSERT INTO metadata_backfill_requests (id, idempotency_key, scope_type, project_id, status, requested_at,
+       completed_at, source_session_ids_json)
+     VALUES (?, ?, 'project', ?, 'completed', ?, ?, ?)`,
+  );
+  for (let index = 0; index < Math.max(READ_BUDGET_PAGE_SIZE * 2 + 1, Math.floor(history / 2)); index += 1) {
+    const at = new Date(Date.UTC(2026, 2, 4, 0, 0, index)).toISOString();
+    addSynthesisRequest.run(`budget-synthesis-${index}`, `budget-synthesis-${index}`, project.id, at, at, sources);
+    addBackfillRequest.run(`budget-backfill-${index}`, `budget-backfill-${index}`, project.id, at, at, sources);
+  }
+  const synthesisRequestCursor = secondPageCursor(
+    store.listReportSynthesisRequestsByCursor({ projectId: project.id, limit: READ_BUDGET_PAGE_SIZE }),
+  );
+  const backfillRequestCursor = secondPageCursor(
+    store.listMetadataBackfillRequestsByCursor({ projectId: project.id, limit: READ_BUDGET_PAGE_SIZE }),
+  );
   return {
     store,
     root,
@@ -608,6 +658,8 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
     timelineCursor,
     outstandingWalkCursor,
     cleanupRequestCursor,
+    synthesisRequestCursor,
+    backfillRequestCursor,
     graphCursor,
     allGraphCursor,
     close() {

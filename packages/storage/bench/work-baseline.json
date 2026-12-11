@@ -838,10 +838,19 @@
     "metadata follow-up counts (after a write)": {
       "executions": 2,
       "rows": 2,
-      "bytes": 80,
+      "bytes": 88,
       "vmSteps": 716512,
       "changes": 0,
-      "appliesToUnits": 0
+      "appliesToUnits": 0,
+      "raised": [
+        {
+          "measure": "bytes",
+          "from": 80,
+          "to": 88,
+          "issue": "#699",
+          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
+        }
+      ]
     },
     "first read after 5,000 dirty documents": {
       "executions": 131482,
@@ -896,7 +905,7 @@
     "getContext with knowledge backlog (cold token)": {
       "executions": 59,
       "rows": 7597,
-      "bytes": 933443,
+      "bytes": 933451,
       "vmSteps": 864453,
       "changes": 0,
       "appliesToUnits": 6467648,
@@ -956,6 +965,13 @@
           "to": 7597,
           "issue": "#699",
           "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "bytes",
+          "from": 933443,
+          "to": 933451,
+          "issue": "#699",
+          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
         }
       ]
     },
@@ -1177,7 +1193,7 @@
     "getContext (paths, appliesTo-matched Knowledge, after a write)": {
       "executions": 126,
       "rows": 15983,
-      "bytes": 2204082,
+      "bytes": 2204090,
       "vmSteps": 1410525,
       "changes": 0,
       "appliesToUnits": 6685212,
@@ -1223,6 +1239,13 @@
           "to": 15983,
           "issue": "#699",
           "reason": "card 4: a context block reads its open report and backfill requests by keyset (per table: (project, no project) x (pending, processing) seeks and the database id for the cursor binding, in place of one scan of the newest 100 rows with their source ID lists; unscoped, one seek pair per tracked project); attention recovers stale requests without listing them; request rows carry walk_seq (migration 65)"
+        },
+        {
+          "measure": "bytes",
+          "from": 2204082,
+          "to": 2204090,
+          "issue": "#699",
+          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
         }
       ]
     },
@@ -1812,9 +1835,9 @@
       ]
     },
     "recall evaluator (snapshot + MCP recall/context)": {
-      "executions": 286,
-      "rows": 32750,
-      "bytes": 2444715,
+      "executions": 294,
+      "rows": 32757,
+      "bytes": 2366703,
       "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12951561,
@@ -2133,6 +2156,20 @@
           "to": 2366538,
           "issue": "#699",
           "reason": "card 4: migration 65 keeps idx_report_synthesis_requests_status (the stale-request recovery now seeks it through throughIndex) beside the new list index, so the upgraded file has one more index for the evaluator to read"
+        },
+        {
+          "measure": "executions",
+          "from": 286,
+          "to": 294,
+          "issue": "#699",
+          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
+        },
+        {
+          "measure": "rows",
+          "from": 32750,
+          "to": 32757,
+          "issue": "#699",
+          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
         }
       ]
     },
@@ -2202,10 +2239,10 @@
       ]
     },
     "previewMetadataBackfill": {
-      "executions": 2,
-      "rows": 1001,
-      "bytes": 786437,
-      "vmSteps": 363939,
+      "executions": 5,
+      "rows": 56,
+      "bytes": 41099,
+      "vmSteps": 19337,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -2215,6 +2252,13 @@
           "to": 786437,
           "issue": "#659",
           "reason": "fixture-root: root 20 -> 128 characters; difference = 1000 x 108. read-paths.bench.mjs puts the fixture under a 128-character root whatever os.tmpdir() is (was /tmp/wi-bench-XXXXXX), so the project paths in the returned rows and the appliesTo matching are longer; no product code changed (red team gates round 3, L4)"
+        },
+        {
+          "measure": "executions",
+          "from": 2,
+          "to": 5,
+          "issue": "#699",
+          "reason": "#699 card 4 follow-up: merge of the integration (card 2c); the request lists read counted sources (json_array_length) instead of the ID lists; the Web backfill preview reads its items by the keyset walk up to its limit and its totals from the per-revision follow-up aggregate, no longer loading every live tracked Session"
         }
       ]
     },

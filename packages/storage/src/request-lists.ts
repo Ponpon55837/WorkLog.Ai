@@ -54,7 +54,8 @@ const BACKFILL_REQUESTS_BY_REQUESTED: KeysetSpec<RequestKeyRow> = {
 };
 
 /**
- * Each request table's list: its spec, the columns its rows map from, its statuses, the index the list reads in key order (`(project_id, status,
+ * Each request table's list: its spec, the columns its rows map from (`counted`: the Agent's read, the count of the
+ * saved source Sessions in place of their JSON list, so no column grows with a request's period; read-budget.ts), its statuses, the index the list reads in key order (`(project_id, status,
  * requested_at DESC, walk_seq DESC)`) and the key index a read of one request seeks.
  */
 const REQUEST_LISTS = {
@@ -63,6 +64,9 @@ const REQUEST_LISTS = {
     columns: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.period, r.range_from, r.range_to, r.time_zone,
       r.calendar_json, r.calendar_key, r.status, r.requested_at, r.started_at, r.completed_at, r.failure_reason,
       r.source_session_ids_json, r.walk_seq`,
+    counted: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.period, r.range_from, r.range_to, r.time_zone,
+      r.calendar_key, r.status, r.requested_at, r.started_at, r.completed_at, r.failure_reason,
+      json_array_length(r.source_session_ids_json) AS source_session_count, r.walk_seq`,
     statuses: REPORT_SYNTHESIS_STATUSES,
     list: "idx_report_synthesis_requests_list",
     key: "sqlite_autoindex_report_synthesis_requests_1",
@@ -71,6 +75,9 @@ const REQUEST_LISTS = {
     spec: BACKFILL_REQUESTS_BY_REQUESTED,
     columns: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
       r.completed_at, r.failure_reason, r.source_session_ids_json, r.walk_seq`,
+    counted: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
+      r.completed_at, r.failure_reason, json_array_length(r.source_session_ids_json) AS source_session_count,
+      r.walk_seq`,
     statuses: METADATA_BACKFILL_REQUEST_STATUSES,
     list: "idx_metadata_backfill_requests_scope",
     key: "sqlite_autoindex_metadata_backfill_requests_1",
@@ -90,6 +97,8 @@ export interface RequestListScope {
   /** In place of `status`: several statuses, one partition each (a context block's open requests). */
   readonly statuses?: readonly string[];
   readonly requestId?: string;
+  /** Read the count of each request's source Sessions in place of their IDs (`REQUEST_LISTS`). */
+  readonly counted?: boolean;
   /** Conditions on each row the walk finds (the scope type, a report's period and dates), with their parameters. */
   readonly checks: readonly string[];
   readonly checkParameters: readonly SQLInputValue[];
@@ -134,7 +143,7 @@ export function readRequestPage<Row extends RequestKeyRow>(
     ...scope.checkFilter,
   });
   return runKeysetMerged<Row, Partition>(db, list.spec, { ...request, filter }, partitions, (plan, partition) => {
-    const select = `SELECT ${list.columns}, ${PROJECT_NAME_SQL("r")} AS project_name`;
+    const select = `SELECT ${scope.counted ? list.counted : list.columns}, ${PROJECT_NAME_SQL("r")} AS project_name`;
     if ("requestId" in partition) {
       const project = scope.projectId ? "r.project_id = ?" : `(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`;
       return {

@@ -63,6 +63,22 @@ export const READ_BUDGETS = {
   // with 36-character IDs at 40 and 400 requests: 9 rows and 1,296 bytes for 5 items, 24 rows and 3,651 bytes for 20
   // (157 bytes per item, 511 fixed); times 1.5 (`cleanup-request-cursor.test.ts`).
   "cleanup.requests": { rowsPerItem: 1, rowsPerPartition: 1, rowsFixed: 6, bytesPerItem: 240, bytesFixed: 800 },
+  // A later page of one project's report synthesis or metadata backfill requests, by cursor (#699 card 4). Closed form,
+  // not measured: every column the page reads has a bound the write paths keep, since a request carries the count of
+  // its source Sessions (json_array_length), never their list. Bytes are UTF-8 (at most 3 per UTF-16 unit) and 8 per
+  // integer, as the read probe counts them.
+  // - Rows: per item its row; fixed, one head row per status partition (5, the look-ahead among them), the data
+  //   version check, the scope check's three project rows (by id twice, by root once) and the database id. Stale
+  //   recovery reads the processing requests, none on a page read by these paths.
+  // - Bytes of a synthesis row, R = 1,704: id 36, idempotency key 300 characters (900), scope type 7, project id 36,
+  //   period 7, range ends 20, time zone 64, calendar key 67 ("c1:" and a SHA-256), status 10, three times 72, failure
+  //   reason 109 (the longest the service writes), the count and walk_seq 16, project name 120 characters (360).
+  // - Bytes of a backfill row, R = 1,543: the same without period, range, zone and calendar; failure reason 106.
+  // - Fixed bytes: 5 head rows (5R), three project rows of at most 3,980 bytes (id 36, name 360, root path 1,000
+  //   characters (3,000), status 12, three times 72, repository URL 500), the version check 16 and the database id 32.
+  // An imported row is checked for type, not length, so a file can hold longer text than these bounds.
+  "synthesis.requests": { rowsPerItem: 1, rowsFixed: 10, bytesPerItem: 1704, bytesFixed: 5 * 1704 + 3 * 3980 + 48 },
+  "backfill.requests": { rowsPerItem: 1, rowsFixed: 10, bytesPerItem: 1543, bytesFixed: 5 * 1543 + 3 * 3980 + 48 },
   "agentReads.list": {
     rowsPerItem: 1,
     rowsFixed: 12,

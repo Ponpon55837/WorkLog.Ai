@@ -2,7 +2,7 @@ import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
 import type { Completeness, Page, ScanCompleteness } from "./query-contract.js";
-import type { AnswerBudget, ListFrame } from "./agent-answer.js";
+import type { AnswerBudget, CountedSources, ListFrame } from "./agent-answer.js";
 
 export * from "./agent-answer.js";
 export * from "./applies-to.js";
@@ -1663,15 +1663,20 @@ export type ReportSynthesisRequestListQueryResult = ReportSynthesisRequestListRe
 export interface ReportSynthesisRequestCursorQuery extends Omit<ReportSynthesisRequestQuery, "limit"> {
   cursor?: string;
   limit?: number;
-  budget?: AnswerBudget<ReportSynthesisRequest>;
+  budget?: AnswerBudget<CountedSources<ReportSynthesisRequest>>;
 }
 
 /**
- * The requests newest first, `(requestedAt, walk_seq)` descending: a read that follows `completeness.nextCursor` lists
+ * The requests newest first, `(requestedAt, walk_seq)` descending, each with the count of its source Sessions in place
+ * of their IDs (the request's context reads them): a read that follows `completeness.nextCursor` lists
  * every request that stays in its filter exactly once (`requestedAt` is written once, `walk_seq` never changes).
  */
 export type ReportSynthesisRequestCursorResult =
-  | { outcome: "report_synthesis_requests"; items: ReportSynthesisRequest[]; completeness: Completeness }
+  | {
+      outcome: "report_synthesis_requests";
+      items: CountedSources<ReportSynthesisRequest>[];
+      completeness: Completeness;
+    }
   | { outcome: "invalid_cursor"; reason: string }
   | SkippedReportResult;
 
@@ -2243,12 +2248,16 @@ export type MetadataBackfillRequestListQueryResult = MetadataBackfillRequestList
 export interface MetadataBackfillRequestCursorQuery extends Omit<MetadataBackfillRequestQuery, "limit"> {
   cursor?: string;
   limit?: number;
-  budget?: AnswerBudget<MetadataBackfillRequest>;
+  budget?: AnswerBudget<CountedSources<MetadataBackfillRequest>>;
 }
 
 /** The requests newest first, `(requestedAt, walk_seq)` descending (as `ReportSynthesisRequestCursorResult`). */
 export type MetadataBackfillRequestCursorResult =
-  | { outcome: "metadata_backfill_requests"; items: MetadataBackfillRequest[]; completeness: Completeness }
+  | {
+      outcome: "metadata_backfill_requests";
+      items: CountedSources<MetadataBackfillRequest>[];
+      completeness: Completeness;
+    }
   | { outcome: "invalid_cursor"; reason: string }
   | ProjectIdSkippedResult;
 
@@ -3511,7 +3520,8 @@ export type OutstandingCleanupRequestListResult =
   | ProjectIdSkippedResult
   | KnowledgeCandidateSkippedResult;
 /**
- * The requests newest first, `(requestedAt, walk_seq)` descending: a read that follows `completeness.nextCursor` lists
+ * The requests newest first, `(requestedAt, walk_seq)` descending, each with the count of its source Sessions in place
+ * of their IDs (the request's context reads them): a read that follows `completeness.nextCursor` lists
  * every request that stays in its filter exactly once (`requestedAt` is written once). `project` names a scoped read's
  * project.
  */

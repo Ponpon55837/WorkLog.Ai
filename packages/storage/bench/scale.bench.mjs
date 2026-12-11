@@ -48,7 +48,7 @@ if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
 const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
 );
-const { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, countedSources, itemWeight, listFrameLength } = await import(
+const { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, itemWeight, listFrameLength } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
 );
 
@@ -168,7 +168,7 @@ function buildCases(context) {
   const countedAnswer = (outcome, shape) => ({
     capacity: AGENT_ANSWER_CHARACTERS,
     frame: () => listFrameLength(outcome, shape),
-    weigh: (request) => itemWeight(countedSources(request)),
+    weigh: (request) => itemWeight(request),
   });
   const synthesisAnswer = countedAnswer("report_synthesis_requests", KEYSET_CURSOR_SHAPES.synthesisRequests);
   const synthesisFirst = store.listReportSynthesisRequestsByCursor({
@@ -288,6 +288,7 @@ function buildCases(context) {
       // A cursor page of the report synthesis requests: one seek per status of the project through
       // idx_report_synthesis_requests_list, merged lazily; its requests and one look-ahead row, no count (#699 card 4).
       name: "synthesis.requests (next page)",
+      budget: "synthesis.requests",
       items: PAGE,
       run: () =>
         store.listReportSynthesisRequestsByCursor({
@@ -300,6 +301,7 @@ function buildCases(context) {
     {
       // The same for the metadata backfill requests, through idx_metadata_backfill_requests_scope (#699 card 4).
       name: "backfill.requests (next page)",
+      budget: "backfill.requests",
       items: PAGE,
       run: () =>
         store.listMetadataBackfillRequestsByCursor({

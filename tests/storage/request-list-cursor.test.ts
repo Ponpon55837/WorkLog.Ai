@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   AGENT_ANSWER_CHARACTERS,
   KEYSET_CURSOR_SHAPES,
-  countedSources,
   itemWeight,
   listFrameLength,
   type Completeness,
@@ -22,7 +21,7 @@ type Table = "report_synthesis_requests" | "metadata_backfill_requests";
 type Status = "completed" | "cancelled" | "failed";
 interface Listed {
   outcome: string;
-  items: Array<{ id: string; sourceSessionIds: string[] }>;
+  items: Array<{ id: string; sourceSessionCount: number }>;
   completeness: Completeness;
 }
 
@@ -77,7 +76,7 @@ function answerOf(table: Table) {
   return {
     capacity: AGENT_ANSWER_CHARACTERS,
     frame: () => listFrameLength(TABLES[table].outcome, TABLES[table].shape),
-    weigh: (request: { sourceSessionIds: string[] }) => itemWeight(countedSources(request)),
+    weigh: (request: { sourceSessionCount: number }) => itemWeight(request),
   };
 }
 
@@ -327,7 +326,7 @@ for (const table of Object.keys(TABLES) as Table[]) {
         expect(page.items.length).toBeGreaterThan(0);
         const sent = JSON.stringify({
           outcome: page.outcome,
-          items: page.items.map(countedSources),
+          items: page.items,
           completeness: page.completeness,
         });
         expect(sent.length).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);

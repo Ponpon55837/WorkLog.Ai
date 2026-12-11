@@ -379,7 +379,7 @@ function cleanupRequestsAnswer<Item>(page: {
 
 /**
  * The answer of a request list (`work_list_report_synthesis_requests`, `work_list_metadata_backfill_requests`), and with
- * no items its frame F. Each request carries the count of its source Sessions, not their IDs (`countedSources`).
+ * no items its frame F. Each request carries the count of its source Sessions, not their IDs (storage reads `json_array_length`, never the list).
  */
 function requestsAnswer<Item>(page: { outcome: string; items: Item[]; completeness: Completeness }) {
   return { outcome: page.outcome, items: page.items, completeness: page.completeness };
@@ -411,14 +411,14 @@ function backfillContextAnswer<Request>(page: {
 }
 
 /** The answer budget of a request list: B, its fixed frame (no project), and each request as the Agent reads it. */
-function requestListBudget<Request extends { sourceSessionIds: string[] }>(
+function requestListBudget(
   outcome: string,
   shape: (typeof KEYSET_CURSOR_SHAPES)["synthesisRequests" | "backfillRequests"],
 ) {
   return {
     capacity: AGENT_ANSWER_CHARACTERS,
     frame: () => listFrameLength(outcome, shape),
-    weigh: (request: Request) => itemWeight(countedSources(request)),
+    weigh: (request: unknown) => itemWeight(request),
   };
 }
 
@@ -1527,7 +1527,7 @@ export function createWorkIntelligenceMcpServer(
         budget: requestListBudget("report_synthesis_requests", KEYSET_CURSOR_SHAPES.synthesisRequests),
       });
       if (result.outcome !== "report_synthesis_requests") return result;
-      return requestsAnswer({ ...result, items: result.items.map(countedSources) });
+      return requestsAnswer(result);
     },
   });
 
@@ -1648,7 +1648,7 @@ export function createWorkIntelligenceMcpServer(
         budget: requestListBudget("metadata_backfill_requests", KEYSET_CURSOR_SHAPES.backfillRequests),
       });
       if (result.outcome !== "metadata_backfill_requests") return result;
-      return requestsAnswer({ ...result, items: result.items.map(countedSources) });
+      return requestsAnswer(result);
     },
   });
 
