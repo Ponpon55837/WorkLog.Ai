@@ -75,6 +75,23 @@ export function itemWeight(item: unknown): number {
   return serializedLength(item) + 1;
 }
 
+/**
+ * A request as an Agent reads it in a list or a context: the count of its saved source Sessions in place of their IDs.
+ * The IDs are an array as long as the request's period is busy, which no answer bound could hold for every item; the
+ * request's own context reads them, page by page.
+ */
+export type CountedSources<Request extends { sourceSessionIds: string[] }> = Omit<Request, "sourceSessionIds"> & {
+  sourceSessionCount: number;
+};
+
+/** `CountedSources` of one request. */
+export function countedSources<Request extends { sourceSessionIds: string[] }>(
+  request: Request,
+): CountedSources<Request> {
+  const { sourceSessionIds, ...rest } = request;
+  return { ...rest, sourceSessionCount: sourceSessionIds.length };
+}
+
 /** An outstanding item as an Agent reads it: with a read's project once at the top, its items drop the project fields. */
 export type AgentOutstandingItem = (OutstandingItem | Omit<OutstandingItem, "projectId" | "projectName">) & {
   textTruncated?: true;

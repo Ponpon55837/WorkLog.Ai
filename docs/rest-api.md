@@ -176,7 +176,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET      | `/api/search?q=...`                              | Work history search（與 MCP `work_recall` 同一個排序引擎，只查 Session，最多 20 筆；可帶 `from`／`to`）   |
 | GET      | `/api/backfill/metadata/preview?projectRoot=...` | 唯讀掃描 metadata 缺口                                                                 |
 | GET/POST | `/api/backfill/metadata-requests`                | 建立或查詢 Agent metadata 回補請求                                                     |
-| GET      | `/api/backfill/metadata-requests/:id/context`    | 取得受控 metadata 回補 context                                                         |
+| GET      | `/api/backfill/metadata-requests/:id/context`    | 取得受控 metadata 回補 context：`cursor?`、`limit?`（1–68）；依請求存下的順序列出仍有缺口的 Session，`completeness.nextCursor` 讀下一頁（1.8.0 起，取代 `limit` 1–500 與 `truncated`） |
 | POST     | `/api/backfill/metadata-requests/:id/cancel`     | 取消 pending／processing metadata 回補請求                                             |
 | GET      | `/api/imports/handoffs/preview`                  | 唯讀預覽 tracked 專案的歷史 handoff：`projectRoot`（必填）、`handoffDirectory`（預設 `.openspec/handoffs`）、可重複的 `excludePath`、`maxFiles`（1–500，預設 100）；列出每個檔案能否匯入與原因（具名管道等非一般檔案為 `excluded`／`not_regular_file`，不會被讀取；記錄的日期不在日曆上，或沒有日期而檔案修改時間超出 UTC 0000–9999 年時為 `excluded`／`invalid_date`，`detail` 引用那個日期或時間），不寫入資料 |
 | POST     | `/api/imports/handoffs`                          | 匯入預覽中勾選的 handoff：body 同預覽參數（`excludePaths` 為陣列），另加 `sourcePaths`（最多 500 個）；每個來源檔案以穩定 idempotency key 建立 Session，重試回傳 `already_imported` |

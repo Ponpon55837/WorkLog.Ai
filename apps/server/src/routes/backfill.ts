@@ -55,7 +55,11 @@ export const backfillRoutes: Route[] = [
     handler: validatedRoute(
       metadataBackfillRequestContextQuerySchema,
       "Invalid metadata backfill request context query.",
-      ({ url, params }) => ({ requestId: params.requestId, limit: numberParam(url, "limit") }),
+      ({ url, params }) => ({
+        requestId: params.requestId,
+        cursor: textParam(url, "cursor"),
+        limit: numberParam(url, "limit"),
+      }),
       ({ store }, data) => store.getMetadataBackfillContext(data),
     ),
   },

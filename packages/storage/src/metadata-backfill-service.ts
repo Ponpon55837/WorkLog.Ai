@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  CountedSources,
   CancelMetadataBackfillRequestResult,
   CreateMetadataBackfillRequestInput,
   CreateMetadataBackfillRequestResult,
@@ -8,10 +9,14 @@ import type {
   MetadataBackfillBatchResult,
   MetadataBackfillFailure,
   MetadataBackfillItem,
+  MetadataBackfillPreviewCursorQuery,
+  MetadataBackfillPreviewCursorResult,
   MetadataBackfillPreviewResult,
   MetadataBackfillRequest,
   MetadataBackfillRequestContextQuery,
   MetadataBackfillRequestContextQueryResult,
+  MetadataBackfillRequestCursorQuery,
+  MetadataBackfillRequestCursorResult,
   MetadataBackfillRequestListQueryResult,
   MetadataBackfillRequestQuery,
   MetadataBackfillSkipped,
@@ -22,6 +27,8 @@ import type {
   UpdateSessionMetadataResult,
   WorkSessionRecord,
 } from "@work-intelligence/core";
+import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
+import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
@@ -29,12 +36,14 @@ import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import type { SessionRow } from "./session-repository.js";
 import { throughIndex } from "./database-schema.js";
-import { requestListFrom } from "./query/request-list.js";
+import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
+import { keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
+import { OPEN_REQUEST_STATUSES, readRequestPage, type RequestListScope } from "./request-lists.js";
 import {
-  givenTrackedProject,
   perTrackedProject,
+  PROJECT_COLUMN_SQL,
   PROJECT_NAME_SQL,
-  TRACKED_PROJECT_SQL,
+  TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
 
 interface MetadataBackfillStoreReader {
@@ -47,6 +56,7 @@ interface MetadataBackfillStoreReader {
 
 type MetadataBackfillRequestRow = {
   id: string;
+  walk_seq: number;
   idempotency_key: string;
   scope_type: "all" | "project";
   project_id: string | null;
@@ -59,10 +69,19 @@ type MetadataBackfillRequestRow = {
   source_session_ids_json: string;
 };
 
+/** The Agent's read of a request (`REQUEST_LISTS` counted columns): the count of its source Sessions. */
+type CountedMetadataBackfillRequestRow = Omit<MetadataBackfillRequestRow, "source_session_ids_json"> & {
+  source_session_count: number;
+};
+
 type MetadataBackfillRow = SessionRow & {
+  walk_seq: number;
   project_root: string;
   raw_snapshot_count: number;
 };
+
+/** A Session of a request's saved list that still has a gap, with its position in that list. */
+type ContextRow = MetadataBackfillRow & { position: number };
 
 type MetadataBackfillTotals = Extract<MetadataBackfillPreviewResult, { outcome: "backfill_preview" }>["totals"];
 
@@ -71,7 +90,10 @@ type MetadataBackfillCountRow = {
   changed_files_missing: number;
   verification_missing: number;
   verification_not_run: number;
+  scanned_sessions: number;
 };
+
+type MetadataBackfillScan = MetadataBackfillTotals & { scannedSessions: number };
 
 /**
  * The live Sessions of the tracked projects (alias `s`), each tracked project id driving a seek of its live-Session
@@ -130,6 +152,32 @@ function metadataBackfillCandidateSql(alias: string): string {
   return `(${changedFilesMissing} = 1 OR ${verificationFalsy} = 1 OR ${verificationNotRun} = 1)`;
 }
 
+/**
+ * A Session with a gap (alias `s`) read from `from`, which binds its own parameters and ends in a condition: its row,
+ * its project's name and root and its raw snapshot count, each by key. The preview walk and a request's context read it.
+ */
+function backfillRowsSql(from: string): string {
+  return `SELECT s.*, ${PROJECT_COLUMN_SQL("s", "name")} AS project_name,
+      ${PROJECT_COLUMN_SQL("s", "root_path")} AS project_root,
+      (SELECT COUNT(*) FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)
+        AS raw_snapshot_count
+    ${from} AND ${metadataBackfillCandidateSql("s")}`;
+}
+
+/**
+ * A request's open gaps, in the order the request saved its Sessions. Mathematical rule: the key is a Session's position
+ * in the request's frozen list (`source_session_ids_json`, written once at the insert), unique and never changed, so a
+ * read that follows the cursor lists every Session that keeps a gap exactly once while others are filled between its
+ * pages. A walk: the Agent must reach every gap. The largest page is L (`BACKFILL_CONTEXT_PAGE_LIMIT`).
+ */
+const BACKFILL_CONTEXT_BY_POSITION: KeysetSpec<ContextRow> = {
+  ...KEYSET_CURSOR_SHAPES.backfillContext,
+  class: "walk",
+  columns: [{ sql: "position", direction: "asc", kind: "integer", read: (row) => row.position }],
+  defaultLimit: BACKFILL_CONTEXT_PAGE_LIMIT,
+  maxLimit: BACKFILL_CONTEXT_PAGE_LIMIT,
+};
+
 function parseJson<T>(value: string | null, fallback: T): T {
   if (!value) {
     return fallback;
@@ -143,6 +191,34 @@ function parseJson<T>(value: string | null, fallback: T): T {
 
 function toMetadataBackfillRequest(row: MetadataBackfillRequestRow): MetadataBackfillRequest {
   return {
+    ...metadataBackfillRequestFields(row),
+    sourceSessionIds: parseJson<string[]>(row.source_session_ids_json, []),
+  };
+}
+
+function toCountedMetadataBackfillRequest(
+  row: CountedMetadataBackfillRequestRow,
+): CountedSources<MetadataBackfillRequest> {
+  return { ...metadataBackfillRequestFields(row), sourceSessionCount: row.source_session_count };
+}
+
+/** The partitions and checks of a request list: the project and status seek, the scope type checked. */
+function requestListScope(options: MetadataBackfillRequestQuery): RequestListScope {
+  return {
+    projectId: options.projectId,
+    status: options.status,
+    requestId: options.requestId,
+    checks: options.scopeType ? ["r.scope_type = ?"] : [],
+    checkParameters: options.scopeType ? [options.scopeType] : [],
+    checkFilter: keysetFilterOf({ scopeType: options.scopeType }),
+  };
+}
+
+/** The fields both reads of a request map: every column but its source Sessions. */
+function metadataBackfillRequestFields(
+  row: Omit<MetadataBackfillRequestRow, "source_session_ids_json">,
+): Omit<MetadataBackfillRequest, "sourceSessionIds"> {
+  return {
     id: row.id,
     idempotencyKey: row.idempotency_key,
     scopeType: row.scope_type,
@@ -153,7 +229,6 @@ function toMetadataBackfillRequest(row: MetadataBackfillRequestRow): MetadataBac
     ...(row.started_at ? { startedAt: row.started_at } : {}),
     ...(row.completed_at ? { completedAt: row.completed_at } : {}),
     ...(row.failure_reason ? { failureReason: row.failure_reason } : {}),
-    sourceSessionIds: parseJson<string[]>(row.source_session_ids_json, []),
   };
 }
 
@@ -197,7 +272,7 @@ function toMetadataBackfillItem(
 }
 
 export class MetadataBackfillService {
-  private readonly followUpCounts: DataRevisionCache<MetadataBackfillTotals>;
+  private readonly followUpCounts: DataRevisionCache<MetadataBackfillScan>;
 
   public constructor(
     private readonly db: DatabaseSync,
@@ -211,6 +286,11 @@ export class MetadataBackfillService {
     return toMetadataBackfillItem(row, (sessionRow) => this.store.toSession(sessionRow));
   }
 
+  /**
+   * The Web's preview: the first `limit` Sessions with gaps (`readGapSessions`), `truncated` when more follow, and the
+   * totals and Sessions counted from the follow-up aggregate, computed once per data revision and scope and shared with
+   * the context block (`followUpScan`). No read here loads every Session.
+   */
   public previewMetadataBackfill(
     options: {
       projectRoot?: string;
@@ -233,47 +313,104 @@ export class MetadataBackfillService {
       projectId = project.id;
     }
 
-    const parameters = projectId ? [projectId] : [];
-    const scanned = this.db
-      .prepare(`SELECT COUNT(*) AS count ${liveTrackedSessionsSql(projectId !== undefined)}`)
-      .get(...parameters) as { count: number };
-    // Must stay equivalent to toMetadataBackfillItem, so malformed rows are not dropped before the mapper decides.
-    const candidate = metadataBackfillCandidateSql("s");
-    // Both walks read the Sessions in the order asked, so nothing is sorted. One project: its live Sessions through its
-    // index, after its row by key. Every project: every Session through the completion index, each one's project row
-    // by key. That join is a LEFT JOIN kept one by `IS` (an `=` would let SQLite make it inner): SQLite builds no Bloom
-    // filter for a LEFT JOIN, and for an inner one it built one over the projects only when the statistics made the
-    // Sessions look many. Cost: the Sessions walked, a project seek and the candidate test each.
-    const source = projectId
-      ? `${givenTrackedProject("idx_sessions_project_voided_completed", "s")} WHERE s.voided_at IS NULL`
-      : `${throughIndex("idx_sessions_completed", "s")}
-        LEFT JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")} ON tracked_project.id = s.project_id
-        WHERE s.voided_at IS NULL AND tracked_project.status IS 'tracked'`;
-    const rows = this.db
-      .prepare(
-        `SELECT s.*, tracked_project.name AS project_name, tracked_project.root_path AS project_root,
-           (SELECT COUNT(*) FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)
-             AS raw_snapshot_count
-         FROM ${source} AND ${candidate}
-         ORDER BY s.completed_at DESC, s.walk_seq DESC`,
-      )
-      .all(...(projectId ? [projectId, projectId] : [])) as MetadataBackfillRow[];
-    const allItems = rows.map((row) => this.toMetadataBackfillItem(row)).filter((item) => item.gaps.length > 0);
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 500);
-    const items = allItems.slice(0, limit);
-
+    const gaps = this.readGapSessions(projectId, limit);
+    const { scannedSessions, ...totals } = this.followUpScan(projectId);
     return {
       outcome: "backfill_preview",
       project,
-      scannedSessions: scanned.count,
-      truncated: allItems.length > limit,
-      items,
-      totals: {
-        needsBackfill: allItems.length,
-        changedFilesMissing: allItems.filter((item) => item.gaps.includes("changed_files")).length,
-        verificationMissing: allItems.filter((item) => item.verificationStatus === "not_supplied").length,
-        verificationNotRun: allItems.filter((item) => item.verificationStatus === "not_run").length,
+      scannedSessions,
+      truncated: gaps.more,
+      items: gaps.items,
+      totals,
+    };
+  }
+
+  /**
+   * The first `limit` Sessions with gaps, newest completion first, and whether more follow: the Agent's keyset walk
+   * (`readBackfillPreviewPage`) read page by page (each at most L) until `limit` items or the end. Its look-ahead row
+   * makes `more` exact. Cost: O(p log N + s) for p projects and s Sessions passed up to the last item's look-ahead,
+   * where this read used to load and test every live tracked Session.
+   */
+  private readGapSessions(
+    projectId: string | undefined,
+    limit: number,
+  ): { items: MetadataBackfillItem[]; more: boolean } {
+    const projects = projectId
+      ? [projectId]
+      : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id);
+    const filter = keysetFilterOf({ projectId });
+    const items: MetadataBackfillItem[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page = readBackfillPreviewPage<MetadataBackfillRow>(this.db, projects, backfillRowsSql, filter, {
+        cursor,
+        limit: Math.min(limit - items.length, BACKFILL_PREVIEW_PAGE_LIMIT),
+      });
+      // The cursor is this loop's own, read against the same filter, so it is never refused.
+      if ("outcome" in page) throw new Error(page.reason);
+      items.push(...page.items.map((row) => this.toMetadataBackfillItem(row)));
+      if (page.completeness.state === "complete") return { items, more: false };
+      if (items.length >= limit || !("nextCursor" in page.completeness)) return { items, more: true };
+      cursor = page.completeness.nextCursor;
+    }
+  }
+
+  /** The follow-up totals and the live tracked Sessions counted, one aggregate per data revision and scope. */
+  private followUpScan(projectId: string | undefined): MetadataBackfillScan {
+    return { ...this.followUpCounts.get(projectId ?? "", () => this.scanMetadataBackfillFollowUps(projectId)) };
+  }
+
+  /**
+   * The Agent's preview, by cursor (`readBackfillPreviewPage`): the tracked Sessions with gaps, newest completion first,
+   * each page cut by its answer's budget when one is given. No totals: they count a test of every Session, on every
+   * page, and go stale while the pages are read; `completeness` says whether more follow.
+   */
+  public previewMetadataBackfillByCursor(
+    options: MetadataBackfillPreviewCursorQuery = {},
+  ): MetadataBackfillPreviewCursorResult {
+    let project: { id: string; name: string } | undefined;
+    if (options.projectRoot) {
+      const decision = this.store.checkProjectRoot(options.projectRoot);
+      if (!decision.allowed || !decision.project) {
+        return {
+          outcome: "skipped",
+          projectRoot: decision.canonicalRoot,
+          projectStatus: decision.projectStatus,
+          reason: decision.reason ?? "Project recording is not enabled.",
+        };
+      }
+      project = { id: decision.project.id, name: decision.project.name };
+    }
+    const frame = project ? { project } : {};
+    const answer = options.budget;
+    const projects = project
+      ? [project.id]
+      : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id);
+    const page = readBackfillPreviewPage<MetadataBackfillRow>(
+      this.db,
+      projects,
+      backfillRowsSql,
+      keysetFilterOf({ projectId: project?.id }),
+      {
+        cursor: options.cursor,
+        limit: options.limit,
+        ...(answer
+          ? {
+              budget: {
+                capacity: answer.capacity - answer.frame(frame),
+                weigh: (row: MetadataBackfillRow) => answer.weigh(this.toMetadataBackfillItem(row)),
+              },
+            }
+          : {}),
       },
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    return {
+      outcome: "backfill_preview",
+      ...frame,
+      items: page.items.map((row) => this.toMetadataBackfillItem(row)),
+      completeness: page.completeness,
     };
   }
 
@@ -287,8 +424,13 @@ export class MetadataBackfillService {
       projectId = decision.project.id;
     }
     // Policy is checked above on every call; only the count is reused.
-    const totals = this.followUpCounts.get(projectId ?? "", () => this.scanMetadataBackfillFollowUps(projectId));
-    return { ...totals };
+    const scan = this.followUpScan(projectId);
+    return {
+      needsBackfill: scan.needsBackfill,
+      changedFilesMissing: scan.changedFilesMissing,
+      verificationMissing: scan.verificationMissing,
+      verificationNotRun: scan.verificationNotRun,
+    };
   }
 
   public createMetadataBackfillRequest(input: CreateMetadataBackfillRequestInput): CreateMetadataBackfillRequestResult {
@@ -427,62 +569,102 @@ export class MetadataBackfillService {
     });
   }
 
+  /** The newest requests with their source Session IDs (a first page of the list, without a budget), for the Web. */
   public listMetadataBackfillRequests(
     options: MetadataBackfillRequestQuery = {},
   ): MetadataBackfillRequestListQueryResult {
     this.repository.recoverStale();
-    if (options.projectId) {
-      const project = this.store.getProjectById(options.projectId);
-      if (!project) {
-        return {
-          outcome: "skipped",
-          projectId: options.projectId,
-          projectStatus: "unregistered",
-          reason: "Project is not registered.",
-        } satisfies ProjectIdSkippedResult;
-      }
-      const decision = this.store.checkProjectById(project.id);
-      if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: project.id,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        } satisfies ProjectIdSkippedResult;
-      }
-    }
+    const skipped = this.skippedScope(options.projectId);
+    if (skipped) return skipped;
+    const page = readRequestPage<MetadataBackfillRequestRow>(
+      this.db,
+      "metadata_backfill_requests",
+      requestListScope(options),
+      { limit: options.limit ?? 20 },
+    );
+    if ("outcome" in page) throw new Error("A first page has no cursor to refuse.");
+    return { outcome: "metadata_backfill_requests", requests: page.items.map(toMetadataBackfillRequest) };
+  }
 
-    const clauses = [`(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`];
-    const parameters: Array<string | number> = [];
-    if (options.scopeType) {
-      clauses.push("r.scope_type = ?");
-      parameters.push(options.scopeType);
-    }
-    if (options.projectId) {
-      clauses.push("r.project_id = ?");
-      parameters.push(options.projectId);
-    }
-    if (options.status) {
-      clauses.push("r.status = ?");
-      parameters.push(options.status);
-    }
-    if (options.requestId) {
-      clauses.push("r.id = ?");
-      parameters.push(options.requestId);
-    }
-    const limit = Math.min(Math.max(Math.trunc(options.limit ?? 20), 1), 100);
-    const rows = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${requestListFrom("metadata_backfill_requests", options)}
-         WHERE ${clauses.join(" AND ")}
-         ORDER BY r.requested_at DESC, r.id DESC
-         LIMIT ?`,
-      )
-      .all(...parameters, limit) as MetadataBackfillRequestRow[];
+  /** Puts requests whose Agent went silent back to pending (also before the attention list reads the table). */
+  public recoverStaleRequests(): void {
+    this.repository.recoverStale();
+  }
+
+  /**
+   * The newest open (pending or processing) requests a context block shows: those of the project (which the context checked) and of no project, or
+   * every tracked project's and no project's when none is given (`readRequestPage`, two partitions per project).
+   */
+  public listOpenMetadataBackfillRequests(projectId: string | undefined, limit: number): MetadataBackfillRequest[] {
+    this.repository.recoverStale();
+    const page = readRequestPage<MetadataBackfillRequestRow>(
+      this.db,
+      "metadata_backfill_requests",
+      {
+        projectId,
+        withNoProject: true,
+        statuses: OPEN_REQUEST_STATUSES,
+        checks: [],
+        checkParameters: [],
+        checkFilter: {},
+      },
+      { limit },
+    );
+    if ("outcome" in page) throw new Error("A first page has no cursor to refuse.");
+    return page.items.map(toMetadataBackfillRequest);
+  }
+
+  /**
+   * The requests newest first, by cursor (`readRequestPage`): each page cut by its answer's budget when one is given,
+   * no total. A project is checked first; the scope type is a check on each request the walk finds. A request carries
+   * the count of its source Sessions, not their IDs, so a page's read is bounded by the read budget `backfill.requests`.
+   */
+  public listMetadataBackfillRequestsByCursor(
+    options: MetadataBackfillRequestCursorQuery = {},
+  ): MetadataBackfillRequestCursorResult {
+    this.repository.recoverStale();
+    const skipped = this.skippedScope(options.projectId);
+    if (skipped) return skipped;
+    const answer = options.budget;
+    const page = readRequestPage<CountedMetadataBackfillRequestRow>(
+      this.db,
+      "metadata_backfill_requests",
+      { ...requestListScope(options), counted: true },
+      {
+        cursor: options.cursor,
+        limit: options.limit,
+        ...(answer
+          ? {
+              budget: {
+                capacity: answer.capacity - answer.frame({}),
+                weigh: (row: CountedMetadataBackfillRequestRow) => answer.weigh(toCountedMetadataBackfillRequest(row)),
+              },
+            }
+          : {}),
+      },
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
     return {
       outcome: "metadata_backfill_requests",
-      requests: rows.map(toMetadataBackfillRequest),
+      items: page.items.map(toCountedMetadataBackfillRequest),
+      completeness: page.completeness,
+    };
+  }
+
+  /** A list's project scope refused (unregistered, or not tracked for recording), or undefined when it may be read. */
+  private skippedScope(projectId: string | undefined): ProjectIdSkippedResult | undefined {
+    if (!projectId) return undefined;
+    const project = this.store.getProjectById(projectId);
+    if (!project) {
+      return { outcome: "skipped", projectId, projectStatus: "unregistered", reason: "Project is not registered." };
+    }
+    const decision = this.store.checkProjectById(project.id);
+    if (decision.allowed && decision.project) return undefined;
+    return {
+      outcome: "skipped",
+      projectId: project.id,
+      projectStatus: decision.projectStatus,
+      reason: decision.reason ?? "Project recording is not enabled.",
     };
   }
 
@@ -555,6 +737,16 @@ export class MetadataBackfillService {
     return { outcome: "metadata_backfill_request_cancelled", duplicate: false, request: nextRequest };
   }
 
+  /**
+   * A request's open gaps, by cursor (`BACKFILL_CONTEXT_BY_POSITION`): its saved Sessions, from the cursor's position on,
+   * each looked up by key and kept while it is live, in a tracked project (the request's, for a project request) and
+   * still has a gap; each page cut by its answer's budget when one is given (its frame is the request, as this read
+   * leaves it). Known algorithm: keyset paging on the position, next-fit: a page parses the frozen list once and seeks
+   * the Sessions from its cursor to its look-ahead row, O(n + s log N) for a list of n and s Sessions passed.
+   *
+   * A page with a gap moves a pending request to processing. A read from the start that finds none completes the
+   * request: a cursor page sees only what follows its position, so it completes nothing.
+   */
   public getMetadataBackfillContext(
     options: MetadataBackfillRequestContextQuery,
   ): MetadataBackfillRequestContextQueryResult {
@@ -570,7 +762,6 @@ export class MetadataBackfillService {
       return { outcome: "not_found", requestId: options.requestId };
     }
 
-    const project = row.project_id ? this.store.getProjectById(row.project_id) : undefined;
     if (row.project_id) {
       const decision = this.store.checkProjectById(row.project_id);
       if (!decision?.allowed || !decision.project) {
@@ -591,48 +782,81 @@ export class MetadataBackfillService {
         reason: "這筆 metadata 回補請求已取消；請由使用者重新建立請求後再處理。",
       };
     }
-    const preview = this.previewMetadataBackfill({ projectRoot: project?.rootPath, limit: 500 });
-    if (preview.outcome !== "backfill_preview") {
-      return preview;
-    }
-    const sourceSessionSet = new Set(request.sourceSessionIds);
-    const currentItems = preview.items.filter((item) => sourceSessionSet.has(item.sessionId));
-    const currentSessionSet = new Set(currentItems.map((item) => item.sessionId));
-    const resolvedSessionIds = request.sourceSessionIds.filter((sessionId) => !currentSessionSet.has(sessionId));
 
-    if (request.status === "pending" && currentItems.length > 0) {
-      const startedAt = nowIso();
+    const now = nowIso();
+    // The frame holds the request as this read leaves it: a pending one may become processing, with its start time.
+    const framed: MetadataBackfillRequest =
+      request.status === "pending" ? { ...request, status: "processing", startedAt: now } : request;
+    const answer = options.budget;
+    const lookup = this.db.prepare(
+      backfillRowsSql(`FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
+        WHERE s.id = ? AND s.voided_at IS NULL AND ${PROJECT_COLUMN_SQL("s", "status")} = 'tracked'
+        ${row.project_id ? "AND s.project_id = ?" : ""}`),
+    );
+    const projectParameter = row.project_id ? [row.project_id] : [];
+    const sourceSessionIds = request.sourceSessionIds;
+    const page = runKeysetRows<ContextRow>(
+      this.db,
+      BACKFILL_CONTEXT_BY_POSITION,
+      {
+        cursor: options.cursor,
+        limit: options.limit,
+        filter: keysetFilterOf({ requestId: request.id }),
+        ...(answer
+          ? {
+              budget: {
+                capacity: answer.capacity - answer.frame({ request: framed }),
+                weigh: (gap: ContextRow) => answer.weigh(this.toMetadataBackfillItem(gap)),
+              },
+            }
+          : {}),
+      },
+      function* (plan) {
+        const after = plan.from?.[0];
+        for (
+          let position = typeof after === "number" ? after + 1 : 0;
+          position < sourceSessionIds.length;
+          position += 1
+        ) {
+          const gap = lookup.get(sourceSessionIds[position]!, ...projectParameter) as MetadataBackfillRow | undefined;
+          if (gap) yield { ...gap, position };
+        }
+      },
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+
+    if (request.status === "pending" && page.items.length > 0) {
       runImmediateSqlTransaction(this.db, () =>
         this.db
           .prepare(
             "UPDATE metadata_backfill_requests SET status = 'processing', started_at = ? WHERE id = ? AND status = 'pending'",
           )
-          .run(startedAt, request.id),
+          .run(now, request.id),
       );
       request.status = "processing";
-      request.startedAt = startedAt;
+      request.startedAt = now;
     }
-    if ((request.status === "pending" || request.status === "processing") && currentItems.length === 0) {
-      const completedAt = nowIso();
+    if (
+      (request.status === "pending" || request.status === "processing") &&
+      options.cursor === undefined &&
+      page.items.length === 0
+    ) {
       runImmediateSqlTransaction(this.db, () =>
         this.db
           .prepare(
             "UPDATE metadata_backfill_requests SET status = 'completed', completed_at = ?, failure_reason = NULL WHERE id = ?",
           )
-          .run(completedAt, request.id),
+          .run(now, request.id),
       );
       request.status = "completed";
-      request.completedAt = completedAt;
+      request.completedAt = now;
     }
 
-    const limit = Math.min(Math.max(Math.trunc(options.limit ?? 100), 1), 500);
     return {
       outcome: "metadata_backfill_context",
       request,
-      items: currentItems.slice(0, limit),
-      resolvedSessionIds,
-      sourceSessionIds: request.sourceSessionIds,
-      truncated: currentItems.length > limit,
+      items: page.items.map((gap) => this.toMetadataBackfillItem(gap)),
+      completeness: page.completeness,
     };
   }
 
@@ -710,10 +934,17 @@ export class MetadataBackfillService {
 
     let remainingItems: MetadataBackfillItem[] | undefined;
     if (request) {
-      const context = this.getMetadataBackfillContext({ requestId: request.id, limit: 500 });
+      // Every open gap of the request, page after page; the first page, from the start, completes a request with none.
+      let context = this.getMetadataBackfillContext({ requestId: request.id });
       if (context.outcome === "metadata_backfill_context") {
         request = context.request;
-        remainingItems = context.items;
+        remainingItems = [...context.items];
+        while (context.outcome === "metadata_backfill_context" && context.completeness.state === "partial") {
+          const cursor = "nextCursor" in context.completeness ? context.completeness.nextCursor : undefined;
+          if (cursor === undefined) break;
+          context = this.getMetadataBackfillContext({ requestId: request.id, cursor });
+          if (context.outcome === "metadata_backfill_context") remainingItems.push(...context.items);
+        }
       }
     }
 
@@ -728,7 +959,7 @@ export class MetadataBackfillService {
     };
   }
 
-  private scanMetadataBackfillFollowUps(projectId: string | undefined): MetadataBackfillTotals {
+  private scanMetadataBackfillFollowUps(projectId: string | undefined): MetadataBackfillScan {
     const parameters = projectId ? [projectId] : [];
     const changedFilesMissing = changedFilesMetadataMissingSql("s");
     const verificationFalsy = verificationValueFalsySql("s");
@@ -741,7 +972,8 @@ export class MetadataBackfillService {
           `COALESCE(SUM(CASE WHEN ${needsBackfill} THEN 1 ELSE 0 END), 0) AS needs_backfill, ` +
           `COALESCE(SUM(CASE WHEN ${changedFilesMissing} = 1 THEN 1 ELSE 0 END), 0) AS changed_files_missing, ` +
           `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationMissing} = 1 THEN 1 ELSE 0 END), 0) AS verification_missing, ` +
-          `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationNotRun} = 1 THEN 1 ELSE 0 END), 0) AS verification_not_run ` +
+          `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationNotRun} = 1 THEN 1 ELSE 0 END), 0) AS verification_not_run, ` +
+          "COUNT(*) AS scanned_sessions " +
           liveTrackedSessionsSql(projectId !== undefined),
       )
       .get(...parameters) as MetadataBackfillCountRow;
@@ -750,6 +982,7 @@ export class MetadataBackfillService {
       changedFilesMissing: row.changed_files_missing,
       verificationMissing: row.verification_missing,
       verificationNotRun: row.verification_not_run,
+      scannedSessions: row.scanned_sessions,
     };
   }
 }

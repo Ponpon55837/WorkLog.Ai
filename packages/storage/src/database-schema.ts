@@ -231,9 +231,15 @@ export const NAMED_READ_INDEXES = {
     table: "report_synthesis_requests",
     sql: "CREATE INDEX idx_report_synthesis_requests_status ON report_synthesis_requests(status, requested_at DESC)",
   },
+  idx_report_synthesis_requests_list: {
+    table: "report_synthesis_requests",
+    sql: `CREATE INDEX idx_report_synthesis_requests_list
+        ON report_synthesis_requests(project_id, status, requested_at DESC, walk_seq DESC)`,
+  },
   idx_metadata_backfill_requests_scope: {
     table: "metadata_backfill_requests",
-    sql: "CREATE INDEX idx_metadata_backfill_requests_scope ON metadata_backfill_requests(project_id, status, requested_at DESC)",
+    sql: `CREATE INDEX idx_metadata_backfill_requests_scope
+        ON metadata_backfill_requests(project_id, status, requested_at DESC, walk_seq DESC)`,
   },
   idx_metadata_backfill_requests_status: {
     table: "metadata_backfill_requests",

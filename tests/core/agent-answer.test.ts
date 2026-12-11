@@ -4,6 +4,7 @@ import {
   KEYSET_CURSOR_SHAPES,
   LIGHTEST_OUTSTANDING_ITEM,
   OUTSTANDING_ITEMS_PAGE_LIMIT,
+  countedSources,
   cursorLength,
   itemWeight,
   listFrameLength,
@@ -59,5 +60,13 @@ describe("widestCompleteness", () => {
     // Any real count is no wider than the widest integer the bound writes.
     const real = { window: "a.window", examined: 9_007_199_254_740_991, limit: 1 };
     expect(serializedLength({ ...one, unresumable: real })).toBeLessThanOrEqual(serializedLength(one));
+  });
+});
+
+describe("countedSources", () => {
+  it("answers a request's Session count in place of its IDs and keeps every other field", () => {
+    const request = { id: "r1", status: "pending", sourceSessionIds: ["s1", "s2", "s3"] };
+    expect(countedSources(request)).toEqual({ id: "r1", status: "pending", sourceSessionCount: 3 });
+    expect(countedSources({ id: "r2", sourceSessionIds: [] })).toEqual({ id: "r2", sourceSessionCount: 0 });
   });
 });

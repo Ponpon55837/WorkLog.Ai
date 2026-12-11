@@ -48,6 +48,7 @@ const WALK_READERS: Readonly<Record<string, string>> = {
   "session-walk.ts": "Session IDs for a walk that must reach every Session (no screen; tests and sweeps)",
   "outstanding-item-service.ts": "item IDs for select-all; the Web collects them into a set",
   "session-links.ts": "a Session's links, shown in the order they were linked",
+  "metadata-backfill-service.ts": "a backfill request's open gaps, by position in the request's saved Session list",
   "session-repository.ts":
     "a report request's saved sources, in the order the request saved them (positions never move)",
 };
@@ -61,6 +62,7 @@ const EXHAUSTIVE_READERS = [
   "agent-review-service.ts",
   "outstanding-cleanup-service.ts",
   "database-maintenance.ts",
+  "metadata-backfill-service.ts",
 ];
 
 describe("keyset callers", () => {
@@ -69,6 +71,9 @@ describe("keyset callers", () => {
   it("finds every spec with a class", () => {
     expect(specs.map((spec) => spec.name).sort()).toEqual(
       [
+        "BACKFILL_CONTEXT_BY_POSITION",
+        "BACKFILL_PREVIEW_BY_COMPLETED",
+        "BACKFILL_REQUESTS_BY_REQUESTED",
         "CANDIDATES_BY_CREATED",
         "CANDIDATES_BY_DECIDED",
         "CLEANUP_REQUESTS_BY_REQUESTED",
@@ -86,6 +91,7 @@ describe("keyset callers", () => {
         "SESSIONS_BY_COMPLETED",
         "SESSIONS_BY_WALK",
         "SESSION_LINKS_BY_WALK",
+        "SYNTHESIS_REQUESTS_BY_REQUESTED",
         "TIMELINE_STREAM",
       ].sort(),
     );
@@ -139,6 +145,8 @@ describe("keyset callers", () => {
       "session_links",
       "evidence",
       "outstanding_cleanup_requests",
+      "report_synthesis_requests",
+      "metadata_backfill_requests",
     ];
     const offenders = storageFiles.flatMap(({ path, text }) =>
       stamped

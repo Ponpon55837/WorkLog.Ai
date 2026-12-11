@@ -12,6 +12,8 @@ import {
 } from "@work-intelligence/core";
 import type {
   CancelReportSynthesisRequestResult,
+  CountedSources,
+  SkippedReportResult,
   CreateReportSynthesisRequestInput,
   CreateReportSynthesisRequestResult,
   DeleteReportSummaryResult,
@@ -29,6 +31,8 @@ import type {
   ReportSynthesisContextResult,
   ReportSynthesisRequest,
   ReportSynthesisRequestDetailResult,
+  ReportSynthesisRequestCursorQuery,
+  ReportSynthesisRequestCursorResult,
   ReportSynthesisRequestListQueryResult,
   ReportSynthesisRequestLookupResult,
   ReportSynthesisRequestQuery,
@@ -59,7 +63,8 @@ import {
   SESSION_TITLE_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
-import { requestListFrom } from "./query/request-list.js";
+import { OPEN_REQUEST_STATUSES, readRequestPage, type RequestListScope } from "./request-lists.js";
+import { keysetFilterOf } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
 import {
   REPORT_GROUP_COLUMNS,
@@ -94,6 +99,7 @@ interface ReportSynthesisStoreReader {
 
 type ReportSynthesisRequestRow = {
   id: string;
+  walk_seq: number;
   idempotency_key: string;
   scope_type: "all" | "project";
   project_id: string | null;
@@ -113,6 +119,11 @@ type ReportSynthesisRequestRow = {
   failure_reason: string | null;
   source_session_ids_json: string;
 };
+
+type ReportSynthesisRequestKeyFields = Omit<ReportSynthesisRequestRow, "calendar_json" | "source_session_ids_json">;
+
+/** The Agent's read of a request (`REQUEST_LISTS` counted columns): the count of its source Sessions, no calendar. */
+type CountedReportSynthesisRequestRow = ReportSynthesisRequestKeyFields & { source_session_count: number };
 
 type ReportSummaryRow = {
   id: string;
@@ -272,7 +283,10 @@ function compareNewestFirst(left: ReportSummaryRow, right: ReportSummaryRow): nu
   );
 }
 
-function toReportSynthesisRequest(row: ReportSynthesisRequestRow): ReportSynthesisRequest {
+/** The fields both reads of a request map: every column but its source Sessions. */
+function reportSynthesisRequestFields(
+  row: ReportSynthesisRequestKeyFields,
+): Omit<ReportSynthesisRequest, "sourceSessionIds"> {
   return {
     id: row.id,
     idempotencyKey: row.idempotency_key,
@@ -288,8 +302,20 @@ function toReportSynthesisRequest(row: ReportSynthesisRequestRow): ReportSynthes
     ...(row.started_at ? { startedAt: row.started_at } : {}),
     ...(row.completed_at ? { completedAt: row.completed_at } : {}),
     ...(row.failure_reason ? { failureReason: row.failure_reason } : {}),
+  };
+}
+
+function toReportSynthesisRequest(row: ReportSynthesisRequestRow): ReportSynthesisRequest {
+  return {
+    ...reportSynthesisRequestFields(row),
     sourceSessionIds: parseJson<string[]>(row.source_session_ids_json, []),
   };
+}
+
+function toCountedReportSynthesisRequest(
+  row: CountedReportSynthesisRequestRow,
+): CountedSources<ReportSynthesisRequest> {
+  return { ...reportSynthesisRequestFields(row), sourceSessionCount: row.source_session_count };
 }
 
 function toReportSummary(row: ReportSummaryRow, isCurrent: boolean): ReportSummary {
@@ -327,8 +353,51 @@ export class ReportSynthesisService {
     private readonly repository: ReportSynthesisRequestRepository,
   ) {}
 
-  private recoverStaleReportSynthesisRequests(): void {
+  /** Puts requests whose Agent went silent back to pending (also before the attention list reads the table). */
+  public recoverStaleReportSynthesisRequests(): void {
     this.repository.recoverStale();
+  }
+
+  /** A list's project scope refused (unregistered, or not tracked for reports), or undefined when it may be read. */
+  private skippedScope(projectId: string | undefined): SkippedReportResult | undefined {
+    if (!projectId) return undefined;
+    const project = this.store.getProjectById(projectId);
+    if (!project) {
+      return { outcome: "skipped", projectId, projectStatus: "unregistered", reason: "Project is not registered." };
+    }
+    const decision = this.store.checkProjectById(project.id);
+    if (decision.allowed && decision.project) return undefined;
+    return {
+      outcome: "skipped",
+      projectId: project.id,
+      projectStatus: decision.projectStatus,
+      reason: decision.reason ?? "Project reporting is not enabled for this tracking state.",
+    };
+  }
+
+  /** The partitions and checks of a request list: the project and status seek, the scope and report dates checked. */
+  private requestListScope(options: ReportSynthesisRequestQuery): RequestListScope {
+    const checks: string[] = [];
+    const checkParameters: Array<string | number> = [];
+    if (options.scopeType) {
+      checks.push("r.scope_type = ?");
+      checkParameters.push(options.scopeType);
+    }
+    addSynthesisRangeFilter(options, "r", checks, checkParameters);
+    return {
+      projectId: options.projectId,
+      status: options.status,
+      requestId: options.requestId,
+      checks,
+      checkParameters,
+      checkFilter: keysetFilterOf({
+        scopeType: options.scopeType,
+        period: options.period,
+        date: options.date,
+        from: options.from,
+        to: options.to,
+      }),
+    };
   }
 
   private readRequest(requestId: string): ReportSynthesisRequestRow | undefined {
@@ -560,61 +629,80 @@ export class ReportSynthesisService {
     });
   }
 
+  /** The newest requests with their source Session IDs (a first page of the list, without a budget), for the Web. */
   public listReportSynthesisRequests(options: ReportSynthesisRequestQuery = {}): ReportSynthesisRequestListQueryResult {
     this.recoverStaleReportSynthesisRequests();
-    if (options.projectId) {
-      const project = this.store.getProjectById(options.projectId);
-      if (!project) {
-        return {
-          outcome: "skipped",
-          projectId: options.projectId,
-          projectStatus: "unregistered",
-          reason: "Project is not registered.",
-        };
-      }
-      const decision = this.store.checkProjectById(project.id);
-      if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: project.id,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project reporting is not enabled for this tracking state.",
-        };
-      }
-    }
+    const skipped = this.skippedScope(options.projectId);
+    if (skipped) return skipped;
+    const page = readRequestPage<ReportSynthesisRequestRow>(
+      this.db,
+      "report_synthesis_requests",
+      this.requestListScope(options),
+      { limit: options.limit ?? 20 },
+    );
+    if ("outcome" in page) throw new Error("A first page has no cursor to refuse.");
+    return { outcome: "report_synthesis_requests", requests: page.items.map(toReportSynthesisRequest) };
+  }
 
-    const clauses = [`(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`];
-    const parameters: Array<string | number> = [];
-    if (options.projectId) {
-      clauses.push("r.project_id = ?");
-      parameters.push(options.projectId);
-    }
-    if (options.scopeType) {
-      clauses.push("r.scope_type = ?");
-      parameters.push(options.scopeType);
-    }
-    if (options.requestId) {
-      clauses.push("r.id = ?");
-      parameters.push(options.requestId);
-    }
-    if (options.status) {
-      clauses.push("r.status = ?");
-      parameters.push(options.status);
-    }
-    addSynthesisRangeFilter(options, "r", clauses, parameters);
-    const limit = Math.min(Math.max(Math.trunc(options.limit ?? 20), 1), 100);
-    const rows = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${requestListFrom("report_synthesis_requests", options)}
-         WHERE ${clauses.join(" AND ")}
-         ORDER BY r.requested_at DESC, r.id DESC
-         LIMIT ?`,
-      )
-      .all(...parameters, limit) as ReportSynthesisRequestRow[];
+  /**
+   * The newest open (pending or processing) requests a context block shows: those of the project (which the context checked) and of no project, or
+   * every tracked project's and no project's when none is given. Two partitions per project (`readRequestPage`), not
+   * one per status, and `limit` rows.
+   */
+  public listOpenReportSynthesisRequests(projectId: string | undefined, limit: number): ReportSynthesisRequest[] {
+    this.recoverStaleReportSynthesisRequests();
+    const page = readRequestPage<ReportSynthesisRequestRow>(
+      this.db,
+      "report_synthesis_requests",
+      {
+        projectId,
+        withNoProject: true,
+        statuses: OPEN_REQUEST_STATUSES,
+        checks: [],
+        checkParameters: [],
+        checkFilter: {},
+      },
+      { limit },
+    );
+    if ("outcome" in page) throw new Error("A first page has no cursor to refuse.");
+    return page.items.map(toReportSynthesisRequest);
+  }
+
+  /**
+   * The requests newest first, by cursor (`readRequestPage`): each page cut by its answer's budget when one is given,
+   * no total. A project is checked first; the report filters are checks on each request the walk finds. A request
+   * carries the count of its source Sessions (`json_array_length`), not their IDs: no column it reads grows with the
+   * request's period, so a page's read is bounded by the read budget `synthesis.requests` (read-budget.ts).
+   */
+  public listReportSynthesisRequestsByCursor(
+    options: ReportSynthesisRequestCursorQuery = {},
+  ): ReportSynthesisRequestCursorResult {
+    this.recoverStaleReportSynthesisRequests();
+    const skipped = this.skippedScope(options.projectId);
+    if (skipped) return skipped;
+    const answer = options.budget;
+    const page = readRequestPage<CountedReportSynthesisRequestRow>(
+      this.db,
+      "report_synthesis_requests",
+      { ...this.requestListScope(options), counted: true },
+      {
+        cursor: options.cursor,
+        limit: options.limit,
+        ...(answer
+          ? {
+              budget: {
+                capacity: answer.capacity - answer.frame({}),
+                weigh: (row: CountedReportSynthesisRequestRow) => answer.weigh(toCountedReportSynthesisRequest(row)),
+              },
+            }
+          : {}),
+      },
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
     return {
       outcome: "report_synthesis_requests",
-      requests: rows.map(toReportSynthesisRequest),
+      items: page.items.map(toCountedReportSynthesisRequest),
+      completeness: page.completeness,
     };
   }
 
