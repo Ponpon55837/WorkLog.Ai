@@ -68,6 +68,36 @@
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
         }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 35,
+          "to": 11,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line bd6122f1 against it merged with #699 card 3b. A cursor page of the report context now reads its sources by keyset on the request's saved position and reads only the page's k+1 rows (k = 24 sources, one look-ahead). 35 -> 11 = 35 - 20 (the period report block, 15 statements run 20 times, no longer computed on a cursor page: it is on the first page only) - 3 (the old source reads: COUNT(*) over the saved list, the ORDER BY ids.key LIMIT ? OFFSET ? list, SUM(LENGTH(rs.content)) for the handoff total) - 1 (SELECT * FROM projects WHERE id = ?, 2 -> 1) - 1 (snapshot sources, 2 -> 1) - 1 (evidence, 2 -> 1) + 1 (SELECT database_id FROM change_revisions LIMIT 1: the next-page cursor) + 1 (the keyset page)."
+        },
+        {
+          "measure": "rows",
+          "from": 4983,
+          "to": 54,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line bd6122f1 against it merged with #699 card 3b. The keyset page reads k+1 = 25 rows instead of sorting the whole saved list. 4983 -> 54 = 4983 - 3081 (the period report block's rows) - 1873 (old source reads: COUNT 1 + the OFFSET list 1,871 rows, 24 returned and 1,847 sorted past + SUM 1) - 1 (projects, 2 -> 1) + 1 (database_id) + 25 (keyset page: 24 sources and the look-ahead)."
+        },
+        {
+          "measure": "bytes",
+          "from": 395273,
+          "to": 98919,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line bd6122f1 against it merged with #699 card 3b. 395273 -> 98919 = 395273 - 296947 (the period report block) - 15296 (old source reads: COUNT 8 + OFFSET list 15,280 + SUM 8) - 254 (projects, 2 -> 1) + 32 (database_id) + 16111 (keyset page: 25 rows, each with the 8-byte position)."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 983891,
+          "to": 3776,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line bd6122f1 against it merged with #699 card 3b. 983891 -> 3776 = 983891 - 865150 (the period report block) - 115213 (old source reads: COUNT 52,426 + OFFSET list 62,675 + SUM 112) - 19 (projects) - 814 (snapshot sources 924 -> 110) - 814 (evidence 924 -> 110) + 8 (database_id) + 1887 (keyset page): the page's cost no longer grows with the saved list or its depth."
+        }
       ]
     },
     "report Agent context budget": {
@@ -106,6 +136,22 @@
           "issue": "#699",
           "reason": "#699 card 3b: +853 = +829 + 32 - 8, measured per statement with the read probe (bySql) on Node 26.14.0, base 50d4c62 against d4ae5e2c. (1) The source page statement (keyset on the saved position, replacing ORDER BY ids.key LIMIT ? OFFSET ?): +829 = +200 (the new position column, 8 bytes x 25 returned rows) + 629 (the 25th row, the keyset look-ahead that tells whether a next page exists; base returned 24 rows, 14,833 bytes, and sorted 1,847 more it did not return; now 25 rows, 15,662 bytes, none sorted). (2) +32: SELECT database_id FROM change_revisions LIMIT 1, one row, read once to bind the next-page cursor to this database. (3) -8: the SUM(LENGTH(rs.content)) handoff-total statement, one 8-byte row, is gone. The evidence statement is unchanged (0 bytes): e.id was already selected, so the attachment id adds nothing here. rows 4981 -> 3135 is -1,847 sorted rows +1 look-ahead +1 database_id -1 SUM."
         }
+      ],
+      "lowered": [
+        {
+          "measure": "rows",
+          "from": 4981,
+          "to": 3135,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line bd6122f1 against it merged with #699 card 3b. The first page reads its sources by keyset on the saved position, k+1 = 25 rows (24 sources and one look-ahead), instead of sorting the whole saved list. 4981 -> 3135 = 4981 - 1871 (the ORDER BY ids.key LIMIT ? OFFSET ? list: 24 returned, 1,847 sorted past) - 1 (SUM(LENGTH(rs.content)) handoff total, removed) + 25 (keyset page) + 1 (SELECT database_id FROM change_revisions LIMIT 1: the next-page cursor). The period report block (the other 33 executions) is unchanged."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 982813,
+          "to": 922805,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line bd6122f1 against it merged with #699 card 3b. 982813 -> 922805 = 982813 - 61667 (the OFFSET list) - 112 (SUM handoff total) - 48 (snapshot reader 110 -> 62) + 1811 (keyset page) + 8 (database_id)."
+        }
       ]
     },
     "report Agent context later page": {
@@ -136,6 +182,36 @@
           "to": 4983,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        }
+      ],
+      "lowered": [
+        {
+          "measure": "executions",
+          "from": 35,
+          "to": 11,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line bd6122f1 against it merged with #699 card 3b. A cursor page of the report context now reads its sources by keyset on the request's saved position and reads only the page's k+1 rows (k = 24 sources, one look-ahead). 35 -> 11 = 35 - 20 (the period report block, 15 statements run 20 times, no longer computed on a cursor page: it is on the first page only) - 3 (the old source reads: COUNT(*) over the saved list, the ORDER BY ids.key LIMIT ? OFFSET ? list, SUM(LENGTH(rs.content)) for the handoff total) - 1 (SELECT * FROM projects WHERE id = ?, 2 -> 1) - 1 (snapshot sources, 2 -> 1) - 1 (evidence, 2 -> 1) + 1 (SELECT database_id FROM change_revisions LIMIT 1: the next-page cursor) + 1 (the keyset page)."
+        },
+        {
+          "measure": "rows",
+          "from": 4983,
+          "to": 54,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line bd6122f1 against it merged with #699 card 3b. The keyset page reads k+1 = 25 rows instead of sorting the whole saved list. 4983 -> 54 = 4983 - 3081 (the period report block's rows) - 1873 (old source reads: COUNT 1 + the OFFSET list 1,871 rows, 24 returned and 1,847 sorted past + SUM 1) - 1 (projects, 2 -> 1) + 1 (database_id) + 25 (keyset page: 24 sources and the look-ahead)."
+        },
+        {
+          "measure": "bytes",
+          "from": 395273,
+          "to": 98915,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line bd6122f1 against it merged with #699 card 3b. 395273 -> 98915 = 395273 - 296947 (the period report block) - 15296 (old source reads: COUNT 8 + OFFSET list 15,280 + SUM 8) - 254 (projects, 2 -> 1) + 32 (database_id) + 16107 (keyset page: 25 rows, each with the 8-byte position)."
+        },
+        {
+          "measure": "vmSteps",
+          "from": 983891,
+          "to": 3776,
+          "issue": "#699",
+          "reason": "Measured per statement with the read probe (bySql) on Node 26.14.0, WI_REQUIRE_VM_STEPS=1, the integration line bd6122f1 against it merged with #699 card 3b. 983891 -> 3776 = 983891 - 865150 (the period report block) - 115213 (old source reads: COUNT 52,426 + OFFSET list 62,675 + SUM 112) - 19 (projects) - 814 (snapshot sources 924 -> 110) - 814 (evidence 924 -> 110) + 8 (database_id) + 1887 (keyset page): the page's cost no longer grows with the saved list or its depth."
         }
       ]
     },
