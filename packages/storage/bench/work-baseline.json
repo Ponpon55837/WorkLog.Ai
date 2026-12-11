@@ -1653,7 +1653,7 @@
     "recall evaluator (snapshot + MCP recall/context)": {
       "executions": 286,
       "rows": 32750,
-      "bytes": 2444558,
+      "bytes": 2444715,
       "vmSteps": 3418740,
       "changes": 10039,
       "appliesToUnits": 12951561,
@@ -1937,6 +1937,13 @@
           "to": 2444558,
           "issue": "#699",
           "reason": "Migration 64 (#699 card 2b): the open-time schema check reads one more applied migration per open (3 opens: +3 rows, 24 bytes), lists the new unique index ux_outstanding_cleanup_requests_walk_seq (+1 row, its 40-byte name) and returns the rebuilt named index idx_outstanding_cleanup_requests_date, now (project_id, requested_at DESC, walk_seq DESC) (+24 bytes of definition); the context read of the open cleanup request names its columns instead of r.*, so it returns walk_seq (8 bytes) and no longer the 37-byte idempotency key (-29 bytes). Net +4 rows, +59 bytes."
+        },
+        {
+          "measure": "bytes",
+          "from": 2444558,
+          "to": 2444715,
+          "issue": "#699",
+          "reason": "The open-time schema check reads the definition of one more named index, idx_outstanding_cleanup_active_project (157 characters), which the held-item checks now name (#699 card 2c)."
         }
       ]
     },

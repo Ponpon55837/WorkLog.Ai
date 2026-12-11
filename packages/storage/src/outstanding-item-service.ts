@@ -51,6 +51,7 @@ import { createPageInfo } from "./pagination.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import { runKeysetMerged } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
+import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
 import {
   byIdList,
   idListJson,
@@ -789,10 +790,8 @@ export class OutstandingItemService {
             (
               this.db
                 .prepare(
-                  `SELECT ci.item_id FROM outstanding_cleanup_requests r
-                   JOIN outstanding_cleanup_request_items ci ON ci.request_id = r.id AND ci.project_id = r.project_id
-                   WHERE r.project_id = ? AND r.status = 'pending'
-                     AND ci.source_session_id = ?`,
+                  `SELECT ci.item_id FROM ${OPEN_CLEANUP_SNAPSHOTS}
+                   WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ? AND ci.source_session_id = ?`,
                 )
                 .all(projectId, sessionId) as Array<{ item_id: string }>
             ).map((row) => row.item_id),
@@ -928,11 +927,8 @@ export class OutstandingItemService {
         `SELECT i.id, i.project_id, i.status, i.source_session_id,
                 s.voided_at AS source_voided_at, s.completed_at AS source_completed_at,
                 (
-                  SELECT r.id FROM outstanding_cleanup_requests r
-                  JOIN outstanding_cleanup_request_items ci ON ci.request_id = r.id AND ci.project_id = r.project_id
-                  WHERE r.project_id = i.project_id AND r.status = 'pending'
-                    AND ci.item_id = i.id
-                  ORDER BY r.requested_at DESC, r.id DESC LIMIT 1
+                  SELECT r.id FROM ${OPEN_CLEANUP_SNAPSHOTS}
+                  WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = i.project_id AND ci.item_id = i.id
                 ) AS held_request_id
          FROM outstanding_items i
          LEFT JOIN sessions s ON s.id = i.source_session_id
@@ -1181,10 +1177,8 @@ export class OutstandingItemService {
          JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id
          WHERE i.project_id = ? AND i.status = 'pending' AND s.voided_at IS NULL
            AND NOT EXISTS (
-             SELECT 1 FROM outstanding_cleanup_requests r
-             JOIN outstanding_cleanup_request_items ci ON ci.request_id = r.id AND ci.project_id = r.project_id
-             WHERE r.project_id = i.project_id AND r.status = 'pending'
-               AND ci.item_id = i.id
+             SELECT 1 FROM ${OPEN_CLEANUP_SNAPSHOTS}
+             WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = i.project_id AND ci.item_id = i.id
            )
            ${laterSql}
            AND i.id IN (${placeholders})`,

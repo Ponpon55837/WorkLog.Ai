@@ -1,10 +1,9 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { applySchemaMigrations, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { copySample } from "../helpers/sample-copy.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
 
 // An update of a stamped table is either a stamp event (it writes stamp columns only) or a business event (it writes
@@ -38,29 +37,18 @@ const TIME = "2026-02-01T00:00:00.000Z";
 
 const stores: WorkIntelligenceStore[] = [];
 const databases: DatabaseSync[] = [];
-const directories: string[] = [];
 
 afterEach(() => {
   for (const store of stores.splice(0)) store.close();
   for (const db of databases.splice(0)) db.close();
-  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
-
-function sampleCopy(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stamp-events-"));
-  directories.push(directory);
-  mkdirSync(join(directory, "data"));
-  const path = join(directory, "data", "work-intelligence.sqlite");
-  copyFileSync(SAMPLE, path);
-  return path;
-}
 
 /**
  * The schema-46 sample upgraded, with a row in every stamped table (the sample has no Agent review item, feedback or
  * cleanup request).
  */
 function upgradedSample(): DatabaseSync {
-  const store = new WorkIntelligenceStore(sampleCopy());
+  const store = new WorkIntelligenceStore(copySample(SAMPLE).databasePath);
   stores.push(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
   const { id: knowledgeId, project_id: projectId } = db
@@ -282,7 +270,7 @@ describe("stamped table triggers", () => {
 describe("the walk_seq backfill (migration 55)", () => {
   /** The sample at schema 54 with search and related-work marks pending, then migration 55. */
   function upgradeWithPendingMarks() {
-    const db = new DatabaseSync(sampleCopy());
+    const db = new DatabaseSync(copySample(SAMPLE).databasePath);
     databases.push(db);
     db.exec("BEGIN IMMEDIATE");
     db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);

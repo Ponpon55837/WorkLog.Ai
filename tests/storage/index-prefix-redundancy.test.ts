@@ -1,14 +1,15 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { copySample } from "../helpers/sample-copy.js";
 
 /** Indexes migration 63 dropped, each a left prefix of another index on `sessions`. */
 const DROPPED = ["idx_sessions_live_project", "idx_sessions_project_completed"];
 
-const RELEASED_SAMPLE = new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url);
+const RELEASED_SAMPLE = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
 
 interface IndexShape {
   name: string;
@@ -117,9 +118,7 @@ function openTwice(databasePath: string): IndexShape[] {
 }
 
 function releasedIndexes(): Map<string, string> {
-  const path = join(scratch(), "schema-46.sqlite");
-  copyFileSync(RELEASED_SAMPLE, path);
-  const db = new DatabaseSync(path, { readOnly: true });
+  const db = new DatabaseSync(copySample(RELEASED_SAMPLE).databasePath, { readOnly: true });
   try {
     return new Map(indexShapes(db).map((index) => [index.name, index.sql]));
   } finally {
@@ -163,9 +162,7 @@ describe("index prefix redundancy", () => {
 
   it("keeps the dropped indexes out of a fresh database and an upgraded one, opened twice", () => {
     const fresh = openTwice(join(scratch(), "fresh.sqlite")).map((index) => index.name);
-    const upgradedPath = join(scratch(), "upgraded.sqlite");
-    copyFileSync(RELEASED_SAMPLE, upgradedPath);
-    const upgraded = openTwice(upgradedPath).map((index) => index.name);
+    const upgraded = openTwice(copySample(RELEASED_SAMPLE).databasePath).map((index) => index.name);
     expect(releasedIndexes()).toSatisfy((names: Map<string, string>) => DROPPED.every((name) => names.has(name)));
     expect(DROPPED.filter((name) => fresh.includes(name))).toEqual([]);
     expect(DROPPED.filter((name) => upgraded.includes(name))).toEqual([]);

@@ -110,7 +110,6 @@ describe("inspectBackups and restoreFromBackup on synthetic files", () => {
 describe("restoring a backup 1.7.28 wrote (B32 MF-B)", () => {
   it("keeps the hashes 1.7 stored over offset times current: hidden items stay hidden, nothing turns stale", () => {
     const { directory, databasePath: source } = copyOf17Database();
-    roots.push(directory);
     const databasePath = join(directory, "restored.sqlite");
     const backupDirectory = join(directory, "backups");
     new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } }).close();

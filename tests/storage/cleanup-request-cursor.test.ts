@@ -1,5 +1,3 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -19,6 +17,7 @@ import { applySchemaMigrations } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { copySample } from "../helpers/sample-copy.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
 
 type Listed = Extract<OutstandingCleanupRequestCursorResult, { outcome: "outstanding_cleanup_requests" }>;
@@ -33,12 +32,10 @@ const ANSWER = {
 };
 
 const SAMPLE = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
-const directories: string[] = [];
 const closers: Array<() => void> = [];
 
 afterEach(() => {
   for (const close of closers.splice(0)) close();
-  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
 /** A request row as an import or the Web writes one; its `walk_seq` is the database's. */
@@ -189,11 +186,7 @@ describe("migration 64: cleanup requests carry walk_seq", () => {
   });
 
   it("upgrades a schema-46 file with an open request and its snapshot, numbering its requests by their own values", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-cleanup-46-"));
-    directories.push(directory);
-    mkdirSync(join(directory, "data"));
-    const path = join(directory, "data", "work-intelligence.sqlite");
-    copyFileSync(SAMPLE, path);
+    const { databasePath: path } = copySample(SAMPLE);
     const old = new DatabaseSync(path);
     const item = old
       .prepare(
@@ -207,8 +200,6 @@ describe("migration 64: cleanup requests carry walk_seq", () => {
     ] as const)
       insertRequest(old, item.project_id, id, time);
     insertRequest(old, item.project_id, "r-open", at(3), "pending");
-    // The sample's roots are POSIX paths, which Windows does not take as absolute: the project gets a root of this OS.
-    old.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(directory, item.project_id);
     old
       .prepare(
         `INSERT INTO outstanding_cleanup_request_items (id, request_id, project_id, item_id, source_session_id, position,
