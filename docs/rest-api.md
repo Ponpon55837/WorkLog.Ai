@@ -410,6 +410,6 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 migration 30 保存每個專案／類型／來源一筆最新偏好；來源 revision 改變或稍後期限到期時查詢重新顯示。來源刪除觸發器與專案 cascade 清除偏好。可攜式匯出保留資料，匯入預設重新顯示，避免把另一個資料庫的來源身分推定為相同事件；舊備份缺表預設空清單。
 
 
-## 1.5.1 固定來源分頁
+## 固定來源分頁
 
-GET /api/reports/synthesis-requests/:requestId/context 支援 sessionPage、evidencePage（預設 1），maxSessions 為來源頁大小，maxEvidence 為該來源頁的證據頁大小。coverage 分開回傳建立請求時的來源數、目前可用／不可用數、本頁來源數與即時整期統計。REST 保留完整回應，MCP agent 字元預算不套用 REST。
+GET /api/reports/synthesis-requests/:requestId/context 以游標分頁：`limit`（1–474，預設 24）是一頁的來源 Session 數，`cursor` 是上一頁的 `completeness.nextCursor`，`maxHandoffCharacters` 是該頁原始 handoff 的總長。來源依請求保存的順序列出，每個 Session 帶自己的 evidence；第一頁（不帶 `cursor`）另有報告區塊與 coverage（建立請求時的來源數、目前可用／不可用數與即時整期統計），之後的頁只有該頁的來源。1.8.0 起不再讀 `sessionPage`、`evidencePage`、`maxSessions`、`maxEvidence`。REST 保留完整回應，MCP agent 字元預算不套用 REST。

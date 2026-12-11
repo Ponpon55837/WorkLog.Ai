@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
 import {
@@ -26,6 +26,7 @@ import type {
 } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
 import { commitUrl } from "../../utils/code-links";
+import { evidenceFocusState } from "../../utils/evidence-focus";
 import { formatDate, formatRelative } from "../../utils/format";
 import { knowledgeKindLabels, sessionLinkDirectionLabels } from "../../utils/labels";
 import { sessionVerificationVisual } from "../../utils/status";
@@ -52,7 +53,10 @@ const emit = defineEmits<{
 
 const route = useRoute();
 const sessionsStore = useSessionsStore();
-const { selectedLinks, linksHaveMore, linksCheckedNothing, linksLoading, linksError } = storeToRefs(sessionsStore);
+const { selectedLinks, linksHaveMore, linksCheckedNothing, linksLoading, linksError, evidenceFocus } =
+  storeToRefs(sessionsStore);
+const sections = ref<HTMLElement | null>(null);
+const evidenceList = ref<{ scrollToIndex(index: number): Promise<void> } | null>(null);
 const session = computed(() => props.detail.session);
 const hasGit = computed(() => Boolean(session.value.commitSha || session.value.gitBranch));
 const commitLink = computed(() =>
@@ -61,6 +65,7 @@ const commitLink = computed(() =>
     : undefined,
 );
 const voidedEvidenceCount = computed(() => props.detail.evidence.filter((item) => item.voided).length);
+const focusedEvidence = computed(() => evidenceFocusState(props.detail.evidence, evidenceFocus.value?.evidenceId));
 const liveDecisions = computed(() => props.detail.decisions.filter((item) => !item.retiredAt));
 const retiredDecisions = computed(() => props.detail.decisions.filter((item) => item.retiredAt));
 
@@ -74,6 +79,19 @@ function diagramTarget(item: SessionDiagramRecord): VoidTarget {
 
 function evidenceTarget(item: EvidenceRecord): VoidTarget {
   return { type: "evidence", id: item.id, sessionId: item.sessionId, title: `${item.kind} · ${item.reference}` };
+}
+
+/** Brings the attachment a report selected into view and moves focus to it, once its section has opened. */
+async function showFocusedEvidence(): Promise<void> {
+  const focus = focusedEvidence.value;
+  if (focus.state !== "shown" && focus.state !== "voided") return;
+  await nextTick();
+  await evidenceList.value?.scrollToIndex(focus.index);
+  const element = [...(sections.value?.querySelectorAll<HTMLElement>("[data-evidence-id]") ?? [])].find(
+    (candidate) => candidate.dataset.evidenceId === focus.item.id,
+  );
+  element?.scrollIntoView?.({ block: "nearest" });
+  element?.focus({ preventScroll: true });
 }
 
 function verificationLabel(verification: VerificationSummary | undefined): string {
@@ -112,10 +130,28 @@ function decisionStatusTone(status: string): "success" | "attention" | "danger" 
   if (status === "promoted") return "done";
   return "attention";
 }
+
+watch(() => [evidenceFocus.value?.request, props.detail.session.id], showFocusedEvidence);
+
+onMounted(showFocusedEvidence);
 </script>
 
 <template>
-  <div class="session-panel__sections">
+  <div ref="sections" class="session-panel__sections">
+    <UiFlash
+      v-if="focusedEvidence.state === 'missing'"
+      class="session-panel__evidence-flash"
+      tone="attention"
+      data-testid="session-evidence-missing"
+      >{{ t("session.selectedEvidenceMissing") }}</UiFlash
+    >
+    <UiFlash
+      v-else-if="focusedEvidence.state === 'voided'"
+      class="session-panel__evidence-flash"
+      tone="attention"
+      data-testid="session-evidence-voided"
+      >{{ t("session.selectedEvidenceVoided", { reason: focusedEvidence.reason }) }}</UiFlash
+    >
     <UiDisclosure :title="t('session.sectionChangedFiles')" :icon="FileDiff" :count="session.changedFiles.length" open>
       <ChangedFileList :session="session" :project="detail.project" />
     </UiDisclosure>
@@ -195,12 +231,15 @@ function decisionStatusTone(status: string): "success" | "attention" | "danger" 
     </UiDisclosure>
     <UiDisclosure
       v-if="detail.evidence.length"
+      :key="evidenceFocus?.request ?? 0"
+      :open="focusedEvidence.state === 'shown' || focusedEvidence.state === 'voided'"
       :title="t('session.sectionEvidence')"
       :icon="Paperclip"
       :count="detail.evidence.length"
       :hint="voidedEvidenceCount ? t('session.markedAsWrong', { voidedEvidenceCount }) : undefined"
     >
       <VirtualList
+        ref="evidenceList"
         :items="detail.evidence"
         :enabled="detail.evidence.length > 3"
         :estimate-item-height="112"
@@ -208,7 +247,16 @@ function decisionStatusTone(status: string): "success" | "attention" | "danger" 
         :label="t('session.sessionEvidenceList')"
       >
         <template #default="{ item }">
-          <div :class="['session-panel__item', { 'is-voided': item.voided }]" data-testid="session-evidence">
+          <div
+            :class="[
+              'session-panel__item',
+              { 'is-voided': item.voided, 'is-focused': evidenceFocus?.evidenceId === item.id },
+            ]"
+            :data-evidence-id="item.id"
+            :aria-current="evidenceFocus?.evidenceId === item.id ? 'true' : undefined"
+            :tabindex="evidenceFocus?.evidenceId === item.id ? -1 : undefined"
+            data-testid="session-evidence"
+          >
             <div class="session-panel__item-head">
               <UiLabel>{{ item.kind }}</UiLabel><UiLabel v-if="item.voided" tone="danger" :icon="Ban">{{
                 t("session.markedAsWrongLabel")
@@ -493,6 +541,20 @@ function decisionStatusTone(status: string): "success" | "attention" | "danger" 
 
 .session-panel__item:first-child {
   border-top: 0;
+}
+
+/* The attachment a report selected: an accent bar on its leading edge, like a selected row. */
+.session-panel__item.is-focused {
+  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--accent-soft);
+}
+
+.session-panel__item.is-focused:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.session-panel__evidence-flash {
+  margin-bottom: var(--space-3);
 }
 
 .session-panel__item-head {

@@ -2579,12 +2579,12 @@ describe("Agent report response budgets", () => {
     const requested = store.createReportSynthesisRequest(query as never);
     if (requested.outcome !== "report_synthesis_request") throw new Error("Missing request");
     const requestId = requested.request.id;
-    async function context(view: "agent" | "full", maxCharacters = 12_000) {
+    async function context(view: "agent" | "full", maxCharacters = 12_000, cursor?: string) {
       const response = await client.callTool({
         name: "work_write_idempotent",
         arguments: {
           operation: "work_get_report_context",
-          arguments: { requestId, view, maxCharacters },
+          arguments: { requestId, view, ...(view === "agent" ? { maxCharacters } : {}), ...(cursor ? { cursor } : {}) },
         },
       });
       expect(response.isError).not.toBe(true);
@@ -2592,14 +2592,22 @@ describe("Agent report response budgets", () => {
       return { raw, value: JSON.parse(raw) };
     }
     const compact = await context("agent");
-    expect(compact.raw.length).toBeLessThanOrEqual(12_000);
     expect(compact.value.report.sessions).toBeUndefined();
     expect(compact.value.report.completedWork).toBeUndefined();
     expect(compact.value.handoffSummaries).toBeUndefined();
     expect(compact.value.coverage.requestedSessions).toBe(21);
-    expect(compact.value.projection.budgetOmitted.evidence).toBeGreaterThan(0);
+    // Every page fits; the cursor pages read every source once, the long one as a preview.
+    const previews: Array<{ id: string; truncatedFields: string[] }> = [];
+    for (let page = compact; ; page = await context("agent", 12_000, page.value.completeness.nextCursor)) {
+      expect(page.raw.length).toBeLessThanOrEqual(12_000);
+      previews.push(...page.value.sessions);
+      if (page.value.completeness?.state !== "partial") break;
+    }
+    expect(new Set(previews.map((item) => item.id)).size).toBe(21);
+    expect(previews.find((item) => item.id === source.session.id)?.truncatedFields).toEqual(["summary"]);
     const original = await context("full");
-    expect(original.value.report.sessions).toHaveLength(21);
+    expect(original.value.report.sessions).toBeUndefined();
+    expect(original.value.sessions).toHaveLength(21);
     expect(original.value.handoffSummaries.length).toBeGreaterThan(0);
     expect(store.getSessionDetail(source.session.id)?.session.summary).toBe("Long fixture evidence. ".repeat(200));
     const defaultView = await serializedMcpPayload(client, "work_get_report", query);
@@ -2617,44 +2625,40 @@ describe("Agent report response budgets", () => {
     const request = store.createReportSynthesisRequest({ period: "week", date: "2026-09-01", projectId });
     if (request.outcome !== "report_synthesis_request") throw new Error("Missing request");
     const requestId = request.request.id;
-    async function page(sessionPage: number) {
+    async function page(cursor?: string) {
       const response = await client.callTool({
         name: "work_write_idempotent",
         arguments: {
           operation: "work_get_report_context",
-          arguments: {
-            requestId,
-            sessionPage,
-            maxSessions: 5,
-          },
+          arguments: { requestId, limit: 5, ...(cursor ? { cursor } : {}) },
         },
       });
       expect(response.isError).not.toBe(true);
       const raw = (response.content as Array<{ type: string; text: string }>)[0]!.text;
       return { raw, value: JSON.parse(raw) };
     }
-    const first = await page(1);
+    const first = await page();
     expect(first.raw.length).toBeLessThanOrEqual(24_000);
-    expect(first.value.reportBlockOnSessionPage).toBeUndefined();
     expect(first.value.report.totals.sessions).toBe(20);
     expect(first.value.report.projects[0]).toMatchObject({ sessionCount: 20, sourceSessionIdsOmittedCount: 12 });
     expect(first.value.report.projects[0].sourceSessionIds).toHaveLength(8);
-    const block = JSON.stringify(first.value.report).length - JSON.stringify(first.value.report.evidence).length;
+    const block = JSON.stringify(first.value.report).length;
     console.info(`[response-size] report block: ${block} characters, sent once instead of on 4 pages`);
     expect(block).toBeGreaterThan(1_500);
     const seen = new Set<string>(first.value.sessions.map((session: { id: string }) => session.id));
-    for (const sessionPage of [2, 3, 4]) {
-      const later = await page(sessionPage);
+    let later = first;
+    let cursorPages = 0;
+    while (later.value.completeness?.state === "partial") {
+      later = await page(later.value.completeness.nextCursor);
+      cursorPages += 1;
       expect(later.raw.length).toBeLessThanOrEqual(24_000);
-      expect(later.value.reportBlockOnSessionPage).toBe(1);
-      expect(Object.keys(later.value.report).sort()).toEqual(["evidence", "evidencePageInfo"]);
-      expect(
-        JSON.stringify(later.value.report).length - JSON.stringify(later.value.report.evidence).length,
-      ).toBeLessThan(250);
+      expect(later.value).not.toHaveProperty("report");
+      expect(later.value).not.toHaveProperty("coverage");
       for (const session of later.value.sessions) seen.add(session.id);
     }
+    expect(cursorPages).toBe(3);
     expect(seen.size).toBe(20);
-    expect((await page(1)).value.report).toEqual(first.value.report);
+    expect((await page()).value.report).toEqual(first.value.report);
   });
 });
 

@@ -103,8 +103,9 @@ describe("calendar dates are days of the reading zone", () => {
     // The Agent asks without a zone (MCP takes none); the request's stored zone decides the days.
     const context = f.store.getReportSynthesisContext({ requestId: created.request.id });
     if (context.outcome !== "report_context") throw new Error("Expected a context.");
-    expect(context.report.timezone).toBe("Asia/Taipei");
-    expect(context.report.sessions.map((item) => item.id)).toEqual(web.sessions.map((item) => item.id));
+    // The first page (no cursor) carries the report block, read in the request's zone.
+    expect(context.report?.timezone).toBe("Asia/Taipei");
+    expect(context.sessions.map((item) => item.id)).toEqual(web.sessions.map((item) => item.id));
     expect(context.sessions.map((item) => item.id)).toEqual([sessionId]);
     // A request without a zone is read in the server's (UTC here), where that Session is on 2026-01-01.
     const serverDay = f.store.createReportSynthesisRequest({ period: "day", date: "2026-01-02" });
@@ -143,7 +144,7 @@ describe("calendar dates are days of the reading zone", () => {
     expect(retried.request.timeZone).toBe("Asia/Taipei");
     const context = f.store.getReportSynthesisContext({ requestId: retried.request.id });
     if (context.outcome !== "report_context") throw new Error("Expected a context.");
-    expect(context.report.timezone).toBe("Asia/Taipei");
+    expect(context.report?.timezone).toBe("Asia/Taipei");
   });
 
   it("dates recall in the server's zone for Agents and echoes the zone only when a range was given", () => {

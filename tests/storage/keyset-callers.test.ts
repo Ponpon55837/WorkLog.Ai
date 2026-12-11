@@ -50,6 +50,8 @@ const WALK_READERS: Readonly<Record<string, string>> = {
   "session-links.ts": "a Session's links, shown in the order they were linked",
   "agent-review-service.ts": "a review request's fixed snapshot, by position, read to its end by the Agent",
   "outstanding-cleanup-service.ts": "a cleanup request's fixed snapshot, by position, read to its end by the Agent",
+  "session-repository.ts":
+    "a report request's saved sources, in the order the request saved them (positions never move)",
 };
 
 /** Readers that must reach every row: none may page a display list, whose rows can move across the cursor. */
@@ -100,6 +102,7 @@ describe("keyset callers", () => {
         "OUTSTANDING_BY_WALK",
         "PAGE_VERSIONS_BY_VERSION",
         "PRESENTATION_HISTORY_BY_REVISION",
+        "REPORT_REQUEST_SOURCES",
         "REVIEWED_KNOWLEDGE",
         "REVIEW_CONTEXT_ITEMS",
         "SESSIONS_BY_COMPLETED",

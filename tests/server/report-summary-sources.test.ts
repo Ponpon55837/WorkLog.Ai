@@ -104,3 +104,54 @@ describe("report synthesis state REST boundary", () => {
     expect((await read("Not/AZone")).status).toBe(400);
   });
 });
+
+type ContextPage = {
+  outcome: string;
+  report?: unknown;
+  sessions: Array<{ id: string }>;
+  completeness: { state: string; nextCursor?: string };
+};
+
+describe("report synthesis context REST boundary", () => {
+  it("pages the saved sources by cursor and limit, the report block on the first page only", async () => {
+    const root = mkdtempSync(join(tmpdir(), "wi-synthesis-context-api-"));
+    const store = new WorkIntelligenceStore(":memory:");
+    const server = createServer(createApiHandler(store));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    resources.push({ root, store, server });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing fixture address");
+    const project = store.addProject("Fictional REST context project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    for (const key of ["a", "b", "c"]) {
+      const saved = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: `rest-context-${key}`,
+        title: `Fictional ${key}`,
+        summary: "Verified fictional delivery.",
+        completedAt: "2026-09-10T12:00:00.000Z",
+        changedFiles: [],
+        verification: { status: "passed" },
+      });
+      if (saved.outcome !== "finalized") throw new Error("Missing source");
+    }
+    const requested = store.createReportSynthesisRequest({ period: "week", date: "2026-09-10", projectId: project.id });
+    if (requested.outcome !== "report_synthesis_request") throw new Error("Missing request");
+    const base = `http://127.0.0.1:${address.port}/api/reports/synthesis-requests/${requested.request.id}/context`;
+    const read = async (query: string) => {
+      const response = await fetch(`${base}?${query}`);
+      return { status: response.status, body: (await response.json()) as ContextPage };
+    };
+
+    const first = await read("limit=2");
+    expect(first.body).toMatchObject({ outcome: "report_context", report: { outcome: "report" } });
+    expect(first.body.sessions).toHaveLength(2);
+    expect(first.body.completeness).toMatchObject({ state: "partial", nextCursor: expect.any(String) });
+    const next = await read(`limit=2&cursor=${encodeURIComponent(first.body.completeness.nextCursor!)}`);
+    expect(next.body).not.toHaveProperty("report");
+    expect([...first.body.sessions, ...next.body.sessions].map((session) => session.id)).toEqual(
+      requested.request.sourceSessionIds,
+    );
+    expect(next.body.completeness).toEqual({ state: "complete" });
+  });
+});

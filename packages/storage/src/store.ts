@@ -136,6 +136,9 @@ import type {
   ReportEvidenceKind,
   ReportInsight,
   ReportQueryResult,
+  ReportPageFrame,
+  ReportSource,
+  ReportSourcesQueryResult,
   ReportSynthesisContextQuery,
   ReportSynthesisContextQueryResult,
   ReportSynthesisRequestQuery,
@@ -264,7 +267,8 @@ import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { MetadataBackfillService } from "./metadata-backfill-service.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
-import { ReportReadService, type StoredReportCalendar } from "./report-service.js";
+import { ReportReadService, type ReportReadOptions } from "./report-service.js";
+import { reportSources } from "./report-source-evidence.js";
 import { ReportSynthesisService } from "./report-synthesis-service.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import {
@@ -708,7 +712,9 @@ export class WorkIntelligenceStore {
         checkProjectById: (projectId) => this.checkProjectById(projectId),
         getReport: (options) => this.getReport(options),
         listReportIds: (options) => this.sessions.listReportIds(options),
-        listReportSources: (ids, options) => this.sessions.listReportSources(ids, options),
+        walkReportSources: (requestId, ids, options, request) =>
+          this.sessions.walkReportSources(requestId, ids, options, request),
+        countReportSources: (ids, options) => this.sessions.countReportSources(ids, options),
       },
       new ReportSynthesisRequestRepository(this.db),
     );
@@ -1264,20 +1270,7 @@ export class WorkIntelligenceStore {
     };
   }
 
-  public getReport(options: {
-    period: ReportPeriod;
-    date?: string;
-    from?: string;
-    to?: string;
-    projectId?: string;
-    timeZone?: string;
-    calendar?: StoredReportCalendar;
-    evidencePage?: number;
-    evidencePageSize?: number;
-    evidenceKind?: ReportEvidenceKind;
-    evidenceQuery?: string;
-    includeAllEvidence?: boolean;
-  }): ReportQueryResult {
+  public getReport(options: ReportReadOptions): ReportQueryResult {
     const { report, range } = this.reportReader.readReport(options);
     if (report.outcome !== "report") {
       return report;
@@ -1302,6 +1295,60 @@ export class WorkIntelligenceStore {
         sourceSessionIds: hotspot.recentSessions.map((session) => session.id),
       }));
     return hotspotRisks.length > 0 ? { ...report, risks: [...report.risks, ...hotspotRisks] } : report;
+  }
+
+  /**
+   * The Agent's report read: one page of the period's source Sessions with their evidence, newest completion first
+   * (keyset on `(completed_at, walk_seq)`, the `sessions.list` order the report lists them in), each page the longest
+   * prefix of sources that fits `budget`. The first page (no cursor) also carries the period's report; a cursor page
+   * reads only its own sources, so its cost does not grow with its depth.
+   */
+  public getReportSources(
+    options: ReportReadOptions & {
+      cursor?: string;
+      limit?: number;
+      budget?: AnswerBudget<ReportSource, ReportPageFrame>;
+    },
+  ): ReportSourcesQueryResult {
+    const scope = this.reportReader.reportScope(options);
+    if ("outcome" in scope) return scope;
+    const report = options.cursor === undefined ? this.getReport(options) : undefined;
+    if (report && report.outcome !== "report") return report;
+    const filter = { evidenceKind: options.evidenceKind, evidenceQuery: options.evidenceQuery };
+    // Each Session's sources are read once, whether a weight or the page reads them first.
+    const sources = new Map<string, ReportSource>();
+    const sourcesOf = (sessions: readonly WorkSessionRecord[]): ReportSource[] => {
+      const missing = sessions.filter((session) => !sources.has(session.id));
+      for (const source of reportSources(this.db, missing, filter)) sources.set(source.session.id, source);
+      return sessions.map((session) => sources.get(session.id)!);
+    };
+    const { budget } = options;
+    const page = this.sessions.listByCursor(
+      { completedIn: scope.range, projectId: scope.project?.id, trackedOnly: true, inProgress: "exclude" },
+      {
+        cursor: options.cursor,
+        limit: options.limit,
+        ...(budget
+          ? {
+              budget: {
+                capacity: budget.capacity,
+                frame: () => budget.frame(report ? { report } : {}),
+                // A Session's own size is a lower bound of its source's: its evidence is read for the page only.
+                weigh: (session: WorkSessionRecord) => budget.weigh({ session, evidence: [] }),
+                exact: (sessions: readonly WorkSessionRecord[]) =>
+                  sourcesOf(sessions).map((source) => budget.weigh(source)),
+              },
+            }
+          : {}),
+      },
+    );
+    if (page.outcome !== "sessions") return page;
+    return {
+      outcome: "report_sources" as const,
+      ...(report ? { report } : {}),
+      sources: sourcesOf(page.items),
+      completeness: page.completeness,
+    };
   }
 
   public exportReport(options: {
