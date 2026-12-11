@@ -48,7 +48,9 @@ export type SessionEditorSaveInput = {
   verification?: VerificationSummary;
 };
 
-type OpenSessionOptions = { sequence?: readonly string[]; failureMessage?: string };
+type OpenSessionOptions = { sequence?: readonly string[]; failureMessage?: string; evidenceId?: string };
+/** One request to show an attachment: each selection is a new request, so choosing the same one again shows it again. */
+export type EvidenceFocus = { evidenceId: string; request: number };
 type ShowOutcome = "shown" | "missing" | "failed" | "superseded";
 type SessionLinkInput = { sessionId: string; relatedSessionId: string; relation: SessionLinkRelation };
 type EvidenceVoidMutationInput = SetEvidenceVoidInput & { sessionId: string };
@@ -63,6 +65,8 @@ function updateFailureMessage(result: { outcome: string; reason?: string }): str
 export const useSessionsStore = defineStore("sessions", () => {
   const queryCache = useQueryCache();
   const selectedSessionId = ref<string | null>(null);
+  const evidenceFocus = ref<EvidenceFocus | null>(null);
+  let evidenceFocusRequests = 0;
   const sequence = ref<string[]>([]);
   let latestShow = 0;
   const listActive = ref(false);
@@ -478,6 +482,9 @@ export const useSessionsStore = defineStore("sessions", () => {
       queryCache.setQueryData([...queryKeys.sessions.detail, sessionId], detail);
       if (options.sequence) sequence.value = [...options.sequence];
       selectedSessionId.value = sessionId;
+      evidenceFocus.value = options.evidenceId
+        ? { evidenceId: options.evidenceId, request: ++evidenceFocusRequests }
+        : null;
       return "shown";
     } catch (error) {
       if (request !== latestShow) return "superseded";
@@ -495,6 +502,7 @@ export const useSessionsStore = defineStore("sessions", () => {
   function closeSessionDetail(): void {
     latestShow += 1;
     selectedSessionId.value = null;
+    evidenceFocus.value = null;
   }
 
   function openAdjacentSession(step: 1 | -1): void {
@@ -538,6 +546,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     sessionFilterError,
     hasSessionFilters,
     selectedDetail,
+    evidenceFocus,
     selectedLinks,
     linksHaveMore,
     linksCheckedNothing,

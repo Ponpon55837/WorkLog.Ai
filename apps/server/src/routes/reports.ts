@@ -139,10 +139,8 @@ export const reportRoutes: Route[] = [
       "Invalid report synthesis context query.",
       ({ url, params }) => ({
         requestId: params.requestId,
-        maxSessions: numberParam(url, "maxSessions"),
-        sessionPage: numberParam(url, "sessionPage"),
-        evidencePage: numberParam(url, "evidencePage"),
-        maxEvidence: numberParam(url, "maxEvidence"),
+        cursor: textParam(url, "cursor"),
+        limit: numberParam(url, "limit"),
         maxHandoffCharacters: numberParam(url, "maxHandoffCharacters"),
       }),
       ({ store }, data) => store.getReportSynthesisContext(data),

@@ -2389,8 +2389,7 @@ Result: PASSED
 
     const context = store.getReportSynthesisContext({
       requestId: created.request.id,
-      maxSessions: 1,
-      maxEvidence: 2,
+      limit: 1,
       maxHandoffCharacters: 1000,
     });
     expect(context).toMatchObject({
@@ -2401,8 +2400,8 @@ Result: PASSED
     if (context.outcome !== "report_context") {
       throw new Error("Expected bounded synthesis context");
     }
-    expect(context.report.outcome).toBe("report");
-    expect(context.sourceSessionIds).toEqual([finalized.session.id]);
+    expect(context.report?.outcome).toBe("report");
+    expect(context.sessions.map((session) => session.id)).toEqual([finalized.session.id]);
 
     const saved = store.saveReportSummary({
       requestId: created.request.id,

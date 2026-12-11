@@ -1,4 +1,5 @@
 import {
+  AGENT_ANSWER_CHARACTERS,
   APPLIES_TO_GLOB_STARS_FIX,
   isOverComplexAppliesToGlob,
   MAX_APPLIES_TO_ENTRIES,
@@ -86,6 +87,8 @@ import { cursorSchema } from "./cursor.js";
 import {
   CLEANUP_REQUESTS_PAGE_LIMIT,
   KNOWLEDGE_ITEMS_PAGE_LIMIT,
+  REPORT_ANSWER_MAX_CHARACTERS,
+  REPORT_SOURCES_PAGE_LIMIT,
   SESSION_DIGESTS_PAGE_LIMIT,
 } from "./agent-page-limits.js";
 export { cursorSchema } from "./cursor.js";
@@ -94,7 +97,10 @@ export {
   KNOWLEDGE_ITEMS_PAGE_LIMIT,
   LIGHTEST_CLEANUP_REQUEST,
   LIGHTEST_KNOWLEDGE_ITEM,
+  LIGHTEST_REPORT_SOURCE,
   LIGHTEST_SESSION_DIGEST,
+  REPORT_ANSWER_MAX_CHARACTERS,
+  REPORT_SOURCES_PAGE_LIMIT,
   SESSION_DIGESTS_PAGE_LIMIT,
 } from "./agent-page-limits.js";
 export { flattenInputError } from "./union-errors.js";
@@ -873,14 +879,31 @@ export const reportQuerySchema = reportQueryObjectSchema
   .superRefine(checkCustomReportRange);
 const agentReportViewShape = {
   view: z.enum(["agent", "full"]).default("agent"),
-  maxCharacters: z.number().int().min(12_000).max(60_000).default(24_000),
+  maxCharacters: z.number().int().min(12_000).max(REPORT_ANSWER_MAX_CHARACTERS).default(AGENT_ANSWER_CHARACTERS),
 };
-export const mcpReportQueryObjectSchema = reportQueryObjectSchema.extend({
-  ...agentReportViewShape,
-  sessionPage: z.number().int().min(1).max(100_000).default(1),
-  maxSessions: z.number().int().min(1).max(100).default(24),
-});
-export const mcpReportQuerySchema = mcpReportQueryObjectSchema.superRefine(checkCustomReportRange);
+/** A cursor and a page limit belong to the paged Agent view; view=full answers in one piece. */
+function checkPagedView(value: { view: "agent" | "full"; cursor?: string; limit?: number }, context: z.RefinementCtx) {
+  if (value.view !== "full") return;
+  for (const key of ["cursor", "limit"] as const) {
+    if (value[key] !== undefined)
+      context.addIssue({
+        code: "custom",
+        path: [key],
+        message: `${key} pages view=agent only; view=full is one answer.`,
+      });
+  }
+}
+export const mcpReportQueryObjectSchema = reportQueryObjectSchema
+  .omit({ evidencePage: true, evidencePageSize: true })
+  .extend({
+    ...agentReportViewShape,
+    cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+    // The read pages the `sessions.list` keyset, whose page bound is the Session list's L.
+    limit: z.number().int().min(1).max(SESSION_DIGESTS_PAGE_LIMIT).optional(),
+  });
+export const mcpReportQuerySchema = mcpReportQueryObjectSchema
+  .superRefine(checkCustomReportRange)
+  .superRefine(checkPagedView);
 
 export const reportExportQueryObjectSchema = reportQueryObjectSchema.extend({
   format: z.enum(REPORT_EXPORT_FORMATS).default("markdown"),
@@ -952,13 +975,12 @@ export const reportSynthesisRequestQuerySchema =
 
 export const reportSynthesisContextQuerySchema = z.object({
   requestId: z.string().trim().min(1).max(200),
-  maxSessions: z.number().int().min(1).max(100).default(24),
-  sessionPage: z.number().int().min(1).max(100_000).default(1),
-  evidencePage: z.number().int().min(1).max(100_000).default(1),
-  maxEvidence: z.number().int().min(1).max(100).default(40),
+  cursor: cursorSchema.optional().describe("completeness.nextCursor of the previous page."),
+  limit: z.number().int().min(1).max(REPORT_SOURCES_PAGE_LIMIT).optional(),
   maxHandoffCharacters: z.number().int().min(1_000).max(200_000).default(40_000),
 });
 
+// view=full pages the same sources by limit alone: with raw handoffs, one answer of every source would be too large.
 export const mcpReportSynthesisContextQuerySchema = reportSynthesisContextQuerySchema.extend(agentReportViewShape);
 
 // The zone is used only when the request has no stored calendar (a request from before stored calendars).

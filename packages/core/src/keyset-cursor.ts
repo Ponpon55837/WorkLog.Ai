@@ -20,6 +20,7 @@ export const KEYSET_CURSOR_SHAPES = {
   sessionsWalk: { name: "sessions.walk", version: 2, kinds: ["integer"] },
   knowledgeWalk: { name: "knowledge.walk", version: 2, kinds: ["integer"] },
   outstandingIds: { name: "outstanding.ids", version: 2, kinds: ["integer"] },
+  reportRequestSources: { name: "report.requestSources", version: 1, kinds: ["integer"] },
   sessionsList: { name: "sessions.list", version: 2, kinds: ["timestamp", "integer"] },
   knowledgeList: { name: "knowledge.list", version: 2, kinds: ["timestamp", "integer"] },
   cleanupRequests: { name: "outstandingCleanup.requests", version: 1, kinds: ["timestamp", "integer"] },

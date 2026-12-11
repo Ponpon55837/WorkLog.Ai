@@ -48,6 +48,8 @@ const WALK_READERS: Readonly<Record<string, string>> = {
   "session-walk.ts": "Session IDs for a walk that must reach every Session (no screen; tests and sweeps)",
   "outstanding-item-service.ts": "item IDs for select-all; the Web collects them into a set",
   "session-links.ts": "a Session's links, shown in the order they were linked",
+  "session-repository.ts":
+    "a report request's saved sources, in the order the request saved them (positions never move)",
 };
 
 /** Readers that must reach every row: none may page a display list, whose rows can move across the cursor. */
@@ -79,6 +81,7 @@ describe("keyset callers", () => {
         "OUTSTANDING_BY_WALK",
         "PAGE_VERSIONS_BY_VERSION",
         "PRESENTATION_HISTORY_BY_REVISION",
+        "REPORT_REQUEST_SOURCES",
         "REVIEWED_KNOWLEDGE",
         "SESSIONS_BY_COMPLETED",
         "SESSIONS_BY_WALK",
