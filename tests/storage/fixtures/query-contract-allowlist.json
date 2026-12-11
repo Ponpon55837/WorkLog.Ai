@@ -83,7 +83,7 @@
   },
   "packages/storage/src/metadata-backfill-service.ts": {
     "selectStar": {
-      "count": 9,
+      "count": 8,
       "reason": "backfill request and Session rows by id"
     }
   },
