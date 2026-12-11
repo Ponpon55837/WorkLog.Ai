@@ -42,6 +42,7 @@
 - **顯示「上次更新資料庫時 App 在更新完成後、服務啟動前被結束或中斷」**：資料庫已經是新版本，服務會照常啟動，不需要再更新。
 - **更新資料庫、匯入大量資料、專案改名或搬移專案位置後，資料庫旁的 `-wal` 檔很大**：這是那次寫入的暫存。之後的寫入（例如 Agent 存入一個 Session）會讓檔案縮回 16 MiB 以內，不需要結束 App 或 Agent。更新後的第一次寫入通常是重建搜尋索引，它本身可能比 16 MiB 大，這時檔案只縮到那次寫入的大小，要到再下一次寫入才回到 16 MiB 以內。備份、匯出或其他程式正在讀取資料庫時，檔案不會縮小，要等讀取結束後的第二次寫入。
 - **重試更新留下的備份**：更新前備份另外保留最近 2 份，重試幾次都不會把手動備份、刪除前備份或整理前備份擠掉。
+- **刪除專案前的備份**：和手動備份分開保留，份數相同（預設 3 份）。手動備份不會把它擠掉；它仍含有被刪除專案的資料，只有之後再刪除專案時才會被較新的取代，要提早移除請在「資料備份」刪除。
 
 - **資料庫在雲端同步資料夾、卸除式磁碟，或是硬連結**：這些位置不能直接更新，卡片不會提供「先備份再更新資料庫」，改為提供「複製到本機資料夾後更新」；錯誤說明也會請你按這個按鈕。按下後會先確認，再把資料庫複製到 App 的預設資料夾，更新複本並改用它；原本的檔案不會被改動。已經開著的 Agent 會繼續寫入原本的檔案，重新開啟 Agent 後才會改用新位置。
 - **更新停下時的標題**：標題寫出資料庫現在的狀態，說明會寫出這次的備份是否保留，以及下一步要按哪個按鈕。只有確認資料庫仍是更新前的版本時，App 才會提供「先備份再更新資料庫」；無法確認或已經更新時，App 只提供「重試啟動」。
@@ -81,6 +82,7 @@
   Work Intelligence builds a new database in a staging folder beside it (named like `.wi-<number>-<letters>.tmp`), already in WAL mode, and only then puts it at the database's location, so a creation cut off leaves nothing at that location; a staging folder left by one is removed by the next creation. So this usually comes from a file copied from a backup or an export (not yet in WAL mode) whose first open was cut off, a 1.7 database file whose update was cut off, or a file another program wrote. When there is no database file at its location, only a "-journal" or similar file, files a restore kept (names containing ".replaced-"), or a staging copy left by an older version's restore (a name containing ".restoring"), Agents and the command line stop the same way and do not create a new database there; to get your data back, restore from a backup as above. If you are sure you do not need those files and want to start from an empty database, you can move them to another folder yourself (an Agent does not move them for you); the next open then creates a new database. Meanwhile "Maintain the database…" and "Check integrity" on the Data tab are off, because maintenance opens the database for writing. "Restore from backup" does not back up a database it cannot read; it renames it, with its "-journal", unchanged, to a name containing ".replaced-" in the same folder. If a failed restore cannot rename those files back, they usually stay together under that name, and the App gives the name; if even moving them together fails (an antivirus scanner keeps holding a file, for example), the App gives the database file's name and the side files still under the old name separately; do not delete or move the files whose names start with the database's file name, and restore again once the program holding them is closed.
 - "Not enough disk space" can mean the disk that holds the database, the backups folder or SQLite's temporary folder (usually the system's temporary folder).
 - Pre-migration backups keep their own last 2 copies, so retrying the update does not push out manual, pre-delete or pre-maintenance backups.
+- Backups made before a project deletion are kept apart from manual backups, the same number of them (3 by default). A manual backup does not push one out; it still holds the deleted project's data and is replaced only by a later project deletion's backup, so delete it under Data backup to remove it sooner.
 - To go back to an older App, use the Data tab, "Restore from backup", and pick the pre-migration backup.
 - "Unsupported version" means the database was made by a newer App. Update the App.
 
@@ -131,6 +133,8 @@ App 在你確認還原之前就會檢查備份檔。以下檔案會被拒絕，�
 - 匯入、備份或還原正在進行；
 - 另一個操作（例如更換資料庫）正在進行；
 - 資料庫旁有一筆沒有完成的變更：「整理資料庫…」與「檢查完整性」都會停用，卡片會說明原因。整理要以寫入方式開啟資料庫，而那會讓 SQLite 直接撤銷這筆變更。先照「資料庫」卡片的說明處理，或從備份還原。
+
+- 目前的使用者不能寫入資料庫檔案（檔案設為唯讀、在唯讀磁碟上，或由別的使用者建立）：App 顯示整理沒有開始、也沒有建立備份。這時既有的備份不會被輪替。確認檔案與所在資料夾可以寫入後再試。
 
 整理前 App 會先自動備份。若整理失敗，備份仍保留在備份資料夾。
 

@@ -289,4 +289,25 @@ describe("maintenance texts", () => {
     ).toContain("b.sqlite");
     expect(reclaimableText(maintenanceMessages("zh-TW"), 8_000_000, true)).toContain("建議整理");
   });
+
+  it("names a database this user cannot write as its own reason, not as an unreadable file", () => {
+    const reason = maintenanceFailureOf({
+      outcome: "checked",
+      result: { mode: "maintain", status: "read-only" },
+    } as never);
+    expect(reason).toBe("read-only");
+    for (const locale of ["zh-TW", "en"] as const) {
+      const text = maintenanceMessages(locale);
+      const shown = maintenanceFailureText(text, locale, {
+        ok: false,
+        mode: "maintain",
+        reason: "read-only",
+        dataIntact: true,
+        backendRunning: true,
+      });
+      expect(shown).toContain(text.readOnly);
+      expect(shown).not.toContain(text.invalid);
+      expect(text.readOnly).not.toBe(text.invalid);
+    }
+  });
 });

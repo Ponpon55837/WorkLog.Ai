@@ -221,22 +221,39 @@ const SHARE = (lock: DatabaseSync): void => {
   lock.exec("BEGIN");
   lock.prepare("SELECT count(*) FROM sqlite_master").get();
 };
+/** The file's first plain table (not virtual, not a virtual table's shadow, not SQLite's own), if it has one. */
+const PLAIN_TABLE = `SELECT name FROM pragma_table_list
+  WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' LIMIT 1`;
+
 /**
- * Rule W (general code, one statement): a lock taken for what it excludes counts as taken only once its holder has shown
- * it holds the strength asked for. A file this user cannot write is opened read-only without a word (`mode=rw` and
- * `rwc` fall back; Windows' `winOpen` does the same), and on such a connection `BEGIN IMMEDIATE` and `BEGIN EXCLUSIVE`
- * succeed as read transactions: the lock asked for is not the lock held. Inside the transaction just begun, this runs a
- * statement that needs a write transaction, which a read-only connection is refused with SQLite's own SQLITE_READONLY
- * (8), whatever any other connection holds, so the answer is this connection's own. `PRAGMA incremental_vacuum` is that
- * statement because it writes nothing to a file not in incremental auto-vacuum mode (none made here is); in one that is,
- * it frees pages inside the transaction, so a caller that must leave the file as it was ends that transaction with
- * `ROLLBACK`. Why not the existing checks: `assertWritable`'s rewrite of `user_version` dirties the header page, so a
+ * Rule W (general code, two statements): a lock taken for what it excludes counts as taken only once its holder has
+ * shown, on the connection that holds it, that it holds the strength asked for. A file this user cannot write is opened
+ * read-only without a word (`mode=rw` and `rwc` fall back; Windows' `winOpen` does the same), and on such a connection
+ * `BEGIN IMMEDIATE` and `BEGIN EXCLUSIVE` succeed as read transactions: the lock asked for is not the lock held. Inside
+ * the transaction just begun, this runs a statement that needs a write transaction, which a read-only connection is
+ * refused with SQLite's own SQLITE_READONLY (8), whatever any other connection holds, so the answer is this connection's
+ * own. The statement changes nothing, so it may run inside a transaction that commits (a write's own, #659 rule G):
+ * a zero-row DELETE (`WHERE 0`) on a plain table the file has, found in the same transaction, so it exists when the
+ * DELETE runs. SQLite opens the write transaction before it reads a row; no row matches, so no trigger fires, no page is
+ * dirtied, the free pages stay free and COMMIT writes nothing (measured in rollback and WAL mode, and on a file in
+ * incremental auto-vacuum mode with free pages). A file with no plain table (a name lock's lock file, a database not yet
+ * written) holds no row to keep: there the statement rewrites the header's unchanged `user_version`, and the callers
+ * that can meet such a file (the name lock, the restore's looks, the maintenance lock) end the transaction with
+ * `ROLLBACK` or by closing, so it is not written either.
+ * Why not the others: `PRAGMA incremental_vacuum` frees pages in an incremental auto-vacuum file, which a transaction
+ * that commits would keep; `assertWritable`'s rewrite of `user_version` dirties the header page on every file, so a
  * rollback-journal file gets a journal beside it while the lock is held, which a process stopped there leaves behind
  * (#677: a look leaves nothing); `access(W_OK)` predicts for the real user, it does not answer for this connection.
- * Cost: one prepared statement per lock.
+ * Cost: two prepared statements per lock.
  */
 export function assertWriteLock(db: DatabaseSync): void {
-  db.prepare("PRAGMA incremental_vacuum").run();
+  const table = db.prepare(PLAIN_TABLE).get() as { name: string } | undefined;
+  if (table) {
+    db.prepare(`DELETE FROM main."${table.name.replaceAll('"', '""')}" WHERE 0`).run();
+    return;
+  }
+  const { user_version: userVersion } = db.prepare("PRAGMA user_version").get() as { user_version: number };
+  db.prepare(`PRAGMA user_version = ${Number(userVersion)}`).run();
 }
 
 /**

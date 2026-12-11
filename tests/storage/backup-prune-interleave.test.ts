@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// #659 M-r1: what a backup prunes is decided once, from the folder before it takes its name (P), removed only under the
-// database's write lock (R), and bound to the files themselves, held open from that moment (I). Every case below keeps
-// one copy, so any backup ranks every other one of its group out. `linkSync` (only publishing a snapshot calls it) is
-// the moment another backup lands; `openSync`/`closeSync` are counted for the descriptors pruning holds ("r", the only
+// #659 M-r1: what a backup prunes is decided once, from the folder before it takes its name (P), holds no backup still in
+// use because of the group it is in (G, tests/storage/backup-prune-groups.test.ts), and is bound to the files themselves,
+// held open from that moment (I). Every case below keeps one copy, so any backup ranks every other one of its group
+// out. `linkSync` (only publishing a snapshot calls it) is the moment another backup lands; `openSync`/`closeSync` are counted for the descriptors pruning holds ("r", the only
 // flag a backup's own code opens a file with: SQLite opens its files through its own layer).
 let onLink: (() => void) | undefined;
 const held = new Map<number, string>();
@@ -99,6 +99,16 @@ function pendingUnderLock(db: DatabaseSync, target: Place, now?: Date): Pending 
   return pending;
 }
 
+/** A project deletion's backup whose write committed and whose process went before it pruned: one more of its group. */
+function leftDeletion(target: Place, now: Date): string {
+  const db = connection(target.databasePath);
+  const pending = pendingUnderLock(db, target, now);
+  db.exec("COMMIT");
+  pending.close();
+  db.close();
+  return pending.fileName;
+}
+
 function files(directory: string): string[] {
   return fs
     .readdirSync(directory)
@@ -144,10 +154,10 @@ afterEach(() => {
   held.clear();
 });
 
-describe("pruning decided at publication and done under the write lock (P, R)", () => {
+describe("pruning decided at publication, with no lock (P, G)", () => {
   it("1: a deletion's prune after COMMIT leaves another write's pending backup; that write's own prune then leaves it alone", () => {
     const target = place();
-    backupDatabase(connection(target.databasePath), target.databasePath, options(target.directory, new Date(0)));
+    leftDeletion(target, new Date(0));
     const b = connection(target.databasePath);
     let pendingB: Pending | undefined;
     afterNextCommit(storeConnection(target.store), () => {
@@ -159,11 +169,11 @@ describe("pruning decided at publication and done under the write lock (P, R)", 
     expect(files(target.directory)).toContain(pendingB!.fileName);
 
     b.exec("COMMIT");
-    pendingB!.keep(b);
+    pendingB!.keep();
     expect(files(target.directory)).toEqual([pendingB!.fileName]);
   });
 
-  it("2: a manual backup taken while a deletion's backup is pending removes nothing and succeeds", () => {
+  it("2: a manual backup taken while a deletion's backup is pending leaves it, in a group of its own, and succeeds", () => {
     const target = place();
     const pending = pendingUnderLock(connection(target.databasePath), target);
     const manual = backupDatabase(connection(target.databasePath), target.databasePath, options(target.directory));
@@ -171,7 +181,7 @@ describe("pruning decided at publication and done under the write lock (P, R)", 
     expect(files(target.directory)).toEqual([manual.created.fileName, pending.fileName].sort());
   });
 
-  it("3: so does the backup before maintenance, which shares the manual group", () => {
+  it("3: so does the backup before maintenance, of the manual group", () => {
     const target = place();
     const pending = pendingUnderLock(connection(target.databasePath), target);
     const maintenance = backupDatabaseBeforeMaintenance(
@@ -182,25 +192,23 @@ describe("pruning decided at publication and done under the write lock (P, R)", 
     expect(files(target.directory)).toEqual([maintenance.created.fileName, pending.fileName].sort());
   });
 
-  it("4: a deletion's prune after COMMIT leaves a newer backup that landed while it held the lock", () => {
-    // A manual backup taken at the moment the deletion's backup takes its name finds the lock held and prunes nothing,
-    // so when the deletion prunes, the newest copy is that manual one. Re-ranking then and keeping its own would remove it.
+  it("4: a deletion that prunes after a later deletion finished whole removes nothing of that one", () => {
+    // B, the whole of it (backup, COMMIT, prune), runs between A's COMMIT and A's prune. A ranked the folder before B's
+    // backup had its name; ranking it again at its late prune and keeping its own would remove B's, the newer one.
     const target = place();
-    backupDatabase(connection(target.databasePath), target.databasePath, options(target.directory, new Date(0)));
-    let manual: string | undefined;
-    onLink = () => {
-      manual = backupDatabase(
-        connection(target.databasePath),
-        target.databasePath,
-        options(target.directory, new Date("2031-01-01T00:00:00Z")),
-      ).created.fileName;
-    };
+    leftDeletion(target, new Date(0));
+    const b = connection(target.databasePath);
+    let later: string | undefined;
+    afterNextCommit(storeConnection(target.store), () => {
+      const pendingB = pendingUnderLock(b, target, new Date("2031-01-01T00:00:00Z"));
+      b.exec("COMMIT");
+      pendingB.keep();
+      later = pendingB.fileName;
+    });
 
     target.store.deleteProject(target.projectId, "Apiary");
-    expect(manual).toBeDefined();
-    const after = files(target.directory);
-    expect(after).toContain(manual);
-    expect(after).toHaveLength(2);
+    expect(later).toBeDefined();
+    expect(files(target.directory)).toEqual([later]);
   });
 
   it("5: a backup written with the clock set back stays, with the newest other one by name", () => {
@@ -239,26 +247,22 @@ describe("pruning decided at publication and done under the write lock (P, R)", 
 
   it("7: a process gone between COMMIT and its prune leaves one more copy; the group's next backup takes it back to K", () => {
     const target = place();
-    const db = connection(target.databasePath);
-    backupDatabase(db, target.databasePath, options(target.directory, new Date(0)));
-    const pending = pendingUnderLock(db, target, new Date(1000));
-    db.exec("COMMIT");
-    pending.close();
+    leftDeletion(target, new Date(0));
+    leftDeletion(target, new Date(1000));
     expect(files(target.directory)).toHaveLength(2);
-    const next = backupDatabase(db, target.databasePath, options(target.directory));
-    expect(files(target.directory)).toEqual([next.created.fileName]);
+    const db = connection(target.databasePath);
+    const next = pendingUnderLock(db, target);
+    db.exec("COMMIT");
+    next.keep();
+    expect(files(target.directory)).toEqual([next.fileName]);
   });
 
-  it("8: with the write lock taken at prune time a manual backup succeeds and removes nothing", () => {
+  it("8: with the write lock held by another connection a manual backup still prunes its group", () => {
     const target = place();
-    const old = backupDatabase(
-      connection(target.databasePath),
-      target.databasePath,
-      options(target.directory, new Date(0)),
-    );
+    backupDatabase(connection(target.databasePath), target.databasePath, options(target.directory, new Date(0)));
     connection(target.databasePath).exec("BEGIN IMMEDIATE");
     const manual = backupDatabase(connection(target.databasePath), target.databasePath, options(target.directory));
-    expect(files(target.directory)).toEqual([manual.created.fileName, old.created.fileName].sort());
+    expect(files(target.directory)).toEqual([manual.created.fileName]);
     expect(held.size).toBe(0);
   });
 
@@ -281,7 +285,8 @@ describe("pruning decided at publication and done under the write lock (P, R)", 
 describe("pruning bound to the files it ranked out, held open (I)", () => {
   /**
    * 9: A ranks X out and holds it; X is deleted; B, of the same second and kind, takes X's very name; A prunes. The
-   * variant gives B X's size and modification time, so a check by those two cannot tell them apart.
+   * variant gives B X's size and modification time, so a check by those two cannot tell them apart. All three are manual
+   * backups, so the moment between A's ranking and A's prune is the moment A's own backup takes its name.
    */
   it.each([["a reused name"], ["a reused name, size and modification time"]])(
     "9: A's prune leaves B's backup that took a name A ranked out (%s)",
@@ -292,36 +297,63 @@ describe("pruning bound to the files it ranked out, held open (I)", () => {
       const x = backupDatabase(b, target.databasePath, options(target.directory, T)).created;
       const xStats = fs.statSync(join(target.directory, x.fileName));
       addProject(target, "Burrow");
-      const pending = pendingUnderLock(a, target);
-      expect(deleteDatabaseBackup(target.databasePath, x.fileName, options(target.directory)).outcome).toBe(
-        "backup_deleted",
-      );
-      const created = backupDatabase(b, target.databasePath, options(target.directory, T)).created;
-      // Windows may keep a held file's name until it is closed; B then takes the next number, and still must stay.
-      if (process.platform !== "win32") expect(created.fileName).toBe(x.fileName);
-      const path = join(target.directory, created.fileName);
-      if (variant !== "a reused name") {
-        expect(fs.statSync(path).size).toBe(xStats.size);
-        fs.utimesSync(path, xStats.atime, xStats.mtime);
-      }
+      let path: string | undefined;
+      onLink = () => {
+        expect(deleteDatabaseBackup(target.databasePath, x.fileName, options(target.directory)).outcome).toBe(
+          "backup_deleted",
+        );
+        const created = backupDatabase(b, target.databasePath, options(target.directory, T)).created;
+        // Windows may keep a held file's name until it is closed; B then takes the next number, and still must stay.
+        if (process.platform !== "win32") expect(created.fileName).toBe(x.fileName);
+        path = join(target.directory, created.fileName);
+        if (variant !== "a reused name") {
+          expect(fs.statSync(path).size).toBe(xStats.size);
+          fs.utimesSync(path, xStats.atime, xStats.mtime);
+        }
+      };
 
-      a.exec("COMMIT");
-      pending.keep(a);
-      expect(fs.existsSync(path)).toBe(true);
-      expect(projectsIn(path)).toBe(2);
+      backupDatabase(a, target.databasePath, options(target.directory, new Date(T.getTime() + 1000)));
+      expect(path).toBeDefined();
+      expect(fs.existsSync(path!)).toBe(true);
+      expect(projectsIn(path!)).toBe(2);
       expect(held.size).toBe(0);
     },
   );
+
+  /**
+   * 9b: the same race over a pending group's long window (L-6): A's deletion ranked X out and committed, and has not
+   * pruned yet; X is deleted; B, a deletion of the same second, takes X's very name; A prunes. B's prune never runs (its
+   * process went), so only A's prune could remove it.
+   */
+  it("9b: a deletion's late prune leaves a later deletion's backup that took a name it ranked out", () => {
+    const target = place();
+    const x = leftDeletion(target, T);
+    const a = connection(target.databasePath);
+    const pendingA = pendingUnderLock(a, target, new Date(T.getTime() + 1000));
+    a.exec("COMMIT");
+    expect(deleteDatabaseBackup(target.databasePath, x, options(target.directory)).outcome).toBe("backup_deleted");
+    addProject(target, "Burrow");
+    const b = leftDeletion(target, T);
+    // Windows may keep a held file's name until it is closed; B then takes the next number, and still must stay.
+    if (process.platform !== "win32") expect(b).toBe(x);
+
+    pendingA.keep();
+    const path = join(target.directory, b);
+    expect(fs.existsSync(path)).toBe(true);
+    expect(projectsIn(path)).toBe(2);
+    expect(files(target.directory)).toEqual([pendingA.fileName, b].sort());
+    expect(held.size).toBe(0);
+  });
 
   it("10: when nothing took the freed name, A's prune neither throws nor removes anything", () => {
     const target = place();
     const a = connection(target.databasePath);
     const x = backupDatabase(a, target.databasePath, options(target.directory, T)).created;
-    const pending = pendingUnderLock(a, target);
-    deleteDatabaseBackup(target.databasePath, x.fileName, options(target.directory));
-    a.exec("COMMIT");
-    expect(() => pending.keep(a)).not.toThrow();
-    expect(files(target.directory)).toEqual([pending.fileName]);
+    onLink = () => {
+      deleteDatabaseBackup(target.databasePath, x.fileName, options(target.directory));
+    };
+    const made = backupDatabase(a, target.databasePath, options(target.directory, new Date(T.getTime() + 1000)));
+    expect(files(target.directory)).toEqual([made.created.fileName]);
     expect(held.size).toBe(0);
   });
 
@@ -330,14 +362,12 @@ describe("pruning bound to the files it ranked out, held open (I)", () => {
     (end) => {
       const target = place();
       const db = connection(target.databasePath);
-      const older = [new Date(0), new Date(1000)].map(
-        (now) => backupDatabase(db, target.databasePath, { directory: target.directory, keep: 2, now }).created,
-      );
+      const older = [new Date(0), new Date(1000)].map((now) => leftDeletion(target, now));
       const pending = pendingUnderLock(db, target);
-      expect([...held.values()].sort()).toEqual(older.map((backup) => join(target.directory, backup.fileName)).sort());
+      expect([...held.values()].sort()).toEqual(older.map((fileName) => join(target.directory, fileName)).sort());
 
       db.exec("COMMIT");
-      if (end === "keep") pending.keep(db);
+      if (end === "keep") pending.keep();
       else if (end === "discard") pending.discard();
       else pending.close();
       expect(held.size).toBe(0);
@@ -349,7 +379,7 @@ describe("pruning bound to the files it ranked out, held open (I)", () => {
   it("11: a backup whose write rolls back with an outer transaction (neither kept nor discarded) holds nothing after", () => {
     const target = place();
     const db = connection(target.databasePath);
-    backupDatabase(db, target.databasePath, options(target.directory, new Date(0)));
+    leftDeletion(target, new Date(0));
     expect(() =>
       runImmediateTransaction(db, () => {
         runImmediateTransactionWithBackup(

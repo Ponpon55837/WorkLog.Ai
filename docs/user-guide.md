@@ -35,7 +35,7 @@ pnpm check
 | `WORK_INTELLIGENCE_DB` | 共用 SQLite 檔案位置，API、MCP、CLI、`pnpm check` 與登入服務用同一條規則解析：相對路徑以 repo 根目錄為基準（不是目前所在資料夾）；不需要 checkout 的獨立套件則以 `~/.work-intelligence`（可用 `WORK_INTELLIGENCE_CONFIG_DIR` 改目錄）為基準 |
 | `WORK_INTELLIGENCE_PORT` | Web 與 API 共用的本機連接埠，預設 `3210` |
 | `WORK_INTELLIGENCE_BACKUP_DIR` | 備份目錄。命令列模式預設為資料庫旁的 `backups/`；桌面 App 模式預設為 `~/.work-intelligence/backups/`（App 的「設定」分頁可更換）。相對路徑以資料庫所在資料夾為基準，API、MCP、CLI 與 doctor 會指向同一個位置 |
-| `WORK_INTELLIGENCE_BACKUP_KEEP` | 手動備份保留份數，預設 3；自動備份另行保留 3 份，升級前備份另行保留 2 份 |
+| `WORK_INTELLIGENCE_BACKUP_KEEP` | 手動備份保留份數，預設 3；刪除專案前備份用同一個數字、分開計算，所以這兩類合計最多是它的兩倍。自動備份另行保留 3 份，升級前備份另行保留 2 份 |
 | `WORK_INTELLIGENCE_BACKUP=off` | 停用每日自動備份 |
 
 設定 MCP 與全域保存提醒 hook 的方式見[連接 Agent](agent-setup.md)。MCP 使用 stdio，由 Codex／Claude 分別啟動；它不使用 Dashboard 的 HTTP 連接埠。
@@ -83,9 +83,9 @@ pnpm track <資料夾> [--name <名稱>] [--yes]
 
 「專案 → 刪除紀錄」會列出刪除時間、專案 id 與各類資料的刪除筆數。這份唯讀紀錄不保存專案名稱、路徑或已刪除的內容。
 
-刪除會移除中央資料庫中該專案的工作記錄、handoff、Evidence、Knowledge、稽核與搜尋資料，以及引用目標 Session 的共享請求和報告。專案資料夾與檔案不會被刪除。刪除前備份是整份資料庫快照，並依手動備份的保留規則管理；它可透過 `pnpm db:restore <備份檔.sqlite>` 還原，但還原會取代目前整份資料庫。MCP 不提供專案刪除工具。
+刪除會移除中央資料庫中該專案的工作記錄、handoff、Evidence、Knowledge、稽核與搜尋資料，以及引用目標 Session 的共享請求和報告。專案資料夾與檔案不會被刪除。刪除前備份是整份資料庫快照，和手動備份分開保留，份數與手動備份相同（預設 3 份）：手動備份不會把它擠掉，只有之後再刪除專案時，較新的刪除前備份才會取代它。它可透過 `pnpm db:restore <備份檔.sqlite>` 還原，但還原會取代目前整份資料庫。MCP 不提供專案刪除工具。
 
-**刪除後資料仍存在於備份中**：刪除前備份，以及刪除前建立的自動、手動、migration 與維護備份，都仍然包含這個專案的完整內容，直到它們依保留規則被輪替掉為止。若需要讓資料立即無法復原，請在確認不再需要後，自行刪除 `backups/`（或 `WORK_INTELLIGENCE_BACKUP_DIR`）中這些備份檔，以及先前匯出的 `.sqlite`／JSON 檔。
+**刪除後資料仍存在於備份中**：刪除前備份，以及刪除前建立的自動、手動、migration 與維護備份，都仍然包含這個專案的完整內容，直到它們依保留規則被輪替掉為止。刪除前備份只會被之後的專案刪除取代，所以不再刪除專案的話，它會一直留著。若需要讓資料立即無法復原，請在確認不再需要後，自行刪除 `backups/`（或 `WORK_INTELLIGENCE_BACKUP_DIR`）中這些備份檔，以及先前匯出的 `.sqlite`／JSON 檔。
 
 ## 日常流程
 
