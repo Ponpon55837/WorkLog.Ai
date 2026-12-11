@@ -544,19 +544,17 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
         }
       }
     });
-    // Completed cleanup requests of the second project, spread over the span: a cursor page of its request list has
-    // the whole history behind it, as an Agent's next page does in a real file. Not the largest project's: a finalize
-    // there reads every one of its cleanup requests (the held-item checks of outstanding-item-service.ts seek
-    // idx_outstanding_cleanup_requests_date by project and filter the status), which the write gate would charge to
-    // this list.
+    // Completed cleanup requests of the largest project, spread over the span: a cursor page of its request list has
+    // the whole history behind it, as an Agent's next page does in a real file, and a finalize there (the write gate)
+    // has them beside the open request its held-item checks read.
     const addCleanupRequest = database.prepare(
       `INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, completed_at, item_count)
        VALUES (?, ?, ?, 'completed', ?, ?, 0)`,
     );
     for (let request = 0; request < spec.cleanupRequests; request += 1) {
       const at = new Date(START_MS + Math.floor((SPAN_MS * (request + 1)) / (spec.cleanupRequests + 1)));
-      const id = `ocr-1-${request}`;
-      addCleanupRequest.run(id, projects[1].id, id, at.toISOString(), at.toISOString());
+      const id = `ocr-0-${request}`;
+      addCleanupRequest.run(id, projects[0].id, id, at.toISOString(), at.toISOString());
     }
     const linkTemplate = {
       id: "",

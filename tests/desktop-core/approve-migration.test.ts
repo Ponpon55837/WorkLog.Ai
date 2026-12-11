@@ -1,13 +1,12 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { StorageRisk } from "../../packages/desktop-core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
-
+import { copySample } from "../helpers/sample-copy.js";
 // Only `app` and `dialog` of Electron are read by the main modules, and neither runs here.
 vi.mock("electron", () => ({ app: {}, dialog: { showMessageBox: vi.fn() } }));
 
@@ -16,7 +15,6 @@ const { createApproveMigration } = await import("../../apps/desktop/src/main/app
 const FIXTURE_SCHEMA_VERSION = 34;
 const FIXTURE = resolve(import.meta.dirname, `../fixtures/upgrade/schema-${FIXTURE_SCHEMA_VERSION}.sqlite`);
 const IDENTITY = { realPath: "/synthetic/identity.sqlite", fileId: null, lineageId: null };
-const temporary: string[] = [];
 
 function schemaVersion(path: string): number {
   const db = new DatabaseSync(path, { readOnly: true });
@@ -28,11 +26,8 @@ function schemaVersion(path: string): number {
 }
 
 function sandbox() {
-  const root = mkdtempSync(join(tmpdir(), "wi-approve-migration-"));
-  temporary.push(root);
-  const databasePath = join(root, "work-intelligence.sqlite");
-  copyFileSync(FIXTURE, databasePath);
-  return { databasePath, backups: join(root, "backups") };
+  const { directory, databasePath } = copySample(FIXTURE);
+  return { databasePath, backups: join(directory, "backups") };
 }
 
 function backupFiles(directory: string): string[] {
@@ -96,10 +91,6 @@ function harness(options: { risk?: StorageRisk; known?: boolean; operation?: boo
   });
   return { box, events, starts, approve };
 }
-
-afterEach(() => {
-  for (const directory of temporary.splice(0)) rmSync(directory, { recursive: true, force: true });
-});
 
 describe(`one press updates a schema-${FIXTURE_SCHEMA_VERSION} database to the App's schema`, () => {
   it("previews, starts with the update allowed and the identity pinned, and leaves a pre-migration backup", async () => {

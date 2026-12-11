@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -35,6 +35,7 @@ import {
 } from "../../packages/storage/src/stored-times.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { copySample } from "../helpers/sample-copy.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 
@@ -1558,11 +1559,8 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
   });
 
   it("matches a full rebuild on the index 1.7 built, rebuilding in the upgrade only the Sessions whose event order changes (T1, F-1)", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-index-copies-"));
-    directories.push(directory);
-    const path = join(directory, "work-intelligence.sqlite");
+    const { directory, databasePath: path } = copySample(SAMPLE_46);
     const backups = join(directory, "backups");
-    copyFileSync(SAMPLE_46, path);
     const raw = new DatabaseSync(path);
     const sessions = (raw.prepare("SELECT id FROM sessions ORDER BY rowid").all() as Array<{ id: string }>).map(
       (row) => row.id,

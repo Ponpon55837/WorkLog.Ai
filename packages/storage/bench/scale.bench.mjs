@@ -146,15 +146,14 @@ function buildCases(context) {
   };
   const walkFirst = store.walkOutstandingItems({ projectId: big.id, limit: PAGE, budget: answer });
   if (walkFirst.completeness?.state !== "partial") throw new Error("The outstanding walk needs a second page.");
-  // The synthetic file's cleanup requests are the second project's (synthetic-scale.mjs).
-  const requester = refs.projects[1];
+  // The synthetic file's cleanup requests are the largest project's (synthetic-scale.mjs).
   const requestAnswer = {
     capacity: AGENT_ANSWER_CHARACTERS,
     frame: (frame) => listFrameLength("outstanding_cleanup_requests", KEYSET_CURSOR_SHAPES.cleanupRequests, frame),
     weigh: itemWeight,
   };
   const requestsFirst = store.listOutstandingCleanupRequestsForAgent({
-    projectId: requester.id,
+    projectId: big.id,
     limit: PAGE,
     budget: requestAnswer,
   });
@@ -251,7 +250,7 @@ function buildCases(context) {
       items: PAGE,
       run: () =>
         store.listOutstandingCleanupRequestsForAgent({
-          projectId: requester.id,
+          projectId: big.id,
           limit: PAGE,
           budget: requestAnswer,
           cursor: requestsFirst.completeness.nextCursor,

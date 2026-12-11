@@ -303,6 +303,9 @@ describe("Sessions list query plans", () => {
         idx_outstanding_items_project_status_walk: (opened) => opened.listOutstandingItemIds({ projectId: project.id }),
         idx_outstanding_cleanup_requests_date: (opened) => opened.listOutstandingCleanupRequests({}),
         idx_outstanding_cleanup_items_page: (opened) => opened.listOutstandingCleanupRequests({}),
+        // A new request first looks for the project's open one.
+        idx_outstanding_cleanup_active_project: (opened) =>
+          opened.createOutstandingCleanupRequest({ projectId: project.id, idempotencyKey: `named-${Math.random()}` }),
         idx_outstanding_cleanup_proposals_review: (opened) => opened.listOutstandingCleanupRequests({}),
         idx_knowledge_project_status_updated_walk: (opened) =>
           opened.getAttention({ projectId: project.id, kind: "knowledge" }),

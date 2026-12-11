@@ -13,7 +13,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -25,6 +24,7 @@ import {
 } from "../../packages/storage/src/backup.js";
 import { createDatabaseFile } from "../../packages/storage/src/database-file-permissions.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
+import { databaseFileUri } from "../../packages/storage/src/database-open.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -116,6 +116,20 @@ vi.mock("node:fs", async (importOriginal) => {
       return result;
     }),
   };
+});
+
+/** Every connection opened while `opens.recording`: the file it names and the wait SQLite was given (`timeout`). */
+const opens = vi.hoisted(() => ({ recording: false, seen: [] as Array<{ location: string; timeout: unknown }> }));
+
+vi.mock("node:sqlite", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:sqlite")>();
+  class RecordedDatabaseSync extends actual.DatabaseSync {
+    public constructor(...args: ConstructorParameters<typeof actual.DatabaseSync>) {
+      if (opens.recording) opens.seen.push({ location: String(args[0]), timeout: args[1]?.timeout });
+      super(...args);
+    }
+  }
+  return { ...actual, DatabaseSync: RecordedDatabaseSync };
 });
 
 const stores: WorkIntelligenceStore[] = [];
@@ -278,8 +292,8 @@ describe("a restore that cannot finish never loses data", () => {
   /*
    * #672 N1: the connection settings read the schema, so they meet another process's exclusive lock (maintenance,
    * redaction, an exclusive upgrade) before the probe's own lock does. The probe asks for no wait, so the answer is
-   * "in use" at once; with the 5 s default it would be a raw "database is locked" after the wait. The bound is a fifth of
-   * that default, so a wait of any configured length fails it.
+   * "in use" at once; with the 5 s default it would be a raw "database is locked" after the wait. The test reads the wait
+   * each connection to the file was given, not the clock: a wait of any length fails it, however fast the machine.
    */
   it("answers in use at once while another connection holds an exclusive lock", () => {
     const { store, databasePath, snapshot } = fixture();
@@ -288,11 +302,22 @@ describe("a restore that cannot finish never loses data", () => {
     try {
       holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
       const atName = filesAtName(databasePath);
-      const started = performance.now();
-      const code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
-      const elapsed = performance.now() - started;
+      opens.seen.length = 0;
+      opens.recording = true;
+      let code: string | undefined;
+      try {
+        code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
+      } finally {
+        opens.recording = false;
+      }
       expect(code).toBe("RESTORE_DATABASE_IN_USE");
-      expect(elapsed).toBeLessThan(1_000);
+      // SQLite waits on a lock only as long as the connection's busy timeout says; every connection the restore opened
+      // to the database file was given none, so the answer cannot have waited, on any machine.
+      const atDatabase = opens.seen.filter(({ location }) =>
+        (["ro", "rw", "rwc"] as const).some((mode) => location === databaseFileUri(databasePath, mode)),
+      );
+      expect(atDatabase.length).toBeGreaterThan(0);
+      expect(atDatabase.map(({ timeout }) => timeout)).toEqual(atDatabase.map(() => 0));
       expect(filesAtName(databasePath)).toEqual(atName);
     } finally {
       holder.close();

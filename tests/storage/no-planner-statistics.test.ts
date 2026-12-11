@@ -12,6 +12,7 @@ import { maintainDatabase } from "../../packages/storage/src/database-maintenanc
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { takeGuardFindings } from "../helpers/named-index-guard.js";
 import { observeReads } from "../helpers/observe-reads.js";
+import { copySample } from "../helpers/sample-copy.js";
 
 // The database has no planner statistics (docs/architecture.md, "資料庫沒有規劃器統計"). Rule 1 (no product connection
 // closes with `sqlite_stat1` rows) is checked on every test by tests/helpers/named-index-guard.ts; this file holds rule
@@ -196,10 +197,8 @@ describe("a store opened on a file with planner statistics plans as on one that 
         restore();
       }
     };
-    const plain = join(directory, "schema-46.sqlite");
-    copyFileSync(FIXTURE_46, plain);
-    const analyzed = join(directory, "schema-46-analyzed.sqlite");
-    copyFileSync(FIXTURE_46, analyzed);
+    const plain = copySample(FIXTURE_46).databasePath;
+    const analyzed = copySample(FIXTURE_46).databasePath;
     putStatistics(analyzed, statistics);
     expect(withoutSql(measure(analyzed))).toEqual(withoutSql(measure(plain)));
     // The same statistics on the upgraded file without them do turn the plan.
