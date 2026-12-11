@@ -118,7 +118,14 @@ export function classifyRestoreFailure(error: unknown): RestoreFailureStatus {
     }
   }
   const code = errnoOf(error);
-  if (code === "EBUSY" || code === "EPERM" || code === "EACCES" || code === "ENOTEMPTY") return "locked";
+  if (
+    code === "EBUSY" ||
+    code === "EPERM" ||
+    code === "EACCES" ||
+    code === "ENOTEMPTY" ||
+    code === "NAME_LOCK_NOT_WRITABLE"
+  )
+    return "locked";
   if (outOfSpace(error)) return "no-space";
   return "failed";
 }

@@ -13,6 +13,8 @@ import { t } from "../i18n";
 
 type ProjectInput = { name: string; rootPath: string };
 type ProjectDeletionNotice = { projectName: string; backupFileName: string };
+type TrackedProjectLookup =
+  { outcome: "tracked"; project: ProjectRecord } | { outcome: "not_tracked" } | { outcome: "unchecked" };
 
 const emptyDashboard: DashboardSummary = {
   trackedProjects: 0,
@@ -152,6 +154,28 @@ export const useProjectsStore = defineStore("projects", () => {
   async function loadProjects(): Promise<ProjectRecord[] | undefined> {
     projectsEnabled.value = true;
     return await queryAnswer(projectsQuery);
+  }
+
+  /**
+   * A project an address names, tracked: the cached list can predate a project added or tracked since, so only the
+   * server's current list may say it is not; a list that could not load is `unchecked`, not `not_tracked`.
+   */
+  async function findTrackedProject(projectId: string | undefined): Promise<TrackedProjectLookup> {
+    const find = (list: readonly ProjectRecord[]) =>
+      list.find((item) => item.id === projectId && item.status === "tracked");
+    if (!projectId) return { outcome: "not_tracked" };
+    let project = find(projects.value);
+    if (!project) {
+      let current: ProjectRecord[] | undefined;
+      try {
+        current = await loadProjects();
+      } catch {
+        return { outcome: "unchecked" };
+      }
+      if (!current) return { outcome: "unchecked" };
+      project = find(current);
+    }
+    return project ? { outcome: "tracked", project } : { outcome: "not_tracked" };
   }
 
   async function loadProjectDeletionAudits(): Promise<void> {
@@ -305,6 +329,7 @@ export const useProjectsStore = defineStore("projects", () => {
     addingProject,
     loadDashboard,
     loadProjects,
+    findTrackedProject,
     loadProjectDeletionAudits,
     setProjectDeletionAuditsActive,
     pickProjectFolder,

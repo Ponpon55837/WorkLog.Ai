@@ -78,6 +78,34 @@
     "name": "Next steps over a Session deleted elsewhere after the list was opened"
   },
   {
+    "issue": 648,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/web/composables/useGraph.test.ts",
+    "name": "opens the editor of a record outside the loaded list page with one read by its key, staying on the graph"
+  },
+  {
+    "issue": 648,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/web/composables/useGraph.test.ts",
+    "name": "opens the same editor whether the Knowledge list has loaded its first page or not"
+  },
+  {
+    "issue": 648,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/web/composables/useGraph.test.ts",
+    "name": "says the record is gone and keeps the graph and its selection when the Knowledge was removed"
+  },
+  {
+    "issue": 648,
+    "phase": 1,
+    "kind": "test",
+    "file": "tests/web/composables/useGraph.test.ts",
+    "name": "says the project is not tracked, reads no Knowledge and keeps the graph when the project stopped tracking"
+  },
+  {
     "issue": 660,
     "phase": 1,
     "kind": "test",
