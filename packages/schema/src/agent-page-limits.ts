@@ -6,10 +6,13 @@ import {
   KNOWLEDGE_STATUSES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
   VERIFICATION_STATUSES,
+  answerFrameLength,
   itemWeight,
   listFrameLength,
+  widestCompleteness,
   type CompactKnowledgeItem,
   type OutstandingCleanupRequest,
+  type ReportSourcePreview,
   type SessionDigest,
 } from "@work-intelligence/core";
 
@@ -83,4 +86,38 @@ export const LIGHTEST_CLEANUP_REQUEST: Omit<OutstandingCleanupRequest, "projectI
 export const CLEANUP_REQUESTS_PAGE_LIMIT = Math.floor(
   (AGENT_ANSWER_CHARACTERS - listFrameLength("outstanding_cleanup_requests", KEYSET_CURSOR_SHAPES.cleanupRequests)) /
     itemWeight(LIGHTEST_CLEANUP_REQUEST),
+);
+
+/** The largest answer an Agent report read may ask for (`maxCharacters`); 24,000 (B) is its default. */
+export const REPORT_ANSWER_MAX_CHARACTERS = 60_000;
+
+/**
+ * The lightest source of an Agent report page: a preview with every free string empty, its time at the one stored
+ * width, the shortest verification status, nothing shortened and no evidence.
+ * @internal test-only: exported for the test that holds the MCP's preview form to it.
+ */
+export const LIGHTEST_REPORT_SOURCE: ReportSourcePreview = {
+  id: "",
+  title: "",
+  summary: "",
+  completedAt: INSTANT_LAYOUT,
+  verificationStatus: shortestOf([
+    ...VERIFICATION_STATUSES,
+    "not_supplied",
+  ]) as ReportSourcePreview["verificationStatus"],
+  truncatedFields: [],
+};
+
+/**
+ * L of the report reads (`work_get_report`, `work_get_report_context`): `floor((B - F) / w_min)` at their largest B,
+ * F the smallest page (a cursor page: no report block, no project), w_min the lightest source.
+ */
+export const REPORT_SOURCES_PAGE_LIMIT = Math.floor(
+  (REPORT_ANSWER_MAX_CHARACTERS -
+    answerFrameLength({
+      outcome: "report_page",
+      items: [],
+      completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.reportRequestSources),
+    })) /
+    itemWeight(LIGHTEST_REPORT_SOURCE),
 );

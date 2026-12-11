@@ -1436,6 +1436,12 @@ export interface ReportEvidence {
   label: string;
   detail: string;
   reference?: string;
+  /**
+   * The attachment's own id (`evidence.id`), on `attached` evidence only: it names one attachment even when another of
+   * the Session has the same kind or the same text. No upgrade rewrites it and an export writes it as is; an import keeps
+   * it, unless this database already holds the same attachment (Session, kind, reference), whose own id then stands.
+   */
+  evidenceId?: string;
 }
 
 export interface ReportSpanningSession {
@@ -1732,29 +1738,72 @@ export interface ReportSynthesisContextHandoff {
   content: string;
 }
 
+/** A source Session as an Agent report read previews it: read the full Session with work_get_session. */
+export interface ReportSourcePreview {
+  id: string;
+  title: string;
+  summary: string;
+  completedAt: string;
+  verificationStatus: ReportVerificationStatus;
+  truncatedFields: string[];
+}
+
+/** The period's report without its source Sessions and their evidence, which a report read pages (`ReportSource`). */
+export type ReportBlock = Omit<
+  WorkReport,
+  "sourceSessionIds" | "sessions" | "completedWork" | "evidence" | "evidencePageInfo" | "sessionTruncation"
+>;
+
+/** A source Session of a report page with the evidence it carries: a page is cut between sources, never inside one. */
+export interface ReportSource {
+  session: WorkSessionRecord;
+  evidence: ReportEvidence[];
+}
+
+/** What frames the sources of a report page: the period's report, on the first page only. */
+export interface ReportPageFrame {
+  report?: WorkReport;
+}
+
+/**
+ * One page of a period's source Sessions with their evidence, newest completion first (the report's order). The first
+ * page (no cursor) also carries the period's report, whose own Session list and evidence are not this page's.
+ */
+export interface ReportSourcesResult {
+  outcome: "report_sources";
+  report?: WorkReport;
+  sources: ReportSource[];
+  completeness: Completeness;
+}
+
+export type ReportSourcesQueryResult =
+  ReportSourcesResult | SkippedReportResult | CalendarRangeIssue | { outcome: "invalid_cursor"; reason: string };
+
+export interface ReportSynthesisContextCoverage {
+  requestSnapshotAt: string;
+  requestedSessions: number;
+  eligibleSessions: number;
+  unavailableSessions: number;
+  currentPeriodAsOf: string;
+  currentPeriodSessions: number;
+}
+
+/**
+ * One page of a request's fixed source list, in the order the request saved it (the key is the position). The first
+ * page (no cursor) also carries the period's report block and the coverage; a cursor page carries its sources only.
+ */
 export interface ReportSynthesisContextResult {
   outcome: "report_context";
   request: ReportSynthesisRequest;
-  report: WorkReport;
+  report?: ReportBlock;
+  coverage?: ReportSynthesisContextCoverage;
   sessions: WorkSessionRecord[];
+  /** The evidence of this page's Sessions, Session by Session. */
+  evidence: ReportEvidence[];
   handoffSummaries: ReportSynthesisContextHandoff[];
-  sourceSessionIds: string[];
-  coverage: {
-    requestSnapshotAt: string;
-    requestedSessions: number;
-    eligibleSessions: number;
-    unavailableSessions: number;
-    selectedSessions: number;
-    currentPeriodAsOf: string;
-    currentPeriodSessions: number;
-    sessionPageInfo: PageInfo;
-    evidence: { scope: "selected_sessions"; total: number; returned: number };
-  };
-  truncation: {
-    sessions: boolean;
-    evidence: boolean;
-    handoffCharacters: boolean;
-  };
+  /** The page's raw handoffs were longer than `maxHandoffCharacters`; a content cut, not a list cut. */
+  handoffCharactersTruncated: boolean;
+  completeness: Completeness;
 }
 
 export interface ReportSynthesisRequestNotReadyResult {
@@ -1765,15 +1814,20 @@ export interface ReportSynthesisRequestNotReadyResult {
 
 export interface ReportSynthesisContextQuery {
   requestId: string;
-  maxSessions?: number;
-  sessionPage?: number;
-  maxEvidence?: number;
-  evidencePage?: number;
+  /** `completeness.nextCursor` of the previous page. */
+  cursor?: string;
+  limit?: number;
   maxHandoffCharacters?: number;
+  /** The Agent's answer budget: the page is the longest prefix of sources that fits it. */
+  budget?: AnswerBudget<ReportSource, ReportSynthesisContextFrame>;
 }
+
+/** What frames a context page's sources: the request and, on the first page, the block and the coverage. */
+export type ReportSynthesisContextFrame = Pick<ReportSynthesisContextResult, "request" | "report" | "coverage">;
 
 export type ReportSynthesisContextQueryResult =
   | ReportSynthesisContextResult
+  | { outcome: "invalid_cursor"; reason: string }
   | ReportSynthesisRequestNotFoundResult
   | ReportSynthesisRequestNotReadyResult
   | SkippedReportResult

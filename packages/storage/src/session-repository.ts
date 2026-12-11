@@ -8,8 +8,11 @@ import type {
   SessionVoidedFilter,
   WorkSessionRecord,
 } from "@work-intelligence/core";
+import { REPORT_SOURCES_PAGE_LIMIT } from "@work-intelligence/schema";
 import {
   combineCompleteness,
+  KEYSET_CURSOR_SHAPES,
+  type Completeness,
   parseListSearchTerms,
   type CalendarRange,
   type ClosedCalendarRange,
@@ -25,7 +28,7 @@ import {
 } from "./list-search-scan.js";
 import { throughIndex } from "./database-schema.js";
 import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
-import { keysetFilterOf, runKeyset, type KeysetFilter } from "./query/keyset.js";
+import { keysetFilterOf, runKeyset, type KeysetFilter, type KeysetSpec } from "./query/keyset.js";
 import {
   byIdList,
   idListJson,
@@ -38,6 +41,20 @@ import {
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
+
+type RequestSourceRow = SessionRow & { position: number };
+
+/**
+ * A report synthesis request's saved sources, by position in the saved list: fixed at the request's creation, so a
+ * source that stays eligible is listed exactly once. The largest page is the Agent's (L, `REPORT_SOURCES_PAGE_LIMIT`).
+ */
+const REPORT_REQUEST_SOURCES: KeysetSpec<RequestSourceRow> = {
+  ...KEYSET_CURSOR_SHAPES.reportRequestSources,
+  class: "walk",
+  columns: [{ sql: "position", direction: "asc", kind: "integer", read: (row) => row.position }],
+  defaultLimit: 24,
+  maxLimit: REPORT_SOURCES_PAGE_LIMIT,
+};
 
 export type SessionRow = {
   id: string;
@@ -428,35 +445,100 @@ export class SessionRepository {
     return rows.map((row) => row.id);
   }
 
-  public listReportSources(
+  /**
+   * One page of a report synthesis request's saved sources that are still eligible (live, finished, tracked, of the
+   * request's scope, completed or updated by its snapshot time), in the order the request saved them. The key is the
+   * position in that fixed list (mathematical: a snapshot list's key is its position); keyset, so a page reads the IDs
+   * after the cursor's position, its rows and one more, and its cost does not grow with its depth. The IDs before the
+   * position are cut off in JavaScript, not skipped in SQL: `json_each` has no index on its key, so `ids.key > ?` would
+   * still step over every earlier element.
+   */
+  public walkReportSources(
+    requestId: string,
     ids: readonly string[],
-    options: { page?: number; pageSize?: number; projectId?: string; requestedAt?: string },
-  ): SessionListResult {
-    const sourceJson = JSON.stringify([...new Set(ids)]);
+    options: { projectId?: string; requestedAt?: string },
+    request: {
+      cursor?: string;
+      limit?: number;
+      budget?: {
+        capacity: number;
+        weigh(session: WorkSessionRecord): number;
+        exact?(sessions: readonly WorkSessionRecord[]): readonly number[];
+      };
+    },
+  ):
+    | { outcome: "sessions"; items: WorkSessionRecord[]; completeness: Completeness }
+    | { outcome: "invalid_cursor"; reason: string } {
+    const sources = [...new Set(ids)];
     const scope = options.projectId ?? null;
     const requestedAt = options.requestedAt ?? null;
-    const from = `FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
-      WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND (? IS NULL OR s.project_id = ?)
-        AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (? IS NULL OR s.completed_at <= ? OR s.updated_at <= ?)`;
-    const total = this.db
-      .prepare(`SELECT COUNT(*) AS count ${from}`)
-      .get(sourceJson, scope, scope, requestedAt, requestedAt, requestedAt) as {
-      count: number;
+    const records = new WeakMap<RequestSourceRow, WorkSessionRecord>();
+    const toRecord = (row: RequestSourceRow): WorkSessionRecord => {
+      const known = records.get(row);
+      if (known) return known;
+      const record = this.mapSession(row);
+      records.set(row, record);
+      return record;
     };
-    const pageInfo = this.buildPageInfo(options.page, options.pageSize, total.count, 100);
-    const rows = this.db
-      .prepare(`SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name ${from} ORDER BY ids.key LIMIT ? OFFSET ?`)
-      .all(
-        sourceJson,
-        scope,
-        scope,
-        requestedAt,
-        requestedAt,
-        requestedAt,
-        pageInfo.pageSize,
-        (pageInfo.page - 1) * pageInfo.pageSize,
-      ) as SessionRow[];
-    return { outcome: "sessions", items: rows.map(this.mapSession), pageInfo };
+    const { budget } = request;
+    const page = runKeyset<RequestSourceRow>(
+      this.db,
+      REPORT_REQUEST_SOURCES,
+      {
+        cursor: request.cursor,
+        limit: request.limit,
+        filter: { requestId },
+        ...(budget
+          ? {
+              budget: {
+                capacity: budget.capacity,
+                weigh: (row: RequestSourceRow) => budget.weigh(toRecord(row)),
+                ...(budget.exact
+                  ? { exact: (rows: readonly RequestSourceRow[]) => budget.exact!(rows.map(toRecord)) }
+                  : {}),
+              },
+            }
+          : {}),
+      },
+      (plan) => {
+        const start = plan.from === undefined ? 0 : Number(plan.from[0]) + 1;
+        // No ORDER BY: the loop runs over json_each first (CROSS JOIN), which yields the list in order; sorting by the
+        // position would read every remaining source before the first row comes out.
+        return {
+          sql: `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name, ids.key + ? AS position
+            FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+            WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND (? IS NULL OR s.project_id = ?)
+              AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (? IS NULL OR s.completed_at <= ? OR s.updated_at <= ?)
+              ${plan.whereSql} LIMIT ?`,
+          parameters: [
+            start,
+            JSON.stringify(sources.slice(start)),
+            scope,
+            scope,
+            requestedAt,
+            requestedAt,
+            requestedAt,
+            ...plan.whereParameters,
+          ],
+        };
+      },
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    return { outcome: "sessions", items: page.items.map(toRecord), completeness: page.completeness };
+  }
+
+  /** How many of a request's saved sources are still eligible: the first page's coverage, O(saved sources). */
+  public countReportSources(ids: readonly string[], options: { projectId?: string; requestedAt?: string }): number {
+    const scope = options.projectId ?? null;
+    const requestedAt = options.requestedAt ?? null;
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+         WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND (? IS NULL OR s.project_id = ?)
+           AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (? IS NULL OR s.completed_at <= ? OR s.updated_at <= ?)`,
+      )
+      .get(idListJson(ids), scope, scope, requestedAt, requestedAt, requestedAt) as { count: number };
+    return row.count;
   }
 
   public distinctCommitShas(options: SessionListOptions, limit: number): string[] {

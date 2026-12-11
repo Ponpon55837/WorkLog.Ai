@@ -40,10 +40,10 @@
       ]
     },
     "report fixed-source context page": {
-      "executions": 35,
-      "rows": 4983,
-      "bytes": 395273,
-      "vmSteps": 983891,
+      "executions": 11,
+      "rows": 54,
+      "bytes": 98919,
+      "vmSteps": 3776,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -72,9 +72,9 @@
     },
     "report Agent context budget": {
       "executions": 35,
-      "rows": 4981,
-      "bytes": 394502,
-      "vmSteps": 982813,
+      "rows": 3135,
+      "bytes": 395355,
+      "vmSteps": 922805,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [
@@ -98,14 +98,21 @@
           "to": 4981,
           "issue": "#659",
           "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state (docs/architecture.md, \"資料庫沒有規劃器統計\"). Per statement, measured on Node 26.14.0 against the integration line 2252201f with a per-statement probe: (1) Lists no longer join projects. Each list reads its projects by key once: SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1 once per page for every project on it (listSessionsPage, getDashboardSummary, getReport, getContext), SELECT name, status FROM projects WHERE id = ? once per one-project list call (it is also the tracked check: report Agent context x4, listSessionDigests, getContext paths/report source/backlog), SELECT name FROM projects WHERE id = ? AND status = 'tracked' once for the Knowledge review page (agentReview, getAttention cache miss); each is +1 execution and +1 row, and the list statement itself reads the same rows with fewer VM steps (listSessionsPage default 30,823 -> 15,767 steps, listSessionDigests 28,498 -> 11,492, getRelatedWork 35,052 -> 15,990). (2) The new case getKnowledgePageContext (review, cursor near newest) seeds one Knowledge page in project beta (knowledge_pages 3 -> 4), so listKnowledgePages (staleness), getAttention (mixed sources) and getContext read that page's Session window (+1 execution, +30 rows), its id list (+1 row) and its receipt read (+1 execution, 0 rows); the seed's writes also move appliesToUnits of the getAttention cache-miss case by 36-272 of 84.7M. (3) VM steps: listOutstandingItems (pending) counts through idx_outstanding_items_project_status with the live-Session check as a scalar lookup on idx_sessions_id_project: 7,273 steps in both states (was 6,893 without statistics and 4,608 after ANALYZE, where the join got a Bloom filter only statistics built), the case +3% / +10%. getRelatedWork (after ANALYZE) 14,185 -> 15,990: path hits check their Session by a scalar lookup instead of a join, now the same 15,990 in both states (was 35,052 without statistics)."
+        },
+        {
+          "measure": "bytes",
+          "from": 394502,
+          "to": 395355,
+          "issue": "#699",
+          "reason": "#699 card 3b: +853 = +829 + 32 - 8, measured per statement with the read probe (bySql) on Node 26.14.0, base 50d4c62 against d4ae5e2c. (1) The source page statement (keyset on the saved position, replacing ORDER BY ids.key LIMIT ? OFFSET ?): +829 = +200 (the new position column, 8 bytes x 25 returned rows) + 629 (the 25th row, the keyset look-ahead that tells whether a next page exists; base returned 24 rows, 14,833 bytes, and sorted 1,847 more it did not return; now 25 rows, 15,662 bytes, none sorted). (2) +32: SELECT database_id FROM change_revisions LIMIT 1, one row, read once to bind the next-page cursor to this database. (3) -8: the SUM(LENGTH(rs.content)) handoff-total statement, one 8-byte row, is gone. The evidence statement is unchanged (0 bytes): e.id was already selected, so the attachment id adds nothing here. rows 4981 -> 3135 is -1,847 sorted rows +1 look-ahead +1 database_id -1 SUM."
         }
       ]
     },
     "report Agent context later page": {
-      "executions": 35,
-      "rows": 4983,
-      "bytes": 395273,
-      "vmSteps": 983891,
+      "executions": 11,
+      "rows": 54,
+      "bytes": 98915,
+      "vmSteps": 3776,
       "changes": 0,
       "appliesToUnits": 0,
       "raised": [

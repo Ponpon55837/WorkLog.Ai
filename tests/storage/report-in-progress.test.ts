@@ -257,15 +257,14 @@ describe("synthesis requests that pinned a start record", () => {
     );
 
     const whileRunning = context(legacy.id);
-    expect(whileRunning.sourceSessionIds).toEqual([done]);
+    expect(whileRunning.sessions.map((session) => session.id)).toEqual([done]);
     expect(whileRunning.coverage).toMatchObject({ requestedSessions: 2, eligibleSessions: 1, unavailableSessions: 1 });
-    expect(whileRunning.truncation.sessions).toBe(true);
 
     advance("2031-03-10T10:10:00.000Z");
     finalize("start", { status: "passed" }, { summary: "Fictional start finished." });
 
     const afterCompletion = context(legacy.id);
-    expect(afterCompletion.sourceSessionIds).toEqual([done]);
+    expect(afterCompletion.sessions.map((session) => session.id)).toEqual([done]);
     expect(afterCompletion.coverage).toMatchObject({ eligibleSessions: 1, unavailableSessions: 1 });
     expect(() => store.saveReportSummary(summaryInput(legacy.id, [done, start]))).toThrow(
       /in progress or completed after/,

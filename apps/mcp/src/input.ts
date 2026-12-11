@@ -16,6 +16,9 @@ const CONFUSED_KEY_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
   verdict: ["status"],
   page: ["cursor"],
   pageSize: ["limit"],
+  sessionPage: ["cursor"],
+  evidencePage: ["cursor"],
+  maxSessions: ["limit"],
 };
 
 /** How to fill a key named in a hint, when its value comes from an earlier answer. */
