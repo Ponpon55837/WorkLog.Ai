@@ -160,17 +160,17 @@ describe("work baseline update", () => {
     },
   };
 
-  it("does not write a raise inside the band, so steps inside it cannot add up to a drift", () => {
-    let current = recorded;
-    for (let step = 0; step < 40; step += 1) {
-      const vmSteps = Math.floor(current.cases.search.vmSteps * 1.02) + 40;
-      const result = updateBaseline(current, { search: { ...current.cases.search, vmSteps } }, { clock });
-      expect(result.refusals).toEqual([]);
-      current = result.baseline as typeof recorded;
+  it("does not write a move inside the band either way, so steps inside it cannot add up to a drift", () => {
+    for (const factor of [1.02, 0.98]) {
+      let current = recorded;
+      for (let step = 0; step < 40; step += 1) {
+        const vmSteps = Math.floor(current.cases.search.vmSteps * factor) + Math.sign(factor - 1) * 40;
+        const result = updateBaseline(current, { search: { ...current.cases.search, vmSteps } }, { clock });
+        expect(result.refusals).toEqual([]);
+        current = result.baseline as typeof recorded;
+      }
+      expect(current.cases.search.vmSteps).toBe(100_000);
     }
-    expect(current.cases.search.vmSteps).toBe(100_000);
-    const lowered = updateBaseline(recorded, { search: { ...recorded.cases.search, vmSteps: 99_000 } }, { clock });
-    expect(lowered.baseline?.cases.search?.vmSteps).toBe(99_000);
   });
 
   it("writes a raise beyond the band only with a reason and an issue, as a raised entry", () => {
@@ -181,13 +181,33 @@ describe("work baseline update", () => {
       vmSteps: 200_000,
       raised: [{ measure: "vmSteps", from: 100_000, to: 200_000, issue: "#659", reason: "reads every kind" }],
     });
-    // raised is append-only (the history check fails a deleted record), so a value going back down keeps it.
+    // raised is append-only (the history check fails a deleted record), so a value going back down keeps it; going
+    // down beyond the band is a lowering, recorded the same way.
     const lowered = updateBaseline(
       written.baseline as typeof recorded,
       { search: { ...recorded.cases.search, vmSteps: 90_000 } },
-      { clock },
+      { clock, reason: "reads one kind again", issue: "#659" },
     );
-    expect(lowered.baseline?.cases.search).toMatchObject({ vmSteps: 90_000, raised: [{ from: 100_000 }] });
+    expect(lowered.baseline?.cases.search).toMatchObject({
+      vmSteps: 90_000,
+      raised: [{ from: 100_000 }],
+      lowered: [{ measure: "vmSteps", from: 200_000, to: 90_000, issue: "#659", reason: "reads one kind again" }],
+    });
+  });
+
+  // #699 card 3c: a lower count is a change like a higher one. One result fewer (rows 40 -> 39) was written in silence,
+  // as if it were less work; it now needs a reason and an issue and leaves a lowered record.
+  it("writes a lowering beyond the band only with a reason and an issue, as a lowered entry", () => {
+    const fewer = { search: { ...recorded.cases.search, rows: 39 } };
+    const refused = updateBaseline(recorded, fewer, { clock });
+    expect(refused.refusals).toEqual(["search: rows 40 -> 39 is a lowering; pass --reason and --issue=#n"]);
+    expect(refused.baseline).toBeUndefined();
+    const written = updateBaseline(recorded, fewer, { clock, reason: "one project row read no more", issue: "#699" });
+    expect(written.baseline?.cases.search).toMatchObject({
+      rows: 39,
+      lowered: [{ measure: "rows", from: 40, to: 39, issue: "#699", reason: "one project row read no more" }],
+    });
+    expect(written.baseline?.cases.search).not.toHaveProperty("raised");
   });
 
   it("keeps a case the run did not measure, and retires it only with a record", () => {

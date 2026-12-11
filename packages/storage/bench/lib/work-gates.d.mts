@@ -14,9 +14,17 @@ export interface PendingMark {
   /** A release version (x.y.z), at most the next minor release. */
   until: string;
 }
+export interface MoveRecord {
+  measure: string;
+  from: number;
+  to: number;
+  issue: string;
+  reason: string;
+}
 export interface BaselineCase extends WorkValues {
   pending?: PendingMark;
-  raised?: Array<{ measure: string; from: number; to: number; issue: string; reason: string }>;
+  raised?: MoveRecord[];
+  lowered?: MoveRecord[];
 }
 export interface RetiredCase {
   name: string;
@@ -68,14 +76,8 @@ export interface KnownScaleViolation {
   note?: string;
   onlyAt?: string;
   at?: Record<string, ScaleWork>;
-  raised?: Array<{
-    tier: string;
-    measure: string;
-    from: number;
-    to: number;
-    issue: string;
-    reason: string;
-  }>;
+  raised?: Array<MoveRecord & { tier: string }>;
+  lowered?: Array<MoveRecord & { tier: string }>;
 }
 export declare const CEILING_MEASURES: Record<string, Array<[keyof ScaleWork, keyof WorkValues]>>;
 export declare function recordFileProblems(kind: "baseline" | "ceilings", file: unknown): string[];

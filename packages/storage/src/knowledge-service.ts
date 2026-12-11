@@ -61,7 +61,7 @@ import {
   runImmediateTransaction as runImmediateSqlTransaction,
 } from "./sqlite-transaction.js";
 import { readAuditPage, readFeedbackPage, readHistoryCursorPage } from "./knowledge-history-pages.js";
-import { readDatabaseId } from "./query/keyset.js";
+import { keysetScope } from "./query/keyset.js";
 import { cleanList, parseJson, toKnowledge } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
@@ -1480,7 +1480,7 @@ export class KnowledgeService {
       return { outcome: "not_found", knowledgeId: input.knowledgeId };
     }
 
-    const scope = { databaseId: readDatabaseId(this.db) };
+    const scope = keysetScope(this.db);
     if (input.cursor !== undefined) {
       const page = readHistoryCursorPage(
         this.db,

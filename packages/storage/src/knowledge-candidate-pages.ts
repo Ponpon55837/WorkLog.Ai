@@ -1,12 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { KEYSET_CURSOR_SHAPES, type Completeness, type KnowledgeCandidateStatus } from "@work-intelligence/core";
-import {
-  readDatabaseId,
-  runKeysetMerged,
-  type KeysetFilter,
-  type KeysetPlan,
-  type KeysetSpec,
-} from "./query/keyset.js";
+import { keysetScope, runKeysetMerged, type KeysetFilter, type KeysetPlan, type KeysetSpec } from "./query/keyset.js";
 import type { CandidateRow } from "./knowledge-candidates.js";
 import { PROJECT_NAME_SQL, SESSION_TITLE_SQL, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
@@ -118,7 +112,7 @@ export function readCandidatePage(
       sql: `${listSelect(scope.index)} WHERE ${scope.sql} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [projectId, ...scope.parameters, ...plan.whereParameters],
     }),
-    { databaseId: readDatabaseId(db) },
+    keysetScope(db),
   );
   if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
   // A cursor call continues the list alone; the total belongs to the first page.

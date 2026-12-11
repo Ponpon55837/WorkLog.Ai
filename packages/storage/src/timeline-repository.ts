@@ -19,7 +19,7 @@ import {
   clampLimit,
   keyBoundsSql,
   mergeInKeyOrder,
-  readDatabaseId,
+  keysetScope,
   readKeysetCursor,
   resumeCursor,
   type KeyColumnSql,
@@ -264,7 +264,7 @@ export class TimelineRepository {
   }
 
   private page(options: TimelineOptions): TimelineRows | KeysetRefusal {
-    const scope: KeysetScope = { databaseId: readDatabaseId(this.db) };
+    const scope: KeysetScope = keysetScope(this.db);
     // The cursor belongs to the range's instants: a page after the first reads the zone only through them (the day
     // buckets of the totals are on the first page).
     const query: KeysetQuery = {
