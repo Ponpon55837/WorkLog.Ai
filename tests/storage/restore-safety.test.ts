@@ -131,6 +131,7 @@ const waits = vi.hoisted(() => ({
 
 vi.mock("node:sqlite", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:sqlite")>();
+  const { realpathSync } = await import("node:fs");
   const RUNS = new Set<PropertyKey>(["run", "get", "all", "iterate"]);
   class RecordedDatabaseSync extends actual.DatabaseSync {
     public override exec(sql: string): void {
@@ -162,7 +163,11 @@ vi.mock("node:sqlite", async (importOriginal) => {
     }
 
     private atDatabase(): boolean {
-      return waits.database !== undefined && this.isOpen && this.location() === waits.database;
+      // SQLite reports the file's full path with links resolved (macOS's temporary directory is one), so both sides are.
+      const location = this.isOpen ? this.location() : null;
+      return (
+        waits.database !== undefined && location !== null && realpathSync(location) === realpathSync(waits.database)
+      );
     }
 
     private noteWait(sql: string): void {
