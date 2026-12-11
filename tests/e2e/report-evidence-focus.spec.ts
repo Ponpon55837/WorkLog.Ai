@@ -57,6 +57,12 @@ async function openReportEvidence(page: Page, project: string): Promise<void> {
   await page.getByRole("tab", { name: new RegExp(textIn("zh-TW", "labels.evidence")) }).click();
 }
 
+// A report row is chosen by its link, which covers the whole row (a stretched link): find the row by the attachment's
+// own text, then take its link. Both links read "Evidence · test"; the row's text is what tells them apart.
+function reportEvidenceLink(page: Page, text: string) {
+  return page.getByRole("tabpanel").locator(".ui-box-row", { hasText: text }).getByRole("button");
+}
+
 function focusedEvidence(page: Page) {
   return page.getByRole("dialog").locator('[data-testid="session-evidence"][aria-current="true"]');
 }
@@ -73,7 +79,7 @@ test("an attachment chosen in a report opens its Session at that attachment, fro
     .locator("details", { hasText: textIn("zh-TW", "session.sectionEvidence") });
 
   // 1. The first attachment: the Session opens with its Evidence section open, at that attachment.
-  await page.getByRole("tabpanel").getByText(`Before the fix ${tag}.`).click();
+  await reportEvidenceLink(page, `Before the fix ${tag}.`).click();
   await expect(page).toHaveURL(new RegExp(`[?&]evidence=${before}(?:&|$)`));
   await expect(evidenceSection.first()).toHaveAttribute("open", "");
   await expect(focusedEvidence(page)).toHaveCount(1);
@@ -84,7 +90,7 @@ test("an attachment chosen in a report opens its Session at that attachment, fro
   // 2. Close it and choose the other: a different address, the section open again, the other attachment marked.
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&](?:session|evidence)=/);
-  await page.getByRole("tabpanel").getByText(`After the fix ${tag}.`).click();
+  await reportEvidenceLink(page, `After the fix ${tag}.`).click();
   await expect(page).toHaveURL(new RegExp(`[?&]evidence=${after}(?:&|$)`));
   await expect(evidenceSection.first()).toHaveAttribute("open", "");
   await expect(focusedEvidence(page)).toHaveAttribute("data-evidence-id", after);
