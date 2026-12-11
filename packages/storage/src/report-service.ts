@@ -14,6 +14,7 @@ import type {
   ReportSpanningSessions,
   ReportVerificationStatus,
   SessionDecisionRecord,
+  SkippedReportResult,
   WorkReportPeriod,
   WorkSessionRecord,
 } from "@work-intelligence/core";
@@ -35,7 +36,7 @@ import {
 } from "@work-intelligence/core";
 import { createPageInfo } from "./pagination.js";
 import { windowScan } from "./query/scan-window.js";
-import { buildSourceReportEvidence } from "./report-source-evidence.js";
+import { buildSourceReportEvidence, filterReportEvidence } from "./report-source-evidence.js";
 import { ReportBuilder } from "./report-builder.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "./session-repository.js";
@@ -124,6 +125,7 @@ interface ReportStoreReader {
 }
 
 type ReportAttachedEvidenceRow = {
+  id: string;
   session_id: string;
   kind: string;
   reference: string;
@@ -184,6 +186,23 @@ function digestSpanningSession(session: WorkSessionRecord): ReportSpanningSessio
     completedAt: session.completedAt,
     updatedAt: session.updatedAt,
   };
+}
+
+export interface ReportReadOptions {
+  period: ReportPeriod;
+  date?: string;
+  from?: string;
+  to?: string;
+  projectId?: string;
+  /** IANA zone of the dates; without it, the server's zone. Ignored with `calendar`. */
+  timeZone?: string;
+  /** A stored calendar to compute in instead of a zone (a report synthesis request's). */
+  calendar?: StoredReportCalendar;
+  evidencePage?: number;
+  evidencePageSize?: number;
+  evidenceKind?: ReportEvidenceKind;
+  evidenceQuery?: string;
+  includeAllEvidence?: boolean;
 }
 
 export class ReportReadService {
@@ -247,22 +266,7 @@ export class ReportReadService {
     };
   }
 
-  public getReport(options: {
-    period: ReportPeriod;
-    date?: string;
-    from?: string;
-    to?: string;
-    projectId?: string;
-    /** IANA zone of the dates; without it, the server's zone. Ignored with `calendar`. */
-    timeZone?: string;
-    /** A stored calendar to compute in instead of a zone (a report synthesis request's). */
-    calendar?: StoredReportCalendar;
-    evidencePage?: number;
-    evidencePageSize?: number;
-    evidenceKind?: ReportEvidenceKind;
-    evidenceQuery?: string;
-    includeAllEvidence?: boolean;
-  }): ReportQueryResult | CalendarRangeIssue {
+  public getReport(options: ReportReadOptions): ReportQueryResult | CalendarRangeIssue {
     return this.readReport(options).report;
   }
 
@@ -270,7 +274,7 @@ export class ReportReadService {
    * The report and the range it covers, for a caller that reads more of the same period (the store's hotspot risks).
    * The period's dates come from one place: `resolveCalendarRange` with the report rule.
    */
-  public readReport(options: Parameters<ReportReadService["getReport"]>[0]): {
+  public readReport(options: ReportReadOptions): {
     report: ReportQueryResult | CalendarRangeIssue;
     range?: ClosedCalendarRange;
   } {
@@ -279,30 +283,46 @@ export class ReportReadService {
     return { report: this.buildReport(options, periods), range: periods.range };
   }
 
-  private buildReport(
-    options: Parameters<ReportReadService["getReport"]>[0],
-    periods: ReportPeriods,
-  ): ReportQueryResult {
-    let project: ProjectRecord | undefined;
-    if (options.projectId) {
-      project = this.getProjectById(options.projectId);
-      if (!project) {
-        return {
-          outcome: "skipped",
-          projectId: options.projectId,
-          projectStatus: "unregistered",
-          reason: "Project is not registered.",
-        };
-      }
-      if (project.status !== "tracked") {
-        return {
-          outcome: "skipped",
-          projectId: project.id,
-          projectStatus: project.status,
-          reason: "Project reporting is not enabled for this tracking state.",
-        };
-      }
+  /**
+   * The period and the project scope a report reads, without reading the report: what a page of its sources needs.
+   * A project scope must be tracked.
+   */
+  public reportScope(
+    options: ReportReadOptions,
+  ): { range: ClosedCalendarRange; project?: ProjectRecord } | SkippedReportResult | CalendarRangeIssue {
+    const periods = options.calendar ? reportPeriodsFromCalendar(options.calendar) : reportPeriods(options);
+    if (isCalendarRangeIssue(periods)) return periods;
+    const project = this.trackedProject(options.projectId);
+    if (project && "outcome" in project) return project;
+    return { range: periods.range, ...(project ? { project } : {}) };
+  }
+
+  private trackedProject(projectId: string | undefined): ProjectRecord | SkippedReportResult | undefined {
+    if (!projectId) return undefined;
+    const project = this.getProjectById(projectId);
+    if (!project) {
+      return {
+        outcome: "skipped",
+        projectId,
+        projectStatus: "unregistered",
+        reason: "Project is not registered.",
+      };
     }
+    if (project.status !== "tracked") {
+      return {
+        outcome: "skipped",
+        projectId: project.id,
+        projectStatus: project.status,
+        reason: "Project reporting is not enabled for this tracking state.",
+      };
+    }
+    return project;
+  }
+
+  private buildReport(options: ReportReadOptions, periods: ReportPeriods): ReportQueryResult {
+    const tracked = this.trackedProject(options.projectId);
+    if (tracked && "outcome" in tracked) return tracked;
+    const project = tracked;
 
     const { period, range, previous } = periods;
     const { timeZone } = range;
@@ -485,18 +505,7 @@ export class ReportReadService {
 
     const evidence = buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
 
-    const filteredEvidence = evidence.filter((item) => {
-      if (options.evidenceKind && item.kind !== options.evidenceKind) {
-        return false;
-      }
-      const query = options.evidenceQuery?.trim().toLowerCase();
-      if (!query) {
-        return true;
-      }
-      return [item.label, item.detail, item.reference, item.sessionTitle, item.projectName]
-        .filter((value): value is string => Boolean(value))
-        .some((value) => value.toLowerCase().includes(query));
-    });
+    const filteredEvidence = filterReportEvidence(evidence, options);
     const evidencePageInfo = createPageInfo(
       options.evidencePage,
       options.evidencePageSize,

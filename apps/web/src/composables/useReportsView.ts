@@ -8,6 +8,7 @@ import { enumQuery, stringQuery, useRouteQuery } from "../composables/useRouteQu
 import { router } from "../router";
 import { useReportsStore, type ReportViewPeriod } from "../stores/reports";
 import { useSessionsStore } from "../stores/sessions";
+import { reportEvidenceTarget } from "../utils/evidence-focus";
 import { toDateInputValue } from "../utils/format";
 import { reportPeriodLabels, reportTabOptions, type ReportTab } from "../utils/labels";
 import { t } from "../i18n";
@@ -186,8 +187,13 @@ function createReportsViewModel() {
     await openSessionDetail(sessionId, { failureMessage: t("reports.couldNotLoadTheSource") });
   }
 
-  function openReportEvidence(evidence: ReportEvidence): Promise<void> {
-    return openReportSession(evidence.sessionId);
+  /** An attachment opens its Session at that attachment, named by its stable id; other evidence opens the Session. */
+  async function openReportEvidence(evidence: ReportEvidence): Promise<void> {
+    const { sessionId, evidenceId } = reportEvidenceTarget(evidence);
+    await openSessionDetail(sessionId, {
+      failureMessage: t("reports.couldNotLoadTheSource"),
+      ...(evidenceId ? { evidenceId } : {}),
+    });
   }
 
   function changeRawPage(page: number): void {

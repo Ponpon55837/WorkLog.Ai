@@ -165,6 +165,15 @@ async function focusItemEdge(index: number, edge: "first" | "last"): Promise<voi
   item.focus({ preventScroll: true });
 }
 
+/** Scrolls a virtualized list to item `index`, so that item is rendered; a list that is not virtualized renders all. */
+async function scrollToIndex(index: number): Promise<void> {
+  const element = viewport.value;
+  if (!props.enabled || !element) return;
+  element.scrollTop = offsets.value[index] ?? 0;
+  scrollTop.value = element.scrollTop;
+  await nextTick();
+}
+
 function handleKeydown(event: KeyboardEvent): void {
   if (!props.enabled || event.key !== "Tab" || !(event.target instanceof HTMLElement)) {
     return;
@@ -461,6 +470,8 @@ onBeforeUnmount(() => {
   fitViewportMain = null;
   growMain = null;
 });
+
+defineExpose({ scrollToIndex });
 </script>
 
 <template>

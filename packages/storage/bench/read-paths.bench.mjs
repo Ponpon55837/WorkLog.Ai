@@ -64,7 +64,14 @@ const repositoryRoot = resolve(
   process.env.WI_BACKUP_BENCH_BUILD_ROOT ?? fileURLToPath(new URL("../../..", import.meta.url)),
 );
 const [
-  { LATEST_SCHEMA_VERSION, toAgentReportContext, toSessionDigests, WorkIntelligenceStore },
+  {
+    agentContextFrameLength,
+    agentSourceWeight,
+    LATEST_SCHEMA_VERSION,
+    toAgentReportContext,
+    toSessionDigests,
+    WorkIntelligenceStore,
+  },
   recallEvaluation,
   mcpRuntime,
   {
@@ -1191,6 +1198,32 @@ try {
     projectId: alpha.id,
   });
   if (presentationRequest.outcome !== "report_synthesis_request") throw new Error("Missing presentation request");
+  // One work_get_report_context view=agent call, as the MCP makes it (24,000 characters, the source page bound).
+  const agentContextPage = (cursor) =>
+    toAgentReportContext(
+      benchStore.getReportSynthesisContext({
+        requestId: presentationRequest.request.id,
+        ...(cursor ? { cursor } : {}),
+        budget: {
+          capacity: 24_000,
+          frame: (frame) => agentContextFrameLength(frame, 24_000),
+          weigh: agentSourceWeight,
+        },
+      }),
+      24_000,
+    );
+  const nextCursorOf = (result) => {
+    if (result.completeness?.state !== "partial" || !result.completeness.nextCursor)
+      throw new Error("The presentation request must span more than one context page");
+    return result.completeness.nextCursor;
+  };
+  let agentCursor;
+  let fixedCursor;
+  const agentContextCursor = () => (agentCursor ??= nextCursorOf(agentContextPage()));
+  const fixedSourceCursor = () =>
+    (fixedCursor ??= nextCursorOf(
+      benchStore.getReportSynthesisContext({ requestId: presentationRequest.request.id, limit: 24 }),
+    ));
   benchStore.getReportSynthesisContext({ requestId: presentationRequest.request.id });
   const presentationBase = benchStore.saveReportSummary({
     requestId: presentationRequest.request.id,
@@ -1557,25 +1590,23 @@ try {
     "report fixed-source context page": () => {
       const result = benchStore.getReportSynthesisContext({
         requestId: presentationRequest.request.id,
-        sessionPage: 2,
-        maxSessions: 24,
+        cursor: fixedSourceCursor(),
+        limit: 24,
       });
       if (result.outcome !== "report_context" || !result.sessions.length) throw new Error("Missing fixed sources");
       return result;
     },
     "report Agent context budget": () => {
-      const result = toAgentReportContext(
-        benchStore.getReportSynthesisContext({ requestId: presentationRequest.request.id }),
-      );
+      const result = agentContextPage();
       if (JSON.stringify(result).length > 24_000) throw new Error("Agent budget exceeded");
       return result;
     },
     "report Agent context later page": () => {
-      const result = toAgentReportContext(
-        benchStore.getReportSynthesisContext({ requestId: presentationRequest.request.id, sessionPage: 2 }),
-      );
-      if (result.reportBlockOnSessionPage !== 1 || "totals" in result.report || JSON.stringify(result).length > 24_000)
-        throw new Error("A later Agent context page must leave the report block to page 1 and keep its budget");
+      const result = agentContextPage(agentContextCursor());
+      if ("report" in result || JSON.stringify(result).length > 24_000)
+        throw new Error(
+          "A cursor Agent context page must leave the report block to the first page and keep its budget",
+        );
       return result;
     },
     "getAttention (suppressed preferences)": () => {

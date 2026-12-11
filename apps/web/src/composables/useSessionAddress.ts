@@ -3,36 +3,49 @@ import { useRoute } from "vue-router";
 import { router } from "../router";
 import { useSessionsStore } from "../stores/sessions";
 
+type Address = { session: string | null; evidence: string | null };
+
 /**
- * Keeps `?session=` and the open Session the same one. It runs with the app shell, before anything can open a
- * Session, so a selection made before the lazily loaded panel mounts is never read as "the address closed it". The
- * address follows the selection; an address the user changes (a link, Back) opens that Session, and when it cannot
- * open, the address goes back to the Session still shown, so the address and "Copy link" never name another one.
+ * Keeps `?session=` (and `?evidence=`, the attachment shown in it) and the open Session the same. It runs with the app
+ * shell, before anything can open a Session, so a selection made before the lazily loaded panel mounts is never read as
+ * "the address closed it". The address follows the selection; an address the user changes (a link, Back) opens that
+ * Session at that attachment, and when it cannot open, the address goes back to what is still shown, so the address and
+ * "Copy link" never name another one.
  */
 export function useSessionAddress(): void {
   const route = useRoute();
   const sessionsStore = useSessionsStore();
-  const shownId = computed(() => sessionsStore.selectedDetail?.session.id ?? null);
+  const shown = computed<Address>(() => {
+    const session = sessionsStore.selectedDetail?.session.id ?? null;
+    return { session, evidence: session ? (sessionsStore.evidenceFocus?.evidenceId ?? null) : null };
+  });
 
-  function writeAddress(id: string | null): void {
-    if ((route.query.session ?? null) === id) return;
+  function queryValue(value: unknown): string | null {
+    return typeof value === "string" ? value : null;
+  }
+
+  function writeAddress(address: Address): void {
+    if (queryValue(route.query.session) === address.session && queryValue(route.query.evidence) === address.evidence)
+      return;
     const query = { ...route.query };
-    if (id) query.session = id;
-    else delete query.session;
+    delete query.session;
+    delete query.evidence;
+    if (address.session) query.session = address.session;
+    if (address.evidence) query.evidence = address.evidence;
     void router.replace({ query });
   }
 
   watch(
-    () => route.query.session,
-    async (id) => {
-      if (typeof id === "string" && id !== shownId.value) {
-        const outcome = await sessionsStore.openSessionDetail(id);
-        if (outcome === "missing" || outcome === "failed") writeAddress(shownId.value);
-      } else if (!id && shownId.value) {
+    () => [queryValue(route.query.session), queryValue(route.query.evidence)] as const,
+    async ([id, evidenceId]) => {
+      if (id && (id !== shown.value.session || evidenceId !== shown.value.evidence)) {
+        const outcome = await sessionsStore.openSessionDetail(id, evidenceId ? { evidenceId } : {});
+        if (outcome === "missing" || outcome === "failed") writeAddress(shown.value);
+      } else if (!id && shown.value.session) {
         sessionsStore.closeSessionDetail();
       }
     },
     { immediate: true },
   );
-  watch(shownId, writeAddress);
+  watch(shown, writeAddress);
 }

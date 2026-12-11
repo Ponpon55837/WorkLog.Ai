@@ -179,8 +179,8 @@
   },
   "packages/storage/src/session-repository.ts": {
     "offset": {
-      "count": 2,
-      "reason": "Sessions page-number list (class B) and frozen report source list (class C)"
+      "count": 1,
+      "reason": "Sessions page-number list (class B); the frozen report source list is a keyset walk since #699 card 3b"
     },
     "selectStar": {
       "count": 6,

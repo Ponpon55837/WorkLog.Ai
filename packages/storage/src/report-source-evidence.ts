@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ReportEvidence, WorkSessionRecord } from "@work-intelligence/core";
+import type { ReportEvidence, ReportEvidenceKind, ReportSource, WorkSessionRecord } from "@work-intelligence/core";
 import { verificationStatusLabel, type ReportEventRow } from "./report-utils.js";
 import {
   byIdList,
@@ -12,6 +12,7 @@ import {
 
 type SnapshotRow = { session_id: string; source_path: string | null };
 type EvidenceRow = {
+  id: string;
   session_id: string;
   kind: string;
   reference: string;
@@ -20,7 +21,7 @@ type EvidenceRow = {
   project_name: string | null;
 };
 
-export function getSourceReportEvidence(db: DatabaseSync, sessions: WorkSessionRecord[]): ReportEvidence[] {
+function getSourceReportEvidence(db: DatabaseSync, sessions: WorkSessionRecord[]): ReportEvidence[] {
   if (!sessions.length) return [];
   const ids = idListJson(sessions.map((session) => session.id));
   const snapshots = db
@@ -123,8 +124,37 @@ export function buildSourceReportEvidence(
       label: `Evidence · ${item.kind}`,
       detail: item.summary ?? item.reference,
       reference: item.reference,
+      evidenceId: item.id,
     });
   }
 
   return evidence;
+}
+
+/** The evidence a report filter keeps: of one kind, and/or whose text holds the query (case-insensitive). */
+export function filterReportEvidence(
+  evidence: readonly ReportEvidence[],
+  filter: { evidenceKind?: ReportEvidenceKind; evidenceQuery?: string },
+): ReportEvidence[] {
+  const query = filter.evidenceQuery?.trim().toLowerCase();
+  return evidence.filter((item) => {
+    if (filter.evidenceKind && item.kind !== filter.evidenceKind) return false;
+    if (!query) return true;
+    return [item.label, item.detail, item.reference, item.sessionTitle, item.projectName]
+      .filter((value): value is string => Boolean(value))
+      .some((value) => value.toLowerCase().includes(query));
+  });
+}
+
+/** Each Session with its own evidence, in the Sessions' order: the unit a report page is cut by. */
+export function reportSources(
+  db: DatabaseSync,
+  sessions: readonly WorkSessionRecord[],
+  filter: { evidenceKind?: ReportEvidenceKind; evidenceQuery?: string } = {},
+): ReportSource[] {
+  const bySession = new Map<string, ReportEvidence[]>(sessions.map((session) => [session.id, []]));
+  for (const item of filterReportEvidence(getSourceReportEvidence(db, [...sessions]), filter)) {
+    bySession.get(item.sessionId)?.push(item);
+  }
+  return sessions.map((session) => ({ session, evidence: bySession.get(session.id) ?? [] }));
 }

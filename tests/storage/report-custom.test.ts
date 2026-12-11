@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { toAgentReport } from "../../packages/storage/src/report-agent-view.js";
+import {
+  agentReportFrameLength,
+  agentSourceWeight,
+  toAgentReport,
+} from "../../packages/storage/src/report-agent-view.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 // Storage tests run with TZ=UTC, so calendar days match the ISO dates.
@@ -40,7 +44,7 @@ function setup() {
 }
 
 describe("custom-range reports", () => {
-  it("shows the ten most recent completed items in reports and synthesis context", () => {
+  it("shows the ten most recent completed items in reports, and the synthesis context lists every source", () => {
     const { store, finalize } = setup();
     const titles = Array.from({ length: 12 }, (_, index) => `completed-${index}`);
     for (const [index, title] of titles.entries()) {
@@ -62,11 +66,14 @@ describe("custom-range reports", () => {
     if (request.outcome !== "report_synthesis_request") {
       throw new Error("Expected a report synthesis request");
     }
-    const context = store.getReportSynthesisContext({ requestId: request.request.id, maxSessions: 20 });
+    const context = store.getReportSynthesisContext({ requestId: request.request.id, limit: 20 });
     if (context.outcome !== "report_context") {
       throw new Error("Expected report synthesis context");
     }
-    expect(context.report.completedWork.map((session) => session.title)).toEqual(titles.slice(-10).reverse());
+    // The context pages through the request's sources themselves, so the report block needs no ten-item preview.
+    expect(context.report).not.toHaveProperty("completedWork");
+    expect(context.sessions.map((session) => session.title).sort()).toEqual([...titles].sort());
+    expect(context.completeness).toEqual({ state: "complete" });
   });
 
   it("covers exactly the given days and compares with the same number of days before", () => {
@@ -121,10 +128,27 @@ describe("custom-range reports", () => {
       unresumable: { window: "report.sessions", examined: 200, limit: 200 },
     });
     // The Agent view says it once, in completeness: no legacy flags beside it.
-    const agent = toAgentReport(currentReport);
-    expect(agent).toMatchObject({ completeness: currentReport.completeness });
+    const sources = store.getReportSources({
+      period: "day",
+      from: "2030-01-02",
+      to: "2030-01-02",
+      budget: {
+        capacity: 24_000,
+        frame: (frame) => agentReportFrameLength(frame.report, 24_000),
+        weigh: agentSourceWeight,
+      },
+    });
+    if (sources.outcome !== "report_sources") throw new Error("Expected report sources");
+    const agent = toAgentReport(sources, 24_000);
+    expect(agent.completeness).toMatchObject({
+      state: "partial",
+      unresumable:
+        currentReport.completeness.state === "partial" && "unresumable" in currentReport.completeness
+          ? currentReport.completeness.unresumable
+          : {},
+    });
     expect(agent).not.toHaveProperty("sessionTruncation");
-    expect(agent.outcome === "report" ? agent.sourcePageInfo : {}).not.toHaveProperty("truncated");
+    expect(agent).not.toHaveProperty("evidencePageInfo");
     expect(currentReport.totals).toMatchObject({ sessions: 201, verification: { passed: 201 } });
     expect(currentReport.comparison.sessions).toMatchObject({ current: 201, previous: 200, delta: 1 });
     expect(currentReport.projects).toMatchObject([{ projectName: "Apiary", sessionCount: 201 }]);
