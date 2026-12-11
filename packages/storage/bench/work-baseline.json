@@ -104,7 +104,7 @@
           "from": 394502,
           "to": 395355,
           "issue": "#699",
-          "reason": "#699 card 3b (#636): the report context's evidence query now selects the evidence row id (e.id), the attachment's stable identity the report hands to the Web and the Agent; +853 bytes is that 36-character column on the evidence rows of the budgeted page"
+          "reason": "#699 card 3b: +853 = +829 + 32 - 8, measured per statement with the read probe (bySql) on Node 26.14.0, base 50d4c62 against d4ae5e2c. (1) The source page statement (keyset on the saved position, replacing ORDER BY ids.key LIMIT ? OFFSET ?): +829 = +200 (the new position column, 8 bytes x 25 returned rows) + 629 (the 25th row, the keyset look-ahead that tells whether a next page exists; base returned 24 rows, 14,833 bytes, and sorted 1,847 more it did not return; now 25 rows, 15,662 bytes, none sorted). (2) +32: SELECT database_id FROM change_revisions LIMIT 1, one row, read once to bind the next-page cursor to this database. (3) -8: the SUM(LENGTH(rs.content)) handoff-total statement, one 8-byte row, is gone. The evidence statement is unchanged (0 bytes): e.id was already selected, so the attachment id adds nothing here. rows 4981 -> 3135 is -1,847 sorted rows +1 look-ahead +1 database_id -1 SUM."
         }
       ]
     },
