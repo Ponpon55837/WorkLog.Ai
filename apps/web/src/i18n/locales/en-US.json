@@ -1596,6 +1596,8 @@
     "sectionGit": "Git",
     "sectionHandoffSnapshot": "Handoff snapshot",
     "sectionKnowledge": "Knowledge",
+    "selectedEvidenceMissing": "The Evidence you selected is no longer in this Session: it was removed or cannot be read. Its source Session is shown below.",
+    "selectedEvidenceVoided": "The Evidence you selected was marked as wrong (reason: {reason}), so reports no longer use it.",
     "sensitiveValuesRedacted": "{redactionCount} sensitive value redacted|{redactionCount} sensitive values redacted",
     "sessionChangedFilesList": "Session changed files list",
     "sessionDecisionsAndSourcesList": "Session decisions and sources list",

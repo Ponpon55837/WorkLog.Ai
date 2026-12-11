@@ -386,7 +386,7 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
 }
 ```
 
-下列完整欄位由 `view: "full"` 提供；預設 Agent 預覽省略 `completedWork` 與完整 Session，保留分頁來源指標及省略資訊（參見本頁 1.5.1 說明）。
+下列完整欄位由 `view: "full"` 提供；預設 Agent 預覽（`view: "agent"`）以游標逐頁讀期間的來源 Session，省略 `completedWork` 與完整 Session（參見本頁「報告讀取」）。
 
 回傳會包含：
 
@@ -396,7 +396,7 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
 - `completedWork`：主要完成事項（可由 Agent/UI 追到原始 Session）
 - `totals.verification`（`not_supplied` 代表 Agent 尚未回報，不等同 `not_run`；`in_progress` 欄位固定為 0，因為開工記錄不計入完成）、`totals.passedWithGaps`（`passed` 之中列出 `verification.gaps` 的 Session 數，不改變五欄總和；這些 Session 另有一筆風險並附 Session id）、`risks`、`decisions`、`trends`
 - `inProgress`：`{ total, sessions }`，同一期間與專案範圍內 verification 為 `in_progress` 的開工記錄（不含已作廢），`sessions` 最多 20 筆；它們不計入 `totals`、`comparison`、`trends`、`timeSlots`、`sourceSessionIds` 與 Agent 自主決策。`periodSummary` 在 `total` 大於 0 時加上「另有 N 筆進行中的工作記錄，未計入完成。」
-- `evidence`、`sessions`、`sourceSessionIds`：來源證據與完整 provenance
+- `evidence`、`sessions`、`sourceSessionIds`：來源證據與完整 provenance。附加的 Evidence（`kind: "attached"`）帶 `evidenceId`，就是 Session 詳情 `evidence[].id`；同一個 Session 裡類型與顯示名稱相同的兩筆附件靠它區分。其他類型的證據只有 `sessionId`
 - `totals.changedFiles` 不計入列出超過 20 個檔案的 Session（多半混入無關的未提交變更），略過的數量在 `totals.changedFilesOversizedSessions`；`comparison.changedFiles` 兩期都用同一規則。
 - `completeness`：本期超過 200 個 Session 時為 `partial`（`unresumable.window` 為 `report.sessions`），完整時不出現。MCP 回應不帶 `sessionTruncation`（REST 仍有）：上一期只用來比較數量，不列明細。`totals`、`comparison`、`projects` 的數量與 `periodSummary` 仍涵蓋整個期間；`trends` 與日報的 `timeSlots`（六個四小時時段，各含 `startHour`、`sessions`、`events`；其他期間為空陣列）同樣以整個期間的每個 Session 計算，各桶加總等於 `totals`。只有 `sessions`、`risks`、`decisions`、`evidence` 與各專案的 `sourceSessionIds` 限於最新 200 筆；明細顯示數量是 `sessions` 的長度，總數是 `totals.sessions`。
 
@@ -777,7 +777,7 @@ Agent 不得把「有 changed files」當成 Git commit，也不得從不足的 
 | Operation | Dispatcher | 參數與回應 |
 | --- | --- | --- |
 | `work_list_report_synthesis_requests` | `work_read` | 可選 `period`、`date` 或成對的 `from`／`to`（最長 366 天）、`projectId`、`scopeType`、`status`、`requestId`、`cursor`、`limit`；回傳 `outcome: "report_synthesis_requests"` 與新到舊（`requestedAt`，同一時刻依進入這個資料庫的順序）的 `items`。只用游標讀：每頁放到回應約 24,000 字元為止（至少一筆），`limit` 只能把一頁壓得更少，上限由最輕的一筆推出；`completeness.state` 是 `partial` 時，把 `completeness.nextCursor` 當作 `cursor` 再讀，直到 `complete`。`requestedAt` 建立後不會改，所以翻頁途中請求開始、完成、取消或新增，一直符合篩選的請求都恰好出現一次；沒有 `total`。每筆只帶 `sourceSessionCount`，來源 Session 由 `work_get_report_context` 讀。`page`、`pageSize` 會被拒絕，錯誤訊息指向 `cursor`／`limit`；換篩選或換資料庫的游標回 `invalid_cursor` |
-| `work_get_report_context` | `work_write_idempotent` | `requestId`，以及 `maxSessions`（1–100，預設 24）、`sessionPage`、`evidencePage`、`maxEvidence`、`maxHandoffCharacters` 與 `view`／`maxCharacters`；把 pending 請求推進為 processing，回傳 `report_context`（來源 Session 分頁、evidence 與 coverage，欄位見下方 1.5.1 說明） |
+| `work_get_report_context` | `work_write_idempotent` | `requestId`，以及 `cursor`（上一頁的 `completeness.nextCursor`）、`limit`（1–474）、`maxHandoffCharacters` 與 `view`／`maxCharacters`；把 pending 請求推進為 processing，回傳 `report_context`（一頁來源 Session 與各自的 evidence；第一頁另有報告區塊與 coverage，見下方「報告讀取」） |
 | `work_save_report_summary` | `work_write_idempotent` | `requestId`、`title`、`executiveSummary`、`themes`、`highlights`、`verification`、`comparison`、`risks`、`decisions`、`nextSteps`（目前狀態／未結項）、`sourceSessionIds`、`generatedByAgent`、可選 `generatedByModel`、`promptVersion`；成功回傳 `report_summary_saved`（含 `summary`、`duplicate` 與依類型計數的遮蔽 `redactions`），同一個已完成請求重送只回 `duplicate: true`；已取消或失敗的請求回傳 `report_summary_request_not_ready`；任一區塊（themes、highlights、verification、comparison、risks、decisions、nextSteps）引用的 Session 不在頂層 `sourceSessionIds` 時，不儲存任何內容並回傳 `report_summary_sources_incomplete`（`requestId`、`reason`、`incompleteBlocks`：`section`、從 0 起算的 `blockIndex`、`missingSessionIds`），請求維持可用，補上缺少的 ID（或自區塊移除）後以同一個 `requestId` 重送 |
 | `work_cancel_report_synthesis` | `work_write_idempotent` | `requestId`；pending／processing 請求回傳 `report_synthesis_request_cancelled`（重複取消為 `duplicate: true`），其他狀態回傳 `report_synthesis_cancel_rejected` 與原因；既有報告與摘要不變 |
 | `work_preview_metadata_backfill` | `work_read` | 可選 `projectRoot`（先通過專案政策閘門）、`cursor`、`limit`；回傳 `backfill_preview`：tracked 專案中驗證缺少或為 `not_run`、或 changed files 空白的 Session `items`，由新到舊（完成時間）。只用游標讀：每頁放到回應約 24,000 字元為止（至少一筆），`limit` 只能把一頁壓得更少，上限由最輕的一筆推出；`completeness.state` 是 `partial` 時，把 `completeness.nextCursor` 當作 `cursor` 再讀，直到 `complete`；沒有 `total`、`totals` 或 `truncated`（1.8.0 起；Web 的回補區塊另有計數）。帶 `projectRoot` 時專案在頂層出現一次（`project { id, name }`）。`page`、`pageSize` 會被拒絕 |
@@ -802,15 +802,18 @@ REST 對應端點是 `GET /api/imports/handoffs/preview` 與 `POST /api/imports/
 `diagrams`／`work_attach_diagram` 支援 `kind: "architecture"`、`formatVersion: 1` 與 JSON 字串 `source`。新增寫入只接受明確指定的原生格式與版本；歷史 Mermaid 僅讀取／匯入並顯示原始碼。完整欄位、限制、冪等與資料生命週期見[架構圖格式](architecture-diagram-format.md)；Agent 先讀 `work-intelligence://agent/architecture-diagram-v1`。
 
 
-## 1.5.1 報告讀取
+## 報告讀取
 
-work_get_report 新增 view（agent／full，預設 agent）、maxCharacters（12,000–60,000，預設 24,000）、sessionPage（預設 1）、maxSessions（1–100，預設 24）。基本報告來源仍為目前期間最新 200 筆，其截斷旗標與整期 totals 保留。
+`work_get_report` 與 `work_get_report_context` 的 `view` 預設為 `agent`；`maxCharacters` 為 12,000–60,000，預設 24,000。1.8.0 起兩者都以游標分頁，不再接受 `sessionPage`、`maxSessions`、`evidencePage`、`maxEvidence`（`evidencePageSize` 只留在 REST 報告與 Web 的頁碼清單）。
 
-`work_get_report_context` 新增同樣 view／maxCharacters 與 sessionPage／evidencePage（皆預設 1）；maxSessions 控制固定來源頁大小。coverage 的 requestSnapshotAt／requestedSessions 是建立請求時的範圍，eligibleSessions／unavailableSessions 是目前政策檢查結果，selectedSessions／sessionPageInfo 是選取來源頁，currentPeriodAsOf／currentPeriodSessions 是本次即時期間統計；evidence.total／returned 只計 selected_sessions。
-
-1.6.19 起 agent 模式的報告區塊（totals、comparison、projects、risks、decisions、trends、spanning、inProgress 等整期資料）不隨來源頁變動，只在 `sessionPage: 1` 回傳一次；之後的頁面 `report` 只含該頁 Session 的 `evidence` 與 `evidencePageInfo`，並帶 `reportBlockOnSessionPage: 1`，`projection.omittedFields` 含 `report.block`。Agent 直接讀第 N 頁、重試某頁或重啟後續作時，再讀一次第 1 頁就會取得同一個報告區塊，伺服器不保存分頁狀態。報告區塊內 projects 與 risks 的 `sourceSessionIds` 最多列 8 筆，其餘數量為 `sourceSessionIdsOmittedCount`（完整來源在各來源頁）；evidence 只以 `sessionId` 指向同頁的 Session 預覽，不重複標題與專案名稱。maxSessions 預設維持 24：在實際資料上改為 32 以上時，第 1 頁會因預算移除報告區塊的決策或風險。view: full 與 REST 回應不變。
-
-agent 模式刪除重複完整資料，Session 只含 ID、標題／摘要預覽、完成時間、驗證狀態與截字欄位提示。projection.budgetOmitted 記錄因整體大小預算移除的完整項目，與頁碼及源資料截斷不同；sourceSessionIdsOmitted 最多列五個 ID，moreSourceSessionIdsOmitted 計其餘數量。省略項目需以分頁、較小 maxSessions 或完整讀取補查，不可當成已驗證。view: full 明確退出此預算，保留原完整欄位；REST 基本報告不使用此預覽。
+- 一頁是一段來源 Session，每個 Session 帶自己的 evidence。頁面裝到 `maxCharacters` 為止：取能放進預算的最長前綴，至少一個 Session。`completeness.state` 為 `partial` 時，把 `completeness.nextCursor` 當 `cursor` 再讀，直到完整為止；每個仍然有效的來源只列一次。`limit` 只能把一頁壓得更少（`work_get_report` 最多 131，`work_get_report_context` 最多 474）。
+- 第一頁（不帶 `cursor`）另有整期報告區塊：totals、comparison、projects、risks、decisions、trends、spanning、inProgress 等；`work_get_report_context` 的第一頁也帶 coverage。帶游標的頁面只有該頁的來源（`work_get_report` 的 outcome 為 `report_page`），報告區塊請保留第一頁的那份，或重讀第一頁。伺服器不保存分頁狀態。
+- `work_get_report` 依期間內的完成時間由新到舊列出來源；`work_get_report_context` 依請求建立時保存的順序列出，已作廢或不再符合範圍的 Session 略過不列。讀到一半時有 Session 被作廢，後面的頁仍從游標所在位置接續，不會重複或跳過其他來源。
+- 每一頁的讀取成本只跟該頁大小有關，與它是第幾頁無關（不使用 OFFSET）。
+- Session 只給 ID、標題／摘要預覽、完成時間、驗證狀態與 `truncatedFields`；完整內容用 `work_get_session` 讀。evidence 只以 `sessionId` 指向同一頁的預覽，不重複標題與專案名稱。
+- 報告區塊內 projects 與 risks 的 `sourceSessionIds` 最多列 8 筆，其餘數量為 `sourceSessionIdsOmittedCount`；完整來源在各頁。報告區塊太大時，從 decisions 起依序刪去條目，數量記在 `projection.budgetOmitted`。單一 Session 的 evidence 本身就超過一頁時，該頁只放它一個 Session，並保留放得下的最長前綴，其餘筆數記在 `projection.budgetOmitted.evidence`，用 `work_get_session` 讀完整內容。省略的項目不可當成已驗證。
+- coverage 的 requestSnapshotAt／requestedSessions 是建立請求時的範圍，eligibleSessions／unavailableSessions 是目前政策檢查結果，currentPeriodAsOf／currentPeriodSessions 是本次即時期間統計。
+- `view: "full"` 不套用字元預算：`work_get_report` 一次回傳完整報告與所有 evidence，不帶游標；`work_get_report_context` 依 `limit` 分頁，給完整 Session 與原始 handoff（`maxHandoffCharacters` 是該頁 handoff 的總長，被截斷時 `handoffCharactersTruncated` 為 true）。REST 基本報告不使用 Agent 預覽。
 
 寫作指南 URI 為 work-intelligence://agent/worklog-report-writing/SKILL.md，按語言讀 references/en.md 或 references/zh-TW.md；只在生成／修訂報告或摘要時載入。報告整理使用 report-synthesis-v4。
 

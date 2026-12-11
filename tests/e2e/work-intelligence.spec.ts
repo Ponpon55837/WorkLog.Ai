@@ -4140,6 +4140,14 @@ test.describe("Work Intelligence browser regression", () => {
       if (context.outcome !== "report_context") {
         throw new Error(`Expected a custom report context, got ${context.outcome}`);
       }
+      // The context pages its sources by cursor; the summary cites every one of them.
+      const sourceSessionIds = context.sessions.map((session) => session.id);
+      for (let page = context; page.completeness.state === "partial" && "nextCursor" in page.completeness;) {
+        const next = store.getReportSynthesisContext({ requestId: request.id, cursor: page.completeness.nextCursor });
+        if (next.outcome !== "report_context") throw new Error(`Expected a context page, got ${next.outcome}`);
+        sourceSessionIds.push(...next.sessions.map((session) => session.id));
+        page = next;
+      }
       const saved = store.saveReportSummary({
         requestId: request.id,
         title: "自訂期間工作整理",
@@ -4148,7 +4156,7 @@ test.describe("Work Intelligence browser regression", () => {
         risks: [],
         decisions: [],
         nextSteps: [],
-        sourceSessionIds: context.sourceSessionIds,
+        sourceSessionIds,
         generatedByAgent: "Playwright fixture",
         promptVersion: "e2e-custom-report-v1",
       });

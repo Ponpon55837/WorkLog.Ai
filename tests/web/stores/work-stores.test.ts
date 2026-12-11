@@ -369,6 +369,39 @@ describe("the previous and next list of an open Session", () => {
   });
 });
 
+describe("the attachment a report selected", () => {
+  it("is named by its id, and each selection is a new request, even of the same attachment", async () => {
+    const store = useSessionsStore();
+    await store.openSessionDetail("session-1", { evidenceId: "evidence-before" });
+    const first = store.evidenceFocus;
+    expect(first).toMatchObject({ evidenceId: "evidence-before" });
+
+    await store.openSessionDetail("session-1", { evidenceId: "evidence-after" });
+    expect(store.evidenceFocus).toMatchObject({ evidenceId: "evidence-after" });
+    const second = store.evidenceFocus!.request;
+    expect(second).toBeGreaterThan(first!.request);
+    await store.openSessionDetail("session-1", { evidenceId: "evidence-after" });
+    expect(store.evidenceFocus!.request).toBeGreaterThan(second);
+  });
+
+  it("stays with the shown Session when another fails to open, and leaves with a plain open, a step or a close", async () => {
+    const store = useSessionsStore();
+    await store.openSessionDetail("session-1", { sequence: ["session-1", "session-2"], evidenceId: "evidence-1" });
+    await store.openSessionDetail("bad", { evidenceId: "evidence-9" });
+    expect(store.evidenceFocus).toMatchObject({ evidenceId: "evidence-1" });
+    store.openAdjacentSession(1);
+    await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
+    expect(store.evidenceFocus).toBeNull();
+
+    await store.openSessionDetail("session-1", { evidenceId: "evidence-1" });
+    await store.openSessionDetail("session-1");
+    expect(store.evidenceFocus).toBeNull();
+    await store.openSessionDetail("session-1", { evidenceId: "evidence-1" });
+    store.closeSessionDetail();
+    expect(store.evidenceFocus).toBeNull();
+  });
+});
+
 describe("a Session's links pages", () => {
   it("reads one page per load; pages that come back empty with a cursor say so and the next load continues", async () => {
     const link = (sessionId: string) => ({

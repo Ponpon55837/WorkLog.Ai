@@ -42,20 +42,20 @@ import type {
   RetryReportSynthesisRequestResult,
   SaveReportSummaryInput,
   SaveReportSummaryResult,
-  WorkReport,
   WorkReportPeriod,
-  SessionListResult,
+  ReportSource,
+  ReportSynthesisContextFrame,
+  WorkSessionRecord,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
-import { getSourceReportEvidence } from "./report-source-evidence.js";
-import { createPageInfo } from "./pagination.js";
+import { reportSources } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { redactFields } from "./secret-redaction.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
-import { SESSION_NOT_IN_PROGRESS_SQL } from "./session-repository.js";
+import { SESSION_NOT_IN_PROGRESS_SQL, type SessionRepository } from "./session-repository.js";
 import {
   byIdList,
   idListJson,
@@ -93,10 +93,8 @@ interface ReportSynthesisStoreReader {
   checkProjectById(projectId: string): PolicyDecision;
   getReport(options: ReportReaderOptions): ReportQueryResult;
   listReportIds(options: { completedIn: ClosedCalendarRange; projectId?: string }): string[];
-  listReportSources(
-    ids: readonly string[],
-    options: { page?: number; pageSize?: number; projectId?: string; requestedAt?: string },
-  ): SessionListResult;
+  walkReportSources: SessionRepository["walkReportSources"];
+  countReportSources: SessionRepository["countReportSources"];
 }
 
 type ReportSynthesisRequestRow = {
@@ -1027,29 +1025,71 @@ export class ReportSynthesisService {
         request.startedAt = startedAt;
       }
 
-      const maxEvidence = Math.min(Math.max(Math.trunc(options.maxEvidence ?? 40), 1), 100);
-      const reportResult = this.store.getReport({
-        period: request.period === "custom" ? "week" : request.period,
-        ...(request.period === "custom"
-          ? { from: request.range.from, to: request.range.to }
-          : { date: request.range.from }),
-        calendar,
-        projectId: request.projectId,
-        evidencePage: 1,
-        evidencePageSize: maxEvidence,
-      });
-      if (reportResult.outcome !== "report") {
-        return reportResult;
+      const scope = { projectId: request.projectId, requestedAt: request.requestedAt };
+      let frame: ReportSynthesisContextFrame = { request };
+      if (options.cursor === undefined) {
+        // The first page frames its sources with the period's block and the coverage; a cursor page reads neither.
+        const reportResult = this.store.getReport({
+          period: request.period === "custom" ? "week" : request.period,
+          ...(request.period === "custom"
+            ? { from: request.range.from, to: request.range.to }
+            : { date: request.range.from }),
+          calendar,
+          projectId: request.projectId,
+        });
+        if (reportResult.outcome !== "report") {
+          return reportResult;
+        }
+        const {
+          sourceSessionIds: _ids,
+          sessions: _sessions,
+          completedWork: _completed,
+          evidence: _evidence,
+          evidencePageInfo: _evidencePage,
+          sessionTruncation: _truncation,
+          ...report
+        } = reportResult;
+        const requestedSessions = new Set(request.sourceSessionIds).size;
+        const eligibleSessions = this.store.countReportSources(request.sourceSessionIds, scope);
+        frame = {
+          request,
+          report,
+          coverage: {
+            requestSnapshotAt: request.requestedAt,
+            requestedSessions,
+            eligibleSessions,
+            unavailableSessions: requestedSessions - eligibleSessions,
+            currentPeriodAsOf: nowIso(),
+            currentPeriodSessions: reportResult.totals.sessions,
+          },
+        };
       }
 
-      const maxSessions = Math.min(Math.max(Math.trunc(options.maxSessions ?? 24), 1), 100);
-      const sourcePage = this.store.listReportSources(request.sourceSessionIds, {
-        page: options.sessionPage,
-        pageSize: maxSessions,
-        projectId: request.projectId,
-        requestedAt: request.requestedAt,
+      // Each Session's sources are read once, whether a weight or the page reads them first.
+      const sources = new Map<string, ReportSource>();
+      const sourcesOf = (sessions: readonly WorkSessionRecord[]): ReportSource[] => {
+        const missing = sessions.filter((session) => !sources.has(session.id));
+        for (const source of reportSources(this.db, missing)) sources.set(source.session.id, source);
+        return sessions.map((session) => sources.get(session.id)!);
+      };
+      const { budget } = options;
+      const page = this.store.walkReportSources(request.id, request.sourceSessionIds, scope, {
+        cursor: options.cursor,
+        limit: options.limit,
+        ...(budget
+          ? {
+              budget: {
+                capacity: budget.capacity - budget.frame(frame),
+                // A Session's own size is a lower bound of its source's: its evidence is read for the page only.
+                weigh: (session: WorkSessionRecord) => budget.weigh({ session, evidence: [] }),
+                exact: (sessions: readonly WorkSessionRecord[]) =>
+                  sourcesOf(sessions).map((source) => budget.weigh(source)),
+              },
+            }
+          : {}),
       });
-      const sessions = sourcePage.items;
+      if (page.outcome !== "sessions") return page;
+      const sessions = page.items;
       const selectedSessionIds = new Set(sessions.map((session) => session.id));
       const handoffRows = selectedSessionIds.size
         ? (this.db
@@ -1068,7 +1108,9 @@ export class ReportSynthesisService {
         200_000,
       );
       let remainingCharacters = maxHandoffCharacters;
+      let totalHandoffCharacters = 0;
       const handoffSummaries = handoffRows.flatMap((snapshot) => {
+        totalHandoffCharacters += snapshot.content.length;
         if (remainingCharacters <= 0) {
           return [];
         }
@@ -1084,59 +1126,14 @@ export class ReportSynthesisService {
           },
         ];
       });
-      const totalHandoffCharacters = selectedSessionIds.size
-        ? Number(
-            (
-              this.db
-                .prepare(
-                  `SELECT COALESCE(SUM(LENGTH(rs.content)), 0) AS total
-               FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
-               WHERE ${TRACKED_PROJECT_SQL("rs")}`,
-                )
-                .get(idListJson(selectedSessionIds)) as { total: number }
-            ).total,
-          )
-        : 0;
-      const sourceEvidence = getSourceReportEvidence(this.db, sessions);
-      const evidencePageInfo = createPageInfo(options.evidencePage, maxEvidence, sourceEvidence.length, 100);
-      const contextEvidence = sourceEvidence.slice(
-        (evidencePageInfo.page - 1) * evidencePageInfo.pageSize,
-        evidencePageInfo.page * evidencePageInfo.pageSize,
-      );
-      const contextSourceSessionIds = request.sourceSessionIds.filter((sessionId) => selectedSessionIds.has(sessionId));
-      const contextReport: WorkReport = {
-        ...reportResult,
-        sourceSessionIds: contextSourceSessionIds,
-        sessions,
-        completedWork: sessions.slice(0, 10),
-        evidence: contextEvidence,
-        evidencePageInfo,
-      };
       const context: ReportSynthesisContextResult = {
         outcome: "report_context",
-        request,
-        report: contextReport,
+        ...frame,
         sessions,
+        evidence: sourcesOf(sessions).flatMap((source) => source.evidence),
         handoffSummaries,
-        sourceSessionIds: contextSourceSessionIds,
-        coverage: {
-          requestSnapshotAt: request.requestedAt,
-          requestedSessions: new Set(request.sourceSessionIds).size,
-          eligibleSessions: sourcePage.pageInfo.total,
-          unavailableSessions: new Set(request.sourceSessionIds).size - sourcePage.pageInfo.total,
-          selectedSessions: sessions.length,
-          currentPeriodAsOf: nowIso(),
-          currentPeriodSessions: reportResult.totals.sessions,
-          sessionPageInfo: sourcePage.pageInfo,
-          evidence: { scope: "selected_sessions", total: sourceEvidence.length, returned: contextEvidence.length },
-        },
-        truncation: {
-          sessions:
-            sourcePage.pageInfo.total > sessions.length ||
-            new Set(request.sourceSessionIds).size > sourcePage.pageInfo.total,
-          evidence: sourceEvidence.length > contextEvidence.length,
-          handoffCharacters: totalHandoffCharacters > maxHandoffCharacters,
-        },
+        handoffCharactersTruncated: totalHandoffCharacters > maxHandoffCharacters,
+        completeness: page.completeness,
       };
       return context;
     });

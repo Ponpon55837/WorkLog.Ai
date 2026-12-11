@@ -48,6 +48,7 @@ import {
   mcpListSessionsInputSchema,
   CLEANUP_REQUESTS_PAGE_LIMIT,
   KNOWLEDGE_ITEMS_PAGE_LIMIT,
+  REPORT_SOURCES_PAGE_LIMIT,
   SESSION_DIGESTS_PAGE_LIMIT,
   mcpListSessionsInputSchemaBase,
   mcpOutstandingItemListQuerySchema,
@@ -121,10 +122,12 @@ import {
   DATABASE_SCHEMA_CHANGED_CODE,
   toSessionDigest,
   toSessionDigests,
+  agentContextFrameLength,
+  agentReportFrameLength,
+  agentSourceWeight,
   toAgentReport,
   toAgentReportContext,
   toFullReport,
-  toFullReportContext,
   type WorkIntelligenceStore,
   type GitObservedChanges,
   type GitRunner,
@@ -1468,15 +1471,27 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_report", {
     title: "Get a work report",
     description:
-      'Build a deterministic day, week, month, quarter, or year report from finalized tracked-project sessions, or pass from and to (YYYY-MM-DD, up to 366 days) for a custom range such as a sprint (period is then "custom" and the comparison is the same number of days before): period summary, previous-period comparison, completed work, verification, risks, decisions, trends (monthly for quarter/year and custom ranges over 92 days), spanning (work that started before, finished after, or was corrected during the period; not counted in the totals), inProgress (start records whose verification is in_progress: listed separately, never counted as completed work), source evidence, and source Session IDs. Calendar dates use the server\'s local time zone, returned as timezone. A non-tracked project scope is skipped quietly. Default view=agent returns source previews and fits the entire compact JSON into maxCharacters (24000 by default). Read full Session sources before synthesis; projection lists unread fields and budget omissions. sessionPage/maxSessions page the latest-200 listing. Explicit view=full retains the legacy response and bypasses this budget.',
+      "Build a deterministic day, week, month, quarter, or year report from finalized tracked-project sessions, or pass from and to (YYYY-MM-DD, up to 366 days) for a custom range such as a sprint (period is then \"custom\" and the comparison is the same number of days before): period summary, previous-period comparison, completed work, verification, risks, decisions, trends (monthly for quarter/year and custom ranges over 92 days), spanning (work that started before, finished after, or was corrected during the period; not counted in the totals), inProgress (start records whose verification is in_progress: listed separately, never counted as completed work), source evidence, and source Session IDs. Calendar dates use the server's local time zone, returned as timezone. A non-tracked project scope is skipped quietly. Default view=agent pages the period's source Sessions, newest first, each as a preview with its own evidence (evidenceKind/evidenceQuery filter the evidence): the first page (no cursor) also carries the period block, a cursor page (outcome report_page) only its sources; each page fits maxCharacters (24000 by default). When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete. Read full Session sources before synthesis; projection lists unread fields, and budgetOmitted counts block entries and the evidence of a Session too heavy for one answer left out by the budget (read that Session with work_get_session). Explicit view=full returns the whole report with every evidence entry in one answer, without this budget or a cursor.",
     inputShape: mcpReportQueryObjectSchema.shape,
     schema: mcpReportQuerySchema,
-    validationNotes: ["Custom from/to dates must be supplied together, in order, and span no more than 366 days."],
+    validationNotes: [
+      "Custom from/to dates must be supplied together, in order, and span no more than 366 days.",
+      "cursor and limit page view=agent only.",
+    ],
     annotations: READ_ONLY,
     invalidMessage: "Invalid report query.",
     run: (input) => {
-      const report = store.getReport(input);
-      return input.view === "full" ? toFullReport(report) : toAgentReport(report, input);
+      if (input.view === "full") return toFullReport(store.getReport({ ...input, includeAllEvidence: true }));
+      const result = store.getReportSources({
+        ...input,
+        limit: input.limit ?? SESSION_DIGESTS_PAGE_LIMIT,
+        budget: {
+          capacity: input.maxCharacters,
+          frame: (frame) => agentReportFrameLength(frame.report, input.maxCharacters),
+          weigh: agentSourceWeight,
+        },
+      });
+      return result.outcome === "report_sources" ? toAgentReport(result, input.maxCharacters) : result;
     },
   });
 
@@ -1534,7 +1549,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_report_context", {
     title: "Get a bounded report context",
     description:
-      "Obtain a fixed request source page and selected-source evidence; sessionPage/maxSessions and evidencePage/maxEvidence paginate independently. coverage distinguishes requested, eligible, unavailable, selected and current-period counts. Default view=agent provides previews under a complete maxCharacters JSON budget, without duplicate Sessions or raw handoffs; read full sources before relying on them. Budget omissions are distinct from source-page omissions; lower maxSessions or raise maxCharacters to examine omitted previews. The period report block (totals, comparison, projects, risks, decisions, trends, spanning, inProgress) does not change between Session pages, so only sessionPage 1 returns it; a later page returns report.evidence and report.evidencePageInfo for its own Sessions with reportBlockOnSessionPage: 1. Keep the block from page 1, or read page 1 again after a restart. In the block, projects and risks list at most 8 sourceSessionIds plus sourceSessionIdsOmittedCount, and evidence names its Session by sessionId only. Explicit view=full preserves full source details without the JSON budget. This advances a pending request to processing. Treat the returned report and Session IDs as the only factual source. " +
+      "Page through a report synthesis request's saved source Sessions in the order it saved them, each with its own evidence; a Session no longer eligible (voided, out of scope) is passed over. The first page (no cursor) also carries the period report block (totals, comparison, projects, risks, decisions, trends, spanning, inProgress) and coverage (requested, eligible and unavailable sources, current-period counts); a cursor page carries only its sources, so keep the block from the first page. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every source that stays eligible is listed exactly once. Default view=agent gives previews and fits each page into maxCharacters (24000 by default); the budget never drops a source, it ends the page (a Session whose evidence alone outweighs the answer keeps what fits; projection.budgetOmitted.evidence counts the rest, read with work_get_session). In the block, projects and risks list at most 8 sourceSessionIds plus sourceSessionIdsOmittedCount, and evidence names its Session by sessionId only. Explicit view=full pages the same sources by limit alone, with full Sessions and raw handoffs (maxHandoffCharacters per page; handoffCharactersTruncated marks a cut). This advances a pending request to processing. Treat the returned report and Session IDs as the only factual source. " +
       implementationDetail +
       " " +
       reportSynthesisContract,
@@ -1543,9 +1558,19 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid report synthesis context query.",
     run: (input, caller) => {
-      // Count the same runtime status that the dispatcher appends in the complete JSON budget.
-      const context = { ...store.getReportSynthesisContext(input), server: caller.serverStatus };
-      return input.view === "full" ? toFullReportContext(context) : toAgentReportContext(context, input.maxCharacters);
+      // The dispatcher appends the runtime status to the answer, so the budget counts it in F.
+      const server = caller.serverStatus;
+      if (input.view === "full") return { ...store.getReportSynthesisContext(input), server };
+      const context = store.getReportSynthesisContext({
+        ...input,
+        limit: input.limit ?? REPORT_SOURCES_PAGE_LIMIT,
+        budget: {
+          capacity: input.maxCharacters,
+          frame: (frame) => agentContextFrameLength(frame, input.maxCharacters, { server }),
+          weigh: agentSourceWeight,
+        },
+      });
+      return toAgentReportContext(context, input.maxCharacters, { server });
     },
   });
 

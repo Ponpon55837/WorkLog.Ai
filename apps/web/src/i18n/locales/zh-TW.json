@@ -1596,6 +1596,8 @@
     "sectionGit": "Git",
     "sectionHandoffSnapshot": "Handoff 快照",
     "sectionKnowledge": "Knowledge",
+    "selectedEvidenceMissing": "你選取的 Evidence 已不在這個 Session：可能已移除或無法讀取。下方仍是它的來源 Session。",
+    "selectedEvidenceVoided": "你選取的 Evidence 已標示為錯誤（原因：{reason}），報告不再採用。",
     "sensitiveValuesRedacted": "已遮蔽 {redactionCount} 處敏感資訊",
     "sessionChangedFilesList": "Session changed files 清單",
     "sessionDecisionsAndSourcesList": "Session 決策與來源清單",
