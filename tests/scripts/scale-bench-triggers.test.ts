@@ -8,6 +8,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 import { afterEach, describe, expect, it } from "vitest";
 import { JOB_TIERS, jobCaseProblems, jobTierProblems } from "../../packages/storage/bench/lib/scale-gates.mjs";
 import { spawnBounded } from "../helpers/bounded-process.js";
@@ -251,46 +252,97 @@ describe("the scale workflows", () => {
   });
 });
 
-// The jobs of a workflow file: each id with its name and its job-level `if` (undefined when it has none).
-function jobsOf(text: string) {
-  const source = text.split("\n");
-  const first = source.findIndex((line) => /^jobs:/.test(line));
-  expect(first, "jobs: in a workflow").toBeGreaterThanOrEqual(0);
-  const jobs: Array<{ id: string; name: string | undefined; condition: string | undefined; needs: boolean }> = [];
-  let current: (typeof jobs)[number] | undefined;
-  for (const [index, line] of source.entries()) {
-    if (index <= first) continue;
-    const id = /^ {2}([\w-]+):\s*$/.exec(line);
-    if (id) {
-      current = { id: id[1]!, name: undefined, condition: undefined, needs: false };
-      jobs.push(current);
-      continue;
-    }
-    const name = /^ {4}name:\s*(.+)$/.exec(line);
-    if (current && name) current.name = name[1]!.trim();
-    if (current && /^ {4}needs:/.test(line)) current.needs = true;
-    const condition = /^ {4}if:\s*(.*)$/.exec(line);
-    if (current && condition) {
-      const folded = [condition[1]!.trim()];
-      if (folded[0] === ">-") {
-        folded.length = 0;
-        for (const next of source.slice(index + 1)) {
-          if (indentOf(next) <= 4) break;
-          folded.push(next.trim());
-        }
-      }
-      current.condition = folded.join(" ");
-    }
+// A workflow file as GitHub reads it: the parsed YAML, the matrix of each job expanded, the `${{ matrix.* }}` of each name
+// replaced. Reading the text with patterns approximates this, and a quoted name, a name that carries a `:`, an anchor or a
+// matrix each defeated one pattern or another (RT5-M1). Anything that cannot be expanded to a literal throws: a name this
+// test cannot compute is a name it cannot prove unique.
+type Combination = Record<string, unknown>;
+interface WorkflowJob {
+  id: string;
+  /** The check run names the job creates: one per matrix combination, the id when it has no `name`. */
+  names: string[];
+  condition: string | undefined;
+  needs: boolean;
+}
+
+const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+
+// The combinations of a `strategy.matrix`, as GitHub builds them: the product of its array keys, minus `exclude`; each
+// `include` entry then adds its keys to every combination it does not contradict, or is a combination of its own.
+function combinations(matrix: Record<string, unknown> | undefined): Combination[] {
+  if (matrix === undefined) return [{}];
+  const { include = [], exclude = [], ...axes } = matrix as { include?: Combination[]; exclude?: Combination[] };
+  const keys = Object.keys(axes);
+  let product: Combination[] = keys.length === 0 ? [] : [{}];
+  for (const key of keys) {
+    const values = axes[key];
+    if (!Array.isArray(values)) throw new Error(`matrix.${key} is not a list: ${JSON.stringify(values)}`);
+    product = product.flatMap((combination) => values.map((value) => ({ ...combination, [key]: value })));
   }
-  return jobs;
+  product = product.filter(
+    (combination) =>
+      !exclude.some((omitted) => Object.entries(omitted).every(([key, value]) => same(combination[key], value))),
+  );
+  const added: Combination[] = [];
+  for (const entry of include) {
+    const fits = product.filter((combination) =>
+      keys.every((key) => !(key in entry) || same(combination[key], entry[key])),
+    );
+    if (fits.length === 0) added.push(entry);
+    else for (const combination of fits) Object.assign(combination, entry);
+  }
+  const all = [...product, ...added];
+  if (all.length === 0) throw new Error("a matrix with no combination");
+  return all;
+}
+
+function expandName(name: string, combination: Combination) {
+  const literal = name.replace(/\$\{\{\s*matrix\.([\w-]+)\s*\}\}/g, (_, key: string) => {
+    if (!(key in combination)) throw new Error(`${name}: matrix.${key} is not a key of the matrix`);
+    return String(combination[key]);
+  });
+  if (literal.includes("${{")) throw new Error(`The name "${name}" is not a literal after the matrix is expanded.`);
+  return literal;
+}
+
+// `always()` runs the job whatever its needs did, with or without the `${{ }}` that GitHub allows around it.
+const isAlways = (condition: string | undefined) => condition?.replace(/^\$\{\{\s*(.*?)\s*\}\}$/, "$1") === "always()";
+
+function jobsOf(text: string): WorkflowJob[] {
+  const document = parse(text) as { jobs?: Record<string, Record<string, unknown>> };
+  expect(document.jobs, "jobs: in a workflow").toBeDefined();
+  return Object.entries(document.jobs!).map(([id, job]) => {
+    const matrix = (job.strategy as { matrix?: Record<string, unknown> } | undefined)?.matrix;
+    const name = typeof job.name === "string" ? job.name : id;
+    const condition = job.if === undefined ? undefined : String(job.if).trim();
+    const needs = job.needs;
+    return {
+      id,
+      names: combinations(matrix).map((combination) => expandName(name, combination)),
+      condition,
+      needs: needs !== undefined && !(Array.isArray(needs) && needs.length === 0),
+    };
+  });
 }
 
 // A required check name is never skipped: for every name n and every event e that creates a check run of n on a commit, n
 // runs in e or is not created in e. A job skipped by its own `if` is created, skipped, and GitHub counts it as success;
-// so does one that its `needs` failed. Two things make that impossible, both checked on the files (RT4-M2):
+// so does one that its `needs` failed. Two things make that impossible, both checked on the parsed files (RT5-M1):
 //   1. in a file with required names, a job has no condition that can skip it, and one with `needs` has `always()`;
-//   2. no other file has a name of R, the required ones: names(F) and R are disjoint for every file F in the directory.
-//      GitHub reads the latest check suite of each workflow and calls a name used by several "ambiguous".
+//   2. the sets of names N(F) are pairwise disjoint: N(F) and N(G) share nothing for any two files F and G, and no file
+//      has a name twice. GitHub reads the latest check suite of each workflow and calls a name used by several
+//      "ambiguous". Names are literals after the matrix is expanded, so this is set intersection, not pattern matching.
+const skippable = (text: string) =>
+  jobsOf(text).filter((job) => !isAlways(job.condition) && (job.condition !== undefined || job.needs));
+
+// The names that more than one check run would carry: twice in one file, or in two files.
+function ambiguousNames(files: Record<string, string>) {
+  const owners = new Map<string, string[]>();
+  for (const [file, text] of Object.entries(files))
+    for (const job of jobsOf(text)) for (const name of job.names) owners.set(name, [...(owners.get(name) ?? []), file]);
+  return [...owners].filter(([, files]) => files.length > 1).map(([name, files]) => `${name}: ${files.join(", ")}`);
+}
+
 describe("the required check names are never skipped", () => {
   const required = [
     ["ci.yml", workflowCi],
@@ -299,29 +351,29 @@ describe("the required check names are never skipped", () => {
   ] as const;
   const directory = fileURLToPath(new URL("../../.github/workflows/", import.meta.url));
   const files = readdirSync(directory).filter((file) => /\.ya?ml$/.test(file));
-  const others = files.filter((file) => !required.some(([name]) => name === file));
-  // `always()` runs the job whatever its needs did: a summary, never a skip.
-  const skippable = (text: string) =>
-    jobsOf(text).filter((job) => job.condition !== "always()" && (job.condition !== undefined || job.needs));
-  // The name of a job is its `name:`, or its id. A `${{ ... }}` stands for any text, so two names collide when either,
-  // read as a pattern, matches the other: "Quality (${{ a }})" collides with "Quality (${{ a }}, ${{ b }})".
-  const namesOf = (text: string) => jobsOf(text).map((job) => job.name ?? job.id);
-  const pattern = (name: string) =>
-    new RegExp(
-      `^${name
-        .split(/\$\{\{.*?\}\}/)
-        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-        .join(".*")}$`,
-    );
-  const collide = (left: string, right: string) => pattern(left).test(right) || pattern(right).test(left);
-  const collisions = (text: string) => {
-    const taken = required.flatMap(([, source]) => namesOf(source));
-    return namesOf(text).filter((name) => taken.some((other) => collide(name, other)));
-  };
+  const texts = Object.fromEntries(files.map((file) => [file, readFileSync(join(directory, file), "utf8")]));
+  const release = texts["release.yml"]!;
 
   it("reads every workflow file, and the three files with required names are among them", () => {
     expect(files).toEqual(expect.arrayContaining(required.map(([name]) => name)));
-    expect(others).toEqual(expect.arrayContaining(["release.yml", "scale-bench-l.yml"]));
+    expect(files).toEqual(expect.arrayContaining(["release.yml", "scale-bench-l.yml"]));
+  });
+
+  it("expands the matrix of every job to its literal names", () => {
+    const names = Object.fromEntries(jobsOf(workflowCi).map((job) => [job.id, job.names]));
+    expect(names["quality-part-ubuntu-latest"]).toEqual([
+      "Quality (ubuntu-latest, storage)",
+      "Quality (ubuntu-latest, rest)",
+      "Quality (ubuntu-latest, performance)",
+    ]);
+    expect(names["quality"]).toEqual(["Quality (ubuntu-latest)", "Quality (windows-latest)", "Quality (macos-latest)"]);
+    expect(names["e2e-browser"]).toEqual(["E2E (chromium)", "E2E (firefox)", "E2E (webkit)"]);
+    // `include` without axes: each entry is a combination.
+    expect(jobsOf(texts["desktop-package.yml"]!).flatMap((job) => job.names)).toEqual([
+      "Package (windows-x64)",
+      "Package (macos-arm64)",
+      "Package (macos-x64)",
+    ]);
   });
 
   it.each(required)("no job of %s has a condition that can skip it, or a needs without always()", (_, text) => {
@@ -329,10 +381,8 @@ describe("the required check names are never skipped", () => {
     expect(skippable(text)).toEqual([]);
   });
 
-  it.each(others)("%s has no job named like a required check", (file) => {
-    const text = readFileSync(join(directory, file), "utf8");
-    expect(jobsOf(text).length).toBeGreaterThan(0);
-    expect(collisions(text), file).toEqual([]);
+  it("gives every check run of every workflow file a name of its own: the sets of names are pairwise disjoint", () => {
+    expect(ambiguousNames(texts)).toEqual([]);
   });
 
   it("is red for a job of the M file that a condition gates, and for one with needs and no always()", () => {
@@ -342,18 +392,56 @@ describe("the required check names are never skipped", () => {
     const dependent = workflow.replace("  scale-m:\n", "  scale-m:\n    needs: wal-limit\n");
     expect(dependent).not.toBe(workflow);
     expect(skippable(dependent)).toHaveLength(1);
+    const always = workflow.replace("  scale-m:\n", "  scale-m:\n    needs: wal-limit\n    if: ${{ always() }}\n");
+    expect(skippable(always)).toEqual([]);
   });
 
-  it("is red for a name of another file that equals, or contains as a pattern, a required one", () => {
-    const release = readFileSync(join(directory, "release.yml"), "utf8");
-    expect(collisions(release)).toEqual([]);
-    expect(collisions(release.replace("name: Release quality (", "name: Quality ("))).toEqual([
-      "Quality (${{ matrix.os }})",
-    ]);
-    expect(collisions(release.replace("name: Release E2E (", "name: E2E ("))).toEqual(["E2E (${{ matrix.browser }})"]);
-    expect(
-      collisions(release.replace("name: Release quality (${{ matrix.os }})", "name: Quality (windows-latest, a)")),
-    ).toHaveLength(1);
+  // The three mutations that the patterns of the first version missed (RT5-M1), and the ones it caught.
+  const named = (file: string, from: string, to: string) => {
+    expect(texts[file], file).toContain(from);
+    return { ...texts, [file]: texts[file]!.replace(from, to) };
+  };
+  it.each([
+    [
+      "a required name in double quotes in another file",
+      named("release.yml", "name: Release quality (${{ matrix.os }})", 'name: "Quality (${{ matrix.os }})"'),
+      "Quality (ubuntu-latest): ci.yml, release.yml",
+    ],
+    [
+      "a required name in single quotes, with a condition that skips it, in another file",
+      named("release.yml", "name: Desktop smoke", "name: 'Storage (Node 26)'\n    if: false"),
+      "Storage (Node 26): ci.yml, release.yml",
+    ],
+    [
+      "the M job renamed to a name of ci.yml: two required files with the same name",
+      named("scale-bench.yml", "name: Scale tiers S and M", "name: Storage (Node 26)"),
+      "Storage (Node 26): ci.yml, scale-bench.yml",
+    ],
+    [
+      "a name with a colon (which YAML makes quote) that equals one of ci.yml",
+      named("release.yml", "name: Release E2E (${{ matrix.browser }})", 'name: "E2E (${{ matrix.browser }})"'),
+      "E2E (chromium): ci.yml, release.yml",
+    ],
+    [
+      "the same name twice in one file",
+      named("scale-bench.yml", "name: WAL size limit", "name: Scale tiers S and M"),
+      "Scale tiers S and M: scale-bench.yml, scale-bench.yml",
+    ],
+  ])("is red for %s", (_, mutated, expected) => {
+    expect(ambiguousNames(mutated)).toContain(expected);
+  });
+
+  it("is red for a name it cannot expand, not green", () => {
+    const unknown = {
+      ...texts,
+      "release.yml": release.replace("name: Desktop smoke", "name: Smoke ${{ github.sha }}"),
+    };
+    expect(() => ambiguousNames(unknown)).toThrow(/is not a literal/);
+    const missingKey = {
+      ...texts,
+      "release.yml": release.replace("name: Release E2E (${{ matrix.browser }})", "name: E2E ${{ matrix.shard }}"),
+    };
+    expect(() => ambiguousNames(missingKey)).toThrow(/is not a key of the matrix/);
   });
 });
 
