@@ -398,7 +398,7 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 
 ### 成本、epoch 與舊格式
 
-整個檢查的成本是 R2 的 O(D × S × ⌈n/64⌉) 加一次 JSON 解析，本機實測見實作報告；`fetch-depth: 0` 的 clone 成本是它的固定開銷。**epoch** 是寫死在 `scripts/check-work-baseline.mjs` 的一個提交（`LEDGER_EPOCH`，把三個檔案遷成帳本格式的那個），不是從歷史推導的：只有「A 是 epoch 的祖先」的舊格式版本（`git rev-list <epoch>`）才忽略。曾經的動態判定（任何「是帳本格式、父提交都不是」的提交）讓卡分支用一個先拿走整合線帳本檔的提交自造 epoch，把自己更早的記錄一併豁免（E3）。倉庫沒有這個提交（例如 squash 之後）時沒有任何版本被忽略，每個舊格式版本都走下面的轉換，遷移保留了每筆記錄，所以仍然通過；其他舊格式版本（例如遷移前分出去、遷移後才 merge 的分支，N-M5）會被轉換：每一筆舊記錄的 issue、reason 與 `to[量值]` 必須是 HEAD 記錄裡的事件（`legacyProblems`），否則取走整合線的檔案就丟了那個分支的記錄。
+整個檢查的成本是 R2 的 O(D × S × ⌈n/64⌉) 加一次 JSON 解析，本機實測見實作報告；`fetch-depth: 0` 的 clone 成本是它的固定開銷。**epoch** 是寫死在 `scripts/check-work-baseline.mjs` 的一個提交（`LEDGER_EPOCH`，把三個檔案遷成帳本格式的那個），不是從歷史推導的：只有「A 是 epoch 的祖先」的舊格式版本（`git rev-list <epoch>`）才忽略。曾經的動態判定（任何「是帳本格式、父提交都不是」的提交）讓卡分支用一個先拿走整合線帳本檔的提交自造 epoch，把自己更早的記錄一併豁免（E3）。倉庫沒有這個提交（例如 squash 之後）時沒有任何版本被忽略，每個舊格式版本都走下面的轉換；這對 main 上已有的版本成立（遷移保留了每筆記錄），但遷移前分出去、之後才 merge 進來的分支會整批變紅（實測 7,459 個問題）：缺 epoch 物件時檢查是 fail-closed，不是放行。所以保存這條歷史需要兩個物件，缺一個都不行：遷移的前一個提交 `fa0737f5`（最後一個舊格式版本，轉換比對的來源）與 epoch 本身 `c34e4e9f`（`LEDGER_EPOCH`，豁免的界線）；squash、改寫歷史或換遠端之前，先確認兩個物件都還在 main 的可達歷史裡（`git cat-file -e` 各一次），或把 `LEDGER_EPOCH` 與這一段在同一個 reviewed 變更裡改成新的界線。其他舊格式版本（例如遷移前分出去、遷移後才 merge 的分支，N-M5）會被轉換：每一筆舊記錄的 issue、reason 與 `to[量值]` 必須是 HEAD 記錄裡的事件（`legacyProblems`），否則取走整合線的檔案就丟了那個分支的記錄。
 
 ### 冷路徑
 
