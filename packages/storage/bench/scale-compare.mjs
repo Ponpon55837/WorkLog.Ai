@@ -18,12 +18,25 @@ const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
 const STAMP = /^\S+Z /;
 
+/**
+ * A line of the report block that JSON.stringify(report, null, 2) wrote: the opening `{`, the closing `}`, or a line
+ * indented by at least two spaces. Every other line of the block is another stream's (a job log interleaves stderr, such
+ * as the bench's FAIL lines, into the block): a column-0 line that is neither brace. O(lines).
+ */
+const isReportLine = (line) => line === "{" || line === "}" || line.startsWith("  ");
+
 /** Reads a report from a JSON file, from a job log that carries the BEGIN/END block, or from the case tables of an older log. */
 export function parseReport(text) {
   const lines = text.split("\n").map((line) => line.replace(STAMP, "").replace(/\r$/, ""));
   const begin = lines.findIndex((line) => line.trim() === REPORT_BEGIN);
   const end = lines.findIndex((line) => line.trim() === REPORT_END);
-  if (begin >= 0 && end > begin) return JSON.parse(lines.slice(begin + 1, end).join("\n"));
+  if (begin >= 0 && end > begin)
+    return JSON.parse(
+      lines
+        .slice(begin + 1, end)
+        .filter(isReportLine)
+        .join("\n"),
+    );
   if (text.trimStart().startsWith("{")) return JSON.parse(text);
   const results = {};
   const reported = [];

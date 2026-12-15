@@ -219,6 +219,19 @@ describe("scale-compare", () => {
       "2026-11-30T10:00:00.0000000Z =====END SCALE REPORT JSON=====",
     ].join("\n");
     expect(parseReport(log).results.L?.cases[0]?.rows).toBe(400);
+    // A job log interleaves the stderr of the run into the block (the bench's FAIL lines, stamped like the rest).
+    const stamped = (line: string) => `2026-11-30T10:00:00.0000000Z ${line}`;
+    const interleaved = [
+      stamped("=====BEGIN SCALE REPORT JSON====="),
+      ...block.slice(0, 7),
+      stamped("FAIL recall: the known growth violation is below its recorded ceiling at L"),
+      ...block.slice(7, 30),
+      stamped("FAIL recall: another line of stderr"),
+      ...block.slice(30),
+      stamped("=====END SCALE REPORT JSON====="),
+    ].join("\n");
+    expect(parseReport(interleaved)).toEqual(parseReport(log));
+    expect(parseReport(log)).toEqual(report());
     const old = [
       "Tier S: generated in 2 s, index drained in 2.3 s, file 85.7 MiB, RSS 338 MiB",
       "case                                  median       p90  stmts     rows      bytes",
