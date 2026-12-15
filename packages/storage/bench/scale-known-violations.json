@@ -159,6 +159,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 2574827
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -335,6 +342,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 1030773
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -454,6 +468,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 7
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -493,6 +514,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 2004
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -536,6 +564,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 128438846
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -579,6 +614,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 3553506
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -767,6 +809,14 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 256,
+              "vmSteps": 6701868
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -886,6 +936,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 3828522
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -954,6 +1011,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 289806536
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -1192,6 +1256,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 105265921
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -1549,6 +1620,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 48177899
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -1656,6 +1734,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 1362406
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -1825,6 +1910,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 1
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -2108,6 +2200,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 56494
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -2467,6 +2566,14 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 1008,
+              "bytes": 112118
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
@@ -2508,6 +2615,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 13
+            },
+            "issue": "#659",
+            "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
           }
         ]
       }
