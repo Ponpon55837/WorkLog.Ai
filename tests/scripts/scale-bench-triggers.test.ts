@@ -2,9 +2,9 @@
 // them (#659, CI ruling 2026-12-11, points 1 and 7): no paths filter, no push cancels another, every integration push runs
 // L. scale-bench.yml (M and the routine WAL part) and equivalence.yml carry no job-level `if`, and so does ci.yml: a job
 // that a condition skips reports a skipped check run, which GitHub counts as success even when its name is required, so
-// it would cover a failed run of that name on the same commit. scale-bench-l.yml is the one file whose jobs are gated by
-// the switch, and none of its names is a required one.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// it would cover a failed run of that name on the same commit. Every other workflow file may gate its jobs (scale-bench-l.yml
+// does, by the switch), because none of its names is one of those: the required names are unique across the files.
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -256,18 +256,19 @@ function jobsOf(text: string) {
   const source = text.split("\n");
   const first = source.findIndex((line) => /^jobs:/.test(line));
   expect(first, "jobs: in a workflow").toBeGreaterThanOrEqual(0);
-  const jobs: Array<{ id: string; name: string | undefined; condition: string | undefined }> = [];
+  const jobs: Array<{ id: string; name: string | undefined; condition: string | undefined; needs: boolean }> = [];
   let current: (typeof jobs)[number] | undefined;
   for (const [index, line] of source.entries()) {
     if (index <= first) continue;
     const id = /^ {2}([\w-]+):\s*$/.exec(line);
     if (id) {
-      current = { id: id[1]!, name: undefined, condition: undefined };
+      current = { id: id[1]!, name: undefined, condition: undefined, needs: false };
       jobs.push(current);
       continue;
     }
     const name = /^ {4}name:\s*(.+)$/.exec(line);
     if (current && name) current.name = name[1]!.trim();
+    if (current && /^ {4}needs:/.test(line)) current.needs = true;
     const condition = /^ {4}if:\s*(.*)$/.exec(line);
     if (current && condition) {
       const folded = [condition[1]!.trim()];
@@ -285,37 +286,74 @@ function jobsOf(text: string) {
 }
 
 // A required check name is never skipped: for every name n and every event e that creates a check run of n on a commit, n
-// runs in e or is not created in e. A job skipped by its own `if` is created, skipped, and GitHub counts it as success.
-// A file that is not listed here may gate its jobs, provided none of its names is a name of a file that is.
+// runs in e or is not created in e. A job skipped by its own `if` is created, skipped, and GitHub counts it as success;
+// so does one that its `needs` failed. Two things make that impossible, both checked on the files (RT4-M2):
+//   1. in a file with required names, a job has no condition that can skip it, and one with `needs` has `always()`;
+//   2. no other file has a name of R, the required ones: names(F) and R are disjoint for every file F in the directory.
+//      GitHub reads the latest check suite of each workflow and calls a name used by several "ambiguous".
 describe("the required check names are never skipped", () => {
   const required = [
     ["ci.yml", workflowCi],
     ["scale-bench.yml", workflow],
     ["equivalence.yml", workflowEquivalence],
   ] as const;
+  const directory = fileURLToPath(new URL("../../.github/workflows/", import.meta.url));
+  const files = readdirSync(directory).filter((file) => /\.ya?ml$/.test(file));
+  const others = files.filter((file) => !required.some(([name]) => name === file));
+  // `always()` runs the job whatever its needs did: a summary, never a skip.
+  const skippable = (text: string) =>
+    jobsOf(text).filter((job) => job.condition !== "always()" && (job.condition !== undefined || job.needs));
+  // The name of a job is its `name:`, or its id. A `${{ ... }}` stands for any text, so two names collide when either,
+  // read as a pattern, matches the other: "Quality (${{ a }})" collides with "Quality (${{ a }}, ${{ b }})".
+  const namesOf = (text: string) => jobsOf(text).map((job) => job.name ?? job.id);
+  const pattern = (name: string) =>
+    new RegExp(
+      `^${name
+        .split(/\$\{\{.*?\}\}/)
+        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join(".*")}$`,
+    );
+  const collide = (left: string, right: string) => pattern(left).test(right) || pattern(right).test(left);
+  const collisions = (text: string) => {
+    const taken = required.flatMap(([, source]) => namesOf(source));
+    return namesOf(text).filter((name) => taken.some((other) => collide(name, other)));
+  };
 
-  it.each(required)("no job of %s has a condition that can skip it", (_, text) => {
-    const jobs = jobsOf(text);
-    expect(jobs.length).toBeGreaterThan(0);
-    // `always()` runs the job whatever its needs did: a summary, never a skip.
-    expect(jobs.filter((job) => job.condition !== undefined && job.condition !== "always()")).toEqual([]);
+  it("reads every workflow file, and the three files with required names are among them", () => {
+    expect(files).toEqual(expect.arrayContaining(required.map(([name]) => name)));
+    expect(others).toEqual(expect.arrayContaining(["release.yml", "scale-bench-l.yml"]));
   });
 
-  it("is red for a job of the M file that a condition gates", () => {
+  it.each(required)("no job of %s has a condition that can skip it, or a needs without always()", (_, text) => {
+    expect(jobsOf(text).length).toBeGreaterThan(0);
+    expect(skippable(text)).toEqual([]);
+  });
+
+  it.each(others)("%s has no job named like a required check", (file) => {
+    const text = readFileSync(join(directory, file), "utf8");
+    expect(jobsOf(text).length).toBeGreaterThan(0);
+    expect(collisions(text), file).toEqual([]);
+  });
+
+  it("is red for a job of the M file that a condition gates, and for one with needs and no always()", () => {
     const gated = workflow.replace("  scale-m:\n", "  scale-m:\n    if: github.event_name == 'push'\n");
     expect(gated).not.toBe(workflow);
-    expect(jobsOf(gated).filter((job) => job.condition !== undefined && job.condition !== "always()")).toHaveLength(1);
+    expect(skippable(gated)).toHaveLength(1);
+    const dependent = workflow.replace("  scale-m:\n", "  scale-m:\n    needs: wal-limit\n");
+    expect(dependent).not.toBe(workflow);
+    expect(skippable(dependent)).toHaveLength(1);
   });
 
-  it("are not names the gated file creates", () => {
-    const names = (text: string) => jobsOf(text).map((job) => job.name);
-    const gated = new Set(names(workflowL));
-    expect(gated.size).toBeGreaterThan(0);
-    for (const [file, text] of required)
-      expect(
-        names(text).filter((name) => gated.has(name)),
-        file,
-      ).toEqual([]);
+  it("is red for a name of another file that equals, or contains as a pattern, a required one", () => {
+    const release = readFileSync(join(directory, "release.yml"), "utf8");
+    expect(collisions(release)).toEqual([]);
+    expect(collisions(release.replace("name: Release quality (", "name: Quality ("))).toEqual([
+      "Quality (${{ matrix.os }})",
+    ]);
+    expect(collisions(release.replace("name: Release E2E (", "name: E2E ("))).toEqual(["E2E (${{ matrix.browser }})"]);
+    expect(
+      collisions(release.replace("name: Release quality (${{ matrix.os }})", "name: Quality (windows-latest, a)")),
+    ).toHaveLength(1);
   });
 });
 

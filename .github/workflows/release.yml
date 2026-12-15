@@ -198,7 +198,9 @@ jobs:
       - run: pnpm audit --prod --audit-level high
 
   quality:
-    name: Quality (${{ matrix.os }})
+    # Not "Quality (<os>)": that name is a required check of ci.yml, and a check run of it that this job skips would be
+    # reported as success next to the one of ci.yml (the names of the required checks are unique across the workflows).
+    name: Release quality (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     needs: [prepare, verify]
     if: needs.verify.outputs.verified != 'true'
@@ -249,7 +251,7 @@ jobs:
 
   # One job per browser so the three Playwright projects run in parallel and alongside the quality matrix.
   e2e-browser:
-    name: E2E (${{ matrix.browser }})
+    name: Release E2E (${{ matrix.browser }})
     runs-on: ubuntu-latest
     needs: [prepare, verify]
     if: needs.verify.outputs.verified != 'true'
