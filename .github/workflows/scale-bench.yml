@@ -1,38 +1,29 @@
 name: Scale bench
 
-# Scale tiers of packages/storage/bench/scale.bench.mjs (docs/testing.md, "規模基準"). A pull request runs the M tier
-# (about three minutes on one runner, shorter than the Quality legs it runs beside, so the wait does not grow) and the WAL
-# size limit's routine part (about two minutes), because a change to a write path changes what both measure (#672). The L
-# tier (about twenty minutes, longer than a pull request's longest leg) is never part of a pull request's time: it runs
-# on a push to the integration branch and every night. An event owes the items of the tiers it runs (case, gate, tier,
-# measure; lib/scale-gates.mjs), and tests/scripts/scale-bench-triggers.test.ts checks which tiers each event runs.
-# GitHub runs `schedule` and `workflow_dispatch` only for workflow files on the default branch, so until the 1.8.0 merge
-# the M tier runs on every branch push. The L tier runs on every push to the integration branch
-# claude/backend-redesign-1.8, and on a push to a stream branch when the head commit's title (its first line) contains
-# [scale-l]; a mention further down the message does not count. After the merge, narrow `push` to the integration
-# branch; a pull request keeps running the M tier and the routine part.
+# Scale tiers S and M of packages/storage/bench/scale.bench.mjs (docs/testing.md, "規模基準"), and the WAL size limit's
+# routine part. A pull request runs both (about three and two minutes on their own runners, shorter than the Quality
+# legs they run beside, so the wait does not grow), because a change to a write path changes what both measure (#672).
+# The L tier, the 1,100 MiB WAL acceptance and the upgrade at L are in scale-bench-l.yml, and the equivalence against
+# the base build in equivalence.yml: each is a file of its own so that a job of this file never carries an `if`. A job
+# that a condition skips reports a skipped check run, and GitHub counts a skipped job as success, a required one
+# included: it would cover a failed run of the same name on the same commit. Here every job runs on every event the file
+# listens to, and the other files' names are not this file's (tests/scripts/scale-bench-triggers.test.ts checks both).
+# GitHub runs `workflow_dispatch` only for workflow files on the default branch, so until the 1.8.0 merge the M tier runs
+# on every branch push. After the merge, narrow `push` to the integration branch; a pull request keeps running.
 # No trigger has a paths filter. Every job builds the whole workspace, and what the jobs run is not one subtree: the
 # upgrade bench starts apps/server's desktop child and reads packages/desktop-core, and the issue reproductions drive
 # the built web and server in a browser. A list of paths would leave out code that moves the results, and GitHub matches
 # a filter against only the first 300 files of a diff, so whether a push ran would not be a function of its content.
-# tests/scripts/scale-bench-triggers.test.ts checks the triggers, the concurrency group and the L switch.
+# tests/scripts/scale-bench-triggers.test.ts checks the triggers, the concurrency group and the tiers each event runs.
 on:
   push:
     branches: [claude/backend-redesign-1.8, "claude/backend-redesign-1.8-*"]
   pull_request:
-  schedule:
-    - cron: "23 3 * * *"
   workflow_dispatch:
-    inputs:
-      tier:
-        description: Tiers to run (S,M or S,L)
-        type: choice
-        options: ["S,M", "S,L"]
-        default: "S,M"
 
 concurrency:
-  # A pull request's newer run replaces its older one. Every other run (push, schedule, dispatch) is its own group, as
-  # ci.yml does on main: a push carries the only L tier its tree will get, so a later push must not cancel it, and
+  # A pull request's newer run replaces its older one. Every other run (push, dispatch) is its own group, as ci.yml does
+  # on main: a push carries the only M tier its tree will get, so a later push must not cancel it, and
   # cancel-in-progress: false is not enough, because a group keeps one pending run and cancels the one already pending.
   group: scale-bench-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
@@ -46,30 +37,8 @@ defaults:
     shell: bash
 
 jobs:
-  # The L tier's switch for a push: every push to the integration branch, or [scale-l] in the title of the pushed head
-  # commit. Expressions cannot split the message into lines.
-  switch:
-    name: L tier switch
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      scale_l: ${{ steps.title.outputs.scale_l }}
-    steps:
-      - id: title
-        env:
-          REF: ${{ github.ref }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          title="${MESSAGE%%$'\n'*}"
-          if [[ "$REF" == "refs/heads/claude/backend-redesign-1.8" || "$title" == *"[scale-l]"* ]]; then
-            echo "scale_l=true"
-          else
-            echo "scale_l=false"
-          fi >> "$GITHUB_OUTPUT"
-
   scale-m:
     name: Scale tiers S and M
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,M')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -106,9 +75,13 @@ jobs:
   # #672: the routine transactions the WAL size limit is derived from and their truncation count (must be 0) run on every
   # event; the two-process acceptance after a 1,100 MiB transaction (about 2.3 GiB of temporary disk) runs with the L tier.
   # The fast acceptance (tests/storage/wal-size-limit.test.ts) is in CI's storage leg on every pull request.
+
+  # #672: the routine transactions the WAL size limit is derived from and their truncation count (must be 0) run on every
+  # event of this file; the two-process acceptance after a 1,100 MiB transaction (about 2.3 GiB of temporary disk) is a job
+  # of scale-bench-l.yml. The fast acceptance (tests/storage/wal-size-limit.test.ts) is in CI's storage leg on every pull
+  # request.
   wal-limit:
     name: WAL size limit
-    needs: switch
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -134,141 +107,10 @@ jobs:
       - name: Routine transactions
         run: pnpm run bench:wal-limit -- --part=routine --check --report=wal-limit-report.json
 
-      - name: Two-process acceptance after a 1,100 MiB transaction
-        if: >-
-          (github.event_name == 'push' && needs.switch.outputs.scale_l == 'true') ||
-          github.event_name == 'schedule' ||
-          (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,L')
-        run: pnpm run bench:wal-limit -- --part=large --check --report=wal-limit-large-report.json
-
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wal-limit-report
           path: wal-limit*-report.json
-          if-no-files-found: warn
-          retention-days: 30
-
-  equivalence:
-    name: Equivalence against the base build
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      # The whole history is fetched so the base build can check out the commit named in base-ref.json.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 11.16.0
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.22.3
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm build
-
-      - name: Equivalence on tiers W, S and M
-        run: pnpm run test:equivalence 2>&1 | tee equivalence-report.txt
-
-      # The install's apt step can stall on a mirror for half an hour. A timeout fails the job and keeps the step's log;
-      # 8 minutes is the cheapest limit at a 600 s rerun cost (docs/testing.md, "安裝上限").
-      - run: pnpm exec playwright install --with-deps chromium
-        timeout-minutes: 8
-
-      # Reproductions of the claimed issues: open ones fail by assertion on both builds, fixed ones fail on base and pass here.
-      - name: Issue reproductions
-        run: pnpm run verify:repros -- --phase 1 2>&1 | tee -a equivalence-report.txt
-
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: equivalence-report
-          path: equivalence-report.txt
-          if-no-files-found: warn
-          retention-days: 30
-
-  scale-l:
-    name: Scale tiers S and L
-    needs: switch
-    if: >-
-      (github.event_name == 'push' && needs.switch.outputs.scale_l == 'true') ||
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,L')
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 11.16.0
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26.14.0
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm build
-
-      # The growth gate compares executions and SQLite VM steps (Node 26.8+); without VM steps it fails, not skips.
-      - run: pnpm run test:performance:scale -- --tier=S,L --report=scale-report-l.json
-        env:
-          WI_REQUIRE_VM_STEPS: "1"
-
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: scale-report-l
-          path: scale-report-l.json
-          if-no-files-found: warn
-          retention-days: 30
-
-  upgrade-l:
-    name: Upgrade of a schema 46 file at tier L
-    needs: switch
-    if: >-
-      (github.event_name == 'push' && needs.switch.outputs.scale_l == 'true') ||
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,L')
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      # The whole history is fetched so the base build can check out the commit named in base-ref.json.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 11.16.0
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.22.3
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm build
-
-      - run: pnpm run bench:upgrade-scale -- --tier=L --runs=2 --report=upgrade-report-l.json
-
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: upgrade-report-l
-          path: upgrade-report-l.json
           if-no-files-found: warn
           retention-days: 30

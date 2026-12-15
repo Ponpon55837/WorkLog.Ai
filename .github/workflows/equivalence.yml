@@ -1,0 +1,67 @@
+name: Equivalence
+
+# The equivalence of the branch against the base build, and the reproductions of the claimed issues (docs/testing.md,
+# "等價性與有效性證據"). It runs on a push and when dispatched, not on a pull request, and it has no job-level `if`: a pull request
+# that this file does not listen to creates no check run of its name, where a job skipped by a condition would create a
+# skipped one, which GitHub counts as success (tests/scripts/scale-bench-triggers.test.ts).
+on:
+  push:
+    branches: [claude/backend-redesign-1.8, "claude/backend-redesign-1.8-*"]
+  workflow_dispatch:
+
+concurrency:
+  group: equivalence-${{ github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Steps that pipe into tee must fail when the command fails: `shell: bash` runs with pipefail (the default is bash -e).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  equivalence:
+    name: Equivalence against the base build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The whole history is fetched so the base build can check out the commit named in base-ref.json.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build
+
+      - name: Equivalence on tiers W, S and M
+        run: pnpm run test:equivalence 2>&1 | tee equivalence-report.txt
+
+      # The install's apt step can stall on a mirror for half an hour. A timeout fails the job and keeps the step's log;
+      # 8 minutes is the cheapest limit at a 600 s rerun cost (docs/testing.md, "安裝上限").
+      - run: pnpm exec playwright install --with-deps chromium
+        timeout-minutes: 8
+
+      # Reproductions of the claimed issues: open ones fail by assertion on both builds, fixed ones fail on base and pass here.
+      - name: Issue reproductions
+        run: pnpm run verify:repros -- --phase 1 2>&1 | tee -a equivalence-report.txt
+
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: equivalence-report
+          path: equivalence-report.txt
+          if-no-files-found: warn
+          retention-days: 30

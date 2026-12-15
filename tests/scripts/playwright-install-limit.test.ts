@@ -37,9 +37,9 @@ function installSteps() {
 describe("Playwright install steps", () => {
   const steps = installSteps();
 
-  it("are found in ci.yml, release.yml and scale-bench.yml", () => {
+  it("are found in ci.yml, release.yml and equivalence.yml", () => {
     expect(new Set(steps.map((step) => step.at.split(":")[0]))).toEqual(
-      new Set(["ci.yml", "release.yml", "scale-bench.yml"]),
+      new Set(["ci.yml", "release.yml", "equivalence.yml"]),
     );
   });
 

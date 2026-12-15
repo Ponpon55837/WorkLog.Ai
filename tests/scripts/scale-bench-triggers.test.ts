@@ -1,18 +1,25 @@
-// scale-bench.yml's triggers, concurrency group and L switch, read from the workflow file and run as GitHub runs them
-// (#659, CI ruling 2026-12-11, points 1 and 7): no paths filter, no push cancels another, every integration push runs L.
-import { spawnSync } from "node:child_process";
+// The triggers, concurrency groups and L switch of the scale workflows, read from the workflow files and run as GitHub runs
+// them (#659, CI ruling 2026-12-11, points 1 and 7): no paths filter, no push cancels another, every integration push runs
+// L. scale-bench.yml (M and the routine WAL part) and equivalence.yml carry no job-level `if`, and so does ci.yml: a job
+// that a condition skips reports a skipped check run, which GitHub counts as success even when its name is required, so
+// it would cover a failed run of that name on the same commit. scale-bench-l.yml is the one file whose jobs are gated by
+// the switch, and none of its names is a required one.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { JOB_TIERS, jobTierProblems } from "../../packages/storage/bench/lib/scale-gates.mjs";
+import { JOB_TIERS, jobCaseProblems, jobTierProblems } from "../../packages/storage/bench/lib/scale-gates.mjs";
+import { spawnBounded } from "../helpers/bounded-process.js";
 
-const workflow = readFileSync(
-  fileURLToPath(new URL("../../.github/workflows/scale-bench.yml", import.meta.url)),
-  "utf8",
-);
-const lines = workflow.split("\n");
+const readWorkflow = (name: string) =>
+  readFileSync(fileURLToPath(new URL(`../../.github/workflows/${name}`, import.meta.url)), "utf8");
+// scale-bench.yml: the M tier. scale-bench-l.yml: the L tier, behind the switch. equivalence.yml: the equivalence run.
+const workflow = readWorkflow("scale-bench.yml");
+const workflowL = readWorkflow("scale-bench-l.yml");
+const workflowEquivalence = readWorkflow("equivalence.yml");
+const workflowCi = readWorkflow("ci.yml");
+const lines = workflowL.split("\n");
 const integrationRef = "refs/heads/claude/backend-redesign-1.8";
 const directories: string[] = [];
 
@@ -21,8 +28,9 @@ interface Context {
   ref: string;
   run_id: number;
   message?: string;
-  inputs_tier?: string;
   scale_l?: string;
+  /** For a dispatch: the workflow file that is dispatched (a dispatch runs one file). */
+  dispatched?: string;
 }
 
 function indentOf(line: string) {
@@ -34,12 +42,12 @@ function isContent(line: string) {
 }
 
 // The lines under the first line matching `header`, up to the next content line indented no deeper than the header.
-function blockAfter(header: RegExp, from = 0) {
-  const start = lines.findIndex((line, index) => index >= from && header.test(line));
-  expect(start, `${header} in scale-bench.yml`).toBeGreaterThanOrEqual(0);
-  const depth = indentOf(lines[start]!);
-  const end = lines.findIndex((line, index) => index > start && isContent(line) && indentOf(line) <= depth);
-  return { start, body: lines.slice(start + 1, end === -1 ? undefined : end) };
+function blockAfter(header: RegExp, source: string[] = lines) {
+  const start = source.findIndex((line) => header.test(line));
+  expect(start, `${header} in a scale workflow`).toBeGreaterThanOrEqual(0);
+  const depth = indentOf(source[start]!);
+  const end = source.findIndex((line, index) => index > start && isContent(line) && indentOf(line) <= depth);
+  return { start, body: source.slice(start + 1, end === -1 ? undefined : end) };
 }
 
 // GitHub's expression syntax limited to what a group uses: context names, string literals, ==, && and ||.
@@ -48,7 +56,6 @@ function evaluate(expression: string, context: Context) {
     "github.event_name": context.event_name,
     "github.ref": context.ref,
     "github.run_id": context.run_id,
-    "inputs.tier": context.inputs_tier ?? "",
     "needs.switch.outputs.scale_l": context.scale_l ?? "",
   };
   const tokens = expression.match(/'[^']*'|==|&&|\|\||[\w.]+|\S/g) ?? [];
@@ -63,8 +70,10 @@ function evaluate(expression: string, context: Context) {
   return String(new Function(`return (${javascript.join(" ")});`)());
 }
 
-function concurrencyGroup(context: Context) {
-  const group = blockAfter(/^concurrency:/).body.find((line) => line.trimStart().startsWith("group:"));
+function concurrencyGroup(text: string, context: Context) {
+  const group = blockAfter(/^concurrency:/, text.split("\n")).body.find((line) =>
+    line.trimStart().startsWith("group:"),
+  );
   expect(group, "concurrency.group").toBeDefined();
   return group!
     .trim()
@@ -105,8 +114,7 @@ function lSwitch(context: Context) {
   directories.push(directory);
   const output = join(directory, "output");
   writeFileSync(output, "");
-  const result = spawnSync("bash", ["-e", "-c", script.join("\n")], {
-    encoding: "utf8",
+  const result = spawnBounded("bash", ["-e", "-c", script.join("\n")], {
     env: { ...process.env, ...env, GITHUB_OUTPUT: output },
   });
   expect(result.status, result.stderr).toBe(0);
@@ -128,40 +136,76 @@ function jobCondition(job: string) {
   return folded.join(" ");
 }
 
-// The tiers an event runs: M when the job of the M tier runs, L when the job of the L tier does.
+// The events a workflow file listens to: the keys under its `on:`.
+function eventsOf(text: string) {
+  const source = text.split("\n");
+  const start = source.findIndex((line) => /^on:/.test(line));
+  expect(start, "on: in a workflow").toBeGreaterThanOrEqual(0);
+  const events: string[] = [];
+  for (const line of source.slice(start + 1)) {
+    if (isContent(line) && indentOf(line) === 0) break;
+    const event = /^ {2}(\w+):/.exec(line);
+    if (event) events.push(event[1]!);
+  }
+  return events;
+}
+
+// The tiers an event runs: M when the file of the M tier listens to the event (its job has no condition), L when the file of
+// the L tier does and the condition of its job holds. A dispatch runs the one file that is dispatched.
 function tiersRun(context: Context) {
   const scaleL = lSwitch(context).replace("scale_l=", "");
   const full = { ...context, scale_l: scaleL };
-  const runs = (job: string) => evaluate(jobCondition(job), full) === "true";
-  return [...(runs("scale-m") ? ["M"] : []), ...(runs("scale-l") ? ["L"] : [])];
+  const dispatched = (file: string) => context.dispatched === undefined || context.dispatched === file;
+  const runsM = eventsOf(workflow).includes(context.event_name) && dispatched("scale-bench.yml");
+  const runsL =
+    eventsOf(workflowL).includes(context.event_name) &&
+    dispatched("scale-bench-l.yml") &&
+    evaluate(jobCondition("scale-l"), full) === "true";
+  return [...(runsM ? ["M"] : []), ...(runsL ? ["L"] : [])];
 }
 
 afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-describe("scale-bench.yml", () => {
-  it("has no paths filter on push or pull_request", () => {
-    const on = blockAfter(/^on:/).body;
-    for (const event of ["push", "pull_request"]) {
+describe("the scale workflows", () => {
+  it("have no paths filter on any trigger, and run on a push; only the M file runs on a pull request", () => {
+    for (const [file, text] of [
+      ["scale-bench.yml", workflow],
+      ["scale-bench-l.yml", workflowL],
+      ["equivalence.yml", workflowEquivalence],
+    ] as const) {
+      const on = text.split("\n").slice(text.split("\n").findIndex((line) => /^on:/.test(line)));
+      const block = on.slice(
+        0,
+        on.findIndex((line, index) => index > 0 && isContent(line) && indentOf(line) === 0),
+      );
       expect(
-        on.some((line) => new RegExp(`^ {2}${event}:`).test(line)),
-        event,
-      ).toBe(true);
+        block.filter((line) => /\bpaths(-ignore)?\s*:/.test(line)),
+        file,
+      ).toEqual([]);
+      expect(eventsOf(text), file).toContain("push");
+      expect(eventsOf(text), file).toContain("workflow_dispatch");
     }
-    expect(on.filter((line) => /\bpaths(-ignore)?\s*:/.test(line))).toEqual([]);
+    expect(eventsOf(workflow)).toContain("pull_request");
+    expect(eventsOf(workflowL)).not.toContain("pull_request");
+    expect(eventsOf(workflowL)).toContain("schedule");
+    expect(eventsOf(workflowEquivalence)).not.toContain("pull_request");
   });
 
-  it("puts every push in its own concurrency group; a pull request's newer run replaces its older one", () => {
+  it("put every push in its own concurrency group; a pull request's newer run replaces its older one", () => {
+    const group = (text: string, context: Context) => concurrencyGroup(text, context);
     const push = { event_name: "push", ref: integrationRef };
-    expect(concurrencyGroup({ ...push, run_id: 101 })).not.toBe(concurrencyGroup({ ...push, run_id: 102 }));
-    expect(concurrencyGroup({ ...push, run_id: 101 })).toContain("101");
-    const card = { event_name: "push", ref: `${integrationRef}-scale` };
-    expect(concurrencyGroup({ ...card, run_id: 101 })).not.toBe(concurrencyGroup({ ...card, run_id: 102 }));
+    for (const text of [workflow, workflowL, workflowEquivalence]) {
+      expect(group(text, { ...push, run_id: 101 })).not.toBe(group(text, { ...push, run_id: 102 }));
+      expect(group(text, { ...push, run_id: 101 })).toContain("101");
+      const card = { event_name: "push", ref: `${integrationRef}-scale` };
+      expect(group(text, { ...card, run_id: 101 })).not.toBe(group(text, { ...card, run_id: 102 }));
+    }
     const pullRequest = { event_name: "pull_request", ref: "refs/pull/7/merge" };
-    expect(concurrencyGroup({ ...pullRequest, run_id: 101 })).toBe(concurrencyGroup({ ...pullRequest, run_id: 102 }));
-    expect(concurrencyGroup({ ...pullRequest, run_id: 101 })).not.toBe(
-      concurrencyGroup({ ...pullRequest, ref: "refs/pull/8/merge", run_id: 101 }),
+    expect(group(workflow, { ...pullRequest, run_id: 101 })).toBe(group(workflow, { ...pullRequest, run_id: 102 }));
+    expect(group(workflow, { ...pullRequest, run_id: 101 })).not.toBe(
+      group(workflow, { ...pullRequest, ref: "refs/pull/8/merge", run_id: 101 }),
     );
   });
 
@@ -175,13 +219,13 @@ describe("scale-bench.yml", () => {
     expect(lSwitch({ event_name: "push", ref, run_id: 1, message })).toBe(`scale_l=${expected}`);
   });
 
-  it("gates every L part on the switch", () => {
+  it("gate every L part on the switch", () => {
     const gated = lines.filter((line) => line.includes("needs.switch.outputs.scale_l == 'true'"));
     expect(gated).toHaveLength(3);
   });
 
   // What each event owes (docs/testing.md, "規模基準"): the items of the tiers it runs, so an event that should have run
-  // a tier and did not is a wrong version of this file. A pull request owes M, an integration push M and L.
+  // a tier and did not is a wrong version of these files. A pull request owes M, an integration push M and L.
   it.each([
     ["a pull request", { event_name: "pull_request", ref: "refs/pull/7/merge" }, ["M"]],
     ["a push to the integration branch", { event_name: "push", ref: integrationRef }, ["M", "L"]],
@@ -192,31 +236,128 @@ describe("scale-bench.yml", () => {
       ["M", "L"],
     ],
     ["the nightly run", { event_name: "schedule", ref: "refs/heads/main" }, ["L"]],
-    ["a dispatch of S,M", { event_name: "workflow_dispatch", ref: integrationRef, inputs_tier: "S,M" }, ["M"]],
-    ["a dispatch of S,L", { event_name: "workflow_dispatch", ref: integrationRef, inputs_tier: "S,L" }, ["L"]],
-  ])("runs the tiers of its event: %s", (_, context, expected) => {
+    [
+      "a dispatch of the M file",
+      { event_name: "workflow_dispatch", ref: integrationRef, dispatched: "scale-bench.yml" },
+      ["M"],
+    ],
+    [
+      "a dispatch of the L file",
+      { event_name: "workflow_dispatch", ref: integrationRef, dispatched: "scale-bench-l.yml" },
+      ["L"],
+    ],
+  ])("run the tiers of their event: %s", (_, context, expected) => {
     expect(tiersRun({ ...context, run_id: 1 })).toEqual(expected);
+  });
+});
+
+// The jobs of a workflow file: each id with its name and its job-level `if` (undefined when it has none).
+function jobsOf(text: string) {
+  const source = text.split("\n");
+  const first = source.findIndex((line) => /^jobs:/.test(line));
+  expect(first, "jobs: in a workflow").toBeGreaterThanOrEqual(0);
+  const jobs: Array<{ id: string; name: string | undefined; condition: string | undefined }> = [];
+  let current: (typeof jobs)[number] | undefined;
+  for (const [index, line] of source.entries()) {
+    if (index <= first) continue;
+    const id = /^ {2}([\w-]+):\s*$/.exec(line);
+    if (id) {
+      current = { id: id[1]!, name: undefined, condition: undefined };
+      jobs.push(current);
+      continue;
+    }
+    const name = /^ {4}name:\s*(.+)$/.exec(line);
+    if (current && name) current.name = name[1]!.trim();
+    const condition = /^ {4}if:\s*(.*)$/.exec(line);
+    if (current && condition) {
+      const folded = [condition[1]!.trim()];
+      if (folded[0] === ">-") {
+        folded.length = 0;
+        for (const next of source.slice(index + 1)) {
+          if (indentOf(next) <= 4) break;
+          folded.push(next.trim());
+        }
+      }
+      current.condition = folded.join(" ");
+    }
+  }
+  return jobs;
+}
+
+// A required check name is never skipped: for every name n and every event e that creates a check run of n on a commit, n
+// runs in e or is not created in e. A job skipped by its own `if` is created, skipped, and GitHub counts it as success.
+// A file that is not listed here may gate its jobs, provided none of its names is a name of a file that is.
+describe("the required check names are never skipped", () => {
+  const required = [
+    ["ci.yml", workflowCi],
+    ["scale-bench.yml", workflow],
+    ["equivalence.yml", workflowEquivalence],
+  ] as const;
+
+  it.each(required)("no job of %s has a condition that can skip it", (_, text) => {
+    const jobs = jobsOf(text);
+    expect(jobs.length).toBeGreaterThan(0);
+    // `always()` runs the job whatever its needs did: a summary, never a skip.
+    expect(jobs.filter((job) => job.condition !== undefined && job.condition !== "always()")).toEqual([]);
+  });
+
+  it("is red for a job of the M file that a condition gates", () => {
+    const gated = workflow.replace("  scale-m:\n", "  scale-m:\n    if: github.event_name == 'push'\n");
+    expect(gated).not.toBe(workflow);
+    expect(jobsOf(gated).filter((job) => job.condition !== undefined && job.condition !== "always()")).toHaveLength(1);
+  });
+
+  it("are not names the gated file creates", () => {
+    const names = (text: string) => jobsOf(text).map((job) => job.name);
+    const gated = new Set(names(workflowL));
+    expect(gated.size).toBeGreaterThan(0);
+    for (const [file, text] of required)
+      expect(
+        names(text).filter((name) => gated.has(name)),
+        file,
+      ).toEqual([]);
   });
 });
 
 // The tiers a job measures are what its `--tier=` says; the table in lib/scale-gates.mjs is what it owes. The two are
 // compared here from the file, so a job edited to measure less is red before it runs (a run of the wrong version also
-// fails in the bench itself, by GITHUB_JOB).
-describe("scale-bench.yml owes the tiers of its table", () => {
-  const tiersOfJob = (text: string, job: string) => {
+// fails in the bench itself, by GITHUB_JOB). The arguments a job may carry are exactly {--tier, --report}: another one,
+// `--case=search` above all, would change what is measured under the name of the job (RT3-M2).
+describe("the scale jobs owe the tiers of their table", () => {
+  const fileOfJob = (job: string) => (job === "scale-m" ? workflow : workflowL);
+  const commandOf = (text: string, job: string) => {
     const jobLines = text.split("\n");
     const start = jobLines.findIndex((line) => new RegExp(`^ {2}${job}:`).test(line));
-    expect(start, `${job} in scale-bench.yml`).toBeGreaterThanOrEqual(0);
+    expect(start, `${job} in its workflow`).toBeGreaterThanOrEqual(0);
     const end = jobLines.findIndex((line, index) => index > start && /^ {2}[\w-]+:/.test(line));
     const found = jobLines
       .slice(start, end === -1 ? undefined : end)
-      .flatMap((line) => /test:performance:scale .*--tier=([A-Z,]+)/.exec(line)?.[1] ?? []);
-    expect(found, `${job}'s --tier`).toHaveLength(1);
-    return found[0]!.split(",");
+      .flatMap((line) => /test:performance:scale -- (.*)$/.exec(line)?.[1] ?? []);
+    expect(found, `${job}'s scale command`).toHaveLength(1);
+    return found[0]!.split(/\s+/);
   };
+  const tiersOfJob = (text: string, job: string) =>
+    commandOf(text, job)
+      .find((argument) => argument.startsWith("--tier="))!
+      .slice("--tier=".length)
+      .split(",");
+  const argumentNames = (text: string, job: string) => new Set(commandOf(text, job).map((a) => a.split("=")[0]));
 
   it.each(Object.keys(JOB_TIERS))("the job %s measures at least its tiers", (job) => {
-    expect(jobTierProblems(job, tiersOfJob(workflow, job))).toEqual([]);
+    expect(jobTierProblems(job, tiersOfJob(fileOfJob(job), job))).toEqual([]);
+  });
+
+  it.each(Object.keys(JOB_TIERS))("the job %s takes exactly --tier and --report", (job) => {
+    expect(argumentNames(fileOfJob(job), job)).toEqual(new Set(["--tier", "--report"]));
+  });
+
+  it("is red for --case=search added to the M job: the set differs, and the bench refuses it by GITHUB_JOB", () => {
+    const wrong = workflow.replace("--report=scale-report-m.json", "--report=scale-report-m.json --case=search");
+    expect(wrong).not.toBe(workflow);
+    expect(argumentNames(wrong, "scale-m")).not.toEqual(new Set(["--tier", "--report"]));
+    expect(jobCaseProblems("scale-m", "search")).toEqual([expect.stringContaining("takes no --case=search")]);
+    expect(jobCaseProblems("scale-m", undefined)).toEqual([]);
+    expect(jobCaseProblems(undefined, "search")).toEqual([]);
   });
 
   it("is red for the M job changed to --tier=S", () => {
@@ -226,10 +367,11 @@ describe("scale-bench.yml owes the tiers of its table", () => {
   });
 
   it("is red for the L job changed to --tier=S,M", () => {
-    const wrong = workflow.replace(
+    const wrong = workflowL.replace(
       "--tier=S,L --report=scale-report-l.json",
       "--tier=S,M --report=scale-report-l.json",
     );
+    expect(wrong).not.toBe(workflowL);
     expect(jobTierProblems("scale-l", tiersOfJob(wrong, "scale-l"))).toEqual([expect.stringContaining("missing L")]);
   });
 });
