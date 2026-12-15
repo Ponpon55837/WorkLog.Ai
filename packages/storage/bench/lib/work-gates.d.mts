@@ -1,3 +1,5 @@
+import type { LedgerEvent, Sequences } from "./ledger.mjs";
+
 export interface WorkValues {
   executions?: number;
   rows?: number;
@@ -7,43 +9,35 @@ export interface WorkValues {
   appliesToUnits?: number;
   ftsSegments?: number;
   aggregatedRows?: number;
+  result?: string;
 }
-export interface PendingMark {
-  reason: string;
-  issue: string;
-  /** A release version (x.y.z), at most the next minor release. */
-  until: string;
+export interface Band {
+  factor: number;
+  cap: number;
+  slack: number;
 }
-export interface MoveRecord {
-  measure: string;
-  from: number;
-  to: number;
-  issue: string;
-  reason: string;
-}
-export interface BaselineCase extends WorkValues {
-  pending?: PendingMark;
-  raised?: MoveRecord[];
-  lowered?: MoveRecord[];
-}
-export interface RetiredCase {
-  name: string;
-  issue: string;
-  reason: string;
-  renamedTo?: string;
-}
-export interface WorkBaselineCases {
-  cases?: Record<string, BaselineCase>;
-  retired?: RetiredCase[];
-}
+export type Tolerance = Record<string, Band>;
+/** The work baseline: a table of sequences (a case's name, or `(tolerance)`, `(measuredWith)`, `(fixture)`). */
+export type Ledger = Record<string, LedgerEvent[]>;
 export interface WorkClock {
   version: string;
 }
 export declare const CURRENT_PHASE: number;
 export declare function phaseEnded(phase: unknown): string | undefined;
 export declare const GROWTH: { executionsSlack: number; vmFactor: number; vmSlack: number };
-export declare const BASELINE_TOLERANCE: Record<keyof WorkValues, { factor: number; cap: number; slack: number }>;
 export declare const BASELINE_MEASURES: Array<keyof WorkValues>;
+export declare const WORK_MEASURES: Array<keyof WorkValues>;
+export declare const TOLERANCE: string;
+export declare const MEASURED_WITH: string;
+export declare const FIXTURE: string;
+export declare function toleranceOf(file: unknown): Tolerance;
+export declare function toleranceBand(
+  measure: string,
+  baseline: number,
+  tolerance: Tolerance,
+): { low: number; high: number };
+export declare function repositoryTolerance(): Tolerance;
+export declare function movedBeyond(measure: string, was: unknown, value: unknown, tolerance: Tolerance): boolean;
 export declare function workClock(repositoryRoot: string): WorkClock;
 export declare function workGrowth(
   small: { statements: number; vmSteps?: number },
@@ -54,14 +48,27 @@ export declare function finalizeWorkGrowth(
   large: { rows: number; vmSteps?: number },
   largest: string,
 ): string | undefined;
-export declare function toleranceBand(measure: keyof WorkValues, baseline: number): { low: number; high: number };
 export declare function pendingProblem(name: string, pending: unknown, clock: WorkClock): string | undefined;
-export declare function compareToBaseline(
-  baselineCases: Record<string, BaselineCase>,
-  measuredCases: Record<string, WorkValues>,
+export declare function pendingProblems(baseline: unknown, clock: WorkClock): string[];
+export declare function compareToLedger(
+  ledger: Ledger,
+  measured: Record<string, WorkValues>,
   clock: WorkClock,
+  only?: string,
 ): { regressions: string[]; stale: string[]; missing: string[] };
-export declare function pendingProblems(baseline: WorkBaselineCases, clock: WorkClock): string[];
+export declare function engineProblem(ledger: Ledger, now: { node: string; sqlite: string }): string | undefined;
+export declare function updateLedger(
+  ledger: Ledger,
+  measured: Record<string, WorkValues>,
+  options: {
+    reason?: string;
+    issue?: string;
+    retire?: string[];
+    clock: WorkClock;
+    engine: { node: string; sqlite: string };
+    fixture?: { fixture: string; sessions: number };
+  },
+): { refusals: string[]; ledger?: Ledger };
 export interface ScaleWork {
   statements?: number;
   vmSteps?: number;
@@ -75,30 +82,43 @@ export interface KnownScaleViolation {
   issue?: string;
   note?: string;
   onlyAt?: string;
-  at?: Record<string, ScaleWork>;
-  raised?: Array<MoveRecord & { tier: string }>;
-  lowered?: Array<MoveRecord & { tier: string }>;
+  at?: Record<string, LedgerEvent[]>;
 }
+export type KnownViolations = Record<string, KnownScaleViolation[]>;
 export declare const CEILING_MEASURES: Record<string, Array<[keyof ScaleWork, keyof WorkValues]>>;
-export declare function recordFileProblems(kind: "baseline" | "ceilings", file: unknown): string[];
-export interface LedgerVersion<File> {
-  label: string;
-  file: File;
-}
-export declare function ledgerProblems(
-  kind: "baseline",
-  history: Array<LedgerVersion<WorkBaselineCases>>,
-  head: WorkBaselineCases,
-): string[];
-export declare function ledgerProblems(
-  kind: "ceilings",
-  history: Array<LedgerVersion<Record<string, KnownScaleViolation[]>>>,
-  head: Record<string, KnownScaleViolation[]>,
-): string[];
-export declare function readKnownViolations(text: string, label?: string): Record<string, KnownScaleViolation[]>;
+export declare function liveViolations(known: KnownViolations): KnownViolations;
+export declare function ceilingOf(entry: KnownScaleViolation, tier: string): ScaleWork | undefined;
 export declare function knownCeilingProblems(
   name: string,
   entry: KnownScaleViolation,
   tier: string,
   now: ScaleWork,
+  tolerance?: Tolerance,
 ): string[];
+export declare function recordCeilingMoves(
+  known: KnownViolations,
+  tiers: (name: string, entry: KnownScaleViolation) => Record<string, ScaleWork>,
+  options?: { reason?: string; issue?: string },
+  tolerance?: Tolerance,
+): { knownViolations: KnownViolations; refusals: string[] };
+export declare function legacyProblems(
+  records: Array<{
+    sequence: string;
+    measure?: string;
+    to?: unknown;
+    issue?: string;
+    reason?: string;
+    retired?: boolean;
+  }>,
+  head: Sequences,
+): string[];
+export interface LedgerFile {
+  path: string;
+  sequences: (file: unknown) => Sequences;
+  problems: (file: unknown) => string[];
+  isLegacy: (file: unknown) => boolean;
+  legacyRecords: (file: unknown) => Parameters<typeof legacyProblems>[0];
+}
+export declare const LEDGER_FILES: LedgerFile[];
+export declare function readKnownViolations(text: string, label?: string): KnownViolations;
+export declare function readLedger(text: string, label?: string): Ledger;

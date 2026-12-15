@@ -1,5 +1,1 @@
-export declare function checkWorkBaseline(
-  base: unknown,
-  head: unknown,
-  clock?: { version: string; today: string },
-): Promise<string[]>;
+export declare function checkWorkLedgers(repo: string): Promise<{ problems: string[]; summaries: string[] }>;

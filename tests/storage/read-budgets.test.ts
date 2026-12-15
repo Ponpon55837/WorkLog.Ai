@@ -18,7 +18,13 @@ import {
   type ReadProbeTotals,
 } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { knownCeilingProblems, phaseEnded, readKnownViolations } from "../../packages/storage/bench/lib/work-gates.mjs";
+import {
+  knownCeilingProblems,
+  liveViolations,
+  phaseEnded,
+  readKnownViolations,
+  repositoryTolerance,
+} from "../../packages/storage/bench/lib/work-gates.mjs";
 import {
   KNOWN_UNBOUNDED_PATHS,
   READ_BUDGET_PAGE_SIZE,
@@ -36,14 +42,18 @@ import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
  * the statement that grows (measured at 40 and 400 Sessions of history, its `note`) and the phase that removes it. The
  * test below fails when one of them stops growing, so the list shrinks in the commit that fixes it; when its phase has
  * ended (phase below CURRENT_PHASE, bench/lib/work-gates.mjs); and when it does more work at 400 Sessions than its
- * ceiling (`at["400"]`, within the work baseline's tolerance; seeded ids make the fixture's values the same on every
- * run), so a listed path cannot grow further unseen. The file is a ledger like the scale bench's known violations
- * (scripts/check-work-baseline.mjs): a ceiling raised without a `raised` record fails CI (red team gates round 4, M1).
+ * ceiling (`at["400"]`, the last event of its log, within the work baseline's tolerance in both directions; seeded ids
+ * make the fixture's values the same on every run), so a listed path cannot grow further unseen, and a ceiling the work
+ * fell below is recorded again. The file is a ledger like the scale bench's known violations
+ * (scripts/check-work-baseline.mjs): a ceiling moves only with an event the history did not have.
  */
-const knownGrowth = readKnownViolations(
-  readFileSync(new URL("../../packages/storage/bench/read-budget-known-growth.json", import.meta.url), "utf8"),
-  "read-budget-known-growth.json",
+const knownGrowth = liveViolations(
+  readKnownViolations(
+    readFileSync(new URL("../../packages/storage/bench/read-budget-known-growth.json", import.meta.url), "utf8"),
+    "read-budget-known-growth.json",
+  ),
 );
+const tolerance = repositoryTolerance();
 const SMALL_HISTORY = 40;
 const LARGE_HISTORY = 400;
 /**
@@ -462,13 +472,23 @@ describe("read budgets", () => {
         continue;
       }
       // A listed path that stops growing leaves the list (on the leg that measures VM steps).
-      if (vm) expect(grew.length, `${path.name}: remove it from read-budget-known-growth.json`).toBeGreaterThan(0);
+      if (vm)
+        expect(
+          grew.length,
+          `${path.name}: retire it in read-budget-known-growth.json (a tombstone event in its tier's log)`,
+        ).toBeGreaterThan(0);
       // A listed path may not grow further than its recorded work at 400 Sessions (the work baseline's tolerance).
       expect(
-        knownCeilingProblems(path.name, known, "400", {
-          statements: after.executions,
-          ...(vm ? { vmSteps: after.vmSteps } : {}),
-        }),
+        knownCeilingProblems(
+          path.name,
+          known,
+          "400",
+          {
+            statements: after.executions,
+            ...(vm ? { vmSteps: after.vmSteps } : {}),
+          },
+          tolerance,
+        ),
       ).toEqual([]);
     }
     expect(Object.keys(knownGrowth).filter((name) => !READ_BUDGET_PATHS.some((path) => path.name === name))).toEqual(

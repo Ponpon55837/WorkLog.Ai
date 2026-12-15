@@ -3,16 +3,12 @@
 // per-row trigger to the derived index tables (VM steps about 2x on the first read after 5,000 dirty documents).
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import {
-  fixtureRoot,
-  measureCaseWork,
-  measureWork,
-  updateBaseline,
-} from "../../packages/storage/bench/lib/work-baseline.mjs";
+import { fixtureRoot, measureCaseWork, measureWork } from "../../packages/storage/bench/lib/work-baseline.mjs";
+import { foldLog } from "../../packages/storage/bench/lib/ledger.mjs";
 import {
   clearAppliesToCaches,
   compileAppliesTo,
@@ -22,16 +18,20 @@ import {
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import {
   CURRENT_PHASE,
-  compareToBaseline,
+  compareToLedger,
+  engineProblem,
   finalizeWorkGrowth,
   knownCeilingProblems,
+  liveViolations,
   phaseEnded,
   toleranceBand,
+  toleranceOf,
+  updateLedger,
   workGrowth,
+  type Ledger,
 } from "../../packages/storage/bench/lib/work-gates.mjs";
 
 const clock = { version: "1.7.28" };
-const pending = { reason: "re-record with the timeline stream", issue: "#659", until: "1.8.0" };
 
 describe("finalize work gate", () => {
   // The numbers of the finalize transaction before migration 63 (S 10,851 VM steps, M 33,381: a scan of
@@ -68,15 +68,37 @@ describe("scale growth gate", () => {
   });
 });
 
-describe("work baseline", () => {
-  const baseline = {
-    "first read after 5,000 dirty documents": { executions: 31, rows: 10, bytes: 100, vmSteps: 3_305_602 },
-    "getTimeline (month)": { executions: 17, rows: 464, bytes: 67_726, vmSteps: 126_902 },
-  };
+// The real ledger's tolerance, so the bands below are the ones the gates hold.
+const realLedger = JSON.parse(
+  readFileSync(new URL("../../packages/storage/bench/work-baseline.json", import.meta.url), "utf8"),
+) as Ledger;
+const tolerance = toleranceOf(realLedger);
+const issue = "#659";
+const event = (to: Record<string, unknown>, reason = "reads every kind now", extra = {}) => ({
+  to,
+  issue,
+  reason,
+  ...extra,
+});
+/** A work baseline holding `cases` (each a log of events) and the real tolerance. */
+const ledgerOf = (cases: Record<string, unknown[]>) =>
+  ({
+    "(tolerance)": realLedger["(tolerance)"],
+    "(measuredWith)": [event({ node: process.version, sqlite: process.versions.sqlite! })],
+    "(fixture)": [event({ fixture: "0".repeat(32), sessions: 5000 })],
+    ...cases,
+  }) as Ledger;
+const engine = { node: process.version, sqlite: process.versions.sqlite! };
+
+describe("work ledger (R1, both directions)", () => {
+  const ledger = ledgerOf({
+    "first read after 5,000 dirty documents": [event({ executions: 31, rows: 10, bytes: 100, vmSteps: 3_305_602 })],
+    "getTimeline (month)": [event({ executions: 17, rows: 464, bytes: 67_726, vmSteps: 126_902 })],
+  });
 
   it("fails K2 (VM steps x2 at equal statements) and F3 (executions 17 -> 441) as regressions", () => {
-    const { regressions, stale, missing } = compareToBaseline(
-      baseline,
+    const { regressions, stale, missing } = compareToLedger(
+      ledger,
       {
         "first read after 5,000 dirty documents": { executions: 31, rows: 10, bytes: 100, vmSteps: 6_693_913 },
         "getTimeline (month)": { executions: 441, rows: 464, bytes: 67_726, vmSteps: 126_902 },
@@ -92,24 +114,24 @@ describe("work baseline", () => {
 
   it("fails one extra full scan of 5,000 Sessions inside an existing statement of the heaviest case", () => {
     // 15,511 VM steps: the cheapest such scan the red team measured (F4); the band is capped at 5,000 + 50.
-    expect(toleranceBand("vmSteps", 3_305_602).high).toBe(3_305_602 + 5_050);
-    const { regressions } = compareToBaseline(
-      baseline,
+    expect(toleranceBand("vmSteps", 3_305_602, tolerance).high).toBe(3_305_602 + 5_050);
+    const { regressions } = compareToLedger(
+      ledger,
       {
         "first read after 5,000 dirty documents": { executions: 31, rows: 10, bytes: 100, vmSteps: 3_305_602 + 15_511 },
-        "getTimeline (month)": baseline["getTimeline (month)"],
+        "getTimeline (month)": { executions: 17, rows: 464, bytes: 67_726, vmSteps: 126_902 },
       },
       clock,
     );
     expect(regressions).toEqual([expect.stringMatching(/^first read after 5,000 dirty documents: vmSteps/)]);
-    expect(toleranceBand("vmSteps", 10_000).high).toBe(10_250);
+    expect(toleranceBand("vmSteps", 10_000, tolerance).high).toBe(10_250);
   });
 
   it("fails a value below its band as stale, and lets a pending case be stale, never above its band", () => {
-    const low = toleranceBand("vmSteps", 3_305_602).low - 1;
+    const low = toleranceBand("vmSteps", 3_305_602, tolerance).low - 1;
     expect(
-      compareToBaseline(
-        baseline,
+      compareToLedger(
+        ledger,
         {
           "first read after 5,000 dirty documents": { executions: 31, rows: 10, bytes: 100, vmSteps: low },
           "getTimeline (month)": { executions: 17, rows: 464, bytes: 67_726, vmSteps: 126_902 },
@@ -117,151 +139,218 @@ describe("work baseline", () => {
         clock,
       ).stale,
     ).toEqual([expect.stringMatching(/^first read after 5,000 dirty documents: vmSteps/)]);
-    const marked = { "getTimeline (month)": { ...baseline["getTimeline (month)"], pending } };
+    const marked = ledgerOf({
+      "getTimeline (month)": [
+        event({ executions: 17, rows: 464, bytes: 67_726, vmSteps: 126_902 }, "re-record with the timeline stream", {
+          pending: { until: "1.8.0" },
+        }),
+      ],
+    });
     const lower = { "getTimeline (month)": { executions: 9, rows: 300, bytes: 40_000, vmSteps: 90_000 } };
-    expect(compareToBaseline(marked, lower, clock)).toEqual({ regressions: [], stale: [], missing: [] });
+    expect(compareToLedger(marked, lower, clock)).toEqual({ regressions: [], stale: [], missing: [] });
     // Red team round 2 (M2): a pending mark switched the case off, so plant B's 3.4x VM steps passed.
-    const planted = { "getTimeline (month)": { ...baseline["getTimeline (month)"], vmSteps: 126_902 * 3.4 } };
-    expect(compareToBaseline(marked, planted, clock).regressions).toEqual([
+    const planted = { "getTimeline (month)": { executions: 17, rows: 464, bytes: 67_726, vmSteps: 126_902 * 3.4 } };
+    expect(compareToLedger(marked, planted, clock).regressions).toEqual([
       expect.stringMatching(/^getTimeline \(month\): vmSteps/),
     ]);
-    expect(compareToBaseline(marked, lower, { ...clock, version: "1.8.0" }).missing).toEqual([
+    expect(compareToLedger(marked, lower, { ...clock, version: "1.8.0" }).missing).toEqual([
       expect.stringContaining("pending ended at 1.8.0"),
     ]);
   });
 
   it("fails a measure on one side only, and a case missing on either side", () => {
-    const { vmSteps: _vmSteps, ...withoutSteps } = baseline["getTimeline (month)"];
-    expect(
-      compareToBaseline(
-        { "getTimeline (month)": withoutSteps },
-        { "getTimeline (month)": baseline["getTimeline (month)"] },
-        clock,
-      ).missing,
-    ).toEqual(["getTimeline (month): vmSteps measured but not in the baseline"]);
-    expect(
-      compareToBaseline(
-        { "getTimeline (month)": baseline["getTimeline (month)"] },
-        { "getTimeline (month)": withoutSteps },
-        clock,
-      ).missing,
-    ).toEqual(["getTimeline (month): vmSteps in the baseline but not measured"]);
-    expect(compareToBaseline(baseline, { other: { executions: 1 } }, clock).missing).toHaveLength(3);
+    const one = { executions: 17, rows: 464, bytes: 67_726 };
+    const withSteps = { ...one, vmSteps: 126_902 };
+    expect(compareToLedger(ledgerOf({ c: [event(one)] }), { c: withSteps }, clock).missing).toEqual([
+      "c: vmSteps measured but not in the ledger",
+    ]);
+    expect(compareToLedger(ledgerOf({ c: [event(withSteps)] }), { c: one }, clock).missing).toEqual([
+      "c: vmSteps in the ledger but not measured",
+    ]);
+    expect(compareToLedger(ledger, { other: { executions: 1 } }, clock).missing).toHaveLength(3);
+    expect(compareToLedger(ledger, { "getTimeline (month)": withSteps }, clock, "getTimeline (month)").missing).toEqual(
+      [],
+    );
+  });
+
+  it("holds `result` to equality, so the same work with another answer is a change, not an improvement", () => {
+    const hashed = ledgerOf({ c: [event({ executions: 5, result: "a".repeat(32) })] });
+    expect(compareToLedger(hashed, { c: { executions: 5, result: "a".repeat(32) } }, clock).regressions).toEqual([]);
+    expect(compareToLedger(hashed, { c: { executions: 5, result: "b".repeat(32) } }, clock).regressions).toEqual([
+      expect.stringMatching(/^c: result b+ against the ledger a+ \(the answer changed\)/),
+    ]);
+  });
+
+  it("reads B after the last tombstone only, and fails a retired case that is measured", () => {
+    const revived = ledgerOf({
+      c: [event({ rows: 40, vmSteps: 100 }), { retired: true, issue, reason: "gone" }, event({ rows: 7 }, "back")],
+    });
+    // vmSteps of the first life is not B of the second.
+    expect(compareToLedger(revived, { c: { rows: 7, vmSteps: 100 } }, clock).missing).toEqual([
+      "c: vmSteps measured but not in the ledger",
+    ]);
+    const retired = ledgerOf({ c: [event({ rows: 40 }), { retired: true, issue, reason: "gone" }] });
+    expect(compareToLedger(retired, { c: { rows: 40 } }, clock).missing).toEqual([
+      expect.stringContaining("c: retired in the ledger but measured"),
+    ]);
+    expect(compareToLedger(retired, {}, clock).missing).toEqual([]);
+  });
+
+  it("holds the run to the Node and the data the ledger holds", () => {
+    expect(engineProblem(ledgerOf({}), engine)).toBeUndefined();
+    expect(engineProblem(ledgerOf({}), { node: "v0.0.0", sqlite: engine.sqlite })).toMatch(/measured with Node/);
   });
 });
 
-describe("work baseline update", () => {
-  const recorded = {
-    fixture: { bench: "read-paths", sessions: 5000 },
-    measuredWith: { node: process.version, sqlite: process.versions.sqlite! },
-    cases: {
-      search: { executions: 10, rows: 40, bytes: 900, vmSteps: 100_000, changes: 0, appliesToUnits: 0 },
-      recall: { executions: 5, rows: 5, bytes: 50, vmSteps: 1_000, changes: 0, appliesToUnits: 0 },
-    },
-  };
+describe("work ledger update", () => {
+  const search = { executions: 10, rows: 40, bytes: 900, vmSteps: 100_000, changes: 0, appliesToUnits: 0 };
+  const recorded = ledgerOf({
+    search: [event(search)],
+    recall: [event({ executions: 5, rows: 5, bytes: 50, vmSteps: 1_000, changes: 0, appliesToUnits: 0 })],
+  });
+  const update = (measured: Record<string, object>, options: object = {}) =>
+    updateLedger(recorded, measured, { clock, engine, ...options });
+  const logOf = (result: { ledger?: Ledger }, name: string) => result.ledger?.[name];
 
   it("does not write a move inside the band either way, so steps inside it cannot add up to a drift", () => {
     for (const factor of [1.02, 0.98]) {
       let current = recorded;
       for (let step = 0; step < 40; step += 1) {
-        const vmSteps = Math.floor(current.cases.search.vmSteps * factor) + Math.sign(factor - 1) * 40;
-        const result = updateBaseline(current, { search: { ...current.cases.search, vmSteps } }, { clock });
+        const was = foldLog(current.search).values.vmSteps as number;
+        const vmSteps = Math.floor(was * factor) + Math.sign(factor - 1) * 40;
+        const result = updateLedger(current, { search: { ...search, vmSteps } }, { clock, engine });
         expect(result.refusals).toEqual([]);
-        current = result.baseline as typeof recorded;
+        current = result.ledger as Ledger;
       }
-      expect(current.cases.search.vmSteps).toBe(100_000);
+      expect(foldLog(current.search).values.vmSteps).toBe(100_000);
+      expect(current.search).toHaveLength(1);
     }
   });
 
-  it("writes a raise beyond the band only with a reason and an issue, as a raised entry", () => {
-    const raised = { search: { ...recorded.cases.search, vmSteps: 200_000 } };
-    expect(updateBaseline(recorded, raised, { clock }).refusals).toEqual([expect.stringContaining("is a raise")]);
-    const written = updateBaseline(recorded, raised, { clock, reason: "reads every kind", issue: "#659" });
-    expect(written.baseline?.cases.search).toMatchObject({
-      vmSteps: 200_000,
-      raised: [{ measure: "vmSteps", from: 100_000, to: 200_000, issue: "#659", reason: "reads every kind" }],
-    });
-    // raised is append-only (the history check fails a deleted record), so a value going back down keeps it; going
-    // down beyond the band is a lowering, recorded the same way.
-    const lowered = updateBaseline(
-      written.baseline as typeof recorded,
-      { search: { ...recorded.cases.search, vmSteps: 90_000 } },
-      { clock, reason: "reads one kind again", issue: "#659" },
+  it("appends a move beyond the band only with a reason and an issue, listing the measures that moved", () => {
+    const moved = { search: { ...search, vmSteps: 200_000 } };
+    expect(update(moved).refusals).toEqual([expect.stringContaining("vmSteps left the band")]);
+    const written = update(moved, { reason: "reads every kind", issue });
+    expect(logOf(written, "search")).toEqual([event(search), event({ vmSteps: 200_000 }, "reads every kind")]);
+    // A move the other way is an event as well, and the earlier events stay.
+    const lowered = updateLedger(
+      written.ledger as Ledger,
+      { search: { ...search, vmSteps: 90_000 } },
+      { clock, engine, reason: "reads one kind again", issue },
     );
-    expect(lowered.baseline?.cases.search).toMatchObject({
-      vmSteps: 90_000,
-      raised: [{ from: 100_000 }],
-      lowered: [{ measure: "vmSteps", from: 200_000, to: 90_000, issue: "#659", reason: "reads one kind again" }],
+    expect(lowered.ledger?.search).toEqual([
+      event(search),
+      event({ vmSteps: 200_000 }, "reads every kind"),
+      event({ vmSteps: 90_000 }, "reads one kind again"),
+    ]);
+  });
+
+  // #699 card 3c: a lower count is a change like a higher one. One result fewer (rows 40 -> 39) once passed in silence.
+  it("needs a reason for a lowering of an exact count too", () => {
+    const fewer = { search: { ...search, rows: 39 } };
+    const refused = update(fewer);
+    expect(refused.refusals).toEqual(["search: rows left the band; pass --reason and --issue=#n"]);
+    expect(refused.ledger).toBeUndefined();
+    expect(logOf(update(fewer, { reason: "one project row read no more", issue: "#699" }), "search")?.at(-1)).toEqual({
+      to: { rows: 39 },
+      issue: "#699",
+      reason: "one project row read no more",
     });
   });
 
-  // #699 card 3c: a lower count is a change like a higher one. One result fewer (rows 40 -> 39) was written in silence,
-  // as if it were less work; it now needs a reason and an issue and leaves a lowered record.
-  it("writes a lowering beyond the band only with a reason and an issue, as a lowered entry", () => {
-    const fewer = { search: { ...recorded.cases.search, rows: 39 } };
-    const refused = updateBaseline(recorded, fewer, { clock });
-    expect(refused.refusals).toEqual(["search: rows 40 -> 39 is a lowering; pass --reason and --issue=#n"]);
-    expect(refused.baseline).toBeUndefined();
-    const written = updateBaseline(recorded, fewer, { clock, reason: "one project row read no more", issue: "#699" });
-    expect(written.baseline?.cases.search).toMatchObject({
-      rows: 39,
-      lowered: [{ measure: "rows", from: 40, to: 39, issue: "#699", reason: "one project row read no more" }],
-    });
-    expect(written.baseline?.cases.search).not.toHaveProperty("raised");
-  });
-
-  it("keeps a case the run did not measure, and retires it only with a record", () => {
-    const measured = { search: recorded.cases.search };
-    expect(updateBaseline(recorded, measured, { clock }).baseline?.cases.recall).toEqual(recorded.cases.recall);
-    expect(updateBaseline(recorded, measured, { clock, retire: ["recall"] }).refusals).toEqual([
+  it("appends a new case's first event with every measure, a changed answer, and a retirement", () => {
+    expect(update({ search, fresh: { executions: 1, rows: 2 } }).refusals).toEqual([
+      "fresh: executions, rows are new; pass --reason and --issue=#n",
+    ]);
+    const options = { reason: "new read", issue };
+    expect(logOf(update({ search, fresh: { executions: 1, rows: 2 } }, options), "fresh")).toEqual([
+      event({ executions: 1, rows: 2 }, "new read"),
+    ]);
+    const hashed = updateLedger(
+      ledgerOf({ c: [event({ rows: 1, result: "a".repeat(32) })] }),
+      { c: { rows: 1, result: "b".repeat(32) } },
+      { clock, engine, ...options },
+    );
+    expect(hashed.ledger?.c?.at(-1)).toEqual(event({ result: "b".repeat(32) }, "new read"));
+    expect(update({ search }, { retire: ["recall"] }).refusals).toEqual([
       expect.stringContaining('--retire "recall" needs --reason'),
     ]);
-    const renamed = updateBaseline(
-      recorded,
-      { ...measured, "recall (task)": { ...recorded.cases.recall, vmSteps: 9_000 } },
-      { clock, retire: ["recall"], renamedTo: "recall (task)", reason: "split by mode", issue: "#659" },
-    );
-    expect(renamed.baseline?.retired).toEqual([
-      { name: "recall", issue: "#659", reason: "split by mode", renamedTo: "recall (task)" },
-    ]);
-    expect(renamed.baseline?.cases["recall (task)"]?.raised).toEqual([
-      { measure: "vmSteps", from: 1_000, to: 9_000, issue: "#659", reason: "split by mode" },
+    const retired = update({ search }, { retire: ["recall"], ...options });
+    expect(logOf(retired, "recall")?.at(-1)).toEqual({ retired: true, issue, reason: "new read" });
+    const recall = { executions: 5, rows: 5, bytes: 50, vmSteps: 1_000, changes: 0, appliesToUnits: 0 };
+    expect(update({ search, recall }, { retire: ["recall"], ...options }).refusals).toEqual([
+      '--retire "recall": still measured',
     ]);
   });
 
-  it("refuses to drop a recorded measure the run did not take", () => {
-    const { vmSteps: _vmSteps, ...withoutSteps } = recorded.cases.search;
-    expect(updateBaseline(recorded, { search: withoutSteps }, { clock }).refusals).toEqual([
-      "search: vmSteps is recorded but was not measured",
+  it("keeps a case the run did not measure, and refuses to drop a recorded measure the run did not take", () => {
+    expect(logOf(update({ search }), "recall")).toEqual(recorded.recall);
+    const { vmSteps: _vmSteps, ...withoutSteps } = search;
+    expect(update({ search: withoutSteps }).refusals).toEqual(["search: vmSteps is recorded but was not measured"]);
+  });
+
+  it("appends a move of the Node, SQLite or seeded data to its own sequence, with a reason", () => {
+    const other = { node: "v0.0.0", sqlite: "0.0.0" };
+    expect(update({ search }, { engine: other }).refusals).toEqual([
+      expect.stringContaining("the Node and SQLite moved"),
     ]);
+    expect(logOf(update({ search }, { engine: other, reason: "new Node", issue }), "(measuredWith)")?.at(-1)).toEqual(
+      event(other, "new Node"),
+    );
+    const fixture = { fixture: "1".repeat(32), sessions: 5000 };
+    expect(logOf(update({ search }, { fixture, reason: "other seed", issue }), "(fixture)")?.at(-1)).toEqual(
+      event(fixture, "other seed"),
+    );
   });
 });
 
 describe("known scale violations", () => {
+  const ceiling = (to: Record<string, number>) => [event(to)];
   const entry = {
     gate: "growth",
     phase: 3,
-    at: {
-      L: { statements: 40, vmSteps: 2_000_000, rows: 900 },
-    },
+    at: { L: ceiling({ executions: 40, vmSteps: 2_000_000 }) },
   };
   const work = (vmSteps: number, statements = 40) => ({ statements, vmSteps, rows: 900 });
+  const problems = (now: object, tier = "L", known: object = entry) =>
+    knownCeilingProblems("hotspots (all time)", known as never, tier, now, tolerance);
 
   it("still bounds a listed case: twice its recorded work, or one more statement, fails", () => {
-    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(2_004_000))).toEqual([]);
-    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(4_000_000))).toEqual([
+    expect(problems(work(2_004_000))).toEqual([]);
+    expect(problems(work(4_000_000))).toEqual([
       expect.stringContaining("grew past its recorded ceiling at L: vmSteps 4000000"),
     ]);
     // One extra full scan of 5,000 Sessions (15,511 VM steps) is outside the capped band too.
-    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(2_015_511))).toHaveLength(1);
-    expect(knownCeilingProblems("hotspots (all time)", entry, "L", work(1_000_000, 41))).toHaveLength(1);
+    expect(problems(work(2_015_511))).toHaveLength(1);
+    expect(problems(work(2_000_000, 41))).toHaveLength(1);
+  });
+
+  it("holds the other side too: a case that fell below its ceiling has a stale record", () => {
+    expect(problems(work(1_000_000))).toEqual([
+      expect.stringContaining("is below its recorded ceiling at L: vmSteps 1000000"),
+    ]);
+    // The ceiling the red team's case needed: 117,373 recorded, 60,000 measured, 117,000 later.
+    const high = { ...entry, at: { L: ceiling({ executions: 3, vmSteps: 117_373 }) } };
+    expect(problems(work(60_000, 3), "L", high)).toHaveLength(1);
+    expect(problems(work(117_000, 3), "L", high)).toEqual([]);
   });
 
   it("fails a listed case without a recorded ceiling at the tier, and ignores the measures of the other gate", () => {
-    expect(knownCeilingProblems("hotspots (all time)", entry, "M", work(1))).toEqual([
-      expect.stringContaining("has no recorded ceiling at M"),
-    ]);
-    expect(knownCeilingProblems("x", { ...entry, gate: "rows" }, "L", work(9_000_000, 99))).toEqual([]);
+    expect(problems(work(1), "M")).toEqual([expect.stringContaining("has no recorded ceiling at M")]);
+    expect(problems(work(9_000_000, 99), "L", { ...entry, gate: "rows", at: { L: ceiling({ rows: 900 }) } })).toEqual(
+      [],
+    );
+  });
+
+  it("reads B after the last tombstone, and a retired entry no longer excuses its gate", () => {
+    const retired = {
+      ...entry,
+      at: {
+        L: [...ceiling({ executions: 40, vmSteps: 2_000_000 }), { retired: true as const, issue, reason: "fixed" }],
+      },
+    };
+    expect(problems(work(2_000_000), "L", retired)).toEqual([expect.stringContaining("has no recorded ceiling at L")]);
+    expect(liveViolations({ a: [retired], b: [entry] })).toEqual({ b: [entry] });
   });
 
   it("fails an entry whose phase has ended", () => {
@@ -350,7 +439,7 @@ describe("work mode", () => {
     expect(unmerged.ftsSegments).toBeGreaterThan(merged.ftsSegments!);
     // Fewer merges write fewer rows: on `changes` alone the planted policy reads as an improvement.
     expect(unmerged.changes).toBeLessThan(merged.changes!);
-    const { regressions } = compareToBaseline({ sync: merged }, { sync: unmerged }, clock);
+    const { regressions } = compareToLedger(ledgerOf({ sync: [event({ ...merged })] }), { sync: unmerged }, clock);
     expect(regressions).toEqual([expect.stringMatching(/^sync: ftsSegments/)]);
   });
 });

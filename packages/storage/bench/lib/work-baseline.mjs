@@ -11,12 +11,14 @@ import { performance } from "node:perf_hooks";
 import process from "node:process";
 import {
   BASELINE_MEASURES,
-  RECORD_LISTS,
-  compareToBaseline,
-  pendingProblem,
-  recordFileProblems,
-  recordMove,
+  FIXTURE,
+  compareToLedger,
+  engineProblem,
+  readLedger,
+  repositoryTolerance,
+  toleranceBand,
 } from "./work-gates.mjs";
+import { foldLog } from "./ledger.mjs";
 import { resultHash } from "./work-result.mjs";
 
 /**
@@ -126,7 +128,7 @@ export function fixtureRoot(prefix, length = FIXTURE_ROOT_LENGTH) {
 
 /**
  * The FTS5 segments of the search index (`search_fts`) in the databases `writers` holds (each file once), summed;
- * undefined when none of them has one. A connection the case closed is skipped. BASELINE_TOLERANCE says why it is a
+ * undefined when none of them has one. A connection the case closed is skipped. The `(tolerance)` sequence says why it is a
  * measure.
  */
 export function ftsSegments(writers) {
@@ -225,23 +227,29 @@ export async function measureColdPair(options) {
 
 /**
  * What differs between the two values of `measureColdPair`, as lines: the work measures within the gate's own bands
- * (`compareToBaseline`, `advanced` standing for the baseline), and `result` exactly. Left out is `changes`: it counts
- * rows written on a connection, and a connection keeps scratch rows of its own (the page anchors of a paged read sit in
- * a temp table that the next read deletes and fills again, 426 rows more on a connection that has read before than on
- * one that has not), so a new connection counts fewer without any cache surviving. A cache that does survive shows in
- * the reads it saves: executions, rows, bytes, appliesTo units.
+ * (`advanced` standing for the recorded value, `renewed` for the measurement), and `result` exactly. Left out is
+ * `changes`: it counts rows written on a connection, and a connection keeps scratch rows of its own (the page anchors
+ * of a paged read sit in a temp table that the next read deletes and fills again, 426 rows more on a connection that
+ * has read before than on one that has not), so a new connection counts fewer without any cache surviving. A cache
+ * that does survive shows in the reads it saves: executions, rows, bytes, appliesTo units.
  */
-export function coldDifferences(name, { advanced, renewed }, clock) {
-  const work = (values) =>
-    Object.fromEntries(Object.entries(values).filter(([key]) => key !== "changes" && key !== "result"));
-  const { regressions, stale, missing } = compareToBaseline(
-    { [name]: work(advanced) },
-    { [name]: work(renewed) },
-    clock,
-  );
-  const answer =
-    advanced.result === renewed.result ? [] : [`${name}: result ${advanced.result} against ${renewed.result}`];
-  return [...regressions, ...stale, ...missing, ...answer];
+export function coldDifferences(name, { advanced, renewed }, tolerance = repositoryTolerance()) {
+  const lines = [];
+  for (const measure of BASELINE_MEASURES.filter((measure) => measure !== "changes")) {
+    const [was, now] = [advanced[measure], renewed[measure]];
+    if (was === undefined && now === undefined) continue;
+    if (was === undefined || now === undefined) {
+      lines.push(
+        `${name}: ${measure} ${was === undefined ? "measured but not in the baseline" : "in the baseline but not measured"}`,
+      );
+      continue;
+    }
+    const { low, high } = toleranceBand(measure, was, tolerance);
+    if (now < low || now > high)
+      lines.push(`${name}: ${measure} ${now} against the baseline ${was} (allowed ${low}..${high})`);
+  }
+  if (advanced.result !== renewed.result) lines.push(`${name}: result ${advanced.result} against ${renewed.result}`);
+  return lines;
 }
 
 async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders = [] }) {
@@ -265,130 +273,56 @@ async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders
   }
 }
 
-/**
- * Parses the work baseline, refusing one whose values or records are not counts (lib/work-gates.mjs,
- * recordFileProblems; the history check judges the head with the same function).
- */
+/** Parses the work baseline, refusing one with problems (lib/work-gates.mjs, R3; the history check judges the head the same way). */
 export function readBaseline(path) {
-  const baseline = JSON.parse(readFileSync(path, "utf8"));
-  const problems = recordFileProblems("baseline", baseline);
-  if (problems.length > 0) throw new Error(`${path}: ${problems.join("; ")}`);
-  return baseline;
+  return readLedger(readFileSync(path, "utf8"), path);
 }
 
-function engine() {
+/** The Node and SQLite this process runs, the pair VM steps follow. */
+export function engine() {
   return { node: process.version, sqlite: process.versions.sqlite };
 }
 
 /**
- * `--check`: the run must use the Node the baseline was measured with (VM steps follow the bundled SQLite, so another
- * version would fail or pass for the wrong reason), and every case must stay inside its band. Returns the failures.
+ * `--check`: the run must use the Node the ledger was measured with (VM steps follow the bundled SQLite, so another
+ * version would fail or pass for the wrong reason), the seeded data must be the recorded data, and every case must
+ * stay inside its band (R1, both directions, `result` exactly). `only` is the one case a `--case` run measures.
+ * Returns the failures.
  */
-export function checkAgainstBaseline(baseline, measured, clock) {
+export function checkAgainstLedger(ledger, measured, { clock, fixture, only }) {
   const failures = [];
-  const now = engine();
-  if (now.node !== baseline.measuredWith.node || now.sqlite !== baseline.measuredWith.sqlite)
+  const problem = engineProblem(ledger, engine());
+  if (problem) failures.push(problem);
+  const recorded = foldLog(ledger[FIXTURE]).values;
+  if (fixture !== undefined && (recorded.fixture !== fixture.fixture || recorded.sessions !== fixture.sessions))
     failures.push(
-      `The baseline was measured with Node ${baseline.measuredWith.node} (SQLite ${baseline.measuredWith.sqlite}); this run uses Node ${now.node} (SQLite ${now.sqlite}). Run the work check on that exact Node, or move the baseline with --update-baseline --reason --issue.`,
+      `the seeded data is ${fixture.fixture} (${fixture.sessions} Sessions), the ledger holds ${recorded.fixture} (${recorded.sessions}); append an event to ${FIXTURE} (--update-baseline --reason --issue)`,
     );
   if (Object.values(measured).some((entry) => entry.vmSteps === undefined))
-    failures.push(`VM steps were not measured: Node ${now.node} has no StatementSync.stat (Node 26.8+).`);
-  const { regressions, stale, missing } = compareToBaseline(baseline.cases, measured, clock);
+    failures.push(`VM steps were not measured: Node ${process.version} has no StatementSync.stat (Node 26.8+).`);
+  const { regressions, stale, missing } = compareToLedger(ledger, measured, clock, only);
   failures.push(...regressions.map((line) => `regression: ${line}`));
   failures.push(
-    ...stale.map((line) => `stale baseline: ${line}; lower it in this commit (--update-baseline) so it guards again`),
+    ...stale.map((line) => `stale record: ${line}; record it in this commit (--update-baseline) so it guards again`),
   );
   failures.push(...missing.map((line) => `missing: ${line}`));
   return failures;
 }
 
-/**
- * `--update-baseline`: moves the baseline to the measured values, only in the directions the base check accepts
- * (lib/work-gates.mjs, recordMove).
- *
- * - A value inside the band of the recorded one is not written: the recorded value stays, so steps inside the band
- *   cannot add up to a drift (35 raises of 2% double a value, 35 drops of 2% halve it) without a reason.
- * - A value beyond its band, either way, needs `reason` and `issue`, and adds `{ measure, from, to, issue, reason }` to
- *   `raised` (above) or `lowered` (below). A lowering is a change like a raise: one result fewer reads as a lowered
- *   `rows`, and it passed in silence when the tool wrote every lower value (#699 card 3c). Both lists are append-only
- *   (the history check), so a raised entry stays when the measure goes back down, and a lowered one when it goes up.
- * - A new case needs no reason. A case marked `pending` keeps the mark, which must still hold.
- * - A recorded case this run did not measure stays as it is (a `--case` run updates one case), unless `retire` names
- *   it: then it moves to `retired` with the reason and issue, and `renamedTo` names its new case if it was renamed.
- * - Moving to another Node or SQLite also needs a reason.
- * Returns the refusals; nothing is written when there are any.
- */
-export function updateBaseline(baseline, measured, { reason, issue, retire = [], renamedTo, clock }) {
-  const refusals = [];
-  const explained = Boolean(reason?.trim()) && /^#\d+$/.test(issue ?? "");
-  const now = engine();
-  const moved = baseline.measuredWith.node !== now.node || baseline.measuredWith.sqlite !== now.sqlite;
-  if (moved && !explained)
-    refusals.push(
-      `moving the baseline from Node ${baseline.measuredWith.node} to ${now.node} needs --reason and --issue=#n`,
-    );
-  const retired = [...(baseline.retired ?? [])];
-  for (const name of retire) {
-    if (!(name in baseline.cases)) refusals.push(`--retire "${name}": not in the baseline`);
-    else if (name in measured) refusals.push(`--retire "${name}": still measured`);
-    else if (!explained) refusals.push(`--retire "${name}" needs --reason and --issue=#n`);
-    else if (renamedTo !== undefined && !(renamedTo in measured))
-      refusals.push(`--renamed-to "${renamedTo}": not measured`);
-    else retired.push({ name, issue, reason: reason.trim(), ...(renamedTo === undefined ? {} : { renamedTo }) });
-  }
-  const cases = {};
-  for (const [name, was] of Object.entries(baseline.cases))
-    if (!(name in measured) && !retire.includes(name)) cases[name] = was;
-  for (const [name, values] of Object.entries(measured)) {
-    const renamedFrom = renamedTo === name && retire.length === 1 ? baseline.cases[retire[0]] : undefined;
-    const was = baseline.cases[name] ?? renamedFrom;
-    const pendingIssue = pendingProblem(name, baseline.cases[name]?.pending, clock);
-    if (pendingIssue) refusals.push(pendingIssue);
-    const records = Object.fromEntries(RECORD_LISTS.map((list) => [list, [...(baseline.cases[name]?.[list] ?? [])]]));
-    const written = {};
-    for (const measure of BASELINE_MEASURES) {
-      const value = values[measure];
-      if (value === undefined) {
-        if (was?.[measure] !== undefined) refusals.push(`${name}: ${measure} is recorded but was not measured`);
-        continue;
-      }
-      const move = recordMove(measure, was?.[measure], value, { reason, issue });
-      if (move.refusal) refusals.push(`${name}: ${move.refusal}`);
-      if (move.record) records[move.list].push(move.record);
-      written[measure] = move.value;
-    }
-    cases[name] = {
-      ...(baseline.cases[name]?.pending ? { pending: baseline.cases[name].pending } : {}),
-      ...written,
-      ...Object.fromEntries(RECORD_LISTS.flatMap((list) => (records[list].length > 0 ? [[list, records[list]]] : []))),
-    };
-  }
-  if (refusals.length > 0) return { refusals };
-  const names = [
-    ...Object.keys(baseline.cases).filter((name) => name in cases),
-    ...Object.keys(cases).filter((name) => !(name in baseline.cases)),
-  ];
-  const ordered = Object.fromEntries(names.map((name) => [name, cases[name]]));
-  return {
-    refusals,
-    baseline: { ...baseline, measuredWith: now, cases: ordered, ...(retired.length > 0 ? { retired } : {}) },
-  };
+export function writeLedger(path, ledger) {
+  writeFileSync(path, `${JSON.stringify(ledger, null, 2)}\n`);
 }
 
-export function writeBaseline(path, baseline) {
-  writeFileSync(path, `${JSON.stringify(baseline, null, 2)}\n`);
-}
-
-export function printWork(measured, baseline) {
+export function printWork(measured, ledger) {
   for (const [name, values] of Object.entries(measured)) {
-    const was = baseline?.cases?.[name];
+    const { values: recorded, pending } = foldLog(ledger?.[name]);
     const cells = BASELINE_MEASURES.map((measure) =>
       values[measure] === undefined
         ? `${measure} -`
-        : `${measure} ${values[measure]}${was?.[measure] !== undefined && was[measure] !== values[measure] ? ` (baseline ${was[measure]})` : ""}`,
+        : `${measure} ${values[measure]}${recorded[measure] !== undefined && recorded[measure] !== values[measure] ? ` (ledger ${recorded[measure]})` : ""}`,
     );
     console.log(
-      `${name}: ${cells.join(", ")}${was?.pending ? ` [pending until ${was.pending.until}: ${was.pending.reason}, ${was.pending.issue}]` : ""}`,
+      `${name}: ${cells.join(", ")}${pending ? ` [pending until ${pending.until}: ${pending.reason}, ${pending.issue}]` : ""}`,
     );
   }
 }

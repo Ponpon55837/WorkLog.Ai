@@ -22,7 +22,6 @@ import { clearAppliesToCaches, setAppliesToBudgetProbe } from "../../packages/st
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
-const clock = { version: "1.7.28" };
 const directories: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
 
@@ -124,7 +123,7 @@ describe("a value measured after advancing data_revision is cold", () => {
       const pair = await measureColdPair(options);
       // The read is cheaper from the cache than from the data, or this fixture would prove nothing about the cache.
       expect(warm.executions ?? 0).toBeLessThan(pair.advanced.executions ?? 0);
-      expect(coldDifferences("read", pair, clock)).toEqual([]);
+      expect(coldDifferences("read", pair)).toEqual([]);
       expect(pair.advanced.result).toBe(pair.renewed.result);
     },
   );
@@ -168,7 +167,7 @@ describe("a value measured after advancing data_revision is cold", () => {
     };
     const pair = await measureColdPair(options);
     expect(pair.advanced.executions ?? 0).toBeLessThan(pair.renewed.executions ?? 0);
-    expect(coldDifferences("planted", pair, clock)).toContainEqual(
+    expect(coldDifferences("planted", pair)).toContainEqual(
       expect.stringMatching(/^planted: executions \d+ against the baseline 0/),
     );
   });

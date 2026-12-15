@@ -1,16 +1,14 @@
-import type { BaselineCase, RetiredCase, WorkClock, WorkValues } from "./work-gates.mjs";
+import type { Ledger, WorkClock, WorkValues } from "./work-gates.mjs";
 
-export interface WorkBaseline {
-  fixture: { bench: string; sessions: number };
-  measuredWith: { node: string; sqlite: string };
-  cases: Record<string, BaselineCase>;
-  retired?: RetiredCase[];
-}
-export declare function updateBaseline(
-  baseline: WorkBaseline,
-  measured: Record<string, WorkValues>,
-  options: { reason?: string; issue?: string; retire?: string[]; renamedTo?: string; clock: WorkClock },
-): { refusals: string[]; baseline?: WorkBaseline };
+export declare function readBaseline(path: string): Ledger;
+export declare function engine(): { node: string; sqlite: string };
+export declare function checkAgainstLedger(
+  ledger: Ledger,
+  measured: Record<string, WorkValues & { result?: string }>,
+  options: { clock: WorkClock; fixture?: { fixture: string; sessions: number }; only?: string },
+): string[];
+export declare function writeLedger(path: string, ledger: Ledger): void;
+export declare function printWork(measured: Record<string, WorkValues>, ledger?: Ledger): void;
 export declare function advanceDataRevision(file: string): void;
 export declare function seedRandomUuids(seed?: number): () => void;
 export declare function fixtureRoot(prefix: string, length?: number): { directory: string; root: string };
@@ -42,5 +40,5 @@ export declare function measureColdPair(
 export declare function coldDifferences(
   name: string,
   pair: { advanced: WorkValues & { result: string }; renewed: WorkValues & { result: string } },
-  clock: WorkClock,
+  tolerance?: Record<string, { factor: number; cap: number; slack: number }>,
 ): string[];

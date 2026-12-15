@@ -11,12 +11,13 @@ import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
-import { workClock } from "./lib/work-gates.mjs";
+import { updateLedger, workClock } from "./lib/work-gates.mjs";
 import { databaseFiles, fixtureHash, seedDatabaseId } from "./lib/work-result.mjs";
 import {
   advanceDataRevision,
-  checkAgainstBaseline,
+  checkAgainstLedger,
   coldDifferences,
+  engine,
   fixtureRoot,
   measureCaseWork,
   measureColdPair,
@@ -25,8 +26,7 @@ import {
   printWork,
   readBaseline,
   seedRandomUuids,
-  updateBaseline,
-  writeBaseline,
+  writeLedger,
 } from "./lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
@@ -34,7 +34,7 @@ const sessionCountArgument = args.find((argument) => !argument.startsWith("--"))
 const sessionCount = Number(sessionCountArgument ?? 5000);
 const checkMode = args.includes("--check");
 // --work measures each case's SQL work once instead of timing it, against bench/work-baseline.json (--check) or into it
-// (--update-baseline [--reason="..." --issue=#n] [--retire="<case>" [--renamed-to="<case>"]]). docs/testing.md, "讀取工作量".
+// (--update-baseline [--reason="..." --issue=#n] [--retire="<case>"]). docs/testing.md, "讀取工作量".
 const workMode = args.includes("--work");
 const updateMode = args.includes("--update-baseline");
 // --verify-cold (with --work) measures every case twice, once after `data_revision` is advanced and once from service
@@ -2431,45 +2431,33 @@ try {
     if (uncounted.length > 0) {
       throw new Error(`The work probe could not count ${uncounted.length} statement(s):\n${uncounted.join("\n")}`);
     }
-    const baseline = existsSync(baselinePath)
-      ? readBaseline(baselinePath)
-      : {
-          fixture: { bench: "read-paths", sessions: sessionCount },
-          measuredWith: { node: process.version, sqlite: process.versions.sqlite },
-          cases: {},
-        };
-    if (baseline.fixture.sessions !== sessionCount)
-      throw new Error(`The baseline is for ${baseline.fixture.sessions} Sessions; this run seeded ${sessionCount}.`);
-    printWork(measured, baseline);
+    const ledger = readBaseline(baselinePath);
+    printWork(measured, ledger);
     if (updateMode) {
-      const updated = updateBaseline(baseline, measured, {
+      const updated = updateLedger(ledger, measured, {
         reason: valueOf("reason"),
         issue: valueOf("issue"),
         retire: args.filter((argument) => argument.startsWith("--retire=")).map((argument) => argument.slice(9)),
-        renamedTo: valueOf("renamed-to"),
         clock,
+        engine: engine(),
+        fixture: { fixture, sessions: sessionCount },
       });
       if (updated.refusals.length > 0) {
         for (const refusal of updated.refusals) console.error(`REFUSED ${refusal}`);
         process.exitCode = 1;
       } else {
-        writeBaseline(baselinePath, updated.baseline);
-        console.log(`Wrote ${Object.keys(measured).length} cases to ${baselinePath}.`);
+        writeLedger(baselinePath, updated.ledger);
+        console.log(`Appended the events of ${Object.keys(measured).length} measured cases to ${baselinePath}.`);
       }
     } else if (checkMode) {
-      const failures = checkAgainstBaseline(
-        benchmarkCaseFilter
-          ? {
-              ...baseline,
-              cases: { [benchmarkCaseFilter]: baseline.cases[benchmarkCaseFilter] },
-            }
-          : baseline,
-        measured,
+      const failures = checkAgainstLedger(ledger, measured, {
         clock,
-      );
+        fixture: { fixture, sessions: sessionCount },
+        only: benchmarkCaseFilter,
+      });
       for (const failure of failures) console.error(`FAIL ${failure}`);
       if (failures.length > 0) process.exitCode = 1;
-      else console.log(`Work baseline check passed (${Object.keys(measured).length} cases, Node ${process.version}).`);
+      else console.log(`Work ledger check passed (${Object.keys(measured).length} cases, Node ${process.version}).`);
     }
   }
 

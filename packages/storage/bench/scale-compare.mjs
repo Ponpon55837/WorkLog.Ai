@@ -3,7 +3,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CEILING_MEASURES, readKnownViolations, recordMove, toleranceBand } from "./lib/work-gates.mjs";
+import {
+  liveViolations,
+  readKnownViolations,
+  recordCeilingMoves,
+  repositoryTolerance,
+  toleranceBand,
+} from "./lib/work-gates.mjs";
 
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
@@ -67,15 +73,15 @@ const SAME_DATA_MEASURES = [
 
 /**
  * Why a case did more SQL work after than before on the same tier, or undefined. The same tier is the same seeded data,
- * so this is the work baseline's comparison and takes its tolerance (lib/work-gates.mjs, BASELINE_TOLERANCE: counts
- * exact, VM steps 2% capped at 5,000, plus 50), not the growth rule between two tiers. A measure only one report has
- * (VM steps before Node 26.8, older reports) is skipped.
+ * so this is the work baseline's comparison and takes its tolerance (the `(tolerance)` sequence of work-baseline.json:
+ * counts exact, VM steps 2% capped at 5,000, plus 50), not the growth rule between two tiers. A measure only one report
+ * has (VM steps before Node 26.8, older reports) is skipped.
  */
-export function workRegression(was, now) {
+export function workRegression(was, now, tolerance = repositoryTolerance()) {
   const grew = [];
   for (const [field, measure] of SAME_DATA_MEASURES) {
     if (was[field] === undefined || now[field] === undefined) continue;
-    const { high } = toleranceBand(measure, was[field]);
+    const { high } = toleranceBand(measure, was[field], tolerance);
     if (now[field] > high) grew.push(`${measure} ${was[field]} -> ${now[field]} (allowed up to ${high})`);
   }
   return grew.length > 0 ? grew.join(", ") : undefined;
@@ -137,7 +143,7 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
             problems.push(`${name}: the ${entry.gate} violation attributed to phase ${entry.phase} is still reported`);
           else
             problems.push(
-              `${name}: the ${entry.gate} entry for phase ${entry.phase} is still listed in scale-known-violations.json`,
+              `${name}: the ${entry.gate} entry for phase ${entry.phase} is still listed in scale-known-violations.json; retire it`,
             );
         }
   }
@@ -145,42 +151,20 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
 }
 
 /**
- * Writes each known growth, rows, aggregated or budget violation's ceiling (`at[tier]`: the measures its gate compares,
- * lib/work-gates.mjs CEILING_MEASURES) from a report, for every tier above S the report has, in the directions the work
- * baseline allows (lib/work-gates.mjs, recordMove): a move inside the band keeps the recorded value, and one beyond it,
- * up or down, needs `reason` and `issue` and adds a `raised` or `lowered` entry with its tier. A case the report does
- * not have keeps its ceilings. Returns the updated entries and the refusals.
+ * The events a report owes each known growth, rows, aggregated or budget violation (lib/work-gates.mjs,
+ * recordCeilingMoves), for every tier above S the report has: the measures of its gate that left the band of the
+ * ceiling's last event, appended to the tier's log with `reason` and `issue`. A case the report does not have keeps its
+ * ceilings. Returns the updated entries and the refusals.
  */
 export function recordCeilings(report, knownViolations, { reason, issue } = {}) {
-  const refusals = [];
-  const updated = JSON.parse(JSON.stringify(knownViolations));
-  for (const tier of ["M", "L"]) {
-    const cases = byName(report.results[tier]);
-    if (cases.size === 0) continue;
-    for (const [name, entries] of Object.entries(updated)) {
-      const entry = cases.get(name);
-      if (!entry) continue;
-      for (const known of entries) {
-        if (known.gate === "write") continue;
-        const at = (known.at ??= {});
-        const was = at[tier] ?? {};
-        const next = {};
-        for (const [field, measure] of CEILING_MEASURES[known.gate] ?? []) {
-          const value = entry[field];
-          if (value === undefined) {
-            if (was[field] !== undefined) next[field] = was[field];
-            continue;
-          }
-          const move = recordMove(measure, was[field], value, { reason, issue });
-          if (move.refusal) refusals.push(`${name} (${known.gate}) at ${tier}: ${move.refusal}`);
-          if (move.record) (known[move.list] ??= []).push({ tier, ...move.record });
-          next[field] = move.value;
-        }
-        at[tier] = next;
-      }
-    }
-  }
-  return { knownViolations: updated, refusals };
+  const tiers = (name) =>
+    Object.fromEntries(
+      ["M", "L"].flatMap((tier) => {
+        const entry = byName(report.results[tier]).get(name);
+        return entry ? [[tier, entry]] : [];
+      }),
+    );
+  return recordCeilingMoves(knownViolations, tiers, { reason, issue });
 }
 
 function format(result) {
@@ -245,7 +229,7 @@ function main() {
     throw new Error("Usage: scale-compare.mjs <before> <after> [--phase=<n>]  (JSON report or job log)");
   const phaseArgument = args.find((argument) => argument.startsWith("--phase="));
   const phase = phaseArgument ? Number(phaseArgument.slice(8)) : undefined;
-  const knownViolations = readKnownViolations(readFileSync(knownPath, "utf8"));
+  const knownViolations = liveViolations(readKnownViolations(readFileSync(knownPath, "utf8")));
   const result = compareReports(
     parseReport(readFileSync(files[0], "utf8")),
     parseReport(readFileSync(files[1], "utf8")),

@@ -217,7 +217,7 @@ jobs:
     name: Storage (Node 26)
     runs-on: ubuntu-latest
     steps:
-      # Full history: the work-baseline check below compares with the merge base of the target branch.
+      # Full history: the work-ledger check below judges every ancestor version of the three record files.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -248,7 +248,7 @@ jobs:
 
       # The read work of every read-paths case against packages/storage/bench/work-baseline.json (docs/testing.md,
       # "讀取工作量"). VM steps follow the SQLite bundled with Node, so this step runs on the exact Node the baseline was
-      # measured with (its measuredWith); `node-version: 26` above resolves to the newest 26.x and is not pinned. A
+      # measured with (its `(measuredWith)` sequence); `node-version: 26` above resolves to the newest 26.x and is not pinned. A
       # baseline moved to another Node without this pin moving too fails loudly on the version check.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -259,47 +259,14 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
-      # work-baseline.json and the ceilings of scale-known-violations.json and read-budget-known-growth.json
-      # (scripts/check-work-baseline.mjs) are ledgers: the head must hold only counts (a quoted number would widen a band
-      # in every reader), and it is judged against every version since the merge base with the target branch (the commits
-      # that descend from it; a version without the file counting as empty, one that is not JSON left out), each value
-      # against the lowest its key had, so within one push a merge base from before the files, a removal and re-add and
-      # drift inside the band are raises. Pushes to main split in several are judged one after the other, so a removal
-      # in one push and a re-add with a high ceiling in the next, or steps inside the band in separate pushes, pass
-      # (docs/testing.md). A commit on main that turns this check red is reverted, not fixed forward: it becomes the
-      # next push's base. A raise needs `raised` entries carrying it, records added
-      # since the base are append-only, a key cannot be listed twice, a case that leaves needs a `retired` entry, and a
-      # pending mark ends by the next minor release. What a file edit cannot change, the tolerances, the gates' measures
-      # and the test:work arguments, only review guards (docs/testing.md). Targets: a PR's base branch, the integration
-      # branch for a stream branch, main for the integration branch; a push to main checks every commit it brought
-      # (github.event.before; the first parent when there is none, as for a new branch).
-      - name: Work baseline and ceiling changes carry a record
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          REF_NAME: ${{ github.ref_name }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          case "$EVENT:$REF_NAME" in
-            pull_request:*) target="$BASE_REF" ;;
-            *:claude/backend-redesign-1.8-*) target=claude/backend-redesign-1.8 ;;
-            *:main) target="" ;;
-            *) target=main ;;
-          esac
-          if [ -z "$target" ]; then
-            # A push of several commits (a rebase merge, a fast-forward) is checked from the commit before the push, not
-            # only its last commit (red team gates round 4, L4); a force push from where the old and new heads meet. A
-            # new branch (before is all zeros) or an old head the clone cannot get falls back to the first parent.
-            base=HEAD^1
-            if [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$'; then
-              git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags origin "$BEFORE" 2>/dev/null || true
-              base=$(git merge-base "$BEFORE" HEAD 2>/dev/null || echo HEAD^1)
-            fi
-            node scripts/check-work-baseline.mjs --base "$base"
-          else
-            git fetch --no-tags origin "$target"
-            node scripts/check-work-baseline.mjs --merge-base-with FETCH_HEAD
-          fi
+      # work-baseline.json, scale-known-violations.json and read-budget-known-growth.json are ledgers: tables of
+      # sequences, each an ordered, append-only log of events (scripts/check-work-baseline.mjs, docs/testing.md). The
+      # head's logs must be well formed, and every ancestor version's log must be a subsequence of the head's, so a value
+      # moves only with an event the history did not have. No base is chosen: the same check runs for every event, branch
+      # and merge shape, from the whole history (a shallow clone fails). What the run measures against the last event of
+      # each log (R1) is the bench steps above and in the scale workflow.
+      - name: Work ledgers hold every earlier event
+        run: node scripts/check-work-baseline.mjs
 
   # The supported minimum: 24.22.3 is the Node.js the desktop App bundles. Every job on 24 now pins this exact version
   # (a runner image's cached older 24.x would refuse to open the store), so the Quality legs run on it as well and this

@@ -21,8 +21,10 @@ import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
 import {
   GROWTH as GROWTH_RULE,
   knownCeilingProblems,
+  liveViolations,
   phaseEnded,
   readKnownViolations,
+  repositoryTolerance,
   finalizeWorkGrowth,
   workGrowth,
 } from "./lib/work-gates.mjs";
@@ -612,8 +614,9 @@ function measureFinalize(context) {
   };
 }
 
+/** The known violations that still excuse a gate: an entry whose every tier ends in a tombstone has left. */
 function loadKnownViolations() {
-  return readKnownViolations(readFileSync(knownViolationsPath, "utf8"));
+  return liveViolations(readKnownViolations(readFileSync(knownViolationsPath, "utf8")));
 }
 
 const RULES = {
@@ -624,7 +627,7 @@ const RULES = {
   write:
     "the finalize transaction writes the same rows and runs the same VM steps at the largest tier as at S (finalizeWorkGrowth)",
   ceiling:
-    "its recorded ceiling at the largest tier (the work baseline's tolerance) during its phase (lib/work-gates.mjs, knownCeilingProblems)",
+    "its recorded ceiling at the largest tier, in both directions (the work baseline's tolerance), during its phase (lib/work-gates.mjs, knownCeilingProblems)",
 };
 
 function evaluate(results) {
@@ -672,6 +675,7 @@ function evaluate(results) {
     if (grew) note("finalizeSession", "write", grew);
   }
   const known = loadKnownViolations();
+  const tolerance = repositoryTolerance();
   const knownKeys = new Set(
     Object.entries(known).flatMap(([name, entries]) => entries.map((entry) => `${name}|${entry.gate}`)),
   );
@@ -699,7 +703,7 @@ function evaluate(results) {
     const big = bounded && results[largest].cases.find((candidate) => candidate.name === entry.name);
     if (!big) continue;
     const knownEntry = known[entry.name].find((candidate) => candidate.gate === entry.gate);
-    const problems = knownCeilingProblems(entry.name, knownEntry, largest, big);
+    const problems = knownCeilingProblems(entry.name, knownEntry, largest, big, tolerance);
     if (problems.length > 0) {
       overCeiling.set(key, problems.join("; "));
       failures.push(...problems);
@@ -715,13 +719,13 @@ function evaluate(results) {
       if (name !== "finalizeSession" && !results[tiers[0]].cases.some((candidate) => candidate.name === name)) continue;
       if (exempted.has(key)) {
         failures.push(
-          `${name}: the known rows violation is exempted by the case's budget, not fixed (the rows formula still fails: ${exempted.get(key)}); remove it from scale-known-violations.json and say in the commit that the budget now decides`,
+          `${name}: the known rows violation is exempted by the case's budget, not fixed (the rows formula still fails: ${exempted.get(key)}); retire it in scale-known-violations.json (a tombstone event in each tier's log) and say in the commit that the budget now decides`,
         );
         continue;
       }
       // Every gate is work, so one passing run proves the entry stale.
       failures.push(
-        `${name}: known violation for the ${entry.gate} gate now passes; remove it from scale-known-violations.json`,
+        `${name}: known violation for the ${entry.gate} gate now passes; retire it in scale-known-violations.json (a tombstone event in each tier's log)`,
       );
     }
   }

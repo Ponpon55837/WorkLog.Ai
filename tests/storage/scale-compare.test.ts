@@ -119,49 +119,44 @@ describe("scale-compare", () => {
     ).toHaveLength(1);
   });
 
-  it("records a known violation's ceiling, keeps it on a raise inside the band, and needs a reason beyond it", () => {
+  it("records a known violation's ceiling as events: none inside the band, one beyond it, each with a reason", () => {
     const known = { recall: [{ gate: "growth", phase: 3 }] };
-    const first = recordCeilings(report(), known);
+    const at = (result: { knownViolations: Record<string, Array<Record<string, unknown>>> }) =>
+      result.knownViolations.recall?.[0]?.at;
+    expect(recordCeilings(report(), known).refusals).toEqual([
+      "recall (growth) at L: executions, vmSteps moved beyond the band; pass --reason and --issue=#n",
+    ]);
+    const first = recordCeilings(report(), known, { reason: "the hotspot scan", issue: "#659" });
     expect(first.refusals).toEqual([]);
     // Only the measures the growth gate compares (red team gates round 4, L6).
-    expect(first.knownViolations.recall?.[0]?.at).toEqual({ L: { statements: 2, vmSteps: 4000 } });
-    const inBand = recordCeilings(report({ lVmSteps: 4100 }), first.knownViolations);
-    expect((inBand.knownViolations.recall?.[0]?.at as Record<string, unknown>).L).toEqual({
-      statements: 2,
-      vmSteps: 4000,
+    expect(at(first)).toEqual({
+      L: [{ to: { executions: 2, vmSteps: 4000 }, issue: "#659", reason: "the hotspot scan" }],
     });
+    const inBand = recordCeilings(report({ lVmSteps: 4100 }), first.knownViolations);
+    expect(at(inBand)).toEqual(at(first));
     expect(recordCeilings(report({ lVmSteps: 9000 }), first.knownViolations).refusals).toEqual([
-      expect.stringContaining("vmSteps 4000 -> 9000 is a raise"),
+      "recall (growth) at L: vmSteps moved beyond the band; pass --reason and --issue=#n",
     ]);
     const raised = recordCeilings(report({ lVmSteps: 9000 }), first.knownViolations, {
       reason: "reads every hotspot",
       issue: "#659",
     });
-    expect(raised.knownViolations.recall?.[0]?.raised).toEqual([
-      {
-        tier: "L",
-        measure: "vmSteps",
-        from: 4000,
-        to: 9000,
-        issue: "#659",
-        reason: "reads every hotspot",
-      },
-    ]);
-    // Down the same way (#699 card 3c): inside the band the ceiling stays, beyond it a lowering needs a reason.
-    const back = raised.knownViolations;
-    expect(
-      (recordCeilings(report({ lVmSteps: 8900 }), back).knownViolations.recall?.[0]?.at as Record<string, unknown>).L,
-    ).toEqual({ statements: 2, vmSteps: 9000 });
-    expect(recordCeilings(report(), back).refusals).toEqual([
-      "recall (growth) at L: vmSteps 9000 -> 4000 is a lowering; pass --reason and --issue=#n",
-    ]);
-    const lowered = recordCeilings(report(), back, { reason: "reads one hotspot again", issue: "#699" });
-    expect(lowered.knownViolations.recall?.[0]).toMatchObject({
-      at: { L: { statements: 2, vmSteps: 4000 } },
-      lowered: [
-        { tier: "L", measure: "vmSteps", from: 9000, to: 4000, issue: "#699", reason: "reads one hotspot again" },
-      ],
+    expect((at(raised) as { L: unknown[] }).L.at(-1)).toEqual({
+      to: { vmSteps: 9000 },
+      issue: "#659",
+      reason: "reads every hotspot",
     });
+    // Down the same way (#699 card 3c): inside the band the ceiling stays, beyond it a lowering needs a reason, and the
+    // raise before it stays in the log.
+    const back = raised.knownViolations;
+    expect(at(recordCeilings(report({ lVmSteps: 8900 }), back))).toEqual(at(raised));
+    expect(recordCeilings(report(), back).refusals).toHaveLength(1);
+    const lowered = recordCeilings(report(), back, { reason: "reads one hotspot again", issue: "#699" });
+    expect((at(lowered) as { L: unknown[] }).L).toEqual([
+      { to: { executions: 2, vmSteps: 4000 }, issue: "#659", reason: "the hotspot scan" },
+      { to: { vmSteps: 9000 }, issue: "#659", reason: "reads every hotspot" },
+      { to: { vmSteps: 4000 }, issue: "#699", reason: "reads one hotspot again" },
+    ]);
   });
 
   it("reads the JSON block of a timestamped job log and the case tables of an older log", () => {

@@ -1,89 +1,86 @@
 #!/usr/bin/env node
-// Fails when a record file moves without a record: packages/storage/bench/work-baseline.json (test:work), the known
-// violations' ceilings in packages/storage/bench/scale-known-violations.json (the scale bench) and
-// packages/storage/bench/read-budget-known-growth.json (read-budgets.test.ts). The rule is lib/work-gates.mjs,
-// ledgerProblems:
+// R2 and R3 of the work ledgers (docs/testing.md, "讀取工作量"): packages/storage/bench/work-baseline.json (test:work),
+// scale-known-violations.json (the scale bench) and read-budget-known-growth.json (read-budgets.test.ts). Each file is
+// a table of sequences, each an ordered, append-only log of events (lib/ledger.mjs); the head is held to two rules, and
+// R1, the measured value against B, is the bench's own step.
 //
-// - The head must be well formed as its readers take it (recordFileProblems, the function readBaseline and
-//   readKnownViolations refuse a file with): every value and every record's from and to a non-negative integer, so a
-//   quoted number cannot widen a band through string concatenation; one entry per case and gate, with an issue and a
-//   note; a ceiling records only the measures its gate compares. These rules bind the head only.
-// - Each file is a ledger, and the head is judged against every version since the base: the base's own, and that of
-//   every commit that descends from the base and changes the file (merges that differ from any parent included), a
-//   commit without the file counting as an empty one. An older version passed the rules of its day, so a stricter rule
-//   added since does not leave it out: its values and records are read one by one as counts (nothing converted), and
-//   only a version that is not JSON is left out (the count is printed). A base that is not JSON fails: nothing says
-//   what the change started from (red team gates round 6, H1); on main revert the commit that broke it. The base's
-//   records are read raw (item and measure, from, to), not by today's rules (round 8, M1).
-// - A key's head value is compared with the lowest value it had in any of those versions, and a value above that
-//   lowest one's band needs `raised` records { measure, from, to, issue, reason } the base did not have, carrying it
-//   there step by step; so within one push neither a second commit, a merge, a removal and re-add nor a retire and revive can make a
-//   raise its own base (several pushes to main are judged one after the other: docs/testing.md). A failure names the record that would carry it. `from` bounds a record's start from above (a
-//   record cannot claim a smaller raise than the value made), not from below.
-// - What is guaranteed is the target branch's value: every value above its band at the base carries a record. Only
-//   descendants of the base count, so a pull request's merge, that merge pushed to main, and a branch after it merges
-//   its target see the target's value, not a lower one the branch reached on the way; a branch's own push check sees
-//   those too, but a branch that lowers a value and raises it back is guaranteed nothing more (red team gates round 6,
-//   M1).
-// - Records added since the base, and every `retired` entry, are append-only, so the head carries every record of its
-//   own history and a record added later repairs a raise pushed without one (history is never rewritten); a record
-//   may only be corrected by narrowing it (the same measure and to, a higher from). A record the base already had
-//   explains nothing and may go; records of one step are counted, so a second one with its own reason is new. A baseline case that leaves needs a `retired` entry, a measure
-//   cannot disappear, and every pending mark of the checked-out baseline must hold now (pendingProblems).
+// - R3, the shape (lib/work-gates.mjs, LEDGER_FILES): the head is valid JSON, every log holds well formed events (counts
+//   for counts, hashes for `result` and `(fixture)`, an issue and a reason each) and no two events of a log are equal,
+//   so a copy of an old event cannot authorize its value again. One pass, O(events).
+// - R2, the history: for every ancestor version A of HEAD (`git rev-list --full-history`) and every sequence s, log_A(s)
+//   is a subsequence of log_HEAD(s) (events equal as canonical JSON): the two-pointer match, O(|A| + |HEAD|) per
+//   sequence and version. The versions are the distinct blobs of the file, read with one `git cat-file --batch`, so the
+//   cost is O(D x S) for D distinct versions of S sequences. No base is chosen, so no commit, merge, squash or push
+//   shape picks one: a value that differs from an ancestor's is the last event of its log, and that event is one no
+//   ancestor had (docs/testing.md has the proof and what it does not cover).
+// - The format before the ledger (`raised` and `lowered` records) is ignored for the ancestors of the epoch, the
+//   commits that first held a file in the ledger format. An older-format version that is not one (a branch that forked
+//   before the migration and merged after it) is converted: every record's reason must be an event of the head's log,
+//   or the branch's records would be dropped by taking the line's file.
+// - A shallow clone fails: the ancestors are not there to judge. CI fetches the full history.
+// - Every pending mark of the checked-out baseline must hold now (pendingProblems).
 //
-// `read-paths.bench.mjs --work --update-baseline` and `scale-compare.mjs --record-ceilings` write the records. The base
-// must be in the clone: a shallow checkout fails. What only review guards (the tolerances, the gates' measures, the
-// test:work arguments): docs/testing.md, "讀取工作量".
-// Usage: node scripts/check-work-baseline.mjs --merge-base-with <git ref> | --base <git ref>
-//          [--repo <directory>]
-//        node scripts/check-work-baseline.mjs --base-file <path> [--head-file <path>]   (two baseline files)
+// `read-paths.bench.mjs --work --update-baseline` and `scale-compare.mjs --record-ceilings` append the events.
+// Usage: node scripts/check-work-baseline.mjs [--repo <directory>]
 import { execFileSync } from "node:child_process";
 import console from "node:console";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repositoryRoot = resolve(fileURLToPath(import.meta.url), "../..");
-const BASELINE = "packages/storage/bench/work-baseline.json";
-const CEILINGS = "packages/storage/bench/scale-known-violations.json";
-const GROWTH = "packages/storage/bench/read-budget-known-growth.json";
 
 async function gates() {
-  return import(pathToFileURL(resolve(repositoryRoot, "packages/storage/bench/lib/work-gates.mjs")).href);
+  const bench = resolve(repositoryRoot, "packages/storage/bench/lib");
+  return {
+    ...(await import(pathToFileURL(resolve(bench, "work-gates.mjs")).href)),
+    ...(await import(pathToFileURL(resolve(bench, "ledger.mjs")).href)),
+  };
 }
 
-/**
- * The problems of baseline `head` against baseline `base`, its pending marks included; an empty list passes. `clock`
- * defaults to this checkout's version.
- */
-export async function checkWorkBaseline(base, head, clock) {
-  const { ledgerProblems, pendingProblems, workClock } = await gates();
-  return [
-    ...ledgerProblems("baseline", [{ label: "base", file: base }], head),
-    ...pendingProblems(head, clock ?? workClock(repositoryRoot)),
-  ];
-}
-
-function git(repo, args) {
+function git(repo, args, input) {
   return execFileSync("git", args, {
     cwd: repo,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
+    encoding: input === "buffer" ? "buffer" : "utf8",
+    maxBuffer: 1024 * 1024 * 1024,
     stdio: ["ignore", "pipe", "pipe"],
   });
 }
 
-/** The file at `commit`, parsed; `empty` where that commit does not have it, undefined where it is not JSON. */
-function fileAt(repo, commit, path, empty) {
-  let text;
-  try {
-    text = git(repo, ["show", `${commit}:${path}`]);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/does not exist|exists on disk, but not in/.test(message)) return empty;
-    throw new Error(`Could not read ${path} at ${commit}: ${message}`, { cause: error });
+/** Runs `git <args>` with `lines` on its stdin; the output as a buffer. */
+function gitWith(repo, args, lines) {
+  return execFileSync("git", args, {
+    cwd: repo,
+    input: `${lines.join("\n")}\n`,
+    maxBuffer: 1024 * 1024 * 1024,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+}
+
+/** The blob id of each `<commit>:<path>` spec, null where the commit has no such file: one `cat-file --batch-check`. */
+function blobIds(repo, specs) {
+  const lines = gitWith(repo, ["cat-file", "--batch-check"], specs).toString("utf8").split("\n");
+  return new Map(
+    specs.map((spec, index) => [spec, /^[0-9a-f]{40,64} blob /.test(lines[index]) ? lines[index].split(" ")[0] : null]),
+  );
+}
+
+/** The text of each blob id: one `cat-file --batch`, each entry `<id> blob <size>\n<content>\n`. */
+function blobTexts(repo, ids) {
+  const out = gitWith(repo, ["cat-file", "--batch"], ids);
+  const texts = new Map();
+  let at = 0;
+  for (const id of ids) {
+    const end = out.indexOf(10, at);
+    const size = Number(out.toString("utf8", at, end).split(" ")[2]);
+    texts.set(id, out.toString("utf8", end + 1, end + 1 + size));
+    at = end + 1 + size + 1;
   }
+  return texts;
+}
+
+/** `text` parsed, or undefined where it is not JSON (a syntax error, a BOM). */
+function parse(text) {
   try {
     return JSON.parse(text);
   } catch {
@@ -92,82 +89,129 @@ function fileAt(repo, commit, path, empty) {
 }
 
 /**
- * Each commit that descends from `bottom` and leads to HEAD and changes `path`, merges that differ from any parent
- * included.
+ * The problems of one ledger file (a LEDGER_FILES entry) at the head of `repo`, and what was judged. The versions of
+ * the file are its distinct blobs over the commits `git rev-list --full-history` lists for its path.
  */
-function changes(repo, bottom, path) {
-  const listed = git(repo, [
-    "rev-list",
-    "--full-history",
-    "--ancestry-path",
-    "--reverse",
-    `${bottom}..HEAD`,
-    "--",
-    path,
-  ]);
-  return listed.split("\n").filter(Boolean);
+function judge(repo, layout, { historyProblems, legacyProblems }) {
+  const { path } = layout;
+  const commits = git(repo, ["rev-list", "--full-history", "--parents", "HEAD", "--", path])
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [commit, ...parents] = line.split(" ");
+      return { commit, parents };
+    });
+  const specs = [
+    `HEAD:${path}`,
+    ...new Set(commits.flatMap(({ commit, parents }) => [commit, ...parents].map((id) => `${id}:${path}`))),
+  ];
+  const ids = blobIds(repo, specs);
+  const texts = blobTexts(repo, [...new Set([...ids.values()].filter(Boolean))]);
+  const formats = new Map();
+  const files = new Map();
+  for (const [id, text] of texts) {
+    const file = parse(text);
+    files.set(id, file);
+    formats.set(id, file === undefined ? "unreadable" : layout.isLegacy(file) ? "legacy" : "ledger");
+  }
+  const formatAt = (commit) => {
+    const id = ids.get(`${commit}:${path}`);
+    return id ? formats.get(id) : "absent";
+  };
+  const headId = ids.get(`HEAD:${path}`);
+  const headFormat = headId ? formats.get(headId) : "absent";
+  if (headFormat === "unreadable") return { problems: [`${path} at HEAD: not JSON`], head: undefined };
+  if (headFormat === "legacy")
+    return {
+      problems: [`${path} at HEAD: still in the format before the ledger; migrate it (docs/testing.md, "讀取工作量")`],
+      head: undefined,
+    };
+  const headFile = headId ? files.get(headId) : undefined;
+  const malformed = headFile === undefined ? [] : layout.problems(headFile);
+  if (malformed.length > 0)
+    return { problems: malformed.map((problem) => `${path} at HEAD: ${problem}`), head: headFile };
+  const headSequences = layout.sequences(headFile);
+
+  // The epoch: a commit that holds the file in the ledger format with no ledger parent. Its ancestors are the
+  // migration's own history, in a format no record of the head can be compared with.
+  const epochs = commits
+    .filter(
+      ({ commit, parents }) =>
+        formatAt(commit) === "ledger" && parents.every((parent) => formatAt(parent) !== "ledger"),
+    )
+    .map(({ commit }) => commit);
+  const beforeEpoch = new Set(
+    epochs.length > 0
+      ? git(repo, ["rev-list", ...epochs])
+          .split("\n")
+          .filter(Boolean)
+      : [],
+  );
+
+  const ledgerVersions = new Map();
+  const legacyVersions = new Map();
+  let ignored = 0;
+  let unreadable = 0;
+  for (const { commit } of commits) {
+    const id = ids.get(`${commit}:${path}`);
+    const format = id ? formats.get(id) : "absent";
+    if (format === "unreadable") unreadable += 1;
+    else if (format === "legacy") {
+      if (beforeEpoch.has(commit)) ignored += 1;
+      else if (!legacyVersions.has(id)) legacyVersions.set(id, commit.slice(0, 10));
+    } else if (format === "ledger" && id !== headId && !ledgerVersions.has(id))
+      ledgerVersions.set(id, { label: commit.slice(0, 10), sequences: layout.sequences(files.get(id)) });
+  }
+  const problems = [
+    ...historyProblems([...ledgerVersions.values()], headSequences),
+    ...[...legacyVersions].flatMap(([id, label]) =>
+      legacyProblems(layout.legacyRecords(files.get(id)), headSequences).map((problem) => `${problem} (at ${label})`),
+    ),
+  ].map((problem) => `${path} at HEAD: ${problem}`);
+  return {
+    problems,
+    head: headFile,
+    summary: `${path}: ${ledgerVersions.size} earlier version(s) judged, ${legacyVersions.size} of the earlier format converted and judged, ${ignored} of the earlier format ignored (before the epoch), ${unreadable} left out as not JSON`,
+  };
 }
 
-/** The problems of each file's head against its every version since `bottom` (lib/work-gates.mjs, ledgerProblems). */
-async function checkHistory(repo, bottom) {
-  const { ledgerProblems } = await gates();
-  const files = [
-    { path: BASELINE, kind: "baseline", empty: { cases: {} } },
-    { path: CEILINGS, kind: "ceilings", empty: {} },
-    { path: GROWTH, kind: "ceilings", empty: {} },
-  ];
+/** The problems of the three ledger files at HEAD of `repo`, and one summary line each. */
+export async function checkWorkLedgers(repo) {
+  const library = await gates();
+  if (git(repo, ["rev-parse", "--is-shallow-repository"]).trim() === "true")
+    return {
+      problems: [
+        "the clone is shallow, so the ancestor versions of the ledgers are not there to judge; fetch the full history (CI: fetch-depth: 0)",
+      ],
+      summaries: [],
+    };
   const problems = [];
-  let versions = 0;
-  let leftOut = 0;
-  for (const { path, kind, empty } of files) {
-    const history = [bottom, ...changes(repo, bottom, path)].map((commit) => ({
-      label: commit.slice(0, 10),
-      file: fileAt(repo, commit, path, empty),
-    }));
-    versions += history.length;
-    leftOut += history.slice(1).filter((version) => version.file === undefined).length;
-    const head = fileAt(repo, "HEAD", path, empty);
-    for (const problem of head === undefined ? ["not JSON"] : ledgerProblems(kind, history, head))
-      problems.push(`${path} at HEAD: ${problem}`);
+  const summaries = [];
+  for (const layout of library.LEDGER_FILES) {
+    const result = judge(repo, layout, library);
+    problems.push(...result.problems);
+    if (result.summary) summaries.push(result.summary);
+    if (layout === library.LEDGER_FILES[0] && result.head !== undefined && result.problems.length === 0)
+      problems.push(
+        ...library
+          .pendingProblems(result.head, library.workClock(repo))
+          .map((problem) => `${layout.path} at HEAD: ${problem}`),
+      );
   }
-  return { problems, versions, leftOut };
+  return { problems, summaries };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const valueOf = (flag) => {
-    const index = args.indexOf(flag);
-    return index >= 0 ? args[index + 1] : undefined;
-  };
-  const repo = resolve(valueOf("--repo") ?? repositoryRoot);
-  const target = valueOf("--merge-base-with");
-  const baseRef = valueOf("--base");
-  const baseFile = valueOf("--base-file");
-  if ([target, baseRef, baseFile].filter((value) => value !== undefined).length !== 1) {
-    console.error(
-      "Usage: check-work-baseline.mjs --merge-base-with <git ref> | --base <git ref> [--repo <directory>] | --base-file <path> [--head-file <path>]",
-    );
+  if (args.length > 0 && !(args.length === 2 && args[0] === "--repo")) {
+    console.error("Usage: check-work-baseline.mjs [--repo <directory>]");
     process.exit(2);
   }
-  const { pendingProblems, workClock } = await gates();
-  const clock = workClock(repo);
-  let problems;
-  let against;
-  if (baseFile !== undefined) {
-    const head = JSON.parse(readFileSync(valueOf("--head-file") ?? resolve(repo, BASELINE), "utf8"));
-    problems = await checkWorkBaseline(JSON.parse(readFileSync(baseFile, "utf8")), head, clock);
-    against = baseFile;
-  } else {
-    const bottom = git(
-      repo,
-      target === undefined ? ["rev-parse", "--verify", `${baseRef}^{commit}`] : ["merge-base", "HEAD", target],
-    ).trim();
-    const history = await checkHistory(repo, bottom);
-    const pending = pendingProblems(fileAt(repo, "HEAD", BASELINE, { cases: {} }) ?? { cases: {} }, clock);
-    problems = [...history.problems, ...pending.map((problem) => `${BASELINE} at HEAD: ${problem}`)];
-    against = `${history.versions - history.leftOut} version(s) judged since ${bottom.slice(0, 10)}${target === undefined ? "" : ` (merge base with ${target})`}, ${history.leftOut} left out as not JSON`;
-  }
+  const { problems, summaries } = await checkWorkLedgers(resolve(args[1] ?? repositoryRoot));
   for (const problem of problems) console.error(`FAIL ${problem}`);
   if (problems.length > 0) process.exitCode = 1;
-  else console.log(`Work baseline and ceiling changes all carry a record (${against}).`);
+  else {
+    for (const summary of summaries) console.log(summary);
+    console.log("Work ledgers: every ancestor version's logs are held by the head, and every log is well formed.");
+  }
 }

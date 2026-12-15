@@ -6,33 +6,39 @@
       "issue": "#659",
       "note": "Text scan over stored Session text; moves to the search projector",
       "at": {
-        "M": {
-          "statements": 3,
-          "vmSteps": 6477052
-        },
-        "L": {
-          "statements": 3,
-          "vmSteps": 32368453
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 2,
-          "to": 3,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 2,
-          "to": 3,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 3
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 6477052
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 3
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 32368453
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "rows",
@@ -40,31 +46,25 @@
       "issue": "#659",
       "note": "Text scan over stored Session text; moves to the search projector",
       "at": {
-        "M": {
-          "rows": 3304
-        },
-        "L": {
-          "rows": 16397
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "rows",
-          "from": 3294,
-          "to": 3304,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "rows",
-          "from": 16387,
-          "to": 16397,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "rows": 3304
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 16397
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          }
+        ]
+      }
     }
   ],
   "graph (first page)": [
@@ -74,81 +74,69 @@
       "issue": "#649",
       "note": "Distinct file count is derived by scanning every Session's changed files; session_paths in Phase 2",
       "at": {
-        "M": {
-          "statements": 30,
-          "vmSteps": 692592
-        },
-        "L": {
-          "statements": 30,
-          "vmSteps": 3033165
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 10,
-          "to": 24,
-          "issue": "#649",
-          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 10,
-          "to": 24,
-          "issue": "#649",
-          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
-        },
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 24,
-          "to": 25,
-          "issue": "#649",
-          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
-        },
-        {
-          "tier": "M",
-          "measure": "vmSteps",
-          "from": 692592,
-          "to": 707998,
-          "issue": "#649",
-          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 24,
-          "to": 25,
-          "issue": "#649",
-          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
-        },
-        {
-          "tier": "L",
-          "measure": "vmSteps",
-          "from": 3033040,
-          "to": 3109773,
-          "issue": "#649",
-          "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
-        },
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 24,
-          "to": 30,
-          "issue": "#659",
-          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 25,
-          "to": 30,
-          "issue": "#659",
-          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 24
+            },
+            "issue": "#649",
+            "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
+          },
+          {
+            "to": {
+              "executions": 25,
+              "vmSteps": 707998
+            },
+            "issue": "#649",
+            "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
+          },
+          {
+            "to": {
+              "executions": 30
+            },
+            "issue": "#659",
+            "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 692592
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 24
+            },
+            "issue": "#649",
+            "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
+          },
+          {
+            "to": {
+              "executions": 25,
+              "vmSteps": 3109773
+            },
+            "issue": "#649",
+            "reason": "graph (first page): one more statement lists the scope's Knowledge whose Session lies outside the scope (graph red team r2 M1, 24 -> 25 statements, equal at M and L); it examines the scope's attached Knowledge once, as the first page's totals do (phase 2)"
+          },
+          {
+            "to": {
+              "executions": 30
+            },
+            "issue": "#659",
+            "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 3033165
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "aggregated",
@@ -156,12 +144,24 @@
       "issue": "#659",
       "note": "Graph totals: COUNT(*) of the project's live Sessions with their changed-file sum and COUNT(*) over the DISTINCT (project, file) pairs of those Sessions, plus the Knowledge, Evidence and link totals. 11,663 rows at S, 24,251 at M, 50,523 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 24251
-        },
-        "L": {
-          "aggregatedRows": 50523
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 24251
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 50523
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -172,14 +172,26 @@
       "issue": "#649",
       "note": "A file node's Sessions are found by scanning the project's live Sessions (json_each over changed files), the window graph.pathSearch.scan (maxScannedSessions, removedIn P2-6e: session_paths makes them an index range).",
       "at": {
-        "M": {
-          "statements": 12,
-          "vmSteps": 306293
-        },
-        "L": {
-          "statements": 12,
-          "vmSteps": 1530275
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 12,
+              "vmSteps": 306293
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 12,
+              "vmSteps": 1530275
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -189,12 +201,24 @@
       "onlyAt": "L",
       "note": "Same scan window graph.pathSearch.scan (removedIn P2-6e). Measured on the bench query (complete in 2 steps at every tier, 12 statements): rows 10 at S, 15 at M, 27 at L; the only growing statement is file -> Sessions, returning the Sessions that changed the file (2 / 7 / 19) after scanning 981 / 3,921 / 19,601 live Sessions. The removal at S/M in e1778c7a was premature.",
       "at": {
-        "M": {
-          "rows": 15
-        },
-        "L": {
-          "rows": 27
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 15
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 27
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -203,12 +227,24 @@
       "issue": "#659",
       "note": "The scan-cost count liveSessionCount, SELECT COUNT(*) over the project's live Sessions. 981 rows at S, 3,921 at M, 19,601 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 3921
-        },
-        "L": {
-          "aggregatedRows": 19601
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 3921
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 19601
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -219,14 +255,26 @@
       "issue": "#658",
       "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2",
       "at": {
-        "M": {
-          "statements": 9,
-          "vmSteps": 237541
-        },
-        "L": {
-          "statements": 10,
-          "vmSteps": 1100078
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 9,
+              "vmSteps": 237541
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 10,
+              "vmSteps": 1100078
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -235,12 +283,24 @@
       "issue": "#658",
       "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2",
       "at": {
-        "M": {
-          "rows": 2728
-        },
-        "L": {
-          "rows": 10769
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 2728
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 10769
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -249,12 +309,24 @@
       "issue": "#659",
       "note": "Pending outstanding items per source Session of the file's Sessions, COUNT(*) per listed Session (the json_each list, GROUP BY ids.rowid); grows with the Sessions that touched the hot file. 132 rows at S, 504 at M, 2,549 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 504
-        },
-        "L": {
-          "aggregatedRows": 2549
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 504
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 2549
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -265,33 +337,39 @@
       "issue": "#658",
       "note": "Same cause as the rows entry: the first read loads the path's whole history, so its time follows the rows (4x from S to M). Re-added after removal at L: at M the 2x gate fails on the base of MF5 too (c34687f5: p90 3.49, 5.50 and 6.02 ms at M against 1.13 at S); session_paths in Phase 2",
       "at": {
-        "M": {
-          "statements": 8,
-          "vmSteps": 34311
-        },
-        "L": {
-          "statements": 8,
-          "vmSteps": 68325
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "vmSteps",
-          "from": 33310,
-          "to": 34311,
-          "issue": "#659",
-          "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines: +251 at S, +1,001 at M and +2,002 at L, in step with the big project's Knowledge; statements, rows and bytes unchanged. The work bench case \"weighted appliesTo scan\" records the same +1 per row. Measured in CI (Scale bench) on the merge."
-        },
-        {
-          "tier": "L",
-          "measure": "vmSteps",
-          "from": 66323,
-          "to": 68325,
-          "issue": "#659",
-          "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines: +251 at S, +1,001 at M and +2,002 at L, in step with the big project's Knowledge; statements, rows and bytes unchanged. The work bench case \"weighted appliesTo scan\" records the same +1 per row. Measured in CI (Scale bench) on the merge."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "vmSteps": 34311
+            },
+            "issue": "#659",
+            "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines: +251 at S, +1,001 at M and +2,002 at L, in step with the big project's Knowledge; statements, rows and bytes unchanged. The work bench case \"weighted appliesTo scan\" records the same +1 per row. Measured in CI (Scale bench) on the merge."
+          },
+          {
+            "to": {
+              "executions": 8
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "vmSteps": 68325
+            },
+            "issue": "#659",
+            "reason": "mcp-a round 5 (merged into the integration line): the Knowledge appliesTo scan tests a row for a stored list with octet_length(applies_to_json) <> 2 (hasAppliesToSql), which reads only the record header, instead of applies_to_json <> '[]', which reads every overflow page of a long list. One more VM opcode per Knowledge row the scan examines: +251 at S, +1,001 at M and +2,002 at L, in step with the big project's Knowledge; statements, rows and bytes unchanged. The work bench case \"weighted appliesTo scan\" records the same +1 per row. Measured in CI (Scale bench) on the merge."
+          },
+          {
+            "to": {
+              "executions": 8
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "rows",
@@ -299,12 +377,24 @@
       "issue": "#658",
       "note": "Whole file history is loaded and filtered in memory; session_paths in Phase 2",
       "at": {
-        "M": {
-          "rows": 1005
-        },
-        "L": {
-          "rows": 2005
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 1005
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 2005
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -315,14 +405,26 @@
       "issue": "#658",
       "note": "Aggregates changed_files_json of every Session; session_paths in Phase 2",
       "at": {
-        "M": {
-          "statements": 3,
-          "vmSteps": 31581809
-        },
-        "L": {
-          "statements": 3,
-          "vmSteps": 143417268
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 3,
+              "vmSteps": 31581809
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 3,
+              "vmSteps": 143417268
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -333,14 +435,26 @@
       "issue": "#658",
       "note": "Aggregates changed_files_json of the range; session_paths in Phase 2",
       "at": {
-        "M": {
-          "statements": 3,
-          "vmSteps": 777722
-        },
-        "L": {
-          "statements": 3,
-          "vmSteps": 3721311
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 3,
+              "vmSteps": 777722
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 3,
+              "vmSteps": 3721311
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -349,23 +463,25 @@
       "issue": "#658",
       "note": "Aggregates changed_files_json of the range; session_paths in Phase 2",
       "at": {
-        "M": {
-          "rows": 120
-        },
-        "L": {
-          "rows": 116
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "rows",
-          "from": 118,
-          "to": 120,
-          "issue": "#659",
-          "reason": "rows 118 -> 120 (1.017x) at M (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "rows": 120
+            },
+            "issue": "#659",
+            "reason": "rows 118 -> 120 (1.017x) at M (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 116
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
+      }
     }
   ],
   "timeline (month)": [
@@ -375,33 +491,39 @@
       "issue": "#659",
       "note": "Reads every Session of the range up to the 2,000 window; the first page's Session source and completedAfterRange also check the effective start of each Session completed after the range (bench:timeline-range-in-history-vmsteps)",
       "at": {
-        "M": {
-          "statements": 94,
-          "vmSteps": 107290
-        },
-        "L": {
-          "statements": 214,
-          "vmSteps": 381037
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 91,
-          "to": 94,
-          "issue": "#659",
-          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 211,
-          "to": 214,
-          "issue": "#659",
-          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 94
+            },
+            "issue": "#659",
+            "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 107290
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 214
+            },
+            "issue": "#659",
+            "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 381037
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "rows",
@@ -409,12 +531,24 @@
       "issue": "#659",
       "note": "Reads every Session of the range up to the 2,000 window (rows 170 at S, 557 at M, 641 at L): one row per listed Session and event, bounded by the page and the range. The per-Session link read that grew the executions is gone since timeline round 1 (one anchored read per page).",
       "at": {
-        "M": {
-          "rows": 557
-        },
-        "L": {
-          "rows": 641
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 557
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 641
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -423,12 +557,24 @@
       "issue": "#659",
       "note": "Range totals recomputed on read: per-day COUNT(*) of the range's Sessions and COUNT(*) of the range's Knowledge. 124 rows at S, 501 at M, 2,507 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 501
-        },
-        "L": {
-          "aggregatedRows": 2507
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 501
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 2507
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -439,14 +585,26 @@
       "issue": "#654",
       "note": "Recomputed on read over a 200-source window per kind",
       "at": {
-        "M": {
-          "statements": 236,
-          "vmSteps": 8158188
-        },
-        "L": {
-          "statements": 258,
-          "vmSteps": 8072382
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 236,
+              "vmSteps": 8158188
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 258,
+              "vmSteps": 8072382
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -455,12 +613,24 @@
       "issue": "#654",
       "note": "Recomputed on read over a 200-source window per kind",
       "at": {
-        "M": {
-          "rows": 12671
-        },
-        "L": {
-          "rows": 20905
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 12671
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 20905
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -469,12 +639,24 @@
       "issue": "#659",
       "note": "COUNT(*) of the Knowledge pages of tracked projects. 110 rows at S, 420 at M, 2,054 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 420
-        },
-        "L": {
-          "aggregatedRows": 2054
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 420
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 2054
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -485,33 +667,39 @@
       "issue": "#659",
       "note": "Counts recomputed on read",
       "at": {
-        "M": {
-          "statements": 5,
-          "vmSteps": 921591
-        },
-        "L": {
-          "statements": 5,
-          "vmSteps": 4611423
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 4,
-          "to": 5,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 4,
-          "to": 5,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 5
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 921591
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 5
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 4611423
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "aggregated",
@@ -519,12 +707,24 @@
       "issue": "#659",
       "note": "Counts recomputed on read: COUNT(*) of tracked projects, of live Sessions and of their work events. 53,997 rows at S, 215,873 at M, 1,079,486 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 215873
-        },
-        "L": {
-          "aggregatedRows": 1079486
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 215873
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 1079486
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -535,14 +735,26 @@
       "issue": "#620",
       "note": "Page freshness derived per page on read",
       "at": {
-        "M": {
-          "statements": 445,
-          "vmSteps": 12339638
-        },
-        "L": {
-          "statements": 2109,
-          "vmSteps": 289815255
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 445,
+              "vmSteps": 12339638
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 2109,
+              "vmSteps": 289815255
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -551,12 +763,24 @@
       "issue": "#620",
       "note": "Page freshness derived per page on read",
       "at": {
-        "M": {
-          "rows": 20094
-        },
-        "L": {
-          "rows": 100240
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 20094
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 100240
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -568,14 +792,26 @@
       "onlyAt": "L",
       "note": "The delete confirmation's version count, SELECT COUNT(*) over the page's versions in idx_knowledge_page_versions_list: one row back, about 3 VM steps per version (93 at S with 10 versions, 663 at L with 200; within the growth limit at M). It runs only when a person presses Delete, and the list no longer reads it. Surfaced when the versions stream met the integration line's VM-step growth gate. Phase 3: a per-page version count kept with the versions.",
       "at": {
-        "L": {
-          "statements": 4,
-          "vmSteps": 663
-        },
-        "M": {
-          "statements": 4,
-          "vmSteps": 213
-        }
+        "L": [
+          {
+            "to": {
+              "executions": 4,
+              "vmSteps": 663
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "M": [
+          {
+            "to": {
+              "executions": 4,
+              "vmSteps": 213
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -584,12 +820,24 @@
       "issue": "#659",
       "note": "The delete confirmation's version count: COUNT(*) of the page's versions (the synthetic page gains versions with the tier). 10 rows at S, 50 at M, 200 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 50
-        },
-        "L": {
-          "aggregatedRows": 200
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 50
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 200
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -600,14 +848,26 @@
       "issue": "#620",
       "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework",
       "at": {
-        "M": {
-          "statements": 12,
-          "vmSteps": 209021
-        },
-        "L": {
-          "statements": 12,
-          "vmSteps": 1027901
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 12,
+              "vmSteps": 209021
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 12,
+              "vmSteps": 1027901
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -616,12 +876,24 @@
       "issue": "#620",
       "note": "Reads version bodies and the late-Session window; moved from P1-6 to Phase 3 with the page context rework",
       "at": {
-        "M": {
-          "rows": 4048
-        },
-        "L": {
-          "rows": 19728
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 4048
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 19728
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -632,49 +904,53 @@
       "issue": "#659",
       "note": "Several derived reads recomputed per call",
       "at": {
-        "M": {
-          "statements": 209,
-          "vmSteps": 4659802
-        },
-        "L": {
-          "statements": 529,
-          "vmSteps": 105463323
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 202,
-          "to": 203,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 522,
-          "to": 523,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 203,
-          "to": 209,
-          "issue": "#699",
-          "reason": "#699 card 4: work_get_context's pending request block reads the open report synthesis and metadata backfill requests by keyset (readRequestPage): per table 4 seeks, (the project, no project) x (pending, processing), through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests: 8 - 2 = +6 executions per call, the same at every tier, not growth. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, #699 card 3c); the synthetic file's requests are all completed, so the seeks return no row and rows stay at the ceiling. Derived from the statements; the work baseline measures the same +6 executions for every scoped getContext case (Node 26.14.0)."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 523,
-          "to": 529,
-          "issue": "#699",
-          "reason": "#699 card 4: work_get_context's pending request block reads the open report synthesis and metadata backfill requests by keyset (readRequestPage): per table 4 seeks, (the project, no project) x (pending, processing), through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests: 8 - 2 = +6 executions per call, the same at every tier, not growth. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, #699 card 3c); the synthetic file's requests are all completed, so the seeks return no row and rows stay at the ceiling. Derived from the statements; the work baseline measures the same +6 executions for every scoped getContext case (Node 26.14.0)."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 203
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "executions": 209
+            },
+            "issue": "#699",
+            "reason": "#699 card 4: work_get_context's pending request block reads the open report synthesis and metadata backfill requests by keyset (readRequestPage): per table 4 seeks, (the project, no project) x (pending, processing), through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests: 8 - 2 = +6 executions per call, the same at every tier, not growth. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, #699 card 3c); the synthetic file's requests are all completed, so the seeks return no row and rows stay at the ceiling. Derived from the statements; the work baseline measures the same +6 executions for every scoped getContext case (Node 26.14.0)."
+          },
+          {
+            "to": {
+              "vmSteps": 4659802
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 523
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "executions": 529
+            },
+            "issue": "#699",
+            "reason": "#699 card 4: work_get_context's pending request block reads the open report synthesis and metadata backfill requests by keyset (readRequestPage): per table 4 seeks, (the project, no project) x (pending, processing), through idx_report_synthesis_requests_list / idx_metadata_backfill_requests_scope, in place of one SELECT of the newest 100 requests: 8 - 2 = +6 executions per call, the same at every tier, not growth. The first pages end their lists, so no cursor is written and the database identity is not read (keysetScope, #699 card 3c); the synthetic file's requests are all completed, so the seeks return no row and rows stay at the ceiling. Derived from the statements; the work baseline measures the same +6 executions for every scoped getContext case (Node 26.14.0)."
+          },
+          {
+            "to": {
+              "vmSteps": 105463323
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "rows",
@@ -682,31 +958,25 @@
       "issue": "#659",
       "note": "Several derived reads recomputed per call",
       "at": {
-        "M": {
-          "rows": 24258
-        },
-        "L": {
-          "rows": 117371
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "rows",
-          "from": 24257,
-          "to": 24258,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "rows",
-          "from": 117370,
-          "to": 117371,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "rows": 24258
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 117371
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          }
+        ]
+      }
     },
     {
       "gate": "aggregated",
@@ -714,12 +984,24 @@
       "issue": "#659",
       "note": "COUNT(*) of search_chunks and of the FTS matches per term, plus the pending item, decision and Knowledge totals. Phase 3 counters, and a bounded match count for search. 50,888 rows at S, 203,328 at M, 1,016,231 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 203328
-        },
-        "L": {
-          "aggregatedRows": 1016231
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 203328
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 1016231
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -730,14 +1012,26 @@
       "issue": "#659",
       "note": "Ranking reads chunks and path references of every candidate",
       "at": {
-        "M": {
-          "statements": 30,
-          "vmSteps": 394160
-        },
-        "L": {
-          "statements": 30,
-          "vmSteps": 1915906
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 30,
+              "vmSteps": 394160
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 30,
+              "vmSteps": 1915906
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -746,12 +1040,24 @@
       "issue": "#659",
       "note": "Ranking reads chunks and path references of every candidate",
       "at": {
-        "M": {
-          "rows": 24081
-        },
-        "L": {
-          "rows": 118913
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 24081
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 118913
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -760,12 +1066,24 @@
       "issue": "#659",
       "note": "COUNT(*) of search_chunks and of the FTS matches per term. Phase 3 counters, and a bounded match count for search. 50,131 rows at S, 200,357 at M, 1,001,324 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 200357
-        },
-        "L": {
-          "aggregatedRows": 1001324
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 200357
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 1001324
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -776,65 +1094,69 @@
       "issue": "#658",
       "note": "Path postings read per call; session_paths in Phase 2",
       "at": {
-        "M": {
-          "statements": 7,
-          "vmSteps": 117741
-        },
-        "L": {
-          "statements": 9,
-          "vmSteps": 195777
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 4,
-          "to": 6,
-          "issue": "#659",
-          "reason": "executions 4 -> 6 (1.5x) at M (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
-          "measure": "vmSteps",
-          "from": 48920,
-          "to": 198004,
-          "issue": "#659",
-          "reason": "vmSteps 48,920 -> 198,004 (4.0x) at M (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 5,
-          "to": 8,
-          "issue": "#659",
-          "reason": "executions 5 -> 8 (1.6x) at L (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "measure": "vmSteps",
-          "from": 395550,
-          "to": 1034916,
-          "issue": "#659",
-          "reason": "vmSteps 395,550 -> 1,034,916 (2.6x) at L (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 6,
-          "to": 7,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 8,
-          "to": 9,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 7
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "executions": 6
+            },
+            "issue": "#659",
+            "reason": "executions 4 -> 6 (1.5x) at M (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+          },
+          {
+            "to": {
+              "vmSteps": 198004
+            },
+            "issue": "#659",
+            "reason": "vmSteps 48,920 -> 198,004 (4.0x) at M (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+          },
+          {
+            "to": {
+              "executions": 7,
+              "vmSteps": 117741
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 9
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "executions": 8
+            },
+            "issue": "#659",
+            "reason": "executions 5 -> 8 (1.6x) at L (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+          },
+          {
+            "to": {
+              "vmSteps": 1034916
+            },
+            "issue": "#659",
+            "reason": "vmSteps 395,550 -> 1,034,916 (2.6x) at L (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+          },
+          {
+            "to": {
+              "executions": 9,
+              "vmSteps": 195777
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "rows",
@@ -842,47 +1164,53 @@
       "issue": "#658",
       "note": "Path postings read per call; session_paths in Phase 2",
       "at": {
-        "M": {
-          "rows": 2558
-        },
-        "L": {
-          "rows": 4288
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "rows",
-          "from": 374,
-          "to": 2557,
-          "issue": "#659",
-          "reason": "rows 374 -> 2,557 (6.8x) at M (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "L",
-          "measure": "rows",
-          "from": 1202,
-          "to": 4287,
-          "issue": "#659",
-          "reason": "rows 1,202 -> 4,287 (3.6x) at L (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
-        },
-        {
-          "tier": "M",
-          "measure": "rows",
-          "from": 2557,
-          "to": 2558,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "rows",
-          "from": 4287,
-          "to": 4288,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "rows": 2558
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "rows": 2557
+            },
+            "issue": "#659",
+            "reason": "rows 374 -> 2,557 (6.8x) at M (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at M the measured Session (refs.sessionIds[0], s-0-2000) has a path 1,239 other Sessions share, and 1,456 Sessions share one of its paths (R2: at most 80 and 191), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+          },
+          {
+            "to": {
+              "rows": 2558
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 4288
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "rows": 4287
+            },
+            "issue": "#659",
+            "reason": "rows 1,202 -> 4,287 (3.6x) at L (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3. The cause, measured: at L the measured Session (refs.sessionIds[0], s-0-10000) has a path 2,320 other Sessions share, and 3,356 Sessions share one of its paths (R2: at most 111 and 608), so getRelatedWork reads that many more candidate rows. The wide Session is not it: at M, cutting it to 20 files measures the same values."
+          },
+          {
+            "to": {
+              "rows": 4288
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     }
   ],
   "report (year)": [
@@ -892,33 +1220,39 @@
       "issue": "#659",
       "note": "Aggregates every Session of the year up to the 200 window",
       "at": {
-        "M": {
-          "statements": 18,
-          "vmSteps": 10936795
-        },
-        "L": {
-          "statements": 18,
-          "vmSteps": 50309166
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 17,
-          "to": 18,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 17,
-          "to": 18,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 18
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 10936795
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 18
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 50309166
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "rows",
@@ -926,31 +1260,25 @@
       "issue": "#659",
       "note": "Aggregates every Session of the year up to the 200 window",
       "at": {
-        "M": {
-          "rows": 7294
-        },
-        "L": {
-          "rows": 27065
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "rows",
-          "from": 7277,
-          "to": 7294,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "rows",
-          "from": 27048,
-          "to": 27065,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "rows": 7294
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 27065
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          }
+        ]
+      }
     },
     {
       "gate": "aggregated",
@@ -958,12 +1286,24 @@
       "issue": "#659",
       "note": "Aggregates of the year: decision totals, per-project Session counts and per-project work event counts. 25,897 rows at S, 103,537 at M, 517,603 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 103537
-        },
-        "L": {
-          "aggregatedRows": 517603
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 103537
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 517603
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -974,14 +1314,26 @@
       "issue": "#659",
       "note": "Knowledge in doubt recomputed on read",
       "at": {
-        "M": {
-          "statements": 3,
-          "vmSteps": 254849
-        },
-        "L": {
-          "statements": 3,
-          "vmSteps": 1497162
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 3,
+              "vmSteps": 254849
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 3,
+              "vmSteps": 1497162
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -990,12 +1342,24 @@
       "issue": "#659",
       "note": "Knowledge in doubt recomputed on read",
       "at": {
-        "M": {
-          "rows": 2964
-        },
-        "L": {
-          "rows": 18052
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 2964
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 18052
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1006,49 +1370,53 @@
       "issue": "#659",
       "note": "Exact page-total COUNT grows with the table: it joins each item to its Session for the voided check, so it is not index-only (VM steps 9,046 -> 30,646 from S to M; 7,235 -> 28,835 in the total). The page itself walks the project's Sessions in order (C2). Phase 3: per-project counters, and the Session completion time on the item so the all-projects page stops sorting. Under the ms gate it showed only above M.",
       "at": {
-        "M": {
-          "statements": 4,
-          "vmSteps": 32939
-        },
-        "L": {
-          "statements": 4,
-          "vmSteps": 154539
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "vmSteps",
-          "from": 30646,
-          "to": 32328,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "vmSteps",
-          "from": 145846,
-          "to": 153928,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "M",
-          "measure": "vmSteps",
-          "from": 32328,
-          "to": 32939,
-          "issue": "#659",
-          "reason": "Contracts stream round 3 (#659; red team contracts3 L6): the outstanding count reads its Sessions through a co-routine subquery; the ceilings were the round 2 measurements, from before it. Re-recorded from the scale bench on Node 26.14.0 (M locally and in CI, L in CI run 48312860701 on f164cdf3); same 4 statements and 23 rows, the count still checks each item's live Session by key, so the steps grow with the project's items as listed for phase 3."
-        },
-        {
-          "tier": "L",
-          "measure": "vmSteps",
-          "from": 153928,
-          "to": 154539,
-          "issue": "#659",
-          "reason": "Contracts stream round 3 (#659; red team contracts3 L6): the outstanding count reads its Sessions through a co-routine subquery; the ceilings were the round 2 measurements, from before it. Re-recorded from the scale bench on Node 26.14.0 (M locally and in CI, L in CI run 48312860701 on f164cdf3); same 4 statements and 23 rows, the count still checks each item's live Session by key, so the steps grow with the project's items as listed for phase 3."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "vmSteps": 32328
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 32939
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 3 (#659; red team contracts3 L6): the outstanding count reads its Sessions through a co-routine subquery; the ceilings were the round 2 measurements, from before it. Re-recorded from the scale bench on Node 26.14.0 (M locally and in CI, L in CI run 48312860701 on f164cdf3); same 4 statements and 23 rows, the count still checks each item's live Session by key, so the steps grow with the project's items as listed for phase 3."
+          },
+          {
+            "to": {
+              "executions": 4
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "vmSteps": 153928
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 154539
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 3 (#659; red team contracts3 L6): the outstanding count reads its Sessions through a co-routine subquery; the ceilings were the round 2 measurements, from before it. Re-recorded from the scale bench on Node 26.14.0 (M locally and in CI, L in CI run 48312860701 on f164cdf3); same 4 statements and 23 rows, the count still checks each item's live Session by key, so the steps grow with the project's items as listed for phase 3."
+          },
+          {
+            "to": {
+              "executions": 4
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "aggregated",
@@ -1056,12 +1424,24 @@
       "issue": "#659",
       "note": "Page-number total: COUNT(*) of the project's pending items, each checked against its live Session. The page is held to its budget without it (READ_BUDGETS exactTotal). 401 rows at S, 1,601 at M, 8,001 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 1601
-        },
-        "L": {
-          "aggregatedRows": 8001
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 1601
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 8001
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1072,14 +1452,26 @@
       "issue": "#659",
       "note": "An Agent filter over every project walks idx_sessions_completed until a page matches; a rare or absent Agent reads the whole index. Without the hint the planner sorts every live Session instead (measured worse for a common Agent). Needs an (agent_client, completed_at, id) index or the Phase 3 list projection.",
       "at": {
-        "M": {
-          "statements": 2,
-          "vmSteps": 80100
-        },
-        "L": {
-          "statements": 2,
-          "vmSteps": 400220
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 2,
+              "vmSteps": 80100
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 2,
+              "vmSteps": 400220
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1090,33 +1482,39 @@
       "issue": "#659",
       "note": "Shown by the work gate (VM steps 9,699 -> 36,159 from S to M): the exact page total, SELECT COUNT(*) over the project's live Sessions (8,843 -> 35,303 steps); the page itself is 856 at both tiers. Phase 3 per-project counters.",
       "at": {
-        "M": {
-          "statements": 3,
-          "vmSteps": 12485
-        },
-        "L": {
-          "statements": 3,
-          "vmSteps": 59525
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 2,
-          "to": 3,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 2,
-          "to": 3,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 3
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 12485
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 3
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 59525
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "aggregated",
@@ -1124,12 +1522,24 @@
       "issue": "#659",
       "note": "Page-number total: SELECT COUNT(*) over the project's live Sessions. The page is held to its budget without it (READ_BUDGETS exactTotal). 981 rows at S, 3,921 at M, 19,601 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 3921
-        },
-        "L": {
-          "aggregatedRows": 19601
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 3921
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 19601
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1140,33 +1550,39 @@
       "issue": "#659",
       "note": "Same exact page total as sessions.list (COUNT(*) 8,843 -> 35,303 VM steps); the OFFSET walk of 800 rows is the same at every tier. Phase 3 per-project counters.",
       "at": {
-        "M": {
-          "statements": 3,
-          "vmSteps": 15605
-        },
-        "L": {
-          "statements": 3,
-          "vmSteps": 62645
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 2,
-          "to": 3,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 2,
-          "to": 3,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 3
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 15605
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 3
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 62645
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "aggregated",
@@ -1174,12 +1590,24 @@
       "issue": "#659",
       "note": "Same page-number total as sessions.list. 981 rows at S, 3,921 at M, 19,601 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 3921
-        },
-        "L": {
-          "aggregatedRows": 19601
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 3921
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 19601
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1190,33 +1618,39 @@
       "issue": "#659",
       "note": "The exact page total over every tracked project's live Sessions (VM steps 15,651 -> 59,839 from S to M). Phase 3 counters. The integration branch removed this entry after one passing run of the old time gate and restored it in c65e23eb; the work gates count VM steps, which do not flap, so it needs no onlyAt and is checked at M and L.",
       "at": {
-        "M": {
-          "statements": 3,
-          "vmSteps": 59841
-        },
-        "L": {
-          "statements": 3,
-          "vmSteps": 295321
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 2,
-          "to": 3,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 2,
-          "to": 3,
-          "issue": "#659",
-          "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 3
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 59841
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 3
+            },
+            "issue": "#659",
+            "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 295321
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "aggregated",
@@ -1224,12 +1658,24 @@
       "issue": "#659",
       "note": "Page-number total: SELECT COUNT(*) over every live Session of tracked projects. The page itself is constant work and stays under the rows gate. 4,907 rows at S, 19,613 at M, 98,036 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 19613
-        },
-        "L": {
-          "aggregatedRows": 98036
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 19613
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 98036
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1240,14 +1686,26 @@
       "issue": "#659",
       "note": "The exact page total, SELECT COUNT(*) over every audit row of tracked projects (VM steps 7,191 -> 26,691 from S to M; 2,535 -> 10,035 in the total alone). Phase 3 counters.",
       "at": {
-        "M": {
-          "statements": 3,
-          "vmSteps": 26691
-        },
-        "L": {
-          "statements": 3,
-          "vmSteps": 65691
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 3,
+              "vmSteps": 26691
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 3,
+              "vmSteps": 65691
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -1256,12 +1714,24 @@
       "issue": "#659",
       "note": "Page-number total: COUNT(*) over every Agent read record of tracked or no project, an index scan. The page is held to its budget without it (READ_BUDGETS exactTotal). 501 rows at S, 2,001 at M, 5,001 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 2001
-        },
-        "L": {
-          "aggregatedRows": 5001
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 2001
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 5001
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1272,14 +1742,26 @@
       "issue": "#612",
       "note": "The exact page total, SELECT COUNT(*) of the project's Knowledge of the status (774 -> 3,024 VM steps from S to M). Phase 3 counters.",
       "at": {
-        "M": {
-          "statements": 7,
-          "vmSteps": 4208
-        },
-        "L": {
-          "statements": 7,
-          "vmSteps": 16510
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 7,
+              "vmSteps": 4208
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 7,
+              "vmSteps": 16510
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -1289,12 +1771,24 @@
       "onlyAt": "L",
       "note": "Staleness reads the newest focused Sessions; shows only above M",
       "at": {
-        "M": {
-          "rows": 45
-        },
-        "L": {
-          "rows": 74
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 45
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 74
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -1303,12 +1797,24 @@
       "issue": "#659",
       "note": "Page-number total: SELECT COUNT(*) over the project's Knowledge of the status. 251 rows at S, 1,001 at M, 5,001 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 1001
-        },
-        "L": {
-          "aggregatedRows": 5001
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 1001
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 5001
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1319,33 +1825,39 @@
       "issue": "#659",
       "note": "Timeline round 1 made the S year first page 6.5 times cheaper (458 -> 51 statements, p90 114.8 -> 17.7 ms) and L only 1.8 times (166 -> 82-94 ms), so the S -> L ratio crossed the gate: the growth shown is what that improvement exposed, not a regression (the last L run before round 1 passed at 1.45x). What remains grows with the Sessions of the year: the day buckets count every Session of the range row by row (95.5% of the L first page's VM steps; 1,278,054 at L against 142,658 at S on the integration line). Statements 54 at S, 94 at M, 214 at L: one read per source and tracked project (the M and L tiers have more projects), two anchor lists. Phase 3 day-bucket aggregation removes it; no phase 1 read bounds it (a single GROUP BY pass counts the same rows; a generated column measured 7% less).",
       "at": {
-        "M": {
-          "statements": 94,
-          "vmSteps": 341515
-        },
-        "L": {
-          "statements": 214,
-          "vmSteps": 1278054
-        }
-      },
-      "raised": [
-        {
-          "tier": "M",
-          "measure": "executions",
-          "from": 91,
-          "to": 94,
-          "issue": "#659",
-          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
-        },
-        {
-          "tier": "L",
-          "measure": "executions",
-          "from": 211,
-          "to": 214,
-          "issue": "#659",
-          "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "executions": 94
+            },
+            "issue": "#659",
+            "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 341515
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 214
+            },
+            "issue": "#659",
+            "reason": "Timeline round 2 on the integration line (#659, red team timeline2 L2): each anchor list (withPageAnchors) costs three statements that return no rows (create the connection-local table if absent, clear it, fill it). The timeline first page holds two lists (the stream's Sessions; totals are read after), so 211 -> 214 at L and 91 -> 94 at M; the graph's first page reads its Session batches (4, then 8) over one list each, 24 -> 30 at M and 25 -> 30 at L. Rows and VM steps are lower or unchanged. Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "vmSteps": 1278054
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "aggregated",
@@ -1353,12 +1865,24 @@
       "issue": "#659",
       "note": "Same range totals as timeline (month) over a year. 1,354 rows at S, 5,398 at M, 26,938 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 5398
-        },
-        "L": {
-          "aggregatedRows": 26938
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 5398
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 26938
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1369,14 +1893,26 @@
       "issue": "#659",
       "note": "At M the context adds SELECT COUNT(*) of the project's Knowledge of one status (0 -> 3,017 VM steps; executions 33 -> 34), which reads every such Knowledge row. Phase 3 counters.",
       "at": {
-        "M": {
-          "statements": 34,
-          "vmSteps": 13838
-        },
-        "L": {
-          "statements": 34,
-          "vmSteps": 25838
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 34,
+              "vmSteps": 13838
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 34,
+              "vmSteps": 25838
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -1385,12 +1921,24 @@
       "issue": "#659",
       "note": "COUNT(*) of the project's candidates per status. 300 rows at S, 1,301 at M, 5,301 at L. Phase 3 counters. The read probe records the rows an exact COUNT(*) aggregated (aggregatedRows), apart from rows.",
       "at": {
-        "M": {
-          "aggregatedRows": 1301
-        },
-        "L": {
-          "aggregatedRows": 5301
-        }
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 1301
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 5301
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1401,57 +1949,61 @@
       "issue": "#659",
       "note": "Returns every event and changed file of the Session; the wide Session (100 events and files at M, 1,000 events and 500 files at L, red team F5) shows it. Needs a decision on paging the detail's events and files.",
       "at": {
-        "M": {
-          "rows": 109,
-          "bytes": 16968
-        },
-        "L": {
-          "rows": 1009,
-          "bytes": 112150
-        }
-      },
-      "raised": [
-        {
-          "tier": "L",
-          "measure": "bytes",
-          "from": 112046,
-          "to": 112048,
-          "issue": "#659",
-          "reason": "bytes 112,046 -> 112,048 (1.000x) at L (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
-        },
-        {
-          "tier": "M",
-          "measure": "bytes",
-          "from": 16866,
-          "to": 16960,
-          "issue": "#659",
-          "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
-        },
-        {
-          "tier": "L",
-          "measure": "bytes",
-          "from": 112048,
-          "to": 112142,
-          "issue": "#659",
-          "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
-        },
-        {
-          "tier": "M",
-          "measure": "bytes",
-          "from": 16960,
-          "to": 16968,
-          "issue": "#649",
-          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
-        },
-        {
-          "tier": "L",
-          "measure": "bytes",
-          "from": 112142,
-          "to": 112150,
-          "issue": "#649",
-          "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
-        }
-      ]
+        "M": [
+          {
+            "to": {
+              "bytes": 16960
+            },
+            "issue": "#659",
+            "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
+          },
+          {
+            "to": {
+              "bytes": 16968
+            },
+            "issue": "#649",
+            "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
+          },
+          {
+            "to": {
+              "rows": 109
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "bytes": 112142
+            },
+            "issue": "#659",
+            "reason": "fixture-root: root 47 -> 141 characters; difference = 1 x 94. scale.bench.mjs puts the generated projects under one 128-character root whatever os.tmpdir() is (was /tmp/work-intelligence-scale-XXXXXX), project directories padded to one width, so the project path in the Session detail is 94 characters longer; no product code changed, statements, rows and VM steps measured equal (red team gates round 4, L5)"
+          },
+          {
+            "to": {
+              "bytes": 112150
+            },
+            "issue": "#649",
+            "reason": "graph (first page): the keyset walk's first page reads its Sessions, bodies, Knowledge, Evidence and links in doubling batches, one statement each (10 -> 24 statements, equal at M and L; the growth left is the totals' distinct-file scan, phase 2). session.detail: migration 59 adds evidence.walk_seq, an 8-byte integer the detail's SELECT * returns for the wide Session's one Evidence row (+8 bytes at M and L)"
+          },
+          {
+            "to": {
+              "bytes": 112048
+            },
+            "issue": "#659",
+            "reason": "bytes 112,046 -> 112,048 (1.000x) at L (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
+          },
+          {
+            "to": {
+              "rows": 1009,
+              "bytes": 112150
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          }
+        ]
+      }
     },
     {
       "gate": "growth",
@@ -1459,14 +2011,26 @@
       "issue": "#659",
       "note": "Returns every event and changed file of the Session; the wide Session (100 events and files at M, 1,000 events and 500 files at L, red team F5) shows it. Needs a decision on paging the detail's events and files.",
       "at": {
-        "M": {
-          "statements": 14,
-          "vmSteps": 1492
-        },
-        "L": {
-          "statements": 14,
-          "vmSteps": 10492
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 14,
+              "vmSteps": 1492
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 14,
+              "vmSteps": 10492
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1477,14 +2041,26 @@
       "issue": "#659",
       "note": "After the commit, finalize's page reminder runs KnowledgePageService.lateSessions once per page of the project: each walks every Session received since that page's last review and matches its changed files (executions grow with the pages, VM steps with pages x Sessions); materialized by page_freshness",
       "at": {
-        "M": {
-          "statements": 81,
-          "vmSteps": 4182759
-        },
-        "L": {
-          "statements": 401,
-          "vmSteps": 103345319
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 81,
+              "vmSteps": 4182759
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 401,
+              "vmSteps": 103345319
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1495,14 +2071,26 @@
       "issue": "#659",
       "note": "After the commit, finalize's page reminder reads every Session after the project's earliest page position to count each page's new Sessions; materialized by page_freshness",
       "at": {
-        "M": {
-          "statements": 1,
-          "vmSteps": 101878
-        },
-        "L": {
-          "statements": 1,
-          "vmSteps": 508598
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 101878
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 508598
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -1511,12 +2099,24 @@
       "issue": "#659",
       "note": "After the commit, finalize's page reminder reads every Session after the project's earliest page position to count each page's new Sessions; materialized by page_freshness",
       "at": {
-        "M": {
-          "rows": 3927
-        },
-        "L": {
-          "rows": 19607
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 3927
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 19607
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1527,14 +2127,26 @@
       "issue": "#659",
       "note": "After the commit, finalize's page reminder reads every page of the project (KnowledgePageService.pagesForProjects) to find the stale ones; page_freshness reads only those",
       "at": {
-        "M": {
-          "statements": 1,
-          "vmSteps": 3258
-        },
-        "L": {
-          "statements": 1,
-          "vmSteps": 16058
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 3258
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 16058
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -1543,12 +2155,24 @@
       "issue": "#659",
       "note": "After the commit, finalize's page reminder reads every page of the project (KnowledgePageService.pagesForProjects) to find the stale ones; page_freshness reads only those",
       "at": {
-        "M": {
-          "rows": 81
-        },
-        "L": {
-          "rows": 401
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 81
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 401
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1559,14 +2183,26 @@
       "issue": "#659",
       "note": "After the commit, findKnowledgeToReview reads the project's Knowledge with applies-to, newest first, up to its window, to match the changed files",
       "at": {
-        "M": {
-          "statements": 1,
-          "vmSteps": 58020
-        },
-        "L": {
-          "statements": 1,
-          "vmSteps": 115489
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 58020
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 115489
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -1575,12 +2211,24 @@
       "issue": "#659",
       "note": "After the commit, findKnowledgeToReview reads the project's Knowledge with applies-to, newest first, up to its window, to match the changed files",
       "at": {
-        "M": {
-          "rows": 1005
-        },
-        "L": {
-          "rows": 2001
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 1005
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 2001
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1591,14 +2239,26 @@
       "issue": "#659",
       "note": "After the commit, findKnowledgeToReview walks back (selectNewlyInDoubt) through the project's Sessions since the Knowledge in doubt was last confirmed, newest first, until one touched its path: its cost is the project's Sessions after that time, and Knowledge recorded months before the change that puts it in doubt reads nearly all of them. page_freshness does not bound it; the Phase 3 Knowledge review reminder does",
       "at": {
-        "M": {
-          "statements": 1,
-          "vmSteps": 260615
-        },
-        "L": {
-          "statements": 1,
-          "vmSteps": 1300555
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 260615
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 1300555
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -1607,12 +2267,24 @@
       "issue": "#659",
       "note": "After the commit, findKnowledgeToReview walks back (selectNewlyInDoubt) through the project's Sessions since the Knowledge in doubt was last confirmed, newest first, until one touched its path: its cost is the project's Sessions after that time, and Knowledge recorded months before the change that puts it in doubt reads nearly all of them. page_freshness does not bound it; the Phase 3 Knowledge review reminder does",
       "at": {
-        "M": {
-          "rows": 3661
-        },
-        "L": {
-          "rows": 18377
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 3661
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 18377
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1623,14 +2295,26 @@
       "issue": "#659",
       "note": "After the commit, relatedOutstandingItems reads every pending item of the project and scores it in JS (P2-7, relatedOutstanding)",
       "at": {
-        "M": {
-          "statements": 1,
-          "vmSteps": 102757
-        },
-        "L": {
-          "statements": 1,
-          "vmSteps": 360275
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 102757
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 360275
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -1639,12 +2323,24 @@
       "issue": "#659",
       "note": "After the commit, relatedOutstandingItems reads every pending item of the project and scores it in JS (P2-7, relatedOutstanding)",
       "at": {
-        "M": {
-          "rows": 1604
-        },
-        "L": {
-          "rows": 8004
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 1604
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 8004
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ],
@@ -1655,14 +2351,26 @@
       "issue": "#659",
       "note": "After the commit, relatedOutstandingItems reads the changed files of every pending item's source Session for that scoring (P2-7, relatedOutstanding)",
       "at": {
-        "M": {
-          "statements": 1,
-          "vmSteps": 19260
-        },
-        "L": {
-          "statements": 1,
-          "vmSteps": 24012
-        }
+        "M": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 19260
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 24012
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     },
     {
@@ -1671,12 +2379,24 @@
       "issue": "#659",
       "note": "After the commit, relatedOutstandingItems reads the changed files of every pending item's source Session for that scoring (P2-7, relatedOutstanding)",
       "at": {
-        "M": {
-          "rows": 1604
-        },
-        "L": {
-          "rows": 2000
-        }
+        "M": [
+          {
+            "to": {
+              "rows": 1604
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 2000
+            },
+            "issue": "#659",
+            "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
       }
     }
   ]
