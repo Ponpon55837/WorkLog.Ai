@@ -633,10 +633,14 @@ function baselineProblems(file) {
     }
     problems.push(...logShapeProblems(name, log));
   }
-  const tolerance = toleranceOf(file);
-  for (const measure of WORK_MEASURES)
-    if (Array.isArray(file[TOLERANCE]) && tolerance[measure] === undefined)
-      problems.push(`${TOLERANCE}: no band for ${measure}`);
+  // Each meta sequence holds every measure it is read for (a sequence that exists but folds to nothing reads as undefined).
+  for (const [name, measures] of Object.entries(META_MEASURES)) {
+    if (!Array.isArray(file[name])) continue;
+    const { values } = fold(name, file[name]);
+    for (const measure of measures)
+      if (values[measure] === undefined)
+        problems.push(`${name}: no ${name === TOLERANCE ? "band" : "value"} for ${measure}`);
+  }
   return problems;
 }
 

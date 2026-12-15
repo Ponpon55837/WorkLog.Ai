@@ -8,6 +8,7 @@ export declare function checkAgainstLedger(
   options: { clock: WorkClock; fixture?: { fixture: string; sessions: number }; only?: string },
 ): string[];
 export declare function writeLedger(path: string, ledger: Ledger): void;
+export declare function describeWork(measured: Record<string, WorkValues>, ledger?: Ledger): string[];
 export declare function printWork(measured: Record<string, WorkValues>, ledger?: Ledger): void;
 export declare function advanceDataRevision(file: string): void;
 export declare function seedRandomUuids(seed?: number): () => void;

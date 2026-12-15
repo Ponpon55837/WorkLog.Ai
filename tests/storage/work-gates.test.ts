@@ -7,7 +7,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { fixtureRoot, measureCaseWork, measureWork } from "../../packages/storage/bench/lib/work-baseline.mjs";
+import {
+  checkAgainstLedger,
+  describeWork,
+  fixtureRoot,
+  measureCaseWork,
+  measureWork,
+} from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { conflictKey, foldLog } from "../../packages/storage/bench/lib/ledger.mjs";
 import {
   clearAppliesToCaches,
@@ -665,5 +671,35 @@ describe("the conflicts R2b finds, as the writer takes them (I-M2 of the ledger 
     const tolerant = { ...recorded, "(tolerance)": [...realLedger["(tolerance)"]!, widened] } as Ledger;
     expect(toleranceOf(tolerant)).toEqual(tolerance);
     expect(LEDGER_FILES[0]!.valid(tolerant)("(tolerance)", widened)).toBe(false);
+  });
+});
+
+describe("the check of a run against the repository's ledger (read-paths.bench.mjs --work --check)", () => {
+  // The CI run 49567101124 found `fold(ledger[FIXTURE])` (one argument, since `fold(name, log)`) reading every ledger as
+  // holding no (fixture): nothing called these two functions outside the five-minute bench.
+  const ledger = JSON.parse(
+    readFileSync(new URL("../../packages/storage/bench/work-baseline.json", import.meta.url), "utf8"),
+  ) as Ledger;
+  const recorded = foldLog(ledger["(fixture)"], undefined).values as { fixture: string; sessions: number };
+  const seeded = (fixture: { fixture: string; sessions: number }) =>
+    checkAgainstLedger(ledger, {}, { clock, fixture, only: "none" }).filter((line) =>
+      line.startsWith("the seeded data"),
+    );
+
+  it("accepts the seeded data the ledger records, and names the recorded hash and Session count when they differ", () => {
+    expect(recorded.fixture).toMatch(/^[0-9a-f]{32}$/);
+    expect(seeded(recorded)).toEqual([]);
+    const other = "0".repeat(32);
+    expect(seeded({ fixture: other, sessions: recorded.sessions })).toEqual([
+      `the seeded data is ${other} (${recorded.sessions} Sessions), the ledger holds ${recorded.fixture} (${recorded.sessions}); append an event to (fixture) (--update-baseline --reason --issue)`,
+    ]);
+    expect(seeded({ fixture: recorded.fixture, sessions: recorded.sessions + 1 })).toHaveLength(1);
+  });
+
+  it("prints each case beside the ledger's value where it differs", () => {
+    const [name] = Object.keys(ledger).filter((key) => !key.startsWith("("));
+    const held = foldLog(ledger[name!], undefined).values as { executions: number };
+    const lines = describeWork({ [name!]: { executions: held.executions + 1 } } as never, ledger);
+    expect(lines).toEqual([expect.stringContaining(`executions ${held.executions + 1} (ledger ${held.executions})`)]);
   });
 });

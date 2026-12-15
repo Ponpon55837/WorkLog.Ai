@@ -293,7 +293,7 @@ export function checkAgainstLedger(ledger, measured, { clock, fixture, only }) {
   const failures = [];
   const problem = engineProblem(ledger, engine());
   if (problem) failures.push(problem);
-  const recorded = fold(ledger[FIXTURE]).values;
+  const recorded = fold(FIXTURE, ledger[FIXTURE]).values;
   if (fixture !== undefined && (recorded.fixture !== fixture.fixture || recorded.sessions !== fixture.sessions))
     failures.push(
       `the seeded data is ${fixture.fixture} (${fixture.sessions} Sessions), the ledger holds ${recorded.fixture} (${recorded.sessions}); append an event to ${FIXTURE} (--update-baseline --reason --issue)`,
@@ -313,16 +313,19 @@ export function writeLedger(path, ledger) {
   writeFileSync(path, `${JSON.stringify(ledger, null, 2)}\n`);
 }
 
-export function printWork(measured, ledger) {
-  for (const [name, values] of Object.entries(measured)) {
-    const { values: recorded, pending } = fold(ledger?.[name]);
+/** One line per measured case: its values, each beside the ledger's where they differ, and the pending mark it carries. */
+export function describeWork(measured, ledger) {
+  return Object.entries(measured).map(([name, values]) => {
+    const { values: recorded, pending } = fold(name, ledger?.[name]);
     const cells = BASELINE_MEASURES.map((measure) =>
       values[measure] === undefined
         ? `${measure} -`
         : `${measure} ${values[measure]}${recorded[measure] !== undefined && recorded[measure] !== values[measure] ? ` (ledger ${recorded[measure]})` : ""}`,
     );
-    console.log(
-      `${name}: ${cells.join(", ")}${pending ? ` [pending until ${pending.until}: ${pending.reason}, ${pending.issue}]` : ""}`,
-    );
-  }
+    return `${name}: ${cells.join(", ")}${pending ? ` [pending until ${pending.until}: ${pending.reason}, ${pending.issue}]` : ""}`;
+  });
+}
+
+export function printWork(measured, ledger) {
+  for (const line of describeWork(measured, ledger)) console.log(line);
 }

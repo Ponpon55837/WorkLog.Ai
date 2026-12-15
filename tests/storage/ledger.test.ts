@@ -605,6 +605,20 @@ describe("the record files of the repository", () => {
     },
   );
 
+  it("refuses a meta sequence whose events are all invalid: B reads nothing from it (the CI run that found (fixture) read as undefined)", () => {
+    const [baseline] = LEDGER_FILES;
+    const file = read(baseline!.path) as Record<string, unknown>;
+    const notAHash = [{ to: { fixture: "x", sessions: 5000 }, issue, reason: "x" }];
+    expect(baseline!.problems({ ...file, "(fixture)": notAHash })).toEqual([
+      "(fixture): no value for fixture",
+      "(fixture): no value for sessions",
+    ]);
+    const noSqlite = [{ to: { node: "v26.14.0" }, issue, reason: "x" }];
+    expect(baseline!.problems({ ...file, "(measuredWith)": noSqlite })).toEqual([
+      "(measuredWith): no value for sqlite",
+    ]);
+  });
+
   it("refuses a work baseline without its tolerance, with a band that is not one, or with a case named like a meta sequence", () => {
     const [baseline] = LEDGER_FILES;
     const file = read(baseline!.path) as Record<string, unknown>;
