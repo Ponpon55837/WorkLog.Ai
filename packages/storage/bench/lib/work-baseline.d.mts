@@ -11,6 +11,7 @@ export declare function updateBaseline(
   measured: Record<string, WorkValues>,
   options: { reason?: string; issue?: string; retire?: string[]; renamedTo?: string; clock: WorkClock },
 ): { refusals: string[]; baseline?: WorkBaseline };
+export declare function advanceDataRevision(file: string): void;
 export declare function seedRandomUuids(seed?: number): () => void;
 export declare function fixtureRoot(prefix: string, length?: number): { directory: string; root: string };
 export declare function measureWork<Run>(options: {
@@ -18,13 +19,28 @@ export declare function measureWork<Run>(options: {
   only?: string;
   measure: (name: string, run: Run) => Promise<WorkValues>;
 }): Promise<{ measured: Record<string, WorkValues>; uncounted: string[] }>;
-export declare function measureCaseWork(options: {
+interface CaseWorkOptions {
   run: () => unknown;
   before?: () => void;
   probe: (run: () => unknown) => Promise<{
+    value: unknown;
     totals: { executions: number; rows: number; bytes: number; vmSteps?: number; changes: number; writers: unknown[] };
   }>;
   // Method syntax: the store's setter takes its own budget type, which has `units`.
   setAppliesToBudgetProbe(budgets: Array<{ units: number }> | undefined): void;
   clearAppliesToCaches: () => void;
-}): Promise<WorkValues>;
+  advance: () => void;
+  placeholders?: Array<[string, string]>;
+}
+export declare function measureCaseWork(
+  options: CaseWorkOptions,
+  renew?: () => void,
+): Promise<WorkValues & { result: string }>;
+export declare function measureColdPair(
+  options: CaseWorkOptions & { renew: () => void },
+): Promise<{ advanced: WorkValues & { result: string }; renewed: WorkValues & { result: string } }>;
+export declare function coldDifferences(
+  name: string,
+  pair: { advanced: WorkValues & { result: string }; renewed: WorkValues & { result: string } },
+  clock: WorkClock,
+): string[];

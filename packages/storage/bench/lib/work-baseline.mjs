@@ -4,6 +4,7 @@ import console from "node:console";
 import crypto from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -16,6 +17,7 @@ import {
   recordFileProblems,
   recordMove,
 } from "./work-gates.mjs";
+import { resultHash } from "./work-result.mjs";
 
 /**
  * Replaces node:crypto's randomUUID with a seeded generator for the whole process. Every module of the store imports
@@ -54,18 +56,25 @@ export function seedRandomUuids(seed = 0x5eed) {
 export const FIXTURE_NOW = "2026-12-01T12:00:00.000Z";
 
 /**
- * Starts the process clock at a fixed instant that then advances with real elapsed time, so reads relative to "now"
- * (windows, staleness, the fixture's own `new Date()`) see the same dates on every day the check runs. A run takes
- * minutes; starting at noon keeps every day boundary out of reach. SQL never reads the clock (no 'now' in storage).
- * It replaces the global `Date`, so it also holds for a build that reads the clock itself (the equivalence base).
- * The returned function shifts the pinned clock, for a read that must happen days later on the same timeline.
+ * Starts the process clock at a fixed instant that then advances, so reads relative to "now" (windows, staleness, the
+ * fixture's own `new Date()`) see the same dates on every day the check runs. A run takes minutes; starting at noon
+ * keeps every day boundary out of reach. SQL never reads the clock (no 'now' in storage). It replaces the global
+ * `Date`, so it also holds for a build that reads the clock itself (the equivalence base). The returned function shifts
+ * the pinned clock, for a read that must happen days later on the same timeline.
+ *
+ * It advances with real elapsed time, or, with `logical`, by one millisecond per read of the clock. The first keeps the
+ * order of events and their spacing close to a real run, but the milliseconds of every record it stamps differ between
+ * two runs, and a hash of such a record (an Agent review's `sourceRevision` hashes `updated_at`) differs with them.
+ * The second makes a timestamp a function of how many times the code read the clock, so the same code on the same seed
+ * writes the same timestamps; the work bench's `result` and `(fixture)` hashes need that.
  */
-export function pinClock(startIso = FIXTURE_NOW) {
+export function pinClock(startIso = FIXTURE_NOW, { logical = false } = {}) {
   const RealDate = Date;
   const start = RealDate.parse(startIso);
   const origin = performance.now();
   let shiftMs = 0;
-  const now = () => start + shiftMs + Math.floor(performance.now() - origin);
+  let reads = 0;
+  const now = () => start + shiftMs + (logical ? reads++ : Math.floor(performance.now() - origin));
   class PinnedDate extends RealDate {
     constructor(...args) {
       if (args.length === 0) super(now());
@@ -157,20 +166,89 @@ export async function measureWork({ cases, only, measure }) {
 }
 
 /**
- * One case's work: warm once, then one run under the process-wide probe and the appliesTo budget probe. The warm run
- * starts from empty appliesTo compile caches: they are bounded and process-wide, their misses are charged, and the
- * 600-glob attention case holds more globs than they keep, so without the reset its units followed whatever ran
- * earlier in the process (one extra miss, +272, on CI run 47512262874 attempt 2).
+ * Advances `data_revision` of the database at `file` by one, the statement the triggers of a write run. Every cache
+ * whose answer depends on the data is keyed by that counter (`DataRevisionCache`), so one step empties them all without
+ * naming any: a cache added later is covered, and one that is not keyed by it is found by `--verify-cold`. A new
+ * connection writes it, so a store's own connection, read-only or not, sees the new revision. A file without
+ * `change_revisions` is left alone.
  */
-export async function measureCaseWork({ run, before, probe, setAppliesToBudgetProbe, clearAppliesToCaches }) {
+export function advanceDataRevision(file) {
+  const db = new DatabaseSync(file);
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'change_revisions'").get()) return;
+    db.prepare("UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1").run();
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * One case's work, measured cold: advance, warm once, advance again, then measure one run under the process-wide probe
+ * and the appliesTo budget probe. A read answered from a cache keyed by the data (`DataRevisionCache`) costs a fraction
+ * of its first read (`searchKnowledge`'s staleness 8 rows against 5,014); the second advance makes every such read the
+ * first one, so the value is the work of the read, not of the cache's state. The first makes the warm run compute too:
+ * without it a case that repeats the previous case's call is answered from that case's cache, the compile caches stay
+ * empty, and the measured run pays their misses (the value followed the case before it). The value is cold by the
+ * product's own key, and `--verify-cold` checks it against a service instance made new.
+ *
+ * `advance` moves `data_revision` of every database the cases read. `result` is the hash of what the measured run
+ * returned (work-result.mjs), so an answer that changed is told from the same answer found with less work;
+ * `placeholders` are the random paths the hash must not see.
+ *
+ * The warm run starts from empty appliesTo compile caches. They hold no data: a glob compiles to the same function
+ * whatever the rows are, so no revision empties them, and they are bounded and process-wide with misses charged. The
+ * 600-glob attention case holds more globs than they keep, so without the reset its units followed whatever ran earlier
+ * in the process (one extra miss, +272, on CI run 47512262874 attempt 2). `renew` (only `measureColdPair` passes it)
+ * replaces the service instance after the second advance.
+ */
+export async function measureCaseWork(options, renew) {
+  const { run, before, clearAppliesToCaches, advance } = options;
   before?.();
   clearAppliesToCaches();
+  advance();
   await run();
+  advance();
+  renew?.();
   before?.();
+  return measureProbed(options);
+}
+
+/**
+ * `--verify-cold`: the equality that makes the value above a cold value. `advanced` is `measureCaseWork`'s; `renewed` is
+ * the same steps with the service instance replaced after the advance, so the data, the revision and what the database
+ * itself keeps by revision are the same, and only what the old instance remembered is gone. Equal means no cache of the
+ * instance outlives the advance; one that is not keyed by the data revision shows as `advanced` below `renewed`.
+ */
+export async function measureColdPair(options) {
+  return { advanced: await measureCaseWork(options), renewed: await measureCaseWork(options, options.renew) };
+}
+
+/**
+ * What differs between the two values of `measureColdPair`, as lines: the work measures within the gate's own bands
+ * (`compareToBaseline`, `advanced` standing for the baseline), and `result` exactly. Left out is `changes`: it counts
+ * rows written on a connection, and a connection keeps scratch rows of its own (the page anchors of a paged read sit in
+ * a temp table that the next read deletes and fills again, 426 rows more on a connection that has read before than on
+ * one that has not), so a new connection counts fewer without any cache surviving. A cache that does survive shows in
+ * the reads it saves: executions, rows, bytes, appliesTo units.
+ */
+export function coldDifferences(name, { advanced, renewed }, clock) {
+  const work = (values) =>
+    Object.fromEntries(Object.entries(values).filter(([key]) => key !== "changes" && key !== "result"));
+  const { regressions, stale, missing } = compareToBaseline(
+    { [name]: work(advanced) },
+    { [name]: work(renewed) },
+    clock,
+  );
+  const answer =
+    advanced.result === renewed.result ? [] : [`${name}: result ${advanced.result} against ${renewed.result}`];
+  return [...regressions, ...stale, ...missing, ...answer];
+}
+
+async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders = [] }) {
   const budgets = [];
   setAppliesToBudgetProbe(budgets);
   try {
-    const { totals } = await probe(run);
+    const { totals, value } = await probe(run);
     const segments = ftsSegments(totals.writers);
     return {
       executions: totals.executions,
@@ -180,6 +258,7 @@ export async function measureCaseWork({ run, before, probe, setAppliesToBudgetPr
       changes: totals.changes,
       appliesToUnits: budgets.reduce((sum, budget) => sum + budget.units, 0),
       ...(segments === undefined ? {} : { ftsSegments: segments }),
+      result: resultHash(value, placeholders),
     };
   } finally {
     setAppliesToBudgetProbe(undefined);

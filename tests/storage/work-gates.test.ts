@@ -297,7 +297,13 @@ describe("work mode", () => {
       for (let index = 0; index < earlier; index += 1) compileAppliesTo(`src/earlier-${index}/*.ts`);
       for (let index = 0; index < earlier; index += 7) compileAppliesTo(`src/area-${index}/*.ts`);
       return (
-        await measureCaseWork({ run, probe: withProcessReadProbe, setAppliesToBudgetProbe, clearAppliesToCaches })
+        await measureCaseWork({
+          run,
+          probe: withProcessReadProbe,
+          setAppliesToBudgetProbe,
+          clearAppliesToCaches,
+          advance: () => undefined,
+        })
       ).appliesToUnits;
     };
     const units = [];
@@ -333,6 +339,7 @@ describe("work mode", () => {
           probe: withProcessReadProbe,
           setAppliesToBudgetProbe: () => undefined,
           clearAppliesToCaches: () => undefined,
+          advance: () => undefined,
         });
       } finally {
         db.close();

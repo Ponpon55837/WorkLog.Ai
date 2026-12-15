@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { clearInterval, setInterval, setTimeout } from "node:timers";
@@ -12,10 +12,14 @@ import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
 import { workClock } from "./lib/work-gates.mjs";
+import { databaseFiles, fixtureHash, seedDatabaseId } from "./lib/work-result.mjs";
 import {
+  advanceDataRevision,
   checkAgainstBaseline,
+  coldDifferences,
   fixtureRoot,
   measureCaseWork,
+  measureColdPair,
   measureWork,
   pinClock,
   printWork,
@@ -33,19 +37,24 @@ const checkMode = args.includes("--check");
 // (--update-baseline [--reason="..." --issue=#n] [--retire="<case>" [--renamed-to="<case>"]]). docs/testing.md, "讀取工作量".
 const workMode = args.includes("--work");
 const updateMode = args.includes("--update-baseline");
+// --verify-cold (with --work) measures every case twice, once after `data_revision` is advanced and once from service
+// instances made new, and fails where they differ: the value --work records is the cold one only if they are equal.
+const verifyCold = args.includes("--verify-cold");
+// --emit=<file> (with --work) writes what the run measured, `result` and (fixture) included, for work-stability.mjs.
 const valueOf = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
 const benchRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const baselinePath = resolve(
   valueOf("baseline") ?? join(benchRoot, "packages", "storage", "bench", "work-baseline.json"),
 );
 if (updateMode && !workMode) throw new Error("--update-baseline needs --work.");
+if ((verifyCold || valueOf("emit")) && !workMode) throw new Error("--verify-cold and --emit need --work.");
 // A pending mark holds until a release version (package.json), never a calendar date.
 const clock = workClock(benchRoot);
 // Seeded before the store loads, so ids are the same on every run (their random order and B-tree shape are kept), and
 // the clock starts at the same instant, so reads relative to now see the same dates on any day.
 if (workMode) {
   seedRandomUuids();
-  pinClock();
+  pinClock(undefined, { logical: true });
 }
 const backupWorkerOnly = args.includes("--backup-worker-only");
 const caseArgument = args.find((argument) => argument.startsWith("--case="));
@@ -114,7 +123,37 @@ const cached = Boolean(cachePath && existsSync(cachePath));
 if (cached) {
   copyFileSync(cachePath, databasePath);
 }
-const store = new WorkIntelligenceStore(databasePath);
+// Under --verify-cold every store a case reads from is behind a handle that can be replaced by a new instance on the same
+// file; otherwise it is the store itself. An in-memory store has nothing to reopen and stays (the weighted-overlap cases).
+const trackedStores = [];
+// A database draws its identity from `randomblob`, which no seed reaches; the work bench sets it from the file's name, so
+// the cursors and revisions the store hands out are the same on every run (lib/work-result.mjs, seedDatabaseId).
+const createStore = (path) => {
+  const created = new WorkIntelligenceStore(path);
+  if (workMode && path !== ":memory:") seedDatabaseId(path, relative(root, path));
+  return created;
+};
+const openStore = (path) => {
+  const instance = { current: createStore(path) };
+  if (!verifyCold || path === ":memory:") return instance.current;
+  trackedStores.push({ path, instance });
+  return new Proxy(
+    {},
+    {
+      get: (_target, key) => {
+        const value = instance.current[key];
+        return typeof value === "function" ? value.bind(instance.current) : value;
+      },
+    },
+  );
+};
+const renewStores = () => {
+  for (const { path, instance } of trackedStores) {
+    instance.current.close();
+    instance.current = new WorkIntelligenceStore(path);
+  }
+};
+const store = openStore(databasePath);
 let closeBenchmarkApi = async () => {};
 let benchmarkApiClosed = false;
 
@@ -571,7 +610,7 @@ function seedStoredTextWorstCases(baseRoot) {
   mkdirSync(worstRoot, { recursive: true });
   mkdirSync(listRoot, { recursive: true });
   const path = join(baseRoot, "worst-text.sqlite");
-  const worstStore = new WorkIntelligenceStore(path);
+  const worstStore = createStore(path);
   const project = worstStore.addProject("worst-text", worstRoot);
   worstStore.updateProject(project.id, { status: "tracked" });
   worstStore.updateProject(worstStore.addProject("worst-list", listRoot).id, { status: "tracked" });
@@ -646,7 +685,7 @@ function seedStoredTextWorstCases(baseRoot) {
   } finally {
     database.close();
   }
-  const reopened = new WorkIntelligenceStore(path);
+  const reopened = openStore(path);
   const focus = (() => {
     const session = reopened.finalizeSession({
       projectRoot: worstRoot,
@@ -745,7 +784,7 @@ function seedDistinctPathStaleness(baseRoot) {
   mkdirSync(distinctRoot, { recursive: true });
   mkdirSync(starRoot, { recursive: true });
   const path = join(baseRoot, "distinct-paths.sqlite");
-  const seedStore = new WorkIntelligenceStore(path);
+  const seedStore = createStore(path);
   const projects = [distinctRoot, starRoot].map((projectRoot, index) => {
     const project = seedStore.addProject(index === 0 ? "distinct-paths" : "star-glob", projectRoot);
     seedStore.updateProject(project.id, { status: "tracked" });
@@ -828,7 +867,7 @@ function seedDistinctPathStaleness(baseRoot) {
   } finally {
     database.close();
   }
-  return { store: new WorkIntelligenceStore(path), distinctRoot, starRoot };
+  return { store: openStore(path), distinctRoot, starRoot };
 }
 
 /**
@@ -838,7 +877,7 @@ function seedDistinctPathStaleness(baseRoot) {
  */
 function seedGraphNeighbours(baseRoot) {
   const path = join(baseRoot, "graph-neighbours.sqlite");
-  const seedStore = new WorkIntelligenceStore(path);
+  const seedStore = createStore(path);
   const [small, large] = ["graph-small", "graph-large"].map((name) => {
     const projectRoot = join(baseRoot, name);
     mkdirSync(projectRoot, { recursive: true });
@@ -896,7 +935,7 @@ function seedGraphNeighbours(baseRoot) {
   } finally {
     database.close();
   }
-  const graphStore = new WorkIntelligenceStore(path);
+  const graphStore = openStore(path);
   return { store: graphStore, small };
 }
 
@@ -908,7 +947,7 @@ function seedGraphNeighbours(baseRoot) {
  */
 function seedGraphManyProjects(baseRoot) {
   const path = join(baseRoot, "graph-many-projects.sqlite");
-  const seedStore = new WorkIntelligenceStore(path);
+  const seedStore = createStore(path);
   const projects = Array.from({ length: 200 }, (_, index) => {
     const projectRoot = join(baseRoot, `graph-many-${index}`);
     mkdirSync(projectRoot, { recursive: true });
@@ -958,7 +997,7 @@ function seedGraphManyProjects(baseRoot) {
   } finally {
     database.close();
   }
-  const graphStore = new WorkIntelligenceStore(path);
+  const graphStore = openStore(path);
   const firstPage = graphStore.getGraph({ pageSize: 500 });
   if (firstPage.outcome !== "graph" || !firstPage.nextCursor || firstPage.pageInfo.phase !== "project_knowledge")
     throw new Error("The many-projects first graph page must end inside the Knowledge that cites no Session.");
@@ -969,7 +1008,7 @@ function seedAttentionKnowledge(baseRoot) {
   const attentionRoot = join(baseRoot, "attention-knowledge");
   mkdirSync(attentionRoot, { recursive: true });
   const path = join(baseRoot, "attention-knowledge.sqlite");
-  const seedStore = new WorkIntelligenceStore(path);
+  const seedStore = createStore(path);
   const project = seedStore.addProject("attention-knowledge", attentionRoot);
   seedStore.updateProject(project.id, { status: "tracked" });
   for (let index = 0; index < 600; index += 1) {
@@ -1023,7 +1062,7 @@ function seedAttentionKnowledge(baseRoot) {
   } finally {
     database.close();
   }
-  return { store: new WorkIntelligenceStore(path), path, projectId: project.id };
+  return { store: openStore(path), path, projectId: project.id };
 }
 
 function listSessionDigestPage(targetStore, projectId) {
@@ -1067,7 +1106,7 @@ try {
       utimesSync(path, old, old);
     }
   };
-  const benchStore = cachePath && !cached ? new WorkIntelligenceStore(databasePath) : store;
+  const benchStore = cachePath && !cached ? openStore(databasePath) : store;
   if (cached) {
     const projects = benchStore.listProjects();
     for (const [name, projectRoot] of [
@@ -1276,10 +1315,6 @@ try {
       connection.close();
     }
   };
-  const touchProjectData = () =>
-    withBenchConnection(databasePath, (connection) =>
-      connection.prepare("UPDATE projects SET updated_at = updated_at WHERE id = ?").run(alpha.id),
-    );
   const recallPathsAppliesTo = () => {
     const result = benchStore.recall({
       paths: ["src/module-3.ts", "src/feature-7/index.ts"],
@@ -1300,8 +1335,8 @@ try {
     return result;
   };
   // The baseline flips the private `inferTaskPaths` field, which only this benchmark reaches.
-  const taskContextService = benchStore.contextRecallService;
   const getContextTaskOnly = (inference) => () => {
+    const taskContextService = benchStore.contextRecallService;
     const original = taskContextService.inferTaskPaths;
     const searchIndex = taskContextService.searchIndex;
     const rank = searchIndex.knowledgeForWeightedPaths;
@@ -1325,7 +1360,7 @@ try {
   withBenchConnection(databasePath, (connection) =>
     connection.exec(`VACUUM INTO '${reindexPath.replaceAll("'", "''")}'`),
   );
-  const reindexStore = new WorkIntelligenceStore(reindexPath);
+  const reindexStore = openStore(reindexPath);
   const weightedStore = new WorkIntelligenceStore(":memory:");
   const weightedProjectId = "weighted-bench";
   const weightedNow = new Date().toISOString();
@@ -1404,7 +1439,7 @@ try {
     });
     connection.exec("COMMIT");
   });
-  const backlogStore = new WorkIntelligenceStore(backlogPath);
+  const backlogStore = openStore(backlogPath);
   const resetBacklogRequests = () =>
     withBenchConnection(backlogPath, (connection) => connection.exec("DELETE FROM knowledge_candidate_requests"));
   const prepareColdBacklogRead = () =>
@@ -1434,7 +1469,7 @@ try {
   const overlapPath = join(root, "overlap.sqlite");
   const overlapRoot = join(root, "overlap");
   mkdirSync(overlapRoot, { recursive: true });
-  const overlapSeed = new WorkIntelligenceStore(overlapPath);
+  const overlapSeed = createStore(overlapPath);
   const overlapProject = overlapSeed.addProject("overlap", overlapRoot);
   overlapSeed.updateProject(overlapProject.id, { status: "tracked" });
   for (let index = 0; index < 500; index += 1)
@@ -1455,7 +1490,7 @@ try {
   }));
   const reviewRoot = join(root, "review");
   mkdirSync(reviewRoot, { recursive: true });
-  const reviewStore = new WorkIntelligenceStore(join(root, "review.sqlite"));
+  const reviewStore = openStore(join(root, "review.sqlite"));
   const reviewProject = reviewStore.addProject("review", reviewRoot);
   reviewStore.updateProject(reviewProject.id, { status: "tracked" });
   const reviewSession = reviewStore.finalizeSession({
@@ -1507,7 +1542,7 @@ try {
   }
   const knowledgeReviewRoot = join(root, "review-knowledge");
   mkdirSync(knowledgeReviewRoot, { recursive: true });
-  const knowledgeReviewStore = new WorkIntelligenceStore(join(root, "review-knowledge.sqlite"));
+  const knowledgeReviewStore = openStore(join(root, "review-knowledge.sqlite"));
   const knowledgeReviewProject = knowledgeReviewStore.addProject("review-knowledge", knowledgeReviewRoot);
   knowledgeReviewStore.updateProject(knowledgeReviewProject.id, { status: "tracked" });
   for (let index = 0; index < 200; index += 1)
@@ -1565,17 +1600,8 @@ try {
       throw new Error("The breadth of a recently recorded Knowledge must be measured over the newest 200 Sessions.");
     return result;
   };
-  const touchWorstText = () =>
-    worstTextDatabase
-      .prepare("UPDATE projects SET updated_at = updated_at WHERE id = ?")
-      .run(worstText.focus.projectId);
   const distinctPaths = seedDistinctPathStaleness(root);
   const attentionKnowledge = seedAttentionKnowledge(root);
-  const attentionKnowledgeDatabase = new DatabaseSync(attentionKnowledge.path);
-  const touchAttentionKnowledge = () =>
-    attentionKnowledgeDatabase
-      .prepare("UPDATE projects SET updated_at = updated_at WHERE id = ?")
-      .run(attentionKnowledge.projectId);
   const graphNeighbours = seedGraphNeighbours(root);
   const graphManyProjects = seedGraphManyProjects(root);
   const cases = {
@@ -1707,13 +1733,6 @@ try {
       }
       return result;
     },
-    "metadata follow-up counts (after a write)": () => {
-      const result = benchStore.countMetadataBackfillFollowUps();
-      if (!result || JSON.stringify(result) !== JSON.stringify(expectedMetadataFollowUpTotals)) {
-        throw new Error("Metadata follow-up count after a write must match the complete preview totals.");
-      }
-      return result;
-    },
     "first read after 5,000 dirty documents": () => {
       const result = reindexStore.search("zzqxnomatchterm");
       withBenchConnection(reindexPath, (connection) => {
@@ -1756,7 +1775,6 @@ try {
       return result;
     },
     "getContext (paths, appliesTo-matched Knowledge)": getContextPathsAppliesTo,
-    "getContext (paths, appliesTo-matched Knowledge, after a write)": getContextPathsAppliesTo,
     "getContext (task only, no inference)": getContextTaskOnly(false),
     "getContext (task only, inferred-path Knowledge)": getContextTaskOnly(true),
     "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": () => {
@@ -1900,9 +1918,13 @@ try {
     "recall (20 Knowledge hits with staleness)": () =>
       benchStore.recall({ q: "synthetic knowledge staleness", projectRoot: alphaRoot, limit: 30 }),
     "recall (paths, appliesTo)": recallPathsAppliesTo,
-    "recall (paths, appliesTo, after a write)": recallPathsAppliesTo,
-    "recall evaluator (snapshot + MCP recall/context)": () =>
-      evaluateRecallQuestions(databasePath, evaluationQuestions),
+    // The report's `elapsedMs` is wall time, not part of the answer, so it is left out of what `result` hashes.
+    "recall evaluator (snapshot + MCP recall/context)": async () =>
+      JSON.parse(
+        JSON.stringify(await evaluateRecallQuestions(databasePath, evaluationQuestions), (key, value) =>
+          key === "elapsedMs" ? undefined : value,
+        ),
+      ),
     "searchKnowledge (staleness)": () => benchStore.searchKnowledge({ projectRoot: alphaRoot, limit: 20 }),
     "searchKnowledgeForAgent (relaxed fallback)": () =>
       benchStore.searchKnowledgeForAgent({
@@ -2114,8 +2136,6 @@ try {
       return result;
     },
     "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth)": recentWideStaleness,
-    "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write)":
-      recentWideStaleness,
     "searchKnowledge (staleness, 2,000 Sessions of 50 distinct files, page 20)": () => {
       const result = distinctPaths.store.searchKnowledge({ projectRoot: distinctPaths.distinctRoot, pageSize: 20 });
       if (
@@ -2147,7 +2167,7 @@ try {
   withBenchConnection(databasePath, (connection) => connection.exec("PRAGMA wal_checkpoint(TRUNCATE)"));
   const heavyDatabasePath = join(root, "bench-heavy.sqlite");
   copyFileSync(databasePath, heavyDatabasePath);
-  const heavyStore = new WorkIntelligenceStore(heavyDatabasePath);
+  const heavyStore = createStore(heavyDatabasePath);
   const heavyDatabaseBytes = () => statSync(heavyDatabasePath).size;
   const exportDirectory = join(root, "export");
   const resetHeavyOutputs = () => {
@@ -2295,13 +2315,6 @@ try {
   const heavyRuns = 10;
   const beforeEachRun = {
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,
-    "metadata follow-up counts (after a write)": touchProjectData,
-    "recall (20 Knowledge hits with staleness)": touchProjectData,
-    "recall (paths, appliesTo, after a write)": touchProjectData,
-    "getContext (paths, appliesTo-matched Knowledge, after a write)": touchProjectData,
-    "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write)":
-      touchWorstText,
-    "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": touchAttentionKnowledge,
     "requestKnowledgeCandidates selection": resetBacklogRequests,
     "getContext with knowledge backlog (cold token)": prepareColdBacklogRead,
     "first read after 5,000 dirty documents": markSessionsDirty,
@@ -2311,6 +2324,21 @@ try {
     "exportTo (whole database)": resetHeavyOutputs,
     "importProjectData (all projects, already present)": resetHeavyOutputs,
   };
+
+  // Cases whose run changes the data it reads, so a second run is not the same case: the finalize cases add a Session,
+  // `requestKnowledgeCandidates` and the two `agentReview` snapshots add a request with a new id, the first read after dirty
+  // documents clears them. `--verify-cold` does
+  // not compare them from a new instance (their cold value is still measured).
+  const consumesItsData = new Set([
+    "finalizeSession (related pending reminder)",
+    "finalizeSession (changed files, Knowledge review)",
+    "finalizeSession (knowledge page reminder)",
+    "MCP guarded finalize (schema check)",
+    "requestKnowledgeCandidates selection",
+    "first read after 5,000 dirty documents",
+    "agentReview (500 pending decisions: snapshot, first context page)",
+    "agentReview (200 possibly stale Knowledge: snapshot, first context page)",
+  ]);
 
   // Milliseconds gate only what no work count can: the heavy operations' totals, health and event loop (no SQL
   // statements to count, so they keep their time until an in-process measure exists), the MCP runtime's file and lease
@@ -2360,18 +2388,44 @@ try {
     );
     // Work the probe could not count fails the run, every case listed, before any baseline is read or written. Every
     // case runs under --case too, so the selected one measures what the full run measures (measureWork).
+    // What a result or the seed must not see: the fixture's root, whose name is random and whose padding follows the
+    // length of the temporary directory (lib/work-baseline.mjs, fixtureRoot), and the temporary directory itself.
+    const placeholders = [
+      [root, "<root>"],
+      [fixtureDirectory, "<fixture>"],
+    ];
+    const fixture = fixtureHash(root, placeholders);
+    console.log(`(fixture) ${fixture}`);
+    const caseOptions = (name, run) => ({
+      run,
+      before: beforeEachRun[name],
+      probe: withProcessReadProbe,
+      setAppliesToBudgetProbe,
+      clearAppliesToCaches,
+      advance: () => databaseFiles(root).forEach(advanceDataRevision),
+      placeholders,
+    });
+    const coldPairs = {};
     const { measured, uncounted } = await measureWork({
       cases,
       only: benchmarkCaseFilter,
-      measure: (name, run) =>
-        measureCaseWork({
-          run,
-          before: beforeEachRun[name],
-          probe: withProcessReadProbe,
-          setAppliesToBudgetProbe,
-          clearAppliesToCaches,
-        }),
+      measure: async (name, run) => {
+        if (!verifyCold) return measureCaseWork(caseOptions(name, run));
+        const pair = await measureColdPair({ ...caseOptions(name, run), renew: renewStores });
+        coldPairs[name] = pair;
+        return pair.advanced;
+      },
     });
+    if (verifyCold) {
+      const checked = Object.entries(coldPairs).filter(([name]) => !consumesItsData.has(name));
+      const differing = checked.flatMap(([name, pair]) => coldDifferences(name, pair, clock));
+      for (const line of differing) console.error(`NOT COLD ${line}`);
+      console.log(
+        `Cold check: ${checked.length} cases measure the same after advancing data_revision as from a new instance (${trackedStores.length} stores renewed), ${differing.length} differences; ${consumesItsData.size} cases that change the data they read are not compared.`,
+      );
+      if (differing.length > 0) process.exitCode = 1;
+    }
+    if (valueOf("emit")) writeFileSync(valueOf("emit"), `${JSON.stringify({ fixture, cases: measured }, null, 2)}\n`);
     if (benchmarkCaseFilter && !(benchmarkCaseFilter in cases))
       throw new Error(`No work case matched --case=${caseFilter}.`);
     if (uncounted.length > 0) {
@@ -2636,7 +2690,6 @@ try {
   reviewStore.close();
   knowledgeReviewStore.close();
   distinctPaths.store.close();
-  attentionKnowledgeDatabase.close();
   attentionKnowledge.store.close();
   reindexStore.close();
   weightedStore.close();
