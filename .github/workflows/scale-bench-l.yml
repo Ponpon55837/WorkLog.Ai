@@ -5,7 +5,7 @@ name: Scale bench L
 # The L tier (about twenty minutes, longer than a pull request's longest leg) is never part of a pull request's time: it
 # runs on a push to the integration branch claude/backend-redesign-1.8, on a push to a stream branch whose head commit's
 # title (its first line) contains [scale-l] (a mention further down the message does not count), every night, and when
-# dispatched. GitHub runs `schedule` and `workflow_dispatch` only for workflow files on the default branch. A job here
+# dispatched. GitHub runs `schedule` only for the workflow file on the default branch (`workflow_dispatch` also works on a branch that has the file). A job here
 # that the switch skips reports a skipped check run, so none of its names may be a required check: the names that are
 # required are in scale-bench.yml, equivalence.yml and ci.yml, which have no job-level `if`
 # (tests/scripts/scale-bench-triggers.test.ts). An event owes the items of the tiers it runs (case, gate, tier, measure;

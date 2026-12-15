@@ -8,8 +8,9 @@ name: Scale bench
 # that a condition skips reports a skipped check run, and GitHub counts a skipped job as success, a required one
 # included: it would cover a failed run of the same name on the same commit. Here every job runs on every event the file
 # listens to, and the other files' names are not this file's (tests/scripts/scale-bench-triggers.test.ts checks both).
-# GitHub runs `workflow_dispatch` only for workflow files on the default branch, so until the 1.8.0 merge the M tier runs
-# on every branch push. After the merge, narrow `push` to the integration branch; a pull request keeps running.
+# GitHub runs `schedule` only for workflow files on the default branch; `workflow_dispatch` also works on any other branch
+# that has the file. This file has no schedule, so until the 1.8.0 merge the M tier runs on every branch push. After the
+# merge, narrow `push` to the integration branch; a pull request keeps running.
 # No trigger has a paths filter. Every job builds the whole workspace, and what the jobs run is not one subtree: the
 # upgrade bench starts apps/server's desktop child and reads packages/desktop-core, and the issue reproductions drive
 # the built web and server in a browser. A list of paths would leave out code that moves the results, and GitHub matches
@@ -71,10 +72,6 @@ jobs:
           path: scale-report-m.json
           if-no-files-found: warn
           retention-days: 30
-
-  # #672: the routine transactions the WAL size limit is derived from and their truncation count (must be 0) run on every
-  # event; the two-process acceptance after a 1,100 MiB transaction (about 2.3 GiB of temporary disk) runs with the L tier.
-  # The fast acceptance (tests/storage/wal-size-limit.test.ts) is in CI's storage leg on every pull request.
 
   # #672: the routine transactions the WAL size limit is derived from and their truncation count (must be 0) run on every
   # event of this file; the two-process acceptance after a 1,100 MiB transaction (about 2.3 GiB of temporary disk) is a job
