@@ -313,7 +313,7 @@ $env:WI_BENCH_CACHE = "$env:TEMP\wi-bench"; pnpm exec node packages/storage/benc
 
 ```powershell
 pnpm build
-pnpm run test:work          # 需要 Node 26.14.0（基準的 measuredWith）；CI 在 Storage (Node 26) 腿執行
+pnpm run test:work          # 需要 Node 26.14.0（基準的 measuredWith）；CI 在 Storage (Node 26) 腿執行；`test:work:cold` 與 `test:work:stable` 在獨立的 `Read work cold and stable (Node 26.14.0)` 工作（`work-cold-stable`）執行，納入 `Quality` 彙總的 `needs`，所以仍是必要檢查的一部分
 ```
 
 `read-paths.bench.mjs 5000 --work` 量每個讀取案例**冷**的一次：先把案例做一次暖機，再讓 `data_revision` 加一（`UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1`，與產品自己的 trigger 做的事相同），然後在行程層級的讀取探針（`withProcessReadProbe`，`packages/storage/src/query/read-probe.ts`）下量一次。快取失效靠產品自己的鍵（`DataRevisionCache` 的 `[database_id, data_revision, schema_version]`），量測不按名稱清任何快取，所以新增快取不必改量測。量的是：執行的語句數（`executions`）、回到 Node.js 的列數與位元組、SQLite 的 VM steps（Node 26.8 起的 `StatementSync.stat('vmStep')`，每次執行前 `resetStats()`，trigger 的步數算在觸發它的語句上），寫入的列數（`changes`，SQLite 的 `total_changes`），`appliesTo` 比對預算用掉的單位，寫入過的資料庫在案例結束後的 FTS5 段數（`ftsSegments`，見下），以及 `result`（回傳內容的正規化雜湊，見「`result` 與 `(fixture)`」）。`--check` 拿結果對照已提交的 `packages/storage/bench/work-baseline.json`。

@@ -193,7 +193,14 @@ jobs:
   quality:
     name: Quality (${{ matrix.os }})
     runs-on: ubuntu-latest
-    needs: [quality-part-ubuntu-latest, quality-part-windows-latest, quality-part-macos-latest, storage-node-next]
+    needs:
+      [
+        quality-part-ubuntu-latest,
+        quality-part-windows-latest,
+        quality-part-macos-latest,
+        storage-node-next,
+        work-cold-stable,
+      ]
     if: always()
     strategy:
       # Each name reports on its own; one failing must not cancel the others.
@@ -201,14 +208,16 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - name: Require this OS's Quality legs and Storage (Node 26) to pass
+      - name: Require this OS's Quality legs, Storage (Node 26) and the cold and stable read work to pass
         env:
           LEGS: ${{ needs[format('quality-part-{0}', matrix.os)].result }}
           NODE_NEXT: ${{ needs.storage-node-next.result }}
+          COLD_STABLE: ${{ needs.work-cold-stable.result }}
         run: |
           echo "Quality (${{ matrix.os }}, every leg): $LEGS"
           echo "Storage (Node 26): $NODE_NEXT"
-          [ "$LEGS" = success ] && [ "$NODE_NEXT" = success ]
+          echo "Read work cold and stable (Node 26.14.0): $COLD_STABLE"
+          [ "$LEGS" = success ] && [ "$NODE_NEXT" = success ] && [ "$COLD_STABLE" = success ]
 
   # The storage suite on the newest Node line: node:sqlite and its bundled SQLite change between
   # majors (Node 26 exposed FTS5 tombstone rowids above 2^53 to StatementSync.run()). It is also the leg that checks
@@ -233,6 +242,17 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # work-baseline.json, scale-known-violations.json and read-budget-known-growth.json are ledgers: tables of
+      # sequences, each an ordered, append-only log of events (scripts/check-work-baseline.mjs, docs/testing.md). The
+      # head's logs must be well formed, every event of every ancestor version must be in the head (R2a), and the events no
+      # later event was written knowing must agree on the value (R2b), so a value moves only with an event the history did
+      # not have. No base is chosen: the same check runs for every event, branch and merge shape, from the whole history
+      # (a shallow clone fails). What the run measures against the last event of each log (R1) is the bench steps above and
+      # in the scale workflow.
+      # First, so a red read-work step below does not hide it (it needs no build).
+      - name: Work ledgers hold every earlier event
+        run: node scripts/check-work-baseline.mjs
 
       - run: pnpm build
 
@@ -259,9 +279,32 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
+  # The two checks of the baseline's definition, on the Node the baseline was measured with. They are separate from
+  # "Storage (Node 26)" so that a failing one is named on its own and the two run beside the storage suite, not after it.
+  work-cold-stable:
+    name: Read work cold and stable (Node 26.14.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.14.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build
+
       # What the baseline's definition rests on (docs/testing.md, "冷路徑的量測定義與真相來源"): the value measured after
       # advancing data_revision equals the one from a new instance, and the same commit measured twice in two
-      # processes says the same thing, `result` and `(fixture)` included. Same Node as the step above.
+      # processes says the same thing, `result` and `(fixture)` included. Node 26.14.0, the one of `(measuredWith)`.
       - name: Cold read work equals a new instance
         run: pnpm run test:work:cold
         env:
@@ -271,16 +314,6 @@ jobs:
         run: pnpm run test:work:stable
         env:
           WI_REQUIRE_VM_STEPS: "1"
-
-      # work-baseline.json, scale-known-violations.json and read-budget-known-growth.json are ledgers: tables of
-      # sequences, each an ordered, append-only log of events (scripts/check-work-baseline.mjs, docs/testing.md). The
-      # head's logs must be well formed, every event of every ancestor version must be in the head (R2a), and the events no
-      # later event was written knowing must agree on the value (R2b), so a value moves only with an event the history did
-      # not have. No base is chosen: the same check runs for every event, branch and merge shape, from the whole history
-      # (a shallow clone fails). What the run measures against the last event of each log (R1) is the bench steps above and
-      # in the scale workflow.
-      - name: Work ledgers hold every earlier event
-        run: node scripts/check-work-baseline.mjs
 
   # The supported minimum: 24.22.3 is the Node.js the desktop App bundles. Every job on 24 now pins this exact version
   # (a runner image's cached older 24.x would refuse to open the store), so the Quality legs run on it as well and this
