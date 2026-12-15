@@ -5,7 +5,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { inspect, isDeepStrictEqual } from "node:util";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   advanceDataRevision,
   coldDifferences,
@@ -19,6 +20,7 @@ import {
   seedDatabaseId,
 } from "../../packages/storage/bench/lib/work-result.mjs";
 import { clearAppliesToCaches, setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
+import { DataRevisionCache } from "../../packages/storage/src/data-revision-cache.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -72,33 +74,180 @@ function seeded(): { path: string; root: string; open: () => WorkIntelligenceSto
   return { path, root, open };
 }
 
-/** The six `DataRevisionCache` instances, each with a public read that goes through it and nothing else here does. */
+/** A finalize on the seeded project: the write of most rows below, each changing what one cache holds. */
+function finalizeMore(
+  store: WorkIntelligenceStore,
+  root: string,
+  key: string,
+  extra: { changedFiles?: string[]; decisions?: string[]; verification?: "passed" | "not_run" } = {},
+) {
+  return store.finalizeSession({
+    projectRoot: root,
+    idempotencyKey: key,
+    title: `Change ${key}`,
+    summary: "One more change.",
+    workSummary: { outcomes: [], scope: [], decisions: extra.decisions ?? [], verification: [], nextSteps: [] },
+    changedFiles: extra.changedFiles ?? ["src/a1/more.ts"],
+    verification: { status: extra.verification ?? "passed" },
+  });
+}
+
+/**
+ * The six `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
+ * that changes the value it holds (a row whose write left the value alone would prove nothing about a stale answer).
+ */
 const CACHES = [
   {
     cache: "MetadataBackfillService.followUpCounts",
+    field: "followUpCounts",
     read: (store: WorkIntelligenceStore) => store.countMetadataBackfillFollowUps(),
+    write: (store: WorkIntelligenceStore, root: string) => finalizeMore(store, root, "w", { verification: "not_run" }),
   },
   {
     cache: "KnowledgeService.stalenessResults",
+    field: "stalenessResults",
     read: (store: WorkIntelligenceStore, root: string) => store.searchKnowledge({ projectRoot: root, limit: 20 }),
+    write: (store: WorkIntelligenceStore, root: string) =>
+      finalizeMore(store, root, "w", { changedFiles: ["src/a3/more.ts", "src/a4/more.ts"] }),
   },
   {
     cache: "KnowledgeService.inDoubtResults",
+    field: "inDoubtResults",
     read: (store: WorkIntelligenceStore) => store.getAttention({ kind: "knowledge" }),
+    write: (store: WorkIntelligenceStore, root: string) =>
+      finalizeMore(store, root, "w", { changedFiles: ["src/a3/more.ts", "src/a4/more.ts"] }),
   },
   {
     cache: "KnowledgeCandidates.listedBacklogs",
+    field: "listedBacklogs",
     read: (store: WorkIntelligenceStore) => store.listKnowledgeCandidates({}),
+    write: (store: WorkIntelligenceStore, root: string) =>
+      finalizeMore(store, root, "w", { decisions: ["Keep the map."] }),
   },
   {
     cache: "KnowledgeCandidates.requestInfos",
+    field: "requestInfos",
     read: (store: WorkIntelligenceStore, root: string) => store.getContext(root),
+    // A request that is still open skips this read in getContext, so the request is cancelled: it leaves a last request.
+    write: (store: WorkIntelligenceStore, root: string) => {
+      const request = store.requestKnowledgeCandidates(root);
+      if (request.outcome !== "knowledge_candidate_request") throw new Error("Could not open a candidate request.");
+      store.cancelKnowledgeCandidateRequest(request.request.id);
+    },
   },
   {
     cache: "KnowledgeCandidates.backlogSnapshots",
+    field: "backlogSnapshots",
     read: (store: WorkIntelligenceStore, root: string) => store.getContext(root),
+    write: (store: WorkIntelligenceStore, root: string) =>
+      finalizeMore(store, root, "w", { decisions: ["Keep the map."] }),
   },
 ] as const;
+
+const shown = (value: unknown): string => inspect(value, { depth: null, sorted: true });
+
+/** The instances of DataRevisionCache reachable from a store, by the property that holds each. */
+function cachesOf(store: WorkIntelligenceStore): Map<string, DataRevisionCache<unknown>> {
+  const found = new Map<string, DataRevisionCache<unknown>>();
+  const seen = new Set<object>();
+  const walk = (value: unknown, depth: number) => {
+    if (typeof value !== "object" || value === null || seen.has(value) || depth > 4) return;
+    seen.add(value);
+    for (const [property, child] of Object.entries(value)) {
+      if (child instanceof DataRevisionCache) found.set(property, child);
+      else walk(child, depth + 1);
+    }
+  };
+  walk(store, 0);
+  return found;
+}
+
+/**
+ * What each cache did while `run` ran: how many times it computed (the recompute count), the value it served against
+ * the value computed fresh at that moment, and the fresh values in order. Reads go through the real cache; `compute` is
+ * only called a second time, outside the count, to have the truth to compare with.
+ */
+async function watchCaches(caches: Map<string, DataRevisionCache<unknown>>, run: () => unknown) {
+  const nameOf = new Map([...caches].map(([name, cache]) => [cache, name]));
+  const computes: Record<string, number> = {};
+  const wrong: string[] = [];
+  const fresh: Record<string, string[]> = {};
+  const note = (cache: object, served: unknown, truth: unknown) => {
+    const name = nameOf.get(cache as never);
+    if (name === undefined) return;
+    (fresh[name] ??= []).push(shown(truth));
+    if (!isDeepStrictEqual(served, truth)) wrong.push(`${name}: served ${shown(served)}, computed ${shown(truth)}`);
+  };
+  const realGet = DataRevisionCache.prototype.get;
+  const realGetMany = DataRevisionCache.prototype.getMany;
+  const get = vi.spyOn(DataRevisionCache.prototype, "get").mockImplementation(function (
+    this: never,
+    key,
+    compute,
+    cacheable,
+  ) {
+    const name = nameOf.get(this);
+    const served = realGet.call(
+      this,
+      key,
+      () => {
+        if (name !== undefined) computes[name] = (computes[name] ?? 0) + 1;
+        return compute();
+      },
+      cacheable,
+    );
+    note(this, served, compute());
+    return served;
+  });
+  const getMany = vi.spyOn(DataRevisionCache.prototype, "getMany").mockImplementation(function (
+    this: never,
+    keys,
+    computeMissing,
+  ) {
+    const name = nameOf.get(this);
+    const served = realGetMany.call(this, keys, (missing) => {
+      if (name !== undefined) computes[name] = (computes[name] ?? 0) + 1;
+      return computeMissing(missing);
+    });
+    const truth = computeMissing([...keys]).values;
+    note(this, new Map([...served].filter(([key]) => truth.has(key))), truth);
+    return served;
+  });
+  try {
+    const answer = run();
+    return { answer, computes, wrong, fresh };
+  } finally {
+    get.mockRestore();
+    getMany.mockRestore();
+  }
+}
+
+describe("each DataRevisionCache computes once per revision and key, and serves what a recompute would", () => {
+  it("finds exactly the six caches the rows below name, so a seventh needs its own row", () => {
+    const { open } = seeded();
+    expect([...cachesOf(open()).keys()].sort()).toEqual(CACHES.map((row) => row.field).sort());
+  });
+
+  it.each(CACHES)("$cache: a second read reuses, a write recomputes and serves the new value", async (row) => {
+    const { root, open } = seeded();
+    const store = open();
+    const cache = cachesOf(store);
+    const read = () => row.read(store, root);
+    const once = await watchCaches(cache, read);
+    // The read reaches this cache, or nothing below says anything about it.
+    expect(once.computes[row.field] ?? 0).toBeGreaterThanOrEqual(1);
+    const again = await watchCaches(cache, read);
+    expect(again.computes[row.field] ?? 0).toBe(0);
+    row.write(store, root);
+    const after = await watchCaches(cache, read);
+    // The write changed what the cache holds, so a reused old value would be a wrong one; a recompute is owed.
+    expect(after.computes[row.field] ?? 0).toBeGreaterThanOrEqual(1);
+    expect(after.fresh[row.field]).not.toEqual(once.fresh[row.field]);
+    const last = await watchCaches(cache, read);
+    expect(last.computes[row.field] ?? 0).toBe(0);
+    expect([...once.wrong, ...again.wrong, ...after.wrong, ...last.wrong]).toEqual([]);
+  });
+});
 
 describe("a value measured after advancing data_revision is cold", () => {
   it.each(CACHES)(
