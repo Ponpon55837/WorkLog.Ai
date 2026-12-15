@@ -78,7 +78,7 @@ afterEach(() => {
 });
 describe("fixed report source pages", () => {
   it("retains older sources after 205 newer Sessions displace the latest window and snapshots all 208 new sources", () => {
-    const { store, source, request, context, walk } = fixture();
+    const { store, db, project, source, request, context, walk } = fixture();
     const old = Array.from({ length: 3 }, (_, i) => source(i));
     const original = request();
     for (let i = 3; i < 208; i++) source(i);
@@ -101,6 +101,10 @@ describe("fixed report source pages", () => {
     expect(all.sourceSessionIds).toHaveLength(208);
     const pages = walk(all.id, { limit: 100 });
     expect(pages.flatMap((page) => page.sessions.map((session) => session.id))).toEqual(all.sourceSessionIds);
+    // The saved list is not the truth: the Sessions of the project completed that week, from the tables.
+    expect(pages.flatMap((page) => page.sessions.map((session) => session.id))).toEqual(
+      truthSources(db, { from: "2026-09-07T00:00:00.000Z", to: "2026-09-13T23:59:59.999Z" }, project.id),
+    );
     expect(pages.map((page) => page.sessions.length)).toEqual([100, 100, 8]);
     expect(pages.map((page) => page.completeness.state)).toEqual(["partial", "partial", "complete"]);
     // The block and the coverage belong to the first page.
@@ -187,5 +191,142 @@ describe("fixed report source pages", () => {
     expect(deep.rows).toBe(shallow.rows);
     expect(deep.aggregatedRows).toBe(0);
     if (shallow.vmSteps !== undefined && deep.vmSteps !== undefined) expect(deep.vmSteps).toBe(shallow.vmSteps);
+  });
+});
+
+/**
+ * The truth the pages are held to (card 3b, docs/mcp-tools.md "報告讀取"): the sources of a request are the live,
+ * finished Sessions of the tracked projects completed in its period, newest first (completed_at, then arrival), read
+ * straight from the tables. Neither the request's saved list nor any read path of the product is used, so a source the
+ * product left out of both its list and its pages is still in this one.
+ */
+function truthSources(
+  db: Parameters<typeof withReadProbe>[0],
+  period: { from: string; to: string },
+  projectId?: string,
+) {
+  const rows = db
+    .prepare(
+      `SELECT s.id FROM sessions s JOIN projects p ON p.id = s.project_id
+       WHERE p.status = 'tracked' AND s.voided_at IS NULL
+         AND COALESCE(json_extract(s.verification_json, '$.status'), '') <> 'in_progress'
+         AND s.completed_at >= ? AND s.completed_at <= ? AND (? IS NULL OR s.project_id = ?)
+       ORDER BY s.completed_at DESC, s.walk_seq DESC`,
+    )
+    .all(period.from, period.to, projectId ?? null, projectId ?? null) as Array<{ id: string }>;
+  return rows.map((row) => row.id);
+}
+
+const extraRoots: string[] = [];
+afterEach(() => {
+  for (const root of extraRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("report source pages against the independent truth", () => {
+  // 2026-09-07 to 2026-09-13 is the week of 2026-09-10 in UTC (the storage suite runs with TZ=UTC).
+  const WEEK = { from: "2026-09-07T00:00:00.000Z", to: "2026-09-13T23:59:59.999Z" };
+
+  /** Two tracked projects and a paused one; a Session in progress, one outside the week, one voided and a tie. */
+  function world() {
+    const base = fixture();
+    const { store } = base;
+    const roots = ["alpha", "beta", "gamma"].map((name) => {
+      const root = mkdtempSync(join(tmpdir(), `wi-report-truth-${name}-`));
+      extraRoots.push(root);
+      return root;
+    });
+    const projects = roots.map((root, index) => {
+      const project = store.addProject(`Fictional ${index}`, root);
+      store.updateProject(project.id, { status: "tracked" });
+      return project;
+    });
+    const finalize = (project: number, key: string, completedAt: string, status = "passed") => {
+      const result = store.finalizeSession({
+        projectRoot: roots[project]!,
+        idempotencyKey: key,
+        title: `Fictional ${key}`,
+        summary: "Verified synthetic work.",
+        changedFiles: ["fixture.ts"],
+        completedAt,
+        verification: { status: status as "passed" },
+      });
+      if (result.outcome !== "finalized") throw new Error(`Missing ${key}`);
+      return result.session.id;
+    };
+    const at = (day: number, second: number) => new Date(Date.UTC(2026, 8, day, 1, 0, second)).toISOString();
+    for (let index = 0; index < 37; index += 1) finalize(index % 2, `in-${index}`, at(8 + (index % 4), index));
+    finalize(0, "tie-a", at(10, 59));
+    finalize(0, "tie-b", at(10, 59));
+    finalize(0, "outside", "2026-08-01T01:00:00.000Z");
+    finalize(0, "running", at(10, 30), "in_progress");
+    finalize(2, "paused", at(10, 31));
+    store.updateProject(projects[2]!.id, { status: "paused" });
+    const voided = finalize(1, "voided", at(10, 32));
+    store.setSessionVoid({ sessionId: voided, voided: true, reason: "Fictional invalidation" });
+    return { ...base, projects };
+  }
+
+  /** The cases of a read: whole project, every project, and the pages each limit and each answer budget cut. */
+  const cases = [
+    { name: "one project, 1 per page", scope: 0, options: { limit: 1 } },
+    { name: "one project, 7 per page", scope: 0, options: { limit: 7 } },
+    { name: "every project, 100 per page", scope: undefined, options: { limit: 100 } },
+    { name: "every project, 4 per page", scope: undefined, options: { limit: 4 } },
+    {
+      name: "every project, a budget of three sources",
+      scope: undefined,
+      options: {
+        budget: { capacity: 3_500, frame: () => 0, weigh: () => 1_000 },
+      },
+    },
+  ] as const;
+
+  it.each(cases)("$name: the pages together are the truth, the last is complete, the block is on the first", (one) => {
+    const { store, db, projects, walk } = world();
+    const projectId = one.scope === undefined ? undefined : projects[one.scope]!.id;
+    const created = store.createReportSynthesisRequest({
+      period: "week",
+      date: "2026-09-10",
+      timeZone: "UTC",
+      ...(projectId ? { projectId } : {}),
+      idempotencyKey: `truth-${one.name}`,
+    });
+    if (created.outcome !== "report_synthesis_request") throw new Error(created.outcome);
+    const truth = truthSources(db, WEEK, projectId);
+    expect(truth.length).toBeGreaterThan(10);
+    const pages = walk(created.request.id, one.options as never);
+    expect(pages.flatMap((page) => page.sessions.map((session) => session.id))).toEqual(truth);
+    expect(pages.slice(0, -1).every((page) => page.completeness.state === "partial")).toBe(true);
+    expect(pages.at(-1)!.completeness).toEqual({ state: "complete" });
+    // The block and the coverage are on the first page, in the contract's places, and on no other.
+    expect(pages[0]!.report).toBeDefined();
+    expect(pages[0]!.coverage).toMatchObject({
+      requestedSessions: truth.length,
+      eligibleSessions: truth.length,
+      unavailableSessions: 0,
+      currentPeriodSessions: truth.length,
+    });
+    expect(pages.slice(1).some((page) => "report" in page || "coverage" in page)).toBe(false);
+    if ("budget" in one.options) expect(Math.max(...pages.map((page) => page.sessions.length))).toBeLessThanOrEqual(3);
+  });
+
+  it("owes the truth after a source is voided: the pages still list every source that stays", () => {
+    const { store, db, projects, walk } = world();
+    const projectId = projects[0]!.id;
+    const created = store.createReportSynthesisRequest({
+      period: "week",
+      date: "2026-09-10",
+      timeZone: "UTC",
+      projectId,
+      idempotencyKey: "truth-void",
+    });
+    if (created.outcome !== "report_synthesis_request") throw new Error(created.outcome);
+    const before = truthSources(db, WEEK, projectId);
+    const target = before[5]!;
+    store.setSessionVoid({ sessionId: target, voided: true, reason: "Fictional invalidation" });
+    const pages = walk(created.request.id, { limit: 6 });
+    expect(pages.flatMap((page) => page.sessions.map((session) => session.id))).toEqual(
+      truthSources(db, WEEK, projectId),
+    );
   });
 });
