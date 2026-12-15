@@ -629,14 +629,15 @@ function tierValueProblem(gate) {
  * The one rule "B(s) is defined", for every sequence s of every ledger file (`logs` lists a file's sequences, each with
  * the measures it must hold in `defines`): after its last tombstone, B has a value for each of them, and a sequence with
  * no such measure still has a valid event to read (a log whose events are all invalid reads as nothing). A sequence
- * that ends in a tombstone holds none. It is red in the file itself, not only where a bench reads it (L runs on no pull
- * request). O(events).
+ * that ends in a tombstone holds none, so one with measures to hold (a meta sequence, an `excuse`) may not end in one:
+ * must(s) => not retired(s) and B(s) holds defines(s). A case or a tier may retire. It is red in the file itself, not
+ * only where a bench reads it (L runs on no pull request). O(events).
  */
 const definedProblems = (logs) => (file) =>
   logs(file).flatMap(
     ({ name, log, valueProblem: problem, defines, lacks = (measure) => `no value for ${measure}` }) => {
       const { values, retired, pending } = foldLog(log, problem);
-      if (retired) return [];
+      if (retired) return defines.length > 0 ? [`${name}: retired, but B must hold ${defines.join(", ")}`] : [];
       const lacking = defines
         .filter((measure) => values[measure] === undefined)
         .map((measure) => `${name}: ${lacks(measure)}`);

@@ -748,6 +748,26 @@ describe("B is defined for every sequence of every ledger file", () => {
     expect(scale!.problems({ recall: [{ gate: "growth", excuse, at: { L: good } }] })).toEqual([]);
   });
 
+  // RT4-M1: a case or a tier may retire, a sequence that must hold a value may not: B reads nothing from it, and the
+  // bench that needs it fails only when it runs (an excuse's file is not read by any pull request).
+  it("a meta sequence or an excuse that ends in a tombstone is red in the file", () => {
+    const [baseline, scale] = LEDGER_FILES;
+    const tombstone = { retired: true, issue, reason: "gone" };
+    for (const name of ["(tolerance)", "(measuredWith)", "(fixture)"]) {
+      const cases = JSON.parse(JSON.stringify(realLedger)) as Record<string, unknown[]>;
+      cases[name]!.push(tombstone);
+      expect(baseline!.problems(cases), name).toEqual([expect.stringContaining(`${name}: retired, but B must hold`)]);
+    }
+    const entry = { gate: "growth", excuse: [...excuse, tombstone], at: { L: good } };
+    expect(scale!.problems({ recall: [entry] })).toEqual([expect.stringContaining("retired, but B must hold phase")]);
+    expect(scale!.problems({ recall: [{ ...entry, excuse }] })).toEqual([]);
+    // A case and a tier are the sequences that may retire.
+    const cases = JSON.parse(JSON.stringify(realLedger)) as Record<string, unknown[]>;
+    cases["a case that is gone"] = [...good, tombstone];
+    expect(baseline!.problems(cases)).toEqual([]);
+    expect(scale!.problems({ recall: [{ gate: "growth", excuse, at: { L: [...good, tombstone] } }] })).toEqual([]);
+  });
+
   it("a key of at that is no tier above S and no size is red, where two keys could name one sequence", () => {
     const [, scale, budgets] = LEDGER_FILES;
     for (const key of ["Z", "S", "l", "05", "1e3"])
