@@ -19,7 +19,14 @@ import {
 } from "./lib/finalize-call.mjs";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
 import { liveViolations, readKnownViolations, repositoryTolerance } from "./lib/work-gates.mjs";
-import { acceptanceProblems, evaluateScale, requiredScaleItems } from "./lib/scale-gates.mjs";
+import {
+  acceptanceProblems,
+  caseSetProblems,
+  evaluateScale,
+  jobTierProblems,
+  owedTiers,
+  requiredScaleItems,
+} from "./lib/scale-gates.mjs";
 import { fixtureRoot, pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
@@ -33,6 +40,7 @@ const REPORT_END = "=====END SCALE REPORT JSON=====";
 const reportArgument = args.find((argument) => argument.startsWith("--report="))?.slice("--report=".length);
 const runsArgument = Number(args.find((argument) => argument.startsWith("--runs="))?.slice("--runs=".length) ?? 15);
 const repositoryRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+const scaleCasesPath = join(fileURLToPath(new URL(".", import.meta.url)), "scale-cases.json");
 const knownViolationsPath = join(fileURLToPath(new URL(".", import.meta.url)), "scale-known-violations.json");
 
 if (tiers.some((tier) => !["S", "M", "L"].includes(tier))) throw new Error("--tier takes S, M and L, comma separated.");
@@ -616,8 +624,17 @@ function evaluate(results) {
     budgetViolation: (entry) =>
       budgetViolation(entry.budget, entry.items, { rows: entry.budgetRows, bytes: entry.bytes }),
   });
-  // The items this run owes by formula (lib/scale-gates.mjs): a tier or a case the judging skipped fails here.
-  const owed = requiredScaleItems(results[tiers[0]].cases, tiers);
+  // The items this run owes (lib/scale-gates.mjs): the committed case list x the tiers of its job (GITHUB_JOB), not what
+  // `--tier` and the code of this run happened to measure; a tier or a case the judging skipped fails here. A filtered
+  // run (--case) measures a part of the list on purpose and owes nothing it did not ask for.
+  const expected = JSON.parse(readFileSync(scaleCasesPath, "utf8"));
+  const owed = requiredScaleItems(
+    caseFilter ? results[tiers[0]].cases : expected,
+    owedTiers(process.env.GITHUB_JOB, tiers),
+  );
+  outcome.failures.push(...jobTierProblems(process.env.GITHUB_JOB, tiers));
+  if (!caseFilter)
+    for (const tier of tiers) outcome.failures.push(...caseSetProblems(tier, results[tier].cases, expected));
   outcome.failures.push(...acceptanceProblems(owed, outcome.verdicts));
   return { ...outcome, owed: owed.length };
 }

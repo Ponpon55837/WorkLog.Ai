@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { JOB_TIERS, jobTierProblems } from "../../packages/storage/bench/lib/scale-gates.mjs";
 
 const workflow = readFileSync(
   fileURLToPath(new URL("../../.github/workflows/scale-bench.yml", import.meta.url)),
@@ -195,5 +196,40 @@ describe("scale-bench.yml", () => {
     ["a dispatch of S,L", { event_name: "workflow_dispatch", ref: integrationRef, inputs_tier: "S,L" }, ["L"]],
   ])("runs the tiers of its event: %s", (_, context, expected) => {
     expect(tiersRun({ ...context, run_id: 1 })).toEqual(expected);
+  });
+});
+
+// The tiers a job measures are what its `--tier=` says; the table in lib/scale-gates.mjs is what it owes. The two are
+// compared here from the file, so a job edited to measure less is red before it runs (a run of the wrong version also
+// fails in the bench itself, by GITHUB_JOB).
+describe("scale-bench.yml owes the tiers of its table", () => {
+  const tiersOfJob = (text: string, job: string) => {
+    const jobLines = text.split("\n");
+    const start = jobLines.findIndex((line) => new RegExp(`^ {2}${job}:`).test(line));
+    expect(start, `${job} in scale-bench.yml`).toBeGreaterThanOrEqual(0);
+    const end = jobLines.findIndex((line, index) => index > start && /^ {2}[\w-]+:/.test(line));
+    const found = jobLines
+      .slice(start, end === -1 ? undefined : end)
+      .flatMap((line) => /test:performance:scale .*--tier=([A-Z,]+)/.exec(line)?.[1] ?? []);
+    expect(found, `${job}'s --tier`).toHaveLength(1);
+    return found[0]!.split(",");
+  };
+
+  it.each(Object.keys(JOB_TIERS))("the job %s measures at least its tiers", (job) => {
+    expect(jobTierProblems(job, tiersOfJob(workflow, job))).toEqual([]);
+  });
+
+  it("is red for the M job changed to --tier=S", () => {
+    const wrong = workflow.replace("--tier=S,M --report=scale-report-m.json", "--tier=S --report=scale-report-m.json");
+    expect(wrong).not.toBe(workflow);
+    expect(jobTierProblems("scale-m", tiersOfJob(wrong, "scale-m"))).toEqual([expect.stringContaining("missing M")]);
+  });
+
+  it("is red for the L job changed to --tier=S,M", () => {
+    const wrong = workflow.replace(
+      "--tier=S,L --report=scale-report-l.json",
+      "--tier=S,M --report=scale-report-l.json",
+    );
+    expect(jobTierProblems("scale-l", tiersOfJob(wrong, "scale-l"))).toEqual([expect.stringContaining("missing L")]);
   });
 });

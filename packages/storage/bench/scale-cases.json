@@ -1,0 +1,160 @@
+[
+  {
+    "name": "sessions.list",
+    "budget": "sessions.list"
+  },
+  {
+    "name": "sessions.list (page 40)"
+  },
+  {
+    "name": "sessions.list (all projects)"
+  },
+  {
+    "name": "sessions.cursor (all projects, voided only)",
+    "budget": "sessions.cursor (all projects, voided only)"
+  },
+  {
+    "name": "sessions.cursor (all projects, rare Agent)",
+    "budget": "sessions.cursor (all projects, one Agent)"
+  },
+  {
+    "name": "sessions.cursor (all projects, commit)",
+    "budget": "sessions.cursor (all projects, commit)"
+  },
+  {
+    "name": "sessions.list (query)"
+  },
+  {
+    "name": "session.detail",
+    "budget": "session.detail"
+  },
+  {
+    "name": "knowledge.list"
+  },
+  {
+    "name": "knowledge.search.compact",
+    "budget": "knowledge.search.compact"
+  },
+  {
+    "name": "knowledge.history",
+    "budget": "knowledge.history"
+  },
+  {
+    "name": "outstanding.list",
+    "budget": "outstanding.list"
+  },
+  {
+    "name": "outstanding.walk (next page)",
+    "budget": "outstanding.walk"
+  },
+  {
+    "name": "cleanup.requests (next page)",
+    "budget": "cleanup.requests"
+  },
+  {
+    "name": "synthesis.requests (next page)",
+    "budget": "synthesis.requests"
+  },
+  {
+    "name": "backfill.requests (next page)",
+    "budget": "backfill.requests"
+  },
+  {
+    "name": "agentReads.list",
+    "budget": "agentReads.list"
+  },
+  {
+    "name": "graph (first page)"
+  },
+  {
+    "name": "graph (next page)"
+  },
+  {
+    "name": "graph (smallest project, first page)"
+  },
+  {
+    "name": "graph (smallest project, next page)"
+  },
+  {
+    "name": "graph (path search)"
+  },
+  {
+    "name": "fileHistory (hot file)"
+  },
+  {
+    "name": "fileHistory (cold file)"
+  },
+  {
+    "name": "hotspots (all time)"
+  },
+  {
+    "name": "hotspots (date range)"
+  },
+  {
+    "name": "timeline (month)"
+  },
+  {
+    "name": "timeline (year)"
+  },
+  {
+    "name": "attention"
+  },
+  {
+    "name": "dashboard.summary"
+  },
+  {
+    "name": "knowledgePages.list"
+  },
+  {
+    "name": "knowledgePage.versions",
+    "budget": "knowledgePage.versions"
+  },
+  {
+    "name": "knowledgePage.versionCount"
+  },
+  {
+    "name": "knowledgePage.context"
+  },
+  {
+    "name": "getContext (task)"
+  },
+  {
+    "name": "recall"
+  },
+  {
+    "name": "relatedWork"
+  },
+  {
+    "name": "report (year)"
+  },
+  {
+    "name": "candidates.context"
+  },
+  {
+    "name": "agentReview.pending"
+  },
+  {
+    "name": "finalizeSession (call)"
+  },
+  {
+    "name": "finalizeSession (call): late Sessions"
+  },
+  {
+    "name": "finalizeSession (call): Sessions after page positions"
+  },
+  {
+    "name": "finalizeSession (call): project pages"
+  },
+  {
+    "name": "finalizeSession (call): Knowledge to review"
+  },
+  {
+    "name": "finalizeSession (call): Knowledge to review: Sessions since confirmation"
+  },
+  {
+    "name": "finalizeSession (call): related pending items"
+  },
+  {
+    "name": "finalizeSession (call): related pending items' Session files"
+  }
+]

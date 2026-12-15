@@ -6,8 +6,12 @@
 import { describe, expect, it } from "vitest";
 import {
   acceptanceProblems,
+  caseSetProblems,
   comparedTiers,
   evaluateScale,
+  JOB_TIERS,
+  jobTierProblems,
+  owedTiers,
   requiredScaleItems,
   type ScaleCase,
   type ScaleTierResult,
@@ -153,5 +157,50 @@ describe("scale verdicts by tier", () => {
     const results = clean();
     results.M.finalize = { rows: 29, vmSteps: 3100 };
     expect(judge(results, ["S", "M", "L"]).failures).toEqual([expect.stringContaining("finalizeSession: write gate")]);
+  });
+});
+
+// The owed set is the committed case list x the tiers of the job (packages/storage/bench/scale-cases.json,
+// JOB_TIERS), so a run that is asked for less than its job owes, or that measures other cases than the list, is red.
+describe("scale owed set from the static list", () => {
+  const listed = JSON.parse(
+    readFileSync(fileURLToPath(new URL("../../packages/storage/bench/scale-cases.json", import.meta.url)), "utf8"),
+  ) as Array<{ name: string; budget?: string }>;
+
+  it("takes the tiers from the job table, and the run's own for a job that is not in it", () => {
+    expect(owedTiers("scale-m", ["S"])).toEqual(["S", "M"]);
+    expect(owedTiers("scale-l", ["S", "M"])).toEqual(["S", "L"]);
+    expect(owedTiers(undefined, ["S"])).toEqual(["S"]);
+    expect(Object.keys(JOB_TIERS)).toEqual(["scale-m", "scale-l"]);
+  });
+
+  it("is red for an M job run with --tier=S, and does not accept it by items either", () => {
+    expect(jobTierProblems("scale-m", ["S"])).toEqual([expect.stringContaining("missing M")]);
+    expect(jobTierProblems("scale-m", ["S", "M"])).toEqual([]);
+    expect(jobTierProblems("scale-m", ["S", "M", "L"])).toEqual([]);
+    const { verdicts } = judge(clean(), ["S"]);
+    // The wrong version: the owed set of the run's own tiers is empty of M, so it passes; the job's table is what is owed.
+    expect(acceptanceProblems(requiredScaleItems(clean().S.cases, ["S"]), verdicts)).toEqual([]);
+    expect(acceptanceProblems(requiredScaleItems(clean().S.cases, owedTiers("scale-m", ["S"])), verdicts)).toEqual([
+      expect.stringContaining("|M|"),
+    ]);
+  });
+
+  it("holds the measured cases to the list in both directions, budget included", () => {
+    const measured = listed.map((entry) => ({ ...entry }));
+    expect(caseSetProblems("S", measured, listed)).toEqual([]);
+    expect(caseSetProblems("M", measured.slice(1), listed)).toEqual([
+      expect.stringContaining(`"${listed[0]!.name}" is in scale-cases.json but was not measured`),
+    ]);
+    expect(caseSetProblems("L", [...measured, { name: "new.case" }], listed)).toEqual([
+      expect.stringContaining('"new.case" was measured but is not in scale-cases.json'),
+    ]);
+    const unbudgeted = measured.map(({ name }) => ({ name }));
+    expect(caseSetProblems("S", unbudgeted, listed).length).toBe(listed.filter((entry) => entry.budget).length);
+  });
+
+  it("lists every case once, with the call cases of finalizeSession", () => {
+    expect(new Set(listed.map((entry) => entry.name)).size).toBe(listed.length);
+    expect(listed.filter((entry) => entry.name.startsWith("finalizeSession (call)")).length).toBeGreaterThan(0);
   });
 });

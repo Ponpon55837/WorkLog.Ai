@@ -39,13 +39,50 @@ export const RULES = {
     "its recorded ceiling at the tier, in both directions (the work baseline's tolerance), during its phase (lib/work-gates.mjs, knownCeilingProblems)",
 };
 
+/**
+ * The tiers each CI job owes (the event type -> tier table of scale-bench.yml): the owed set is the static case list
+ * (scale-cases.json) x these tiers, by `requiredScaleItems`, not whatever the run happened to be asked to measure.
+ */
+export const JOB_TIERS = { "scale-m": ["S", "M"], "scale-l": ["S", "L"] };
+
+/** The tiers `job` owes when it is in the table, else the run's own. */
+export const owedTiers = (job, tiers) => JOB_TIERS[job] ?? tiers;
+
+/** A run whose `--tier` leaves out a tier its job owes: the wrong version of the workflow, red. O(tiers). */
+export function jobTierProblems(job, tiers) {
+  const missing = (JOB_TIERS[job] ?? []).filter((tier) => !tiers.includes(tier));
+  return missing.length === 0
+    ? []
+    : [
+        `job ${job} owes tiers ${JOB_TIERS[job].join(",")}, but the run measured ${tiers.join(",")} (missing ${missing.join(",")})`,
+      ];
+}
+
+/**
+ * The cases a tier measured against the committed list, in both directions, with the budget each carries: a case that
+ * is not measured is not judged, and one that is not listed is not owed. O(cases).
+ */
+export function caseSetProblems(tier, measured, expected) {
+  const budgetOf = (entries) => new Map(entries.map((entry) => [entry.name, entry.budget ?? ""]));
+  const have = budgetOf(measured);
+  const want = budgetOf(expected);
+  const problems = [];
+  for (const [name, budget] of want)
+    if (!have.has(name)) problems.push(`tier ${tier}: case "${name}" is in scale-cases.json but was not measured`);
+    else if (have.get(name) !== budget)
+      problems.push(`tier ${tier}: case "${name}" has budget "${have.get(name)}", scale-cases.json says "${budget}"`);
+  for (const name of have.keys())
+    if (!want.has(name)) problems.push(`tier ${tier}: case "${name}" was measured but is not in scale-cases.json`);
+  return problems;
+}
+
 /** The tiers compared with S: every tier above it, when S is among the tiers. */
 export const comparedTiers = (tiers) => (tiers.includes("S") ? tiers.filter((tier) => tier !== "S") : []);
 
 const itemKey = (name, gate, tier, measure) => `${name}|${gate}|${tier}|${measure}`;
 
 /**
- * The items a run of `tiers` owes, by formula from the case list of its first tier: a budget's rows and bytes at every
+ * The items a run of `tiers` owes, by formula from a case list (`cases`): a budget's rows and bytes at every
  * tier for each case with a budget; growth, rows and aggregated rows of each case, and the finalize write, at every
  * tier compared with S. The rows gate is not applied to a case with a budget, so it is not owed there.
  */

@@ -28,6 +28,14 @@ export declare const ROW_GROWTH_SLACK: number;
 export declare const GATE_MEASURES: Record<string, string[]>;
 export declare const RULES: Record<string, string>;
 export declare const WRITE_CASE: string;
+export declare const JOB_TIERS: Record<string, string[]>;
+export declare function owedTiers(job: string | undefined, tiers: string[]): string[];
+export declare function jobTierProblems(job: string | undefined, tiers: string[]): string[];
+export declare function caseSetProblems(
+  tier: string,
+  measured: Array<{ name: string; budget?: string }>,
+  expected: Array<{ name: string; budget?: string }>,
+): string[];
 export declare function comparedTiers(tiers: string[]): string[];
 export declare function requiredScaleItems(cases: Array<{ name: string; budget?: string }>, tiers: string[]): string[];
 export declare function passedScaleItems(
