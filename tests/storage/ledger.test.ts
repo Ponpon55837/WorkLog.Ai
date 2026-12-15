@@ -210,6 +210,24 @@ describe("the record files of the repository", () => {
   });
 });
 
+describe("the phase of a known violation (I-L2)", () => {
+  const known = LEDGER_FILES[1]!;
+  const file = JSON.parse(readFileSync(new URL(`../../${known.path}`, import.meta.url), "utf8")) as Record<
+    string,
+    Array<{ phase: unknown }>
+  >;
+  const withPhase = (phase: unknown) => {
+    const [name, entries] = Object.entries(file)[0]!;
+    return { ...file, [name]: [{ ...entries[0]!, phase }, ...entries.slice(1)] };
+  };
+
+  it("refuses a phase beyond the last one, which no phase would ever end, and one that is not an integer", () => {
+    expect(known.problems(withPhase(3))).toEqual([]);
+    expect(known.problems(withPhase(99))).toEqual([expect.stringContaining("beyond the last phase")]);
+    expect(known.problems(withPhase("3"))).toEqual([expect.stringContaining("has no phase")]);
+  });
+});
+
 describe("a branch that forked before the ledger format (N-M5)", () => {
   const head = table([up(100, "kept"), up(150, "the line's own")]);
   const legacy = (reason: string) => ({ sequence: "search", measure: "vmSteps", to: 100, issue, reason });

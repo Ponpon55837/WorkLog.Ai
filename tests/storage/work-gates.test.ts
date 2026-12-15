@@ -18,12 +18,14 @@ import {
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import {
   CURRENT_PHASE,
+  LAST_PHASE,
   compareToLedger,
   engineProblem,
   finalizeWorkGrowth,
   knownCeilingProblems,
   liveViolations,
   phaseEnded,
+  phaseProblem,
   toleranceBand,
   toleranceOf,
   updateLedger,
@@ -357,6 +359,15 @@ describe("known scale violations", () => {
     expect(phaseEnded(CURRENT_PHASE)).toBeUndefined();
     expect(phaseEnded(CURRENT_PHASE - 1)).toMatch(/has ended/);
     expect(phaseEnded(undefined)).toMatch(/no phase/);
+  });
+
+  it("bounds a phase by the last phase: phase <= LAST_PHASE, or an entry would never end (I-L2)", () => {
+    expect(CURRENT_PHASE).toBeLessThanOrEqual(LAST_PHASE);
+    expect(phaseProblem(LAST_PHASE)).toBeUndefined();
+    expect(phaseProblem(LAST_PHASE + 1)).toMatch(/beyond the last phase/);
+    expect(phaseProblem(99)).toMatch(/would never end/);
+    expect(phaseEnded(99)).toMatch(/beyond the last phase/);
+    expect(phaseProblem(2.5)).toMatch(/no phase/);
   });
 });
 

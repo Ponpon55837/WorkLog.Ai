@@ -23,6 +23,8 @@ export interface WorkClock {
   version: string;
 }
 export declare const CURRENT_PHASE: number;
+export declare const LAST_PHASE: number;
+export declare function phaseProblem(phase: unknown): string | undefined;
 export declare function phaseEnded(phase: unknown): string | undefined;
 export declare const GROWTH: { executionsSlack: number; vmFactor: number; vmSlack: number };
 export declare const BASELINE_MEASURES: Array<keyof WorkValues>;

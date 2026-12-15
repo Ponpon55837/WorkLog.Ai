@@ -15,9 +15,24 @@ import { foldLog, isTombstone, logProblems } from "./ledger.mjs";
  */
 export const CURRENT_PHASE = 1;
 
+/**
+ * The last phase of the redesign (#659 names phases 0 to 5). A phase is in CURRENT_PHASE..LAST_PHASE: an entry
+ * attributed to a phase beyond the last would never end, whatever the current phase becomes.
+ */
+export const LAST_PHASE = 5;
+
+/** Why `phase` is not a phase an entry can be attributed to, or undefined: an integer, at most LAST_PHASE. */
+export function phaseProblem(phase) {
+  if (!Number.isInteger(phase)) return `has no phase (an integer)`;
+  return phase > LAST_PHASE
+    ? `phase ${phase} is beyond the last phase (${LAST_PHASE}), so it would never end`
+    : undefined;
+}
+
 /** Why an entry attributed to `phase` no longer holds, or undefined. */
 export function phaseEnded(phase) {
-  if (!Number.isInteger(phase)) return `has no phase (an integer)`;
+  const problem = phaseProblem(phase);
+  if (problem) return problem;
   return phase < CURRENT_PHASE ? `phase ${phase} has ended (the current phase is ${CURRENT_PHASE})` : undefined;
 }
 
@@ -471,6 +486,7 @@ function baselineProblems(file) {
  * - A tier's log with a measure its gate does not compare (CEILING_MEASURES), or a value that is not a count (round 4,
  *   H1, L6).
  * - An `onlyAt` that names no tier of the entry's `at` (round 5, L3).
+ * - A `phase` that is not an integer or is beyond LAST_PHASE: it would never end (red team ledger3, I-L2).
  */
 function ceilingProblems(file) {
   if (!isObject(file)) return ["the file needs { <case>: [ { gate, phase, issue, note, at } ] }"];
@@ -489,6 +505,8 @@ function ceilingProblems(file) {
       const where = `${name} (${entry.gate})`;
       if (seen.has(entry.gate)) problems.push(`${where}: listed twice; a case has one entry per gate`);
       seen.add(entry.gate);
+      const phase = phaseProblem(entry.phase);
+      if (phase) problems.push(`${where}: ${phase}`);
       if (!(
         typeof entry.issue === "string" &&
         ISSUE.test(entry.issue) &&

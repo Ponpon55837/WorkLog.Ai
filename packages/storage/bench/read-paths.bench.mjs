@@ -2418,7 +2418,7 @@ try {
     });
     if (verifyCold) {
       const checked = Object.entries(coldPairs).filter(([name]) => !consumesItsData.has(name));
-      const differing = checked.flatMap(([name, pair]) => coldDifferences(name, pair, clock));
+      const differing = checked.flatMap(([name, pair]) => coldDifferences(name, pair));
       for (const line of differing) console.error(`NOT COLD ${line}`);
       console.log(
         `Cold check: ${checked.length} cases measure the same after advancing data_revision as from a new instance (${trackedStores.length} stores renewed), ${differing.length} differences; ${consumesItsData.size} cases that change the data they read are not compared.`,

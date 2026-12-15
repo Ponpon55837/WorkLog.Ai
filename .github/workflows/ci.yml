@@ -259,6 +259,19 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
+      # What the baseline's definition rests on (docs/testing.md, "冷路徑的量測定義與真相來源"): the value measured after
+      # advancing data_revision equals the one from a new instance, and the same commit measured twice in two
+      # processes says the same thing, `result` and `(fixture)` included. Same Node as the step above.
+      - name: Cold read work equals a new instance
+        run: pnpm run test:work:cold
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
+
+      - name: Read work is the same in two runs
+        run: pnpm run test:work:stable
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
+
       # work-baseline.json, scale-known-violations.json and read-budget-known-growth.json are ledgers: tables of
       # sequences, each an ordered, append-only log of events (scripts/check-work-baseline.mjs, docs/testing.md). The
       # head's logs must be well formed, and every ancestor version's log must be a subsequence of the head's, so a value
