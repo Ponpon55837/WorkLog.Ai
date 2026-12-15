@@ -35,9 +35,24 @@
 // and the covering event is one that A does not have (it would otherwise precede A's last one). Branches that moved the
 // same measure to different values leave two events that cover each other nowhere; the merge is red until one more event
 // states the value (the write tool appends it, `updateLedger`), and that event covers both.
+
+/**
+ * @typedef {{ to?: Record<string, unknown>, retired?: true, issue: string, reason: string, pending?: { until: string } }} LedgerEvent
+ * @typedef {Map<string, LedgerEvent[]>} Sequences a table of sequences: a file's name -> log
+ * @typedef {(measure: string, value: unknown) => string | undefined} ValueProblem the values a sequence may hold: the problem, or undefined
+ * @typedef {(sequence: string, event: unknown) => boolean} Valid valid(s, e), the one predicate
+ * @typedef {{ label: string, sequences: Sequences }} LedgerVersion an earlier version of a file
+ * @typedef {{ sequence: string, measure: string, index: number, event: unknown, value: string, to: string }} LedgerConflict
+ */
+
+/** @param {unknown} value @returns {value is Record<string, any>} */
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** `value` as JSON with every object's keys sorted, so two events with the same content are the same text. */
+/**
+ * `value` as JSON with every object's keys sorted, so two events with the same content are the same text.
+ * @param {unknown} value
+ * @returns {string}
+ */
 export function canonical(value) {
   return JSON.stringify(value, (_, item) =>
     isObject(item)
@@ -50,6 +65,7 @@ export function canonical(value) {
   );
 }
 
+/** @param {unknown} event */
 export const isTombstone = (event) => isObject(event) && event.retired === true;
 
 /** The pseudo-measure of an event's `pending` mark: valueProblem(PENDING, mark) says whether a sequence may hold one. */
@@ -63,7 +79,7 @@ const EVENT_KEYS = new Set(["to", "retired", "issue", "reason", "pending"]);
  * measures, each value checked by `valueProblem(measure, value)`, which returns the problem or undefined) or
  * `retired: true`, and no field it does not know. An event's `pending` is a value too, of the measure PENDING.
  * @param {any} event
- * @param {(measure: string, value: unknown) => string | undefined} [valueProblem]
+ * @param {ValueProblem} [valueProblem]
  * @returns {string[]}
  */
 export function eventProblems(event, valueProblem = () => undefined) {
@@ -96,7 +112,8 @@ export function eventProblems(event, valueProblem = () => undefined) {
 /**
  * Whether `event` is valid: no problem (eventProblems), the values checked by `valueProblem` when given.
  * @param {any} event
- * @param {(measure: string, value: unknown) => string | undefined} [valueProblem]
+ * @param {ValueProblem} [valueProblem]
+ * @returns {boolean}
  */
 export const isValid = (event, valueProblem) => eventProblems(event, valueProblem).length === 0;
 
@@ -105,13 +122,16 @@ export const isValid = (event, valueProblem) => eventProblems(event, valueProble
  * event's `pending` (the mark a re-recording ends: an event without one ends it). Invalid events are skipped. One pass,
  * O(events). `valueProblem` is required: the one predicate valid(s, e) is passed in, never defaulted to a looser one.
  * @param {unknown} log
- * @param {(measure: string, value: unknown) => string | undefined} valueProblem
+ * @param {ValueProblem} valueProblem
+ * @returns {{ values: Record<string, any>, retired: boolean, pending?: { until: string, reason: string, issue: string } }}
  */
 export function foldLog(log, valueProblem) {
   if (typeof valueProblem !== "function")
     throw new TypeError("foldLog needs valueProblem(measure, value): the values the sequence may hold");
+  /** @type {Record<string, any>} */
   let values = {};
   let retired = false;
+  /** @type {any} */
   let last;
   for (const event of Array.isArray(log) ? log : []) {
     if (!isValid(event, valueProblem)) continue;
@@ -129,9 +149,15 @@ export function foldLog(log, valueProblem) {
   return { values, retired, pending };
 }
 
-/** The events of `log` that are objects, the first occurrence of each (equal as canonical JSON), with their canonical text. */
+/**
+ * The events of `log` that are objects, the first occurrence of each (equal as canonical JSON), with their canonical text.
+ * @param {unknown} log
+ * @returns {Array<{ event: any, key: string }>}
+ */
 function distinctEvents(log) {
+  /** @type {Set<string>} */
   const seen = new Set();
+  /** @type {Array<{ event: any, key: string }>} */
   const out = [];
   for (const event of Array.isArray(log) ? log : []) {
     const key = canonical(event);
@@ -145,16 +171,28 @@ function distinctEvents(log) {
 const GONE = "gone";
 const NONE = "none";
 
-/** The key of a (sequence, measure) pair: what a write tool looks up in the set of `valueConflicts`' pairs. */
+/**
+ * The key of a (sequence, measure) pair: what a write tool looks up in the set of `valueConflicts`' pairs.
+ * @param {string} sequence
+ * @param {string} measure
+ * @returns {string}
+ */
 export const conflictKey = (sequence, measure) => `${sequence}|${measure}`;
 
-/** The sequence of a `conflictKey` (a measure has no "|", a sequence may). */
+/**
+ * The sequence of a `conflictKey` (a measure has no "|", a sequence may).
+ * @param {string} key
+ * @returns {string}
+ */
 export const conflictSequence = (key) => key.slice(0, key.lastIndexOf("|"));
 
 /**
  * What a valid `event` states for `measure`, or undefined when it has no statement on it (it is not in E_m): a tombstone
  * states "gone" for every measure and no mark; an event states its `to[m]`, and for PENDING its mark with the event's own
  * issue and reason (B's mark carries them) or none.
+ * @param {any} event
+ * @param {string} measure
+ * @returns {string | undefined}
  */
 function stated(event, measure) {
   if (measure === PENDING)
@@ -174,11 +212,15 @@ function stated(event, measure) {
  *
  * K by one pass over each version with a growing bit set: `known[e] &= prefix; prefix |= bit(e)`, the head being one of
  * the versions. This is the one function the check (historyProblems) and the write tool (updateLedger) ask.
+ * @param {LedgerVersion[]} versions
+ * @param {Sequences} head
+ * @param {Valid} valid
+ * @returns {LedgerConflict[]}
  */
 export function valueConflicts(versions, head, valid) {
   if (typeof valid !== "function")
     throw new TypeError("valueConflicts needs valid(sequence, event): the one predicate");
-  /** @type {Array<{ sequence: string, measure: string, index: number, event: any, value: string, to: string }>} */
+  /** @type {LedgerConflict[]} */
   const conflicts = [];
   for (const [name, log] of head) {
     const events = distinctEvents(log);
@@ -224,6 +266,10 @@ export function valueConflicts(versions, head, valid) {
  * R2: the problems of `head` (a table of sequences) against `versions`, each `{ label, sequences }` an earlier version
  * of the file. R2a: every event of a version's sequence is one of the head's (a sequence that is gone is a problem; a
  * retired one stays, as its tombstone). R2b: the maximal events of a measure agree (valueConflicts).
+ * @param {LedgerVersion[]} versions
+ * @param {Sequences} head
+ * @param {Valid} valid
+ * @returns {string[]}
  */
 export function historyProblems(versions, head, valid) {
   if (typeof valid !== "function")
@@ -253,10 +299,17 @@ export function historyProblems(versions, head, valid) {
   return problems;
 }
 
-/** R3 for one log: a non-empty list of events, no two equal (a repeat needs its own reason). */
+/**
+ * R3 for one log: a non-empty list of events, no two equal (a repeat needs its own reason).
+ * @param {string} name
+ * @param {unknown} log
+ * @returns {string[]}
+ */
 export function logShapeProblems(name, log) {
   if (!Array.isArray(log) || log.length === 0) return [`${name}: a sequence is a non-empty list of events`];
+  /** @type {Set<string>} */
   const seen = new Set();
+  /** @type {string[]} */
   const problems = [];
   log.forEach((event, index) => {
     const key = canonical(event);
@@ -270,7 +323,11 @@ export function logShapeProblems(name, log) {
 /**
  * R3 for the events of one log that `judged` selects (the ones no ancestor holds; every one when omitted): each must be
  * valid (eventProblems).
+ * @param {string} name
+ * @param {unknown} log
+ * @param {ValueProblem} [valueProblem]
  * @param {(event: any) => boolean} [judged]
+ * @returns {string[]}
  */
 export function eventsProblems(name, log, valueProblem, judged = () => true) {
   if (!Array.isArray(log)) return [];
@@ -279,7 +336,13 @@ export function eventsProblems(name, log, valueProblem, judged = () => true) {
   );
 }
 
-/** R3 for one log in full: its shape and every event (a log read without a history to ask what is new). */
+/**
+ * R3 for one log in full: its shape and every event (a log read without a history to ask what is new).
+ * @param {string} name
+ * @param {unknown} log
+ * @param {ValueProblem} [valueProblem]
+ * @returns {string[]}
+ */
 export const logProblems = (name, log, valueProblem) => [
   ...logShapeProblems(name, log),
   ...eventsProblems(name, log, valueProblem),

@@ -13,6 +13,33 @@ import {
   logShapeProblems,
 } from "./ledger.mjs";
 
+/**
+ * @typedef {import("./ledger.mjs").LedgerEvent} LedgerEvent
+ * @typedef {import("./ledger.mjs").Sequences} Sequences
+ * @typedef {import("./ledger.mjs").Valid} Valid
+ * @typedef {{ executions?: number, rows?: number, bytes?: number, vmSteps?: number, changes?: number, appliesToUnits?: number, ftsSegments?: number, aggregatedRows?: number, result?: string }} WorkValues
+ * @typedef {Exclude<keyof WorkValues, "result">} WorkMeasure a measure that is a count (`result` is a hash)
+ * @typedef {{ factor: number, cap: number, slack: number }} Band
+ * @typedef {Record<string, Band>} Tolerance
+ * @typedef {Record<string, LedgerEvent[]>} Ledger the work baseline: a table of sequences (a case's name, or `(tolerance)`, `(measuredWith)`, `(fixture)`)
+ * @typedef {{ version: string }} WorkClock
+ * @typedef {{ node: string, sqlite: string | undefined }} Engine
+ * @typedef {{ fixture: string, sessions: number }} Fixture
+ * @typedef {{ statements?: number, vmSteps?: number, rows?: number, aggregatedRows?: number, bytes?: number }} ScaleWork
+ * @typedef {{ gate: string, excuse: LedgerEvent[], at?: Record<string, LedgerEvent[]> }} KnownScaleViolation `excuse` holds the entry's phase and `onlyAt` tier as events; their `issue` and `reason` say why the gate is excused
+ * @typedef {Record<string, KnownScaleViolation[]>} KnownViolations
+ * @typedef {{ sequence: string, measure?: string, to?: unknown, issue?: string, reason?: string, retired?: boolean }} LegacyRecord
+ * @typedef {{
+ *   path: string,
+ *   sequences: (file: unknown) => Sequences,
+ *   valid: (file: unknown) => Valid,
+ *   problems: (file: unknown) => string[],
+ *   newEventProblems: (file: unknown, isOld: (sequence: string, event: unknown) => boolean) => string[],
+ *   isLegacy: (file: unknown) => boolean,
+ *   legacyRecords: (file: unknown) => LegacyRecord[],
+ * }} LedgerFile
+ */
+
 // The read-work gates shared by the scale bench, scale-compare, the read-paths work baseline and its history check
 // (docs/testing.md, "讀取工作量"). The records are ledgers (lib/ledger.mjs): sequences of events whose last value is the
 // value to hold; the tolerances, the Node the values were measured with and the seeded data's hash are sequences too,
@@ -31,29 +58,51 @@ export const CURRENT_PHASE = 1;
  */
 export const LAST_PHASE = 5;
 
-/** Why `phase` is not a phase an entry can be attributed to, or undefined: an integer, at most LAST_PHASE. */
+/**
+ * Why `phase` is not a phase an entry can be attributed to, or undefined: an integer, at most LAST_PHASE.
+ * @param {unknown} phase
+ * @returns {string | undefined}
+ */
 export function phaseProblem(phase) {
-  if (!Number.isInteger(phase)) return `has no phase (an integer)`;
+  if (typeof phase !== "number" || !Number.isInteger(phase)) return `has no phase (an integer)`;
   return phase > LAST_PHASE
     ? `phase ${phase} is beyond the last phase (${LAST_PHASE}), so it would never end`
     : undefined;
 }
 
-/** Why an entry attributed to `phase` no longer holds, or undefined. */
+/**
+ * Why an entry attributed to `phase` no longer holds, or undefined.
+ * @param {unknown} phase
+ * @returns {string | undefined}
+ */
 export function phaseEnded(phase) {
   const problem = phaseProblem(phase);
   if (problem) return problem;
-  return phase < CURRENT_PHASE ? `phase ${phase} has ended (the current phase is ${CURRENT_PHASE})` : undefined;
+  return typeof phase === "number" && phase < CURRENT_PHASE
+    ? `phase ${phase} has ended (the current phase is ${CURRENT_PHASE})`
+    : undefined;
 }
 
 /** Two tiers of one case: a bounded read runs the same statements, and its VM steps stay within 1.25 x + 500. */
-export const GROWTH = { executionsSlack: 2, vmFactor: 1.25, vmSlack: 500 };
+export const GROWTH = /** @type {{ executionsSlack: number, vmFactor: number, vmSlack: number }} */ ({
+  executionsSlack: 2,
+  vmFactor: 1.25,
+  vmSlack: 500,
+});
 
 /** The counts the work baseline records for a case: what one read does to the database. */
-export const BASELINE_MEASURES = ["executions", "rows", "bytes", "vmSteps", "changes", "appliesToUnits", "ftsSegments"];
+export const BASELINE_MEASURES = /** @type {WorkMeasure[]} */ ([
+  "executions",
+  "rows",
+  "bytes",
+  "vmSteps",
+  "changes",
+  "appliesToUnits",
+  "ftsSegments",
+]);
 
 /** Every count with a band: the baseline's and `aggregatedRows` (the rows an exact COUNT(*) aggregated; only the scale bench's ceilings bound it). */
-export const WORK_MEASURES = [...BASELINE_MEASURES, "aggregatedRows"];
+export const WORK_MEASURES = /** @type {WorkMeasure[]} */ ([...BASELINE_MEASURES, "aggregatedRows"]);
 
 /** The measures of a case's events: its counts, and `result` (the hash of what the read returned), compared exactly. */
 const CASE_MEASURES = [...BASELINE_MEASURES, "result"];
@@ -72,7 +121,7 @@ const META_MEASURES = {
  * The tiers each CI job owes (the table of the scale workflows): `scale-m` measures S and M, `scale-l` S and L. Here, not
  * in lib/scale-gates.mjs, because the tiers a known-violations file may log ceilings for are the ones of this table.
  */
-export const JOB_TIERS = { "scale-m": ["S", "M"], "scale-l": ["S", "L"] };
+export const JOB_TIERS = /** @type {Record<string, string[]>} */ ({ "scale-m": ["S", "M"], "scale-l": ["S", "L"] });
 
 /** The measures an entry's `excuse` sequence holds: the phase it is attributed to, and the one tier it is checked at. */
 const EXCUSE_MEASURES = ["phase", "onlyAt"];
@@ -80,16 +129,30 @@ const EXCUSE_MEASURES = ["phase", "onlyAt"];
 /**
  * B of the work baseline's sequence `name` (a case, or one of the three meta sequences): lib/ledger.mjs `foldLog` with
  * the values that sequence may hold (`baselineValueProblem`), the same predicate R3 and R2b ask.
+ * @param {string} name
+ * @param {unknown} log
  */
 export const fold = (name, log) => foldLog(log, baselineValueProblem(name));
 
-/** B of an `excuse` sequence of a known-violations file. */
+/**
+ * B of an `excuse` sequence of a known-violations file.
+ * @param {unknown} log
+ */
 export const foldExcuse = (log) => foldLog(log, excuseValueProblem);
 
-/** B of the log of one tier of a known violation of `gate`. */
+/**
+ * B of the log of one tier of a known violation of `gate`.
+ * @param {string} gate
+ * @param {unknown} log
+ */
 export const foldTier = (gate, log) => foldLog(log, tierValueProblem(gate));
 
-/** Why `big` did more SQL work than `small` (two tiers of one case), or undefined. VM steps only when both have them. */
+/**
+ * Why `big` did more SQL work than `small` (two tiers of one case), or undefined. VM steps only when both have them.
+ * @param {{ statements: number, vmSteps?: number }} small
+ * @param {{ statements: number, vmSteps?: number }} big
+ * @returns {string | undefined}
+ */
 export function workGrowth(small, big) {
   if (big.statements > small.statements + GROWTH.executionsSlack)
     return `executions ${small.statements} -> ${big.statements} (limit +${GROWTH.executionsSlack})`;
@@ -108,6 +171,10 @@ export function workGrowth(small, big) {
  * B-tree it reads or writes is reached by a seek or an insert, one VM step at any depth, so the depth that grows as
  * log(N) adds pages read and WAL frames written but no steps, and any other growth is a scan. Both are compared exactly.
  * Without `StatementSync.stat` (before Node 26.8) only the rows are.
+ * @param {{ rows: number, vmSteps?: number }} small
+ * @param {{ rows: number, vmSteps?: number }} large
+ * @param {string} largest
+ * @returns {string | undefined}
  */
 export function finalizeWorkGrowth(small, large, largest) {
   const grew = [];
@@ -117,15 +184,24 @@ export function finalizeWorkGrowth(small, large, largest) {
   return grew.length > 0 ? grew.join("; ") : undefined;
 }
 
+/** @param {unknown} value @returns {value is Record<string, any>} */
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-/** A recorded or measured amount of work: a non-negative safe integer (red team gates round 4, H1). */
-const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+/**
+ * A recorded or measured amount of work: a non-negative safe integer (red team gates round 4, H1).
+ * @param {unknown} value
+ * @returns {value is number}
+ */
+const isCount = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const shown = (value) => (typeof value === "number" ? String(value) : JSON.stringify(value));
 const HASH = /^[0-9a-f]{32}$/;
 /** What `result` and `fixture` are: hashes, compared exactly. */
 const HASHED = new Set(["result", "fixture"]);
 
-/** The tolerance table of a baseline: B of every measure of its `(tolerance)` sequence. */
+/**
+ * The tolerance table of a baseline: B of every measure of its `(tolerance)` sequence.
+ * @param {any} file
+ * @returns {Tolerance}
+ */
 export function toleranceOf(file) {
   return fold(TOLERANCE, file?.[TOLERANCE]).values;
 }
@@ -137,6 +213,10 @@ export function toleranceOf(file) {
  * docs/testing.md); VM steps keep a small band so a change of a few steps needs no event, and its cap keeps the band
  * from growing with the case: one extra full scan of 5,000 Sessions inside an existing statement costs 15,511 to 20,010
  * steps, above the widest band (5,050). `baseline` must be a count: a string made `+` concatenate ("5000" + 150).
+ * @param {string} measure
+ * @param {unknown} baseline
+ * @param {Tolerance} tolerance
+ * @returns {{ low: number, high: number }}
  */
 export function toleranceBand(measure, baseline, tolerance) {
   if (!isCount(baseline)) throw new TypeError(`${measure}: ${shown(baseline)} is not a count (a non-negative integer)`);
@@ -151,21 +231,36 @@ export function toleranceBand(measure, baseline, tolerance) {
 }
 
 const BASELINE_FILE = fileURLToPath(new URL("../work-baseline.json", import.meta.url));
-/** The tolerance of this checkout's work-baseline.json, for the callers that hold no baseline of their own. */
+/**
+ * The tolerance of this checkout's work-baseline.json, for the callers that hold no baseline of their own.
+ * @returns {Tolerance}
+ */
 export function repositoryTolerance() {
   return toleranceOf(JSON.parse(readFileSync(BASELINE_FILE, "utf8")));
 }
 
-/** Whether `value` is beyond the band of the recorded `was`; `result` is held to equality. */
+/**
+ * Whether `value` is beyond the band of the recorded `was`; `result` is held to equality.
+ * @param {string} measure
+ * @param {unknown} was
+ * @param {unknown} value
+ * @param {Tolerance} tolerance
+ * @returns {boolean}
+ */
 export function movedBeyond(measure, was, value, tolerance) {
   if (HASHED.has(measure)) return value !== was;
   const { low, high } = toleranceBand(measure, was, tolerance);
-  return value < low || value > high;
+  const measured = Number(value);
+  return measured < low || measured > high;
 }
 
 const ISSUE = /^#\d+$/;
 
-/** What a pending deadline is checked against: the repository's package.json version. */
+/**
+ * What a pending deadline is checked against: the repository's package.json version.
+ * @param {string} repositoryRoot
+ * @returns {WorkClock}
+ */
 export function workClock(repositoryRoot) {
   const { version } = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8"));
   return { version };
@@ -192,12 +287,16 @@ function nextMinor(version) {
  * which issue, and until which release: `until` is a version no later than the next minor release (x.(y+1).0) of the
  * repository's package.json, and the mark ends when package.json reaches it. So a mark lives at most until the next
  * minor release, and an ended mark fails.
+ * @param {string} name
+ * @param {unknown} pending
+ * @param {WorkClock} clock
+ * @returns {string | undefined}
  */
 export function pendingProblem(name, pending, { version }) {
   if (pending === undefined) return undefined;
   const shape = `an event with pending: { until: "<release x.y.z, at most ${nextMinor(version)}>" }, an issue and a reason`;
   if (typeof pending !== "object" || pending === null) return `${name}: pending must be an object (${shape})`;
-  const { reason, issue, until } = pending;
+  const { reason, issue, until } = /** @type {Record<string, unknown>} */ (pending);
   if (typeof reason !== "string" || reason.trim() === "" || typeof issue !== "string" || !ISSUE.test(issue))
     return `${name}: pending needs a reason and an issue (${shape})`;
   if (typeof until !== "string" || !VERSION.test(until)) return `${name}: pending needs a release deadline (${shape})`;
@@ -208,7 +307,12 @@ export function pendingProblem(name, pending, { version }) {
   return undefined;
 }
 
-/** `pendingProblem` for every case of a baseline. */
+/**
+ * `pendingProblem` for every case of a baseline.
+ * @param {unknown} baseline
+ * @param {WorkClock} clock
+ * @returns {string[]}
+ */
 export function pendingProblems(baseline, clock) {
   return Object.entries(baseline ?? {}).flatMap(([name, log]) => {
     const { pending } = name.startsWith("(") ? {} : fold(name, log);
@@ -224,6 +328,11 @@ const isMeta = (name) => Object.hasOwn(META_MEASURES, name);
  * a different `result` a changed answer; a measure or case on one side only is listed. A pending case may be stale
  * until its deadline (`pendingProblem`), but a regression fails it like any other. `only` (a `--case` run) names the
  * one case whose absence from the run is not a finding.
+ * @param {Ledger} ledger
+ * @param {Record<string, WorkValues>} measured
+ * @param {WorkClock} clock
+ * @param {string} [only]
+ * @returns {{ regressions: string[], stale: string[], missing: string[] }}
  */
 export function compareToLedger(ledger, measured, clock, only) {
   const tolerance = toleranceOf(ledger);
@@ -275,7 +384,12 @@ export function compareToLedger(ledger, measured, clock, only) {
   return { regressions, stale, missing };
 }
 
-/** The Node and SQLite that measure VM steps: the run must be on the pair the `(measuredWith)` sequence holds. */
+/**
+ * The Node and SQLite that measure VM steps: the run must be on the pair the `(measuredWith)` sequence holds.
+ * @param {Ledger} ledger
+ * @param {Engine} now
+ * @returns {string | undefined}
+ */
 export function engineProblem(ledger, now) {
   const { node, sqlite } = fold(MEASURED_WITH, ledger[MEASURED_WITH]).values;
   return now.node === node && now.sqlite === sqlite
@@ -342,6 +456,10 @@ function conflictTally(conflicts) {
  * is a refusal. Moving to another Node or SQLite, or to other seeded data, is an event of `(measuredWith)` or
  * `(fixture)`; in a run that moves the engine only the measures that follow it (`ENGINE_MEASURES`) may move, the rest
  * is recorded in a run on the ledger's engine. Returns the refusals; nothing is to be written when there are any.
+ * @param {Ledger} ledger
+ * @param {Record<string, WorkValues>} measured
+ * @param {{ reason?: string, issue?: string, retire?: string[], clock: WorkClock, engine: Engine, fixture?: Fixture, conflicts?: Set<string> }} options
+ * @returns {{ refusals: string[], ledger?: Ledger }}
  */
 export function updateLedger(
   ledger,
@@ -354,7 +472,7 @@ export function updateLedger(
   const ok = explained(reason, issue);
   const owed = conflictTally(conflicts);
   const append = (name, event) => {
-    const written = { ...event, issue, reason: reason.trim() };
+    const written = { ...event, issue, reason: reason?.trim() };
     if ((next[name] ?? []).some((held) => canonical(held) === canonical(written)))
       refusals.push(`${name}: the log has this event already; give this one its own --reason`);
     else next[name] = [...(next[name] ?? []), written];
@@ -425,7 +543,7 @@ export function updateLedger(
  * and read-budgets.test.ts compare (`knownCeilingProblems`). A ceiling records these and nothing else, so the ledger
  * tracks only values a gate reads (red team gates round 4, L6).
  */
-export const CEILING_MEASURES = {
+export const CEILING_MEASURES = /** @type {Record<string, Array<[keyof ScaleWork, WorkMeasure]>>} */ ({
   growth: [
     ["statements", "executions"],
     ["vmSteps", "vmSteps"],
@@ -436,7 +554,7 @@ export const CEILING_MEASURES = {
     ["rows", "rows"],
     ["bytes", "bytes"],
   ],
-};
+});
 const GATES = new Set([...Object.keys(CEILING_MEASURES), "write"]);
 
 /** The name of an entry's `excuse` sequence, and of the log of one of its tiers: the ledger's sequences. */
@@ -448,13 +566,19 @@ const tierName = (name, gate, tier) => `${name} (${gate}) at ${tier}`;
  * (it fails once CURRENT_PHASE passes it) and `onlyAt`, the one tier it is checked at (null or none: every tier). The
  * issue and the note are the events' `issue` and `reason`. They are a sequence like every other value, so moving the
  * phase out or the tier away is an event the history keeps (red team ledger3, I-L2).
+ * @param {unknown} entry
+ * @returns {{ phase: number | undefined, onlyAt: string | undefined }}
  */
 export function scopeOf(entry) {
-  const { phase, onlyAt } = foldExcuse(entry?.excuse).values;
+  const { phase, onlyAt } = foldExcuse(isObject(entry) ? entry.excuse : undefined).values;
   return { phase, onlyAt: onlyAt ?? undefined };
 }
 
-/** The entries of a known-violations file that still excuse a gate: one whose every tier ends in a tombstone has left. */
+/**
+ * The entries of a known-violations file that still excuse a gate: one whose every tier ends in a tombstone has left.
+ * @param {KnownViolations} known
+ * @returns {KnownViolations}
+ */
 export function liveViolations(known) {
   return Object.fromEntries(
     Object.entries(known).flatMap(([name, entries]) => {
@@ -467,7 +591,12 @@ export function liveViolations(known) {
   );
 }
 
-/** What a known violation's tier holds, by report field (`statements`, `vmSteps`, ...): B of its log, undefined if it has left. */
+/**
+ * What a known violation's tier holds, by report field (`statements`, `vmSteps`, ...): B of its log, undefined if it has left.
+ * @param {KnownScaleViolation} entry
+ * @param {string} tier
+ * @returns {ScaleWork | undefined}
+ */
 export function ceilingOf(entry, tier) {
   const log = entry.at?.[tier];
   if (!Array.isArray(log)) return undefined;
@@ -486,6 +615,12 @@ export function ceilingOf(entry, tier) {
  * without a bound a listed case could grow two or three times further and still read as "known"); below it, the record
  * is stale and would hide the next growth up to its old value, as a stale baseline does. Returns the problems for one
  * case; `now` is its work at `tier` by report field.
+ * @param {string} name
+ * @param {KnownScaleViolation} entry
+ * @param {string} tier
+ * @param {ScaleWork} now
+ * @param {Tolerance} [tolerance]
+ * @returns {string[]}
  */
 export function knownCeilingProblems(name, entry, tier, now, tolerance = repositoryTolerance()) {
   const measures = CEILING_MEASURES[entry.gate];
@@ -521,10 +656,11 @@ export function knownCeilingProblems(name, entry, tier, now, tolerance = reposit
  * with `reason` and `issue`. A tier that ends in a tombstone against an event no later event covers (a conflict) gets
  * another tombstone, which covers both. A conflict no appended event settles is a refusal. Returns the updated file and
  * the refusals.
- * @param {any} known
- * @param {any} tiers
+ * @param {KnownViolations} known
+ * @param {(name: string, entry: KnownScaleViolation) => Record<string, ScaleWork>} tiers
  * @param {{ reason?: string, issue?: string, conflicts?: Set<string> }} [options]
- * @param {any} [tolerance]
+ * @param {Tolerance} [tolerance]
+ * @returns {{ knownViolations: KnownViolations, refusals: string[] }}
  */
 export function recordCeilingMoves(
   known,
@@ -847,6 +983,10 @@ const legacyCeilingRecords = (file) =>
  * tombstone with them). Only a valid event holds a record, by the one predicate `valid(sequence, event)` that R3, B and
  * R2b ask: an invalid event sets no value, so it cannot keep a record's value either. O(records) with one pass over the
  * head's events.
+ * @param {LegacyRecord[]} records
+ * @param {Sequences} head
+ * @param {Valid} valid
+ * @returns {string[]}
  */
 export function legacyProblems(records, head, valid) {
   if (typeof valid !== "function")
@@ -874,7 +1014,7 @@ export function legacyProblems(records, head, valid) {
  * The record files, with how each reads: its table of sequences, `valid(file)` (valid(s, e) of that file's sequences), its R3 at file level (`problems`) and for the events no
  * ancestor holds (`newEventProblems(file, isOld)`), and the format before the ledger.
  */
-export const LEDGER_FILES = [
+export const LEDGER_FILES = /** @type {LedgerFile[]} */ ([
   {
     path: "packages/storage/bench/work-baseline.json",
     sequences: sequencesOf(baselineLogs),
@@ -902,9 +1042,14 @@ export const LEDGER_FILES = [
     isLegacy: legacyCeilings,
     legacyRecords: legacyCeilingRecords,
   },
-];
+]);
 
-/** Parses a known-violations file, refusing one with problems (R3); the entries that left are in it, `liveViolations` drops them. */
+/**
+ * Parses a known-violations file, refusing one with problems (R3); the entries that left are in it, `liveViolations` drops them.
+ * @param {string} text
+ * @param {string} [label]
+ * @returns {KnownViolations}
+ */
 export function readKnownViolations(text, label = "scale-known-violations.json") {
   const knownViolations = JSON.parse(text);
   const problems = ceilingProblems(knownViolations);
@@ -912,7 +1057,12 @@ export function readKnownViolations(text, label = "scale-known-violations.json")
   return knownViolations;
 }
 
-/** Parses the work baseline, refusing one with problems (R3). */
+/**
+ * Parses the work baseline, refusing one with problems (R3).
+ * @param {string} text
+ * @param {string} [label]
+ * @returns {Ledger}
+ */
 export function readLedger(text, label = "work-baseline.json") {
   const ledger = JSON.parse(text);
   const problems = baselineProblems(ledger);

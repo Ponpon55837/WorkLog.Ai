@@ -9,6 +9,16 @@ import {
   workGrowth,
 } from "./work-gates.mjs";
 
+/**
+ * @typedef {import("./work-gates.mjs").KnownViolations} KnownViolations
+ * @typedef {import("./work-gates.mjs").Tolerance} Tolerance
+ * @typedef {{ name: string, budget?: string, statements: number, vmSteps?: number, rows: number, aggregatedRows: number, bytes?: number, items?: number, budgetRows?: number }} ScaleCase
+ * @typedef {{ cases: ScaleCase[], finalize: { rows: number, vmSteps?: number } }} ScaleTierResult
+ * @typedef {{ name: string, gate: "budget" | "growth" | "rows" | "aggregated" | "write", tier: string, outcome: "pass" | "fail" | "known" | "exempt" | "not-applied", rule: string, detail?: string }} ScaleVerdict
+ * @typedef {Pick<ScaleVerdict, "name" | "gate" | "tier" | "outcome">} ScaleOutcome
+ * @typedef {{ name: string, gate: string, tier: string, detail: string }} ScaleFinding
+ */
+
 // The scale bench's verdicts (docs/testing.md, "規模基準"), judged per tier and by set. Every tier above S is compared
 // with S on its own, so a run of S,M,L judges M as well as L; the verdicts are items (case, gate, tier, measure), and
 // a run is accepted when the items it owes are all among the items it judged without failure (`acceptanceProblems`).
@@ -17,19 +27,19 @@ export const ROW_GROWTH_FACTOR = 1.2;
 export const ROW_GROWTH_SLACK = 10;
 
 /** The measures a gate compares, as the report names them: an item of a verdict is one of them. */
-export const GATE_MEASURES = {
+export const GATE_MEASURES = /** @type {Record<string, string[]>} */ ({
   budget: ["rows", "bytes"],
   growth: ["executions", "vmSteps"],
   rows: ["rows"],
   aggregated: ["aggregatedRows"],
   write: ["rows", "vmSteps"],
-};
+});
 
 /** The gates that compare a tier with S (the rest, a budget, holds at every tier). */
 const COMPARED_GATES = ["growth", "rows", "aggregated"];
 export const WRITE_CASE = "finalizeSession";
 
-export const RULES = {
+export const RULES = /** @type {Record<string, string>} */ ({
   budget: "rows and bytes within READ_BUDGETS (page size x constant + constant)",
   growth: `executions <= S + ${GROWTH.executionsSlack} and VM steps <= ${GROWTH.vmFactor} x S + ${GROWTH.vmSlack}`,
   rows: `rows <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}; not applied to a case with a budget`,
@@ -38,7 +48,7 @@ export const RULES = {
     "the finalize transaction writes the same rows and runs the same VM steps at each tier as at S (finalizeWorkGrowth)",
   ceiling:
     "its recorded ceiling at the tier, in both directions (the work baseline's tolerance), during its phase (lib/work-gates.mjs, knownCeilingProblems)",
-};
+});
 
 /**
  * The tiers each CI job owes (the table is in lib/work-gates.mjs, JOB_TIERS; scale-bench.yml's `scale-m` and
@@ -47,16 +57,34 @@ export const RULES = {
  */
 export { JOB_TIERS };
 
-/** The tiers `job` owes when it is in the table, else the run's own. */
-export const owedTiers = (job, tiers) => JOB_TIERS[job] ?? tiers;
+/**
+ * The tiers `job` owes: its row of the table, undefined for a job that is not in it (a name of Object.prototype is not).
+ * @param {string | undefined} job
+ * @returns {string[] | undefined}
+ */
+const tiersOfJob = (job) => (job !== undefined && Object.hasOwn(JOB_TIERS, job) ? JOB_TIERS[job] : undefined);
 
-/** A run whose `--tier` leaves out a tier its job owes: the wrong version of the workflow, red. O(tiers). */
+/**
+ * The tiers `job` owes when it is in the table, else the run's own.
+ * @param {string | undefined} job
+ * @param {string[]} tiers
+ * @returns {string[]}
+ */
+export const owedTiers = (job, tiers) => tiersOfJob(job) ?? tiers;
+
+/**
+ * A run whose `--tier` leaves out a tier its job owes: the wrong version of the workflow, red. O(tiers).
+ * @param {string | undefined} job
+ * @param {string[]} tiers
+ * @returns {string[]}
+ */
 export function jobTierProblems(job, tiers) {
-  const missing = (JOB_TIERS[job] ?? []).filter((tier) => !tiers.includes(tier));
+  const owed = tiersOfJob(job) ?? [];
+  const missing = owed.filter((tier) => !tiers.includes(tier));
   return missing.length === 0
     ? []
     : [
-        `job ${job} owes tiers ${JOB_TIERS[job].join(",")}, but the run measured ${tiers.join(",")} (missing ${missing.join(",")})`,
+        `job ${job} owes tiers ${owed.join(",")}, but the run measured ${tiers.join(",")} (missing ${missing.join(",")})`,
       ];
 }
 
@@ -66,6 +94,9 @@ export function jobTierProblems(job, tiers) {
  * it (a run of 13 cases of 236 items passed, red team ledger3, RT3-M2). The set of arguments a job may carry is
  * {--tier, --report} (tests/scripts/scale-bench-triggers.test.ts); this is the run's own check of the same fact: GITHUB_JOB in
  * the table implies no case filter. O(1).
+ * @param {string | undefined} job
+ * @param {string | undefined} caseFilter
+ * @returns {string[]}
  */
 export function jobCaseProblems(job, caseFilter) {
   return job !== undefined && Object.hasOwn(JOB_TIERS, job) && caseFilter !== undefined
@@ -76,6 +107,10 @@ export function jobCaseProblems(job, caseFilter) {
 /**
  * The cases a tier measured against the committed list, in both directions, with the budget each carries: a case that
  * is not measured is not judged, and one that is not listed is not owed. O(cases).
+ * @param {string} tier
+ * @param {Array<{ name: string, budget?: string }>} measured
+ * @param {Array<{ name: string, budget?: string }>} expected
+ * @returns {string[]}
  */
 export function caseSetProblems(tier, measured, expected) {
   const budgetOf = (entries) => new Map(entries.map((entry) => [entry.name, entry.budget ?? ""]));
@@ -91,7 +126,11 @@ export function caseSetProblems(tier, measured, expected) {
   return problems;
 }
 
-/** The tiers compared with S: every tier above it, when S is among the tiers. */
+/**
+ * The tiers compared with S: every tier above it, when S is among the tiers.
+ * @param {string[]} tiers
+ * @returns {string[]}
+ */
 export const comparedTiers = (tiers) => (tiers.includes("S") ? tiers.filter((tier) => tier !== "S") : []);
 
 const itemKey = (name, gate, tier, measure) => `${name}|${gate}|${tier}|${measure}`;
@@ -100,6 +139,9 @@ const itemKey = (name, gate, tier, measure) => `${name}|${gate}|${tier}|${measur
  * The items a run of `tiers` owes, by formula from a case list (`cases`): a budget's rows and bytes at every
  * tier for each case with a budget; growth, rows and aggregated rows of each case, and the finalize write, at every
  * tier compared with S. The rows gate is not applied to a case with a budget, so it is not owed there.
+ * @param {Array<{ name: string, budget?: string }>} cases
+ * @param {string[]} tiers
+ * @returns {string[]}
  */
 export function requiredScaleItems(cases, tiers) {
   const items = [];
@@ -117,7 +159,11 @@ export function requiredScaleItems(cases, tiers) {
   return items;
 }
 
-/** The items a set of verdicts judged without failure: pass, a listed violation within its ceiling, exempt. */
+/**
+ * The items a set of verdicts judged without failure: pass, a listed violation within its ceiling, exempt.
+ * @param {ScaleOutcome[]} verdicts
+ * @returns {Set<string>}
+ */
 export function passedScaleItems(verdicts) {
   return new Set(
     verdicts
@@ -128,7 +174,12 @@ export function passedScaleItems(verdicts) {
   );
 }
 
-/** What `owed` has beyond `verdicts`: required items that are not in the passed set, as the problems of a run. */
+/**
+ * What `owed` has beyond `verdicts`: required items that are not in the passed set, as the problems of a run.
+ * @param {string[]} owed
+ * @param {ScaleOutcome[]} verdicts
+ * @returns {string[]}
+ */
 export function acceptanceProblems(owed, verdicts) {
   const passed = passedScaleItems(verdicts);
   const missing = owed.filter((item) => !passed.has(item));
@@ -144,6 +195,10 @@ export function acceptanceProblems(owed, verdicts) {
 /**
  * Judges the tiers of one run: each tier above S against S, a budget at every tier, the known violations against their
  * ceiling at the tier and against staleness. `known` is the live known-violations table.
+ * @param {Record<string, ScaleTierResult>} results
+ * @param {string[]} tiers
+ * @param {{ known: KnownViolations, budgetViolation: (entry: ScaleCase) => unknown, tolerance?: Tolerance }} options
+ * @returns {{ failures: string[], reported: ScaleFinding[], verdicts: ScaleVerdict[], exempted: ScaleFinding[] }}
  */
 export function evaluateScale(results, tiers, { known, budgetViolation, tolerance = repositoryTolerance() }) {
   const failures = [];
@@ -200,7 +255,9 @@ export function evaluateScale(results, tiers, { known, budgetViolation, toleranc
     }
   const reported = [];
   const bound = (name, gate, tier, big) => {
-    const knownEntry = known[name].find((candidate) => candidate.gate === gate);
+    const knownEntry = known[name]?.find((candidate) => candidate.gate === gate);
+    if (knownEntry === undefined)
+      throw new Error(`${name}: ${gate} is bounded only for a known violation, and there is none`);
     const problems = knownCeilingProblems(name, knownEntry, tier, big, tolerance);
     if (problems.length === 0) return;
     overCeiling.set(key(name, gate, tier), problems.join("; "));

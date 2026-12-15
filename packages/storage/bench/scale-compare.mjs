@@ -15,6 +15,16 @@ import {
 } from "./lib/work-gates.mjs";
 import { isMainModule } from "../../../scripts/main-module.mjs";
 
+/**
+ * @typedef {import("./lib/work-gates.mjs").Tolerance} Tolerance
+ * @typedef {import("./lib/work-gates.mjs").KnownViolations} KnownViolations
+ * @typedef {{ name: string, p90Ms: number, medianMs?: number, rows: number, bytes: number, statements?: number, vmSteps?: number }} ScaleCase
+ * @typedef {{ cases: ScaleCase[], finalize?: { p90Ms: number, medianMs?: number, rows?: number, vmSteps?: number } }} ScaleTier
+ * @typedef {{ name: string, gate: string, tier?: string, detail: string }} Reported
+ * @typedef {{ tiers?: string[], results: Record<string, ScaleTier>, knownViolationsReported?: Reported[], exempted?: Reported[], failures?: string[] }} ScaleReport
+ * @typedef {{ statements?: number, vmSteps?: number, rows?: number }} Work
+ */
+
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
 const STAMP = /^\S+Z /;
@@ -29,6 +39,8 @@ const isReportLine = (line) => line === "{" || line === "}" || line.startsWith("
 /**
  * Reads a report from a JSON file, from a job log that carries the BEGIN/END block, or, when the log has no such marker
  * at all, from the case tables of an older log. A block with only one of its two markers is an error, never the tables.
+ * @param {string} text
+ * @returns {ScaleReport}
  */
 export function parseReport(text) {
   const lines = text.split("\n").map((line) => line.replace(STAMP, "").replace(/\r$/, ""));
@@ -48,9 +60,13 @@ export function parseReport(text) {
         .join("\n"),
     );
   if (text.trimStart().startsWith("{")) return JSON.parse(text);
+  /** @type {Record<string, any>} */
   const results = {};
+  /** @type {Array<{ name: string, gate: string, detail: string }>} */
   const reported = [];
+  /** @type {string[]} */
   const failures = [];
+  /** @type {string | undefined} */
   let tier;
   for (const line of lines) {
     const tierLine = /^Tier ([SML]): generated/.exec(line);
@@ -108,6 +124,10 @@ const SAME_DATA_MEASURES = [
  * so this is the work baseline's comparison and takes its tolerance (the `(tolerance)` sequence of work-baseline.json:
  * counts exact, VM steps 2% capped at 5,000, plus 50), not the growth rule between two tiers. A measure only one report
  * has (VM steps before Node 26.8, older reports) is skipped.
+ * @param {Work} was
+ * @param {Work} now
+ * @param {Tolerance} [tolerance]
+ * @returns {string | undefined}
  */
 export function workRegression(was, now, tolerance = repositoryTolerance()) {
   const grew = [];
@@ -123,9 +143,10 @@ export function workRegression(was, now, tolerance = repositoryTolerance()) {
  * Per-case table rows and the list of problems; an empty `problems` list means the comparison passes. Every tier is
  * judged on its own, as the scale bench judges every tier above S (lib/scale-gates.mjs): a case is compared at each tier
  * both reports have it, and a reported violation is the item (case, gate, tier), not the case and gate.
- * @param {any} before
- * @param {any} after
- * @param {{ knownViolations?: Record<string, any[]>, phase?: number }} [options]
+ * @param {ScaleReport} before
+ * @param {ScaleReport} after
+ * @param {{ knownViolations?: KnownViolations, phase?: number }} [options]
+ * @returns {{ rows: unknown[], tiers: string[], problems: string[], moved: { fixed: string[], exempted: string[], added: string[] } }}
  */
 export function compareReports(before, after, { knownViolations = {}, phase } = {}) {
   const problems = [];
@@ -196,9 +217,10 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
  * recordCeilingMoves), for every tier above S the report has: the measures of its gate that left the band of the
  * ceiling's last event, appended to the tier's log with `reason` and `issue`. A case the report does not have keeps its
  * ceilings. Returns the updated entries and the refusals.
- * @param {any} report
- * @param {any} knownViolations
+ * @param {ScaleReport} report
+ * @param {KnownViolations} knownViolations
  * @param {{ reason?: string, issue?: string, conflicts?: Set<string> }} [options]
+ * @returns {{ knownViolations: KnownViolations, refusals: string[] }}
  */
 export function recordCeilings(report, knownViolations, { reason, issue, conflicts } = {}) {
   const tiers = (name) =>

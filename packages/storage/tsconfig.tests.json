@@ -2,6 +2,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
+    // The bench modules the tests import are typed by their own JSDoc, which tsconfig.bench.json checks; no .d.mts.
+    "allowJs": true,
     "rootDir": "../.."
   },
   "include": ["src/**/*.ts", "../../tests/storage/**/*.ts"]

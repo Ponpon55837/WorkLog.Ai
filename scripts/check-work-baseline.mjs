@@ -133,6 +133,9 @@ function judge(repo, layout, lib, beforeEpoch) {
 /**
  * The problems of the three ledger files at HEAD of `repo`, and one summary line each. `epoch` is the commit whose
  * ancestors are exempt in the format before the ledger.
+ * @param {string} repo
+ * @param {{ epoch?: string }} [options]
+ * @returns {Promise<{ problems: string[], summaries: string[] }>}
  */
 export async function checkWorkLedgers(repo, { epoch = LEDGER_EPOCH } = {}) {
   const lib = await library();

@@ -25,9 +25,29 @@ import { ledgerConflicts } from "./ledger-history.mjs";
 import { resultHash } from "./work-result.mjs";
 
 /**
+ * @typedef {import("./work-gates.mjs").Ledger} Ledger
+ * @typedef {import("./work-gates.mjs").WorkValues} WorkValues
+ * @typedef {import("./work-gates.mjs").WorkClock} WorkClock
+ * @typedef {import("./work-gates.mjs").Fixture} Fixture
+ * @typedef {import("./work-gates.mjs").Tolerance} Tolerance
+ * @typedef {WorkValues & { result: string }} CaseWork one case's measured work, with the hash of what it returned
+ * @typedef {{
+ *   run: () => unknown,
+ *   before?: () => void,
+ *   probe: (run: () => unknown) => Promise<{ value: unknown, totals: { executions: number, rows: number, bytes: number, vmSteps?: number, changes: number, writers: any[] } }>,
+ *   setAppliesToBudgetProbe(budgets: Array<{ units: number }> | undefined): void,
+ *   clearAppliesToCaches: () => void,
+ *   advance: () => void,
+ *   placeholders?: Array<[string, string]>,
+ * }} CaseWorkOptions the store's `setAppliesToBudgetProbe` takes its own budget type, which has `units` (method syntax keeps it assignable)
+ */
+
+/**
  * Replaces node:crypto's randomUUID with a seeded generator for the whole process. Every module of the store imports
  * it by name, and those bindings follow syncBuiltinESMExports, so ids keep their random order (and the B-trees their
  * shape) but are the same on every run. Returns a function that puts the real generator back.
+ * @param {number} [seed]
+ * @returns {() => void}
  */
 export function seedRandomUuids(seed = 0x5eed) {
   const original = crypto.randomUUID;
@@ -72,6 +92,9 @@ export const FIXTURE_NOW = "2026-12-01T12:00:00.000Z";
  * two runs, and a hash of such a record (an Agent review's `sourceRevision` hashes `updated_at`) differs with them.
  * The second makes a timestamp a function of how many times the code read the clock, so the same code on the same seed
  * writes the same timestamps; the work bench's `result` and `(fixture)` hashes need that.
+ * @param {string} [startIso]
+ * @param {{ logical?: boolean }} [options]
+ * @returns {(ms: number) => void}
  */
 export function pinClock(startIso = FIXTURE_NOW, { logical = false } = {}) {
   const RealDate = Date;
@@ -111,6 +134,9 @@ const FIXTURE_ROOT_LENGTH = 128;
  * else (a temporary directory too long to leave room, or one outside that set) fails, naming the variable os.tmpdir()
  * reads (TMPDIR, or TEMP and TMP on Windows); nothing is padded silently. A bench that stores the roots checks what the
  * store kept too (scale.bench.mjs).
+ * @param {string} prefix
+ * @param {number} [length]
+ * @returns {{ directory: string, root: string }}
  */
 export function fixtureRoot(prefix, length = FIXTURE_ROOT_LENGTH) {
   const directory = mkdtempSync(join(tmpdir(), prefix));
@@ -133,6 +159,8 @@ export function fixtureRoot(prefix, length = FIXTURE_ROOT_LENGTH) {
  * The FTS5 segments of the search index (`search_fts`) in the databases `writers` holds (each file once), summed;
  * undefined when none of them has one. A connection the case closed is skipped. The `(tolerance)` sequence says why it is a
  * measure.
+ * @param {Iterable<any>} writers
+ * @returns {number | undefined}
  */
 export function ftsSegments(writers) {
   let total;
@@ -163,9 +191,14 @@ function isUncounted(error) {
  * that later reads see), so a `--case` run measures exactly what the full run does by running the same sequence (red
  * team M3: `--case` measured rows 2,572 where the full run measured 2,580). Work a probe refused is collected for every
  * case, keyed like the measurement.
+ * @template Run
+ * @param {{ cases: Record<string, Run>, only?: string, measure: (name: string, run: Run) => Promise<WorkValues> }} options
+ * @returns {Promise<{ measured: Record<string, WorkValues>, uncounted: string[] }>}
  */
 export async function measureWork({ cases, only, measure }) {
+  /** @type {Record<string, WorkValues>} */
   const measured = {};
+  /** @type {string[]} */
   const uncounted = [];
   for (const [name, run] of Object.entries(cases)) {
     try {
@@ -185,6 +218,8 @@ export async function measureWork({ cases, only, measure }) {
  * naming any: a cache added later is covered, and one that is not keyed by it is found by `--verify-cold`. A new
  * connection writes it, so a store's own connection, read-only or not, sees the new revision. A file without
  * `change_revisions` is left alone.
+ * @param {string} file
+ * @returns {void}
  */
 export function advanceDataRevision(file) {
   const db = new DatabaseSync(file);
@@ -214,6 +249,9 @@ export function advanceDataRevision(file) {
  * 600-glob attention case holds more globs than they keep, so without the reset its units followed whatever ran earlier
  * in the process (one extra miss, +272, on CI run 47512262874 attempt 2). `renew` (only `measureColdPair` passes it)
  * replaces the service instance after the second advance.
+ * @param {CaseWorkOptions} options
+ * @param {() => void} [renew]
+ * @returns {Promise<CaseWork>}
  */
 export async function measureCaseWork(options, renew) {
   const { run, before, clearAppliesToCaches, advance } = options;
@@ -232,6 +270,8 @@ export async function measureCaseWork(options, renew) {
  * the same steps with the service instance replaced after the advance, so the data, the revision and what the database
  * itself keeps by revision are the same, and only what the old instance remembered is gone. Equal means no cache of the
  * instance outlives the advance; one that is not keyed by the data revision shows as `advanced` below `renewed`.
+ * @param {CaseWorkOptions & { renew: () => void }} options
+ * @returns {Promise<{ advanced: CaseWork, renewed: CaseWork }>}
  */
 export async function measureColdPair(options) {
   return { advanced: await measureCaseWork(options), renewed: await measureCaseWork(options, options.renew) };
@@ -244,6 +284,10 @@ export async function measureColdPair(options) {
  * of a paged read sit in a temp table that the next read deletes and fills again, 426 rows more on a connection that
  * has read before than on one that has not), so a new connection counts fewer without any cache surviving. A cache
  * that does survive shows in the reads it saves: executions, rows, bytes, appliesTo units.
+ * @param {string} name
+ * @param {{ advanced: CaseWork, renewed: CaseWork }} pair
+ * @param {Tolerance} [tolerance]
+ * @returns {string[]}
  */
 export function coldDifferences(name, { advanced, renewed }, tolerance = repositoryTolerance()) {
   const lines = [];
@@ -264,6 +308,10 @@ export function coldDifferences(name, { advanced, renewed }, tolerance = reposit
   return lines;
 }
 
+/**
+ * @param {CaseWorkOptions} options
+ * @returns {Promise<CaseWork>}
+ */
 async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders = [] }) {
   const budgets = [];
   setAppliesToBudgetProbe(budgets);
@@ -285,12 +333,19 @@ async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders
   }
 }
 
-/** Parses the work baseline, refusing one with problems (lib/work-gates.mjs, R3; the history check judges the head the same way). */
+/**
+ * Parses the work baseline, refusing one with problems (lib/work-gates.mjs, R3; the history check judges the head the same way).
+ * @param {string} path
+ * @returns {Ledger}
+ */
 export function readBaseline(path) {
   return readLedger(readFileSync(path, "utf8"), path);
 }
 
-/** The Node and SQLite this process runs, the pair VM steps follow. */
+/**
+ * The Node and SQLite this process runs, the pair VM steps follow.
+ * @returns {import("./work-gates.mjs").Engine}
+ */
 export function engine() {
   return { node: process.version, sqlite: process.versions.sqlite };
 }
@@ -300,6 +355,10 @@ export function engine() {
  * version would fail or pass for the wrong reason), the seeded data must be the recorded data, and every case must
  * stay inside its band (R1, both directions, `result` exactly). `only` is the one case a `--case` run measures.
  * Returns the failures.
+ * @param {Ledger} ledger
+ * @param {Record<string, WorkValues>} measured
+ * @param {{ clock: WorkClock, fixture?: Fixture, only?: string }} options
+ * @returns {string[]}
  */
 export function checkAgainstLedger(ledger, measured, { clock, fixture, only }) {
   const failures = [];
@@ -325,7 +384,8 @@ export function checkAgainstLedger(ledger, measured, { clock, fixture, only }) {
  * `--update-baseline`: the events `measured` owes `ledger` (lib/work-gates.mjs, updateLedger), from the command line
  * `args` (`--reason=`, `--issue=#n`, `--retire=<case>` any number of times) and the history of `repo`, whose R2b
  * conflicts are written again as the check judges them. Returns the refusals, and the ledger to write when there are none.
- * @param {{ args: string[], repo: string, ledger: any, measured: any, clock: { version: string }, fixture: { fixture: string, sessions: number } }} options
+ * @param {{ args: string[], repo: string, ledger: Ledger, measured: Record<string, WorkValues>, clock: WorkClock, fixture: Fixture }} options
+ * @returns {{ refusals: string[], ledger?: Ledger }}
  */
 export function planLedgerUpdate({ args, repo, ledger, measured, clock, fixture }) {
   const valueOf = (/** @type {string} */ name) =>
@@ -341,11 +401,21 @@ export function planLedgerUpdate({ args, repo, ledger, measured, clock, fixture 
   });
 }
 
+/**
+ * @param {string} path
+ * @param {Ledger} ledger
+ * @returns {void}
+ */
 export function writeLedger(path, ledger) {
   writeFileSync(path, `${JSON.stringify(ledger, null, 2)}\n`);
 }
 
-/** One line per measured case: its values, each beside the ledger's where they differ, and the pending mark it carries. */
+/**
+ * One line per measured case: its values, each beside the ledger's where they differ, and the pending mark it carries.
+ * @param {Record<string, WorkValues>} measured
+ * @param {Ledger} [ledger]
+ * @returns {string[]}
+ */
 export function describeWork(measured, ledger) {
   return Object.entries(measured).map(([name, values]) => {
     const { values: recorded, pending } = fold(name, ledger?.[name]);
@@ -358,6 +428,11 @@ export function describeWork(measured, ledger) {
   });
 }
 
+/**
+ * @param {Record<string, WorkValues>} measured
+ * @param {Ledger} [ledger]
+ * @returns {void}
+ */
 export function printWork(measured, ledger) {
   for (const line of describeWork(measured, ledger)) console.log(line);
 }
