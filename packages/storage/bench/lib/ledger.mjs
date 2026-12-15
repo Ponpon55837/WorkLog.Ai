@@ -4,8 +4,9 @@
 //
 //   event  = { to: { <measure>: <value>, ... }, issue, reason }   the measures that left their band, or a new sequence's all
 //          | { retired: true, issue, reason }                     the tombstone: the sequence ends here
-//   valid(e)  the event is well formed (eventProblems): a pure function of its content. An invalid event is inert: it
-//             is in the file and in the history, but it sets no value.
+//   valid(s,e)  the event is well formed in the sequence s (eventProblems, the values s may hold): a pure function of s
+//               and the event's content. One predicate, asked by R3 (a new event), B (foldLog) and R2b (valueConflicts).
+//               An invalid event is inert: it is in the file and in the history, but it sets no value.
 //   B(s,m) = the `to[m]` of the last valid event of log(s) that has m, after the last valid tombstone
 //
 // A log is written along a history that is a DAG, not a line: two branches append to one log without knowing each
@@ -16,6 +17,8 @@
 //   K(e)  = the intersection over every version V that holds e (the ancestors and the head) of the events V lists
 //           before e: what was known when e was written. e covers r when r is in K(e).
 //   E_m   = the valid events of the head that have the measure m, and its tombstones (their value for m is "gone").
+//           The pending mark is one more measure, PENDING: every valid event states it (its mark with the event's issue
+//           and reason, or none; a tombstone states none), because B's mark is the last valid event's.
 //
 // The three rules a ledger is held to, and what each costs (n events in one log, D distinct versions, S sequences):
 //
@@ -25,7 +28,7 @@
 //   R2b  for every s, m: each event of E_m that no event of E_m covers has the value B(s, m)
 //        the maximal events agree. K(e) is the prefix intersection of bit sets (valueConflicts), O(D x S x ceil(n/64)).
 //   R3   the head is well formed (logShapeProblems, eventsProblems): a non-empty list of distinct events, and every
-//        event no ancestor holds is valid. A malformed event stays in the history, inert, until an event corrects it.
+//        event no ancestor holds is valid(s, e). A malformed event stays in the history, inert, until an event corrects it.
 //
 // R2a and R2b together are what make a value move only with an event the history did not have: if B_HEAD(m) differs from
 // the B_A(m) of an ancestor, A's last event with m has a value other than B, so some event of E_m covers it (R2b),
@@ -49,13 +52,16 @@ export function canonical(value) {
 
 export const isTombstone = (event) => isObject(event) && event.retired === true;
 
+/** The pseudo-measure of an event's `pending` mark: valueProblem(PENDING, mark) says whether a sequence may hold one. */
+export const PENDING = "(pending)";
+
 const ISSUE = /^#\d+$/;
 const EVENT_KEYS = new Set(["to", "retired", "issue", "reason", "pending"]);
 
 /**
  * The problems of one event, none when it is valid: an object with an issue and a reason and either `to` (a table of
  * measures, each value checked by `valueProblem(measure, value)`, which returns the problem or undefined) or
- * `retired: true`, and no field it does not know.
+ * `retired: true`, and no field it does not know. An event's `pending` is a value too, of the measure PENDING.
  */
 export function eventProblems(event, valueProblem = () => undefined) {
   if (!isObject(event)) return ["not an object"];
@@ -77,6 +83,8 @@ export function eventProblems(event, valueProblem = () => undefined) {
       const problem = valueProblem(measure, value);
       if (problem) problems.push(`${measure} ${problem}`);
     }
+    const marked = event.pending === undefined ? undefined : valueProblem(PENDING, event.pending);
+    if (marked) problems.push(`pending ${marked}`);
   }
   return problems;
 }
@@ -105,7 +113,7 @@ export function foldLog(log, valueProblem) {
     last = event;
   }
   const pending =
-    !retired && isObject(last?.pending) ? { ...last.pending, reason: last.reason, issue: last.issue } : undefined;
+    !retired && last?.pending !== undefined ? { ...last.pending, reason: last.reason, issue: last.issue } : undefined;
   return { values, retired, pending };
 }
 
@@ -123,20 +131,39 @@ function distinctEvents(log) {
 }
 
 const GONE = "gone";
+const NONE = "none";
 
 /** The key of a (sequence, measure) pair: what a write tool looks up in the set of `valueConflicts`' pairs. */
 export const conflictKey = (sequence, measure) => `${sequence}|${measure}`;
 
+/** The sequence of a `conflictKey` (a measure has no "|", a sequence may). */
+export const conflictSequence = (key) => key.slice(0, key.lastIndexOf("|"));
+
 /**
- * R2b: the valid events of the head's log of `name` whose value for a measure differs from B(s, m) and that no event of
- * E_m covers (their writers' successors never saw them), each `{ sequence, measure, index, event, value, to }`: the
- * event's place in the log (0-based), its value for the measure and B. `versions` are the earlier versions of the file,
- * `{ label, sequences }`, and `head` the table of the head's sequences; `valid(event)` is the event's validity.
+ * What a valid `event` states for `measure`, or undefined when it has no statement on it (it is not in E_m): a tombstone
+ * states "gone" for every measure and no mark; an event states its `to[m]`, and for PENDING its mark with the event's own
+ * issue and reason (B's mark carries them) or none.
+ */
+function stated(event, measure) {
+  if (measure === PENDING)
+    return isTombstone(event) || event.pending === undefined
+      ? NONE
+      : canonical([event.pending, event.issue, event.reason]);
+  if (isTombstone(event)) return GONE;
+  return measure in event.to ? canonical(event.to[measure]) : undefined;
+}
+
+/**
+ * R2b: the valid events of the head's log of `name` whose value for a measure (PENDING included) differs from B(s, m)
+ * and that no event of E_m covers (their writers' successors never saw them), each `{ sequence, measure, index, event,
+ * value, to }`: the event's place in the log (0-based), its value for the measure and B. `versions` are the earlier
+ * versions of the file, `{ label, sequences }`, and `head` the table of the head's sequences; `valid(sequence, event)` is
+ * the event's validity in its sequence.
  *
  * K by one pass over each version with a growing bit set: `known[e] &= prefix; prefix |= bit(e)`, the head being one of
  * the versions. This is the one function the check (historyProblems) and the write tool (updateLedger) ask.
  */
-export function valueConflicts(versions, head, valid = isValid) {
+export function valueConflicts(versions, head, valid = (_sequence, event) => isValid(event)) {
   const conflicts = [];
   for (const [name, log] of head) {
     const events = distinctEvents(log);
@@ -153,14 +180,18 @@ export function valueConflicts(versions, head, valid = isValid) {
     };
     scan(log);
     for (const { sequences } of versions) scan(sequences.get(name));
-    const measures = new Set(
-      events.flatMap(({ event }) => (valid(event) && !isTombstone(event) ? Object.keys(event.to) : [])),
-    );
+    const checked = events.filter(({ event }) => valid(name, event));
+    const measures = new Set([
+      PENDING,
+      ...checked.flatMap(({ event }) => (isTombstone(event) ? [] : Object.keys(event.to))),
+    ]);
     for (const measure of measures) {
       const own = [];
-      for (const [index, { event }] of events.entries())
-        if (valid(event) && (isTombstone(event) || measure in event.to))
-          own.push({ index, event, value: isTombstone(event) ? GONE : canonical(event.to[measure]) });
+      for (const { event, key } of checked) {
+        const value = stated(event, measure);
+        if (value !== undefined) own.push({ index: place.get(key), event, value });
+      }
+      if (own.length === 0) continue;
       const last = own[own.length - 1].value;
       const covered = own.reduce((union, { index }) => union | known[index], 0n);
       for (const { index, event, value } of own)
@@ -176,7 +207,7 @@ export function valueConflicts(versions, head, valid = isValid) {
  * of the file. R2a: every event of a version's sequence is one of the head's (a sequence that is gone is a problem; a
  * retired one stays, as its tombstone). R2b: the maximal events of a measure agree (valueConflicts).
  */
-export function historyProblems(versions, head, valid = isValid) {
+export function historyProblems(versions, head, valid = (_sequence, event) => isValid(event)) {
   const problems = [];
   const held = new Map([...head].map(([name, log]) => [name, new Set(distinctEvents(log).map(({ key }) => key))]));
   for (const { label, sequences } of versions)

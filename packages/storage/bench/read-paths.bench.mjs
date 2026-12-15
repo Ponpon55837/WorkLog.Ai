@@ -11,7 +11,7 @@ import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
-import { ledgerConflicts } from "./lib/ledger-history.mjs";
+import { historyProblem, ledgerConflicts } from "./lib/ledger-history.mjs";
 import { LEDGER_FILES, updateLedger, workClock } from "./lib/work-gates.mjs";
 import { databaseFiles, fixtureHash, seedDatabaseId } from "./lib/work-result.mjs";
 import {
@@ -48,6 +48,12 @@ const baselinePath = resolve(
   valueOf("baseline") ?? join(benchRoot, "packages", "storage", "bench", "work-baseline.json"),
 );
 if (updateMode && !workMode) throw new Error("--update-baseline needs --work.");
+// The write reads the history (R2b) after a run of minutes; a clone that cannot supply it is refused before the run.
+const shallow = updateMode ? historyProblem(benchRoot) : undefined;
+if (shallow) {
+  console.error(`REFUSED ${shallow}`);
+  process.exit(1);
+}
 if ((verifyCold || valueOf("emit")) && !workMode) throw new Error("--verify-cold and --emit need --work.");
 // A pending mark holds until a release version (package.json), never a calendar date.
 const clock = workClock(benchRoot);

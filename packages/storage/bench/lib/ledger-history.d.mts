@@ -16,3 +16,4 @@ export declare function ledgerVersions(
   layout: LedgerFile,
 ): Map<string, { label: string; sequences: Sequences }>;
 export declare function ledgerConflicts(repo: string, layout: LedgerFile, headFile: unknown): Set<string>;
+export declare function historyProblem(repo: string): string | undefined;

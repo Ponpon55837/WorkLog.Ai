@@ -7,13 +7,18 @@
 // epoch a branch could forge (E3). The epoch is the one commit the script names (LEDGER_EPOCH); a test repository has
 // its own, so those cases call `checkWorkLedgers` with it.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ledgerConflicts } from "../../packages/storage/bench/lib/ledger-history.mjs";
-import { LEDGER_FILES, updateLedger } from "../../packages/storage/bench/lib/work-gates.mjs";
+import {
+  LEDGER_FILES,
+  compareToLedger,
+  toleranceOf,
+  updateLedger,
+} from "../../packages/storage/bench/lib/work-gates.mjs";
 import { checkWorkLedgers } from "../../scripts/check-work-baseline.mjs";
 
 // Each test spawns git and node several times; no outcome depends on time. The limit is set to stop only a hung process.
@@ -362,6 +367,46 @@ describe("the ledger check, no flags", () => {
   });
 });
 
+// L2 (rt-ledger-impl2): the write tool of the work baseline read the history after a run of minutes and then died on an
+// uncaught error with a stack. It asks first now, and says the same thing as the other tools.
+describe("the write tool of the work baseline in a shallow clone (L2)", () => {
+  it("refuses at once, before it measures anything, with one clear line and no stack", () => {
+    const repo = repository("1.7.28");
+    cpSync(
+      fileURLToPath(new URL("../../packages/storage/bench", import.meta.url)),
+      join(repo.root, "packages/storage/bench"),
+      {
+        recursive: true,
+      },
+    );
+    repo.commit("the bench");
+    repo.write("later.json", { y: 1 }).commit("one more commit, so a depth of 1 cuts something");
+    const directory = join(repo.root, "..", `${directories.length}-shallow`);
+    execFileSync("git", ["clone", "-q", "--depth", "1", pathToFileURL(repo.root).href, directory]);
+    try {
+      const started = Date.now();
+      const run = spawnSync(
+        process.execPath,
+        [
+          join(directory, "packages/storage/bench/read-paths.bench.mjs"),
+          "5000",
+          "--work",
+          "--update-baseline",
+          "--reason=x",
+          "--issue=#1",
+        ],
+        { encoding: "utf8" },
+      );
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("REFUSED the clone is shallow");
+      expect(run.stderr).not.toContain("    at ");
+      expect(Date.now() - started).toBeLessThan(10_000);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("the epoch: the format before the ledger", () => {
   const record = (to: number, reason: string) => ({ to, reason });
   const migrated = (...reasons: string[]) => baseline(reasons.map((reason, index) => ev(100 + index * 50, reason)));
@@ -579,5 +624,175 @@ describe("repairing a red history by appending (I-H1)", () => {
     repo.write(BASELINE, updated.ledger).commit("state the value");
     expect(repo.check().status).toBe(0);
     expect(ledgerConflicts(repo.root, LEDGER_FILES[0]!, updated.ledger).size).toBe(0);
+  });
+});
+
+// H1 (rt-ledger-impl2): B and R2b judged an event over the values every sequence may hold together, R3 over those of its
+// own sequence. A count planted in `(tolerance)` was refused when it came (R3) and took effect in the next commit, once an
+// ancestor held it (R3 judges only new events): the band of vmSteps became NaN and the whole of R1 stopped holding. The
+// same predicate, valid(s, e), now decides all three, so the planted count is inert, in a pull request's second commit
+// and on a main that took the first as a squash.
+describe("an event refused in its sequence is inert there once it is in the history (H1)", () => {
+  const planted = { to: { vmSteps: 7 }, issue: "#659", reason: "a count, not a band" };
+  const withCount = (c: Event) => {
+    const { "(tolerance)": tolerance, ...rest } = baseline([c]);
+    return { ...rest, "(tolerance)": [...tolerance, planted] };
+  };
+  const readBaseline = (repo: ReturnType<typeof started>) =>
+    JSON.parse(readFileSync(join(repo.root, BASELINE), "utf8")) as Record<string, Event[]>;
+  /** What the planted count would take away: the band of vmSteps, and the regression it exists to catch. */
+  const bandHolds = (file: Record<string, Event[]>) => {
+    expect(toleranceOf(file).vmSteps).toEqual({ factor: 0.02, cap: 5000, slack: 50 });
+    const { regressions } = compareToLedger(file as never, { search: { vmSteps: 9_000_000 } }, { version: "1.7.28" });
+    expect(regressions).toEqual([expect.stringContaining("search: vmSteps 9000000")]);
+  };
+
+  it("a pull request's second commit: red when the count comes, green after, and the band still holds", () => {
+    const c = ev(100, "created");
+    const repo = started([c]);
+    repo.git("checkout", "-q", "-b", "pr");
+    repo.write(BASELINE, withCount(c)).commit("a count in (tolerance)");
+    expect(repo.check().output).toContain("(tolerance), event 2: vmSteps is { factor, cap, slack }");
+    repo.write("other.json", { y: 1 }).commit("anything");
+    expect(repo.check().status).toBe(0);
+    bandHolds(readBaseline(repo));
+  });
+
+  it("a main that took the count in a squash: red on the squash, green on the next commit, and the band still holds", () => {
+    const c = ev(100, "created");
+    const repo = started([c]);
+    repo.git("checkout", "-q", "-b", "pr");
+    repo.write(BASELINE, withCount(c)).commit("a count in (tolerance)");
+    repo.write("other.json", { y: 1 }).commit("anything");
+    repo.git("checkout", "-q", "main");
+    repo.git("merge", "-q", "--squash", "pr");
+    repo.commit("squash of the pull request");
+    expect(repo.check().output).toContain("(tolerance), event 2: vmSteps is { factor, cap, slack }");
+    repo.write("later.json", { z: 1 }).commit("the next commit");
+    expect(repo.check().status).toBe(0);
+    bandHolds(readBaseline(repo));
+  });
+
+  it("a band where a count belongs, in a case, is inert too: no TypeError in R1", () => {
+    const c = ev(100, "created");
+    const odd: Event = { to: { vmSteps: { factor: 1, cap: 1, slack: 1 } }, issue: "#659", reason: "a band in a case" };
+    const repo = started([c]);
+    repo.write(BASELINE, baseline([c, odd])).commit("a band in a case");
+    expect(repo.check().output).toContain("search, event 2: vmSteps");
+    repo.write("other.json", { y: 1 }).commit("anything");
+    expect(repo.check().status).toBe(0);
+    const file = readBaseline(repo);
+    expect(compareToLedger(file as never, { search: { vmSteps: 100 } }, { version: "1.7.28" }).regressions).toEqual([]);
+  });
+});
+
+// M1 (rt-ledger-impl2): the mark a case waits under (`pending`) is the last valid event's, so every event states it. One
+// branch that sets it and one that does not left the mark to the order of the merge, and both orders were green.
+describe("the pending mark is decided like a value (M1)", () => {
+  const marked: Event = {
+    to: { vmSteps: 90 },
+    pending: { until: "1.8.0" },
+    issue: "#659",
+    reason: "below its band until the work lands",
+  };
+  const rows: Event = { to: { rows: 6 }, issue: "#659", reason: "the other branch: rows moved" };
+  const merge = (order: "ab" | "ba") => {
+    const c = ev(100, "created");
+    const repo = started([c]);
+    repo.git("checkout", "-q", "-b", "a");
+    repo.write(BASELINE, baseline([c, marked])).commit("a: the mark");
+    repo.git("checkout", "-q", "main");
+    repo.git("checkout", "-q", "-b", "b");
+    repo.write(BASELINE, baseline([c, rows])).commit("b: rows");
+    repo.git("merge", "-q", "--no-ff", "--no-commit", "-s", "ours", "a");
+    const log = order === "ab" ? [c, marked, rows] : [c, rows, marked];
+    repo.write(BASELINE, baseline(log));
+    return { repo, log };
+  };
+
+  it.each(["ab", "ba"] as const)("merge order %s is red, and the write tool's one event makes it green", (order) => {
+    const { repo, log } = merge(order);
+    const file = baseline(log);
+    const conflicts = ledgerConflicts(repo.root, LEDGER_FILES[0]!, file);
+    expect([...conflicts]).toEqual(["search|(pending)"]);
+    repo.commit("merge");
+    expect(repo.check().output).toContain("search: (pending) is");
+    // Everything is inside its band: only the conflict owes an event, and it states every measured value, with no mark.
+    const options = {
+      clock: { version: "1.7.28" },
+      engine: { node: "v26.14.0", sqlite: "3.54.1" },
+      reason: "merged: re-recorded, the mark ends",
+      issue: "#659",
+    };
+    const updated = updateLedger(file as never, { search: { vmSteps: 90, rows: 6 } } as never, {
+      ...options,
+      conflicts,
+    });
+    expect(updated.refusals).toEqual([]);
+    expect((updated.ledger as never as Record<string, Event[]>).search!.at(-1)).toEqual({
+      to: { vmSteps: 90, rows: 6 },
+      issue: "#659",
+      reason: "merged: re-recorded, the mark ends",
+    });
+    repo.write(BASELINE, updated.ledger).commit("state the mark");
+    expect(repo.check().status).toBe(0);
+  });
+});
+
+// L1 (rt-ledger-impl2): one side retires a case, the other moves it, and the merge puts the tombstone last. The write
+// tool refused `--retire` (already retired) and, with nothing measured, wrote nothing and said nothing.
+describe("a tombstone against a move, the tombstone last (L1)", () => {
+  const options = {
+    clock: { version: "1.7.28" },
+    engine: { node: "v26.14.0", sqlite: "3.54.1" },
+    reason: "merged: the case is retired",
+    issue: "#659",
+  };
+  const merged = () => {
+    const [c, b, t] = [ev(100, "created"), ev(130, "branch b moves it"), tomb("the line retires the case")];
+    const repo = started([c]);
+    repo.git("checkout", "-q", "-b", "a");
+    repo.write(BASELINE, baseline([c, t])).commit("a: retire");
+    repo.git("checkout", "-q", "main");
+    repo.write(BASELINE, baseline([c, b])).commit("main: move");
+    repo.git("merge", "-q", "--no-ff", "--no-commit", "-s", "ours", "a");
+    const file = baseline([c, b, t]);
+    repo.write(BASELINE, file).commit("merge, the tombstone last");
+    return { repo, file };
+  };
+
+  it("is red, and --retire appends a tombstone that covers both: green", () => {
+    const { repo, file } = merged();
+    expect(repo.check().output).toContain("search: vmSteps is 130");
+    const conflicts = ledgerConflicts(repo.root, LEDGER_FILES[0]!, file);
+    expect([...conflicts]).toEqual(["search|vmSteps"]);
+    const updated = updateLedger(file as never, {}, { ...options, retire: ["search"], conflicts });
+    expect(updated.refusals).toEqual([]);
+    expect((updated.ledger as never as Record<string, Event[]>).search!.at(-1)).toEqual(
+      tomb("merged: the case is retired"),
+    );
+    repo.write(BASELINE, updated.ledger).commit("retire it again, after both");
+    expect(repo.check().status).toBe(0);
+  });
+
+  it("without --retire and without a measurement it refuses and names the conflict, not a silent success", () => {
+    const { repo, file } = merged();
+    const conflicts = ledgerConflicts(repo.root, LEDGER_FILES[0]!, file);
+    expect(updateLedger(file as never, {}, { ...options, conflicts }).refusals).toEqual([
+      expect.stringContaining("search: vmSteps is left undecided"),
+    ]);
+    // A retirement it was not asked for is refused as before when there is no conflict to settle.
+    expect(updateLedger(file as never, {}, { ...options, retire: ["search"] }).refusals).toEqual([
+      '--retire "search": already retired',
+    ]);
+  });
+
+  it("a measurement revives the case instead: its event states every measured value after both", () => {
+    const { repo, file } = merged();
+    const conflicts = ledgerConflicts(repo.root, LEDGER_FILES[0]!, file);
+    const updated = updateLedger(file as never, { search: { vmSteps: 120 } } as never, { ...options, conflicts });
+    expect(updated.refusals).toEqual([]);
+    repo.write(BASELINE, updated.ledger).commit("revive it, measured");
+    expect(repo.check().status).toBe(0);
   });
 });

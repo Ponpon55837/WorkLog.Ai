@@ -28,7 +28,7 @@ import {
   phaseProblem,
   toleranceBand,
   toleranceOf,
-  isValidEvent,
+  LEDGER_FILES,
   recordCeilingMoves,
   updateLedger,
   workGrowth,
@@ -561,6 +561,102 @@ describe("the conflicts R2b finds, as the writer takes them (I-M2 of the ledger 
     expect(written.knownViolations.hotspot?.[0]?.at?.L?.at(-1)).toEqual(event({ vmSteps: 9_000 }, "decided"));
   });
 
+  it("a tier of a known violation that ends in a tombstone against an undecided move gets another tombstone, which covers both", () => {
+    const gone = { retired: true as const, issue, reason: "the violation was fixed" };
+    const known = {
+      hotspot: [
+        {
+          gate: "growth",
+          excuse: [event({ phase: 3 })],
+          at: { L: [event({ executions: 4, vmSteps: 9_000 }, "r"), gone] },
+        },
+      ],
+    };
+    const tiers = () => ({ L: { statements: 4, vmSteps: 9_000 } });
+    const conflicts = new Set([conflictKey("hotspot (growth) at L", "vmSteps")]);
+    // A tombstone with no conflict is the end of the tier: nothing is written for it, as before.
+    expect(recordCeilingMoves(known, tiers, { reason: "x", issue }).knownViolations.hotspot?.[0]?.at?.L).toHaveLength(
+      2,
+    );
+    const written = recordCeilingMoves(known, tiers, { reason: "decided", issue, conflicts });
+    expect(written.refusals).toEqual([]);
+    expect(written.knownViolations.hotspot?.[0]?.at?.L?.at(-1)).toEqual({
+      retired: true,
+      issue,
+      reason: "decided",
+    });
+    expect(recordCeilingMoves(known, tiers, { conflicts }).refusals).toEqual([
+      "hotspot (growth) at L: retired against a conflict; pass --reason and --issue=#n",
+    ]);
+  });
+
+  it("a conflict no appended event states is a refusal, not a silent success", () => {
+    // A sequence the run does not measure, one with no writer (the tolerance), a measure the case no longer has.
+    for (const [sequence, measure] of [
+      ["(tolerance)", "vmSteps"],
+      ["not measured", "rows"],
+      ["search", "result"],
+    ] as const) {
+      const refused = updateLedger(
+        recorded,
+        { search },
+        {
+          ...options,
+          conflicts: new Set([conflictKey(sequence, measure)]),
+        },
+      ).refusals;
+      expect(refused, sequence).toEqual([expect.stringContaining(`${sequence}: ${measure} is left undecided`)]);
+    }
+  });
+
+  it("a conflict on the pending mark is settled by re-recording the case, and the log never gets the same event twice", () => {
+    const pending = { to: search, pending: { until: "1.8.0" }, issue, reason: "waits for the timeline work" };
+    const marked = ledgerOf({ search: [pending] });
+    const conflicts = new Set([conflictKey("search", "(pending)")]);
+    const written = updateLedger(marked, { search }, { ...options, conflicts });
+    expect(written.refusals).toEqual([]);
+    expect(written.ledger?.search?.at(-1)).toEqual(event(search, "merged: measured again"));
+    // The held event has a mark, so the same reason is another event; one the log holds as it is would be listed twice.
+    expect(updateLedger(marked, { search }, { ...options, reason: pending.reason, conflicts }).refusals).toEqual([]);
+    const sameAgain = ledgerOf({ search: [event(search, "merged: measured again")] });
+    expect(updateLedger(sameAgain, { search }, { ...options, conflicts }).refusals).toEqual([
+      "search: the log has this event already; give this one its own --reason",
+    ]);
+  });
+
+  // I-L1 (red team ledger-impl, D): VM steps follow the SQLite bundled with Node; nothing else a case records does.
+  describe("a run on another Node or SQLite", () => {
+    const other = { node: "v26.99.0", sqlite: "3.99.0" };
+    const moved = { ...search, vmSteps: 140_000, ftsSegments: 6, rows: 41 };
+    const recordedFts = ledgerOf({ search: [event({ ...search, ftsSegments: 5 })] });
+
+    it("records the engine and the measures that follow it, and nothing else", () => {
+      const run = updateLedger(
+        recordedFts,
+        { search: { ...search, vmSteps: 140_000, ftsSegments: 6 } },
+        {
+          ...options,
+          engine: other,
+        },
+      );
+      expect(run.refusals).toEqual([]);
+      expect(run.ledger?.["(measuredWith)"]?.at(-1)).toEqual(event(other, "merged: measured again"));
+      expect(run.ledger?.search?.at(-1)).toEqual(event({ vmSteps: 140_000, ftsSegments: 6 }, "merged: measured again"));
+    });
+
+    it("refuses a count of the read itself that moved in the same run, and says to record the engine alone first", () => {
+      const run = updateLedger(recordedFts, { search: moved }, { ...options, engine: other });
+      expect(run.ledger).toBeUndefined();
+      expect(run.refusals).toEqual([
+        expect.stringMatching(
+          /^search: rows moved in a run on another Node or SQLite than the ledger's; only vmSteps and ftsSegments follow the engine/,
+        ),
+      ]);
+      // On the engine the ledger holds, the same measurement is the ordinary event.
+      expect(updateLedger(recordedFts, { search: moved }, options).refusals).toEqual([]);
+    });
+  });
+
   it("reads B without an invalid event: a band that is not one is not the tolerance", () => {
     const widened = event({
       ...(realLedger["(tolerance)"]![0]!.to as object),
@@ -568,6 +664,6 @@ describe("the conflicts R2b finds, as the writer takes them (I-M2 of the ledger 
     });
     const tolerant = { ...recorded, "(tolerance)": [...realLedger["(tolerance)"]!, widened] } as Ledger;
     expect(toleranceOf(tolerant)).toEqual(tolerance);
-    expect(isValidEvent(widened)).toBe(false);
+    expect(LEDGER_FILES[0]!.valid(tolerant)("(tolerance)", widened)).toBe(false);
   });
 });

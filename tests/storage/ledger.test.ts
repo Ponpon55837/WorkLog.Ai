@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  PENDING,
   canonical,
   eventProblems,
   foldLog,
@@ -18,7 +19,8 @@ import {
 import {
   LEDGER_FILES,
   fold,
-  isValidEvent,
+  foldExcuse,
+  foldTier,
   legacyProblems,
   scopeOf,
 } from "../../packages/storage/bench/lib/work-gates.mjs";
@@ -270,6 +272,65 @@ describe("R2b: the events no later event was written knowing agree on the value"
     }
   });
 
+  // M1 (rt-ledger-impl2): B's mark is the last valid event's, so every event states it, as it states `to` for a measure.
+  it("pending is a value of R2b: a branch that sets the mark against one that does not is red in either merge order", () => {
+    const marked: Event & { pending: { until: string } } = {
+      to: { vmSteps: 90 },
+      pending: { until: "1.8.0" },
+      issue,
+      reason: "below its band until the work lands",
+    };
+    const other = move("rows", 6, "another branch");
+    const sides = [
+      [created, marked],
+      [created, other],
+    ];
+    for (const merged of [
+      [created, marked, other],
+      [created, other, marked],
+    ]) {
+      const problems = judge(sides, merged);
+      expect(problems).toEqual([expect.stringContaining(`${PENDING} is`)]);
+      expect(valueConflicts(versionsOf(sides), table(merged)).map(({ measure }) => measure)).toEqual([PENDING]);
+      // One event after both, with no mark, covers them and ends it; B has no mark whichever the order was.
+      const decided = [...merged, move("vmSteps", 90, "re-recorded: the mark ends")];
+      expect(judge(sides, decided)).toEqual([]);
+      expect(foldLog(decided).pending).toBeUndefined();
+    }
+  });
+
+  it("pending: two marks that differ are red, no marks need no event, and a tombstone states none", () => {
+    const mark = (reason: string, until = "1.8.0") => ({ ...move("vmSteps", 90, reason), pending: { until } });
+    const [a, b] = [mark("a"), mark("b")];
+    const sides = [
+      [created, a],
+      [created, b],
+    ];
+    // B's mark carries the last event's reason, so two marks with other reasons are two values.
+    expect(judge(sides, [created, a, b])).toEqual([expect.stringContaining(PENDING)]);
+    expect(judge(sides, [created, a, b, up(95, "decided")])).toEqual([]);
+    const [plain, other] = [up(95, "one"), up(96, "two")];
+    expect(
+      judge(
+        [
+          [created, plain],
+          [created, other],
+        ],
+        [created, plain, other],
+      ).filter((problem) => problem.includes(PENDING)),
+    ).toEqual([]);
+    // A tombstone states no mark, so a mark set on the other side is a difference.
+    expect(
+      valueConflicts(
+        versionsOf([
+          [created, a],
+          [created, tomb()],
+        ]),
+        table([created, a, tomb()]),
+      ).map(({ measure }) => measure),
+    ).toContain(PENDING);
+  });
+
   it("is one function for the check and the writer: valueConflicts names the sequence and measure the next event owes", () => {
     const [a, b] = [up(130, "a"), up(80, "b")];
     const conflicts = valueConflicts(
@@ -286,7 +347,7 @@ describe("R2b: the events no later event was written knowing agree on the value"
 
   it("an event valid() rejects is not a measure's value and decides nothing", () => {
     const bad = { to: { vmSteps: "5000" }, issue, reason: "quoted" } as unknown as Event;
-    const valid = (event: unknown) => eventProblems(event, count).length === 0;
+    const valid = (_sequence: string, event: unknown) => eventProblems(event, count).length === 0;
     expect(valueConflicts(versionsOf([[created, up(130, "a")]]), table([created, bad, up(130, "a")]), valid)).toEqual(
       [],
     );
@@ -320,8 +381,9 @@ describe("a log that no append could repair now can be (I-H1)", () => {
     const tolerance = file["(tolerance)"]![0]!;
     const widened = { ...tolerance, to: { ...tolerance.to, vmSteps: { factor: -1, cap: 1, slack: 1 } } };
     // The band of vmSteps is no longer a band: the event is invalid, so B(tolerance, vmSteps) is gone with it.
-    expect(isValidEvent(tolerance)).toBe(true);
-    expect(isValidEvent(widened)).toBe(false);
+    const valid = baseline!.valid(file);
+    expect(valid("(tolerance)", tolerance)).toBe(true);
+    expect(valid("(tolerance)", widened)).toBe(false);
     expect(baseline!.problems({ ...file, "(tolerance)": [widened] })).toContain("(tolerance): no band for vmSteps");
   });
 
@@ -427,6 +489,84 @@ describe("a log that no append could repair now can be (I-H1)", () => {
   });
 });
 
+// L5 (rt-ledger-impl2): the seeded run above builds its versions from one pool of valid, distinct events and so could no
+// longer tell R2a from nothing, nor meet the two inputs that broke H1. This one has invalid events and repeats in the
+// pool, marks (pending) among the events, and asks the reverse of R2a too: drop any one event an earlier version holds
+// and the head is red.
+describe("a seeded run with invalid and repeated events, marks, and every event dropped in turn (L5)", () => {
+  it("an invalid event or a repeat decides nothing, a repair by appending is green, and dropping any held event is red", () => {
+    let state = 0x15eed;
+    const random = (limit: number) => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state % limit;
+    };
+    const measures = ["vmSteps", "rows"];
+    const valid = (_sequence: string, event: unknown) => eventProblems(event, count).length === 0;
+    let dropped = 0;
+    let inert = 0;
+    let marks = 0;
+    for (let round = 0; round < 300; round += 1) {
+      let serial = 0;
+      const pool: Log = Array.from({ length: 3 + random(6) }, () => {
+        const kind = random(10);
+        const reason = `event ${(serial += 1)}`;
+        if (kind === 0) return tomb(reason);
+        // Not valid: a reason that is empty, or a value that is no count.
+        if (kind === 1) return { to: { vmSteps: 1 + random(9) }, issue, reason: " " };
+        if (kind === 2) return { to: { rows: "7" }, issue, reason } as unknown as Event;
+        const event = move(measures[random(2)]!, random(4) * 10, reason);
+        return kind === 3 ? ({ ...event, pending: { until: "1.8.0" } } as Event) : event;
+      });
+      const pick = () => {
+        const chosen = pool.filter(() => random(3) > 0).sort(() => random(3) - 1);
+        // A repeat: an event listed twice in one version.
+        return random(4) === 0 && chosen.length > 0 ? [...chosen, chosen[random(chosen.length)]!] : chosen;
+      };
+      const versions: Log[] = Array.from({ length: 1 + random(4) }, pick).filter((log) => log.length > 0);
+      const held = new Map<string, Event>();
+      for (const version of [...versions, pick()]) for (const event of version) held.set(canonical(event), event);
+      let head: Log = [...held.values()];
+      const check = (log: Log) => historyProblems(versionsOf(versions), table(log), valid);
+      const red = valueConflicts(versionsOf(versions), table(head), valid);
+      // An event that is not valid is in no conflict, whichever its place.
+      for (const { event } of red)
+        expect(valid("search", event), `round ${round}: an invalid event conflicts`).toBe(true);
+      if (red.length > 0) {
+        const to: Record<string, number> = {};
+        for (const { measure } of red) if (measure !== PENDING) to[measure] = random(4) * 10 + 5;
+        if (Object.keys(to).length === 0) to.vmSteps = random(4) * 10 + 5;
+        head = [...head, { to, issue, reason: `decided ${round}` }];
+      }
+      expect(check(head), `repair, round ${round}`).toEqual([]);
+      marks += head.filter((event) => "pending" in event).length;
+      // An invalid event sets no value, a mark included: B is that of the valid events alone.
+      expect(stateOf(head), `B, round ${round}`).toEqual(stateOf(head.filter((event) => valid("search", event))));
+      expect(foldLog(head, count).pending, `mark, round ${round}`).toEqual(
+        foldLog(
+          head.filter((event) => valid("search", event)),
+          count,
+        ).pending,
+      );
+      inert += head.filter((event) => !valid("search", event)).length;
+      // A repeat of an event is the same event: R2 is unchanged, and R3 names it.
+      const repeated = [...head, head[random(head.length)]!];
+      expect(check(repeated), `repeat, round ${round}`).toEqual([]);
+      expect(logShapeProblems("search", repeated), `repeat in R3, round ${round}`).not.toEqual([]);
+      // R2a in reverse: leaving out any one event an earlier version holds is red, valid or not.
+      for (const event of new Set(versions.flat().map(canonical))) {
+        expect(
+          check(head.filter((other) => canonical(other) !== event)),
+          `dropping ${event}, round ${round}`,
+        ).not.toEqual([]);
+        dropped += 1;
+      }
+    }
+    expect(dropped).toBeGreaterThan(500);
+    expect(inert).toBeGreaterThan(100);
+    expect(marks).toBeGreaterThan(50);
+  });
+});
+
 describe("R3: a log is well formed", () => {
   it("wants issue and reason on every event, counts as counts, a tombstone alone, and no field it does not know", () => {
     expect(logProblems("c", [up(1)], count)).toEqual([]);
@@ -497,6 +637,87 @@ describe("the record files of the repository", () => {
   });
 });
 
+// H1 (rt-ledger-impl2): the validity of an event was asked two ways, per sequence by R3 and over every sequence at once
+// by B and R2b, so an event R3 refuses (a count where a band belongs) took effect once an ancestor held it. Now one
+// predicate, valid(s, e), is asked by all three; this runs every kind of sequence against a grid of events.
+describe("valid(s, e) is one predicate for R3, B and R2b (H1)", () => {
+  const read = (path: string) => JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")) as unknown;
+  const values: unknown[] = [0, 7, -1, "5000", null, true, "0".repeat(32), "v26.14.0", { factor: 1, cap: 1, slack: 1 }];
+  const measures = [
+    ...["executions", "rows", "bytes", "vmSteps", "changes", "appliesToUnits", "ftsSegments", "aggregatedRows"],
+    ...["result", "node", "sqlite", "fixture", "sessions", "phase", "onlyAt"],
+  ];
+  const candidates = [
+    ...measures.flatMap((measure) =>
+      values.map((value) => move(measure, value as number, `${measure} ${String(value)}`)),
+    ),
+    ...values.map((value) => ({ ...up(1, "a mark"), pending: value }) as unknown as Event),
+  ];
+  type Table = Record<string, unknown>;
+  /** The file with `event` appended to the sequence `name`: a case's log, or an excuse's or tier's inside an entry. */
+  const withEvent = (file: Table, name: string, event: Event): Table => {
+    if (Array.isArray(file[name])) return { ...file, [name]: [...(file[name] as Event[]), event] };
+    const copy = structuredClone(file) as Table;
+    for (const [caseName, entries] of Object.entries(copy))
+      for (const entry of entries as Array<{ gate: string; excuse: Event[]; at?: Record<string, Event[]> }>) {
+        if (name === `${caseName} (${entry.gate})`) entry.excuse.push(event);
+        for (const tier of Object.keys(entry.at ?? {}))
+          if (name === `${caseName} (${entry.gate}) at ${tier}`) entry.at![tier]!.push(event);
+      }
+    return copy;
+  };
+  /** B of the sequence `name` in the file's own kind. */
+  const foldOf = (name: string, log: Event[]) => {
+    const tier = / \((\w+)\) at \w+$/.exec(name);
+    if (tier) return foldTier(tier[1]!, log);
+    return / \(\w+\)$/.test(name) && !name.startsWith("(") ? foldExcuse(log) : fold(name, log);
+  };
+
+  it.each(LEDGER_FILES.map((layout) => [layout.path, layout] as const))(
+    "%s: what R3 refuses is inert in B and in R2b, and what it accepts is not",
+    (path, layout) => {
+      const file = read(path) as Table;
+      const names = [...layout.sequences(file).keys()];
+      const chosen = [
+        ...names.filter((name) => name.startsWith("(")),
+        ...names.filter((name) => !name.startsWith("(")).slice(0, 2),
+      ];
+      const own = (sequences: Map<string, Event[]>, name: string) => new Map([[name, sequences.get(name)!]]);
+      let refused = 0;
+      let accepted = 0;
+      for (const name of chosen) {
+        const log = layout.sequences(file).get(name)!;
+        const was = foldOf(name, log);
+        for (const event of candidates) {
+          const head = withEvent(file, name, event);
+          const r3 =
+            layout.newEventProblems(head, (sequence, held) => !(sequence === name && held === event)).length === 0;
+          const valid = layout.valid(head)(name, event);
+          expect(valid, `${name} ${canonical(event)}`).toBe(r3);
+          if (valid) {
+            accepted += 1;
+            continue;
+          }
+          expect(foldOf(name, layout.sequences(head).get(name)!), `${name} ${canonical(event)} in B`).toEqual(was);
+          const conflicts = valueConflicts(
+            [{ label: "v1", sequences: own(layout.sequences(file), name) }],
+            own(layout.sequences(head), name),
+            layout.valid(head),
+          );
+          expect(
+            conflicts.filter((conflict) => conflict.index === log.length),
+            `${name} ${canonical(event)} in R2b`,
+          ).toEqual([]);
+          refused += 1;
+        }
+      }
+      // The grid has both kinds of event in every file, so neither side of the equivalence is empty.
+      expect(refused).toBeGreaterThan(100);
+      expect(accepted).toBeGreaterThan(0);
+    },
+  );
+});
+
 describe("the excuse of a known violation (I-L2): its phase and tier are events of a sequence", () => {
   const known = LEDGER_FILES[1]!;
   const file = JSON.parse(readFileSync(new URL(`../../${known.path}`, import.meta.url), "utf8")) as Record<
@@ -538,7 +759,10 @@ describe("the excuse of a known violation (I-L2): its phase and tier are events 
     expect(known.problems(withExcuse([{ to: { phase: 3, onlyAt: "X" }, issue, reason: "no such tier" }]))).toEqual([
       expect.stringContaining('onlyAt "X" must name a tier'),
     ]);
-    expect(fold([only, { to: { onlyAt: 7 }, issue, reason: "not a tier" }]).values).toEqual({ phase: 3, onlyAt: "L" });
+    expect(foldExcuse([only, { to: { onlyAt: 7 }, issue, reason: "not a tier" }]).values).toEqual({
+      phase: 3,
+      onlyAt: "L",
+    });
   });
 });
 

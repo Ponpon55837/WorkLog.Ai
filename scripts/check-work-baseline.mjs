@@ -6,7 +6,8 @@
 //
 // - R3, the shape (lib/work-gates.mjs, LEDGER_FILES): the head is valid JSON with the right table, every log is a
 //   non-empty list of distinct events, every measure that has a band has one, and every event that no ancestor holds is
-//   valid (counts for counts, hashes for `result` and `(fixture)`, an issue and a reason each). So a copy of an old event
+//   valid(s, e) (counts for counts, bands for `(tolerance)`, hashes for `result` and `(fixture)`, an issue and a reason
+//   each); the same predicate decides what B and R2b take into account, so a refused event is inert in the history too. So a copy of an old event
 //   cannot authorize its value again. An event an ancestor already holds is not judged again: a malformed one that got
 //   into the history stays there, inert (it sets no value), until a new event corrects it. One pass, O(events).
 // - R2a, no event is lost: for every ancestor version A of HEAD (`git rev-list --full-history`) and every sequence s,
@@ -70,7 +71,7 @@ function ancestorsOf(repo, epoch, { git }) {
  */
 function judge(repo, layout, lib, beforeEpoch) {
   const { path } = layout;
-  const { git, fileHistory, ledgerVersions, historyProblems, isValidEvent, legacyProblems, canonical } = lib;
+  const { git, fileHistory, ledgerVersions, historyProblems, legacyProblems, canonical } = lib;
   const parents = git(repo, ["rev-list", "--parents", "-n", "1", "HEAD"]).trim().split(" ").slice(1);
   const history = fileHistory(repo, layout, parents, [`HEAD:${path}`]);
   const headId = history.idOf(`HEAD:${path}`);
@@ -111,7 +112,7 @@ function judge(repo, layout, lib, beforeEpoch) {
   const isOld = (name, event) => held.get(name)?.has(canonical(event)) ?? false;
   const problems = [
     ...(headFile === undefined ? [] : layout.newEventProblems(headFile, isOld)),
-    ...historyProblems([...ledger.values()], headSequences, isValidEvent),
+    ...historyProblems([...ledger.values()], headSequences, layout.valid(headFile)),
     ...[...legacyVersions].flatMap(([id, label]) =>
       legacyProblems(layout.legacyRecords(history.file(id)), headSequences).map(
         (problem) => `${problem} (at ${label})`,

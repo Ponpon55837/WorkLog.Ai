@@ -27,8 +27,9 @@ export declare const CURRENT_PHASE: number;
 export declare const LAST_PHASE: number;
 export declare function phaseProblem(phase: unknown): string | undefined;
 export declare function phaseEnded(phase: unknown): string | undefined;
-export declare const fold: (log: unknown) => ReturnType<typeof foldLog>;
-export declare function isValidEvent(event: unknown): boolean;
+export declare const fold: (name: string, log: unknown) => ReturnType<typeof foldLog>;
+export declare const foldExcuse: (log: unknown) => ReturnType<typeof foldLog>;
+export declare const foldTier: (gate: string, log: unknown) => ReturnType<typeof foldLog>;
 export declare const GROWTH: { executionsSlack: number; vmFactor: number; vmSlack: number };
 export declare const BASELINE_MEASURES: Array<keyof WorkValues>;
 export declare const WORK_MEASURES: Array<keyof WorkValues>;
@@ -120,6 +121,7 @@ export declare function legacyProblems(
 export interface LedgerFile {
   path: string;
   sequences: (file: unknown) => Sequences;
+  valid: (file: unknown) => (sequence: string, event: unknown) => boolean;
   problems: (file: unknown) => string[];
   newEventProblems: (file: unknown, isOld: (sequence: string, event: unknown) => boolean) => string[];
   isLegacy: (file: unknown) => boolean;

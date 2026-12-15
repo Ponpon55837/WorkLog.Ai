@@ -350,14 +350,14 @@ pnpm run test:work          # 需要 Node 26.14.0（基準的 measuredWith）；
 
 ### 帳本：定義與規則
 
-三個檔案（`work-baseline.json`、`scale-known-violations.json`、`read-budget-known-growth.json`）都是**帳本**：一張序列表，每個序列是一份有順序、只能追加的事件記錄。事件是 `{ to: { <量值>: <數值> }, issue, reason }`（可帶 `pending: { until }`），或退場的墓碑 `{ retired: true, issue, reason }`。沒有 `from`、沒有「目前值」欄位、沒有 `renamedTo`。序列 s 的**基準值** `B(s, m)` 是最後一個墓碑之後，最後一個帶 `to[m]` 的事件的值。程式不需要的輸入也是序列：`(tolerance)`（每個量值的帶寬，改帶寬就是一個事件）、`(measuredWith)`（Node 與 SQLite 版本）、`(fixture)`（夾具雜湊與 Session 數）；`pending` 是事件上的欄位，最後一個事件決定它，之後不帶 `pending` 的事件就結束它。規模與讀取預算的上限檔是 `{ 案例: [{ gate, excuse: [事件], at: { 層級: [事件] } }] }`，每個層級一份記錄，規則相同；所有層級的記錄都以墓碑結尾，這一項就退場。一項的 `phase` 與 `onlyAt?`（只在哪一層判它過期；`null` 是每一層）是 `excuse` 序列（名稱 `<案例> (<gate>)`）的量值，事件的 `issue` 與 `reason` 就是這一項豁免該門檻的理由，所以搬動階段、改層級或改理由都是一個事件，不是改欄位（I-L2）；`gate` 在每個序列的名稱裡，改它等於讓原序列消失。**事件有效性** `valid(e)` 是事件內容的純函數（有 issue 與 reason、量值型別正確、沒有不認得的欄位）；無效的事件留在檔案與歷史裡，但不參與 B（惰性），一筆有效的新事件才能更正它。
+三個檔案（`work-baseline.json`、`scale-known-violations.json`、`read-budget-known-growth.json`）都是**帳本**：一張序列表，每個序列是一份有順序、只能追加的事件記錄。事件是 `{ to: { <量值>: <數值> }, issue, reason }`（可帶 `pending: { until }`），或退場的墓碑 `{ retired: true, issue, reason }`。沒有 `from`、沒有「目前值」欄位、沒有 `renamedTo`。序列 s 的**基準值** `B(s, m)` 是最後一個墓碑之後，最後一個帶 `to[m]` 的事件的值。程式不需要的輸入也是序列：`(tolerance)`（每個量值的帶寬，改帶寬就是一個事件）、`(measuredWith)`（Node 與 SQLite 版本）、`(fixture)`（夾具雜湊與 Session 數）；`pending` 是事件上的欄位，最後一個事件決定它，之後不帶 `pending` 的事件就結束它；對 R2b 它是一個量值（虛擬量值 `(pending)`）：每個有效事件都表態（自己的標記連同它的 issue 與 reason，或沒有；墓碑沒有），所以一邊帶標記、一邊不帶的 merge，標記由排法決定的情形也要一筆新事件寫下。規模與讀取預算的上限檔是 `{ 案例: [{ gate, excuse: [事件], at: { 層級: [事件] } }] }`，每個層級一份記錄，規則相同；所有層級的記錄都以墓碑結尾，這一項就退場。一項的 `phase` 與 `onlyAt?`（只在哪一層判它過期；`null` 是每一層）是 `excuse` 序列（名稱 `<案例> (<gate>)`）的量值，事件的 `issue` 與 `reason` 就是這一項豁免該門檻的理由，所以搬動階段、改層級或改理由都是一個事件，不是改欄位（I-L2）；`gate` 在每個序列的名稱裡，改它等於讓原序列消失。**事件有效性** `valid(s, e)` 是序列 s 與事件內容的純函數：有 issue 與 reason、沒有不認得的欄位、量值是 s 這一種序列放得下的（案例放計數與 `result`，`(tolerance)` 放帶寬，`excuse` 放 `phase` 與 `onlyAt`，上限檔的層級放它的門檻比對的量值；`pending` 只有案例可以帶，而且是物件）。R3（新事件）、B（`fold`）與 R2b（`valueConflicts`）問的是同一個述詞（`lib/work-gates.mjs` 的 `baselineValueProblem`、`excuseValueProblem`、`tierValueProblem`，由 `LEDGER_FILES[i].valid(file)` 交給檢查與寫入工具）；任何地方都沒有第二套判定。無效的事件留在檔案與歷史裡，但不參與 B（惰性），一筆有效的新事件才能更正它：在 `(tolerance)` 放一個計數，或在案例放一個帶寬，進了祖先之後仍是無效，帶寬與 R1 不受影響（紅隊帳本第二輪 H1：以前 B 與 R2b 把所有序列的量值合起來判，R3 逐序列判，這樣的事件進了祖先就生效，vmSteps 的帶寬變成 NaN，R1 形同虛設）。
 
 三條規則，各有一個執行的地方：
 
 - **R1（公式，量測那一步）**：`|量到的 − B| ≤ w(m, B)`，兩個方向都檢查。`w` 來自 `(tolerance)`：語句數、列數、位元組、寫入列數、`appliesTo` 單位、FTS5 段數、計數列數必須完全相同；VM steps 允許 `min(2% × B, 5,000) + 50`。上限讓帶寬不隨案例變大：在既有語句裡多一次 5,000 筆 Session 的全表掃描要 15,511～20,010 VM steps，大於最寬的帶寬 5,050。`result` 與 `(fixture)` 只比相等。高於上界是回歸；低於下界是過期的基準（它會讓下一次回歸在舊值以下藏住），都失敗。上限檔以同一個公式判定，也是兩個方向（`knownCeilingProblems`）。由 `read-paths.bench.mjs --work --check`、規模基準與 `read-budgets.test.ts` 執行。
 - **R2（歷史，兩條式子）**：歷史是一張 DAG，不是一條線；兩個分支各自追加的事件之間本來沒有先後，把它們排成一條線時，排法不該決定值。有約束力的只有「誰寫的時候已經看得到誰」：每個版本的每個序列先取相異事件的投影（留第一次出現）；`K(e)` 是所有含 e 的祖先版本與 HEAD 中、排在 e 之前的事件的交集，e 寫下時「已知」的事件；r ∈ K(e) 時 e 蓋過 r。
   - **R2a（保存，集合包含）**：`∀ 祖先 A, ∀ s：事件集合(log_A(s)) ⊆ 事件集合(log_HEAD(s))`（事件以 canonical JSON 相等）。事件不能被刪、被換，序列不能消失（退場的序列留著它的墓碑）。每個版本一個雜湊集合，O(|A|)。
-  - **R2b（定論，極大元同值）**：`E_m` 是 HEAD 中有效且帶量值 m（或是墓碑，值記為「退場」）的事件；對每個 s、m，`E_m` 中沒有被 `E_m` 的任何事件蓋過的事件（極大的），值都等於 `B(s, m)`。K 用已知演算法：位元集的前綴交集，每個版本掃一遍，`known[e] &= prefix; prefix |= bit(e)`；成本 O(D × S × ⌈n/64⌉)（n 是一個序列的事件數，小於 64 時就是 O(D × S)）。版本取檔案的相異 blob（`git rev-list --full-history`，一次 `git cat-file --batch`）。不選基準，所以提交怎麼切、merge 怎麼解、squash 或分次 push 都不改變判定。
+  - **R2b（定論，極大元同值）**：`E_m` 是 HEAD 中有效且帶量值 m（或是墓碑，值記為「退場」）的事件；`pending` 標記是多出來的一個量值，`E_(pending)` 是全部有效事件，值是事件自己的標記或「沒有」；對每個 s、m，`E_m` 中沒有被 `E_m` 的任何事件蓋過的事件（極大的），值都等於 `B(s, m)`。K 用已知演算法：位元集的前綴交集，每個版本掃一遍，`known[e] &= prefix; prefix |= bit(e)`；成本 O(D × S × ⌈n/64⌉)（n 是一個序列的事件數，小於 64 時就是 O(D × S)）。版本取檔案的相異 blob（`git rev-list --full-history`，一次 `git cat-file --batch`）。不選基準，所以提交怎麼切、merge 怎麼解、squash 或分次 push 都不改變判定。
   - **證明（授權）**：HEAD 綠，且某祖先 A 的 `B_A(m) ≠ B_HEAD(m)`，則存在 HEAD 的有效事件 e\*，它不在 A 裡、值等於 `B_HEAD(m)`，而且 A 最後一個帶 m 的事件 r_A ∈ K(e\*)。因為 r_A 的值不等於 B，R2b 要求它不是極大的，沿「蓋過」往上到某個極大事件 e\*（值等於 B）；若 e\* 在 A 裡，A 中 r_A 就排在 e\* 之前，與「r_A 是 A 最後一個 m 事件」矛盾。意思是：值和任何祖先不同時，授權它的是祖先沒有的事件，而且它每一次出現都排在祖先的定論之後；貼舊事件、對調舊事件都做不出這樣的事件。由 `scripts/check-work-baseline.mjs` 執行，`valueConflicts`（`lib/ledger.mjs`）是檢查腳本與寫入工具共用的同一個函式。
   - 兩個分支把同一個量值動到不同的值，merge 之後不管事件排成哪個順序，兩筆事件都沒有蓋過對方，R2b 就是紅的；補一筆新事件寫下這個值（`--update-baseline` 會寫），它在 HEAD 之前的全部事件都是已知，成為唯一的極大事件，即綠。只有一邊改、兩邊末態相同、一邊包含另一邊、或兩邊動不同的量值，都不需要多餘的事件。
 - **R3（形狀）**：HEAD 是合法 JSON，表的形狀正確；每份記錄是非空、事件兩兩相異的清單，所以舊事件的複本不能再授權同一個值；每個有帶寬的量值都有 B；**任何祖先都沒有的事件必須有效**（量值有型別：計數是非負整數、`result` 與 `fixture` 是 32 位十六進位雜湊、Node 與 SQLite 是字串、帶寬是 `{ factor, cap, slack }`，每個事件有 issue 與 reason）。已經進了歷史的格式錯誤事件不再被判（它惰性，不參與 B），更正一律是追加一個有效事件，不是原地改正。bench 端的 `readLedger` 與 `readKnownViolations` 只判檔案層級的形狀與完整度，不因單筆無效事件拒讀。一趟 O(事件數)。
@@ -368,7 +368,7 @@ pnpm run test:work          # 需要 Node 26.14.0（基準的 measuredWith）；
 
 - **不是淺 clone**。`git rev-parse --is-shallow-repository` 為真時檢查直接失敗（祖先不在，無法判定）；CI 的 `Storage (Node 26)` 用 `fetch-depth: 0`。
 - **`main` 與整合分支不 force push**。歷史被改寫，R2 能比對的祖先就少了。
-- **`valid` 是帳本語意的一部分**：放寬它會讓原本惰性的事件生效，收緊它會讓事件變成惰性，B 與完整度檢查隨之改變。改 `valid`（`lib/work-gates.mjs` 的 `eventValueProblem` 與 `lib/ledger.mjs` 的 `eventProblems`）要當成帳本變更審。
+- **`valid` 是帳本語意的一部分**：放寬它會讓原本惰性的事件生效，收緊它會讓事件變成惰性，B 與完整度檢查隨之改變。改 `valid`（`lib/work-gates.mjs` 的 `baselineValueProblem`、`excuseValueProblem`、`tierValueProblem` 與 `lib/ledger.mjs` 的 `eventProblems`）要當成帳本變更審。`tests/storage/ledger.test.ts` 對每種序列、一組量值與事件，要求 R3、B、R2b 三處的答案一致。
 - **PR 檢查是必要檢查**（包含 `Storage (Node 26)`）。
 - 帳本檔衝突的 PR 沒有 GitHub 的合成 merge，所以不會跑 CI：這是盲點，衝突解掉之後才有檢查。
 - 規模基準的上限：M 級（約 3 分鐘，單一 runner，比 PR 上最長的腿短）在 PR 與分支 push 跑；L 級（約 20 分鐘，比 PR 的最長腿長）只在整合分支的 push 與每晚排程跑（取捨 b 只對 L 級成立）；讀取預算的上限由 vitest 跑，PR 上有。
@@ -386,7 +386,11 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 
 **失敗時的救法**：只能追加，不能改或刪事件；任何紅燈都能用追加的提交修回綠。構造法只有一個：把祖先有而 HEAD 沒有的事件補回去（位置不限）、刪掉 HEAD 裡後面的重複、再對每個仍紅的序列追加一筆新事件寫下實測值（要退場就寫墓碑）。R2a 的訊息指出哪個序列的哪個事件在 HEAD 不見了，R2b 的訊息指出哪個序列的哪個量值有互不知道對方的事件。`git revert` 一個新增了記錄的提交會讓檢查變紅（記錄被拿掉了），要把記錄補回去。一個**貼了重複事件**的版本、一筆**格式錯誤**的事件、或兩個祖先**排法相反**（`[x, y]` 與 `[y, x]`）進了歷史也一樣：重複只要刪掉後面那份；格式錯誤的事件留著（它惰性），追加一個有效的更正事件；排法相反的兩筆事件，追加一筆新事件寫下值（動不同量值時不必）。代價要明講：一筆推進整合線的錯字事件會永遠留在檔案裡。
 
-**merge 衝突的固定解法**：兩邊的事件隨便排（兩邊的每一筆都要留著），然後跑一次 `--update-baseline`（或 `--record-ceilings`）：兩邊把同一個量值動到不同的值時，工具即使實測落在帶寬內也追加一筆事件寫下實測值；它和檢查腳本用同一個衝突函式，進行中的 merge 也把 `MERGE_HEAD` 的祖先算進去。淺 clone 不能跑這一步（祖先不在）。
+**merge 衝突的固定解法**：兩邊的事件隨便排（兩邊的每一筆都要留著），然後跑一次 `--update-baseline`（或 `--record-ceilings`）：兩邊把同一個量值動到不同的值時，工具即使實測落在帶寬內也追加一筆事件寫下實測值；它和檢查腳本用同一個衝突函式，進行中的 merge 也把 `MERGE_HEAD` 的祖先算進去。淺 clone 不能跑這一步（祖先不在）：`read-paths.bench.mjs --update-baseline` 在開頭、量測之前就檢查，一行訊息後結束；`scale-compare.mjs --record-ceilings` 同樣。
+
+衝突有三種形狀，工具各有出口：一、值不同的兩筆事件，寫下實測值（上面）；二、墓碑排在最後、另一邊動了值：用 `--retire="<案例>"`（上限檔的層級在同一次 `--record-ceilings` 自動追加）再追加一筆墓碑，它在兩邊之後，蓋過兩邊；案例其實還在量，就改量一次，它的事件列出每個量到的值，案例復活；三、`pending` 標記由排法決定：工具把這個案例重新記錄（列出每個量到的值、不帶標記），標記就此結束；要保留標記，手寫一筆帶標記的事件。工具對這次沒有寫任何事件的衝突（沒量到的案例、沒有寫入路徑的 `(tolerance)`）直接拒絕並指名衝突，不會靜默成功。
+
+**換引擎的那一次**：同一次執行裡 `(measuredWith)` 要動（Node 或 SQLite 版本不同）時，`--update-baseline` 只准寫跟引擎有關的量值（`vmSteps`、`ftsSegments`）；語句數、列數、位元組、寫入列數、`appliesToUnits` 與 `result` 由語意決定，一起動了就拒絕並說明：先在不改產品碼的提交記錄引擎，再用該引擎記錄其餘，所以產品造成的退步不會混進「換引擎」的理由裡。
 
 ### 冷路徑的量測定義與真相來源
 

@@ -1,7 +1,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
-import { conflictKey, eventsProblems, foldLog, isTombstone, isValid, logShapeProblems } from "./ledger.mjs";
+import {
+  PENDING,
+  canonical,
+  conflictKey,
+  conflictSequence,
+  eventsProblems,
+  foldLog,
+  isTombstone,
+  isValid,
+  logShapeProblems,
+} from "./ledger.mjs";
 
 // The read-work gates shared by the scale bench, scale-compare, the read-paths work baseline and its history check
 // (docs/testing.md, "讀取工作量"). The records are ledgers (lib/ledger.mjs): sequences of events whose last value is the
@@ -62,24 +72,16 @@ const META_MEASURES = {
 const EXCUSE_MEASURES = ["phase", "onlyAt"];
 
 /**
- * What an event's value may be, whatever the sequence it is in (valid(e), lib/ledger.mjs): a band for a measure with one,
- * else a count, a hash, a version, a phase or a tier name by the measure. B skips the events that fail it; which measures
- * a given sequence may hold is R3's rule for a new event (`valueProblem(measures, ...)`).
+ * B of the work baseline's sequence `name` (a case, or one of the three meta sequences): lib/ledger.mjs `foldLog` with
+ * the values that sequence may hold (`baselineValueProblem`), the same predicate R3 and R2b ask.
  */
-function eventValueProblem(measure, value) {
-  if (isObject(value)) return bandProblem(measure, value);
-  return valueProblem(
-    [...WORK_MEASURES, "result", "node", "sqlite", "fixture", "sessions", ...EXCUSE_MEASURES],
-    measure,
-    value,
-  );
-}
+export const fold = (name, log) => foldLog(log, baselineValueProblem(name));
 
-/** B of `log`: lib/ledger.mjs `foldLog` with this ledger's validity. */
-export const fold = (log) => foldLog(log, eventValueProblem);
+/** B of an `excuse` sequence of a known-violations file. */
+export const foldExcuse = (log) => foldLog(log, excuseValueProblem);
 
-/** Whether `event` is valid in any ledger file of this directory: the validity `historyProblems` and `fold` share. */
-export const isValidEvent = (event) => isValid(event, eventValueProblem);
+/** B of the log of one tier of a known violation of `gate`. */
+export const foldTier = (gate, log) => foldLog(log, tierValueProblem(gate));
 
 /** Why `big` did more SQL work than `small` (two tiers of one case), or undefined. VM steps only when both have them. */
 export function workGrowth(small, big) {
@@ -119,7 +121,7 @@ const HASHED = new Set(["result", "fixture"]);
 
 /** The tolerance table of a baseline: B of every measure of its `(tolerance)` sequence. */
 export function toleranceOf(file) {
-  return fold(file?.[TOLERANCE]).values;
+  return fold(TOLERANCE, file?.[TOLERANCE]).values;
 }
 
 /**
@@ -199,7 +201,7 @@ export function pendingProblem(name, pending, { version }) {
 /** `pendingProblem` for every case of a baseline. */
 export function pendingProblems(baseline, clock) {
   return Object.entries(baseline ?? {}).flatMap(([name, log]) => {
-    const { pending } = name.startsWith("(") ? {} : fold(log);
+    const { pending } = name.startsWith("(") ? {} : fold(name, log);
     return pendingProblem(name, pending, clock) ?? [];
   });
 }
@@ -224,7 +226,7 @@ export function compareToLedger(ledger, measured, clock, only) {
       missing.push(`${name}: measured but not in the ledger; add its first event (--update-baseline --reason --issue)`);
       continue;
     }
-    const { values: recorded, retired, pending } = fold(log);
+    const { values: recorded, retired, pending } = fold(name, log);
     if (retired) {
       missing.push(`${name}: retired in the ledger but measured; revive it with an event listing every measure`);
       continue;
@@ -257,7 +259,7 @@ export function compareToLedger(ledger, measured, clock, only) {
     }
   }
   for (const [name, log] of Object.entries(ledger))
-    if (!isMeta(name) && !(name in measured) && name !== only && !fold(log).retired)
+    if (!isMeta(name) && !(name in measured) && name !== only && !fold(name, log).retired)
       if (only === undefined)
         missing.push(`${name}: in the ledger but not measured; retire it (--update-baseline --retire)`);
   return { regressions, stale, missing };
@@ -265,7 +267,7 @@ export function compareToLedger(ledger, measured, clock, only) {
 
 /** The Node and SQLite that measure VM steps: the run must be on the pair the `(measuredWith)` sequence holds. */
 export function engineProblem(ledger, now) {
-  const { node, sqlite } = fold(ledger[MEASURED_WITH]).values;
+  const { node, sqlite } = fold(MEASURED_WITH, ledger[MEASURED_WITH]).values;
   return now.node === node && now.sqlite === sqlite
     ? undefined
     : `the ledger was measured with Node ${node} (SQLite ${sqlite}); this run uses Node ${now.node} (SQLite ${now.sqlite}). Run the work check on that exact Node, or append an event to ${MEASURED_WITH} (--update-baseline --reason --issue)`;
@@ -291,15 +293,44 @@ function movedTo(recorded, values, measures, tolerance, conflicted = () => false
 
 const explained = (reason, issue) => Boolean(reason?.trim()) && ISSUE.test(issue ?? "");
 
+/** The measures that follow the engine (the SQLite bundled with Node): a run on another engine may record only these. */
+const ENGINE_MEASURES = ["vmSteps", "ftsSegments"];
+
+/**
+ * The conflicts R2b found (`conflictKey`s) a write tool still owes an event, as it writes: `settle(sequence, measures)`
+ * for the events it appends (every conflict of the sequence when `measures` is omitted, a tombstone's), `has(sequence)`
+ * for whether the sequence has one, `left()` for the refusals of the conflicts no event settled.
+ */
+function conflictTally(conflicts) {
+  const open = new Set(conflicts);
+  const measureOf = (key) => key.slice(key.lastIndexOf("|") + 1);
+  return {
+    has: (sequence) => [...open].some((key) => conflictSequence(key) === sequence),
+    settle(sequence, measures) {
+      for (const key of [...open])
+        if (conflictSequence(key) === sequence && (measures === undefined || measures.includes(measureOf(key))))
+          open.delete(key);
+    },
+    left: () =>
+      [...open].map(
+        (key) =>
+          `${conflictSequence(key)}: ${measureOf(key)} is left undecided by events no later event covers, and this run writes no event that states it; append one by hand`,
+      ),
+  };
+}
+
 /**
  * `--update-baseline`: appends to the ledger the events the measurement owes it, and nothing else. A measure inside the
  * band of its recorded value is not written, so steps inside the band cannot add up to a drift, unless `conflicts` (the
  * `conflictKey`s of valueConflicts, the same R2b the check applies) holds its (sequence, measure): then it is written
- * once more, so the new event covers the ones no event covers. A case's first event
- * lists every measure, a later one only the measures that left their band. Every event needs `reason` and `issue`. A
- * case this run did not measure keeps its log, unless `retire` names it: then its log ends with a tombstone. Moving
- * to another Node or SQLite, or to other seeded data, is an event of `(measuredWith)` or `(fixture)`. Returns the
- * refusals; nothing is to be written when there are any.
+ * once more, so the new event covers the ones no event covers. A case's first event lists every measure, a later one
+ * only the measures that left their band. Every event needs `reason` and `issue`. A case this run did not measure keeps
+ * its log, unless `retire` names it: then its log ends with a tombstone, also when it is retired already and a conflict
+ * puts the tombstone against another event (the new one covers both). A conflict on `pending` (the marks of two events
+ * differ) is settled by re-recording the case: every measured value, no mark. A conflict this run writes no event for
+ * is a refusal. Moving to another Node or SQLite, or to other seeded data, is an event of `(measuredWith)` or
+ * `(fixture)`; in a run that moves the engine only the measures that follow it (`ENGINE_MEASURES`) may move, the rest
+ * is recorded in a run on the ledger's engine. Returns the refusals; nothing is to be written when there are any.
  */
 export function updateLedger(
   ledger,
@@ -310,11 +341,17 @@ export function updateLedger(
   const next = { ...ledger };
   const tolerance = toleranceOf(ledger);
   const ok = explained(reason, issue);
+  const owed = conflictTally(conflicts);
   const append = (name, event) => {
-    next[name] = [...(next[name] ?? []), { ...event, issue, reason: reason.trim() }];
+    const written = { ...event, issue, reason: reason.trim() };
+    if ((next[name] ?? []).some((held) => canonical(held) === canonical(written)))
+      refusals.push(`${name}: the log has this event already; give this one its own --reason`);
+    else next[name] = [...(next[name] ?? []), written];
   };
+  const recordedEngine = fold(MEASURED_WITH, ledger[MEASURED_WITH]).values;
+  const engineMoves = Object.entries(engine).some(([measure, value]) => recordedEngine[measure] !== value);
   const moveMeta = (name, values, what) => {
-    const recorded = fold(ledger[name]).values;
+    const recorded = fold(name, ledger[name]).values;
     if (
       Object.entries(values).every(
         ([measure, value]) => recorded[measure] === value && !conflicts.has(conflictKey(name, measure)),
@@ -322,21 +359,27 @@ export function updateLedger(
     )
       return;
     if (!ok) refusals.push(`${what} moved from ${shown(recorded)} to ${shown(values)}; pass --reason and --issue=#n`);
-    else append(name, { to: values });
+    else {
+      append(name, { to: values });
+      owed.settle(name, Object.keys(values));
+    }
   };
   moveMeta(MEASURED_WITH, engine, "the Node and SQLite");
   if (fixture !== undefined) moveMeta(FIXTURE, fixture, "the seeded data");
   for (const name of retire) {
-    const state = fold(ledger[name]);
+    const state = fold(name, ledger[name]);
     if (!Array.isArray(ledger[name]) || isMeta(name)) refusals.push(`--retire "${name}": not a case of the ledger`);
-    else if (state.retired) refusals.push(`--retire "${name}": already retired`);
+    else if (state.retired && !owed.has(name)) refusals.push(`--retire "${name}": already retired`);
     else if (name in measured) refusals.push(`--retire "${name}": still measured`);
     else if (!ok) refusals.push(`--retire "${name}" needs --reason and --issue=#n`);
-    else append(name, { retired: true });
+    else {
+      append(name, { retired: true });
+      owed.settle(name);
+    }
   }
   for (const [name, values] of Object.entries(measured)) {
     if (isMeta(name)) continue;
-    const { values: recorded, pending } = fold(ledger[name]);
+    const { values: recorded, pending } = fold(name, ledger[name]);
     const pendingIssue = pendingProblem(name, pending, clock);
     if (pendingIssue) refusals.push(pendingIssue);
     for (const measure of CASE_MEASURES)
@@ -345,13 +388,24 @@ export function updateLedger(
     const to = movedTo(recorded, values, CASE_MEASURES, tolerance, (measure) =>
       conflicts.has(conflictKey(name, measure)),
     );
+    if (conflicts.has(conflictKey(name, PENDING)))
+      for (const measure of CASE_MEASURES) if (values[measure] !== undefined) to[measure] = values[measure];
     if (Object.keys(to).length === 0) continue;
+    const foreign = Object.keys(to).filter((measure) => !ENGINE_MEASURES.includes(measure));
     if (!ok)
       refusals.push(
         `${name}: ${Object.keys(to).join(", ")} ${Object.keys(recorded).length === 0 ? "are new" : "left the band"}; pass --reason and --issue=#n`,
       );
-    else append(name, { to });
+    else if (engineMoves && foreign.length > 0)
+      refusals.push(
+        `${name}: ${foreign.join(", ")} moved in a run on another Node or SQLite than the ledger's; only ${ENGINE_MEASURES.join(" and ")} follow the engine, so record the engine alone (a run that changes no product code), then the rest in a run on that engine`,
+      );
+    else {
+      append(name, { to });
+      owed.settle(name, [...Object.keys(to), PENDING]);
+    }
   }
+  if (ok) refusals.push(...owed.left());
   return refusals.length > 0 ? { refusals } : { refusals, ledger: next };
 }
 
@@ -385,7 +439,7 @@ const tierName = (name, gate, tier) => `${name} (${gate}) at ${tier}`;
  * phase out or the tier away is an event the history keeps (red team ledger3, I-L2).
  */
 export function scopeOf(entry) {
-  const { phase, onlyAt } = fold(entry?.excuse).values;
+  const { phase, onlyAt } = foldExcuse(entry?.excuse).values;
   return { phase, onlyAt: onlyAt ?? undefined };
 }
 
@@ -395,7 +449,7 @@ export function liveViolations(known) {
     Object.entries(known).flatMap(([name, entries]) => {
       const live = entries.filter((entry) => {
         const logs = Object.values(isObject(entry.at) ? entry.at : {});
-        return logs.length === 0 || logs.some((log) => !fold(log).retired);
+        return logs.length === 0 || logs.some((log) => !foldTier(entry.gate, log).retired);
       });
       return live.length > 0 ? [[name, live]] : [];
     }),
@@ -406,7 +460,7 @@ export function liveViolations(known) {
 export function ceilingOf(entry, tier) {
   const log = entry.at?.[tier];
   if (!Array.isArray(log)) return undefined;
-  const { values, retired } = fold(log);
+  const { values, retired } = foldTier(entry.gate, log);
   if (retired) return undefined;
   return Object.fromEntries(
     (CEILING_MEASURES[entry.gate] ?? []).flatMap(([field, measure]) =>
@@ -453,7 +507,9 @@ export function knownCeilingProblems(name, entry, tier, now, tolerance = reposit
 /**
  * The events a report owes a known-violations file, appended to the tier's log of each known growth, rows, aggregated
  * or budget violation, for every tier above S the report has: the measures that left the band (or have no value yet),
- * with `reason` and `issue`. Returns the updated file and the refusals.
+ * with `reason` and `issue`. A tier that ends in a tombstone against an event no later event covers (a conflict) gets
+ * another tombstone, which covers both. A conflict no appended event settles is a refusal. Returns the updated file and
+ * the refusals.
  */
 export function recordCeilingMoves(
   known,
@@ -463,31 +519,46 @@ export function recordCeilingMoves(
 ) {
   const refusals = [];
   const updated = JSON.parse(JSON.stringify(known));
+  const ok = explained(reason, issue);
+  const owed = conflictTally(conflicts);
   for (const [name, entries] of Object.entries(updated))
     for (const entry of entries) {
       if (entry.gate === "write") continue;
       for (const [tier, work] of Object.entries(tiers(name, entry))) {
-        if (fold(entry.at?.[tier]).retired) continue;
-        const recorded = fold(entry.at?.[tier]).values;
+        const sequence = tierName(name, entry.gate, tier);
+        const { values: recorded, retired } = foldTier(entry.gate, entry.at?.[tier]);
+        if (retired) {
+          if (!owed.has(sequence)) continue;
+          if (!ok)
+            refusals.push(
+              `${name} (${entry.gate}) at ${tier}: retired against a conflict; pass --reason and --issue=#n`,
+            );
+          else {
+            entry.at[tier] = [...entry.at[tier], { retired: true, issue, reason: reason.trim() }];
+            owed.settle(sequence);
+          }
+          continue;
+        }
         const values = Object.fromEntries(
           (CEILING_MEASURES[entry.gate] ?? []).flatMap(([field, measure]) =>
             work[field] === undefined ? [] : [[measure, work[field]]],
           ),
         );
-        const sequence = tierName(name, entry.gate, tier);
         const to = movedTo(recorded, values, Object.keys(values), tolerance, (measure) =>
           conflicts.has(conflictKey(sequence, measure)),
         );
         if (Object.keys(to).length === 0) continue;
-        if (!explained(reason, issue)) {
+        if (!ok) {
           refusals.push(
             `${name} (${entry.gate}) at ${tier}: ${Object.keys(to).join(", ")} moved beyond the band; pass --reason and --issue=#n`,
           );
           continue;
         }
         (entry.at ??= {})[tier] = [...(entry.at[tier] ?? []), { to, issue, reason: reason.trim() }];
+        owed.settle(sequence, Object.keys(to));
       }
     }
+  if (ok) refusals.push(...owed.left());
   return { knownViolations: updated, refusals };
 }
 
@@ -497,6 +568,7 @@ const VERSIONS = new Set(["node", "sqlite"]);
 /** The problems of one value of a sequence of `measures`: a count, a hash for `result` and `fixture`, a version for `node` and `sqlite`. */
 function valueProblem(measures, measure, value) {
   if (!measures.includes(measure)) return `is not a measure of this sequence (${measures.join(", ")})`;
+  if (measure === PENDING) return isObject(value) ? undefined : `${shown(value)} is not a mark (an object)`;
   if (measure === "phase")
     return Number.isInteger(value) && value >= 0 && value <= LAST_PHASE
       ? undefined
@@ -523,20 +595,26 @@ function bandProblem(measure, value) {
 }
 
 /**
- * The sequences of a work baseline with the values each may hold: a case's log (its counts and `result`), and the three
- * meta sequences.
+ * What each kind of sequence may hold, the one rule of valid(s, e) (lib/ledger.mjs): a case's counts, `result` and its
+ * `pending` mark; `(tolerance)` bands; the other two meta sequences their own measures; an `excuse` its phase and tier; a
+ * tier of a known violation the measures its gate compares. B (`fold`), R2b and R3 all ask these.
  */
+function baselineValueProblem(name) {
+  if (name === TOLERANCE) return bandProblem;
+  const measures = isMeta(name) ? META_MEASURES[name] : [...CASE_MEASURES, PENDING];
+  return (measure, value) => valueProblem(measures, measure, value);
+}
+const excuseValueProblem = (measure, value) => valueProblem(EXCUSE_MEASURES, measure, value);
+function tierValueProblem(gate) {
+  const measures = (CEILING_MEASURES[gate] ?? []).map(([, measure]) => measure);
+  return (measure, value) => valueProblem(measures, measure, value);
+}
+
+/** The sequences of a work baseline with the values each may hold: a case's log, and the three meta sequences. */
 const baselineLogs = (file) =>
   Object.entries(isObject(file) ? file : {})
     .filter(([, log]) => Array.isArray(log))
-    .map(([name, log]) => ({
-      name,
-      log,
-      valueProblem:
-        name === TOLERANCE
-          ? bandProblem
-          : (measure, value) => valueProblem(META_MEASURES[name] ?? CASE_MEASURES, measure, value),
-    }));
+    .map(([name, log]) => ({ name, log, valueProblem: baselineValueProblem(name) }));
 
 /**
  * R3 for the work baseline at file level: a table of sequences, the three meta sequences present, each log a non-empty
@@ -574,27 +652,18 @@ const baselineEventProblems = (file, isOld) =>
  */
 const ceilingLogs = (file) =>
   Object.entries(isObject(file) ? file : {}).flatMap(([name, entries]) =>
-    (Array.isArray(entries) ? entries : []).filter(isObject).flatMap((entry) => {
-      const measures = (CEILING_MEASURES[entry.gate] ?? []).map(([, measure]) => measure);
-      return [
-        ...(Array.isArray(entry.excuse)
-          ? [
-              {
-                name: excuseName(name, entry.gate),
-                log: entry.excuse,
-                valueProblem: (measure, value) => valueProblem(EXCUSE_MEASURES, measure, value),
-              },
-            ]
-          : []),
-        ...Object.entries(isObject(entry.at) ? entry.at : {})
-          .filter(([, log]) => Array.isArray(log))
-          .map(([tier, log]) => ({
-            name: tierName(name, entry.gate, tier),
-            log,
-            valueProblem: (measure, value) => valueProblem(measures, measure, value),
-          })),
-      ];
-    }),
+    (Array.isArray(entries) ? entries : []).filter(isObject).flatMap((entry) => [
+      ...(Array.isArray(entry.excuse)
+        ? [{ name: excuseName(name, entry.gate), log: entry.excuse, valueProblem: excuseValueProblem }]
+        : []),
+      ...Object.entries(isObject(entry.at) ? entry.at : {})
+        .filter(([, log]) => Array.isArray(log))
+        .map(([tier, log]) => ({
+          name: tierName(name, entry.gate, tier),
+          log,
+          valueProblem: tierValueProblem(entry.gate),
+        })),
+    ]),
   );
 
 /**
@@ -649,6 +718,12 @@ const ceilingEventProblems = (file, isOld) =>
 
 /** The sequences of a file, by name: a work baseline's table, or a known-violations file's excuses and tiers. */
 const sequencesOf = (logs) => (file) => new Map(logs(file).map(({ name, log }) => [name, log]));
+
+/** valid(s, e) for the sequences of a file: `(name, event) => boolean`, the predicate R3 judges a new event by. */
+const validityOf = (logs) => (file) => {
+  const problems = new Map(logs(file).map(({ name, valueProblem: problem }) => [name, problem]));
+  return (name, event) => isValid(event, problems.get(name));
+};
 
 /**
  * The format before the ledger (#659, the ledger card): a baseline of `cases` with `raised` and `lowered` records, and
@@ -728,13 +803,14 @@ export function legacyProblems(records, head) {
 }
 
 /**
- * The record files, with how each reads: its table of sequences, its R3 at file level (`problems`) and for the events no
+ * The record files, with how each reads: its table of sequences, `valid(file)` (valid(s, e) of that file's sequences), its R3 at file level (`problems`) and for the events no
  * ancestor holds (`newEventProblems(file, isOld)`), and the format before the ledger.
  */
 export const LEDGER_FILES = [
   {
     path: "packages/storage/bench/work-baseline.json",
     sequences: sequencesOf(baselineLogs),
+    valid: validityOf(baselineLogs),
     problems: baselineProblems,
     newEventProblems: baselineEventProblems,
     isLegacy: legacyBaseline,
@@ -743,6 +819,7 @@ export const LEDGER_FILES = [
   {
     path: "packages/storage/bench/scale-known-violations.json",
     sequences: sequencesOf(ceilingLogs),
+    valid: validityOf(ceilingLogs),
     problems: ceilingProblems,
     newEventProblems: ceilingEventProblems,
     isLegacy: legacyCeilings,
@@ -751,6 +828,7 @@ export const LEDGER_FILES = [
   {
     path: "packages/storage/bench/read-budget-known-growth.json",
     sequences: sequencesOf(ceilingLogs),
+    valid: validityOf(ceilingLogs),
     problems: ceilingProblems,
     newEventProblems: ceilingEventProblems,
     isLegacy: legacyCeilings,

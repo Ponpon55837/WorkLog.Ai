@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { conflictKey, valueConflicts } from "./ledger.mjs";
-import { isValidEvent } from "./work-gates.mjs";
 
 // The versions of a ledger file that git holds (docs/testing.md, "讀取工作量"): what the history check
 // (scripts/check-work-baseline.mjs) judges the head against, and what the write tools ask for the conflicts R2b finds
@@ -125,22 +124,36 @@ function mergeHead(repo) {
   }
 }
 
+/** Whether `repo` is a git repository (a work tree, not a bare directory of files). */
+function inRepository(repo) {
+  try {
+    git(repo, ["rev-parse", "--git-dir"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why `repo`'s history cannot be judged, or undefined: a shallow clone lacks the ancestor versions. The write tools ask
+ * this first, before they measure anything, so they stop at once instead of after a run of minutes.
+ */
+export function historyProblem(repo) {
+  return inRepository(repo) && isShallow(repo)
+    ? "the clone is shallow, so the ancestor versions of the ledger are not there to judge; fetch the full history (git fetch --unshallow)"
+    : undefined;
+}
+
 /**
  * The (sequence, measure) pairs whose value `headFile` (the file about to be written: a table in `layout`'s format)
  * leaves with events no later event covers (R2b, valueConflicts), against the versions of `repo`'s HEAD and, in a merge,
  * of MERGE_HEAD as well, as `conflictKey`s: the write tools append an event for each, whatever the band says. Outside a
- * git repository there is no history, so no conflict; a shallow clone fails, as the check does.
+ * git repository there is no history, so no conflict; a shallow clone fails (`historyProblem`), as the check does.
  */
 export function ledgerConflicts(repo, layout, headFile) {
-  try {
-    git(repo, ["rev-parse", "--git-dir"]);
-  } catch {
-    return new Set();
-  }
-  if (isShallow(repo))
-    throw new Error(
-      "the clone is shallow, so the ancestor versions of the ledger are not there to judge; fetch the full history (git fetch --unshallow)",
-    );
+  const problem = historyProblem(repo);
+  if (problem) throw new Error(problem);
+  if (!inRepository(repo)) return new Set();
   try {
     git(repo, ["rev-parse", "-q", "--verify", "HEAD"]);
   } catch {
@@ -149,7 +162,7 @@ export function ledgerConflicts(repo, layout, headFile) {
   const tips = ["HEAD", ...[mergeHead(repo)].filter(Boolean)];
   const versions = [...ledgerVersions(fileHistory(repo, layout, tips), layout).values()];
   return new Set(
-    valueConflicts(versions, layout.sequences(headFile), isValidEvent).map(({ sequence, measure }) =>
+    valueConflicts(versions, layout.sequences(headFile), layout.valid(headFile)).map(({ sequence, measure }) =>
       conflictKey(sequence, measure),
     ),
   );
