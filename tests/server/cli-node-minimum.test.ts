@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli.js";
+import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
 import { databasePath } from "../../apps/server/src/config.js";
 import { isolatedEnvironment } from "../helpers/isolated-environment.js";
 import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";

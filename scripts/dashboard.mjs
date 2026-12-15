@@ -90,6 +90,7 @@ export async function ensureDashboard({ root = repositoryRoot, environment = pro
 
 function isEntryPoint() {
   try {
+    // eslint-disable-next-line no-restricted-syntax -- copied alone into other checkouts and must start on any Node: it cannot import isMainModule (it throws before Node 24.2) or hand off to a core file.
     return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
   } catch {
     return false;

@@ -31,7 +31,7 @@ const ROLES = new Map<string, Role>([
     { kind: "memory", members: ["DatabaseSync"], why: "loads node:sqlite lazily to report a Node without it" },
   ],
   [
-    "apps/server/src/doctor.ts",
+    "apps/server/src/doctor-core.ts",
     { kind: "memory", members: ["DatabaseSync"], why: "probes SQLite and FTS5 on a Node that may lack node:sqlite" },
   ],
   [

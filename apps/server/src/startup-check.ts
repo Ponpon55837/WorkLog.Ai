@@ -1,7 +1,7 @@
 import type { SystemAgentConnections } from "@work-intelligence/core";
 import { commandName } from "@work-intelligence/shared";
 import { repositoryRoot as defaultRepositoryRoot } from "./config.js";
-import { inspectAgentConnections } from "./doctor.js";
+import { inspectAgentConnections } from "./doctor-core.js";
 
 export interface StartupCheckOptions {
   repositoryRoot?: string;

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { databaseUsage, runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli.js";
+import { databaseUsage, runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
 import { databasePath } from "../../apps/server/src/config.js";
 import { transferRoot } from "../../apps/server/src/transfer-workspace.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";

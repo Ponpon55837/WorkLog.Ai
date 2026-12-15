@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import console from "node:console";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMainModule } from "./main-module.mjs";
 import { linkFilePath } from "../plugins/work-intelligence/scripts/launch.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,16 +29,7 @@ export function linkRepository({ root = repositoryRoot, remove = false, environm
   return { path, message: `Linked the Work Intelligence plugin to ${root}${replaced}.${missing}` };
 }
 
-/** Run directly, not imported. Compares real paths: the plugin cache or temp directory may sit behind a symlink. */
-function isEntryPoint() {
-  try {
-    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
-  } catch {
-    return false;
-  }
-}
-
-if (isEntryPoint()) {
+if (isMainModule(import.meta)) {
   const { path, message } = linkRepository({ remove: process.argv.includes("--remove") });
   console.log(message);
   console.log(`Link file: ${path}`);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { inspectDatabaseReadOnly } from "../../apps/server/src/doctor.js";
+import { inspectDatabaseReadOnly } from "../../apps/server/src/doctor-core.js";
 import { listDatabaseBackups } from "../../packages/storage/src/backup.js";
 import { DatabaseInitializationError } from "../../packages/storage/src/database-connection.js";
 import { DatabaseMaintenanceError, maintainDatabase } from "../../packages/storage/src/database-maintenance.js";

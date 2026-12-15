@@ -23,8 +23,10 @@
       "entry": [
         "src/index.ts",
         "src/cli.ts",
+        "src/cli-core.ts",
         "src/service-cli.ts",
         "src/doctor.ts",
+        "src/doctor-core.ts",
         "src/setup-agents.ts",
         "src/desktop-child.ts",
         "src/backup-worker.ts",
@@ -33,7 +35,14 @@
       "project": ["src/**/*.ts"]
     },
     "apps/mcp": {
-      "entry": ["src/index.ts", "src/eval-recall.ts"],
+      "entry": [
+        "src/index.ts",
+        "src/eval-recall.ts",
+        "src/finalize-reminder.ts",
+        "src/finalize-reminder-core.ts",
+        "src/codex-finalize-reminder.ts",
+        "src/codex-finalize-reminder-core.ts"
+      ],
       "project": ["src/**/*.ts"]
     },
     "apps/web": {

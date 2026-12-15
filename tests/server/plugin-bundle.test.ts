@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { hookSandbox } from "../helpers/hook-sandbox.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const version = (JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")) as { version: string }).version;
@@ -153,6 +154,35 @@ describe("pnpm build:plugin", () => {
     }
     expect(existsSync(join(output, `work-intelligence-plugin-${version}.zip`))).toBe(true);
     expect(existsSync(join(output, "work-intelligence/scripts/desktop-integration.mjs"))).toBe(true);
+  });
+
+  // The bundle builds each reminder from its own entry file, and the two share the same finalize-reminder module: an entry
+  // that ran its main from inside that module would run in both (RT5-L4). One Stop event is meant for both reminders; each
+  // answers it differently and keeps its markers in a directory of its own, so these say which of them ran.
+  it.each([
+    [
+      "finalize-reminder.js runs the Claude reminder and not the Codex one",
+      "finalize-reminder.js",
+      { claude: ["<key>"], codex: ["<key>.dirty"] },
+    ],
+    [
+      "codex-finalize-reminder.js runs the Codex reminder and not the Claude one",
+      "codex-finalize-reminder.js",
+      { claude: [], codex: ["<key>.dirty", "<key>.reminded"] },
+    ],
+  ] as const)("%s", (_, file, markers) => {
+    const sandbox = hookSandbox();
+    try {
+      const run = sandbox.run(join(output, "work-intelligence/server/apps/mcp/dist", file));
+      expect(run.status, run.stderr).toBe(0);
+      // One answer, not two: a second main would print a second line.
+      const answer = JSON.parse(run.stdout) as Record<string, unknown>;
+      expect(answer).toMatchObject({ decision: "block" });
+      expect("hookSpecificOutput" in answer).toBe(file === "finalize-reminder.js");
+      expect(sandbox.markers()).toEqual(markers);
+    } finally {
+      sandbox.dispose();
+    }
   });
 
   it("requires the same Node.js in the extension's manifest as the repository's engines.node", () => {

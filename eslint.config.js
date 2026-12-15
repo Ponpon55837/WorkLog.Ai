@@ -19,23 +19,27 @@ const unusedVariables = [
   },
 ];
 
-// A main-module check that compares two spellings of a path is false behind a symlink (/var on macOS): the entry point
-// then does nothing and exits 0. Use `isMainModule(import.meta)` (scripts/main-module.mjs) in an unbundled script and
-// `isEntry(import.meta.url, stem)` (packages/shared/src/entry-module.ts) in a bundled entry.
+// Whether a script was started, or only imported, is answered in exactly two places. `isMainModule(import.meta)`
+// (scripts/main-module.mjs, i.e. `import.meta.main`) in a script nobody bundles; and no question at all in a bundled or
+// packaged entry, which is a thin file that calls its process function unconditionally. A comparison of path strings
+// (argv[1] against import.meta.url) is false behind a symlink (/var on macOS): the script then does nothing and exits 0.
+// So the script path, `process.argv[1]`, is not read anywhere else, however it is spelled. A place that must read it
+// (it runs on any Node, or ships alone) says so on the line: `eslint-disable-next-line no-restricted-syntax -- reason`.
 const entryComparisonMessage =
-  "Do not compare argv[1] with import.meta.url: it is false behind a symlink. Use isMainModule(import.meta) or isEntry(import.meta.url, stem).";
+  "Do not read process.argv[1] (the script path): comparing it with import.meta.url is false behind a symlink. Use isMainModule(import.meta) from scripts/main-module.mjs, or make the file a thin entry that calls its process function unconditionally.";
 const entryComparison = [
-  {
-    selector:
-      "BinaryExpression[operator=/^[!=]==?$/]:has(MemberExpression[object.type='MetaProperty'][property.name='url'])",
-    message: entryComparisonMessage,
-  },
-  {
-    selector:
-      "BinaryExpression[operator=/^[!=]==?$/]:has(MemberExpression[computed=true][object.property.name='argv'][property.value=1])",
-    message: entryComparisonMessage,
-  },
-];
+  // process.argv[1] and process["argv"][1]
+  "MemberExpression[computed=true][property.value=1][object.object.name='process']:matches([object.property.name='argv'], [object.property.value='argv'])",
+  // process.argv.at(1), .slice(1), .with(1, ...)
+  "CallExpression[callee.property.name=/^(at|slice|splice|with|toSpliced)$/][arguments.0.value=1][callee.object.object.name='process'][callee.object.property.name='argv']",
+  // const [, script] = process.argv; const args = process.argv; script = process.argv; [...process.argv]
+  "VariableDeclarator[init.object.name='process'][init.property.name='argv']",
+  "AssignmentExpression[right.object.name='process'][right.property.name='argv']",
+  "SpreadElement[argument.object.name='process'][argument.property.name='argv']",
+  // const { argv } = process; import { argv } from "node:process"
+  "VariableDeclarator[init.name='process'] > ObjectPattern > Property[key.name='argv']",
+  "ImportDeclaration[source.value=/^(node:)?process$/] > ImportSpecifier[imported.name='argv']",
+].map((selector) => ({ selector, message: entryComparisonMessage }));
 
 export default [
   {
@@ -53,16 +57,6 @@ export default [
   eslint.configs.recommended,
   {
     files: ["**/*.{js,mjs,ts}"],
-    // Each of these compares real paths itself, and cannot use the helpers: they run on any Node (import.meta.main
-    // needs 24.2, and a throw would hide their own version message) or ship alone in a plugin.
-    ignores: [
-      "packages/shared/src/entry-module.ts",
-      "scripts/bootstrap.mjs",
-      "scripts/dashboard.mjs",
-      "scripts/plugin-link.mjs",
-      "apps/mcp/src/launcher.ts",
-      "plugins/work-intelligence/scripts/launch.mjs",
-    ],
     rules: { "no-restricted-syntax": ["error", ...entryComparison] },
   },
   {

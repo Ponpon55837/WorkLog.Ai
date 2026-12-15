@@ -23,7 +23,7 @@ import type { DesktopBackendActivity } from "@work-intelligence/schema";
 import { getMcpLeaseScopeId, getMcpRuntimeStatus } from "@work-intelligence/shared/mcp-runtime";
 import { createFolderPicker } from "./folder-picker.js";
 import { BackupWorkerOutOfMemoryError, BackupWorkerTimeoutError } from "./backup-worker-errors.js";
-import { inspectAgentConnections } from "./doctor.js";
+import { inspectAgentConnections } from "./doctor-core.js";
 import {
   importProjectDataUpload,
   inspectStagedProjectDataImport,

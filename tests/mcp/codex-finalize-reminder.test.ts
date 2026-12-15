@@ -7,14 +7,14 @@ import {
   parseApplyPatchFilePaths,
   responseForCodexHook,
   type CodexReminderDeps,
-} from "../../apps/mcp/src/codex-finalize-reminder.js";
+} from "../../apps/mcp/src/codex-finalize-reminder-core.js";
 import {
   compactedSessionReminder,
   isFileInTrackedRoots,
   missingStartedAtReason,
   REMINDER,
   reminderWithStart,
-} from "../../apps/mcp/src/finalize-reminder.js";
+} from "../../apps/mcp/src/finalize-reminder-core.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const trackedCwd = join(repoRoot, "apps/mcp");

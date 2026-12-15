@@ -29,7 +29,7 @@ import {
   resolveDesktopLauncher,
   runDesktopLauncher,
 } from "../../plugins/work-intelligence/scripts/desktop-integration.mjs";
-import { claudePluginEnabled, codexPluginEnabled, collectDoctorFindings } from "../../apps/server/src/doctor.js";
+import { claudePluginEnabled, codexPluginEnabled, collectDoctorFindings } from "../../apps/server/src/doctor-core.js";
 import type { UserServiceStatus } from "../../packages/core/src/index.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");

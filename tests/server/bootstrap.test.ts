@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
-import { defaultBootstrapDependencies, runBootstrap, type BootstrapDependencies } from "../../scripts/bootstrap.mjs";
+import {
+  defaultBootstrapDependencies,
+  runBootstrap,
+  type BootstrapDependencies,
+} from "../../scripts/bootstrap-core.mjs";
 
 interface Harness {
   dependencies: BootstrapDependencies;

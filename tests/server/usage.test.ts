@@ -9,7 +9,7 @@ import {
   encodeClaudeProjectDir,
 } from "../../packages/shared/src/agent-usage/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli.js";
+import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import {
   InlineUsageOperations,

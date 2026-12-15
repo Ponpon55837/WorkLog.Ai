@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli.js";
+import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
 import { canonicalizeProjectRoot, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 
 const stores: WorkIntelligenceStore[] = [];

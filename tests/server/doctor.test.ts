@@ -15,7 +15,7 @@ import {
   versionRequirementSatisfied,
   wideDatabasePermissions,
   nodeFinding,
-} from "../../apps/server/src/doctor.js";
+} from "../../apps/server/src/doctor-core.js";
 import { shouldSuggestReclaim } from "../../apps/server/src/database-inspection.js";
 import { commandForAgentHook, commandForLauncherHook, inspectAgentSkillCopies } from "@work-intelligence/agent-setup";
 import {

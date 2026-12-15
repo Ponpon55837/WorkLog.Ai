@@ -50,8 +50,8 @@ const defaultRuntime: StandaloneRuntime = {
   mcp: async () => {
     await import(new URL("../../mcp/dist/index.js", import.meta.url).href);
   },
-  check: async () => (await import("./doctor.js")).runDoctorCli(),
-  database: async (args) => (await import("./cli.js")).runDatabaseCli(args, { standalone: true }),
+  check: async () => (await import("./doctor-core.js")).runDoctorCli(),
+  database: async (args) => (await import("./cli-core.js")).runDatabaseCli(args, { standalone: true }),
   trackUsage: async () => (await import("./track-cli.js")).trackUsage(true),
 };
 

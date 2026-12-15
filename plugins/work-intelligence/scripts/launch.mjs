@@ -204,6 +204,7 @@ async function main() {
 /** Run directly, not imported. Compares real paths: the plugin cache or temp directory may sit behind a symlink. */
 function isEntryPoint() {
   try {
+    // eslint-disable-next-line no-restricted-syntax -- ships alone in the plugin and must start on any Node, and plugin-link imports its exports: no helper, no core file.
     return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
   } catch {
     return false;

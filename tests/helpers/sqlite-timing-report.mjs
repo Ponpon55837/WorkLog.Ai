@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
+import { isMainModule } from "../../scripts/main-module.mjs";
 
 const TOP_SLOW = 10;
 const LONG_WAIT_MS = 1000;
@@ -97,7 +98,7 @@ export function sqliteTimingReport(records) {
   return lines;
 }
 
-if (process.argv[1]?.endsWith("sqlite-timing-report.mjs")) {
+if (isMainModule(import.meta)) {
   const directory = process.argv[2] ?? "perf-results";
   const records = readRecords(directory);
   const lines =
