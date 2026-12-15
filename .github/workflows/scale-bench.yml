@@ -1,13 +1,16 @@
 name: Scale bench
 
-# Scale tiers of packages/storage/bench/scale.bench.mjs (docs/testing.md, "規模基準"). The scale tiers are never part of
-# a pull request's time; the one job that is, on every pull request to any branch, is the WAL size limit's routine part
-# (about two minutes, beside the Quality jobs), because a change to a write path changes what it measures (#672).
+# Scale tiers of packages/storage/bench/scale.bench.mjs (docs/testing.md, "規模基準"). A pull request runs the M tier
+# (about three minutes on one runner, shorter than the Quality legs it runs beside, so the wait does not grow) and the WAL
+# size limit's routine part (about two minutes), because a change to a write path changes what both measure (#672). The L
+# tier (about twenty minutes, longer than a pull request's longest leg) is never part of a pull request's time: it runs
+# on a push to the integration branch and every night. An event owes the items of the tiers it runs (case, gate, tier,
+# measure; lib/scale-gates.mjs), and tests/scripts/scale-bench-triggers.test.ts checks which tiers each event runs.
 # GitHub runs `schedule` and `workflow_dispatch` only for workflow files on the default branch, so until the 1.8.0 merge
 # the M tier runs on every branch push. The L tier runs on every push to the integration branch
 # claude/backend-redesign-1.8, and on a push to a stream branch when the head commit's title (its first line) contains
-# [scale-l]; a mention further down the message does not count. After the merge, narrow `push` to `pull_request`; the
-# routine part keeps running on pull requests.
+# [scale-l]; a mention further down the message does not count. After the merge, narrow `push` to the integration
+# branch; a pull request keeps running the M tier and the routine part.
 # No trigger has a paths filter. Every job builds the whole workspace, and what the jobs run is not one subtree: the
 # upgrade bench starts apps/server's desktop child and reads packages/desktop-core, and the issue reproductions drive
 # the built web and server in a browser. A list of paths would leave out code that moves the results, and GitHub matches
@@ -66,7 +69,7 @@ jobs:
 
   scale-m:
     name: Scale tiers S and M
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,M')
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tier == 'S,M')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

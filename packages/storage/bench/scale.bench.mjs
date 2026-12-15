@@ -18,16 +18,8 @@ import {
   statementsSince,
 } from "./lib/finalize-call.mjs";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
-import {
-  GROWTH as GROWTH_RULE,
-  knownCeilingProblems,
-  liveViolations,
-  phaseEnded,
-  readKnownViolations,
-  repositoryTolerance,
-  finalizeWorkGrowth,
-  workGrowth,
-} from "./lib/work-gates.mjs";
+import { liveViolations, readKnownViolations, repositoryTolerance } from "./lib/work-gates.mjs";
+import { acceptanceProblems, evaluateScale, requiredScaleItems } from "./lib/scale-gates.mjs";
 import { fixtureRoot, pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
@@ -54,8 +46,6 @@ const { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, itemWeight, listFrameLeng
   pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
 );
 
-const ROW_GROWTH_FACTOR = 1.2;
-const ROW_GROWTH_SLACK = 10;
 const SLOW_CASE_MS = 1000;
 const SLOW_CASE_RUNS = 5;
 const PAGE = 20;
@@ -619,153 +609,17 @@ function loadKnownViolations() {
   return liveViolations(readKnownViolations(readFileSync(knownViolationsPath, "utf8")));
 }
 
-const RULES = {
-  budget: "rows and bytes within READ_BUDGETS (page size x constant + constant)",
-  growth: `executions <= S + ${GROWTH_RULE.executionsSlack} and VM steps <= ${GROWTH_RULE.vmFactor} x S + ${GROWTH_RULE.vmSlack}`,
-  rows: `rows <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}; not applied to a case with a budget`,
-  aggregated: `rows an exact COUNT(*) aggregated <= ${ROW_GROWTH_FACTOR} x S + ${ROW_GROWTH_SLACK}`,
-  write:
-    "the finalize transaction writes the same rows and runs the same VM steps at the largest tier as at S (finalizeWorkGrowth)",
-  ceiling:
-    "its recorded ceiling at the largest tier, in both directions (the work baseline's tolerance), during its phase (lib/work-gates.mjs, knownCeilingProblems)",
-};
-
 function evaluate(results) {
-  const failures = [];
-  const flat = [];
-  const observed = new Map();
-  // A rows formula that fails on a case with a budget: the budget gate decides it instead. It is listed, never counted
-  // as passing, so a budget added to a case cannot make its known rows violation look fixed.
-  const exempted = new Map();
-  const note = (name, gate, detail) => {
-    const key = `${name}|${gate}`;
-    observed.set(key, detail);
-    flat.push({ name, gate, detail });
-  };
-  for (const tier of tiers) {
-    for (const entry of results[tier].cases) {
-      if (!entry.budget) continue;
-      const violation = budgetViolation(entry.budget, entry.items, { rows: entry.budgetRows, bytes: entry.bytes });
-      if (violation) note(entry.name, "budget", `${tier}: ${JSON.stringify(violation)}`);
-    }
-  }
-  const largest = tiers.includes("L") ? "L" : tiers.includes("M") ? "M" : undefined;
-  if (largest && tiers.includes("S")) {
-    for (const small of results.S.cases) {
-      const big = results[largest].cases.find((entry) => entry.name === small.name);
-      if (!big) continue;
-      const grew = workGrowth(small, big);
-      if (grew) note(small.name, "growth", `${grew} from S to ${largest}`);
-      if (big.rows > small.rows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK) {
-        const rows = `rows ${small.rows} at S, ${big.rows} at ${largest}`;
-        if (small.budget) exempted.set(`${small.name}|rows`, rows);
-        else note(small.name, "rows", rows);
-      }
-      // Every case, a budget's too: the budget takes the list's exact total out, and this gate is where it is measured.
-      if (big.aggregatedRows > small.aggregatedRows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK)
-        note(
-          small.name,
-          "aggregated",
-          `counted rows ${small.aggregatedRows} at S, ${big.aggregatedRows} at ${largest}`,
-        );
-    }
-  }
-  if (largest && tiers.includes("S")) {
-    const grew = finalizeWorkGrowth(results.S.finalize, results[largest].finalize, largest);
-    if (grew) note("finalizeSession", "write", grew);
-  }
-  const known = loadKnownViolations();
-  const tolerance = repositoryTolerance();
-  const knownKeys = new Set(
-    Object.entries(known).flatMap(([name, entries]) => entries.map((entry) => `${name}|${entry.gate}`)),
-  );
-  const comparedGrowth = Boolean(largest && tiers.includes("S"));
-  const reported = [];
-  // A known violation holds only during its phase, and only up to the work it was recorded at (its ceiling).
-  for (const [name, entries] of Object.entries(known))
-    for (const entry of entries) {
-      const ended = phaseEnded(entry.phase);
-      if (ended)
-        failures.push(
-          `${name}: the known ${entry.gate} violation ${ended}; fix it, or move it to a later phase in a reviewed change`,
-        );
-    }
-  const overCeiling = new Map();
-  for (const entry of flat) {
-    const key = `${entry.name}|${entry.gate}`;
-    if (!knownKeys.has(key)) {
-      failures.push(`${entry.name}: ${entry.gate} gate failed (${entry.detail})`);
-      continue;
-    }
-    reported.push(entry);
-    // Growth and rows compare S with the largest tier; a budget holds at every tier and is bounded at the largest.
-    const bounded = entry.gate === "budget" ? Boolean(largest) : comparedGrowth;
-    const big = bounded && results[largest].cases.find((candidate) => candidate.name === entry.name);
-    if (!big) continue;
-    const knownEntry = known[entry.name].find((candidate) => candidate.gate === entry.gate);
-    const problems = knownCeilingProblems(entry.name, knownEntry, largest, big, tolerance);
-    if (problems.length > 0) {
-      overCeiling.set(key, problems.join("; "));
-      failures.push(...problems);
-    }
-  }
-  for (const [name, entries] of Object.entries(known)) {
-    for (const entry of entries) {
-      const key = `${name}|${entry.gate}`;
-      if (observed.has(key)) continue;
-      const needsGrowth = entry.gate === "growth" || entry.gate === "rows" || entry.gate === "aggregated";
-      if (needsGrowth && (!comparedGrowth || (entry.onlyAt && entry.onlyAt !== largest))) continue;
-      if (entry.gate === "write" && !comparedGrowth) continue;
-      if (name !== "finalizeSession" && !results[tiers[0]].cases.some((candidate) => candidate.name === name)) continue;
-      if (exempted.has(key)) {
-        failures.push(
-          `${name}: the known rows violation is exempted by the case's budget, not fixed (the rows formula still fails: ${exempted.get(key)}); retire it in scale-known-violations.json (a tombstone event in each tier's log) and say in the commit that the budget now decides`,
-        );
-        continue;
-      }
-      // Every gate is work, so one passing run proves the entry stale.
-      failures.push(
-        `${name}: known violation for the ${entry.gate} gate now passes; retire it in scale-known-violations.json (a tombstone event in each tier's log)`,
-      );
-    }
-  }
-  // Every case's verdict per gate and the rule it was judged by: pass, fail, known (listed violation), exempt.
-  const verdicts = results[tiers[0]].cases.flatMap((entry) =>
-    ["budget", "growth", "rows", "aggregated"]
-      .filter((gate) => (gate === "budget" ? entry.budget : comparedGrowth))
-      .map((gate) => {
-        const key = `${entry.name}|${gate}`;
-        const outcome = observed.has(key)
-          ? knownKeys.has(key) && !overCeiling.has(key)
-            ? "known"
-            : "fail"
-          : exempted.has(key)
-            ? "exempt"
-            : gate === "rows" && entry.budget
-              ? "not-applied"
-              : "pass";
-        return {
-          name: entry.name,
-          gate,
-          outcome,
-          rule:
-            outcome === "exempt" || outcome === "not-applied"
-              ? `${RULES.rows} (budget ${entry.budget} decides)`
-              : knownKeys.has(key) && observed.has(key)
-                ? `${RULES[gate]}; listed in scale-known-violations.json, within ${RULES.ceiling}`
-                : RULES[gate],
-          ...(observed.has(key) || exempted.has(key)
-            ? { detail: [observed.get(key) ?? exempted.get(key), overCeiling.get(key)].filter(Boolean).join("; ") }
-            : {}),
-        };
-      }),
-  );
-  return {
-    failures,
-    reported,
-    verdicts,
-    exempted: [...exempted].map(([key, detail]) => ({ name: key.split("|")[0], gate: "rows", detail })),
-  };
+  const outcome = evaluateScale(results, tiers, {
+    known: loadKnownViolations(),
+    tolerance: repositoryTolerance(),
+    budgetViolation: (entry) =>
+      budgetViolation(entry.budget, entry.items, { rows: entry.budgetRows, bytes: entry.bytes }),
+  });
+  // The items this run owes by formula (lib/scale-gates.mjs): a tier or a case the judging skipped fails here.
+  const owed = requiredScaleItems(results[tiers[0]].cases, tiers);
+  outcome.failures.push(...acceptanceProblems(owed, outcome.verdicts));
+  return { ...outcome, owed: owed.length };
 }
 
 function printTable(tier, summary) {
@@ -909,7 +763,7 @@ async function main() {
     console.log(
       `\nVM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+); growth compares executions only.`,
     );
-  const { failures, reported, verdicts, exempted } = evaluate(results);
+  const { failures, reported, verdicts, exempted, owed } = evaluate(results);
   const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
   const reportJson = JSON.stringify(
     {
@@ -922,6 +776,7 @@ async function main() {
       results,
       knownViolationsReported: reported,
       exempted,
+      owedItems: owed,
       verdicts,
       vmSteps: vmStepsAvailable(),
       failures,

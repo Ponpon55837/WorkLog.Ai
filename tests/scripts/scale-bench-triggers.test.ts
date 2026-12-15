@@ -20,6 +20,8 @@ interface Context {
   ref: string;
   run_id: number;
   message?: string;
+  inputs_tier?: string;
+  scale_l?: string;
 }
 
 function indentOf(line: string) {
@@ -45,10 +47,13 @@ function evaluate(expression: string, context: Context) {
     "github.event_name": context.event_name,
     "github.ref": context.ref,
     "github.run_id": context.run_id,
+    "inputs.tier": context.inputs_tier ?? "",
+    "needs.switch.outputs.scale_l": context.scale_l ?? "",
   };
   const tokens = expression.match(/'[^']*'|==|&&|\|\||[\w.]+|\S/g) ?? [];
   const javascript = tokens.map((token) => {
     if (token in values) return JSON.stringify(values[token]);
+    if (token === "(" || token === ")") return token;
     if (token.startsWith("'")) return JSON.stringify(token.slice(1, -1));
     if (token === "==") return "===";
     if (token === "&&" || token === "||") return token;
@@ -107,6 +112,29 @@ function lSwitch(context: Context) {
   return readFileSync(output, "utf8").trim();
 }
 
+// The condition of a job as GitHub reads it: a one-line `if:` or a folded `if: >-` block.
+function jobCondition(job: string) {
+  const { body } = blockAfter(new RegExp(`^ {2}${job}:`));
+  const at = body.findIndex((line) => /^\s{4}if:/.test(line));
+  expect(at, `${job}'s if`).toBeGreaterThanOrEqual(0);
+  const first = body[at]!.replace(/^\s{4}if:\s*/, "");
+  if (first !== ">-") return first;
+  const folded: string[] = [];
+  for (const line of body.slice(at + 1)) {
+    if (indentOf(line) <= 4) break;
+    folded.push(line.trim());
+  }
+  return folded.join(" ");
+}
+
+// The tiers an event runs: M when the job of the M tier runs, L when the job of the L tier does.
+function tiersRun(context: Context) {
+  const scaleL = lSwitch(context).replace("scale_l=", "");
+  const full = { ...context, scale_l: scaleL };
+  const runs = (job: string) => evaluate(jobCondition(job), full) === "true";
+  return [...(runs("scale-m") ? ["M"] : []), ...(runs("scale-l") ? ["L"] : [])];
+}
+
 afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -149,5 +177,23 @@ describe("scale-bench.yml", () => {
   it("gates every L part on the switch", () => {
     const gated = lines.filter((line) => line.includes("needs.switch.outputs.scale_l == 'true'"));
     expect(gated).toHaveLength(3);
+  });
+
+  // What each event owes (docs/testing.md, "規模基準"): the items of the tiers it runs, so an event that should have run
+  // a tier and did not is a wrong version of this file. A pull request owes M, an integration push M and L.
+  it.each([
+    ["a pull request", { event_name: "pull_request", ref: "refs/pull/7/merge" }, ["M"]],
+    ["a push to the integration branch", { event_name: "push", ref: integrationRef }, ["M", "L"]],
+    ["a push to a stream branch", { event_name: "push", ref: `${integrationRef}-scale`, message: "Card X" }, ["M"]],
+    [
+      "a push to a stream branch with [scale-l]",
+      { event_name: "push", ref: `${integrationRef}-scale`, message: "Card X [scale-l]" },
+      ["M", "L"],
+    ],
+    ["the nightly run", { event_name: "schedule", ref: "refs/heads/main" }, ["L"]],
+    ["a dispatch of S,M", { event_name: "workflow_dispatch", ref: integrationRef, inputs_tier: "S,M" }, ["M"]],
+    ["a dispatch of S,L", { event_name: "workflow_dispatch", ref: integrationRef, inputs_tier: "S,L" }, ["L"]],
+  ])("runs the tiers of its event: %s", (_, context, expected) => {
+    expect(tiersRun({ ...context, run_id: 1 })).toEqual(expected);
   });
 });
