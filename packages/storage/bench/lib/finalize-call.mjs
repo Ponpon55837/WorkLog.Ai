@@ -1,6 +1,44 @@
 // The finalize the scale bench writes and how it splits that whole call by statement (docs/testing.md, "寫入成本").
 import { backdateKnowledgeCreation } from "./synthetic-scale.mjs";
 
+/** @typedef {import("@work-intelligence/schema").FinalizeSessionInput} FinalizeSessionInput */
+/**
+ * The ids prepareFinalizeReferences wrote for one finalize.
+ * @typedef {object} FinalizeReferences
+ * @property {string} parentSessionId
+ * @property {string} relatedSessionId
+ * @property {string} resolvedItemId
+ * @property {string} supersededItemId
+ * @property {string} appliedKnowledgeId
+ * @property {string} contradictedKnowledgeId
+ * @property {string} reviewPath
+ * @property {string} reviewKnowledgeId
+ */
+/**
+ * What the read probe adds up per statement.
+ * @typedef {object} StatementTotals
+ * @property {number} executions
+ * @property {number} [vmSteps]
+ * @property {number} rows
+ * @property {number} aggregatedRows
+ * @property {number} bytes
+ * @property {number} ms
+ */
+/**
+ * @typedef {object} CallCase
+ * @property {string} name
+ * @property {number} statements
+ * @property {number | undefined} vmSteps
+ * @property {number} rows
+ * @property {number} aggregatedRows
+ * @property {number} bytes
+ * @property {number} ms
+ */
+/**
+ * The part of a store prepareFinalizeReferences uses.
+ * @typedef {Pick<import("../../src/index.js").WorkIntelligenceStore, "finalizeSession" | "recordKnowledge" | "pendingOutstandingItemsForSessions" | "databaseHandle">} FinalizeStore
+ */
+
 /**
  * The measured sample (after the warm-up, 0-based) the whole call is taken from. The work after the commit grows by
  * one Session per finalize (each one is a Session after every page's position), so the samples differ; the call is
@@ -9,6 +47,11 @@ import { backdateKnowledgeCreation } from "./synthetic-scale.mjs";
 export const CALL_SAMPLE = 0;
 
 /** The measured sample the whole call is taken from, out of the samples after the warm-up. */
+/**
+ * @template Sample
+ * @param {readonly Sample[]} measured
+ * @returns {Sample}
+ */
 export function callSample(measured) {
   if (measured.length <= CALL_SAMPLE) throw new Error(`The whole call needs at least ${CALL_SAMPLE + 1} sample(s).`);
   return measured[CALL_SAMPLE];
@@ -21,9 +64,17 @@ export function callSample(measured) {
  * applies and contradicts, and Knowledge on a file no Session touched that its changed files put in doubt, created
  * before the project's oldest Session (KNOWLEDGE_IN_DOUBT_CREATED_AT) as in a real file, so the walk back to it reads
  * every Session of the project (reviewDataState checks it). Returns their ids.
+ * @param {FinalizeStore} store
+ * @param {string} root
+ * @param {number} index
+ * @returns {FinalizeReferences}
  */
 export function prepareFinalizeReferences(store, root, index) {
   const reviewPath = `src/bench/review-${index}.ts`;
+  /**
+   * @param {string} role
+   * @param {string[]} nextSteps
+   */
   const linked = (role, nextSteps) => {
     const result = store.finalizeSession({
       projectRoot: root,
@@ -37,6 +88,10 @@ export function prepareFinalizeReferences(store, root, index) {
     if (result.outcome !== "finalized") throw new Error(`Could not write the ${role} Session of finalize ${index}.`);
     return result.session;
   };
+  /**
+   * @param {string} role
+   * @param {string} appliesTo
+   */
   const knowledge = (role, appliesTo) => {
     const result = store.recordKnowledge({
       projectRoot: root,
@@ -52,7 +107,12 @@ export function prepareFinalizeReferences(store, root, index) {
   const parent = linked("parent", ["Resolve the parent step", "Replace the parent step", "Continue the parent step"]);
   const related = linked("related", ["Continue the related step"]);
   const items = store.pendingOutstandingItemsForSessions([parent.id]);
-  const item = (text) => items.find((candidate) => candidate.text === text).id;
+  /** @param {string} text */
+  const item = (text) => {
+    const found = items.find((candidate) => candidate.text === text);
+    if (!found) throw new Error(`The parent Session has no pending step "${text}".`);
+    return found.id;
+  };
   const reviewKnowledgeId = knowledge("review", reviewPath);
   backdateKnowledgeCreation(store.databaseHandle, reviewKnowledgeId);
   return {
@@ -72,17 +132,24 @@ export function prepareFinalizeReferences(store, root, index) {
  * created before the oldest Session of the project, so the walk (selectNewlyInDoubt, from max(created_at, last
  * confirmation)) reads all of the project's Sessions, and the call listed it, so it was inside the newest-Knowledge
  * window the review reads (findKnowledgeToReview, by updated_at) and the walk ran for it.
+ * @param {import("node:sqlite").DatabaseSync} database
+ * @param {FinalizeReferences} references
+ * @param {{ knowledgeToReview?: ReadonlyArray<{ id: string }> }} result
+ * @returns {string[]}
  */
 export function reviewDataState(database, references, result) {
-  const { created_at: createdAt, oldest } = database
+  const row = database
     .prepare(
       `SELECT k.created_at,
               (SELECT MIN(s.completed_at) FROM sessions s WHERE s.project_id = k.project_id AND s.voided_at IS NULL) AS oldest
        FROM knowledge k WHERE k.id = ?`,
     )
     .get(references.reviewKnowledgeId);
+  if (!row) throw new Error("The Knowledge in doubt is not in the database.");
+  const { created_at: createdAt, oldest } = row;
   const problems = [];
-  if (!(createdAt < oldest))
+  // Both are ISO-8601 text; a Session-less project has no oldest, and nothing then is before it.
+  if (typeof createdAt !== "string" || typeof oldest !== "string" || !(createdAt < oldest))
     problems.push(
       `The Knowledge in doubt was created at ${createdAt}, not before the project's oldest Session (${oldest}).`,
     );
@@ -95,6 +162,11 @@ export function reviewDataState(database, references, result) {
  * Finalize `index` of the write benchmark, every optional field of finalizeSessionInputSchema filled (inner ones too),
  * so the transaction and the reminders after it run every branch an input can reach. finalize-call.test.ts checks the
  * coverage against the schema, so a field added there needs a value here.
+ * @param {string} root
+ * @param {number} index
+ * @param {FinalizeReferences} refs
+ * @param {number} [now]
+ * @returns {FinalizeSessionInput & { workSummary: NonNullable<FinalizeSessionInput["workSummary"]> }}
  */
 export function finalizeInput(root, index, refs, now = Date.now()) {
   const files = [
@@ -102,7 +174,7 @@ export function finalizeInput(root, index, refs, now = Date.now()) {
     refs.reviewPath,
   ];
   const at = (secondsBefore) => new Date(now - secondsBefore * 1000).toISOString();
-  return {
+  return /** @satisfies {FinalizeSessionInput} */ ({
     projectRoot: root,
     idempotencyKey: `scale-finalize-${index}`,
     title: `Scale finalize ${index}`,
@@ -151,7 +223,7 @@ export function finalizeInput(root, index, refs, now = Date.now()) {
     maintainedKnowledgePages: ["architecture"],
     resolvedOutstandingItemIds: [refs.resolvedItemId],
     supersededOutstandingItemIds: [refs.supersededItemId],
-  };
+  });
 }
 
 /**
@@ -163,7 +235,7 @@ export function finalizeInput(root, index, refs, now = Date.now()) {
  * every tier, and inside the growth rule's factor its fixed work would hide that much growth of the rest (red team
  * statfree 2, L-1).
  */
-export const CALL_STATEMENTS = {
+export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
   // KnowledgePageService.lateSessions, once per page of the project: the Sessions received since the page's last
   // review (#659 Phase 3, page_freshness).
   "late Sessions":
@@ -190,11 +262,16 @@ export const CALL_STATEMENTS = {
   // The changed files of each related pending item's source Session (#659 Phase 2, P2-7).
   "related pending items' Session files":
     "SELECT s.id, CASE WHEN octet_length(s.changed_files_json) <= 1200602 THEN s.changed_files_json END AS changed_files_json FROM json_each(?) ids CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id = ids.value",
-};
+});
 
 const COUNTERS = ["executions", "rows", "sortedRows", "aggregatedRows", "bytes", "ms", "vmSteps"];
 
-/** A copy of the read probe's per-statement totals as they stand, to subtract from later ones. */
+/**
+ * A copy of the read probe's per-statement totals as they stand, to subtract from later ones.
+ * @template {StatementTotals} Totals
+ * @param {ReadonlyMap<string, Totals>} bySql
+ * @returns {Map<string, Totals>}
+ */
 export function snapshotStatements(bySql) {
   return new Map([...bySql].map(([sql, totals]) => [sql, { ...totals }]));
 }
@@ -204,6 +281,10 @@ export function snapshotStatements(bySql) {
  * each execution when it finishes, so the difference of the totals at BEGIN and at COMMIT is the transaction's work,
  * and the difference of the whole call's and the transaction's is the work outside it. Statements left with no
  * execution are dropped. One subtraction per counter and statement.
+ * @template {StatementTotals} Totals
+ * @param {ReadonlyMap<string, Totals>} later
+ * @param {ReadonlyMap<string, Totals>} earlier
+ * @returns {Map<string, Totals>}
  */
 export function statementsSince(later, earlier) {
   const since = new Map();
@@ -217,8 +298,14 @@ export function statementsSince(later, earlier) {
   return since;
 }
 
-/** The work of `statements` (the read probe's per-statement totals) summed as a scale case reads it. */
+/**
+ * The work of `statements` (the read probe's per-statement totals) summed as a scale case reads it.
+ * @param {string} name
+ * @param {StatementTotals[]} statements
+ * @returns {CallCase}
+ */
 function workOf(name, statements) {
+  /** @type {CallCase} */
   const work = { name, statements: 0, vmSteps: undefined, rows: 0, aggregatedRows: 0, bytes: 0, ms: 0 };
   for (const totals of statements) {
     work.statements += totals.executions;
@@ -235,10 +322,15 @@ function workOf(name, statements) {
  * The call's per-statement totals outside its transaction (`bySql`, keyed by normalized text; `statementsSince`) as
  * scale cases: one per listed statement, then the rest. `missing` names the listed statements the call did not run:
  * their text changed or the read is gone, and the list must follow.
+ * @param {ReadonlyMap<string, StatementTotals>} bySql
+ * @param {Record<string, string>} [listed]
+ * @returns {{ cases: CallCase[], missing: string[] }}
  */
 export function splitCall(bySql, listed = CALL_STATEMENTS) {
   const texts = new Map(Object.entries(listed).map(([name, sql]) => [sql, name]));
+  /** @type {CallCase[]} */
   const cases = [];
+  /** @type {string[]} */
   const missing = [];
   for (const [name, sql] of Object.entries(listed)) {
     const totals = bySql.get(sql);

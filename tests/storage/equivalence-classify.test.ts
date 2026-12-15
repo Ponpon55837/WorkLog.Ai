@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classify, judge, type Projection } from "../../packages/storage/bench/equivalence/classify.mjs";
 import { formatTable, formatTotals } from "../../packages/storage/bench/equivalence/printer.mjs";
+import { CASES } from "../../packages/storage/bench/equivalence/cases.mjs";
 
 const rows = (ids: string[], extra: Partial<Projection> = {}): Projection => ({ ids, ...extra });
 
@@ -300,6 +301,64 @@ describe("ledger pending state", () => {
   it("lists the entries that keep a phase from ending", async () => {
     const { pendingEntries } = await import("../../packages/storage/bench/equivalence/run.mjs");
     expect(pendingEntries({ a: entry, b: { ...entry, pending: false }, c: { ...entry, phase: 2 } }, 1)).toEqual(["a"]);
+  });
+});
+
+describe("compareRuns fails closed: every selected case is on every side that ran", () => {
+  const answer: Projection = { ids: ["a"], facts: {} };
+  const every = (): Record<string, Projection> => Object.fromEntries(CASES.map((entry) => [entry.name, answer]));
+  const run = (sides: {
+    base?: Record<string, Projection>;
+    branch?: Record<string, Projection>;
+    truth?: Record<string, Projection>;
+  }) =>
+    import("../../packages/storage/bench/equivalence/run.mjs").then(({ compareRuns }) =>
+      compareRuns({
+        base: { cases: sides.base ?? every() },
+        branch: { cases: sides.branch ?? every() },
+        truth: sides.truth === undefined ? undefined : { cases: sides.truth },
+        ledger: {},
+        tier: "S",
+        real: false,
+      }),
+    );
+  const without = (name: string) => {
+    const { [name]: _left, ...rest } = every();
+    return rest;
+  };
+  const first = CASES[0]!.name;
+  const withTruth = CASES.find((entry) => entry.truth !== undefined)!.name;
+
+  it("passes when every case is on both sides", async () => {
+    const result = await run({});
+    expect(result).toMatchObject({ threw: 0, forbidden: 0, mismatched: 0 });
+    expect(result.rows).toHaveLength(CASES.length);
+  });
+
+  it("makes a case that one build did not answer an error, whichever build it was", async () => {
+    // Before the fix a case missing on one side was skipped: no row, no error, exit 0.
+    const branchOnly = await run({ branch: without(first) });
+    expect(branchOnly.threw).toBe(1);
+    expect(branchOnly.problems).toEqual([{ name: first, problem: "missing:branch" }]);
+    expect(branchOnly.rows).toHaveLength(CASES.length - 1);
+    const baseOnly = await run({ base: without(first) });
+    expect(baseOnly.problems).toEqual([{ name: first, problem: "missing:base" }]);
+    const neither = await run({ base: without(first), branch: without(first) });
+    expect(neither.problems).toEqual([{ name: first, problem: "missing:base+branch" }]);
+  });
+
+  it("asks truth only for the cases that have a SQL answer of their own", async () => {
+    const truth = Object.fromEntries(CASES.filter((entry) => entry.truth).map((entry) => [entry.name, answer]));
+    expect((await run({ truth })).threw).toBe(0);
+    const { [withTruth]: _dropped, ...short } = truth;
+    expect((await run({ truth: short })).problems).toEqual([{ name: withTruth, problem: "missing:truth" }]);
+  });
+
+  it("has a base and a branch function on every case (child.mjs throws on a case without one)", () => {
+    for (const entry of CASES) {
+      expect(typeof entry.base, entry.name).toBe("function");
+      expect(typeof entry.branch, entry.name).toBe("function");
+    }
   });
 });
 

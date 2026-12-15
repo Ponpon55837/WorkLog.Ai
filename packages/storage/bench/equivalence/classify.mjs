@@ -1,3 +1,26 @@
+/**
+ * What a case answered, by id. Parallel arrays (`groups`, `sections`) hold one entry per id.
+ * @typedef {object} Projection
+ * @property {string[]} ids
+ * @property {Record<string, number>} [facts]
+ * @property {string[]} [groups]
+ * @property {string[]} [sections]
+ * @property {Record<string, number>} [popped]
+ * @property {Record<string, { named: string[], more: number }>} [omitted]
+ */
+
+/**
+ * One case's entry of expected-differences.json.
+ * @typedef {object} LedgerEntry
+ * @property {string[]} [allowed]
+ * @property {string} [issue]
+ * @property {string} [why]
+ * @property {Record<string, Record<string, number>>} [exact]
+ * @property {Record<string, Record<string, number>>} [before]
+ * @property {boolean} [pending]
+ * @property {number} [phase]
+ */
+
 export const CLASSES = [
   "equal",
   "old_dropped",
@@ -108,6 +131,8 @@ function emptyCounts() {
  * also carries, per section, what its response says the budget popped (`popped`, `omitted`): a section's tail that one
  * side shows and the other side's response proves popped is `budget_moved`, not a loss (see provesBudgetPops); any
  * other difference is still `new_dropped` or `new_extra`.
+ * @param {{ base: Projection, branch: Projection, truth?: Projection, compare?: "set" | "sequence" }} input
+ * @returns {Record<string, number>} the count of ids in each of CLASSES
  */
 export function classify({ base, branch, truth, compare = "set" }) {
   const result = emptyCounts();
@@ -192,6 +217,8 @@ export function classify({ base, branch, truth, compare = "set" }) {
  * Checks one case result against its ledger entry.
  * Synthetic tiers need the exact counts of `entry.exact[tier]` (no entry or tier means all zero);
  * a real copy needs only classes the entry allows.
+ * @param {{ counts: Record<string, number>, entry?: LedgerEntry, tier?: string, real?: boolean }} input
+ * @returns {{ forbidden: number, problems: string[], ok: boolean }}
  */
 export function judge({ counts: observed, entry, tier, real }) {
   const problems = [];
@@ -209,7 +236,7 @@ export function judge({ counts: observed, entry, tier, real }) {
       if (observed[name] > 0 && !allowed.has(name)) problems.push(`unlisted:${name}`);
     }
   } else {
-    const exact = expected?.[tier] ?? {};
+    const exact = (tier === undefined ? undefined : expected?.[tier]) ?? {};
     for (const name of CLASSES) {
       if (name === "equal" || FORBIDDEN_CLASSES.includes(name)) continue;
       const wanted = exact[name] ?? 0;

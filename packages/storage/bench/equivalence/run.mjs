@@ -44,6 +44,13 @@ const SHOWN = [
   "mismatch",
 ];
 
+/**
+ * @typedef {import("./classify.mjs").Projection} Projection
+ * @typedef {import("./classify.mjs").LedgerEntry} LedgerEntry
+ * @typedef {{ cases: Record<string, Projection & { error?: string }> }} ChildOutput what one child process wrote
+ */
+
+/** @returns {Record<string, LedgerEntry>} */
 function loadLedger() {
   const path = join(here, "expected-differences.json");
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
@@ -87,6 +94,11 @@ function runChild(role, { buildRoot, databasePath, outputPath, salt, now, quiet,
   return JSON.parse(readFileSync(outputPath, "utf8"));
 }
 
+/**
+ * Judges every selected case on the sides that ran. A case that a side that ran does not have is an error (`threw`),
+ * not a case that is left out.
+ * @param {{ base: ChildOutput, branch: ChildOutput, truth?: ChildOutput, ledger: Record<string, LedgerEntry>, tier: string, real: boolean }} runs
+ */
 export function compareRuns({ base, branch, truth, ledger, tier, real }) {
   const rows = [];
   let forbidden = 0;
@@ -99,7 +111,15 @@ export function compareRuns({ base, branch, truth, ledger, tier, real }) {
     const b = base.cases[entry.name];
     const n = branch.cases[entry.name];
     const t = truth?.cases[entry.name];
-    if (!b || !n) continue;
+    // Every selected case must be on every side that was run: a side that does not have it is an error, or the gate
+    // would pass by comparing less. `truth` is asked only for the cases that have a SQL answer of their own.
+    const truthAbsent = truth !== undefined && entry.truth !== undefined && !t;
+    if (!b || !n || truthAbsent) {
+      threw += 1;
+      const absent = [...(b ? [] : ["base"]), ...(n ? [] : ["branch"]), ...(truthAbsent ? ["truth"] : [])];
+      problems.push({ name: entry.name, problem: `missing:${absent.join("+")}` });
+      continue;
+    }
     if (b.facts?.threw || n.facts?.threw || t?.facts?.threw) threw += 1;
     const counts = classify({ base: b, branch: n, truth: t, compare: entry.compare });
     const verdict = judge({ counts, entry: ledger[entry.name], tier, real });
@@ -352,7 +372,12 @@ async function runRealCopy(path, baseRoot) {
   }
 }
 
-/** A phase cannot end while a ledger entry of that phase or an earlier one is still pending. */
+/**
+ * A phase cannot end while a ledger entry of that phase or an earlier one is still pending.
+ * @param {Record<string, LedgerEntry>} ledger
+ * @param {number} phase
+ * @returns {string[]} the names of the pending entries
+ */
 export function pendingEntries(ledger, phase) {
   return Object.entries(ledger)
     .filter(([, entry]) => entry.pending === true && (entry.phase ?? 1) <= phase)

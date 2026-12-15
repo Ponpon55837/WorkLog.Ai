@@ -32,6 +32,31 @@ import {
   walkableSessionProject,
 } from "./selectors.mjs";
 
+/**
+ * @typedef {import("./classify.mjs").Projection} Projection
+ */
+/**
+ * What a case may read beside the store and its input: the database the harness holds, and the build it runs.
+ * @typedef {object} CaseContext
+ * @property {import("node:sqlite").DatabaseSync} db
+ * @property {string} [buildRoot]
+ */
+/**
+ * One thing both builds are asked, and how the two answers are compared. `base` and `branch` are called as
+ * `(store, input, context)` and return a Projection (child.mjs validates it at run time); they are open `Function`s
+ * because the two builds do not share a store type: only the case knows which methods of which build it calls.
+ * @typedef {object} EquivalenceCase
+ * @property {string} name
+ * @property {number} sincePhase
+ * @property {"set" | "sequence"} compare
+ * @property {Function} base
+ * @property {Function} branch
+ * @property {(db: import("node:sqlite").DatabaseSync) => unknown} select What each build is asked about: undefined when the database has nothing for the case.
+ * @property {(db: import("node:sqlite").DatabaseSync, input: unknown, context?: CaseContext) => Projection | Promise<Projection>} [truth] The answer the database itself gives, by SQL, for the cases that have one.
+ * @property {number} [daysAfterNow] The case reads this many days after the pinned now.
+ * @property {boolean} [timed] false: a write case, not timed.
+ */
+
 const PAGE = 100;
 const WALK_LIMIT = 2_500;
 const GRAPH_PAGE_SIZE = 180;
@@ -135,6 +160,7 @@ const POPPED_ONLY_SECTIONS = new Set(["s", "r", "o"]);
 function taskContextProjection(store, input) {
   const result = rows(store.getContext(input.root, { task: input.task }));
   const popped = { s: 0, r: 0, o: 0 };
+  /** @type {Record<string, { named: string[], more: number }>} */
   const omitted = { k: { named: [], more: 0 } };
   for (const omission of result.omitted ?? []) {
     const prefix = CONTEXT_SECTION_PREFIXES[omission.section];
@@ -185,11 +211,23 @@ function candidateCount(db, status) {
     .get(status).n;
 }
 
+/**
+ * One case both builds answer through the same code. `select` and `run` are untyped on purpose: each case reads a
+ * different store method set, which the harness's `unknown` store cannot name.
+ * @param {string} name
+ * @param {number} sincePhase
+ * @param {"set" | "sequence"} compare
+ * @returns {EquivalenceCase}
+ */
 function both(name, sincePhase, compare, select, run) {
   return { name, sincePhase, compare, select, base: run, branch: run };
 }
 
-/** The same Sessions in the same order, read by page number (the Web) and by cursor (Agents and REST). */
+/**
+ * The same Sessions in the same order, read by page number (the Web) and by cursor (Agents and REST).
+ * @param {string} name
+ * @returns {EquivalenceCase}
+ */
 function sessionCursorCase(name, select, scope) {
   return {
     name,
@@ -405,10 +443,12 @@ const knowledgeCases = [
       // The base returns two arrays; the branch returns two pages, each read on with its own cursor while it says partial.
       const audit = [...(first.history.items ?? first.history)];
       const feedback = [...(first.feedback.items ?? first.feedback)];
-      for (const [list, into] of [
+      /** @type {Array<["history" | "feedback", any[]]>} */
+      const pages = [
         ["history", audit],
         ["feedback", feedback],
-      ]) {
+      ];
+      for (const [list, into] of pages) {
         for (let state = first[list].completeness; state?.state === "partial";) {
           const next = rows(store.getKnowledgeHistory({ ...base, cursor: state.nextCursor }));
           into.push(...next.items);
@@ -821,6 +861,7 @@ function completeInjected(store, input) {
  * pending. The old Web read the list page by page (OFFSET moves when an item leaves the filter, so one item is never read);
  * the branch follows the ID cursor. The case injects the completion itself.
  */
+/** @type {EquivalenceCase} */
 const selectAllCase = {
   name: "outstanding.selectAll",
   sincePhase: 1,
@@ -884,6 +925,7 @@ function completeOldestInPlace(db, projectId) {
  * A walk over every Session of a project while one Session's sort key changes after the first page. The old read pages
  * by `completed_at` with OFFSET, so the moved row is never reached; the branch walk orders by the immutable creation time.
  */
+/** @type {EquivalenceCase} */
 const sessionWalkCase = {
   name: "sessions.walk (sort key updated)",
   sincePhase: 1,
@@ -920,46 +962,45 @@ const sessionWalkCase = {
   },
 };
 
+function rewriteDecisions(store, input, { db }) {
+  const next = [];
+  let reworded = false;
+  let dropped = false;
+  for (const decision of input.decisions) {
+    if (decision.reviewed && !reworded) {
+      reworded = true;
+      next.push({ text: `${decision.text} Reworded by the equivalence case.`, origin: decision.origin });
+    } else if (decision.reviewed && !dropped) {
+      dropped = true;
+    } else {
+      next.push({ text: decision.text, origin: decision.origin });
+    }
+  }
+  const result = store.updateSessionWorkSummary(
+    {
+      sessionId: input.sessionId,
+      idempotencyKey: "equivalence-decisions-rewrite",
+      mode: "patch",
+      workSummary: { decisions: next },
+    },
+    "agent",
+  );
+  if (result.outcome !== "work_summary_updated") throw new Error(`The rewrite returned ${result.outcome}.`);
+  return { ids: reviewedDecisionIds(db, input.sessionId) };
+}
+
 /**
  * #661: rewording one reviewed decision and dropping another. The old rewrite deletes both rows with their verdicts;
  * the branch keeps them as retired. Projection: decision rows that still carry a verdict.
  */
+/** @type {EquivalenceCase} */
 const decisionRewriteCase = {
   name: "decisions.rewrite",
   sincePhase: 1,
   compare: "set",
   select: reviewedDecisionSession,
-  ...Object.fromEntries(
-    ["base", "branch"].map((role) => [
-      role,
-      (store, input, { db }) => {
-        const next = [];
-        let reworded = false;
-        let dropped = false;
-        for (const decision of input.decisions) {
-          if (decision.reviewed && !reworded) {
-            reworded = true;
-            next.push({ text: `${decision.text} Reworded by the equivalence case.`, origin: decision.origin });
-          } else if (decision.reviewed && !dropped) {
-            dropped = true;
-          } else {
-            next.push({ text: decision.text, origin: decision.origin });
-          }
-        }
-        const result = store.updateSessionWorkSummary(
-          {
-            sessionId: input.sessionId,
-            idempotencyKey: "equivalence-decisions-rewrite",
-            mode: "patch",
-            workSummary: { decisions: next },
-          },
-          "agent",
-        );
-        if (result.outcome !== "work_summary_updated") throw new Error(`The rewrite returned ${result.outcome}.`);
-        return { ids: reviewedDecisionIds(db, input.sessionId) };
-      },
-    ]),
-  ),
+  base: rewriteDecisions,
+  branch: rewriteDecisions,
 };
 
 /**
@@ -1006,61 +1047,60 @@ function listedVerdictTokens(store, db, root, knowledgeId) {
   };
 }
 
+/** Reads `live` as the extra condition on the rows the case lists: the old build keeps every row, the new one only the live ones. */
+function withdrawnConfirmation(live) {
+  return (store, input, { db }) => {
+    exportBeforeChange(store, input.projectId, () => {
+      const result = store.overturnAgentReview({
+        projectRoot: input.root,
+        itemKind: "knowledge",
+        itemId: input.knowledgeId,
+        ...listedVerdictTokens(store, db, input.root, input.knowledgeId),
+      });
+      if (result.reviewedKnowledge?.action !== "confirmation_withdrawn")
+        throw new Error("The confirmation was not withdrawn.");
+    });
+    return { ids: confirmationIds(db, input.knowledgeId, live) };
+  };
+}
+
+/** @type {EquivalenceCase} */
 const feedbackWithdrawCase = {
   name: "feedback.withdrawThenImport",
   sincePhase: 1,
   compare: "set",
   select: agentConfirmedKnowledge,
-  ...Object.fromEntries(
-    [
-      ["base", ""],
-      ["branch", "AND reversed_at IS NULL"],
-    ].map(([role, live]) => [
-      role,
-      (store, input, { db }) => {
-        exportBeforeChange(store, input.projectId, () => {
-          const result = store.overturnAgentReview({
-            projectRoot: input.root,
-            itemKind: "knowledge",
-            itemId: input.knowledgeId,
-            ...listedVerdictTokens(store, db, input.root, input.knowledgeId),
-          });
-          if (result.reviewedKnowledge?.action !== "confirmation_withdrawn")
-            throw new Error("The confirmation was not withdrawn.");
-        });
-        return { ids: confirmationIds(db, input.knowledgeId, live) };
-      },
-    ]),
-  ),
+  base: withdrawnConfirmation(""),
+  branch: withdrawnConfirmation("AND reversed_at IS NULL"),
 };
 
+/** Reads `live` as the extra condition on the rows the case lists: the old build keeps every row, the new one only the live ones. */
+function removedLink(live) {
+  return (store, input, { db }) => {
+    exportBeforeChange(store, input.projectId, () => {
+      const result = store.linkSessions({
+        sessionId: input.sessionId,
+        relatedSessionId: input.relatedSessionId,
+        relation: "related",
+        linked: false,
+      });
+      if (result.outcome !== "session_link_updated") throw new Error(`The unlink returned ${result.outcome}.`);
+    });
+    return { ids: linkIds(db, input.sessionId, live) };
+  };
+}
+
+/** @type {EquivalenceCase} */
 const linkRemoveCase = {
   name: "links.removeThenImport",
   sincePhase: 1,
   compare: "set",
   select: cheapestSessionLink,
-  ...Object.fromEntries(
-    [
-      ["base", ""],
-      ["branch", "AND removed_at IS NULL"],
-    ].map(([role, live]) => [
-      role,
-      (store, input, { db }) => {
-        exportBeforeChange(store, input.projectId, () => {
-          const result = store.linkSessions({
-            sessionId: input.sessionId,
-            relatedSessionId: input.relatedSessionId,
-            relation: "related",
-            linked: false,
-          });
-          if (result.outcome !== "session_link_updated") throw new Error(`The unlink returned ${result.outcome}.`);
-        });
-        return { ids: linkIds(db, input.sessionId, live) };
-      },
-    ]),
-  ),
+  base: removedLink(""),
+  branch: removedLink("AND removed_at IS NULL"),
 };
 
+/** @type {EquivalenceCase[]} */
 const RAW_CASES = [
   ...sessionListCases,
   ...outstandingCases,
@@ -1090,6 +1130,7 @@ const WRITE_CASES = new Set([
   "links.removeThenImport",
 ]);
 
+/** @type {EquivalenceCase[]} */
 export const CASES = RAW_CASES.map((entry) => ({
   ...entry,
   ...(TRUTH[entry.name] ? { truth: TRUTH[entry.name] } : {}),

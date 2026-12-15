@@ -56,6 +56,8 @@ function rankOf(instants) {
  * Coordinate compression of the instants in `text`: each is replaced by its rank among the distinct instants, sorted.
  * The order of events is kept and their millisecond values (which follow the clock the run started) are not. Sorting
  * is O(k log k) for k distinct instants; the replacement is one pass over the text.
+ * @param {string} text
+ * @returns {string}
  */
 export function compressTimestamps(text) {
   const rank = rankOf(text.match(TIMESTAMP) ?? []);
@@ -69,7 +71,12 @@ function replacePaths(text, placeholders) {
   return replaced;
 }
 
-/** `result`: the hash of what a case returned. */
+/**
+ * `result`: the hash of what a case returned.
+ * @param {unknown} value
+ * @param {Array<[string, string]>} [placeholders] random directories and what replaces each
+ * @returns {string}
+ */
 export function resultHash(value, placeholders = []) {
   return createHash("sha256")
     .update(compressTimestamps(replacePaths(canonicalJson(value, OPAQUE_TOKEN_KEYS), placeholders)))
@@ -97,7 +104,11 @@ function rowsOf(database, table) {
   return database.prepare(`SELECT * FROM "${table.name}" ORDER BY ${order}`).iterate();
 }
 
-/** Every `*.sqlite` under `directory`, in path order. */
+/**
+ * Every `*.sqlite` under `directory`, in path order.
+ * @param {string} directory
+ * @returns {string[]}
+ */
 export function databaseFiles(directory) {
   return readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".sqlite"))
@@ -110,6 +121,9 @@ export function databaseFiles(directory) {
  * `randomblob` when it is created, which no seed reaches, and the identity goes into what the store hands out (a
  * cursor's database hash, a Knowledge revision's prefix), so two runs of the same seed returned different cursors. The
  * identity is part of the fixture: `fixtureHash` includes it. Set it before anything is read that carries it.
+ * @param {string} file
+ * @param {string} name
+ * @returns {void}
  */
 export function seedDatabaseId(file, name) {
   const database = new DatabaseSync(file);
@@ -127,6 +141,9 @@ export function seedDatabaseId(file, name) {
  * `result` cannot see a change in rows the case does not return (an unrelated project doubled `recall`'s VM steps with
  * every result unchanged). Two passes over the rows: the first collects the instants, the second hashes. O(rows) plus
  * the sort of the distinct instants.
+ * @param {string} directory
+ * @param {Array<[string, string]>} [placeholders]
+ * @returns {string}
  */
 export function fixtureHash(directory, placeholders = []) {
   const files = databaseFiles(directory);

@@ -30,6 +30,16 @@ function sameFile(left, right) {
 }
 
 /** Where a live database can be: the configured file, the repository data folder, and the per-user data folder. */
+/**
+ * @typedef {object} LiveLocations
+ * @property {string[]} files
+ * @property {string[]} directories
+ */
+
+/**
+ * @param {{ env: Record<string, string | undefined>, home: string, repositoryRoot: string }} input
+ * @returns {LiveLocations}
+ */
 export function liveLocations({ env, home, repositoryRoot }) {
   const files = [env.WORK_INTELLIGENCE_DB, join(repositoryRoot, "data", "work-intelligence.sqlite")];
   const directories = [repositoryRoot, join(home, ".work-intelligence"), env.WORK_INTELLIGENCE_CONFIG_DIR];
@@ -40,6 +50,11 @@ export function liveLocations({ env, home, repositoryRoot }) {
 }
 
 /** Throws when `path` could be a live database or is not a quiet copy. The messages never contain the path. */
+/**
+ * @param {string} path
+ * @param {LiveLocations} locations
+ * @returns {string} the canonical path of the copy
+ */
 export function assertRealCopyAllowed(path, locations) {
   if (typeof path !== "string" || path === "" || path.startsWith("--"))
     throw new Error("--real-copy needs a file path.");
@@ -56,15 +71,24 @@ export function assertRealCopyAllowed(path, locations) {
 }
 
 /** Reads the schema version of a copy this run made itself (never of the original). */
+/**
+ * @param {string} copyPath
+ * @returns {number}
+ */
 export function schemaVersionOf(copyPath) {
   const db = new DatabaseSync(copyPath, { readOnly: true });
   try {
-    return db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get().version ?? 0;
+    return Number(db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()?.version ?? 0);
   } finally {
     db.close();
   }
 }
 
+/**
+ * @param {string} copyPath
+ * @param {number} baseSchemaVersion
+ * @returns {number}
+ */
 export function assertSchemaSupported(copyPath, baseSchemaVersion) {
   const version = schemaVersionOf(copyPath);
   if (version > baseSchemaVersion) throw new Error("Refused: the copy has a newer schema than the base build.");

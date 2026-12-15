@@ -22,6 +22,14 @@
     "bench/scale.bench.mjs",
     "bench/equivalence/run.mjs",
     "bench/equivalence/child.mjs",
+    "bench/equivalence/cases.mjs",
+    "bench/equivalence/classify.mjs",
+    "bench/equivalence/guards.mjs",
+    "bench/equivalence/printer.mjs",
+    "bench/lib/finalize-call.mjs",
+    "bench/lib/synthetic-scale.mjs",
+    "bench/lib/wal-limit.mjs",
+    "bench/lib/work-result.mjs",
     "../../scripts/check-work-baseline.mjs"
   ]
 }

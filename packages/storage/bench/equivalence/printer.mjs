@@ -1,4 +1,8 @@
 /** The only way harness output reaches a terminal: case names from the registry and integers, nothing else. */
+/**
+ * @param {{ columns: string[], rows: Array<{ name: string, cells: number[] }>, allowedNames: Iterable<string> }} input
+ * @returns {string}
+ */
 export function formatTable({ columns, rows, allowedNames }) {
   const allowed = new Set(allowedNames);
   const header = ["case", ...columns];
@@ -25,6 +29,10 @@ export function formatTable({ columns, rows, allowedNames }) {
 }
 
 /** A single `label: integer` line for the totals footer. */
+/**
+ * @param {Record<string, number>} totals
+ * @returns {string}
+ */
 export function formatTotals(totals) {
   return Object.entries(totals)
     .map(([label, value]) => {

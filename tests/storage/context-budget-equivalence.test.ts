@@ -90,8 +90,8 @@ function conventionSetup() {
     if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
   }
   const input = { root, task: "osprey lantern beacon rule" };
-  const tail = TASK_CASE.base(store, input)
-    .ids.filter((id) => id.startsWith("k:"))
+  const tail = (TASK_CASE.base(store, input) as Projection).ids
+    .filter((id) => id.startsWith("k:"))
     .at(-1)!
     .slice(2);
   store.setKnowledgeConvention({ projectRoot: root, knowledgeId: tail, confirmed: true });

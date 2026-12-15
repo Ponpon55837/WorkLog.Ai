@@ -211,6 +211,16 @@ export function addHashHolders(store, database) {
   ];
 }
 
+/**
+ * What the generated database holds that a bench reads: the projects, two file paths, and per project the ids the
+ * generator names (`knowledge<n>`, `page<n>`, `pageSlug<n>`).
+ * @typedef {{ projects: Array<{ id: string, root: string, name: string }>, hotPath: string, coldPath: string, coldProjectIndex: number, sessionIds?: string[], newestSessionIds?: string[], wideSessionId?: string, [named: string]: unknown }} ScaleRefs
+ */
+
+/**
+ * @param {{ tier: string, directory: string, repositoryRoot: string, log?: (message: string) => void }} options
+ * @returns {Promise<{ store: import("../../src/index.js").WorkIntelligenceStore, databasePath: string, spec: (typeof TIERS)[string], refs: ScaleRefs, stats: Record<string, number> }>}
+ */
 export async function generateScaleDatabase({ tier, directory, repositoryRoot, log = () => {} }) {
   const spec = TIERS[tier];
   if (!spec) throw new Error(`Unknown tier ${tier}`);
@@ -286,6 +296,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
   const knowledgeCounts = skewedCounts(spec.knowledge, spec.largestKnowledge, spec.projects);
   const database = new DatabaseSync(databasePath);
   database.exec("PRAGMA synchronous = OFF");
+  /** @type {ScaleRefs} */
   const refs = { projects, hotPath: pathAt(0), coldPath: COLD_PATH, coldProjectIndex: 0 };
   try {
     database.exec("BEGIN");

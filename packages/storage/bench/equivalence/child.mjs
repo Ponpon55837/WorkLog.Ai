@@ -244,9 +244,13 @@ async function main() {
   const output = { role, cases: {} };
   for (const entry of CASES) {
     if (caseNames && !caseNames.includes(entry.name)) continue;
-    // Only the truth role can lack one: a case without its own SQL answer is not asked there.
-    const read = role === "truth" ? entry.truth : entry[role];
-    if (read === undefined) continue;
+    const read = entry[role];
+    // Only the truth role may lack one (a case without its own SQL answer is not asked there): a case that cannot be
+    // asked of a build is an error, not a case that is left out, or the run would pass by comparing less.
+    if (read === undefined) {
+      if (role === "truth") continue;
+      throw new Error(`The case "${entry.name}" has no ${role} function.`);
+    }
     try {
       const input = entry.select(db);
       if (input === undefined) {
