@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -244,5 +244,58 @@ describe("scale-compare", () => {
     expect(parsed.results.S?.finalize?.p90Ms).toBe(3.59);
     expect(parsed.knownViolationsReported?.[0]?.gate).toBe("growth");
     expect(() => parseReport("nothing here")).toThrow(/No scale report/);
+  });
+
+  // The two commands that write or judge files of the checkout, run as a person runs them, on a temporary git repository
+  // holding a known-violations file (the history R2b reads is the repository's): output shape and exit code.
+  describe("the command line", () => {
+    const KNOWN = "packages/storage/bench/scale-known-violations.json";
+    const known = { recall: [{ gate: "growth", excuse: [{ to: { phase: 3 }, issue: "#659", reason: "x" }] }] };
+    const repository = () => {
+      const root = join(directory, "repository");
+      mkdirSync(join(root, "packages", "storage", "bench"), { recursive: true });
+      writeFileSync(join(root, KNOWN), `${JSON.stringify(known, null, 2)}\n`);
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+          cwd: root,
+          stdio: "ignore",
+        });
+      git("init", "-q", "-b", "main");
+      git("add", "-A");
+      git("commit", "-q", "-m", "known violations");
+      return root;
+    };
+    const record = (root: string, ...extra: string[]) => {
+      writeFileSync(join(directory, "report.json"), JSON.stringify(report()));
+      return spawnSync(
+        process.execPath,
+        [script, "--record-ceilings", join(directory, "report.json"), `--repo=${root}`, ...extra],
+        { encoding: "utf8" },
+      );
+    };
+
+    it("--record-ceilings refuses a ceiling without a reason and writes nothing, then appends the event with one", () => {
+      const root = repository();
+      const before = readFileSync(join(root, KNOWN), "utf8");
+      const refused = record(root);
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain("REFUSED recall (growth) at L: executions, vmSteps moved beyond the band");
+      expect(readFileSync(join(root, KNOWN), "utf8")).toBe(before);
+      const written = record(root, "--reason=the hotspot scan", "--issue=#659");
+      expect(written.status).toBe(0);
+      expect(written.stdout).toContain("Recorded the known violations' ceilings in");
+      expect(JSON.parse(readFileSync(join(root, KNOWN), "utf8")).recall[0].at).toEqual({
+        L: [{ to: { executions: 2, vmSteps: 4000 }, issue: "#659", reason: "the hotspot scan" }],
+      });
+    });
+
+    it("--record-ceilings and the comparison are usage errors without their files, with one line and exit 1", () => {
+      const noReport = spawnSync(process.execPath, [script, "--record-ceilings"], { encoding: "utf8" });
+      expect(noReport.status).toBe(1);
+      expect(noReport.stderr).toMatch(/^Usage: scale-compare.mjs --record-ceilings <report>/);
+      const oneReport = spawnSync(process.execPath, [script, join(directory, "report.json")], { encoding: "utf8" });
+      expect(oneReport.status).toBe(1);
+      expect(oneReport.stderr).toMatch(/^Usage: scale-compare.mjs <before> <after>/);
+    });
   });
 });

@@ -234,18 +234,19 @@ function format(result) {
 function main() {
   const args = process.argv.slice(2);
   const files = args.filter((argument) => !argument.startsWith("--"));
-  const here = dirname(fileURLToPath(import.meta.url));
-  const knownPath = join(here, "scale-known-violations.json");
+  const valueOf = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
+  // The checkout whose known violations and history are read and written: this one, or `--repo=<dir>` (the tests').
+  const repository = valueOf("repo") ?? join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+  const knownPath = join(repository, LEDGER_FILES[1].path);
   if (args.includes("--record-ceilings")) {
     if (files.length !== 1)
-      throw new Error("Usage: scale-compare.mjs --record-ceilings <report> [--reason=... --issue=#n]");
-    const valueOf = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
+      throw new Error("Usage: scale-compare.mjs --record-ceilings <report> [--reason=... --issue=#n] [--repo=<dir>]");
     const known = readKnownViolations(readFileSync(knownPath, "utf8"));
     const { knownViolations, refusals } = recordCeilings(parseReport(readFileSync(files[0], "utf8")), known, {
       reason: valueOf("reason"),
       issue: valueOf("issue"),
       // R2b, as the history check judges it: a ceiling whose value events of the history leave undecided is written again.
-      conflicts: ledgerConflicts(join(here, "..", "..", ".."), LEDGER_FILES[1], known),
+      conflicts: ledgerConflicts(repository, LEDGER_FILES[1], known),
     });
     for (const refusal of refusals) console.error(`REFUSED ${refusal}`);
     if (refusals.length > 0) process.exitCode = 1;
@@ -256,7 +257,7 @@ function main() {
     return;
   }
   if (files.length !== 2)
-    throw new Error("Usage: scale-compare.mjs <before> <after> [--phase=<n>]  (JSON report or job log)");
+    throw new Error("Usage: scale-compare.mjs <before> <after> [--phase=<n>] [--repo=<dir>]  (JSON report or job log)");
   const phaseArgument = args.find((argument) => argument.startsWith("--phase="));
   const phase = phaseArgument ? Number(phaseArgument.slice(8)) : undefined;
   const knownViolations = liveViolations(readKnownViolations(readFileSync(knownPath, "utf8")));
