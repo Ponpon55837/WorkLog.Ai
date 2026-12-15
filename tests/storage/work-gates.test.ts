@@ -757,6 +757,9 @@ describe("B is defined for every sequence of every ledger file", () => {
       const cases = JSON.parse(JSON.stringify(realLedger)) as Record<string, unknown[]>;
       cases[name]!.push(tombstone);
       expect(baseline!.problems(cases), name).toEqual([expect.stringContaining(`${name}: retired, but B must hold`)]);
+      // RT5-L6: the write tool reads the same table: it refuses to append that tombstone, instead of writing a red file.
+      const refused = updateLedger(realLedger, {}, { clock, engine, retire: [name], reason: "gone", issue });
+      expect(refused.refusals, name).toEqual([`--retire "${name}": not a case of the ledger`]);
     }
     const entry = { gate: "growth", excuse: [...excuse, tombstone], at: { L: good } };
     expect(scale!.problems({ recall: [entry] })).toEqual([expect.stringContaining("retired, but B must hold phase")]);

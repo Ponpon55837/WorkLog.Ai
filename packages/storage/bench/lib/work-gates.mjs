@@ -123,8 +123,21 @@ const META_MEASURES = {
  */
 export const JOB_TIERS = /** @type {Record<string, string[]>} */ ({ "scale-m": ["S", "M"], "scale-l": ["S", "L"] });
 
-/** The measures an entry's `excuse` sequence holds: the phase it is attributed to, and the one tier it is checked at. */
-const EXCUSE_MEASURES = ["phase", "onlyAt"];
+/** The measures an entry's `excuse` sequence must hold: the phase it is attributed to. */
+const EXCUSE_REQUIRED = ["phase"];
+/** The measures an `excuse` may hold: those, and the one tier it is checked at. */
+const EXCUSE_MEASURES = [...EXCUSE_REQUIRED, "onlyAt"];
+
+/** The key of `MUST_HOLD` for the `excuse` of a known-violations entry (a name, such as `(tolerance)`, is a key of its own). */
+const EXCUSE = "excuse";
+/**
+ * The one table of "must have a value", for every kind of sequence: the measures B(s) must hold, so that s may not retire.
+ * The three meta sequences hold theirs (`META_MEASURES`), an `excuse` its phase. A case or a tier is in no row: it holds
+ * none by rule, and may retire. `--retire` (planLedgerUpdate) and the file check (`definedProblems`) both read this.
+ * @type {Record<string, string[]>}
+ */
+const MUST_HOLD = { ...META_MEASURES, [EXCUSE]: EXCUSE_REQUIRED };
+const mustHold = (/** @type {string} */ name) => MUST_HOLD[name] ?? [];
 
 /**
  * B of the work baseline's sequence `name` (a case, or one of the three meta sequences): lib/ledger.mjs `foldLog` with
@@ -497,7 +510,8 @@ export function updateLedger(
   if (fixture !== undefined) moveMeta(FIXTURE, fixture, "the seeded data");
   for (const name of retire) {
     const state = fold(name, ledger[name]);
-    if (!Array.isArray(ledger[name]) || isMeta(name)) refusals.push(`--retire "${name}": not a case of the ledger`);
+    if (!Array.isArray(ledger[name]) || mustHold(name).length > 0)
+      refusals.push(`--retire "${name}": not a case of the ledger`);
     else if (state.retired && !owed.has(name)) refusals.push(`--retire "${name}": already retired`);
     else if (name in measured) refusals.push(`--retire "${name}": still measured`);
     else if (!ok) refusals.push(`--retire "${name}" needs --reason and --issue=#n`);
@@ -793,7 +807,7 @@ const baselineLogs = (file) =>
       name,
       log,
       valueProblem: baselineValueProblem(name),
-      defines: isMeta(name) ? META_MEASURES[name] : [],
+      defines: mustHold(name),
       ...(name === TOLERANCE ? { lacks: (measure) => `no band for ${measure}` } : {}),
     }));
 
@@ -837,7 +851,7 @@ const ceilingLogs = (file) =>
               name: excuseName(name, entry.gate),
               log: entry.excuse,
               valueProblem: excuseValueProblem,
-              defines: ["phase"],
+              defines: mustHold(EXCUSE),
               lacks: (measure) => `has no ${measure}`,
             },
           ]
