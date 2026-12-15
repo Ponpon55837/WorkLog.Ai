@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { isMainModule } from "../../../scripts/main-module.mjs";
 
 export function send(runDir, request) {
   return new Promise((done, fail) => {
@@ -50,4 +50,4 @@ async function main() {
   console.log(typeof text === "string" && command !== "tools" ? text : JSON.stringify(result, null, 2));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (isMainModule(import.meta)) await main();

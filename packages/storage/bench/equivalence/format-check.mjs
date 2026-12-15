@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isMainModule } from "../../../../scripts/main-module.mjs";
 
 const here = fileURLToPath(import.meta.url);
 
@@ -91,4 +92,4 @@ async function step() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await step();
+if (isMainModule(import.meta)) await step();

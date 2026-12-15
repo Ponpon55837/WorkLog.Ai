@@ -2,7 +2,7 @@ import console from "node:console";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { ledgerConflicts } from "./lib/ledger-history.mjs";
 import {
   LEDGER_FILES,
@@ -13,6 +13,7 @@ import {
   scopeOf,
   toleranceBand,
 } from "./lib/work-gates.mjs";
+import { isMainModule } from "../../../scripts/main-module.mjs";
 
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
 const REPORT_END = "=====END SCALE REPORT JSON=====";
@@ -285,7 +286,7 @@ function main() {
   if (result.problems.length > 0) process.exitCode = 1;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMainModule(import.meta)) {
   try {
     main();
   } catch (error) {

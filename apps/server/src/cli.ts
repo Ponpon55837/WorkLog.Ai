@@ -1,7 +1,6 @@
 import { mkdirSync, rmSync, statSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import type {
   DatabaseBackup,
   DatabaseBackupKind,
@@ -37,7 +36,7 @@ import {
   type StoredTimeRepairResult,
   type RestorePathRemap,
 } from "@work-intelligence/storage";
-import { commandName } from "@work-intelligence/shared";
+import { commandName, isEntry } from "@work-intelligence/shared";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
 import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import {
@@ -766,7 +765,7 @@ export async function runDatabaseCli(
 }
 
 // A standalone bundle is started through its bin, which calls runDatabaseCli itself.
-if (!STANDALONE && process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (!STANDALONE && isEntry(import.meta.url, "cli")) {
   void runDatabaseCli().then((exitCode) => {
     process.exitCode = exitCode;
   });

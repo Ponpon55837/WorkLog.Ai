@@ -3,11 +3,12 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { Buffer } from "node:buffer";
 import { crc32, deflateRawSync } from "node:zlib";
 import console from "node:console";
 import { build } from "esbuild";
+import { isMainModule } from "./main-module.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const DESKTOP_INTEGRATION_SCRIPT = join(
@@ -204,15 +205,7 @@ export async function buildPlugin(outputDirectory = join(repositoryRoot, "dist/p
   return { pluginDirectory, pluginZip, extension, version };
 }
 
-function isEntryPoint() {
-  try {
-    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
-  } catch {
-    return false;
-  }
-}
-
-if (isEntryPoint()) {
+if (isMainModule(import.meta)) {
   const output = process.argv[2] ? resolve(process.argv[2]) : undefined;
   const result = await buildPlugin(output);
   for (const path of [result.pluginDirectory, result.pluginZip, result.extension]) {

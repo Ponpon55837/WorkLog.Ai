@@ -19,6 +19,24 @@ const unusedVariables = [
   },
 ];
 
+// A main-module check that compares two spellings of a path is false behind a symlink (/var on macOS): the entry point
+// then does nothing and exits 0. Use `isMainModule(import.meta)` (scripts/main-module.mjs) in an unbundled script and
+// `isEntry(import.meta.url, stem)` (packages/shared/src/entry-module.ts) in a bundled entry.
+const entryComparisonMessage =
+  "Do not compare argv[1] with import.meta.url: it is false behind a symlink. Use isMainModule(import.meta) or isEntry(import.meta.url, stem).";
+const entryComparison = [
+  {
+    selector:
+      "BinaryExpression[operator=/^[!=]==?$/]:has(MemberExpression[object.type='MetaProperty'][property.name='url'])",
+    message: entryComparisonMessage,
+  },
+  {
+    selector:
+      "BinaryExpression[operator=/^[!=]==?$/]:has(MemberExpression[computed=true][object.property.name='argv'][property.value=1])",
+    message: entryComparisonMessage,
+  },
+];
+
 export default [
   {
     ignores: [
@@ -33,6 +51,20 @@ export default [
     ],
   },
   eslint.configs.recommended,
+  {
+    files: ["**/*.{js,mjs,ts}"],
+    // Each of these compares real paths itself, and cannot use the helpers: they run on any Node (import.meta.main
+    // needs 24.2, and a throw would hide their own version message) or ship alone in a plugin.
+    ignores: [
+      "packages/shared/src/entry-module.ts",
+      "scripts/bootstrap.mjs",
+      "scripts/dashboard.mjs",
+      "scripts/plugin-link.mjs",
+      "apps/mcp/src/launcher.ts",
+      "plugins/work-intelligence/scripts/launch.mjs",
+    ],
+    rules: { "no-restricted-syntax": ["error", ...entryComparison] },
+  },
   {
     files: ["**/*.{ts,tsx}"],
     languageOptions: {
@@ -60,6 +92,7 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
+        ...entryComparison,
         {
           selector: "BinaryExpression[operator=/^[!=]==?$/] > MemberExpression[property.name='rootPath']",
           message:
@@ -141,6 +174,7 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
+        ...entryComparison,
         {
           selector: "TemplateElement[value.raw=/\\bOFFSET\\s+(\\?|\\d|\\$)/i]",
           message:

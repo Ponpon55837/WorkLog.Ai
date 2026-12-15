@@ -6,6 +6,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { buildDesktopIconSvg, buildTrayGlyphSvg, buildTrayPlateSvg } from "./icon-svg.mjs";
+import { isMainModule } from "../../../scripts/main-module.mjs";
 
 const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
 const buildDirectory = join(scriptsDirectory, "..", "build");
@@ -102,4 +103,4 @@ async function main() {
   process.stdout.write(`icons written to ${buildDirectory}\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isMainModule(import.meta)) await main();

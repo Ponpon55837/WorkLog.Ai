@@ -4,6 +4,10 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+### Fixed
+
+- `pnpm doctor`, the database commands (`pnpm db:*`), the service commands and `pnpm eval:recall` did nothing and exited 0 when the checkout was started through a symlinked path. The check for "started from the command line" now compares real paths.
+
 ## [1.7.33] - 2026-12-15
 
 [繁體中文更新說明](docs/releases/1.7.33.md).

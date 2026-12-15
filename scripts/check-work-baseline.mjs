@@ -35,6 +35,7 @@ import console from "node:console";
 import { resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isMainModule } from "./main-module.mjs";
 
 const repositoryRoot = resolve(fileURLToPath(import.meta.url), "../..");
 
@@ -157,7 +158,7 @@ export async function checkWorkLedgers(repo, { epoch = LEDGER_EPOCH } = {}) {
   return { problems, summaries };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta)) {
   const args = process.argv.slice(2);
   if (args.length > 0 && !(args.length === 2 && args[0] === "--repo")) {
     console.error("Usage: check-work-baseline.mjs [--repo <directory>]");

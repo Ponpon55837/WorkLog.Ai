@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "./main-module.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const semanticVersionPattern =
@@ -62,7 +63,7 @@ function main() {
   appendFileSync(outputPath, `version=${version}\nrelease_notes_file=${notesPath}\n`, "utf8");
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta)) {
   try {
     main();
   } catch (error) {

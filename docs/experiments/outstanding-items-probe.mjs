@@ -16,9 +16,8 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
+import { isMainModule } from "../../scripts/main-module.mjs";
 
-const SELF = fileURLToPath(import.meta.url);
 const DAY_MS = 86_400_000;
 // Same bounds as storage: stored changed-files JSON above this size is treated as '[]' (applies-to-match.ts).
 const MAX_FILES_JSON_BYTES = 200 * (6 * 1_000 + 3) + 2;
@@ -1316,4 +1315,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] === SELF) await main();
+if (isMainModule(import.meta)) await main();

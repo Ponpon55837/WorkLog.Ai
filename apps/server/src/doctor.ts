@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
-import { commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { commandName, isEntry, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { configDirectory, databasePathFor, STANDALONE } from "@work-intelligence/shared/database-location";
 import { isDriveRelativePath } from "@work-intelligence/shared/database-path";
@@ -1271,7 +1271,7 @@ export async function runDoctorCli(): Promise<number> {
 }
 
 // A standalone bundle is started through its bin, which calls runDoctorCli itself.
-if (!STANDALONE && process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (!STANDALONE && isEntry(import.meta.url, "doctor")) {
   void runDoctorCli()
     .then((exitCode) => {
       if (exitCode !== 0) process.exitCode = exitCode;

@@ -3,7 +3,8 @@ import console from "node:console";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMainModule } from "../../../../scripts/main-module.mjs";
 
 export const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const BUILD_PACKAGES = ["core", "project-policy", "shared", "schema", "storage"];
@@ -86,7 +87,7 @@ export function prepareBase({ ref = readBaseRef().ref, log = () => {}, full = fa
   return root;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMainModule(import.meta)) {
   const refArgument = process.argv.find((argument) => argument.startsWith("--ref="))?.slice("--ref=".length);
   console.log(prepareBase({ ref: refArgument, log: (message) => console.error(message) }));
 }

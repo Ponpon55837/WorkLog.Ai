@@ -2,6 +2,7 @@ export * from "./backup-name.js";
 export { boundedEditDistance } from "./edit-distance.js";
 export { portFailureCode, type PortFailureCode } from "./port-failure.js";
 export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";
+export { isEntry } from "./entry-module.js";
 
 /**
  * How long an upgrade waits for the database's write lock before it gives up. It holds the lock through its backup, so

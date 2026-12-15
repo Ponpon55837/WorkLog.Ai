@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import process from "node:process";
 import console from "node:console";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isMainModule } from "./main-module.mjs";
 
 const repositoryRoot = resolve(fileURLToPath(import.meta.url), "../..");
 
@@ -14,7 +15,7 @@ export async function checkBundledSqlite(version = process.versions.sqlite ?? ""
   return assessSqliteWalResetFix(version);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta)) {
   const result = await checkBundledSqlite();
   console.log(`Node.js ${process.versions.node} bundles SQLite ${result.version || "(unknown)"}`);
   if (result.affected) {

@@ -12,8 +12,8 @@ import {
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
 import { readInstant } from "@work-intelligence/core";
+import { isEntry } from "@work-intelligence/shared";
 import {
   compactedSessionReminder,
   findTrackedRoot,
@@ -384,6 +384,6 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntry(import.meta.url, "codex-finalize-reminder")) {
   void main();
 }

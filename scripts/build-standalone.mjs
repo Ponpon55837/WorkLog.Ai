@@ -9,6 +9,7 @@ import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 import { finalizeRuntimeBuild } from "./runtime-build-finalizer.mjs";
 import { AGENT_RESOURCES, DESKTOP_INTEGRATION_SCRIPT, bundleOptions, filesUnder } from "./build-plugin.mjs";
+import { isMainModule } from "./main-module.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** The desktop child is not an entry: standalone-cli imports it dynamically and esbuild inlines it. */
@@ -210,15 +211,7 @@ export async function buildStandalone(
   };
 }
 
-function isEntryPoint() {
-  try {
-    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
-  } catch {
-    return false;
-  }
-}
-
-if (isEntryPoint()) {
+if (isMainModule(import.meta)) {
   const output = process.argv[2] ? resolve(process.argv[2]) : undefined;
   const result = await buildStandalone(output);
   const kib = (bytes) => `${(bytes / 1024).toFixed(0)} KiB`;

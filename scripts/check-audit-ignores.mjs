@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import console from "node:console";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "./main-module.mjs";
 
 /**
  * Every allowed exception; `vulnerableUpTo` is the highest affected version. See docs/security/audit-exceptions.md.
@@ -205,4 +206,4 @@ function main() {
   );
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
+if (isMainModule(import.meta)) main();

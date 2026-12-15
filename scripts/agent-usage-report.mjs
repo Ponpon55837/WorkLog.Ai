@@ -2,13 +2,13 @@
 // Prints only counts, token sums and timestamps: never message text, tool inputs, paths, project names or error messages.
 import console from "node:console";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
 import {
   formatShapes,
   formatTable,
   summarizeFiles,
   summarizeShapes,
 } from "../packages/shared/dist/agent-usage/index.js";
+import { isMainModule } from "./main-module.mjs";
 
 export { summarizeFiles, summarizeShapes };
 
@@ -60,7 +60,7 @@ async function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta)) {
   main(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;

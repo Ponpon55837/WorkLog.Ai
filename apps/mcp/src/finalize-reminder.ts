@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { readInstant } from "@work-intelligence/core";
+import { isEntry } from "@work-intelligence/shared";
 import { openAttached } from "@work-intelligence/storage/database-open";
 import { databasePathFor } from "./database-location.js";
 import { readRegularTextFile } from "./regular-file-read.js";
@@ -530,12 +531,8 @@ async function main(): Promise<void> {
   }
 }
 
-// The file name check matters in the plugin bundle, where codex-finalize-reminder.js inlines this module and shares
-// its import.meta.url; without it both reminders would run there.
-if (
-  process.argv[1] &&
-  basename(process.argv[1]) === "finalize-reminder.js" &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+// The stem matters in the plugin bundle, where codex-finalize-reminder.js inlines this module and shares its
+// import.meta.url; without it both reminders would run there.
+if (isEntry(import.meta.url, "finalize-reminder")) {
   void main();
 }

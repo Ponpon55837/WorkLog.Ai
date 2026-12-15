@@ -3,7 +3,7 @@
 // the closing step of a phase (docs/testing.md), run by hand, so nothing else executes them. The refusal comes before
 // anything is built, so it is judged here on a manifest and a ledger the test writes itself: with none open the real
 // command goes on to build the base version, which is no smoke test, and the repository's own manifest may have none.
-import { cpSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,12 @@ const directories: string[] = [];
 afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
+
+function symlinkTo(target: string) {
+  const link = join(temporaryRoot(), "link");
+  symlinkSync(target, link, "junction");
+  return link;
+}
 
 function temporaryRoot() {
   const root = mkdtempSync(join(tmpdir(), "wi-phase-end-"));
@@ -33,7 +39,7 @@ describe("verify-issue-repros --phase-end", () => {
     ...(status === undefined ? {} : { status }),
   });
 
-  // The script finds the repository from its own path: a copy of it, and the one module it imports, in a root of its own.
+  // The script finds the repository from its own path: a copy of it, and the modules it imports, in a root of its own.
   function run(manifest: unknown[], phaseEnd: number) {
     const root = temporaryRoot();
     mkdirSync(join(root, "scripts"));
@@ -44,6 +50,7 @@ describe("verify-issue-repros --phase-end", () => {
       join(repository, "packages/storage/bench/equivalence/prepare-base.mjs"),
       join(root, "packages/storage/bench/equivalence/prepare-base.mjs"),
     );
+    copyFileSync(join(repository, "scripts/main-module.mjs"), join(root, "scripts/main-module.mjs"));
     writeFileSync(join(root, "tests/redesign/issue-repros.json"), JSON.stringify(manifest));
     return spawnBounded(process.execPath, [
       join(root, "scripts/verify-issue-repros.mjs"),
@@ -76,13 +83,17 @@ describe("equivalence/run.mjs --phase-end", () => {
     pending: isPending,
   });
 
-  // The harness reads its ledger from its own directory: a copy of the bench directory, with a ledger the test writes.
-  function run(ledger: Record<string, unknown>, phaseEnd: number) {
+  // The harness reads its ledger from its own directory: a copy of the bench directory (and the module that tells it
+  // it was started), with a ledger the test writes. `behindSymlink` starts it by a path through a symlinked directory.
+  function run(ledger: Record<string, unknown>, phaseEnd: number, behindSymlink = false) {
     const root = temporaryRoot();
     const bench = join(root, "packages/storage/bench");
     cpSync(join(repository, "packages/storage/bench"), bench, { recursive: true });
+    mkdirSync(join(root, "scripts"));
+    copyFileSync(join(repository, "scripts/main-module.mjs"), join(root, "scripts/main-module.mjs"));
     writeFileSync(join(bench, "equivalence/expected-differences.json"), JSON.stringify(ledger));
-    return spawnBounded(process.execPath, [join(bench, "equivalence/run.mjs"), `--phase-end=${phaseEnd}`]);
+    const start = behindSymlink ? join(symlinkTo(root), "packages/storage/bench") : bench;
+    return spawnBounded(process.execPath, [join(start, "equivalence/run.mjs"), `--phase-end=${phaseEnd}`]);
   }
 
   const ledger = { alpha: pending(1, true), beta: pending(2, true), gamma: pending(1, false) };
@@ -96,5 +107,13 @@ describe("equivalence/run.mjs --phase-end", () => {
     expect(second.status).toBe(1);
     expect(second.stdout).toBe("  alpha: ledger entry is still pending\n  beta: ledger entry is still pending\n");
     expect(second.stderr).toBe("Phase 2 cannot end: 2 ledger entries are still pending.\n");
+  });
+
+  // RT4-H1: the macOS temp directory is behind a symlink; the command ran nothing there and exited 0.
+  it("says the same when it is started through a symlinked directory", () => {
+    const linked = run(ledger, 1, true);
+    expect(linked.status).toBe(1);
+    expect(linked.stdout).toBe("  alpha: ledger entry is still pending\n");
+    expect(linked.stderr).toBe("Phase 1 cannot end: 1 ledger entries are still pending.\n");
   });
 });

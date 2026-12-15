@@ -2,8 +2,8 @@ import { error as logError } from "node:console";
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
 import ts from "typescript";
+import { isMainModule } from "./main-module.mjs";
 
 export const SECTIONS = [
   "imports",
@@ -134,7 +134,7 @@ function vueFiles(directory) {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta)) {
   const fix = process.argv.includes("--fix");
   const targets = process.argv.slice(2).filter((argument) => argument !== "--fix");
   const files = targets.length > 0 ? targets : vueFiles("apps/web/src");

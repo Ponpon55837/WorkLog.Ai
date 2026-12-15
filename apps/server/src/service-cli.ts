@@ -1,10 +1,8 @@
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
-import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { isEntry, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { resolveServerPort } from "./server-port.js";
 import {
@@ -144,7 +142,7 @@ async function main(): Promise<void> {
   process.exitCode = 2;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isEntry(import.meta.url, "service-cli")) {
   void main().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : "服務命令失敗。");
     process.exitCode = 1;
