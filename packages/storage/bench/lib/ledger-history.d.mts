@@ -2,6 +2,7 @@ import type { LedgerFile } from "./work-gates.mjs";
 import type { Sequences } from "./ledger.mjs";
 
 export declare function git(repo: string, args: string[]): string;
+export declare function isGitTimeout(error: unknown): boolean;
 export declare function isShallow(repo: string): boolean;
 export interface FileHistory {
   commits: Array<{ commit: string; parents: string[] }>;

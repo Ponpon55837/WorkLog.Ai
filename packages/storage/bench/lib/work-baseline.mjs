@@ -14,11 +14,14 @@ import {
   FIXTURE,
   compareToLedger,
   engineProblem,
+  LEDGER_FILES,
   fold,
   readLedger,
   repositoryTolerance,
   toleranceBand,
+  updateLedger,
 } from "./work-gates.mjs";
+import { ledgerConflicts } from "./ledger-history.mjs";
 import { resultHash } from "./work-result.mjs";
 
 /**
@@ -78,7 +81,7 @@ export function pinClock(startIso = FIXTURE_NOW, { logical = false } = {}) {
   let reads = 0;
   const now = () => start + shiftMs + (logical ? reads++ : Math.floor(performance.now() - origin));
   class PinnedDate extends RealDate {
-    constructor(...args) {
+    constructor(/** @type {[] | ConstructorParameters<DateConstructor>} */ ...args) {
       if (args.length === 0) super(now());
       else super(...args);
     }
@@ -86,7 +89,7 @@ export function pinClock(startIso = FIXTURE_NOW, { logical = false } = {}) {
       return now();
     }
   }
-  globalThis.Date = PinnedDate;
+  Object.defineProperty(globalThis, "Date", { value: PinnedDate, configurable: true, writable: true });
   /** Moves the pinned clock to `ms` after the instant it would read now; 0 moves it back. */
   return (ms) => {
     shiftMs = ms;
@@ -146,6 +149,15 @@ export function ftsSegments(writers) {
 }
 
 /**
+ * Whether a thrown value is a probe's refusal: an object with the list `uncounted` of the work it would not count.
+ * @param {unknown} error
+ * @returns {error is { uncounted: string[] }}
+ */
+function isUncounted(error) {
+  return typeof error === "object" && error !== null && "uncounted" in error && Array.isArray(error.uncounted);
+}
+
+/**
  * The work of every case, each run in order under `measure`. Every case runs whatever `only` selects; `only` picks which
  * measurements are returned. A case's work depends on what the cases before it wrote (four finalize cases add Sessions
  * that later reads see), so a `--case` run measures exactly what the full run does by running the same sequence (red
@@ -160,7 +172,7 @@ export async function measureWork({ cases, only, measure }) {
       const values = await measure(name, run);
       if (only === undefined || name === only) measured[name] = values;
     } catch (error) {
-      if (!Array.isArray(error?.uncounted)) throw error;
+      if (!isUncounted(error)) throw error;
       uncounted.push(...error.uncounted.map((item) => `${name}: ${item}`));
     }
   }
@@ -307,6 +319,26 @@ export function checkAgainstLedger(ledger, measured, { clock, fixture, only }) {
   );
   failures.push(...missing.map((line) => `missing: ${line}`));
   return failures;
+}
+
+/**
+ * `--update-baseline`: the events `measured` owes `ledger` (lib/work-gates.mjs, updateLedger), from the command line
+ * `args` (`--reason=`, `--issue=#n`, `--retire=<case>` any number of times) and the history of `repo`, whose R2b
+ * conflicts are written again as the check judges them. Returns the refusals, and the ledger to write when there are none.
+ * @param {{ args: string[], repo: string, ledger: any, measured: any, clock: { version: string }, fixture: { fixture: string, sessions: number } }} options
+ */
+export function planLedgerUpdate({ args, repo, ledger, measured, clock, fixture }) {
+  const valueOf = (/** @type {string} */ name) =>
+    args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
+  return updateLedger(ledger, measured, {
+    reason: valueOf("reason"),
+    issue: valueOf("issue"),
+    retire: args.filter((argument) => argument.startsWith("--retire=")).map((argument) => argument.slice(9)),
+    clock,
+    engine: engine(),
+    fixture,
+    conflicts: ledgerConflicts(repo, LEDGER_FILES[0], ledger),
+  });
 }
 
 export function writeLedger(path, ledger) {

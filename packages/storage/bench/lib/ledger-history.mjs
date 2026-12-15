@@ -7,24 +7,55 @@ import { conflictKey, valueConflicts } from "./ledger.mjs";
 // file over the commits `git rev-list --full-history` lists, read with one `git cat-file --batch`: O(D) blobs for D
 // distinct versions.
 
-/** Runs `git <args>` in `repo`; its output as text. */
+/** How long one git command may take: a hung one is an error that names it, not a job that is cancelled without a log. */
+const GIT_TIMEOUT_MS = 120_000;
+
+/** Whether `error` is a git command that did not finish in time (`git` throws it; a caller that tolerates a failed command rethrows it). */
+export const isGitTimeout = (/** @type {unknown} */ error) =>
+  error instanceof Error && /** @type {NodeJS.ErrnoException} */ (error).code === "ETIMEDOUT";
+
+/**
+ * Runs `git` with `args` under the time limit; a command that does not finish throws an ETIMEDOUT error naming it.
+ * @param {string} repo
+ * @param {string[]} args
+ * @param {import("node:child_process").ExecFileSyncOptions} options
+ */
+function runGit(repo, args, options) {
+  try {
+    return execFileSync("git", args, { cwd: repo, maxBuffer: 1024 * 1024 * 1024, timeout: GIT_TIMEOUT_MS, ...options });
+  } catch (error) {
+    if (!(error instanceof Error) || /** @type {NodeJS.ErrnoException} */ (error).code !== "ETIMEDOUT") throw error;
+    throw Object.assign(new Error(`git ${args.join(" ")} in ${repo} did not finish within ${GIT_TIMEOUT_MS} ms`), {
+      code: "ETIMEDOUT",
+    });
+  }
+}
+
+/**
+ * Runs `git <args>` in `repo`; its output as text.
+ * @param {string} repo
+ * @param {string[]} args
+ * @returns {string}
+ */
 export function git(repo, args) {
-  return execFileSync("git", args, {
-    cwd: repo,
-    encoding: "utf8",
-    maxBuffer: 1024 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  return /** @type {string} */ (runGit(repo, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+}
+
+/** The output of `git <args>`, or undefined when git exits non-zero (asking for what is not there); a timeout throws. */
+function gitOrNothing(/** @type {string} */ repo, /** @type {string[]} */ args) {
+  try {
+    return git(repo, args);
+  } catch (error) {
+    if (isGitTimeout(error)) throw error;
+    return undefined;
+  }
 }
 
 /** Runs `git <args>` with `lines` on its stdin; the output as a buffer. */
-function gitWith(repo, args, lines) {
-  return execFileSync("git", args, {
-    cwd: repo,
-    input: `${lines.join("\n")}\n`,
-    maxBuffer: 1024 * 1024 * 1024,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+function gitWith(/** @type {string} */ repo, /** @type {string[]} */ args, /** @type {string[]} */ lines) {
+  return /** @type {Buffer} */ (
+    runGit(repo, args, { input: `${lines.join("\n")}\n`, stdio: ["pipe", "pipe", "pipe"] })
+  );
 }
 
 /** The blob id of each `<commit>:<path>` spec, null where the commit has no such file: one `cat-file --batch-check`. */
@@ -117,21 +148,12 @@ export function ledgerVersions(history, layout) {
 
 /** Whether a merge is in progress in `repo`, and its other tip. */
 function mergeHead(repo) {
-  try {
-    return git(repo, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).trim() || undefined;
-  } catch {
-    return undefined;
-  }
+  return gitOrNothing(repo, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])?.trim() || undefined;
 }
 
 /** Whether `repo` is a git repository (a work tree, not a bare directory of files). */
 function inRepository(repo) {
-  try {
-    git(repo, ["rev-parse", "--git-dir"]);
-    return true;
-  } catch {
-    return false;
-  }
+  return gitOrNothing(repo, ["rev-parse", "--git-dir"]) !== undefined;
 }
 
 /**
@@ -154,11 +176,7 @@ export function ledgerConflicts(repo, layout, headFile) {
   const problem = historyProblem(repo);
   if (problem) throw new Error(problem);
   if (!inRepository(repo)) return new Set();
-  try {
-    git(repo, ["rev-parse", "-q", "--verify", "HEAD"]);
-  } catch {
-    return new Set();
-  }
+  if (gitOrNothing(repo, ["rev-parse", "-q", "--verify", "HEAD"]) === undefined) return new Set();
   const tips = ["HEAD", ...[mergeHead(repo)].filter(Boolean)];
   const versions = [...ledgerVersions(fileHistory(repo, layout, tips), layout).values()];
   return new Set(

@@ -55,10 +55,13 @@ async function library() {
 }
 
 /** The commits that are `epoch` or its ancestors; none when the repository does not have it (a squash, a test). */
-function ancestorsOf(repo, epoch, { git }) {
+function ancestorsOf(repo, epoch, { git, isGitTimeout }) {
   try {
     git(repo, ["cat-file", "-e", `${epoch}^{commit}`]);
-  } catch {
+  } catch (error) {
+    // No epoch commit: no ancestor is exempt, so every earlier version in the old format is converted and judged (the
+    // stricter reading). A command that did not finish says nothing about the epoch: it is an error, not "none".
+    if (isGitTimeout(error)) throw error;
     return new Set();
   }
   return new Set(git(repo, ["rev-list", epoch]).split("\n").filter(Boolean));
@@ -114,7 +117,7 @@ function judge(repo, layout, lib, beforeEpoch) {
     ...(headFile === undefined ? [] : layout.newEventProblems(headFile, isOld)),
     ...historyProblems([...ledger.values()], headSequences, layout.valid(headFile)),
     ...[...legacyVersions].flatMap(([id, label]) =>
-      legacyProblems(layout.legacyRecords(history.file(id)), headSequences).map(
+      legacyProblems(layout.legacyRecords(history.file(id)), headSequences, layout.valid(headFile)).map(
         (problem) => `${problem} (at ${label})`,
       ),
     ),

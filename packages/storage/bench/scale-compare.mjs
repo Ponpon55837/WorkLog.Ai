@@ -25,12 +25,21 @@ const STAMP = /^\S+Z /;
  */
 const isReportLine = (line) => line === "{" || line === "}" || line.startsWith("  ");
 
-/** Reads a report from a JSON file, from a job log that carries the BEGIN/END block, or from the case tables of an older log. */
+/**
+ * Reads a report from a JSON file, from a job log that carries the BEGIN/END block, or, when the log has no such marker
+ * at all, from the case tables of an older log. A block with only one of its two markers is an error, never the tables.
+ */
 export function parseReport(text) {
   const lines = text.split("\n").map((line) => line.replace(STAMP, "").replace(/\r$/, ""));
   const begin = lines.findIndex((line) => line.trim() === REPORT_BEGIN);
   const end = lines.findIndex((line) => line.trim() === REPORT_END);
-  if (begin >= 0 && end > begin)
+  // A block that was opened and not closed (a job killed while it wrote the report), or closed and never opened, is no
+  // report: reading the case tables of the same log instead would return a report without its verdicts and owed items.
+  if ((begin >= 0 || end >= 0) && !(begin >= 0 && end > begin))
+    throw new Error(
+      `The scale report block is ${begin >= 0 ? "opened but not closed" : "closed but never opened"}: ${begin >= 0 ? REPORT_BEGIN : REPORT_END} without its pair, so the run did not finish writing its report.`,
+    );
+  if (begin >= 0)
     return JSON.parse(
       lines
         .slice(begin + 1, end)
@@ -113,6 +122,9 @@ export function workRegression(was, now, tolerance = repositoryTolerance()) {
  * Per-case table rows and the list of problems; an empty `problems` list means the comparison passes. Every tier is
  * judged on its own, as the scale bench judges every tier above S (lib/scale-gates.mjs): a case is compared at each tier
  * both reports have it, and a reported violation is the item (case, gate, tier), not the case and gate.
+ * @param {any} before
+ * @param {any} after
+ * @param {{ knownViolations?: Record<string, any[]>, phase?: number }} [options]
  */
 export function compareReports(before, after, { knownViolations = {}, phase } = {}) {
   const problems = [];
@@ -165,7 +177,7 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
     for (const [name, entries] of Object.entries(knownViolations))
       for (const entry of entries) {
         const attributed = scopeOf(entry).phase;
-        if (attributed <= phase) {
+        if (attributed !== undefined && attributed <= phase) {
           if (afterGates.has(`${name}|${entry.gate}`))
             problems.push(`${name}: the ${entry.gate} violation attributed to phase ${attributed} is still reported`);
           else
@@ -183,6 +195,9 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
  * recordCeilingMoves), for every tier above S the report has: the measures of its gate that left the band of the
  * ceiling's last event, appended to the tier's log with `reason` and `issue`. A case the report does not have keeps its
  * ceilings. Returns the updated entries and the refusals.
+ * @param {any} report
+ * @param {any} knownViolations
+ * @param {{ reason?: string, issue?: string, conflicts?: Set<string> }} [options]
  */
 export function recordCeilings(report, knownViolations, { reason, issue, conflicts } = {}) {
   const tiers = (name) =>

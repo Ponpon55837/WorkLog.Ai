@@ -1,5 +1,6 @@
 import {
   GROWTH,
+  JOB_TIERS,
   finalizeWorkGrowth,
   knownCeilingProblems,
   phaseEnded,
@@ -40,10 +41,11 @@ export const RULES = {
 };
 
 /**
- * The tiers each CI job owes (the event type -> tier table of scale-bench.yml): the owed set is the static case list
- * (scale-cases.json) x these tiers, by `requiredScaleItems`, not whatever the run happened to be asked to measure.
+ * The tiers each CI job owes (the table is in lib/work-gates.mjs, JOB_TIERS; scale-bench.yml's `scale-m` and
+ * scale-bench-l.yml's `scale-l`): the owed set is the static case list (scale-cases.json) x these tiers, by
+ * `requiredScaleItems`, not whatever the run happened to be asked to measure.
  */
-export const JOB_TIERS = { "scale-m": ["S", "M"], "scale-l": ["S", "L"] };
+export { JOB_TIERS };
 
 /** The tiers `job` owes when it is in the table, else the run's own. */
 export const owedTiers = (job, tiers) => JOB_TIERS[job] ?? tiers;
@@ -56,6 +58,19 @@ export function jobTierProblems(job, tiers) {
     : [
         `job ${job} owes tiers ${JOB_TIERS[job].join(",")}, but the run measured ${tiers.join(",")} (missing ${missing.join(",")})`,
       ];
+}
+
+/**
+ * A run of a job of the table that keeps only some cases (`--case`): the owed set is the committed list whatever the run
+ * measured, so a job of the table owes all of it, and a filter is the one flag that would shrink what is measured below
+ * it (a run of 13 cases of 236 items passed, red team ledger3, RT3-M2). The set of arguments a job may carry is
+ * {--tier, --report} (tests/scripts/scale-bench-triggers.test.ts); this is the run's own check of the same fact: GITHUB_JOB in
+ * the table implies no case filter. O(1).
+ */
+export function jobCaseProblems(job, caseFilter) {
+  return job !== undefined && Object.hasOwn(JOB_TIERS, job) && caseFilter !== undefined
+    ? [`job ${job} owes every case of scale-cases.json, so it takes no --case=${caseFilter}`]
+    : [];
 }
 
 /**

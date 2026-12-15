@@ -28,8 +28,9 @@ export declare const ROW_GROWTH_SLACK: number;
 export declare const GATE_MEASURES: Record<string, string[]>;
 export declare const RULES: Record<string, string>;
 export declare const WRITE_CASE: string;
-export declare const JOB_TIERS: Record<string, string[]>;
+export { JOB_TIERS } from "./work-gates.mjs";
 export declare function owedTiers(job: string | undefined, tiers: string[]): string[];
+export declare function jobCaseProblems(job: string | undefined, caseFilter: string | undefined): string[];
 export declare function jobTierProblems(job: string | undefined, tiers: string[]): string[];
 export declare function caseSetProblems(
   tier: string,

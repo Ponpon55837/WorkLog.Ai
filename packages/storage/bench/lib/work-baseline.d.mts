@@ -1,12 +1,22 @@
 import type { Ledger, WorkClock, WorkValues } from "./work-gates.mjs";
 
 export declare function readBaseline(path: string): Ledger;
-export declare function engine(): { node: string; sqlite: string };
+export declare function engine(): { node: string; sqlite: string | undefined };
+export declare const FIXTURE_NOW: string;
+export declare function pinClock(startIso?: string, options?: { logical?: boolean }): (ms: number) => void;
 export declare function checkAgainstLedger(
   ledger: Ledger,
   measured: Record<string, WorkValues & { result?: string }>,
   options: { clock: WorkClock; fixture?: { fixture: string; sessions: number }; only?: string },
 ): string[];
+export declare function planLedgerUpdate(options: {
+  args: string[];
+  repo: string;
+  ledger: Ledger;
+  measured: Record<string, WorkValues>;
+  clock: WorkClock;
+  fixture: { fixture: string; sessions: number };
+}): { refusals: string[]; ledger?: Ledger };
 export declare function writeLedger(path: string, ledger: Ledger): void;
 export declare function describeWork(measured: Record<string, WorkValues>, ledger?: Ledger): string[];
 export declare function printWork(measured: Record<string, WorkValues>, ledger?: Ledger): void;

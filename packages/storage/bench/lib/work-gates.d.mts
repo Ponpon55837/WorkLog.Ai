@@ -62,7 +62,10 @@ export declare function compareToLedger(
   clock: WorkClock,
   only?: string,
 ): { regressions: string[]; stale: string[]; missing: string[] };
-export declare function engineProblem(ledger: Ledger, now: { node: string; sqlite: string }): string | undefined;
+export declare function engineProblem(
+  ledger: Ledger,
+  now: { node: string; sqlite: string | undefined },
+): string | undefined;
 export declare function updateLedger(
   ledger: Ledger,
   measured: Record<string, WorkValues>,
@@ -71,7 +74,7 @@ export declare function updateLedger(
     issue?: string;
     retire?: string[];
     clock: WorkClock;
-    engine: { node: string; sqlite: string };
+    engine: { node: string; sqlite: string | undefined };
     fixture?: { fixture: string; sessions: number };
     conflicts?: Set<string>;
   },
@@ -117,6 +120,7 @@ export declare function legacyProblems(
     retired?: boolean;
   }>,
   head: Sequences,
+  valid: (sequence: string, event: unknown) => boolean,
 ): string[];
 export interface LedgerFile {
   path: string;
@@ -130,3 +134,4 @@ export interface LedgerFile {
 export declare const LEDGER_FILES: LedgerFile[];
 export declare function readKnownViolations(text: string, label?: string): KnownViolations;
 export declare function readLedger(text: string, label?: string): Ledger;
+export declare const JOB_TIERS: Record<string, string[]>;

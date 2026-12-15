@@ -14,7 +14,7 @@ import {
   measureCaseWork,
   measureWork,
 } from "../../packages/storage/bench/lib/work-baseline.mjs";
-import { conflictKey, foldLog } from "../../packages/storage/bench/lib/ledger.mjs";
+import { conflictKey } from "../../packages/storage/bench/lib/ledger.mjs";
 import {
   clearAppliesToCaches,
   compileAppliesTo,
@@ -28,6 +28,7 @@ import {
   compareToLedger,
   engineProblem,
   finalizeWorkGrowth,
+  fold,
   knownCeilingProblems,
   liveViolations,
   phaseEnded,
@@ -226,13 +227,13 @@ describe("work ledger update", () => {
     for (const factor of [1.02, 0.98]) {
       let current = recorded;
       for (let step = 0; step < 40; step += 1) {
-        const was = foldLog(current.search).values.vmSteps as number;
+        const was = fold("search", current.search).values.vmSteps as number;
         const vmSteps = Math.floor(was * factor) + Math.sign(factor - 1) * 40;
         const result = updateLedger(current, { search: { ...search, vmSteps } }, { clock, engine });
         expect(result.refusals).toEqual([]);
         current = result.ledger as Ledger;
       }
-      expect(foldLog(current.search).values.vmSteps).toBe(100_000);
+      expect(fold("search", current.search).values.vmSteps).toBe(100_000);
       expect(current.search).toHaveLength(1);
     }
   });
@@ -680,7 +681,7 @@ describe("the check of a run against the repository's ledger (read-paths.bench.m
   const ledger = JSON.parse(
     readFileSync(new URL("../../packages/storage/bench/work-baseline.json", import.meta.url), "utf8"),
   ) as Ledger;
-  const recorded = foldLog(ledger["(fixture)"], undefined).values as { fixture: string; sessions: number };
+  const recorded = fold("(fixture)", ledger["(fixture)"]).values as { fixture: string; sessions: number };
   const seeded = (fixture: { fixture: string; sessions: number }) =>
     checkAgainstLedger(ledger, {}, { clock, fixture, only: "none" }).filter((line) =>
       line.startsWith("the seeded data"),
@@ -698,8 +699,61 @@ describe("the check of a run against the repository's ledger (read-paths.bench.m
 
   it("prints each case beside the ledger's value where it differs", () => {
     const [name] = Object.keys(ledger).filter((key) => !key.startsWith("("));
-    const held = foldLog(ledger[name!], undefined).values as { executions: number };
+    const held = fold(name!, ledger[name!]).values as { executions: number };
     const lines = describeWork({ [name!]: { executions: held.executions + 1 } } as never, ledger);
     expect(lines).toEqual([expect.stringContaining(`executions ${held.executions + 1} (ledger ${held.executions})`)]);
+  });
+});
+
+// RT3-M1: a band is a value the gates compare with, so a wrong one is refused where it is read, not compared with.
+describe("a wrong band or tolerance is refused", () => {
+  it("toleranceBand throws on a band that is not { factor, cap, slack } of finite non-negative numbers", () => {
+    expect(() => toleranceBand("vmSteps", 100, { vmSteps: 7 } as never)).toThrow();
+    expect(() =>
+      toleranceBand("vmSteps", 100, { vmSteps: { factor: Number.NaN, cap: 1, slack: 1 } } as never),
+    ).toThrow();
+    expect(() => toleranceBand("vmSteps", 100, { vmSteps: { factor: -1, cap: 1, slack: 1 } } as never)).toThrow();
+    expect(() => toleranceBand("vmSteps", 100, {} as never)).toThrow();
+  });
+
+  it("knownCeilingProblems throws on the same wrong tolerance instead of judging with it", () => {
+    const entry = { gate: "growth", at: { L: [{ to: { executions: 2, vmSteps: 10 }, issue, reason: "x" }] } };
+    expect(() =>
+      knownCeilingProblems(
+        "recall",
+        entry as never,
+        "L",
+        { executions: 2, vmSteps: 10 } as never,
+        { vmSteps: 7 } as never,
+      ),
+    ).toThrow();
+  });
+});
+
+// RT3-L3: one rule for the three ledger files, "B(s) is defined for every sequence s", and the keys of `at` are tiers.
+describe("B is defined for every sequence of every ledger file", () => {
+  const excuse = [{ to: { phase: 3 }, issue, reason: "x" }];
+  const bad = [{ to: { executions: "a" }, issue, reason: "x" }];
+  const good = [{ to: { executions: 2 }, issue, reason: "x" }];
+
+  it("a log with no valid event is red in the file, for all three files", () => {
+    const [baseline, scale, budgets] = LEDGER_FILES;
+    const cases = JSON.parse(JSON.stringify(realLedger)) as Record<string, unknown>;
+    cases["a case with no valid event"] = bad;
+    expect(baseline!.problems(cases)).toEqual([expect.stringContaining("a case with no valid event: no valid event")]);
+    for (const file of [scale!, budgets!])
+      expect(file.problems({ recall: [{ gate: "growth", excuse, at: { L: bad } }] })).toEqual([
+        expect.stringContaining("recall (growth) at L: no valid event"),
+      ]);
+    expect(scale!.problems({ recall: [{ gate: "growth", excuse, at: { L: good } }] })).toEqual([]);
+  });
+
+  it("a key of at that is no tier above S and no size is red, where two keys could name one sequence", () => {
+    const [, scale, budgets] = LEDGER_FILES;
+    for (const key of ["Z", "S", "l", "05", "1e3"])
+      expect(scale!.problems({ recall: [{ gate: "growth", excuse, at: { [key]: good } }] }), key).toEqual([
+        expect.stringContaining("is not a tier of its at"),
+      ]);
+    expect(budgets!.problems({ recall: [{ gate: "growth", excuse, at: { "5000": good } }] })).toEqual([]);
   });
 });

@@ -12,6 +12,7 @@ import {
   eventProblems,
   foldLog,
   historyProblems,
+  isValid,
   logProblems,
   logShapeProblems,
   valueConflicts,
@@ -37,8 +38,13 @@ const up = (value: number, reason = `to ${value}`): Event => move("vmSteps", val
 const tomb = (reason = "gone"): Event => ({ retired: true, issue, reason });
 const table = (log: Log, name = "search") => new Map([[name, log]]);
 const versionsOf = (logs: Log[]) => logs.map((log, index) => ({ label: `v${index + 1}`, sequences: table(log) }));
+/** Every value is acceptable: the events are judged by their shape alone. */
+const anyValue = () => undefined;
+/** valid(s, e) for a sequence that holds any value: the event is well formed. */
+const structural = (_sequence: string, event: unknown) => isValid(event, anyValue);
+const foldAny = (log: unknown) => foldLog(log, anyValue);
 /** The problems of `head` against earlier versions of one sequence (R2a and R2b, every event valid). */
-const judge = (versions: Log[], head: Log) => historyProblems(versionsOf(versions), table(head));
+const judge = (versions: Log[], head: Log) => historyProblems(versionsOf(versions), table(head), structural);
 const count = (_measure: string, value: unknown) => (typeof value === "number" ? undefined : "is not a number");
 /** What is left of a log in B: the values of its valid events. */
 const stateOf = (log: Log) => foldLog(log, count).values;
@@ -46,8 +52,8 @@ const stateOf = (log: Log) => foldLog(log, count).values;
 describe("B, the value a log ends at", () => {
   it("is the last event that has the measure, per measure", () => {
     const log: Log = [{ to: { rows: 40, vmSteps: 100 }, issue, reason: "born" }, up(200), up(100, "back")];
-    expect(foldLog(log).values).toEqual({ rows: 40, vmSteps: 100 });
-    expect(foldLog(log.slice(0, 2)).values).toEqual({ rows: 40, vmSteps: 200 });
+    expect(foldAny(log).values).toEqual({ rows: 40, vmSteps: 100 });
+    expect(foldAny(log.slice(0, 2)).values).toEqual({ rows: 40, vmSteps: 200 });
   });
 
   it("starts again after the last tombstone, so a revival does not inherit the case it replaces (N-L1)", () => {
@@ -56,15 +62,15 @@ describe("B, the value a log ends at", () => {
       tomb(),
       { to: { rows: 7 }, issue, reason: "back" },
     ];
-    expect(foldLog(log)).toEqual({ values: { rows: 7 }, retired: false, pending: undefined });
-    expect(foldLog(log.slice(0, 2))).toEqual({ values: {}, retired: true, pending: undefined });
+    expect(foldAny(log)).toEqual({ values: { rows: 7 }, retired: false, pending: undefined });
+    expect(foldAny(log.slice(0, 2))).toEqual({ values: {}, retired: true, pending: undefined });
   });
 
   it("carries the pending mark of the last valid event only: any later valid event ends it", () => {
     const marked = { to: { rows: 1 }, issue, reason: "waits", pending: { until: "1.8.0" } };
-    expect(foldLog([marked]).pending).toEqual({ until: "1.8.0", reason: "waits", issue });
-    expect(foldLog([marked, up(1)]).pending).toBeUndefined();
-    expect(foldLog([marked, { to: { rows: 2 }, issue, reason: "" }]).pending).toEqual({
+    expect(foldAny([marked]).pending).toEqual({ until: "1.8.0", reason: "waits", issue });
+    expect(foldAny([marked, up(1)]).pending).toBeUndefined();
+    expect(foldAny([marked, { to: { rows: 2 }, issue, reason: "" }]).pending).toEqual({
       until: "1.8.0",
       reason: "waits",
       issue,
@@ -75,7 +81,7 @@ describe("B, the value a log ends at", () => {
     const bad = { to: { vmSteps: "5000" }, issue, reason: "quoted" } as unknown as Event;
     expect(stateOf([up(100), bad])).toEqual({ vmSteps: 100 });
     expect(stateOf([up(100), bad, up(150, "the correction")])).toEqual({ vmSteps: 150 });
-    expect(foldLog([up(100), { retired: true, issue: "659", reason: "no hash" } as unknown as Event]).retired).toBe(
+    expect(foldAny([up(100), { retired: true, issue: "659", reason: "no hash" } as unknown as Event]).retired).toBe(
       false,
     );
     expect(eventProblems(bad, count)).toEqual(["vmSteps is not a number"]);
@@ -131,7 +137,7 @@ describe("R2a: every event of an earlier version is in the head", () => {
   });
 
   it("fails a sequence that vanishes, and a tombstone is how one ends", () => {
-    expect(historyProblems([{ label: "v1", sequences: table(history) }], new Map())).toEqual([
+    expect(historyProblems([{ label: "v1", sequences: table(history) }], new Map(), structural)).toEqual([
       expect.stringContaining("gone from the head"),
     ]);
     expect(judge([history], [...history, tomb()])).toEqual([]);
@@ -291,11 +297,13 @@ describe("R2b: the events no later event was written knowing agree on the value"
     ]) {
       const problems = judge(sides, merged);
       expect(problems).toEqual([expect.stringContaining(`${PENDING} is`)]);
-      expect(valueConflicts(versionsOf(sides), table(merged)).map(({ measure }) => measure)).toEqual([PENDING]);
+      expect(valueConflicts(versionsOf(sides), table(merged), structural).map(({ measure }) => measure)).toEqual([
+        PENDING,
+      ]);
       // One event after both, with no mark, covers them and ends it; B has no mark whichever the order was.
       const decided = [...merged, move("vmSteps", 90, "re-recorded: the mark ends")];
       expect(judge(sides, decided)).toEqual([]);
-      expect(foldLog(decided).pending).toBeUndefined();
+      expect(foldAny(decided).pending).toBeUndefined();
     }
   });
 
@@ -327,6 +335,7 @@ describe("R2b: the events no later event was written knowing agree on the value"
           [created, tomb()],
         ]),
         table([created, a, tomb()]),
+        structural,
       ).map(({ measure }) => measure),
     ).toContain(PENDING);
   });
@@ -339,6 +348,7 @@ describe("R2b: the events no later event was written knowing agree on the value"
         [created, b],
       ]),
       table([created, a, b]),
+      structural,
     );
     expect(conflicts.map(({ sequence, measure, index }) => [sequence, measure, index])).toEqual([
       ["search", "vmSteps", 1],
@@ -434,7 +444,7 @@ describe("a log that no append could repair now can be (I-H1)", () => {
       const held = new Map<string, Event>();
       for (const version of [...versions, pick()]) for (const event of version) held.set(canonical(event), event);
       let head: Log = [...held.values()];
-      const red = valueConflicts(versionsOf(versions), table(head));
+      const red = valueConflicts(versionsOf(versions), table(head), structural);
       // The definition, event by event: an event whose value is not B and that no event of E_m covers.
       const order0 = known(versions, head);
       const expected = new Set<string>();
@@ -754,12 +764,15 @@ describe("the excuse of a known violation (I-L2): its phase and tier are events 
   it("moves with an event the history keeps: a phase put later, or a tier added, edited in place fails R2a", () => {
     const first = entries[0]!.excuse[0]!;
     const original = known.sequences(file);
-    const edited = known.sequences(withExcuse([{ ...first, to: { phase: 5 } }]));
-    expect(historyProblems([{ label: "v1", sequences: original }], edited)).toEqual([
+    const editedFile = withExcuse([{ ...first, to: { phase: 5 } }]);
+    const edited = known.sequences(editedFile);
+    expect(historyProblems([{ label: "v1", sequences: original }], edited, known.valid(editedFile))).toEqual([
       expect.stringContaining(`${name} (${entries[0]!.gate}): event 1 of v1`),
     ]);
     const appended = withExcuse([first, phaseEvent(5, "moved to phase 5: the projector lands later")]);
-    expect(historyProblems([{ label: "v1", sequences: original }], known.sequences(appended))).toEqual([]);
+    expect(
+      historyProblems([{ label: "v1", sequences: original }], known.sequences(appended), known.valid(appended)),
+    ).toEqual([]);
     expect(scopeOf((appended[name] as Array<unknown>)[0]).phase).toBe(5);
   });
 
@@ -785,13 +798,43 @@ describe("a branch that forked before the ledger format (N-M5)", () => {
   const legacy = (reason: string) => ({ sequence: "search", measure: "vmSteps", to: 100, issue, reason });
 
   it("must find every record's reason among the head's events", () => {
-    expect(legacyProblems([legacy("kept")], head)).toEqual([]);
-    expect(legacyProblems([legacy("the branch's own")], head)).toEqual([
+    expect(legacyProblems([legacy("kept")], head, structural)).toEqual([]);
+    expect(legacyProblems([legacy("the branch's own")], head, structural)).toEqual([
       expect.stringContaining("search: a record of the earlier format (vmSteps -> 100, #659) is not an event"),
     ]);
     expect(
-      legacyProblems([{ sequence: "old", retired: true, issue, reason: "gone" }], new Map([["old", [tomb()]]])),
+      legacyProblems(
+        [{ sequence: "old", retired: true, issue, reason: "gone" }],
+        new Map([["old", [tomb()]]]),
+        structural,
+      ),
     ).toEqual([]);
-    expect(legacyProblems([{ sequence: "old", retired: true, issue, reason: "gone" }], head)).not.toEqual([]);
+    expect(legacyProblems([{ sequence: "old", retired: true, issue, reason: "gone" }], head, structural)).not.toEqual(
+      [],
+    );
+  });
+
+  // RT3-L1: the record was kept by an event that sets no value, so B stayed on the older, wider value.
+  it("is held by a valid event only: the predicate is the one R3, B and R2b ask", () => {
+    const layout = LEDGER_FILES[0]!;
+    const record = { sequence: "search", measure: "vmSteps", to: 900, issue, reason: "kept" };
+    const good = { to: { vmSteps: 900 }, issue, reason: "kept" };
+    const withUnknownMeasure = { to: { vmSteps: 900, bogus: 1 }, issue, reason: "kept" };
+    const quoted = { to: { vmSteps: "900" }, issue, reason: "kept" };
+    const problems = (event: unknown) =>
+      legacyProblems([record], new Map([["search", [event as Event]]]), layout.valid({ search: [event] }));
+    expect(problems(good)).toEqual([]);
+    for (const event of [withUnknownMeasure, quoted])
+      expect(problems(event), canonical(event)).toEqual([expect.stringContaining("is not an event of the head's log")]);
+    expect(() => legacyProblems([record], head, undefined as never)).toThrow(/needs valid/);
+  });
+});
+
+// RT3-M1: the predicate is the one place validity is decided; a call without it judges every event valid by accident.
+describe("the predicate is required", () => {
+  it("valueConflicts, historyProblems and foldLog throw without it, instead of treating every event as valid", () => {
+    expect(() => valueConflicts([], new Map(), undefined as never)).toThrow(TypeError);
+    expect(() => historyProblems([], new Map(), undefined as never)).toThrow(TypeError);
+    expect(() => foldLog([up(1)], undefined as never)).toThrow(TypeError);
   });
 });

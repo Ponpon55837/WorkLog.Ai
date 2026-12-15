@@ -21,7 +21,7 @@ export declare function eventProblems(event: unknown, valueProblem?: ValueProble
 export declare function isValid(event: unknown, valueProblem?: ValueProblem): boolean;
 export declare function foldLog(
   log: unknown,
-  valueProblem?: ValueProblem,
+  valueProblem: ValueProblem,
 ): {
   values: Record<string, any>;
   retired: boolean;
@@ -33,12 +33,12 @@ export declare function conflictSequence(key: string): string;
 export declare function valueConflicts(
   versions: Array<{ label: string; sequences: Sequences }>,
   head: Sequences,
-  valid?: (sequence: string, event: unknown) => boolean,
+  valid: (sequence: string, event: unknown) => boolean,
 ): LedgerConflict[];
 export declare function historyProblems(
   versions: Array<{ label: string; sequences: Sequences }>,
   head: Sequences,
-  valid?: (sequence: string, event: unknown) => boolean,
+  valid: (sequence: string, event: unknown) => boolean,
 ): string[];
 export declare function logShapeProblems(name: string, log: unknown): string[];
 export declare function eventsProblems(

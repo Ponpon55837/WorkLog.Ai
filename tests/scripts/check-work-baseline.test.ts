@@ -6,13 +6,13 @@
 // branch that forked before the migration, a band edited in place, a head no append could repair (E1, E2, E4) and an
 // epoch a branch could forge (E3). The epoch is the one commit the script names (LEDGER_EPOCH); a test repository has
 // its own, so those cases call `checkWorkLedgers` with it.
-import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ledgerConflicts } from "../../packages/storage/bench/lib/ledger-history.mjs";
+import { planLedgerUpdate } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import {
   LEDGER_FILES,
   compareToLedger,
@@ -20,6 +20,7 @@ import {
   updateLedger,
 } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { checkWorkLedgers } from "../../scripts/check-work-baseline.mjs";
+import { execBounded, spawnBounded } from "../helpers/bounded-process.js";
 
 // Each test spawns git and node several times; no outcome depends on time. The limit is set to stop only a hung process.
 vi.setConfig({ testTimeout: 30_000 });
@@ -81,9 +82,8 @@ function repository(version = "1.7.28") {
   const root = mkdtempSync(join(tmpdir(), "wi-work-ledger-"));
   directories.push(root);
   const git = (...args: string[]) =>
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+    execBounded("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
       cwd: root,
-      encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     });
   git("init", "-q", "-b", "main");
@@ -103,7 +103,7 @@ function repository(version = "1.7.28") {
     },
     /** The check as CI runs it. */
     check(directory = root) {
-      const run = spawnSync(process.execPath, [script, "--repo", directory], { encoding: "utf8" });
+      const run = spawnBounded(process.execPath, [script, "--repo", directory]);
       return { status: run.status, output: run.stdout + run.stderr };
     },
     /** The check with `epoch` as the commit whose ancestors are exempt in the earlier format. */
@@ -134,7 +134,7 @@ describe("the ledger check, no flags", () => {
   it("passes a repository that has no ledger file at all, and refuses an argument it does not know", () => {
     const repo = repository().commit("nothing");
     expect(repo.check().status).toBe(0);
-    const run = spawnSync(process.execPath, [script, "--base", "HEAD"], { encoding: "utf8" });
+    const run = spawnBounded(process.execPath, [script, "--base", "HEAD"]);
     expect(run.status).toBe(2);
     expect(run.stderr).toContain("Usage");
   });
@@ -352,7 +352,7 @@ describe("the ledger check, no flags", () => {
     const repo = started([ev(100, "created")]);
     repo.write(BASELINE, baseline([ev(100, "created"), ev(150, "raised")])).commit("raise");
     const clone = (directory: string) => {
-      execFileSync("git", ["clone", "-q", "--depth", "1", pathToFileURL(repo.root).href, directory]);
+      execBounded("git", ["clone", "-q", "--depth", "1", pathToFileURL(repo.root).href, directory]);
       return repo.check(directory);
     };
     const green = clone(join(repo.root, "..", `${directories.length}-green`));
@@ -382,10 +382,10 @@ describe("the write tool of the work baseline in a shallow clone (L2)", () => {
     repo.commit("the bench");
     repo.write("later.json", { y: 1 }).commit("one more commit, so a depth of 1 cuts something");
     const directory = join(repo.root, "..", `${directories.length}-shallow`);
-    execFileSync("git", ["clone", "-q", "--depth", "1", pathToFileURL(repo.root).href, directory]);
+    execBounded("git", ["clone", "-q", "--depth", "1", pathToFileURL(repo.root).href, directory]);
     try {
       const started = Date.now();
-      const run = spawnSync(
+      const run = spawnBounded(
         process.execPath,
         [
           join(directory, "packages/storage/bench/read-paths.bench.mjs"),
@@ -395,7 +395,7 @@ describe("the write tool of the work baseline in a shallow clone (L2)", () => {
           "--reason=x",
           "--issue=#1",
         ],
-        { encoding: "utf8" },
+        { timeoutMs: 10_000 },
       );
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("REFUSED the clone is shallow");
@@ -785,6 +785,27 @@ describe("a tombstone against a move, the tombstone last (L1)", () => {
     expect(updateLedger(file as never, {}, { ...options, retire: ["search"] }).refusals).toEqual([
       '--retire "search": already retired',
     ]);
+  });
+
+  // `--update-baseline --retire=<case>` as read-paths.bench.mjs passes it: the flags are read by planLedgerUpdate, which
+  // is the whole of the command's argument handling, so the smoke test calls it with the command line, not the options.
+  it("planLedgerUpdate reads --reason, --issue and --retire= from the command line: refuses without them, appends with them", () => {
+    const { repo, file } = merged();
+    const plan = (...args: string[]) =>
+      planLedgerUpdate({
+        args,
+        repo: repo.root,
+        ledger: file as never,
+        measured: {} as never,
+        clock: options.clock,
+        fixture: undefined as never,
+      });
+    expect(plan("--retire=search").refusals.join("\n")).toMatch(/--reason/);
+    const written = plan("--retire=search", "--reason=merged: the case is retired", "--issue=#659");
+    expect(written.refusals).toEqual([]);
+    expect((written.ledger as never as Record<string, Event[]>).search!.at(-1)).toEqual(
+      tomb("merged: the case is retired"),
+    );
   });
 
   it("a measurement revives the case instead: its event states every measured value after both", () => {

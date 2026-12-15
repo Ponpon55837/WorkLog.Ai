@@ -68,6 +68,12 @@ const META_MEASURES = {
   [FIXTURE]: ["fixture", "sessions"],
 };
 
+/**
+ * The tiers each CI job owes (the table of the scale workflows): `scale-m` measures S and M, `scale-l` S and L. Here, not
+ * in lib/scale-gates.mjs, because the tiers a known-violations file may log ceilings for are the ones of this table.
+ */
+export const JOB_TIERS = { "scale-m": ["S", "M"], "scale-l": ["S", "L"] };
+
 /** The measures an entry's `excuse` sequence holds: the phase it is attributed to, and the one tier it is checked at. */
 const EXCUSE_MEASURES = ["phase", "onlyAt"];
 
@@ -135,7 +141,11 @@ export function toleranceOf(file) {
 export function toleranceBand(measure, baseline, tolerance) {
   if (!isCount(baseline)) throw new TypeError(`${measure}: ${shown(baseline)} is not a count (a non-negative integer)`);
   const band = tolerance?.[measure];
-  if (!band) throw new TypeError(`${measure}: the (tolerance) sequence has no band for it`);
+  if (band === undefined) throw new TypeError(`${measure}: the (tolerance) sequence has no band for it`);
+  // The width w = min(ceil(baseline x factor), cap) + slack is in [0, infinity) exactly when the band is a valid one:
+  // the one predicate (bandProblem) that R3 and B ask of the (tolerance) sequence; a table of another shape is a throw.
+  const problem = bandProblem(measure, band);
+  if (problem !== undefined) throw new TypeError(`${measure}: the band ${JSON.stringify(band)} ${problem}`);
   const width = Math.min(Math.ceil(baseline * band.factor), band.cap) + band.slack;
   return { low: baseline - width, high: baseline + width };
 }
@@ -277,6 +287,7 @@ export function engineProblem(ledger, now) {
  * The measures of a `to` that do not hold their recorded value: no value yet, one beyond its band, or one that
  * `conflicted` names (R2b: events of the history that no later event covers state other values, so the value is written
  * once more, by an event that covers them all). One rule for the check and the writer: valueConflicts (lib/ledger.mjs).
+ * @param {(measure: string) => boolean} [conflicted]
  */
 function movedTo(recorded, values, measures, tolerance, conflicted = () => false) {
   return Object.fromEntries(
@@ -510,6 +521,10 @@ export function knownCeilingProblems(name, entry, tier, now, tolerance = reposit
  * with `reason` and `issue`. A tier that ends in a tombstone against an event no later event covers (a conflict) gets
  * another tombstone, which covers both. A conflict no appended event settles is a refusal. Returns the updated file and
  * the refusals.
+ * @param {any} known
+ * @param {any} tiers
+ * @param {{ reason?: string, issue?: string, conflicts?: Set<string> }} [options]
+ * @param {any} [tolerance]
  */
 export function recordCeilingMoves(
   known,
@@ -534,7 +549,7 @@ export function recordCeilingMoves(
               `${name} (${entry.gate}) at ${tier}: retired against a conflict; pass --reason and --issue=#n`,
             );
           else {
-            entry.at[tier] = [...entry.at[tier], { retired: true, issue, reason: reason.trim() }];
+            entry.at[tier] = [...entry.at[tier], { retired: true, issue, reason: reason?.trim() }];
             owed.settle(sequence);
           }
           continue;
@@ -554,7 +569,7 @@ export function recordCeilingMoves(
           );
           continue;
         }
-        (entry.at ??= {})[tier] = [...(entry.at[tier] ?? []), { to, issue, reason: reason.trim() }];
+        (entry.at ??= {})[tier] = [...(entry.at[tier] ?? []), { to, issue, reason: reason?.trim() }];
         owed.settle(sequence, Object.keys(to));
       }
     }
@@ -610,11 +625,40 @@ function tierValueProblem(gate) {
   return (measure, value) => valueProblem(measures, measure, value);
 }
 
+/**
+ * The one rule "B(s) is defined", for every sequence s of every ledger file (`logs` lists a file's sequences, each with
+ * the measures it must hold in `defines`): after its last tombstone, B has a value for each of them, and a sequence with
+ * no such measure still has a valid event to read (a log whose events are all invalid reads as nothing). A sequence
+ * that ends in a tombstone holds none. It is red in the file itself, not only where a bench reads it (L runs on no pull
+ * request). O(events).
+ */
+const definedProblems = (logs) => (file) =>
+  logs(file).flatMap(
+    ({ name, log, valueProblem: problem, defines, lacks = (measure) => `no value for ${measure}` }) => {
+      const { values, retired, pending } = foldLog(log, problem);
+      if (retired) return [];
+      const lacking = defines
+        .filter((measure) => values[measure] === undefined)
+        .map((measure) => `${name}: ${lacks(measure)}`);
+      const dead = defines.length === 0 && Object.keys(values).length === 0 && pending === undefined;
+      // The reasons the events are refused are said here: the file is not read further when it is red at this level.
+      return dead
+        ? [`${name}: no valid event, so B reads nothing from it (${eventsProblems(name, log, problem).join("; ")})`]
+        : lacking;
+    },
+  );
+
 /** The sequences of a work baseline with the values each may hold: a case's log, and the three meta sequences. */
 const baselineLogs = (file) =>
   Object.entries(isObject(file) ? file : {})
     .filter(([, log]) => Array.isArray(log))
-    .map(([name, log]) => ({ name, log, valueProblem: baselineValueProblem(name) }));
+    .map(([name, log]) => ({
+      name,
+      log,
+      valueProblem: baselineValueProblem(name),
+      defines: isMeta(name) ? META_MEASURES[name] : [],
+      ...(name === TOLERANCE ? { lacks: (measure) => `no band for ${measure}` } : {}),
+    }));
 
 /**
  * R3 for the work baseline at file level: a table of sequences, the three meta sequences present, each log a non-empty
@@ -633,14 +677,7 @@ function baselineProblems(file) {
     }
     problems.push(...logShapeProblems(name, log));
   }
-  // Each meta sequence holds every measure it is read for (a sequence that exists but folds to nothing reads as undefined).
-  for (const [name, measures] of Object.entries(META_MEASURES)) {
-    if (!Array.isArray(file[name])) continue;
-    const { values } = fold(name, file[name]);
-    for (const measure of measures)
-      if (values[measure] === undefined)
-        problems.push(`${name}: no ${name === TOLERANCE ? "band" : "value"} for ${measure}`);
-  }
+  problems.push(...definedProblems(baselineLogs)(file));
   return problems;
 }
 
@@ -658,7 +695,15 @@ const ceilingLogs = (file) =>
   Object.entries(isObject(file) ? file : {}).flatMap(([name, entries]) =>
     (Array.isArray(entries) ? entries : []).filter(isObject).flatMap((entry) => [
       ...(Array.isArray(entry.excuse)
-        ? [{ name: excuseName(name, entry.gate), log: entry.excuse, valueProblem: excuseValueProblem }]
+        ? [
+            {
+              name: excuseName(name, entry.gate),
+              log: entry.excuse,
+              valueProblem: excuseValueProblem,
+              defines: ["phase"],
+              lacks: (measure) => `has no ${measure}`,
+            },
+          ]
         : []),
       ...Object.entries(isObject(entry.at) ? entry.at : {})
         .filter(([, log]) => Array.isArray(log))
@@ -666,9 +711,15 @@ const ceilingLogs = (file) =>
           name: tierName(name, entry.gate, tier),
           log,
           valueProblem: tierValueProblem(entry.gate),
+          defines: [],
         })),
     ]),
   );
+
+/** The tiers a scale known violation logs a ceiling for: those of JOB_TIERS above S, which is what each is compared with. */
+const CEILING_TIERS = [...new Set(Object.values(JOB_TIERS).flat())].filter((tier) => tier !== "S");
+/** A key of an entry's `at`: a tier of the scale bench, or a size (a count of Sessions) of the read budgets. */
+const TIER_KEYS = (/** @type {string} */ key) => CEILING_TIERS.includes(key) || /^[1-9]\d*$/.test(key);
 
 /**
  * R3 for a known-violations file (scale-known-violations.json, read-budget-known-growth.json) at file level: a table of
@@ -677,9 +728,12 @@ const ceilingLogs = (file) =>
  * exemption from its gate says why), so changing any of them is an event the history keeps.
  *
  * - An entry listed twice under one case and gate: every reader takes one of the two (red team round 3, H1).
- * - An entry whose `excuse` has no phase, or a phase beyond LAST_PHASE: it would never end (red team ledger3, I-L2).
+ * - An entry whose `excuse` has no phase (B reads none: `definedProblems`; a phase beyond LAST_PHASE is no valid value):
+ *   it would never end (red team ledger3, I-L2).
  * - An `onlyAt` that names no tier of the entry's `at` (round 5, L3).
- * - Every log a non-empty list of distinct events. The events' values are judged where the history says which are new
+ * - A key of `at` that is no tier of JOB_TIERS above S and no size: two keys could name one sequence (RT3-L3).
+ * - Every log a non-empty list of distinct events, and B defined for every one, the tier logs included (`definedProblems`).
+ *   The events' values are judged where the history says which are new
  *   (`ceilingEventProblems`): a measure its gate does not compare (CEILING_MEASURES), a value that is not a count
  *   (round 4, H1, L6).
  */
@@ -701,16 +755,20 @@ function ceilingProblems(file) {
       if (seen.has(entry.gate)) problems.push(`${where}: listed twice; a case has one entry per gate`);
       seen.add(entry.gate);
       problems.push(...logShapeProblems(`${where} excuse`, entry.excuse));
-      const { phase, onlyAt } = scopeOf(entry);
-      const phased = phaseProblem(phase);
-      if (phased) problems.push(`${where}: ${phased}`);
+      const { onlyAt } = scopeOf(entry);
       if (onlyAt !== undefined && !(isObject(entry.at) && Object.hasOwn(entry.at, onlyAt)))
         problems.push(`${where}: onlyAt ${JSON.stringify(onlyAt)} must name a tier of its at`);
       if (entry.at !== undefined && !isObject(entry.at)) problems.push(`${where}: at must be { <tier>: [ events ] }`);
-      for (const [tier, log] of Object.entries(isObject(entry.at) ? entry.at : {}))
+      for (const [tier, log] of Object.entries(isObject(entry.at) ? entry.at : {})) {
+        if (!TIER_KEYS(tier))
+          problems.push(
+            `${where}: ${JSON.stringify(tier)} is not a tier of its at (${CEILING_TIERS.join(", ")}, or a size)`,
+          );
         problems.push(...logShapeProblems(`${where} at ${tier}`, log));
+      }
     }
   }
+  problems.push(...definedProblems(ceilingLogs)(file));
   return problems;
 }
 
@@ -785,13 +843,18 @@ const legacyCeilingRecords = (file) =>
 /**
  * The legacy `records` an older version held, that `head` (a table of sequences) no longer holds: each record must be
  * an event of its sequence with the same issue and reason that reaches the same value (or, for a retired case, a
- * tombstone with them). O(records) with one pass over the head's events.
+ * tombstone with them). Only a valid event holds a record, by the one predicate `valid(sequence, event)` that R3, B and
+ * R2b ask: an invalid event sets no value, so it cannot keep a record's value either. O(records) with one pass over the
+ * head's events.
  */
-export function legacyProblems(records, head) {
+export function legacyProblems(records, head, valid) {
+  if (typeof valid !== "function")
+    throw new TypeError("legacyProblems needs valid(sequence, event): the one predicate");
   const held = new Set();
   for (const [name, log] of head)
     for (const event of log)
-      if (isTombstone(event)) held.add(JSON.stringify([name, null, null, event.issue, event.reason]));
+      if (!valid(name, event)) continue;
+      else if (isTombstone(event)) held.add(JSON.stringify([name, null, null, event.issue, event.reason]));
       else if (isObject(event.to))
         for (const [measure, value] of Object.entries(event.to))
           held.add(JSON.stringify([name, measure, value, event.issue, event.reason]));

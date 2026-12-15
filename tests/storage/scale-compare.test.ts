@@ -1,10 +1,10 @@
-import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { compareReports, parseReport, recordCeilings } from "../../packages/storage/bench/scale-compare.mjs";
+import { execBounded, spawnBounded } from "../helpers/bounded-process.js";
 
 const script = fileURLToPath(new URL("../../packages/storage/bench/scale-compare.mjs", import.meta.url));
 
@@ -59,11 +59,12 @@ describe("scale-compare", () => {
   const run = (before: unknown, after: unknown, extra: string[] = []) => {
     writeFileSync(join(directory, "before.json"), JSON.stringify(before));
     writeFileSync(join(directory, "after.json"), JSON.stringify(after));
-    return spawnSync(
-      process.execPath,
-      [script, join(directory, "before.json"), join(directory, "after.json"), ...extra],
-      { encoding: "utf8" },
-    );
+    return spawnBounded(process.execPath, [
+      script,
+      join(directory, "before.json"),
+      join(directory, "after.json"),
+      ...extra,
+    ]);
   };
 
   it("passes when nothing regressed and reports fixed gates", () => {
@@ -246,6 +247,16 @@ describe("scale-compare", () => {
     expect(() => parseReport("nothing here")).toThrow(/No scale report/);
   });
 
+  // RT3-L2: a log cut off between the markers is an incomplete report, not an older log to read the tables of.
+  it("refuses a report opened and not closed, or closed and never opened, instead of reading the tables", () => {
+    const json = JSON.stringify(report(), null, 2);
+    const tables = "recall                                  1.00      2.00      2       20        200";
+    expect(() => parseReport(`=====BEGIN SCALE REPORT JSON=====\n${json.slice(0, 40)}\n${tables}`)).toThrow(
+      /opened but not closed/,
+    );
+    expect(() => parseReport(`${json}\n=====END SCALE REPORT JSON=====\n${tables}`)).toThrow(/closed but never opened/);
+  });
+
   // The two commands that write or judge files of the checkout, run as a person runs them, on a temporary git repository
   // holding a known-violations file (the history R2b reads is the repository's): output shape and exit code.
   describe("the command line", () => {
@@ -256,7 +267,7 @@ describe("scale-compare", () => {
       mkdirSync(join(root, "packages", "storage", "bench"), { recursive: true });
       writeFileSync(join(root, KNOWN), `${JSON.stringify(known, null, 2)}\n`);
       const git = (...args: string[]) =>
-        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+        execBounded("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
           cwd: root,
           stdio: "ignore",
         });
@@ -267,11 +278,13 @@ describe("scale-compare", () => {
     };
     const record = (root: string, ...extra: string[]) => {
       writeFileSync(join(directory, "report.json"), JSON.stringify(report()));
-      return spawnSync(
-        process.execPath,
-        [script, "--record-ceilings", join(directory, "report.json"), `--repo=${root}`, ...extra],
-        { encoding: "utf8" },
-      );
+      return spawnBounded(process.execPath, [
+        script,
+        "--record-ceilings",
+        join(directory, "report.json"),
+        `--repo=${root}`,
+        ...extra,
+      ]);
     };
 
     it("--record-ceilings refuses a ceiling without a reason and writes nothing, then appends the event with one", () => {
@@ -290,10 +303,10 @@ describe("scale-compare", () => {
     });
 
     it("--record-ceilings and the comparison are usage errors without their files, with one line and exit 1", () => {
-      const noReport = spawnSync(process.execPath, [script, "--record-ceilings"], { encoding: "utf8" });
+      const noReport = spawnBounded(process.execPath, [script, "--record-ceilings"]);
       expect(noReport.status).toBe(1);
       expect(noReport.stderr).toMatch(/^Usage: scale-compare.mjs --record-ceilings <report>/);
-      const oneReport = spawnSync(process.execPath, [script, join(directory, "report.json")], { encoding: "utf8" });
+      const oneReport = spawnBounded(process.execPath, [script, join(directory, "report.json")]);
       expect(oneReport.status).toBe(1);
       expect(oneReport.stderr).toMatch(/^Usage: scale-compare.mjs <before> <after>/);
     });

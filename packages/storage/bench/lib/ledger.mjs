@@ -62,9 +62,13 @@ const EVENT_KEYS = new Set(["to", "retired", "issue", "reason", "pending"]);
  * The problems of one event, none when it is valid: an object with an issue and a reason and either `to` (a table of
  * measures, each value checked by `valueProblem(measure, value)`, which returns the problem or undefined) or
  * `retired: true`, and no field it does not know. An event's `pending` is a value too, of the measure PENDING.
+ * @param {any} event
+ * @param {(measure: string, value: unknown) => string | undefined} [valueProblem]
+ * @returns {string[]}
  */
 export function eventProblems(event, valueProblem = () => undefined) {
   if (!isObject(event)) return ["not an object"];
+  /** @type {string[]} */
   const problems = [];
   for (const key of Object.keys(event)) if (!EVENT_KEYS.has(key)) problems.push(`unknown field ${JSON.stringify(key)}`);
   if (
@@ -89,15 +93,23 @@ export function eventProblems(event, valueProblem = () => undefined) {
   return problems;
 }
 
-/** Whether `event` is valid: no problem (eventProblems), the values checked by `valueProblem` when given. */
+/**
+ * Whether `event` is valid: no problem (eventProblems), the values checked by `valueProblem` when given.
+ * @param {any} event
+ * @param {(measure: string, value: unknown) => string | undefined} [valueProblem]
+ */
 export const isValid = (event, valueProblem) => eventProblems(event, valueProblem).length === 0;
 
 /**
  * B for every measure of `log`, after its last tombstone; `retired` when the last valid event is that tombstone, and that
  * event's `pending` (the mark a re-recording ends: an event without one ends it). Invalid events are skipped. One pass,
- * O(events).
+ * O(events). `valueProblem` is required: the one predicate valid(s, e) is passed in, never defaulted to a looser one.
+ * @param {unknown} log
+ * @param {(measure: string, value: unknown) => string | undefined} valueProblem
  */
 export function foldLog(log, valueProblem) {
+  if (typeof valueProblem !== "function")
+    throw new TypeError("foldLog needs valueProblem(measure, value): the values the sequence may hold");
   let values = {};
   let retired = false;
   let last;
@@ -163,7 +175,10 @@ function stated(event, measure) {
  * K by one pass over each version with a growing bit set: `known[e] &= prefix; prefix |= bit(e)`, the head being one of
  * the versions. This is the one function the check (historyProblems) and the write tool (updateLedger) ask.
  */
-export function valueConflicts(versions, head, valid = (_sequence, event) => isValid(event)) {
+export function valueConflicts(versions, head, valid) {
+  if (typeof valid !== "function")
+    throw new TypeError("valueConflicts needs valid(sequence, event): the one predicate");
+  /** @type {Array<{ sequence: string, measure: string, index: number, event: any, value: string, to: string }>} */
   const conflicts = [];
   for (const [name, log] of head) {
     const events = distinctEvents(log);
@@ -180,16 +195,19 @@ export function valueConflicts(versions, head, valid = (_sequence, event) => isV
     };
     scan(log);
     for (const { sequences } of versions) scan(sequences.get(name));
-    const checked = events.filter(({ event }) => valid(name, event));
+    const checked = events
+      .map(({ event, key }, index) => ({ event, key, index }))
+      .filter(({ event }) => valid(name, event));
     const measures = new Set([
       PENDING,
       ...checked.flatMap(({ event }) => (isTombstone(event) ? [] : Object.keys(event.to))),
     ]);
     for (const measure of measures) {
+      /** @type {Array<{ index: number, event: any, value: string }>} */
       const own = [];
-      for (const { event, key } of checked) {
+      for (const { event, index } of checked) {
         const value = stated(event, measure);
-        if (value !== undefined) own.push({ index: place.get(key), event, value });
+        if (value !== undefined) own.push({ index, event, value });
       }
       if (own.length === 0) continue;
       const last = own[own.length - 1].value;
@@ -207,7 +225,10 @@ export function valueConflicts(versions, head, valid = (_sequence, event) => isV
  * of the file. R2a: every event of a version's sequence is one of the head's (a sequence that is gone is a problem; a
  * retired one stays, as its tombstone). R2b: the maximal events of a measure agree (valueConflicts).
  */
-export function historyProblems(versions, head, valid = (_sequence, event) => isValid(event)) {
+export function historyProblems(versions, head, valid) {
+  if (typeof valid !== "function")
+    throw new TypeError("historyProblems needs valid(sequence, event): the one predicate");
+  /** @type {string[]} */
   const problems = [];
   const held = new Map([...head].map(([name, log]) => [name, new Set(distinctEvents(log).map(({ key }) => key))]));
   for (const { label, sequences } of versions)
@@ -249,6 +270,7 @@ export function logShapeProblems(name, log) {
 /**
  * R3 for the events of one log that `judged` selects (the ones no ancestor holds; every one when omitted): each must be
  * valid (eventProblems).
+ * @param {(event: any) => boolean} [judged]
  */
 export function eventsProblems(name, log, valueProblem, judged = () => true) {
   if (!Array.isArray(log)) return [];

@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": true,
+    "noImplicitAny": false,
+    "noUncheckedIndexedAccess": false,
+    "lib": ["ES2024"],
+    "types": ["node"]
+  },
+  "files": [
+    "bench/lib/ledger.mjs",
+    "bench/lib/ledger-history.mjs",
+    "bench/lib/work-gates.mjs",
+    "bench/lib/work-baseline.mjs",
+    "bench/lib/scale-gates.mjs",
+    "bench/scale-compare.mjs",
+    "bench/read-paths.bench.mjs",
+    "bench/scale.bench.mjs",
+    "../../scripts/check-work-baseline.mjs"
+  ]
+}

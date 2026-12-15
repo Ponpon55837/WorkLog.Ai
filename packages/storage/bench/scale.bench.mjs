@@ -23,6 +23,7 @@ import {
   acceptanceProblems,
   caseSetProblems,
   evaluateScale,
+  jobCaseProblems,
   jobTierProblems,
   owedTiers,
   requiredScaleItems,
@@ -43,6 +44,8 @@ const repositoryRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url
 const scaleCasesPath = join(fileURLToPath(new URL(".", import.meta.url)), "scale-cases.json");
 const knownViolationsPath = join(fileURLToPath(new URL(".", import.meta.url)), "scale-known-violations.json");
 
+const caseProblems = jobCaseProblems(process.env.GITHUB_JOB, caseFilter);
+if (caseProblems.length > 0) throw new Error(caseProblems.join("\n"));
 if (tiers.some((tier) => !["S", "M", "L"].includes(tier))) throw new Error("--tier takes S, M and L, comma separated.");
 if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
   throw new Error("--runs must be an integer of at least 3.");
@@ -717,6 +720,7 @@ async function measureTier(tier) {
     // The reads, then finalize, which writes.
     const entries = buildCases(context);
     const timedStarted = performance.now();
+    /** @type {Array<Record<string, any>>} */
     const cases = entries.map((entry) => measureCase(context, entry));
     context.stats.timedPassMs = round(performance.now() - timedStarted, 0);
     const { callCases, ...finalize } = measureFinalize(context);
@@ -755,6 +759,20 @@ async function runChild() {
   }
 }
 
+/**
+ * Whether what a measuring child sent is one of its two messages: its summary or its error.
+ * @param {unknown} message
+ * @returns {message is { type: "result", summary: unknown } | { type: "error", message: string }}
+ */
+function isChildMessage(message) {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    "type" in message &&
+    (message.type === "result" || message.type === "error")
+  );
+}
+
 function measureInChild(tier) {
   const passthrough = args.filter((argument) => !argument.startsWith("--tier=") && argument !== "--check");
   return new Promise((resolveSummary, rejectSummary) => {
@@ -764,7 +782,8 @@ function measureInChild(tier) {
     let settled = false;
     child.on("message", (message) => {
       settled = true;
-      if (message.type === "error") rejectSummary(new Error(`Tier ${tier}: ${message.message}`));
+      if (!isChildMessage(message)) rejectSummary(new Error(`Tier ${tier}: the child sent an unknown message`));
+      else if (message.type === "error") rejectSummary(new Error(`Tier ${tier}: ${message.message}`));
       else resolveSummary(message.summary);
     });
     child.on("exit", (code) => {

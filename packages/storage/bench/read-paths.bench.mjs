@@ -11,19 +11,19 @@ import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
-import { historyProblem, ledgerConflicts } from "./lib/ledger-history.mjs";
-import { LEDGER_FILES, updateLedger, workClock } from "./lib/work-gates.mjs";
+import { historyProblem } from "./lib/ledger-history.mjs";
+import { workClock } from "./lib/work-gates.mjs";
 import { databaseFiles, fixtureHash, seedDatabaseId } from "./lib/work-result.mjs";
 import {
   advanceDataRevision,
   checkAgainstLedger,
   coldDifferences,
-  engine,
   fixtureRoot,
   measureCaseWork,
   measureColdPair,
   measureWork,
   pinClock,
+  planLedgerUpdate,
   printWork,
   readBaseline,
   seedRandomUuids,
@@ -126,7 +126,7 @@ mkdirSync(betaRoot);
 
 const cachePath = process.env.WI_BENCH_CACHE ? `${process.env.WI_BENCH_CACHE}.${sessionCount}.sqlite` : undefined;
 const databasePath = join(root, "bench.sqlite");
-const cached = Boolean(cachePath && existsSync(cachePath));
+const cached = cachePath !== undefined && existsSync(cachePath);
 if (cached) {
   copyFileSync(cachePath, databasePath);
 }
@@ -306,7 +306,7 @@ function runHeavyApiClient(baseUrl, path, body, targetSessionCount, probeHealth 
         reject(new Error(`Heavy API client returned invalid output: ${output}`, { cause: error }));
       }
     });
-    child.stdin.once("error", (error) => {
+    child.stdin.once("error", (/** @type {NodeJS.ErrnoException} */ error) => {
       if (error.code !== "EPIPE") reject(error);
     });
     child.stdin.end(body);
@@ -449,7 +449,7 @@ function seedKnowledgePages(targetStore, project) {
   const database = new DatabaseSync(databasePath);
   try {
     for (const { id } of database.prepare("SELECT id FROM knowledge_pages WHERE project_id = ?").all(project.id)) {
-      sectionsCheckedAtSave(databasePath, id);
+      sectionsCheckedAtSave(databasePath, String(id));
     }
     database
       .prepare("UPDATE knowledge_pages SET sourced_through = ? WHERE project_id = ?")
@@ -491,6 +491,7 @@ function seedRecentCoveragePage(targetStore, project, projectRoot) {
          ORDER BY completed_at DESC, id DESC LIMIT 1 OFFSET 29`,
       )
       .get(project.id);
+    if (!cursor) throw new Error("The fixture has fewer than 30 Sessions to cover the Knowledge page through.");
     database
       .prepare(
         `UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ?,
@@ -2260,7 +2261,7 @@ try {
   );
   await new Promise((resolve, reject) => {
     benchmarkServer.once("error", reject);
-    benchmarkServer.listen(0, "127.0.0.1", resolve);
+    benchmarkServer.listen(0, "127.0.0.1", () => resolve(undefined));
   });
   const benchmarkAddress = benchmarkServer.address();
   if (!benchmarkAddress || typeof benchmarkAddress === "string") {
@@ -2286,7 +2287,7 @@ try {
     benchmarkApiClosed = true;
     const closeServer = (server) =>
       new Promise((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
+        server.close((error) => (error ? reject(error) : resolve(undefined)));
       });
     await closeServer(benchmarkServer);
     if (coldStartServer) await closeServer(coldStartServer);
@@ -2397,6 +2398,7 @@ try {
     // case runs under --case too, so the selected one measures what the full run measures (measureWork).
     // What a result or the seed must not see: the fixture's root, whose name is random and whose padding follows the
     // length of the temporary directory (lib/work-baseline.mjs, fixtureRoot), and the temporary directory itself.
+    /** @type {Array<[string, string]>} */
     const placeholders = [
       [root, "<root>"],
       [fixtureDirectory, "<fixture>"],
@@ -2432,7 +2434,8 @@ try {
       );
       if (differing.length > 0) process.exitCode = 1;
     }
-    if (valueOf("emit")) writeFileSync(valueOf("emit"), `${JSON.stringify({ fixture, cases: measured }, null, 2)}\n`);
+    const emitPath = valueOf("emit");
+    if (emitPath) writeFileSync(emitPath, `${JSON.stringify({ fixture, cases: measured }, null, 2)}\n`);
     if (benchmarkCaseFilter && !(benchmarkCaseFilter in cases))
       throw new Error(`No work case matched --case=${caseFilter}.`);
     if (uncounted.length > 0) {
@@ -2441,17 +2444,15 @@ try {
     const ledger = readBaseline(baselinePath);
     printWork(measured, ledger);
     if (updateMode) {
-      const updated = updateLedger(ledger, measured, {
-        reason: valueOf("reason"),
-        issue: valueOf("issue"),
-        retire: args.filter((argument) => argument.startsWith("--retire=")).map((argument) => argument.slice(9)),
+      const updated = planLedgerUpdate({
+        args,
+        repo: benchRoot,
+        ledger,
+        measured,
         clock,
-        engine: engine(),
         fixture: { fixture, sessions: sessionCount },
-        // R2b, as the history check judges it: a measure whose value events of the history leave undecided is written again.
-        conflicts: ledgerConflicts(benchRoot, LEDGER_FILES[0], ledger),
       });
-      if (updated.refusals.length > 0) {
+      if (updated.ledger === undefined) {
         for (const refusal of updated.refusals) console.error(`REFUSED ${refusal}`);
         process.exitCode = 1;
       } else {
@@ -2567,7 +2568,7 @@ try {
       const operationP90Ms = Number(operationSamples[Math.ceil(caseRuns * 0.9) - 1].toFixed(2));
       const healthP90Ms = Number(healthP90Samples[Math.ceil(caseRuns * 0.9) - 1].toFixed(2));
       const eventLoopBlockP90Ms = Number(eventLoopMaxSamples[Math.ceil(caseRuns * 0.9) - 1].toFixed(2));
-      const eventLoopBlockMaxMs = Number(eventLoopMaxSamples.at(-1).toFixed(2));
+      const eventLoopBlockMaxMs = Number(eventLoopMaxSamples[eventLoopMaxSamples.length - 1].toFixed(2));
       const eventLoopDelayP90Ms = Number(
         eventLoopP90Samples.sort((a, b) => a - b)[Math.ceil(caseRuns * 0.9) - 1].toFixed(2),
       );
@@ -2579,7 +2580,9 @@ try {
       const eventLoopLimitMs = eventLoopBlockLimitMs;
       const passed =
         healthP90Ms <= healthLimitMs &&
-        (reference ? pairedRatioP90 <= reference.ratio : operationP90Ms <= operationLimitMs) &&
+        (reference && pairedRatioP90 !== undefined
+          ? pairedRatioP90 <= reference.ratio
+          : operationP90Ms <= operationLimitMs) &&
         eventLoopBlockP90Ms <= eventLoopLimitMs;
       Object.assign(result, {
         operationMedianMs: Number(operationSamples[Math.floor(caseRuns / 2)].toFixed(2)),
