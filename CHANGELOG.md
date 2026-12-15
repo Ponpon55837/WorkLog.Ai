@@ -4,6 +4,21 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.33] - 2026-12-15
+
+[繁體中文更新說明](docs/releases/1.7.33.md).
+
+### Security
+
+- The web build tool Vite is upgraded from 8.3.8 to 8.4.2 for CVE-2026-140097 (GHSA-p4f5-76q4-ffq7), a remote code execution in the Vite dev server that is being exploited. The dev server wrote the module name of its `__vite-browser-external` and `__vite-optional-peer-dep` virtual modules into generated code without escaping, so a crafted request could run code in the dev server process when the server is reachable from the network. Some write-ups list 8.3.7 as fixed; the published 8.3.7 and 8.3.8 packages still contain the unescaped code, and 8.4.0 is the first 8.x release that escapes the names with `JSON.stringify`, the same change as 7.3.8. Installed users were not exposed: Vite is a development dependency, the App and `pnpm start` serve the built files and never start a Vite server, and `pnpm dev` binds the dev server to `127.0.0.1`. Developers who run the dev server from a checkout should update.
+
+### Changed
+
+- Development dependencies: eslint 10.17.0, eslint-plugin-vue 10.13.0, knip 6.50.0, @types/node 26.6.12, and `actions/setup-node` 7.2.0 in the workflows.
+- The desktop App's Electron is upgraded from 45.5.0 to 45.6.0.
+
+No API, MCP or schema change (schema stays 46).
+
 ## [1.7.32] - 2026-12-06
 
 [繁體中文更新說明](docs/releases/1.7.32.md).
