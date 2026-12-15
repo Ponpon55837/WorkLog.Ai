@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { fixtureRoot, measureCaseWork, measureWork } from "../../packages/storage/bench/lib/work-baseline.mjs";
-import { foldLog } from "../../packages/storage/bench/lib/ledger.mjs";
+import { conflictKey, foldLog } from "../../packages/storage/bench/lib/ledger.mjs";
 import {
   clearAppliesToCaches,
   compileAppliesTo,
@@ -28,6 +28,8 @@ import {
   phaseProblem,
   toleranceBand,
   toleranceOf,
+  isValidEvent,
+  recordCeilingMoves,
   updateLedger,
   workGrowth,
   type Ledger,
@@ -310,7 +312,7 @@ describe("known scale violations", () => {
   const ceiling = (to: Record<string, number>) => [event(to)];
   const entry = {
     gate: "growth",
-    phase: 3,
+    excuse: [event({ phase: 3 }, "listed")],
     at: { L: ceiling({ executions: 40, vmSteps: 2_000_000 }) },
   };
   const work = (vmSteps: number, statements = 40) => ({ statements, vmSteps, rows: 900 });
@@ -520,5 +522,52 @@ describe("fixture root", () => {
     } finally {
       rmSync(outer, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the conflicts R2b finds, as the writer takes them (I-M2 of the ledger card, adv-ledger3 1.6)", () => {
+  const search = { executions: 10, rows: 40, bytes: 900, vmSteps: 100_000, changes: 0, appliesToUnits: 0 };
+  const recorded = ledgerOf({ search: [event(search)] });
+  const options = { clock, engine, reason: "merged: measured again", issue };
+
+  it("appends an event for a measure inside its band when the history leaves its value undecided, and only that one", () => {
+    expect(updateLedger(recorded, { search }, options).ledger?.search).toHaveLength(1);
+    const conflicts = new Set([conflictKey("search", "vmSteps")]);
+    const written = updateLedger(recorded, { search }, { ...options, conflicts });
+    expect(written.ledger?.search?.at(-1)).toEqual(event({ vmSteps: 100_000 }, "merged: measured again"));
+    // Without a reason the event is refused, as any other.
+    expect(updateLedger(recorded, { search }, { clock, engine, conflicts }).refusals).toEqual([
+      "search: vmSteps left the band; pass --reason and --issue=#n",
+    ]);
+    // The engine's sequence is one too.
+    const meta = new Set([conflictKey("(measuredWith)", "node")]);
+    expect(updateLedger(recorded, { search }, { ...options, conflicts: meta }).ledger?.["(measuredWith)"]).toHaveLength(
+      2,
+    );
+  });
+
+  it("appends a known violation's ceiling again for the tier whose value is undecided", () => {
+    const known = {
+      hotspot: [
+        { gate: "growth", excuse: [event({ phase: 3 })], at: { L: [event({ executions: 4, vmSteps: 9_000 }, "r")] } },
+      ],
+    };
+    const tiers = () => ({ L: { statements: 4, vmSteps: 9_000 } });
+    expect(recordCeilingMoves(known, tiers, { reason: "x", issue }).knownViolations.hotspot?.[0]?.at?.L).toHaveLength(
+      1,
+    );
+    const conflicts = new Set([conflictKey("hotspot (growth) at L", "vmSteps")]);
+    const written = recordCeilingMoves(known, tiers, { reason: "decided", issue, conflicts });
+    expect(written.knownViolations.hotspot?.[0]?.at?.L?.at(-1)).toEqual(event({ vmSteps: 9_000 }, "decided"));
+  });
+
+  it("reads B without an invalid event: a band that is not one is not the tolerance", () => {
+    const widened = event({
+      ...(realLedger["(tolerance)"]![0]!.to as object),
+      vmSteps: { factor: "2", cap: 1, slack: 1 },
+    });
+    const tolerant = { ...recorded, "(tolerance)": [...realLedger["(tolerance)"]!, widened] } as Ledger;
+    expect(toleranceOf(tolerant)).toEqual(tolerance);
+    expect(isValidEvent(widened)).toBe(false);
   });
 });

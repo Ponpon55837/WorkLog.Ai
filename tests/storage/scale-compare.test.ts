@@ -114,13 +114,15 @@ describe("scale-compare", () => {
     expect(run(report(), report({ lRows: 500 })).status).toBe(1);
     expect(run(report(), report({ violations: ["growth"] })).status).toBe(1);
     expect(
-      compareReports(report(), report(), { knownViolations: { recall: [{ gate: "growth", phase: 1 }] }, phase: 1 })
-        .problems,
+      compareReports(report(), report(), {
+        knownViolations: { recall: [{ gate: "growth", excuse: [{ to: { phase: 1 }, issue: "#659", reason: "x" }] }] },
+        phase: 1,
+      }).problems,
     ).toHaveLength(1);
   });
 
   it("records a known violation's ceiling as events: none inside the band, one beyond it, each with a reason", () => {
-    const known = { recall: [{ gate: "growth", phase: 3 }] };
+    const known = { recall: [{ gate: "growth", excuse: [{ to: { phase: 3 }, issue: "#659", reason: "x" }] }] };
     const at = (result: { knownViolations: Record<string, Array<Record<string, unknown>>> }) =>
       result.knownViolations.recall?.[0]?.at;
     expect(recordCeilings(report(), known).refusals).toEqual([

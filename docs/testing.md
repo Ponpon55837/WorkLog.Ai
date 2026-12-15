@@ -350,13 +350,17 @@ pnpm run test:work          # 需要 Node 26.14.0（基準的 measuredWith）；
 
 ### 帳本：定義與規則
 
-三個檔案（`work-baseline.json`、`scale-known-violations.json`、`read-budget-known-growth.json`）都是**帳本**：一張序列表，每個序列是一份有順序、只能追加的事件記錄。事件是 `{ to: { <量值>: <數值> }, issue, reason }`（可帶 `pending: { until }`），或退場的墓碑 `{ retired: true, issue, reason }`。沒有 `from`、沒有「目前值」欄位、沒有 `renamedTo`。序列 s 的**基準值** `B(s, m)` 是最後一個墓碑之後，最後一個帶 `to[m]` 的事件的值。程式不需要的輸入也是序列：`(tolerance)`（每個量值的帶寬，改帶寬就是一個事件）、`(measuredWith)`（Node 與 SQLite 版本）、`(fixture)`（夾具雜湊與 Session 數）；`pending` 是事件上的欄位，最後一個事件決定它，之後不帶 `pending` 的事件就結束它。規模與讀取預算的上限檔是 `{ 案例: [{ gate, phase, issue, note, onlyAt?, at: { 層級: [事件] } }] }`，每個層級一份記錄，規則相同；所有層級的記錄都以墓碑結尾，這一項就退場。
+三個檔案（`work-baseline.json`、`scale-known-violations.json`、`read-budget-known-growth.json`）都是**帳本**：一張序列表，每個序列是一份有順序、只能追加的事件記錄。事件是 `{ to: { <量值>: <數值> }, issue, reason }`（可帶 `pending: { until }`），或退場的墓碑 `{ retired: true, issue, reason }`。沒有 `from`、沒有「目前值」欄位、沒有 `renamedTo`。序列 s 的**基準值** `B(s, m)` 是最後一個墓碑之後，最後一個帶 `to[m]` 的事件的值。程式不需要的輸入也是序列：`(tolerance)`（每個量值的帶寬，改帶寬就是一個事件）、`(measuredWith)`（Node 與 SQLite 版本）、`(fixture)`（夾具雜湊與 Session 數）；`pending` 是事件上的欄位，最後一個事件決定它，之後不帶 `pending` 的事件就結束它。規模與讀取預算的上限檔是 `{ 案例: [{ gate, excuse: [事件], at: { 層級: [事件] } }] }`，每個層級一份記錄，規則相同；所有層級的記錄都以墓碑結尾，這一項就退場。一項的 `phase` 與 `onlyAt?`（只在哪一層判它過期；`null` 是每一層）是 `excuse` 序列（名稱 `<案例> (<gate>)`）的量值，事件的 `issue` 與 `reason` 就是這一項豁免該門檻的理由，所以搬動階段、改層級或改理由都是一個事件，不是改欄位（I-L2）；`gate` 在每個序列的名稱裡，改它等於讓原序列消失。**事件有效性** `valid(e)` 是事件內容的純函數（有 issue 與 reason、量值型別正確、沒有不認得的欄位）；無效的事件留在檔案與歷史裡，但不參與 B（惰性），一筆有效的新事件才能更正它。
 
 三條規則，各有一個執行的地方：
 
 - **R1（公式，量測那一步）**：`|量到的 − B| ≤ w(m, B)`，兩個方向都檢查。`w` 來自 `(tolerance)`：語句數、列數、位元組、寫入列數、`appliesTo` 單位、FTS5 段數、計數列數必須完全相同；VM steps 允許 `min(2% × B, 5,000) + 50`。上限讓帶寬不隨案例變大：在既有語句裡多一次 5,000 筆 Session 的全表掃描要 15,511～20,010 VM steps，大於最寬的帶寬 5,050。`result` 與 `(fixture)` 只比相等。高於上界是回歸；低於下界是過期的基準（它會讓下一次回歸在舊值以下藏住），都失敗。上限檔以同一個公式判定，也是兩個方向（`knownCeilingProblems`）。由 `read-paths.bench.mjs --work --check`、規模基準與 `read-budgets.test.ts` 執行。
-- **R2（雙指標子序列，歷史）**：對 HEAD 的每個祖先版本 A 與每個序列 s，`log_A(s)` 是 `log_HEAD(s)` 的子序列（事件以 canonical JSON 相等）。雙指標比對，每個序列與版本 O(|A| + |HEAD|)；版本取檔案的相異 blob（`git rev-list --full-history`，一次 `git cat-file --batch`），總成本 O(D × S)（D 個相異版本、S 個序列）。不選基準，所以提交怎麼切、merge 怎麼解、squash 或分次 push 都不改變判定。證明：HEAD 與任一祖先不同的值，是它的記錄的最後一個事件，而這個事件是任何祖先都沒有的；能讓值改變的只有追加，追加的事件必須帶 issue 與 reason（R3），所以每次改值都留下理由。由 `scripts/check-work-baseline.mjs` 執行。
-- **R3（形狀）**：HEAD 是合法 JSON；量值有型別（計數是非負整數、`result` 與 `fixture` 是 32 位十六進位雜湊、Node 與 SQLite 是字串、帶寬是 `{ factor, cap, slack }`）；每個事件有 issue 與 reason；同一份記錄內沒有兩個相等的事件，所以舊事件的複本不能再授權同一個值。一趟 O(事件數)。
+- **R2（歷史，兩條式子）**：歷史是一張 DAG，不是一條線；兩個分支各自追加的事件之間本來沒有先後，把它們排成一條線時，排法不該決定值。有約束力的只有「誰寫的時候已經看得到誰」：每個版本的每個序列先取相異事件的投影（留第一次出現）；`K(e)` 是所有含 e 的祖先版本與 HEAD 中、排在 e 之前的事件的交集，e 寫下時「已知」的事件；r ∈ K(e) 時 e 蓋過 r。
+  - **R2a（保存，集合包含）**：`∀ 祖先 A, ∀ s：事件集合(log_A(s)) ⊆ 事件集合(log_HEAD(s))`（事件以 canonical JSON 相等）。事件不能被刪、被換，序列不能消失（退場的序列留著它的墓碑）。每個版本一個雜湊集合，O(|A|)。
+  - **R2b（定論，極大元同值）**：`E_m` 是 HEAD 中有效且帶量值 m（或是墓碑，值記為「退場」）的事件；對每個 s、m，`E_m` 中沒有被 `E_m` 的任何事件蓋過的事件（極大的），值都等於 `B(s, m)`。K 用已知演算法：位元集的前綴交集，每個版本掃一遍，`known[e] &= prefix; prefix |= bit(e)`；成本 O(D × S × ⌈n/64⌉)（n 是一個序列的事件數，小於 64 時就是 O(D × S)）。版本取檔案的相異 blob（`git rev-list --full-history`，一次 `git cat-file --batch`）。不選基準，所以提交怎麼切、merge 怎麼解、squash 或分次 push 都不改變判定。
+  - **證明（授權）**：HEAD 綠，且某祖先 A 的 `B_A(m) ≠ B_HEAD(m)`，則存在 HEAD 的有效事件 e\*，它不在 A 裡、值等於 `B_HEAD(m)`，而且 A 最後一個帶 m 的事件 r_A ∈ K(e\*)。因為 r_A 的值不等於 B，R2b 要求它不是極大的，沿「蓋過」往上到某個極大事件 e\*（值等於 B）；若 e\* 在 A 裡，A 中 r_A 就排在 e\* 之前，與「r_A 是 A 最後一個 m 事件」矛盾。意思是：值和任何祖先不同時，授權它的是祖先沒有的事件，而且它每一次出現都排在祖先的定論之後；貼舊事件、對調舊事件都做不出這樣的事件。由 `scripts/check-work-baseline.mjs` 執行，`valueConflicts`（`lib/ledger.mjs`）是檢查腳本與寫入工具共用的同一個函式。
+  - 兩個分支把同一個量值動到不同的值，merge 之後不管事件排成哪個順序，兩筆事件都沒有蓋過對方，R2b 就是紅的；補一筆新事件寫下這個值（`--update-baseline` 會寫），它在 HEAD 之前的全部事件都是已知，成為唯一的極大事件，即綠。只有一邊改、兩邊末態相同、一邊包含另一邊、或兩邊動不同的量值，都不需要多餘的事件。
+- **R3（形狀）**：HEAD 是合法 JSON，表的形狀正確；每份記錄是非空、事件兩兩相異的清單，所以舊事件的複本不能再授權同一個值；每個有帶寬的量值都有 B；**任何祖先都沒有的事件必須有效**（量值有型別：計數是非負整數、`result` 與 `fixture` 是 32 位十六進位雜湊、Node 與 SQLite 是字串、帶寬是 `{ factor, cap, slack }`，每個事件有 issue 與 reason）。已經進了歷史的格式錯誤事件不再被判（它惰性，不參與 B），更正一律是追加一個有效事件，不是原地改正。bench 端的 `readLedger` 與 `readKnownViolations` 只判檔案層級的形狀與完整度，不因單筆無效事件拒讀。一趟 O(事件數)。
 
 ### 保證的範圍與前提
 
@@ -364,6 +368,7 @@ pnpm run test:work          # 需要 Node 26.14.0（基準的 measuredWith）；
 
 - **不是淺 clone**。`git rev-parse --is-shallow-repository` 為真時檢查直接失敗（祖先不在，無法判定）；CI 的 `Storage (Node 26)` 用 `fetch-depth: 0`。
 - **`main` 與整合分支不 force push**。歷史被改寫，R2 能比對的祖先就少了。
+- **`valid` 是帳本語意的一部分**：放寬它會讓原本惰性的事件生效，收緊它會讓事件變成惰性，B 與完整度檢查隨之改變。改 `valid`（`lib/work-gates.mjs` 的 `eventValueProblem` 與 `lib/ledger.mjs` 的 `eventProblems`）要當成帳本變更審。
 - **PR 檢查是必要檢查**（包含 `Storage (Node 26)`）。
 - 帳本檔衝突的 PR 沒有 GitHub 的合成 merge，所以不會跑 CI：這是盲點，衝突解掉之後才有檢查。
 - 規模基準的上限：M 級（約 3 分鐘，單一 runner，比 PR 上最長的腿短）在 PR 與分支 push 跑；L 級（約 20 分鐘，比 PR 的最長腿長）只在整合分支的 push 與每晚排程跑（取捨 b 只對 L 級成立）；讀取預算的上限由 vitest 跑，PR 上有。
@@ -379,9 +384,9 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 
 `--update-baseline`（`lib/work-gates.mjs` 的 `updateLedger`）只追加檔案缺的事件：量值在帶寬內不寫，所以小幅變動不會累積成漂移；超出帶寬的量值寫成 `{ to: { 量值: 新值 }, issue, reason }`。`--case` 照完整順序跑所有案例，只寫入選中的案例。上限用 `scale-compare.mjs --record-ceilings <報告>` 追加（`recordCeilingMoves`），規則相同；上限項要退場時手動在每個層級的記錄結尾追加 `{ "retired": true, "issue": "...", "reason": "..." }`。
 
-**失敗時的救法**：只能追加，不能改或刪事件。R2 的失敗訊息指出哪個序列的哪個事件在 HEAD 不見了或順序換了，把它放回原位即可。`git revert` 一個新增了記錄的提交會讓檢查變紅（記錄被拿掉了），要把記錄補回去。一個**貼了重複事件**的版本一旦進了歷史，任何合法的 HEAD 都不可能是它的超序列（R3 不允許重複，R2 要求它是子序列），只有 rebase 或 squash 能把那個版本移出歷史。
+**失敗時的救法**：只能追加，不能改或刪事件；任何紅燈都能用追加的提交修回綠。構造法只有一個：把祖先有而 HEAD 沒有的事件補回去（位置不限）、刪掉 HEAD 裡後面的重複、再對每個仍紅的序列追加一筆新事件寫下實測值（要退場就寫墓碑）。R2a 的訊息指出哪個序列的哪個事件在 HEAD 不見了，R2b 的訊息指出哪個序列的哪個量值有互不知道對方的事件。`git revert` 一個新增了記錄的提交會讓檢查變紅（記錄被拿掉了），要把記錄補回去。一個**貼了重複事件**的版本、一筆**格式錯誤**的事件、或兩個祖先**排法相反**（`[x, y]` 與 `[y, x]`）進了歷史也一樣：重複只要刪掉後面那份；格式錯誤的事件留著（它惰性），追加一個有效的更正事件；排法相反的兩筆事件，追加一筆新事件寫下值（動不同量值時不必）。代價要明講：一筆推進整合線的錯字事件會永遠留在檔案裡。
 
-**merge 衝突的固定解法**：目標分支的事件在前，被 merge 進來的分支的事件在後，各自保持自己的順序；若 B 變了、兩邊的值互相不符，重新量一次，再追加一個 merge 事件。這樣兩邊的版本都仍是 HEAD 的子序列。
+**merge 衝突的固定解法**：兩邊的事件隨便排（兩邊的每一筆都要留著），然後跑一次 `--update-baseline`（或 `--record-ceilings`）：兩邊把同一個量值動到不同的值時，工具即使實測落在帶寬內也追加一筆事件寫下實測值；它和檢查腳本用同一個衝突函式，進行中的 merge 也把 `MERGE_HEAD` 的祖先算進去。淺 clone 不能跑這一步（祖先不在）。
 
 ### 冷路徑的量測定義與真相來源
 
@@ -389,7 +394,7 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 
 ### 成本、epoch 與舊格式
 
-整個檢查的成本是 R2 的 O(D × S) 加一次 JSON 解析，本機實測見實作報告；`fetch-depth: 0` 的 clone 成本是它的固定開銷。**epoch** 是第一次把檔案存成帳本格式、而它的所有父提交都不是的提交。任何 epoch 的舊格式祖先（`git rev-list <epoch>`）忽略；其他舊格式版本（例如遷移前分出去、遷移後才 merge 的分支，N-M5）會被轉換：每一筆舊記錄的 issue、reason 與 `to[量值]` 必須是 HEAD 記錄裡的事件（`legacyProblems`），否則取走整合線的檔案就丟了那個分支的記錄。
+整個檢查的成本是 R2 的 O(D × S × ⌈n/64⌉) 加一次 JSON 解析，本機實測見實作報告；`fetch-depth: 0` 的 clone 成本是它的固定開銷。**epoch** 是寫死在 `scripts/check-work-baseline.mjs` 的一個提交（`LEDGER_EPOCH`，把三個檔案遷成帳本格式的那個），不是從歷史推導的：只有「A 是 epoch 的祖先」的舊格式版本（`git rev-list <epoch>`）才忽略。曾經的動態判定（任何「是帳本格式、父提交都不是」的提交）讓卡分支用一個先拿走整合線帳本檔的提交自造 epoch，把自己更早的記錄一併豁免（E3）。倉庫沒有這個提交（例如 squash 之後）時沒有任何版本被忽略，每個舊格式版本都走下面的轉換，遷移保留了每筆記錄，所以仍然通過；其他舊格式版本（例如遷移前分出去、遷移後才 merge 的分支，N-M5）會被轉換：每一筆舊記錄的 issue、reason 與 `to[量值]` 必須是 HEAD 記錄裡的事件（`legacyProblems`），否則取走整合線的檔案就丟了那個分支的記錄。
 
 ### 冷路徑
 
@@ -401,7 +406,7 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 | --- | --- | --- |
 | `read-paths` 讀取路徑 p90 上限 | 102 個案例 | 9 個（5 個重操作、3 個 MCP runtime、`knowledgeCandidateOverlaps`），另有 2 個 finalize 交易上限 |
 | `read-paths` 工作量基準 | 無 | 107 個案例（4 個 pending，期限 1.8.0，只能低於、不能高於容差）；`exec`、探針外準備的語句與 node:sqlite 其他不經過語句的路判失敗；含寫入列數與 FTS5 段數；`--case` 與完整執行量到相同的數字 |
-| 基準與上限的變更記錄 | 無 | 三個檔案都是帳本（只能追加的事件記錄）：HEAD 通過 R3 的形狀檢查，且每個祖先版本的每份記錄都是 HEAD 記錄的子序列（R2，雙指標，O(D × S)；`check-work-baseline.mjs`）；量到的值對基準值判兩個方向（R1） |
+| 基準與上限的變更記錄 | 無 | 三個檔案都是帳本（只能追加的事件記錄）：HEAD 通過 R3 的形狀檢查，每個祖先版本的每筆事件都留在 HEAD（R2a，集合包含），且沒有被後來的事件蓋過的事件同值（R2b，位元集前綴交集，O(D × S × ⌈n/64⌉)；`check-work-baseline.mjs`）；量到的值對基準值判兩個方向（R1） |
 | 規模基準成長比 | p90 毫秒比（M/S 2 倍、L/S 3 倍、2 ms 下限） | 語句數 ≤ S ＋ 2，VM steps ≤ 1.25 × S ＋ 500 |
 | 規模基準已知違規 | 以名稱豁免 | 名稱加階段（階段結束即失敗）加最大層級的記錄上限（基準容差） |
 | `scale-compare` 前後比較 | p90 ≤ 1.25 × max(前, 2 ms) | 同一層級是同一份資料，用基準容差：語句數與列數相同、VM steps ≤ 前 ＋ min(2%, 5,000) ＋ 50（finalize 仍比 p90） |
@@ -465,7 +470,7 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
    格式是語句數／列數／VM steps，取第 1 個樣本。交易在三級都是 82 列、10,255 VM steps（另有 57 條語句、回傳 18 列）；「其餘」從 L batch 1 起不含交易（`statementsSince`），之前的 71／33／10,731、10,791、10,971 是含交易的數字，減去交易正好是上面這一列（L 由此推得，CI 的 L 級量測核對）。L 級整個呼叫約 9.4 秒，幾乎都在 late Sessions。
    **量測（2026-12-08，本機 Node 26.14.0，S 與 M 各 8 個樣本）**：改前 S 10,851、M 33,381 VM steps（M 約 3.1 倍，列數都是 29）。成長來自 `notNeededByActorSession`：它找本 Session 自己做過的未結項轉換，`outstanding_item_events.actor_session_id` 沒有索引，交易內掃整張表。migration 63 加上部分索引 `idx_outstanding_item_events_actor`（只含 Agent 從 `pending` 移出的轉換，`NAMED_READ_INDEXES` 指名），兩條讀取改由它驅動後，S 與 M 都是 3,307 VM steps、29 列，WAL frame 31–48，交易 p90 5.23／6.67 ms。同一輪的「提交後」時間 S 約 45 ms、M 約 500 ms，不在交易內，也不在這道門檻內。同一次修改的 migration 63 也刪掉 `sessions` 的兩個前綴索引（`tests/storage/index-prefix-redundancy.test.ts`）：Session 的 INSERT 由 904 降到 890 VM steps（每個索引一次插入約 7 步），每筆 finalize 的 WAL frame 在相同樣本上都少 2 個（S 平均 38.9 → 36.9，M 39.3 → 36.9；頁面 4,096 位元組，每個 frame 4,120 位元組，每次少 8,240 位元組），寫入列數不變（索引項目不算 `total_changes`）。
    **慢尾定性（2026-12-08，結論 c，門檻不變）**：CI 上 L 級交易 p90 偶爾到 102／118 ms（run 47347843155，`874961ee`），中位數仍約 9 ms。Scale bench 歷來約 120 次 L 執行中，L 超過 50 ms 的有 2 次（另一次 81.7 ms），S 級（中位數約 3 ms）也有 5 次（63–184 ms），其中一次在 Phase 1 剛開始的 `40fec88a`。本機 Node 26.14.0 上，base（`2fb14061`，本節 CI 基準）與 head（`1e44fa33`）的 L 級配對量測各 2 輪、順序交替、每輪 40 次：沒有任何樣本超過 19 ms，自動 checkpoint 在 COMMIT 內只多 2–4 ms；而且 S 級（含讀取案例）的 15 個計時樣本從 WAL frame 90 寫到 709，L 級第一次 checkpoint 落在第 19（head）或第 28（base）個樣本，計時窗內都沒有 checkpoint，所以 checkpoint 不是慢尾的原因。同一台機器上另開一個持續寫大檔並 fsync 的行程時，S 級 COMMIT 的 p90 從約 1 ms 變成 104–304 ms，最慢 1.2 s，交易本體不變，中位數幾乎不動，與 CI 上的形狀相同：慢尾是 COMMIT 的 fsync 卡在執行器的磁碟競爭，不是 finalize 的工作量。工作量方面，head 比 base 每次多寫 1 列（戳記觸發器）、VM 步數多 1.1 %（151,723 → 153,472）、WAL 位元組多約 29 %（`sessions` 由 8 個索引增為 14 個），交易中位數約 1.3 倍（6.3–7.1 → 8.4–9.0 ms）。原因明確，也不是慢尾的來源。50 ms 門檻與失敗後重量一次的規則都不變；改成配對比值需要另開議題。（兩條規則後來都由上面的工作量門檻取代。）提交後的提示掃描在 L 級每次約 8–10 秒（base 與 head 相同），不在這個門檻內，留給階段 3 的 `page_freshness`。
-5. **已知違規**：`packages/storage/bench/scale-known-violations.json` 列出今天就會違反某個門檻的案例，每項帶階段與 issue。名單內的案例只回報、不失敗；不在名單內的案例違反門檻會失敗；名單內的案例已經通過該門檻時也會失敗，要求同一個提交在該項每個層級的記錄結尾追加墓碑事件（`retired: true`，見「調整基準」），不是把它從檔案刪掉。列數、計數列數、預算與工作成長門檻都是確定的，一次通過就算過期；成長項目也不因同一案例還有列數或計數列數項目而略過過期檢查（countwork 串流原本在計時成長門檻上加的這個略過，整合時隨確定的工作成長門檻移除，所以沒有需要界定的略過範圍）；寫入門檻（#659 Phase 1 D3 起）也是工作量，同樣一次通過就算過期。名單帶 `onlyAt: "L"` 的項目只在 L 級檢查是否過期（M 級不判它過期）。改成工作成長時新露出的案例（Session 列表三種、`agentReads.list`、`knowledge.list`、`candidates.context`、`timeline (year)`）已列入名單，階段 3。階段 3 結束時名單應為空。名單內的成長、列數與預算項目仍有上限：`at[層級]` 記錄該案例在 M 與 L 的工作，只記它的門檻比對的量值（成長：語句數與 VM steps；列數：列數；計數列數：`aggregatedRows`；預算：列數與位元組；預算的計數由計數列數門檻與它的上限約束），同一級的執行超出基準容差就失敗（`lib/work-gates.mjs` 的 `knownCeilingProblems`），所以名單內的案例不能再多成長一倍而仍判為 `known`。上限用 `node packages/storage/bench/scale-compare.mjs --record-ceilings <報告>` 寫入：容差內的變動不寫，超出容差的提高或降低都要 `--reason` 與 `--issue`，追加成該項該層級的事件；CI 用與工作量基準相同的歷史檢查比對上限，手改上限而不是追加事件就失敗（R2）（見「讀取工作量」的「調整基準」）。每項的 `phase` 若早於目前階段（`lib/work-gates.mjs` 的 `CURRENT_PHASE`，目前是 1）就失敗，結束一個階段的提交要調高它；`phase` 必須是不超過 `LAST_PHASE`（5，重新設計的最後一個階段）的整數，否則 R3 拒絕：寫了更大的階段，這一項永遠不會到期。
+5. **已知違規**：`packages/storage/bench/scale-known-violations.json` 列出今天就會違反某個門檻的案例，每項帶階段（`excuse` 序列）與 issue。名單內的案例只回報、不失敗；不在名單內的案例違反門檻會失敗；名單內的案例已經通過該門檻時也會失敗，要求同一個提交在該項每個層級的記錄結尾追加墓碑事件（`retired: true`，見「調整基準」），不是把它從檔案刪掉。列數、計數列數、預算與工作成長門檻都是確定的，一次通過就算過期；成長項目也不因同一案例還有列數或計數列數項目而略過過期檢查（countwork 串流原本在計時成長門檻上加的這個略過，整合時隨確定的工作成長門檻移除，所以沒有需要界定的略過範圍）；寫入門檻（#659 Phase 1 D3 起）也是工作量，同樣一次通過就算過期。名單的 `excuse` 帶 `onlyAt: "L"` 的項目只在 L 級檢查是否過期（M 級不判它過期）。改成工作成長時新露出的案例（Session 列表三種、`agentReads.list`、`knowledge.list`、`candidates.context`、`timeline (year)`）已列入名單，階段 3。階段 3 結束時名單應為空。名單內的成長、列數與預算項目仍有上限：`at[層級]` 記錄該案例在 M 與 L 的工作，只記它的門檻比對的量值（成長：語句數與 VM steps；列數：列數；計數列數：`aggregatedRows`；預算：列數與位元組；預算的計數由計數列數門檻與它的上限約束），同一級的執行超出基準容差就失敗（`lib/work-gates.mjs` 的 `knownCeilingProblems`），所以名單內的案例不能再多成長一倍而仍判為 `known`。上限用 `node packages/storage/bench/scale-compare.mjs --record-ceilings <報告>` 寫入：容差內的變動不寫，超出容差的提高或降低都要 `--reason` 與 `--issue`，追加成該項該層級的事件；CI 用與工作量基準相同的歷史檢查比對上限，手改上限而不是追加事件就失敗（R2）（見「讀取工作量」的「調整基準」）。每項的 `phase`（`excuse` 序列的 B）若早於目前階段（`lib/work-gates.mjs` 的 `CURRENT_PHASE`，目前是 1）就失敗，結束一個階段的提交要調高它；`phase` 必須是不超過 `LAST_PHASE`（5，重新設計的最後一個階段）的整數，否則那個事件無效（惰性），這一項沒有階段而失敗：寫了更大的階段，這一項永遠不會到期。
 
 每個案例每條門檻的判定與所依規則寫在 JSON 報告的 `verdicts`（`pass`、`fail`、`known` 列在名單內、`not-applied`、`exempt`），結尾印出各判定的數量。列數成長公式不套用在有 `READ_BUDGETS` 的案例（由預算門檻判定）；公式在這種案例上不成立時判為 `exempt`，列在報告的 `exempted` 並印出 `exempt by budget:`，不算通過。名單裡的列數違規因為案例加了預算而不再出現時，失敗訊息寫的是「被預算豁免，不是修好」，`scale-compare` 也把它列成 `exempted, not fixed`，與真正通過規則的 `fixed` 分開計數。工作成長門檻與工作量基準沒有預算豁免；基準唯一的例外是 `pending`。
 

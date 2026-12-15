@@ -6,20 +6,43 @@ export type LedgerEvent = {
   pending?: { until: string };
 };
 export type Sequences = Map<string, LedgerEvent[]>;
+export type ValueProblem = (measure: string, value: unknown) => string | undefined;
+export type LedgerConflict = {
+  sequence: string;
+  measure: string;
+  index: number;
+  event: unknown;
+  value: string;
+  to: string;
+};
 export declare function canonical(value: unknown): string;
 export declare function isTombstone(event: unknown): boolean;
-export declare function foldLog(log: unknown): {
+export declare function eventProblems(event: unknown, valueProblem?: ValueProblem): string[];
+export declare function isValid(event: unknown, valueProblem?: ValueProblem): boolean;
+export declare function foldLog(
+  log: unknown,
+  valueProblem?: ValueProblem,
+): {
   values: Record<string, any>;
   retired: boolean;
   pending?: { until: string; reason: string; issue: string };
 };
-export declare function firstMissing(small: unknown[], big: unknown[]): number;
-export declare function logProblems(
-  name: string,
-  log: unknown,
-  valueProblem: (measure: string, value: unknown) => string | undefined,
-): string[];
+export declare function conflictKey(sequence: string, measure: string): string;
+export declare function valueConflicts(
+  versions: Array<{ label: string; sequences: Sequences }>,
+  head: Sequences,
+  valid?: (event: unknown) => boolean,
+): LedgerConflict[];
 export declare function historyProblems(
   versions: Array<{ label: string; sequences: Sequences }>,
   head: Sequences,
+  valid?: (event: unknown) => boolean,
 ): string[];
+export declare function logShapeProblems(name: string, log: unknown): string[];
+export declare function eventsProblems(
+  name: string,
+  log: unknown,
+  valueProblem?: ValueProblem,
+  judged?: (event: unknown) => boolean,
+): string[];
+export declare function logProblems(name: string, log: unknown, valueProblem?: ValueProblem): string[];

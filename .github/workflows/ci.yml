@@ -274,10 +274,11 @@ jobs:
 
       # work-baseline.json, scale-known-violations.json and read-budget-known-growth.json are ledgers: tables of
       # sequences, each an ordered, append-only log of events (scripts/check-work-baseline.mjs, docs/testing.md). The
-      # head's logs must be well formed, and every ancestor version's log must be a subsequence of the head's, so a value
-      # moves only with an event the history did not have. No base is chosen: the same check runs for every event, branch
-      # and merge shape, from the whole history (a shallow clone fails). What the run measures against the last event of
-      # each log (R1) is the bench steps above and in the scale workflow.
+      # head's logs must be well formed, every event of every ancestor version must be in the head (R2a), and the events no
+      # later event was written knowing must agree on the value (R2b), so a value moves only with an event the history did
+      # not have. No base is chosen: the same check runs for every event, branch and merge shape, from the whole history
+      # (a shallow clone fails). What the run measures against the last event of each log (R1) is the bench steps above and
+      # in the scale workflow.
       - name: Work ledgers hold every earlier event
         run: node scripts/check-work-baseline.mjs
 

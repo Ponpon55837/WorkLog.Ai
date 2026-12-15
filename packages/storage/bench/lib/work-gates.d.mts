@@ -1,4 +1,5 @@
 import type { LedgerEvent, Sequences } from "./ledger.mjs";
+import type { foldLog } from "./ledger.mjs";
 
 export interface WorkValues {
   executions?: number;
@@ -26,6 +27,8 @@ export declare const CURRENT_PHASE: number;
 export declare const LAST_PHASE: number;
 export declare function phaseProblem(phase: unknown): string | undefined;
 export declare function phaseEnded(phase: unknown): string | undefined;
+export declare const fold: (log: unknown) => ReturnType<typeof foldLog>;
+export declare function isValidEvent(event: unknown): boolean;
 export declare const GROWTH: { executionsSlack: number; vmFactor: number; vmSlack: number };
 export declare const BASELINE_MEASURES: Array<keyof WorkValues>;
 export declare const WORK_MEASURES: Array<keyof WorkValues>;
@@ -69,6 +72,7 @@ export declare function updateLedger(
     clock: WorkClock;
     engine: { node: string; sqlite: string };
     fixture?: { fixture: string; sessions: number };
+    conflicts?: Set<string>;
   },
 ): { refusals: string[]; ledger?: Ledger };
 export interface ScaleWork {
@@ -80,13 +84,12 @@ export interface ScaleWork {
 }
 export interface KnownScaleViolation {
   gate: string;
-  phase: number;
-  issue?: string;
-  note?: string;
-  onlyAt?: string;
+  /** The entry's phase and `onlyAt` tier as events; their `issue` and `reason` say why the gate is excused. */
+  excuse: LedgerEvent[];
   at?: Record<string, LedgerEvent[]>;
 }
 export type KnownViolations = Record<string, KnownScaleViolation[]>;
+export declare function scopeOf(entry: unknown): { phase: number | undefined; onlyAt: string | undefined };
 export declare const CEILING_MEASURES: Record<string, Array<[keyof ScaleWork, keyof WorkValues]>>;
 export declare function liveViolations(known: KnownViolations): KnownViolations;
 export declare function ceilingOf(entry: KnownScaleViolation, tier: string): ScaleWork | undefined;
@@ -100,7 +103,7 @@ export declare function knownCeilingProblems(
 export declare function recordCeilingMoves(
   known: KnownViolations,
   tiers: (name: string, entry: KnownScaleViolation) => Record<string, ScaleWork>,
-  options?: { reason?: string; issue?: string },
+  options?: { reason?: string; issue?: string; conflicts?: Set<string> },
   tolerance?: Tolerance,
 ): { knownViolations: KnownViolations; refusals: string[] };
 export declare function legacyProblems(
@@ -118,6 +121,7 @@ export interface LedgerFile {
   path: string;
   sequences: (file: unknown) => Sequences;
   problems: (file: unknown) => string[];
+  newEventProblems: (file: unknown, isOld: (sequence: string, event: unknown) => boolean) => string[];
   isLegacy: (file: unknown) => boolean;
   legacyRecords: (file: unknown) => Parameters<typeof legacyProblems>[0];
 }

@@ -4,19 +4,34 @@
 //
 //   event  = { to: { <measure>: <value>, ... }, issue, reason }   the measures that left their band, or a new sequence's all
 //          | { retired: true, issue, reason }                     the tombstone: the sequence ends here
-//   B(s,m) = the `to[m]` of the last event of log(s) that has m, after the last tombstone
+//   valid(e)  the event is well formed (eventProblems): a pure function of its content. An invalid event is inert: it
+//             is in the file and in the history, but it sets no value.
+//   B(s,m) = the `to[m]` of the last valid event of log(s) that has m, after the last valid tombstone
 //
-// The three rules a ledger is held to, and what each costs:
+// A log is written along a history that is a DAG, not a line: two branches append to one log without knowing each
+// other, and a merge has to put their events in some order. The order is not the information. What a later event may
+// rely on is what its writer could see, so the ledger keeps exactly that, from the versions the history already holds.
+// Each version of a log is projected to its distinct events (the first occurrence of each, equal as canonical JSON).
 //
-//   R1  |measured(s, m) - B(s, m)| <= w(m, B)       a formula, in both directions (lib/work-gates.mjs, compareToLedger)
-//   R2  for every ancestor version A, every s:       the two-pointer subsequence match (isSubsequence), O(|A| + |H|)
-//       log_A(s) is a subsequence of log_HEAD(s)     per sequence and version (historyProblems)
-//   R3  every log is well formed                     one pass, O(events) (logProblems)
+//   K(e)  = the intersection over every version V that holds e (the ancestors and the head) of the events V lists
+//           before e: what was known when e was written. e covers r when r is in K(e).
+//   E_m   = the valid events of the head that have the measure m, and its tombstones (their value for m is "gone").
 //
-// R2 is what makes the value of a sequence move only with an event the history did not have: if log_A is a subsequence
-// of log_H and B_H(m) differs from B_A(m), the last event of log_H that has m is not one of A's, because A's last such
-// event could only be matched at or before it. R3's "no two events of a log are equal" is what stops that event from
-// being a copy of an old one.
+// The three rules a ledger is held to, and what each costs (n events in one log, D distinct versions, S sequences):
+//
+//   R1   |measured(s, m) - B(s, m)| <= w(m, B)      a formula, in both directions (lib/work-gates.mjs, compareToLedger)
+//   R2a  for every ancestor A, every s: set(log_A(s)) is a subset of set(log_HEAD(s))
+//        no event is removed or replaced, and no sequence vanishes; a hash set per version, O(|A|).
+//   R2b  for every s, m: each event of E_m that no event of E_m covers has the value B(s, m)
+//        the maximal events agree. K(e) is the prefix intersection of bit sets (valueConflicts), O(D x S x ceil(n/64)).
+//   R3   the head is well formed (logShapeProblems, eventsProblems): a non-empty list of distinct events, and every
+//        event no ancestor holds is valid. A malformed event stays in the history, inert, until an event corrects it.
+//
+// R2a and R2b together are what make a value move only with an event the history did not have: if B_HEAD(m) differs from
+// the B_A(m) of an ancestor, A's last event with m has a value other than B, so some event of E_m covers it (R2b),
+// and the covering event is one that A does not have (it would otherwise precede A's last one). Branches that moved the
+// same measure to different values leave two events that cover each other nowhere; the merge is red until one more event
+// states the value (the write tool appends it, `updateLedger`), and that event covers both.
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** `value` as JSON with every object's keys sorted, so two events with the same content are the same text. */
@@ -34,22 +49,58 @@ export function canonical(value) {
 
 export const isTombstone = (event) => isObject(event) && event.retired === true;
 
+const ISSUE = /^#\d+$/;
+const EVENT_KEYS = new Set(["to", "retired", "issue", "reason", "pending"]);
+
 /**
- * B for every measure of `log`, after its last tombstone; `retired` when the last event is that tombstone, and the
- * last event's `pending` (the mark a re-recording ends: an event without one ends it). One pass, O(events).
+ * The problems of one event, none when it is valid: an object with an issue and a reason and either `to` (a table of
+ * measures, each value checked by `valueProblem(measure, value)`, which returns the problem or undefined) or
+ * `retired: true`, and no field it does not know.
  */
-export function foldLog(log) {
+export function eventProblems(event, valueProblem = () => undefined) {
+  if (!isObject(event)) return ["not an object"];
+  const problems = [];
+  for (const key of Object.keys(event)) if (!EVENT_KEYS.has(key)) problems.push(`unknown field ${JSON.stringify(key)}`);
+  if (
+    typeof event.issue !== "string" ||
+    !ISSUE.test(event.issue) ||
+    typeof event.reason !== "string" ||
+    event.reason.trim() === ""
+  )
+    problems.push(`needs an issue ("#n") and a reason`);
+  if (isTombstone(event)) {
+    if ("to" in event || "pending" in event) problems.push("a tombstone has no to and no pending");
+  } else if (!isObject(event.to)) problems.push(`needs "to" (a table of measures) or retired: true`);
+  else {
+    if (Object.keys(event.to).length === 0 && event.pending === undefined) problems.push("to is empty");
+    for (const [measure, value] of Object.entries(event.to)) {
+      const problem = valueProblem(measure, value);
+      if (problem) problems.push(`${measure} ${problem}`);
+    }
+  }
+  return problems;
+}
+
+/** Whether `event` is valid: no problem (eventProblems), the values checked by `valueProblem` when given. */
+export const isValid = (event, valueProblem) => eventProblems(event, valueProblem).length === 0;
+
+/**
+ * B for every measure of `log`, after its last tombstone; `retired` when the last valid event is that tombstone, and that
+ * event's `pending` (the mark a re-recording ends: an event without one ends it). Invalid events are skipped. One pass,
+ * O(events).
+ */
+export function foldLog(log, valueProblem) {
   let values = {};
   let retired = false;
   let last;
   for (const event of Array.isArray(log) ? log : []) {
-    if (!isObject(event)) continue;
+    if (!isValid(event, valueProblem)) continue;
     if (isTombstone(event)) {
       values = {};
       retired = true;
     } else {
       retired = false;
-      if (isObject(event.to)) Object.assign(values, event.to);
+      Object.assign(values, event.to);
     }
     last = event;
   }
@@ -58,87 +109,125 @@ export function foldLog(log) {
   return { values, retired, pending };
 }
 
-/**
- * The position in `small` of the first event that `big` does not hold in the same order, or -1 when `small` is a
- * subsequence of `big` (events equal as canonical JSON): two pointers, O(|small| + |big|).
- */
-export function firstMissing(small, big) {
-  const wanted = big.map(canonical);
-  let at = 0;
-  for (let index = 0; index < small.length; index += 1) {
-    const key = canonical(small[index]);
-    while (at < wanted.length && wanted[at] !== key) at += 1;
-    if (at === wanted.length) return index;
-    at += 1;
+/** The events of `log` that are objects, the first occurrence of each (equal as canonical JSON), with their canonical text. */
+function distinctEvents(log) {
+  const seen = new Set();
+  const out = [];
+  for (const event of Array.isArray(log) ? log : []) {
+    const key = canonical(event);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ event, key });
   }
-  return -1;
+  return out;
 }
 
-const ISSUE = /^#\d+$/;
-const EVENT_KEYS = new Set(["to", "retired", "issue", "reason", "pending"]);
+const GONE = "gone";
+
+/** The key of a (sequence, measure) pair: what a write tool looks up in the set of `valueConflicts`' pairs. */
+export const conflictKey = (sequence, measure) => `${sequence}|${measure}`;
 
 /**
- * R3 for one log: a non-empty list of events, each with an issue and a reason and either `to` (a table of measures, each
- * value checked by `valueProblem(measure, value)`, which returns the problem or undefined) or `retired: true`, and no
- * two events equal.
+ * R2b: the valid events of the head's log of `name` whose value for a measure differs from B(s, m) and that no event of
+ * E_m covers (their writers' successors never saw them), each `{ sequence, measure, index, event, value, to }`: the
+ * event's place in the log (0-based), its value for the measure and B. `versions` are the earlier versions of the file,
+ * `{ label, sequences }`, and `head` the table of the head's sequences; `valid(event)` is the event's validity.
+ *
+ * K by one pass over each version with a growing bit set: `known[e] &= prefix; prefix |= bit(e)`, the head being one of
+ * the versions. This is the one function the check (historyProblems) and the write tool (updateLedger) ask.
  */
-export function logProblems(name, log, valueProblem) {
-  if (!Array.isArray(log) || log.length === 0) return [`${name}: a sequence is a non-empty list of events`];
-  const problems = [];
-  const seen = new Set();
-  log.forEach((event, index) => {
-    const at = `${name}, event ${index + 1}`;
-    if (!isObject(event)) {
-      problems.push(`${at}: not an object`);
-      return;
-    }
-    for (const key of Object.keys(event))
-      if (!EVENT_KEYS.has(key)) problems.push(`${at}: unknown field ${JSON.stringify(key)}`);
-    if (
-      typeof event.issue !== "string" ||
-      !ISSUE.test(event.issue) ||
-      typeof event.reason !== "string" ||
-      event.reason.trim() === ""
-    )
-      problems.push(`${at}: needs an issue ("#n") and a reason`);
-    if (isTombstone(event)) {
-      if ("to" in event || "pending" in event) problems.push(`${at}: a tombstone has no to and no pending`);
-    } else if (!isObject(event.to)) problems.push(`${at}: needs "to" (a table of measures) or retired: true`);
-    else {
-      if (Object.keys(event.to).length === 0 && event.pending === undefined) problems.push(`${at}: to is empty`);
-      for (const [measure, value] of Object.entries(event.to)) {
-        const problem = valueProblem(measure, value);
-        if (problem) problems.push(`${at}: ${measure} ${problem}`);
+export function valueConflicts(versions, head, valid = isValid) {
+  const conflicts = [];
+  for (const [name, log] of head) {
+    const events = distinctEvents(log);
+    const place = new Map(events.map(({ key }, index) => [key, index]));
+    const known = new Array(events.length).fill(undefined);
+    const scan = (sequence) => {
+      let prefix = 0n;
+      for (const { key } of distinctEvents(sequence)) {
+        const index = place.get(key);
+        if (index === undefined) continue;
+        known[index] = known[index] === undefined ? prefix : known[index] & prefix;
+        prefix |= 1n << BigInt(index);
       }
+    };
+    scan(log);
+    for (const { sequences } of versions) scan(sequences.get(name));
+    const measures = new Set(
+      events.flatMap(({ event }) => (valid(event) && !isTombstone(event) ? Object.keys(event.to) : [])),
+    );
+    for (const measure of measures) {
+      const own = [];
+      for (const [index, { event }] of events.entries())
+        if (valid(event) && (isTombstone(event) || measure in event.to))
+          own.push({ index, event, value: isTombstone(event) ? GONE : canonical(event.to[measure]) });
+      const last = own[own.length - 1].value;
+      const covered = own.reduce((union, { index }) => union | known[index], 0n);
+      for (const { index, event, value } of own)
+        if (value !== last && ((covered >> BigInt(index)) & 1n) === 0n)
+          conflicts.push({ sequence: name, measure, index, event, value, to: last });
     }
-    const key = canonical(event);
-    if (seen.has(key)) problems.push(`${at}: the same event is listed twice; a repeat needs its own reason`);
-    seen.add(key);
-  });
-  return problems;
+  }
+  return conflicts;
 }
 
 /**
  * R2: the problems of `head` (a table of sequences) against `versions`, each `{ label, sequences }` an earlier version
- * of the file. Every sequence of a version is a subsequence of the head's, so no event is removed, reordered or
- * replaced, and no sequence vanishes (a retired one stays, as its tombstone).
+ * of the file. R2a: every event of a version's sequence is one of the head's (a sequence that is gone is a problem; a
+ * retired one stays, as its tombstone). R2b: the maximal events of a measure agree (valueConflicts).
  */
-export function historyProblems(versions, head) {
+export function historyProblems(versions, head, valid = isValid) {
   const problems = [];
+  const held = new Map([...head].map(([name, log]) => [name, new Set(distinctEvents(log).map(({ key }) => key))]));
   for (const { label, sequences } of versions)
     for (const [name, log] of sequences) {
-      const now = head.get(name);
+      const now = held.get(name);
       if (now === undefined) {
         problems.push(
           `${name}: in ${label} but gone from the head; a sequence ends with a tombstone, it is never removed`,
         );
         continue;
       }
-      const index = firstMissing(log, now);
+      const index = log.findIndex((event) => !now.has(canonical(event)));
       if (index >= 0)
         problems.push(
-          `${name}: event ${index + 1} of ${label} (${canonical(log[index]).slice(0, 160)}) is gone from the head or out of order; a log is only appended to`,
+          `${name}: event ${index + 1} of ${label} (${canonical(log[index]).slice(0, 160)}) is gone from the head; a log is only appended to`,
         );
     }
+  for (const { sequence, measure, index, event, value, to } of valueConflicts(versions, head, valid))
+    problems.push(
+      `${sequence}: ${measure} is ${value === GONE ? "retired" : value} in event ${index + 1} (${canonical(event).slice(0, 160)}), ${to === GONE ? "retired" : to} in the last event, and no later event was written knowing it; append an event that states the value (--update-baseline writes it)`,
+    );
   return problems;
 }
+
+/** R3 for one log: a non-empty list of events, no two equal (a repeat needs its own reason). */
+export function logShapeProblems(name, log) {
+  if (!Array.isArray(log) || log.length === 0) return [`${name}: a sequence is a non-empty list of events`];
+  const seen = new Set();
+  const problems = [];
+  log.forEach((event, index) => {
+    const key = canonical(event);
+    if (seen.has(key))
+      problems.push(`${name}, event ${index + 1}: the same event is listed twice; a repeat needs its own reason`);
+    seen.add(key);
+  });
+  return problems;
+}
+
+/**
+ * R3 for the events of one log that `judged` selects (the ones no ancestor holds; every one when omitted): each must be
+ * valid (eventProblems).
+ */
+export function eventsProblems(name, log, valueProblem, judged = () => true) {
+  if (!Array.isArray(log)) return [];
+  return log.flatMap((event, index) =>
+    judged(event) ? eventProblems(event, valueProblem).map((problem) => `${name}, event ${index + 1}: ${problem}`) : [],
+  );
+}
+
+/** R3 for one log in full: its shape and every event (a log read without a history to ask what is new). */
+export const logProblems = (name, log, valueProblem) => [
+  ...logShapeProblems(name, log),
+  ...eventsProblems(name, log, valueProblem),
+];

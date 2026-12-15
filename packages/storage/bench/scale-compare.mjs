@@ -3,11 +3,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { ledgerConflicts } from "./lib/ledger-history.mjs";
 import {
+  LEDGER_FILES,
   liveViolations,
   readKnownViolations,
   recordCeilingMoves,
   repositoryTolerance,
+  scopeOf,
   toleranceBand,
 } from "./lib/work-gates.mjs";
 
@@ -137,15 +140,17 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
   for (const message of after.failures ?? []) problems.push(`after run failed: ${message}`);
   if (phase !== undefined) {
     for (const [name, entries] of Object.entries(knownViolations))
-      for (const entry of entries)
-        if (entry.phase <= phase) {
+      for (const entry of entries) {
+        const attributed = scopeOf(entry).phase;
+        if (attributed <= phase) {
           if (afterKeys.has(`${name}|${entry.gate}`))
-            problems.push(`${name}: the ${entry.gate} violation attributed to phase ${entry.phase} is still reported`);
+            problems.push(`${name}: the ${entry.gate} violation attributed to phase ${attributed} is still reported`);
           else
             problems.push(
-              `${name}: the ${entry.gate} entry for phase ${entry.phase} is still listed in scale-known-violations.json; retire it`,
+              `${name}: the ${entry.gate} entry for phase ${attributed} is still listed in scale-known-violations.json; retire it`,
             );
         }
+      }
   }
   return { rows, tiers, problems, moved };
 }
@@ -156,7 +161,7 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
  * ceiling's last event, appended to the tier's log with `reason` and `issue`. A case the report does not have keeps its
  * ceilings. Returns the updated entries and the refusals.
  */
-export function recordCeilings(report, knownViolations, { reason, issue } = {}) {
+export function recordCeilings(report, knownViolations, { reason, issue, conflicts } = {}) {
   const tiers = (name) =>
     Object.fromEntries(
       ["M", "L"].flatMap((tier) => {
@@ -164,7 +169,7 @@ export function recordCeilings(report, knownViolations, { reason, issue } = {}) 
         return entry ? [[tier, entry]] : [];
       }),
     );
-  return recordCeilingMoves(knownViolations, tiers, { reason, issue });
+  return recordCeilingMoves(knownViolations, tiers, { reason, issue, conflicts });
 }
 
 function format(result) {
@@ -212,11 +217,13 @@ function main() {
     if (files.length !== 1)
       throw new Error("Usage: scale-compare.mjs --record-ceilings <report> [--reason=... --issue=#n]");
     const valueOf = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
-    const { knownViolations, refusals } = recordCeilings(
-      parseReport(readFileSync(files[0], "utf8")),
-      readKnownViolations(readFileSync(knownPath, "utf8")),
-      { reason: valueOf("reason"), issue: valueOf("issue") },
-    );
+    const known = readKnownViolations(readFileSync(knownPath, "utf8"));
+    const { knownViolations, refusals } = recordCeilings(parseReport(readFileSync(files[0], "utf8")), known, {
+      reason: valueOf("reason"),
+      issue: valueOf("issue"),
+      // R2b, as the history check judges it: a ceiling whose value events of the history leave undecided is written again.
+      conflicts: ledgerConflicts(join(here, "..", "..", ".."), LEDGER_FILES[1], known),
+    });
     for (const refusal of refusals) console.error(`REFUSED ${refusal}`);
     if (refusals.length > 0) process.exitCode = 1;
     else {

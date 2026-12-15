@@ -117,10 +117,7 @@ describe("scale verdicts by tier", () => {
   it("holds an onlyAt L entry to L: it is not judged stale at M, and stale at L when the case passes", () => {
     const entry = {
       gate: "rows",
-      phase: 3,
-      issue,
-      note: "shown at L only",
-      onlyAt: "L",
+      excuse: [{ to: { phase: 3, onlyAt: "L" }, issue, reason: "shown at L only" }],
       at: { M: [event({ rows: 25 })], L: [event({ rows: 500 })] },
     };
     const results = clean();
@@ -140,9 +137,7 @@ describe("scale verdicts by tier", () => {
   it("bounds a listed violation at the tier it was seen at, in a run with several tiers", () => {
     const entry = {
       gate: "rows",
-      phase: 3,
-      issue,
-      note: "listed",
+      excuse: [{ to: { phase: 3 }, issue, reason: "listed" }],
       at: { M: [event({ rows: 400 })], L: [event({ rows: 400 })] },
     };
     const results = clean();

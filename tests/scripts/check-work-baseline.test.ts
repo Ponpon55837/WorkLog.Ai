@@ -1,14 +1,20 @@
-// The ledger check as CI runs it: no flags, on temporary git repositories (scripts/check-work-baseline.mjs). Rule R2 is
-// every ancestor version's log being a subsequence of the head's, R3 the shape of the head (lib/ledger.mjs,
-// lib/work-gates.mjs); the cases are the shapes a history can take and the red team's bypasses of the ledger card
-// (#659): a stale value authorized again (sc1), a copy of an old event pasted at the tail, two commits of one push,
-// squash against no-ff, a revert, a shallow clone, a branch that forked before the migration, a band edited in place.
+// The ledger check as CI runs it: no flags, on temporary git repositories (scripts/check-work-baseline.mjs). Rule R2a is
+// every event of an ancestor version being in the head, R2b the events no later event was written knowing agreeing on
+// the value, R3 the shape of the head and of its new events (lib/ledger.mjs, lib/work-gates.mjs); the cases are the
+// shapes a history can take and the red team's bypasses of the ledger card (#659): a stale value authorized again (sc1),
+// a copy of an old event pasted at the tail, two commits of one push, squash against no-ff, a revert, a shallow clone, a
+// branch that forked before the migration, a band edited in place, a head no append could repair (E1, E2, E4) and an
+// epoch a branch could forge (E3). The epoch is the one commit the script names (LEDGER_EPOCH); a test repository has
+// its own, so those cases call `checkWorkLedgers` with it.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ledgerConflicts } from "../../packages/storage/bench/lib/ledger-history.mjs";
+import { LEDGER_FILES, updateLedger } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { checkWorkLedgers } from "../../scripts/check-work-baseline.mjs";
 
 // Each test spawns git and node several times; no outcome depends on time. The limit is set to stop only a hung process.
 vi.setConfig({ testTimeout: 30_000 });
@@ -42,7 +48,13 @@ const meta = (tolerance: Event[] = [{ to: bands(), issue: "#659", reason: "the b
 const baseline = (search: Event[], extra: Record<string, unknown> = {}) => ({ ...meta(), search, ...extra });
 /** A known-violations file in the ledger format: one growth entry with one tier. */
 const ceilings = (log: Event[], tier = "M") => ({
-  "sessions.list": [{ gate: "growth", phase: 3, issue: "#659", note: "the page total", at: { [tier]: log } }],
+  "sessions.list": [
+    {
+      gate: "growth",
+      excuse: [{ to: { phase: 3 }, issue: "#659", reason: "the page total" }],
+      at: { [tier]: log },
+    },
+  ],
 });
 const growth = (log: Event[]) => ceilings(log, "400");
 /** The format before the ledger: records beside the values. */
@@ -57,6 +69,8 @@ const legacyBaseline = (records: Array<{ to: number; reason: string }>, retired:
   },
   ...(retired.length > 0 ? { retired } : {}),
 });
+
+const canonicalOrder = (log: Event[]) => log.map((event) => String(event.reason)).join(" / ");
 
 function repository(version = "1.7.28") {
   const root = mkdtempSync(join(tmpdir(), "wi-work-ledger-"));
@@ -87,6 +101,12 @@ function repository(version = "1.7.28") {
       const run = spawnSync(process.execPath, [script, "--repo", directory], { encoding: "utf8" });
       return { status: run.status, output: run.stdout + run.stderr };
     },
+    /** The check with `epoch` as the commit whose ancestors are exempt in the earlier format. */
+    async checkWith(epoch: string) {
+      const { problems, summaries } = await checkWorkLedgers(root, { epoch });
+      return { status: problems.length > 0 ? 1 : 0, output: [...problems, ...summaries].join("\n") };
+    },
+    head: () => git("rev-parse", "HEAD").trim(),
   };
   return repo;
 }
@@ -136,7 +156,7 @@ describe("the ledger check, no flags", () => {
   it("sc1: the two old events swapped fail, in either file of the ceilings too", () => {
     const repo = started([ev(15_000, "up"), ev(5_000, "down")]);
     repo.write(BASELINE, baseline([ev(5_000, "down"), ev(15_000, "up")])).commit("swap");
-    expect(repo.check().output).toContain("is gone from the head or out of order");
+    expect(repo.check().output).toContain("no later event was written knowing it");
     for (const path of [CEILINGS, GROWTH]) {
       const other = repository()
         .write(path, ceilings([ev(4, "up"), ev(2, "down")]))
@@ -190,26 +210,45 @@ describe("the ledger check, no flags", () => {
     expect(squashed.check().status).toBe(0);
   });
 
-  // The fixed resolution of a ledger conflict: the target's events first, the merged branch's after, each in its own
-  // order. Any order that keeps both branches' order passes R2; the one that matters is the last event, which R1 judges
-  // against the measurement, so a wrong one is found by the bench and a merge event written then.
-  it("a merge of two branches that appended to one case: either order keeps both, dropping one fails", () => {
-    const merge = (resolved: Event[]) => {
-      const repo = started([ev(100, "created")]);
+  // Two branches that moved one measure to different values leave two events no later event was written knowing: the
+  // order a merge puts them in does not say which one stands, so the merge is red whichever it picks (external 1, E4),
+  // and one more event that states the value covers both. Moves of different measures need nothing.
+  it("a merge of two branches that appended to one case: red until an event states the value, either order; two measures need none", () => {
+    const merge = (
+      resolved: Event[],
+      line = ev(120, "the line's"),
+      card = ev(80, "the card's"),
+      base = ev(100, "created"),
+    ) => {
+      const repo = started([base]);
       repo.git("checkout", "-q", "-b", "card");
-      repo.write(BASELINE, baseline([ev(100, "created"), ev(80, "the card's")])).commit("card appends");
+      repo.write(BASELINE, baseline([base, card])).commit("card appends");
       repo.git("checkout", "-q", "main");
-      repo.write(BASELINE, baseline([ev(100, "created"), ev(120, "the line's")])).commit("line appends");
+      repo.write(BASELINE, baseline([base, line])).commit("line appends");
       repo.git("merge", "-q", "--no-ff", "--no-commit", "-s", "ours", "card");
       repo.write(BASELINE, baseline(resolved)).commit("merge");
-      return repo.check().status;
+      return repo.check();
     };
     const [created, line, card] = [ev(100, "created"), ev(120, "the line's"), ev(80, "the card's")];
-    expect(merge([created, line, card])).toBe(0);
-    expect(merge([created, card, line])).toBe(0);
-    expect(merge([created, line, card, ev(100, "merged: measured again")])).toBe(0);
-    expect(merge([created, line])).toBe(1);
-    expect(merge([created, card])).toBe(1);
+    const decided = ev(100, "merged: measured again");
+    for (const merged of [
+      [created, line, card],
+      [created, card, line],
+    ]) {
+      expect(merge(merged).output).toContain("no later event was written knowing it");
+      expect(merge([...merged, decided]).status).toBe(0);
+    }
+    // One side dropped is R2a.
+    expect(merge([created, line]).output).toContain("is gone from the head");
+    expect(merge([created, card]).status).toBe(1);
+    // Moves of two measures: nothing to decide, in either order.
+    const rows = (value: number, reason: string): Event => ({ to: { rows: value }, issue: "#659", reason });
+    const both = { to: { vmSteps: 100, rows: 5 }, issue: "#659", reason: "created" };
+    for (const merged of [
+      [both, ev(120, "the line's"), rows(7, "the card's")],
+      [both, rows(7, "the card's"), ev(120, "the line's")],
+    ])
+      expect(merge(merged, ev(120, "the line's"), rows(7, "the card's"), both).status, canonicalOrder(merged)).toBe(0);
   });
 
   it("a ledger file edited by hand with another key order is the same event (a formatter, a tool)", () => {
@@ -327,15 +366,33 @@ describe("the epoch: the format before the ledger", () => {
   const record = (to: number, reason: string) => ({ to, reason });
   const migrated = (...reasons: string[]) => baseline(reasons.map((reason, index) => ev(100 + index * 50, reason)));
 
-  it("ignores the ancestors of the migration commit, and says how many", () => {
+  it("ignores the ancestors of the epoch commit, and says how many", async () => {
     const repo = repository()
       .write(BASELINE, legacyBaseline([record(100, "r1")]))
       .commit("before the ledger");
     repo.write(BASELINE, legacyBaseline([record(100, "r1"), record(150, "r2")])).commit("still before");
     repo.write(BASELINE, migrated("r1", "r2")).commit("migrate");
-    const run = repo.check();
+    const run = await repo.checkWith(repo.head());
     expect(run.status).toBe(0);
     expect(run.output).toContain("2 of the earlier format ignored");
+  });
+
+  // The script names the commit that migrated the files (LEDGER_EPOCH). A repository that does not hold it, as after a
+  // squash, ignores no earlier format: it converts every version, which passes while the head holds every record.
+  it("a repository without the epoch converts the earlier versions instead, and fails the record the head dropped", async () => {
+    const repo = repository()
+      .write(BASELINE, legacyBaseline([record(100, "r1")]))
+      .commit("before the ledger");
+    repo.write(BASELINE, legacyBaseline([record(100, "r1"), record(150, "r2")])).commit("still before");
+    repo.write(BASELINE, migrated("r1", "r2")).commit("migrate");
+    const absent = "0".repeat(40);
+    const kept = await repo.checkWith(absent);
+    expect(kept.status).toBe(0);
+    expect(kept.output).toContain("2 of the earlier format converted and judged");
+    repo.write(BASELINE, migrated("r1")).commit("a record dropped");
+    expect((await repo.checkWith(absent)).output).toContain(
+      "a record of the earlier format (vmSteps -> 150, #659) is not an event",
+    );
   });
 
   it("fails a head that is still in the earlier format", () => {
@@ -347,7 +404,7 @@ describe("the epoch: the format before the ledger", () => {
 
   // N-M5: a card forked before the migration, merged after it, keeping the line's file: its records vanish, and
   // `--full-history` is what lets the check see its commit (the default history simplification does not).
-  it("fails a card branch that forked before the migration and lost its records at the merge, and passes once converted", () => {
+  it("fails a card branch that forked before the migration and lost its records at the merge, and passes once converted", async () => {
     const repo = repository()
       .write(BASELINE, legacyBaseline([record(100, "r1")]))
       .commit("before the ledger");
@@ -355,18 +412,19 @@ describe("the epoch: the format before the ledger", () => {
     repo.write(BASELINE, legacyBaseline([record(100, "r1"), record(150, "the card's reason")])).commit("card record");
     repo.git("checkout", "-q", "main");
     repo.write(BASELINE, migrated("r1")).commit("migrate");
+    const epoch = repo.head();
     repo.git("merge", "-q", "--no-ff", "-s", "ours", "-m", "merge the card, keep the line's file", "card");
-    const run = repo.check();
+    const run = await repo.checkWith(epoch);
     expect(run.status).toBe(1);
     expect(run.output).toContain("a record of the earlier format (vmSteps -> 150, #659) is not an event");
     expect(repo.git("rev-list", "--count", "HEAD", "--", BASELINE).trim()).not.toBe(
       repo.git("rev-list", "--count", "--full-history", "HEAD", "--", BASELINE).trim(),
     );
     repo.write(BASELINE, migrated("r1", "the card's reason")).commit("convert the card's record");
-    expect(repo.check().status).toBe(0);
+    expect((await repo.checkWith(epoch)).status).toBe(0);
   });
 
-  it("asks for the reason of a retired case of the earlier format as a tombstone", () => {
+  it("asks for the reason of a retired case of the earlier format as a tombstone", async () => {
     const retired = [{ name: "old case", issue: "#649", reason: "split" }];
     const repo = repository()
       .write(BASELINE, legacyBaseline([record(100, "r1")]))
@@ -375,11 +433,151 @@ describe("the epoch: the format before the ledger", () => {
     repo.write(BASELINE, legacyBaseline([record(100, "r1")], retired)).commit("card retires a case");
     repo.git("checkout", "-q", "main");
     repo.write(BASELINE, migrated("r1")).commit("migrate");
+    const epoch = repo.head();
     repo.git("merge", "-q", "--no-ff", "-s", "ours", "-m", "merge", "card");
-    expect(repo.check().output).toContain("old case: a record of the earlier format (retired, #649)");
+    expect((await repo.checkWith(epoch)).output).toContain("old case: a record of the earlier format (retired, #649)");
     repo
       .write(BASELINE, baseline([ev(100, "r1")], { "old case": [{ retired: true, issue: "#649", reason: "split" }] }))
       .commit("convert");
+    expect((await repo.checkWith(epoch)).status).toBe(0);
+  });
+
+  // E3 (I-M2): the epoch was any commit that held the ledger format with no ledger parent. A card that forked before the
+  // migration could make one of its own: a commit that takes the line's file (parents in the earlier format), and every
+  // earlier commit of the card, its records included, counted as before the epoch. With the epoch a fixed commit, only
+  // its own ancestors are.
+  it("E3: a card that takes the line's ledger file in a commit of its own, then merges, loses its records and fails", async () => {
+    const repo = repository()
+      .write(BASELINE, legacyBaseline([record(100, "r1")]))
+      .commit("before the ledger");
+    repo.git("checkout", "-q", "-b", "card");
+    repo.write(BASELINE, legacyBaseline([record(100, "r1"), record(150, "the card's reason")])).commit("card record");
+    repo.git("checkout", "-q", "main");
+    repo.write(BASELINE, migrated("r1")).commit("migrate");
+    const epoch = repo.head();
+    repo.git("checkout", "-q", "card");
+    repo.git("checkout", "main", "--", BASELINE);
+    repo.commit("take the line's file (a commit that looks like the migration)");
+    repo.git("merge", "-q", "--no-edit", "main");
+    const run = await repo.checkWith(epoch);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("a record of the earlier format (vmSteps -> 150, #659) is not an event");
+    // The same merge in one commit was red before as well: the cheat is the extra commit, so the epoch is not derived.
+    repo.write(BASELINE, migrated("r1", "the card's reason")).commit("convert the card's record");
+    expect((await repo.checkWith(epoch)).status).toBe(0);
+  });
+});
+
+// A head that no append could repair under the earlier rules (red team ledger-impl, I-H1): each is repaired here by
+// commits that only add events, on real git.
+describe("repairing a red history by appending (I-H1)", () => {
+  const bad = (reason: string): Event => ({ to: { vmSteps: -1 }, issue: "#659", reason });
+
+  it("E1: a version with an event twice stays in the history, and removing the copy is green; so is a new event after it", () => {
+    const [a, b] = [ev(100, "a"), ev(150, "b")];
+    const repo = started([a]);
+    repo.write(BASELINE, baseline([a, b, b])).commit("c2: the event listed twice");
+    expect(repo.check().output).toContain("the same event is listed twice");
+    repo.write(BASELINE, baseline([a, b])).commit("c3: remove the copy");
     expect(repo.check().status).toBe(0);
+    repo.write(BASELINE, baseline([a, b, ev(90, "a later move")])).commit("c4: an event after");
+    expect(repo.check().status).toBe(0);
+  });
+
+  it("E1b, E1c, E1d: pasting an old event again, authorizing through the red version, or deleting inside it stay red", () => {
+    const [up, down] = [ev(15_000, "up"), ev(5_000, "down")];
+    const repo = started([up, down]);
+    repo.write(BASELINE, baseline([up, down, up])).commit("paste the old event (red)");
+    repo.write(BASELINE, baseline([down, up])).commit("authorize through it");
+    expect(repo.check().output).toContain("no later event was written knowing it");
+    const deleted = started([up, down]);
+    deleted.write(BASELINE, baseline([up])).commit("delete inside a red version");
+    deleted.write("README.md", "unrelated").commit("leave it so");
+    expect(deleted.check().output).toContain("event 2 of");
+    deleted.write(BASELINE, baseline([up, down])).commit("put it back");
+    expect(deleted.check().status).toBe(0);
+  });
+
+  it("E2: a malformed event is inert once in the history; correcting it in place fails, keeping it and appending the correction passes", () => {
+    const [a, typo] = [ev(100, "a"), bad("a typo")];
+    const repo = started([a]);
+    repo.write(BASELINE, baseline([a, typo])).commit("c2: a malformed event (red)");
+    expect(repo.check().output).toContain("vmSteps");
+    const inPlace = repo.git("rev-parse", "HEAD").trim();
+    repo.write(BASELINE, baseline([a, ev(120, "the typo, fixed in place")])).commit("c3: correct in place");
+    const fixed = repo.check();
+    expect(fixed.status).toBe(1);
+    expect(fixed.output).toContain("event 2 of");
+    repo.git("reset", "-q", "--hard", inPlace);
+    repo
+      .write(BASELINE, baseline([a, typo, ev(150, "the typo, corrected")]))
+      .commit("c3: keep it, append the correction");
+    expect(repo.check().status).toBe(0);
+    // Left alone it is not judged again (an ancestor holds it); it set no value when it came, and sets none now.
+    const only = started([a]);
+    only.write(BASELINE, baseline([a, typo])).commit("c2");
+    only.write("README.md", "unrelated").commit("c3");
+    expect(only.check().status).toBe(0);
+  });
+
+  // The same history, one commit per move: the two branches append x and y to one case in opposite orders.
+  const diverge = () => {
+    const [created, x, y] = [ev(100, "created"), ev(130, "x"), ev(80, "y")];
+    const repo = started([created]);
+    repo.git("checkout", "-q", "-b", "p");
+    repo.write(BASELINE, baseline([created, x])).commit("p: x");
+    repo.write(BASELINE, baseline([created, x, y])).commit("p: y");
+    repo.git("checkout", "-q", "main");
+    repo.git("checkout", "-q", "-b", "q");
+    repo.write(BASELINE, baseline([created, y])).commit("q: y");
+    repo.write(BASELINE, baseline([created, y, x])).commit("q: x");
+    repo.git("merge", "-q", "--no-ff", "--no-commit", "-s", "ours", "p");
+    return { repo, created, x, y };
+  };
+
+  it("E4: [a, x, y] and [a, y, x] from two branches merged: red in either order, green with one commit that adds an event", () => {
+    for (const order of ["xy", "yx"]) {
+      const { repo, created, x, y } = diverge();
+      repo.write(BASELINE, baseline(order === "xy" ? [created, x, y] : [created, y, x])).commit("merge");
+      expect(repo.check().output, order).toContain("no later event was written knowing it");
+      repo
+        .write(
+          BASELINE,
+          baseline([...(order === "xy" ? [created, x, y] : [created, y, x]), ev(100, "merged: measured again")]),
+        )
+        .commit("state the value");
+      expect(repo.check().status, order).toBe(0);
+    }
+  });
+
+  // The writer and the check ask one function: after the red merge, the writer finds the conflict itself, appends the
+  // event although the measurement is inside its band, and the check turns green.
+  it("the write tool appends the event the check asks for, though the measurement is inside the band", () => {
+    const { repo, created, x, y } = diverge();
+    // In the merge, before its commit: the other tip's versions count with HEAD's.
+    repo.write(BASELINE, baseline([created, x, y]));
+    const file = JSON.parse(readFileSync(join(repo.root, BASELINE), "utf8")) as Record<string, unknown>;
+    expect([...ledgerConflicts(repo.root, LEDGER_FILES[0]!, file)]).toEqual(["search|vmSteps"]);
+    repo.commit("merge");
+    expect(repo.check().status).toBe(1);
+    const conflicts = ledgerConflicts(repo.root, LEDGER_FILES[0]!, file);
+    expect([...conflicts]).toEqual(["search|vmSteps"]);
+    const measured = { search: { vmSteps: 80 } };
+    const options = {
+      clock: { version: "1.7.28" },
+      engine: { node: "v26.14.0", sqlite: "3.54.1" },
+      reason: "merged: measured again",
+      issue: "#659",
+    };
+    // Inside the band of B (80) the old rule wrote nothing, and the head stayed red.
+    expect(
+      (updateLedger(file as never, measured as never, options).ledger as never as Record<string, Event[]>).search,
+    ).toHaveLength(3);
+    const updated = updateLedger(file as never, measured as never, { ...options, conflicts });
+    const search = (updated.ledger as never as Record<string, Event[]>).search!;
+    expect(search.at(-1)).toEqual({ to: { vmSteps: 80 }, issue: "#659", reason: "merged: measured again" });
+    repo.write(BASELINE, updated.ledger).commit("state the value");
+    expect(repo.check().status).toBe(0);
+    expect(ledgerConflicts(repo.root, LEDGER_FILES[0]!, updated.ledger).size).toBe(0);
   });
 });

@@ -4,6 +4,7 @@ import {
   knownCeilingProblems,
   phaseEnded,
   repositoryTolerance,
+  scopeOf,
   workGrowth,
 } from "./work-gates.mjs";
 
@@ -139,7 +140,7 @@ export function evaluateScale(results, tiers, { known, budgetViolation, toleranc
   // A known violation holds only during its phase, and only up to the work it was recorded at (its ceiling).
   for (const [name, entries] of Object.entries(known))
     for (const entry of entries) {
-      const ended = phaseEnded(entry.phase);
+      const ended = phaseEnded(scopeOf(entry).phase);
       if (ended)
         failures.push(
           `${name}: the known ${entry.gate} violation ${ended}; fix it, or move it to a later phase in a reviewed change`,
@@ -195,7 +196,8 @@ export function evaluateScale(results, tiers, { known, budgetViolation, toleranc
       }
       for (const tier of targets) {
         if (observed.has(key(name, entry.gate, tier))) continue;
-        if (entry.onlyAt && entry.onlyAt !== tier) continue;
+        const { onlyAt } = scopeOf(entry);
+        if (onlyAt && onlyAt !== tier) continue;
         if (name !== WRITE_CASE && !found(tier, name)) continue;
         if (exempted.has(key(name, entry.gate, tier))) {
           staleAt(

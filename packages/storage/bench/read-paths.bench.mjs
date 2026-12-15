@@ -11,7 +11,8 @@ import { clearInterval, setInterval, setTimeout } from "node:timers";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
-import { updateLedger, workClock } from "./lib/work-gates.mjs";
+import { ledgerConflicts } from "./lib/ledger-history.mjs";
+import { LEDGER_FILES, updateLedger, workClock } from "./lib/work-gates.mjs";
 import { databaseFiles, fixtureHash, seedDatabaseId } from "./lib/work-result.mjs";
 import {
   advanceDataRevision,
@@ -2441,6 +2442,8 @@ try {
         clock,
         engine: engine(),
         fixture: { fixture, sessions: sessionCount },
+        // R2b, as the history check judges it: a measure whose value events of the history leave undecided is written again.
+        conflicts: ledgerConflicts(benchRoot, LEDGER_FILES[0], ledger),
       });
       if (updated.refusals.length > 0) {
         for (const refusal of updated.refusals) console.error(`REFUSED ${refusal}`);

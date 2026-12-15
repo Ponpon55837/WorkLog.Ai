@@ -24,13 +24,13 @@ export function workRegression(
 export function recordCeilings(
   report: ScaleReport,
   knownViolations: Record<string, Array<Record<string, unknown> & { gate: string }>>,
-  options?: { reason?: string; issue?: string },
+  options?: { reason?: string; issue?: string; conflicts?: Set<string> },
 ): { knownViolations: Record<string, Array<Record<string, unknown> & { gate: string }>>; refusals: string[] };
 export function parseReport(text: string): ScaleReport;
 export function compareReports(
   before: ScaleReport,
   after: ScaleReport,
-  options?: { knownViolations?: Record<string, Array<{ gate: string; phase: number }>>; phase?: number },
+  options?: { knownViolations?: Record<string, Array<{ gate: string; excuse: unknown[] }>>; phase?: number },
 ): {
   rows: unknown[];
   tiers: string[];

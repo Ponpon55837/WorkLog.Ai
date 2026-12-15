@@ -14,11 +14,11 @@ import {
   FIXTURE,
   compareToLedger,
   engineProblem,
+  fold,
   readLedger,
   repositoryTolerance,
   toleranceBand,
 } from "./work-gates.mjs";
-import { foldLog } from "./ledger.mjs";
 import { resultHash } from "./work-result.mjs";
 
 /**
@@ -293,7 +293,7 @@ export function checkAgainstLedger(ledger, measured, { clock, fixture, only }) {
   const failures = [];
   const problem = engineProblem(ledger, engine());
   if (problem) failures.push(problem);
-  const recorded = foldLog(ledger[FIXTURE]).values;
+  const recorded = fold(ledger[FIXTURE]).values;
   if (fixture !== undefined && (recorded.fixture !== fixture.fixture || recorded.sessions !== fixture.sessions))
     failures.push(
       `the seeded data is ${fixture.fixture} (${fixture.sessions} Sessions), the ledger holds ${recorded.fixture} (${recorded.sessions}); append an event to ${FIXTURE} (--update-baseline --reason --issue)`,
@@ -315,7 +315,7 @@ export function writeLedger(path, ledger) {
 
 export function printWork(measured, ledger) {
   for (const [name, values] of Object.entries(measured)) {
-    const { values: recorded, pending } = foldLog(ledger?.[name]);
+    const { values: recorded, pending } = fold(ledger?.[name]);
     const cells = BASELINE_MEASURES.map((measure) =>
       values[measure] === undefined
         ? `${measure} -`

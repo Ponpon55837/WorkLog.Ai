@@ -22,6 +22,7 @@ import {
   knownCeilingProblems,
   liveViolations,
   phaseEnded,
+  scopeOf,
   readKnownViolations,
   repositoryTolerance,
 } from "../../packages/storage/bench/lib/work-gates.mjs";
@@ -187,7 +188,9 @@ describe("read budgets", () => {
   it("lists known violations only for a phase that has not ended", () => {
     const ended = [
       ...KNOWN_UNBOUNDED_PATHS.map((path) => [path.name, path.phase] as const),
-      ...Object.entries(knownGrowth).flatMap(([name, entries]) => entries.map((entry) => [name, entry.phase] as const)),
+      ...Object.entries(knownGrowth).flatMap(([name, entries]) =>
+        entries.map((entry) => [name, scopeOf(entry).phase] as const),
+      ),
     ].flatMap(([name, phase]) => {
       const problem = phaseEnded(phase);
       return problem ? [`${name}: ${problem}`] : [];

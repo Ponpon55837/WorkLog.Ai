@@ -2,9 +2,15 @@
   "sessions.list": [
     {
       "gate": "growth",
-      "phase": 3,
-      "issue": "#659",
-      "note": "The exact page total, SELECT COUNT(*) over the project's live Sessions (333 -> 3,213 steps); the page itself is 427 at both sizes. Phase 3 per-project counters.",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "The exact page total, SELECT COUNT(*) over the project's live Sessions (333 -> 3,213 steps); the page itself is 427 at both sizes. Phase 3 per-project counters."
+        }
+      ],
       "at": {
         "400": [
           {
@@ -35,9 +41,15 @@
   "sessions.cursor (all projects, voided only)": [
     {
       "gate": "growth",
-      "phase": 3,
-      "issue": "#659",
-      "note": "Walks idx_sessions_completed until a page of voided Sessions matches (365 -> 1,805 steps); the scale bench lists the same shape for a rare Agent. Phase 3 list projection.",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "Walks idx_sessions_completed until a page of voided Sessions matches (365 -> 1,805 steps); the scale bench lists the same shape for a rare Agent. Phase 3 list projection."
+        }
+      ],
       "at": {
         "400": [
           {
@@ -62,9 +74,15 @@
   "sessions.cursor (all projects, one Agent)": [
     {
       "gate": "growth",
-      "phase": 3,
-      "issue": "#659",
-      "note": "Walks idx_sessions_completed until a page of the Agent's Sessions matches (366 -> 1,806 steps). Phase 3 list projection or an (agent_client, completed_at, id) index.",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "Walks idx_sessions_completed until a page of the Agent's Sessions matches (366 -> 1,806 steps). Phase 3 list projection or an (agent_client, completed_at, id) index."
+        }
+      ],
       "at": {
         "400": [
           {
@@ -89,9 +107,15 @@
   "outstanding.list": [
     {
       "gate": "growth",
-      "phase": 3,
-      "issue": "#659",
-      "note": "The exact page total checks each item's Session for the voided check, a key lookup per item (356 -> 3,416 steps before round 2); the page walks the project's Sessions as a co-routine (round 3), the same plan in every statistics state. Phase 3 per-project counters.",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "The exact page total checks each item's Session for the voided check, a key lookup per item (356 -> 3,416 steps before round 2); the page walks the project's Sessions as a co-routine (round 3), the same plan in every statistics state. Phase 3 per-project counters."
+        }
+      ],
       "at": {
         "400": [
           {
@@ -122,9 +146,15 @@
   "agentReads.list": [
     {
       "gate": "growth",
-      "phase": 3,
-      "issue": "#659",
-      "note": "The exact page total, SELECT COUNT(*) over every audit row of tracked projects (209 -> 2,009 steps). Phase 3 counters.",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "The exact page total, SELECT COUNT(*) over every audit row of tracked projects (209 -> 2,009 steps). Phase 3 counters."
+        }
+      ],
       "at": {
         "400": [
           {
@@ -142,9 +172,15 @@
   "knowledge.history": [
     {
       "gate": "growth",
-      "phase": 3,
-      "issue": "#659",
-      "note": "The trust counts aggregate every live feedback row of the Knowledge (SUM ... GROUP BY knowledge_id, read from the ID list and grouped in a temporary B-tree: 1,565 -> 15,245 steps) for each page. Phase 3 knowledge_trust.",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "The trust counts aggregate every live feedback row of the Knowledge (SUM ... GROUP BY knowledge_id, read from the ID list and grouped in a temporary B-tree: 1,565 -> 15,245 steps) for each page. Phase 3 knowledge_trust."
+        }
+      ],
       "at": {
         "400": [
           {

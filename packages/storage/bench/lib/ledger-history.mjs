@@ -1,0 +1,156 @@
+import { execFileSync } from "node:child_process";
+import { conflictKey, valueConflicts } from "./ledger.mjs";
+import { isValidEvent } from "./work-gates.mjs";
+
+// The versions of a ledger file that git holds (docs/testing.md, "讀取工作量"): what the history check
+// (scripts/check-work-baseline.mjs) judges the head against, and what the write tools ask for the conflicts R2b finds
+// (`ledgerConflicts`), so the two apply one function to one set of versions. The versions are the distinct blobs of the
+// file over the commits `git rev-list --full-history` lists, read with one `git cat-file --batch`: O(D) blobs for D
+// distinct versions.
+
+/** Runs `git <args>` in `repo`; its output as text. */
+export function git(repo, args) {
+  return execFileSync("git", args, {
+    cwd: repo,
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+/** Runs `git <args>` with `lines` on its stdin; the output as a buffer. */
+function gitWith(repo, args, lines) {
+  return execFileSync("git", args, {
+    cwd: repo,
+    input: `${lines.join("\n")}\n`,
+    maxBuffer: 1024 * 1024 * 1024,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+}
+
+/** The blob id of each `<commit>:<path>` spec, null where the commit has no such file: one `cat-file --batch-check`. */
+function blobIds(repo, specs) {
+  const lines = gitWith(repo, ["cat-file", "--batch-check"], specs).toString("utf8").split("\n");
+  return new Map(
+    specs.map((spec, index) => [spec, /^[0-9a-f]{40,64} blob /.test(lines[index]) ? lines[index].split(" ")[0] : null]),
+  );
+}
+
+/** The text of each blob id: one `cat-file --batch`, each entry `<id> blob <size>\n<content>\n`. */
+function blobTexts(repo, ids) {
+  const out = gitWith(repo, ["cat-file", "--batch"], ids);
+  const texts = new Map();
+  let at = 0;
+  for (const id of ids) {
+    const end = out.indexOf(10, at);
+    const size = Number(out.toString("utf8", at, end).split(" ")[2]);
+    texts.set(id, out.toString("utf8", end + 1, end + 1 + size));
+    at = end + 1 + size + 1;
+  }
+  return texts;
+}
+
+/** `text` parsed, or undefined where it is not JSON (a syntax error, a BOM). */
+function parse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether `repo` is a shallow clone: its ancestors are not all there. */
+export const isShallow = (repo) => git(repo, ["rev-parse", "--is-shallow-repository"]).trim() === "true";
+
+/**
+ * The history of one ledger file (a LEDGER_FILES entry) over the commits reachable from `tips`: `commits` as
+ * `{ commit, parents }`, the blob of the file at each commit and parent (`idAt`), and per blob its parsed `file` and
+ * its `format`: "unreadable" (not JSON), "legacy" (the format before the ledger) or "ledger". `extra` are more
+ * `<commit>:<path>` specs to resolve (`idOf`), such as the head's own.
+ */
+export function fileHistory(repo, layout, tips, extra = []) {
+  const { path } = layout;
+  const commits =
+    tips.length === 0
+      ? []
+      : git(repo, ["rev-list", "--full-history", "--parents", ...tips, "--", path])
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => {
+            const [commit, ...parents] = line.split(" ");
+            return { commit, parents };
+          });
+  const specs = [
+    ...new Set([
+      ...extra,
+      ...commits.flatMap(({ commit, parents }) => [commit, ...parents].map((id) => `${id}:${path}`)),
+    ]),
+  ];
+  const ids = specs.length > 0 ? blobIds(repo, specs) : new Map();
+  const wanted = [...new Set([...ids.values()].filter(Boolean))];
+  const texts = wanted.length > 0 ? blobTexts(repo, wanted) : new Map();
+  const files = new Map();
+  const formats = new Map();
+  for (const [id, text] of texts) {
+    const file = parse(text);
+    files.set(id, file);
+    formats.set(id, file === undefined ? "unreadable" : layout.isLegacy(file) ? "legacy" : "ledger");
+  }
+  return {
+    commits,
+    idOf: (spec) => ids.get(spec) ?? null,
+    idAt: (commit) => ids.get(`${commit}:${path}`) ?? null,
+    file: (id) => files.get(id),
+    format: (id) => (id ? formats.get(id) : "absent"),
+  };
+}
+
+/** The earlier versions of the file in the ledger format, one per distinct blob, `{ label, sequences }` each. */
+export function ledgerVersions(history, layout) {
+  const versions = new Map();
+  for (const { commit } of history.commits) {
+    const id = history.idAt(commit);
+    if (history.format(id) === "ledger" && !versions.has(id))
+      versions.set(id, { label: commit.slice(0, 10), sequences: layout.sequences(history.file(id)) });
+  }
+  return versions;
+}
+
+/** Whether a merge is in progress in `repo`, and its other tip. */
+function mergeHead(repo) {
+  try {
+    return git(repo, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The (sequence, measure) pairs whose value `headFile` (the file about to be written: a table in `layout`'s format)
+ * leaves with events no later event covers (R2b, valueConflicts), against the versions of `repo`'s HEAD and, in a merge,
+ * of MERGE_HEAD as well, as `conflictKey`s: the write tools append an event for each, whatever the band says. Outside a
+ * git repository there is no history, so no conflict; a shallow clone fails, as the check does.
+ */
+export function ledgerConflicts(repo, layout, headFile) {
+  try {
+    git(repo, ["rev-parse", "--git-dir"]);
+  } catch {
+    return new Set();
+  }
+  if (isShallow(repo))
+    throw new Error(
+      "the clone is shallow, so the ancestor versions of the ledger are not there to judge; fetch the full history (git fetch --unshallow)",
+    );
+  try {
+    git(repo, ["rev-parse", "-q", "--verify", "HEAD"]);
+  } catch {
+    return new Set();
+  }
+  const tips = ["HEAD", ...[mergeHead(repo)].filter(Boolean)];
+  const versions = [...ledgerVersions(fileHistory(repo, layout, tips), layout).values()];
+  return new Set(
+    valueConflicts(versions, layout.sequences(headFile), isValidEvent).map(({ sequence, measure }) =>
+      conflictKey(sequence, measure),
+    ),
+  );
+}
