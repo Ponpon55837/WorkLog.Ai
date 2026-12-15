@@ -64,6 +64,12 @@ export function parseReport(text) {
   return { tiers: Object.keys(results), results, knownViolationsReported: reported, failures };
 }
 
+/** A violation's key `case|gate|tier`, as text. */
+const describe = (key) => {
+  const [name, gate, tier] = key.split("|");
+  return `${name} (${gate})${tier ? ` at ${tier}` : ""}`;
+};
+
 const byName = (tier) => new Map((tier?.cases ?? []).map((entry) => [entry.name, entry]));
 
 /** The report's name for each work-baseline measure a scale case carries. */
@@ -90,13 +96,16 @@ export function workRegression(was, now, tolerance = repositoryTolerance()) {
   return grew.length > 0 ? grew.join(", ") : undefined;
 }
 
-/** Per-case table rows and the list of problems; an empty `problems` list means the comparison passes. */
+/**
+ * Per-case table rows and the list of problems; an empty `problems` list means the comparison passes. Every tier is
+ * judged on its own, as the scale bench judges every tier above S (lib/scale-gates.mjs): a case is compared at each tier
+ * both reports have it, and a reported violation is the item (case, gate, tier), not the case and gate.
+ */
 export function compareReports(before, after, { knownViolations = {}, phase } = {}) {
   const problems = [];
   const rows = [];
   const tiers = ["S", "M", "L"].filter((tier) => before.results[tier] && after.results[tier]);
-  const largest = tiers.includes("L") ? "L" : tiers.includes("M") ? "M" : undefined;
-  for (const name of [...byName(after.results[largest ?? "S"]).keys()]) {
+  for (const name of new Set(tiers.flatMap((tier) => [...byName(after.results[tier]).keys()]))) {
     const row = { name, cells: {} };
     for (const tier of tiers) {
       const was = byName(before.results[tier]).get(name);
@@ -124,9 +133,10 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
     const regression = was?.rows !== undefined && now?.rows !== undefined ? workRegression(was, now) : undefined;
     if (regression) problems.push(`finalizeSession: transaction work at ${tier} regressed, ${regression}`);
   }
-  const keyOf = (entry) => `${entry.name}|${entry.gate}`;
+  const keyOf = (entry) => `${entry.name}|${entry.gate}|${entry.tier ?? ""}`;
   const beforeKeys = new Set((before.knownViolationsReported ?? []).map(keyOf));
   const afterKeys = new Set((after.knownViolationsReported ?? []).map(keyOf));
+  const afterGates = new Set((after.knownViolationsReported ?? []).map((entry) => `${entry.name}|${entry.gate}`));
   // A violation that left the list because a budget now exempts the case from the rows formula is not fixed: it is
   // listed apart, with the formula's numbers, so removing the known entry cannot read as a repair.
   const exemptKeys = new Set((after.exempted ?? []).map(keyOf));
@@ -136,14 +146,14 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
     exempted: gone.filter((key) => exemptKeys.has(key)),
     added: [...afterKeys].filter((key) => !beforeKeys.has(key)),
   };
-  for (const key of moved.added) problems.push(`${key.replace("|", " (")}): a gate moved from passing to violated`);
+  for (const key of moved.added) problems.push(`${describe(key)}: a gate moved from passing to violated`);
   for (const message of after.failures ?? []) problems.push(`after run failed: ${message}`);
   if (phase !== undefined) {
     for (const [name, entries] of Object.entries(knownViolations))
       for (const entry of entries) {
         const attributed = scopeOf(entry).phase;
         if (attributed <= phase) {
-          if (afterKeys.has(`${name}|${entry.gate}`))
+          if (afterGates.has(`${name}|${entry.gate}`))
             problems.push(`${name}: the ${entry.gate} violation attributed to phase ${attributed} is still reported`);
           else
             problems.push(
@@ -201,9 +211,9 @@ function format(result) {
   lines.push(
     `gates fixed: ${result.moved.fixed.length}   exempted by a budget (not fixed): ${result.moved.exempted.length}   gates newly violated: ${result.moved.added.length}   problems: ${result.problems.length}`,
   );
-  for (const key of result.moved.fixed) lines.push(`fixed: ${key.replace("|", " (")}) now passes its rule`);
+  for (const key of result.moved.fixed) lines.push(`fixed: ${describe(key)} now passes its rule`);
   for (const key of result.moved.exempted)
-    lines.push(`exempted, not fixed: ${key.replace("|", " (")}) still fails the rows formula; its budget decides now`);
+    lines.push(`exempted, not fixed: ${describe(key)} still fails the rows formula; its budget decides now`);
   for (const problem of result.problems) lines.push(`PROBLEM ${problem}`);
   return lines.join("\n");
 }

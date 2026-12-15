@@ -37,7 +37,12 @@ function report(
         finalize: { p90Ms: 8, rows: 29, vmSteps: 3300, ...overrides.lFinalize },
       },
     },
-    knownViolationsReported: (overrides.violations ?? []).map((gate) => ({ name: "recall", gate, detail: "" })),
+    knownViolationsReported: (overrides.violations ?? []).map((gate) => ({
+      name: "recall",
+      gate,
+      tier: "L",
+      detail: "",
+    })),
     failures: [],
   };
 }
@@ -100,14 +105,14 @@ describe("scale-compare", () => {
     const before = report({ violations: ["rows"] });
     const after = {
       ...report(),
-      exempted: [{ name: "recall", gate: "rows", detail: "rows 20 at S, 400 at L" }],
+      exempted: [{ name: "recall", gate: "rows", tier: "L", detail: "rows 20 at S, 400 at L" }],
     };
     const result = compareReports(before, after);
-    expect(result.moved).toEqual({ fixed: [], exempted: ["recall|rows"], added: [] });
+    expect(result.moved).toEqual({ fixed: [], exempted: ["recall|rows|L"], added: [] });
     const output = run(before, after).stdout;
     expect(output).toContain("exempted by a budget (not fixed): 1");
-    expect(output).toContain("exempted, not fixed: recall (rows)");
-    expect(compareReports(report({ violations: ["rows"] }), report()).moved.fixed).toEqual(["recall|rows"]);
+    expect(output).toContain("exempted, not fixed: recall (rows) at L");
+    expect(compareReports(report({ violations: ["rows"] }), report()).moved.fixed).toEqual(["recall|rows|L"]);
   });
 
   it("exits non-zero when rows at the largest tier grow, a gate becomes violated, or the phase entry is still listed", () => {
@@ -119,6 +124,49 @@ describe("scale-compare", () => {
         phase: 1,
       }).problems,
     ).toHaveLength(1);
+  });
+
+  // The comparison judges every tier on its own, as the scale bench does (red team ledger-impl, the same class as
+  // scale-gates): a case only the middle tier has, a regression at M under a clean L, and a violation fixed at one tier
+  // and still reported at the other.
+  it("judges each tier on its own: a case or a regression only M shows, and a violation fixed at M but not at L", () => {
+    const entry = (name: string, vmSteps: number, statements = 2) => ({
+      name,
+      p90Ms: 5,
+      medianMs: 5,
+      rows: 20,
+      bytes: 200,
+      statements,
+      vmSteps,
+    });
+    const tiered = (m: ReturnType<typeof entry>[], l: ReturnType<typeof entry>[], reported: string[] = []) => ({
+      tiers: ["S", "M", "L"],
+      results: {
+        S: { cases: [entry("recall", 4000)], finalize: { p90Ms: 3, rows: 29, vmSteps: 3300 } },
+        M: { cases: m, finalize: { p90Ms: 3, rows: 29, vmSteps: 3300 } },
+        L: { cases: l, finalize: { p90Ms: 3, rows: 29, vmSteps: 3300 } },
+      },
+      knownViolationsReported: reported.map((tier) => ({ name: "recall", gate: "growth", tier, detail: "" })),
+      failures: [],
+    });
+    const clean = tiered([entry("recall", 4000), entry("onlyM", 100)], [entry("recall", 4000)]);
+    expect(compareReports(clean, clean).problems).toEqual([]);
+    // Only M regresses, and "onlyM" is a case L does not have: the old comparison listed the cases of L alone.
+    const worse = tiered([entry("recall", 4000), entry("onlyM", 9000)], [entry("recall", 4000)]);
+    expect(compareReports(clean, worse).problems).toEqual([
+      "onlyM: work at M regressed, vmSteps 100 -> 9000 (allowed up to 152)",
+    ]);
+    const m = tiered([entry("recall", 9000), entry("onlyM", 100)], [entry("recall", 4000)]);
+    expect(compareReports(clean, m).problems).toEqual([
+      "recall: work at M regressed, vmSteps 4000 -> 9000 (allowed up to 4130)",
+    ]);
+    // The same case violated at M and L before; at M only after: M is fixed, L is not.
+    const both = tiered([entry("recall", 4000)], [entry("recall", 4000)], ["M", "L"]);
+    const onlyL = tiered([entry("recall", 4000)], [entry("recall", 4000)], ["L"]);
+    expect(compareReports(both, onlyL).moved).toEqual({ fixed: ["recall|growth|M"], exempted: [], added: [] });
+    expect(compareReports(onlyL, both).problems).toEqual([
+      "recall (growth) at M: a gate moved from passing to violated",
+    ]);
   });
 
   it("records a known violation's ceiling as events: none inside the band, one beyond it, each with a reason", () => {

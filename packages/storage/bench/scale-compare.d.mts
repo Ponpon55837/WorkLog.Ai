@@ -13,8 +13,8 @@ export interface ScaleReport {
     string,
     { cases: ScaleCase[]; finalize?: { p90Ms: number; medianMs?: number; rows?: number; vmSteps?: number } }
   >;
-  knownViolationsReported?: Array<{ name: string; gate: string; detail: string }>;
-  exempted?: Array<{ name: string; gate: string; detail: string }>;
+  knownViolationsReported?: Array<{ name: string; gate: string; tier?: string; detail: string }>;
+  exempted?: Array<{ name: string; gate: string; tier?: string; detail: string }>;
   failures?: string[];
 }
 export function workRegression(
