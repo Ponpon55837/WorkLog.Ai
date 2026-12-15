@@ -23,6 +23,10 @@ const WIDGET_PATH = "src/special/widget.ts";
 const BASE_MS = Date.parse("2026-01-01T00:00:00.000Z");
 const TIE_DAY = "2026-11-20";
 
+/**
+ * @param {string[]} [nextSteps]
+ * @param {{ text: string, origin: string }[]} [decisions]
+ */
 function workSummary(nextSteps = [], decisions = []) {
   return {
     outcomes: ["Window fixture outcome"],
@@ -36,6 +40,9 @@ function workSummary(nextSteps = [], decisions = []) {
 /**
  * A small deterministic database in which every fixed read window is exceeded by a known amount (docs/testing.md).
  * It is generated with the base build, so its schema is the base schema.
+ */
+/**
+ * @param {{ directory: string, repositoryRoot: string, log?: (message: string) => void }} options
  */
 export async function generateWindowDatabase({ directory, repositoryRoot, log = () => {} }) {
   const { WorkIntelligenceStore } = await import(
@@ -52,6 +59,11 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     store.updateProject(record.id, { status: "tracked" });
     return { id: record.id, root };
   };
+  /**
+   * @param {{ id: string, root: string }} owner
+   * @param {string} key
+   * @param {{ title: string, completedAt: string, files: string[], nextSteps?: string[], decisions?: { text: string, origin: string }[] }} session
+   */
   const finalize = (owner, key, { title, completedAt, files, nextSteps, decisions }) => {
     const result = store.finalizeSession({
       projectRoot: owner.root,

@@ -15,6 +15,12 @@ export function readBaseRef() {
   return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "base-ref.json"), "utf8"));
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} cwd
+ * @returns {string}
+ */
 function run(command, args, cwd) {
   try {
     return execFileSync(command, args, {
@@ -24,8 +30,9 @@ function run(command, args, cwd) {
       maxBuffer: 64 * 1024 * 1024,
     });
   } catch (error) {
+    const failed = /** @type {Error & { stdout?: string, stderr?: string }} */ (error);
     throw new Error(
-      `${command} ${args.join(" ")} failed in ${cwd}:\n${error.stdout ?? ""}${error.stderr ?? error.message}`,
+      `${command} ${args.join(" ")} failed in ${cwd}:\n${failed.stdout ?? ""}${failed.stderr ?? failed.message}`,
       {
         cause: error,
       },
@@ -33,6 +40,7 @@ function run(command, args, cwd) {
   }
 }
 
+/** @param {string} ref */
 function commitPresent(ref) {
   try {
     execFileSync("git", ["cat-file", "-e", `${ref}^{commit}`], { cwd: repositoryRoot, stdio: "ignore" });
@@ -43,7 +51,11 @@ function commitPresent(ref) {
 }
 
 /** Builds the base ref into node_modules/.cache/wi-base/<sha>/ (or returns WI_EQUIVALENCE_BASE_ROOT) and returns its path. */
-/** `full` also installs and builds the whole workspace (server, web) for browser reproductions. */
+/**
+ * `full` also installs and builds the whole workspace (server, web) for browser reproductions.
+ * @param {{ ref?: string, log?: (message: string) => void, full?: boolean }} [options]
+ * @returns {string}
+ */
 export function prepareBase({ ref = readBaseRef().ref, log = () => {}, full = false } = {}) {
   const override = process.env.WI_EQUIVALENCE_BASE_ROOT?.trim();
   if (override) {

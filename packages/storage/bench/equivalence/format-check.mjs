@@ -83,7 +83,7 @@ async function step() {
       try {
         store.importProjectData({ bundle: JSON.parse(readFileSync(option("bundle"), "utf8")) });
       } catch (error) {
-        refused = error?.code === "invalid_input";
+        refused = typeof error === "object" && error !== null && "code" in error && error.code === "invalid_input";
       }
       process.stdout.write(JSON.stringify({ refused }));
     }

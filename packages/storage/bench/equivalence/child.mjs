@@ -11,17 +11,29 @@ import { pinClock } from "../lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
-const role = option("role");
+const roleOption = option("role");
 const buildRoot = option("build");
-const databasePath = option("db");
-const outputPath = option("out");
 const timeMode = args.includes("--time");
 const caseNames = option("cases")?.split("|").filter(Boolean);
-const salt = process.env.WI_EQ_SALT;
 
-if (!["base", "branch", "truth"].includes(role ?? "")) throw new Error("--role must be base, branch or truth.");
-if (!databasePath || !outputPath) throw new Error("--db and --out are required.");
-if (!salt || !/^[0-9a-f]{64}$/.test(salt)) throw new Error("WI_EQ_SALT must be 32 random bytes as hex.");
+if (roleOption !== "base" && roleOption !== "branch" && roleOption !== "truth")
+  throw new Error("--role must be base, branch or truth.");
+const role = roleOption;
+/**
+ * `value`, or an error with `message` when it is missing: the checked value is what the functions below see (a const
+ * narrowed by an `if` is not narrowed inside a function declaration).
+ * @param {string | undefined} value
+ * @param {string} message
+ * @returns {string}
+ */
+const required = (value, message) => {
+  if (!value) throw new Error(message);
+  return value;
+};
+const databasePath = required(option("db"), "--db and --out are required.");
+const outputPath = required(option("out"), "--db and --out are required.");
+const salt = required(process.env.WI_EQ_SALT, "WI_EQ_SALT must be 32 random bytes as hex.");
+if (!/^[0-9a-f]{64}$/.test(salt)) throw new Error("WI_EQ_SALT must be 32 random bytes as hex.");
 const now = process.env.WI_EQ_NOW;
 if (!now || Number.isNaN(Date.parse(now))) throw new Error("WI_EQ_NOW must be the instant every build reads at.");
 // Before any build loads: the global Date is replaced, so a build that calls Date.now() or new Date() itself (the base
@@ -129,7 +141,8 @@ function installReadProbe() {
   };
 }
 
-async function timeCases(store, db) {
+/** @param {"base" | "branch"} build */
+async function timeCases(store, db, build) {
   const timing = {};
   for (const entry of CASES) {
     if (caseNames && !caseNames.includes(entry.name)) continue;
@@ -138,16 +151,16 @@ async function timeCases(store, db) {
       const input = entry.select(db);
       if (input === undefined) continue;
       const context = { db, buildRoot };
-      for (let run = 0; run < WARM_UP_RUNS; run += 1) await entry[role](store, input, context);
+      for (let run = 0; run < WARM_UP_RUNS; run += 1) await entry[build](store, input, context);
       const samples = [];
       for (let run = 0; run < TIMED_RUNS; run += 1) {
         const started = performance.now();
-        await entry[role](store, input, context);
+        await entry[build](store, input, context);
         samples.push(performance.now() - started);
       }
       probe.rows = 0;
       probe.bytes = 0;
-      await entry[role](store, input, context);
+      await entry[build](store, input, context);
       samples.sort((a, b) => a - b);
       timing[entry.name] = {
         medianUs: Math.round(samples[Math.floor(samples.length / 2)] * 1000),
@@ -213,6 +226,7 @@ async function main() {
     db = new DatabaseSync(databasePath, { readOnly: true });
   } else {
     if (timeMode) installReadProbe();
+    if (buildRoot === undefined) throw new Error("--build is required for the base and branch roles.");
     const { WorkIntelligenceStore } = await import(
       pathToFileURL(join(buildRoot, "packages", "storage", "dist", "index.js")).href
     );
@@ -221,7 +235,7 @@ async function main() {
   }
   if (timeMode) {
     if (role === "truth") throw new Error("--time runs the base and branch roles only.");
-    const timing = await timeCases(store, db);
+    const timing = await timeCases(store, db, role);
     const output = { role, timing, ...integrityOf(db), totals: totalsOf(db) };
     store.close();
     writeFileSync(outputPath, JSON.stringify(output));
@@ -230,7 +244,9 @@ async function main() {
   const output = { role, cases: {} };
   for (const entry of CASES) {
     if (caseNames && !caseNames.includes(entry.name)) continue;
-    if (role === "truth" && entry.truth === undefined) continue;
+    // Only the truth role can lack one: a case without its own SQL answer is not asked there.
+    const read = role === "truth" ? entry.truth : entry[role];
+    if (read === undefined) continue;
     try {
       const input = entry.select(db);
       if (input === undefined) {
@@ -239,7 +255,7 @@ async function main() {
       }
       const context = { db, buildRoot };
       shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
-      const projection = role === "truth" ? entry.truth(db, input, context) : await entry[role](store, input, context);
+      const projection = await read(role === "truth" ? db : store, input, context);
       output.cases[entry.name] = sealed(projection);
     } catch (error) {
       output.cases[entry.name] = {

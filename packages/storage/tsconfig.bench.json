@@ -20,6 +20,8 @@
     "bench/scale-compare.mjs",
     "bench/read-paths.bench.mjs",
     "bench/scale.bench.mjs",
+    "bench/equivalence/run.mjs",
+    "bench/equivalence/child.mjs",
     "../../scripts/check-work-baseline.mjs"
   ]
 }
