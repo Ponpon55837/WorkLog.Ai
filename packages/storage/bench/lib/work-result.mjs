@@ -1,0 +1,156 @@
+// What a work measurement says about the answer and the data behind it (docs/testing.md, "讀取工作量"): `result`, a
+// hash of what a case returned, and `(fixture)`, a hash of the seeded databases. Both are hashes of a normalized text,
+// so the same code on the same seed gives the same hash on every run, whatever the temporary directory and the clock.
+import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
+import { readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+/** An ISO-8601 instant in UTC, the one timestamp format the store writes. */
+const TIMESTAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g;
+
+/** Hex digits of a hash that is kept: 128 bits, far past any collision among a few hundred values. */
+const HASH_LENGTH = 32;
+
+/**
+ * The fields that hold a paging cursor or a review token. A client treats it as opaque, and its bytes carry the data revision and the
+ * instant of the read (a Knowledge page's cursor has both) and a hash of the filter that includes them, so they follow
+ * how many writes and clock reads the run made before. That a cursor is there is kept; its bytes are the cursor
+ * tests' (`tests/storage/*cursor*`).
+ */
+const OPAQUE_TOKEN_KEYS = new Set(["cursor", "nextCursor", "reviewToken"]);
+
+/**
+ * JSON with every object's keys sorted, and the values JSON drops or flattens (Map, Set, bytes, bigint, undefined)
+ * written out, so two answers that carry the same facts give the same text; a string under one of `opaqueKeys` is
+ * written as a token.
+ */
+function canonicalJson(value, opaqueKeys = new Set()) {
+  const text = JSON.stringify(value, function replacer(key, item) {
+    if (opaqueKeys.has(key) && typeof item === "string") return "@token";
+    if (item === undefined) return "@undefined";
+    if (typeof item === "bigint") return `@bigint:${item}`;
+    if (item instanceof Map) return { "@map": [...item].map(([key, entry]) => [key, entry]) };
+    if (item instanceof Set) return { "@set": [...item] };
+    if (item instanceof Uint8Array) return `@bytes:${Buffer.from(item).toString("hex")}`;
+    if (item !== null && typeof item === "object" && !Array.isArray(item))
+      return Object.fromEntries(
+        Object.keys(item)
+          .sort()
+          .map((key) => [key, item[key]]),
+      );
+    return item;
+  });
+  return text ?? "@undefined";
+}
+
+/** The rank of an instant among `instants`: its place in their order, the same for the same moment however spelled. */
+function rankOf(instants) {
+  const order = [...new Set(instants.map((value) => Date.parse(value)))].sort((left, right) => left - right);
+  const rank = new Map(order.map((value, index) => [value, index]));
+  return (instant) => rank.get(Date.parse(instant));
+}
+
+/**
+ * Coordinate compression of the instants in `text`: each is replaced by its rank among the distinct instants, sorted.
+ * The order of events is kept and their millisecond values (which follow the clock the run started) are not. Sorting
+ * is O(k log k) for k distinct instants; the replacement is one pass over the text.
+ */
+export function compressTimestamps(text) {
+  const rank = rankOf(text.match(TIMESTAMP) ?? []);
+  return text.replace(TIMESTAMP, (instant) => `<T${rank(instant)}>`);
+}
+
+/** Random directories replaced by their placeholders. */
+function replacePaths(text, placeholders) {
+  let replaced = text;
+  for (const [directory, placeholder] of placeholders) replaced = replaced.replaceAll(directory, placeholder);
+  return replaced;
+}
+
+/** `result`: the hash of what a case returned. */
+export function resultHash(value, placeholders = []) {
+  return createHash("sha256")
+    .update(compressTimestamps(replacePaths(canonicalJson(value, OPAQUE_TOKEN_KEYS), placeholders)))
+    .digest("hex")
+    .slice(0, HASH_LENGTH);
+}
+
+function tablesOf(database) {
+  return database
+    .prepare(
+      "SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name",
+    )
+    .all();
+}
+
+/** Every row of a table in a fixed order: primary key for a WITHOUT ROWID table, rowid for the rest. */
+function rowsOf(database, table) {
+  const order = /WITHOUT\s+ROWID/i.test(table.sql)
+    ? database
+        .prepare(`SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk`)
+        .all(table.name)
+        .map((column) => `"${column.name}"`)
+        .join(", ")
+    : "rowid";
+  return database.prepare(`SELECT * FROM "${table.name}" ORDER BY ${order}`).iterate();
+}
+
+/** Every `*.sqlite` under `directory`, in path order. */
+export function databaseFiles(directory) {
+  return readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".sqlite"))
+    .map((entry) => join(entry.parentPath, entry.name))
+    .sort();
+}
+
+/**
+ * Gives the database at `file` an identity that is a function of `name`. A database draws its identity from SQLite's
+ * `randomblob` when it is created, which no seed reaches, and the identity goes into what the store hands out (a
+ * cursor's database hash, a Knowledge revision's prefix), so two runs of the same seed returned different cursors. The
+ * identity is part of the fixture: `fixtureHash` includes it. Set it before anything is read that carries it.
+ */
+export function seedDatabaseId(file, name) {
+  const database = new DatabaseSync(file);
+  try {
+    const id = createHash("sha256").update(name).digest("hex").slice(0, 32);
+    database.prepare("UPDATE change_revisions SET database_id = ? WHERE singleton = 1").run(id);
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * `(fixture)`: the hash of the content of every `*.sqlite` under `directory`, table by table in a fixed row order,
+ * normalized like a result. It says whether two measurements read the same seed: a case's work follows its data, and
+ * `result` cannot see a change in rows the case does not return (an unrelated project doubled `recall`'s VM steps with
+ * every result unchanged). Two passes over the rows: the first collects the instants, the second hashes. O(rows) plus
+ * the sort of the distinct instants.
+ */
+export function fixtureHash(directory, placeholders = []) {
+  const files = databaseFiles(directory);
+  const rowText = (row) => replacePaths(canonicalJson(row), placeholders);
+  const instants = new Set();
+  const visit = (each) => {
+    for (const file of files) {
+      const database = new DatabaseSync(file, { readOnly: true });
+      try {
+        each(`@file ${relative(directory, file)}`);
+        for (const table of tablesOf(database)) {
+          each(`@table ${table.name} ${table.sql}`);
+          for (const row of rowsOf(database, table)) each(rowText(row));
+        }
+      } finally {
+        database.close();
+      }
+    }
+  };
+  visit((text) => {
+    for (const value of text.match(TIMESTAMP) ?? []) instants.add(value);
+  });
+  const rank = rankOf([...instants]);
+  const hash = createHash("sha256");
+  visit((text) => hash.update(text.replace(TIMESTAMP, (instant) => `<T${rank(instant)}>`)).update("\n"));
+  return hash.digest("hex").slice(0, HASH_LENGTH);
+}
