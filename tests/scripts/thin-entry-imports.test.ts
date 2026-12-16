@@ -151,6 +151,60 @@ describe("the load invariant", () => {
       expect(violationsIn({ ...entry, "lib/library.ts": `${setup}${body}` }), body).toEqual([]);
   });
 
+  // RT10-L1: "at load" is what the top level reaches, not "not written inside a function". The same dynamic loads, written in
+  // a function that runs while the file is loaded: all are violations.
+  const runsAtLoad: Array<[string, (load: string) => string]> = [
+    ["an arrow function called where it is written", (load) => `export const x = (() => ${load})();`],
+    ["an async arrow function called where it is written", (load) => `export const x = await (async () => ${load})();`],
+    ["a function expression called where it is written", (load) => `(function () { ${load}; })();`],
+    ["a function expression called with .call", (load) => `(function () { ${load}; }).call(globalThis);`],
+    [
+      "a named function the top level calls",
+      (load) => `function boot() { return ${load}; }\nexport const x = await boot();`,
+    ],
+    [
+      "a named function reached through another one",
+      (load) => `const inner = () => ${load};\nfunction boot() { return inner(); }\nawait boot();`,
+    ],
+    [
+      "a function the top level passes on (.then)",
+      (load) => `export const x = await Promise.resolve().then(() => ${load});`,
+    ],
+    ["a function a test registers (it)", (load) => `it("loads it", async () => { await ${load}; });`],
+    [
+      "a function inside a callback (describe, it)",
+      (load) => `describe("d", () => { it("i", () => { void ${load}; }); });`,
+    ],
+    [
+      "the constructor of a class the top level creates",
+      (load) => `class C { constructor() { void ${load}; } }\nexport const x = new C();`,
+    ],
+    ["a named function handed over by its name", (load) => `function boot() { return ${load}; }\nsetup(boot);`],
+  ];
+
+  it.each(
+    dynamicLoads.flatMap(([loadName, setup, load]) =>
+      runsAtLoad.map(
+        ([shapeName, shape]) =>
+          [`${loadName}, in ${shapeName}`, `export const library = 1;\n${setup}${shape(load)}`] as const,
+      ),
+    ),
+  )("catches a library whose load runs at load: %s", (_name, library) => {
+    expect(violationsIn({ ...entry, "lib/library.ts": library })).toEqual(["lib/library.ts -> scripts/entry.mjs"]);
+  });
+
+  // The other side, kept: a function nothing reaches at load time runs when it is called, and that is a use.
+  it.each(dynamicLoads)("accepts a library whose %s sits in a function nothing calls at load", (_name, setup, load) => {
+    for (const body of [
+      `function boot() { return ${load}; }\nexport const run = boot;`,
+      `const inner = () => ${load};\nexport function run() { return inner(); }`,
+      `function unused() { return ${load}; }\nexport const x = 1;`,
+      `const handler = () => ${load};\nexport const o = { handler };`,
+      `export class C { run = () => ${load}; static make() { return new C(); } }`,
+    ])
+      expect(violationsIn({ ...entry, "lib/library.ts": `${setup}${body}` }), body).toEqual([]);
+  });
+
   it("accepts an entry that starts an entry at its top level, and an entry that loads a library", () => {
     expect(
       violationsIn({

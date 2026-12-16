@@ -11,7 +11,9 @@ export interface ModuleFacts {
   guarded: boolean;
   /**
    * Every relative path the file loads, by a static import or re-export, `import()`, `require()` or a `createRequire` function.
-   * `atLoad` is false when the load stands inside a function body: it runs when the function is called, not when the file is loaded.
+   * `atLoad` is true when the load runs while the file is loaded: it stands at the top level, or in a function that runs then
+   * (called from the top level, directly or through other functions, written in place and called, or handed over as an argument).
+   * A load in a function nothing at load time reaches runs when that function is called, which is a use.
    */
   loads: Array<{ specifier: string; atLoad: boolean }>;
 }
@@ -95,7 +97,7 @@ function collectChildren(node: ts.Node, constants: Map<string, ts.Expression[]>,
 }
 
 /** A node whose body runs when it is called, not when the file is loaded. */
-const isFunctionLike = (node: ts.Node): boolean =>
+const isFunctionLike = (node: ts.Node): node is ts.FunctionLikeDeclaration =>
   ts.isFunctionDeclaration(node) ||
   ts.isFunctionExpression(node) ||
   ts.isArrowFunction(node) ||
@@ -104,11 +106,69 @@ const isFunctionLike = (node: ts.Node): boolean =>
   ts.isGetAccessorDeclaration(node) ||
   ts.isSetAccessorDeclaration(node);
 
+/** The expression inside parentheses and type assertions: `(<T>(f as F)!)` is `f`. */
+function unwrapped(expression: ts.Expression): ts.Expression {
+  let inner = expression;
+  while (
+    ts.isParenthesizedExpression(inner) ||
+    ts.isAsExpression(inner) ||
+    ts.isSatisfiesExpression(inner) ||
+    ts.isNonNullExpression(inner) ||
+    ts.isTypeAssertionExpression(inner)
+  )
+    inner = inner.expression;
+  return inner;
+}
+
+/** What a call or `new` runs or hands over: a function written in place, or a name (resolved against the file's own functions). */
+function runnable(expression: ts.Expression): ts.Node | string | undefined {
+  const inner = unwrapped(expression);
+  if (isFunctionLike(inner)) return inner;
+  if (ts.isIdentifier(inner)) return inner.text;
+  // `(function () {}).call(this)` and `.apply`: the function is still the one that runs.
+  if (ts.isPropertyAccessExpression(inner) && (inner.name.text === "call" || inner.name.text === "apply"))
+    return runnable(inner.expression);
+  return undefined;
+}
+
+/**
+ * The function-like nodes that run while the file is loaded, as a reachability over the file's own call graph. The top level
+ * of the file runs; a function runs when something that runs calls it by name, calls it where it is written (an IIFE), or
+ * hands it over as an argument (a callback, `.then(() => …)`, a test's `it(…, () => …)`: whoever receives it may call it, so it
+ * is taken to run). A class name stands for its constructor. Breadth-first search, O(file size): one walk collects, per
+ * scope, the loads and the functions it uses, then each scope is visited once.
+ */
+function loadTimeScopes(
+  source: ts.SourceFile,
+  uses: Map<ts.Node, Array<ts.Node | string>>,
+  named: Map<string, ts.Node[]>,
+): Set<ts.Node> {
+  const reached = new Set<ts.Node>([source]);
+  const queue: ts.Node[] = [source];
+  for (const scope of queue)
+    for (const used of uses.get(scope) ?? [])
+      for (const target of typeof used === "string" ? (named.get(used) ?? []) : [used])
+        if (!reached.has(target)) {
+          reached.add(target);
+          queue.push(target);
+        }
+  return reached;
+}
+
 export function moduleFacts(file: string, text: string): ModuleFacts {
   const facts: ModuleFacts = { exportsSomething: false, guarded: false, loads: [] };
   for (const source of sourceFilesOf(file, text)) {
     const constants = constantInitializers(source);
     const loaders = requireAliases(source);
+    const uses = new Map<ts.Node, Array<ts.Node | string>>();
+    const named = new Map<string, ts.Node[]>();
+    const dynamicLoads: Array<{ specifier: string; scope: ts.Node }> = [];
+    const use = (scope: ts.Node, used: ts.Node | string | undefined): void => {
+      if (used !== undefined) uses.set(scope, [...(uses.get(scope) ?? []), used]);
+    };
+    const name = (identifier: string, node: ts.Node): void => {
+      named.set(identifier, [...(named.get(identifier) ?? []), node]);
+    };
     for (const statement of source.statements) {
       if (
         ts.isExportDeclaration(statement) ||
@@ -117,8 +177,7 @@ export function moduleFacts(file: string, text: string): ModuleFacts {
       )
         facts.exportsSomething = true;
     }
-    let functionDepth = 0;
-    const visit = (node: ts.Node): void => {
+    const visit = (node: ts.Node, scope: ts.Node): void => {
       if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly && isStringLike(node.moduleSpecifier))
         facts.loads.push({ specifier: node.moduleSpecifier.text, atLoad: true });
       else if (
@@ -134,19 +193,22 @@ export function moduleFacts(file: string, text: string): ModuleFacts {
         isStringLike(node.moduleReference.expression)
       )
         facts.loads.push({ specifier: node.moduleReference.expression.text, atLoad: true });
-      else if (ts.isCallExpression(node)) {
-        const callee = node.expression;
-        const loads =
-          callee.kind === ts.SyntaxKind.ImportKeyword ||
-          (ts.isIdentifier(callee) && loaders.has(callee.text)) ||
-          (ts.isCallExpression(callee) &&
-            ts.isIdentifier(callee.expression) &&
-            callee.expression.text === "createRequire");
-        const argument = node.arguments[0];
-        if (loads && argument)
-          for (const specifier of literalPaths(argument, constants))
-            facts.loads.push({ specifier, atLoad: functionDepth === 0 });
-        if (ts.isIdentifier(callee) && callee.text === "isMainModule") facts.guarded = true;
+      else if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+        use(scope, runnable(node.expression));
+        for (const argument of node.arguments ?? []) use(scope, runnable(argument));
+        if (ts.isCallExpression(node)) {
+          const callee = node.expression;
+          const loads =
+            callee.kind === ts.SyntaxKind.ImportKeyword ||
+            (ts.isIdentifier(callee) && loaders.has(callee.text)) ||
+            (ts.isCallExpression(callee) &&
+              ts.isIdentifier(callee.expression) &&
+              callee.expression.text === "createRequire");
+          const argument = node.arguments[0];
+          if (loads && argument)
+            for (const specifier of literalPaths(argument, constants)) dynamicLoads.push({ specifier, scope });
+          if (ts.isIdentifier(callee) && callee.text === "isMainModule") facts.guarded = true;
+        }
       } else if (
         ts.isPropertyAccessExpression(node) &&
         node.name.text === "main" &&
@@ -154,12 +216,21 @@ export function moduleFacts(file: string, text: string): ModuleFacts {
         node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
       )
         facts.guarded = true;
-      const isFunction = isFunctionLike(node);
-      if (isFunction) functionDepth += 1;
-      ts.forEachChild(node, visit);
-      if (isFunction) functionDepth -= 1;
+      if (ts.isFunctionDeclaration(node) && node.name) name(node.name.text, node);
+      else if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.initializer &&
+        isFunctionLike(unwrapped(node.initializer))
+      )
+        name(node.name.text, unwrapped(node.initializer));
+      else if ((ts.isClassDeclaration(node) || ts.isClassExpression(node)) && node.name)
+        for (const member of node.members) if (ts.isConstructorDeclaration(member)) name(node.name.text, member);
+      ts.forEachChild(node, (child) => visit(child, isFunctionLike(child) ? child : scope));
     };
-    visit(source);
+    visit(source, source);
+    const running = loadTimeScopes(source, uses, named);
+    for (const { specifier, scope } of dynamicLoads) facts.loads.push({ specifier, atLoad: running.has(scope) });
   }
   return facts;
 }
@@ -169,7 +240,7 @@ const withoutExtension = (path: string): string => path.replace(SOURCE_EXTENSION
 export interface LoadEdge {
   from: string;
   to: string;
-  /** The load runs when the importer is loaded (not inside a function body). */
+  /** The load runs while the importer is loaded (see `ModuleFacts.loads`). */
   atLoad: boolean;
 }
 
@@ -183,11 +254,12 @@ export interface LoadGraph {
 
 /**
  * The load graph of a set of files (path → text), and the invariant on it: for every load-time edge a→b
- * (one that stands in no function body), `b ∈ runs-on-load ⇒ a ∈ runs-on-load`. An entry may start an entry at its top level
+ * (one that runs while a is loaded), `b ∈ runs-on-load ⇒ a ∈ runs-on-load`. An entry may start an entry at its top level
  * (start.mjs → server/dist/index.js); a library may load one only inside a function, where it runs when called
  * (standalone-cli.ts → mcp/dist/index.js).
  * `isScript` says which files can be run-on-load (not tests, type declarations, components). `dist/X.js` is X's source under `src/`, and `libexec/` is the packaged root.
- * Cost: one parse per file with a walk that counts the function nodes on the ancestor chain, O(file size); then O(edges).
+ * Cost: one parse per file and one walk, then a breadth-first search over the file's own call graph (loadTimeScopes), O(file size);
+ * then O(edges).
  */
 export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: string) => boolean): LoadGraph {
   const facts = new Map([...files].map(([file, text]) => [file, moduleFacts(file, text)] as const));
