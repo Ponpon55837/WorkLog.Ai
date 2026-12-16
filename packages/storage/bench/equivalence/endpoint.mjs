@@ -47,7 +47,7 @@ export const REASONS = [
 ];
 
 export const DIRECTIONS = ["none", "same", "down", "up", "mixed"];
-export const UP_REASONS = ["none", "returns_more", "unexplained"];
+export const UP_REASONS = ["none", "unexplained"];
 
 /**
  * @typedef {Partial<Record<(typeof COMPONENTS)[number], number>>} Vector
@@ -234,7 +234,7 @@ export function recordCalls(store) {
 /**
  * The facts that say two builds were asked the same question, and only those: the logical input, the first call, and
  * how each method was first asked (page model, size, parameter names). Whether an answer was complete, or longer than the
- * size asked for, is a fact of the result: it is classified (old_dropped, marker_added) and bounded (upReasonOf), never a
+ * size asked for, is a fact of the result: it is classified (old_dropped, marker_added) and listed with the Up (`facts`), never a
  * reason to leave the cell uncompared. A method that follows a cursor under another name is not a different request.
  * @param {{ trace: ReturnType<typeof recordCalls>["trace"], input: string }} options
  * @returns {Contract}
@@ -316,21 +316,16 @@ export function contractGap(a, b) {
 }
 
 /**
- * The reason an Up is not a regression: the candidate returned rows the anchor dropped, and every Up component is at
- * most what the rows both builds returned cost per row on the anchor, times the rows the anchor dropped:
- * Δ ≤ c × old_dropped, c = W_a / |ids_a ∩ ids_h|. The bound reads the anchor's work only, so Δ is not on its right
- * side; with nothing in common there is no per-row cost, and the Up is unexplained.
- * @param {{ delta: Vector, anchor: Vector, common: number, oldDropped: number }} input
- * @returns {"none" | "returns_more" | "unexplained"}
+ * An Up has no automatic reason. One measurement per build cannot tell what each extra row costs apart from the fixed cost
+ * of the read (four unknowns, two observations), so every bound built from the average cost per row picked a wrong
+ * direction somewhere (the fixed cost counted as per-row, the anchor's own extra rows as the candidate's). What the cell
+ * states is the facts (`facts`: both row counts, old_dropped, old_extra and each component's delta); whether a returned row
+ * explains the work is for a person to trace cell by cell.
+ * @param {{ delta: Vector }} input
+ * @returns {"none" | "unexplained"}
  */
-export function upReasonOf({ delta, anchor, common, oldDropped }) {
-  const up = DIRECTIONAL.filter((name) => (delta[name] ?? 0) > 0);
-  if (up.length === 0) return "none";
-  if (oldDropped <= 0 || common <= 0) return "unexplained";
-  const bounded = up.every(
-    (name) => /** @type {number} */ (delta[name]) <= ((anchor[name] ?? 0) / common) * oldDropped,
-  );
-  return bounded ? "returns_more" : "unexplained";
+export function upReasonOf({ delta }) {
+  return DIRECTIONAL.some((name) => (delta[name] ?? 0) > 0) ? "unexplained" : "none";
 }
 
 /**
@@ -358,6 +353,7 @@ export function deliveredOf({ truth, candidate, counts }) {
  * @property {Vector} [anchor]
  * @property {Vector} [candidate]
  * @property {string} [upReason]
+ * @property {{ anchorRows: number, candidateRows: number, oldDropped: number, oldExtra: number }} [facts] what the answers say, with no ratio: the two row counts and what the classification found
  * @property {string} [gap] the request-side difference that kept the cell from being compared
  * @property {{ anchor: boolean, candidate: boolean }} [open] a side's last answer still said more follows
  * @property {{ anchor: number, candidate: number }} [wallMs]
@@ -418,8 +414,6 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   const values = DIRECTIONAL.flatMap((name) => delta[name] ?? []);
   const down = values.some((value) => value < 0);
   const up = values.some((value) => value > 0);
-  const anchorIds = new Set(a1.projection.ids);
-  const common = new Set(h1.projection.ids.filter((id) => anchorIds.has(id))).size;
   return {
     delivered: deliveredOf({ truth: a1.truth, candidate: h1.projection, counts }),
     ...cell("compared", "none"),
@@ -427,12 +421,13 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
     delta,
     anchor: anchorVector,
     candidate: candidateVector,
-    upReason: upReasonOf({
-      delta,
-      anchor: anchorVector,
-      common,
+    upReason: upReasonOf({ delta }),
+    facts: {
+      anchorRows: a1.projection.ids.length,
+      candidateRows: h1.projection.ids.length,
       oldDropped: counts.old_dropped ?? 0,
-    }),
+      oldExtra: counts.old_extra ?? 0,
+    },
     open: { anchor: a1.open === true, candidate: h1.open === true },
     wallMs: {
       anchor: Math.min(a1.wallMs ?? 0, a2.wallMs ?? 0),

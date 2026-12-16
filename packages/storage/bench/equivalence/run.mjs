@@ -577,6 +577,15 @@ function printEndpointTier({ rows, tally }, tier) {
   );
   for (const { name, cell } of rows) {
     if (cell.gap) console.log(`  ${name}: ${cell.gap}`);
+    // An Up has no automatic reason: what the cell can state is the facts, and the deltas that went up, never a ratio.
+    if (cell.upReason === "unexplained" && cell.facts && cell.delta)
+      console.log(
+        `  ${name}: up, to trace by hand: |ids_a| ${cell.facts.anchorRows}, |ids_h| ${cell.facts.candidateRows}, old_dropped ${cell.facts.oldDropped}, old_extra ${cell.facts.oldExtra}; delta ${DIRECTIONAL.filter(
+          (component) => (cell.delta?.[component] ?? 0) > 0,
+        )
+          .map((component) => `${component} +${cell.delta?.[component]}`)
+          .join(", ")}`,
+      );
     if (cell.open?.anchor || cell.open?.candidate)
       console.log(
         `  ${name}: the answer still says more follows on ${[cell.open.anchor ? "the anchor" : "", cell.open.candidate ? "the candidate" : ""].filter(Boolean).join(" and ")}`,

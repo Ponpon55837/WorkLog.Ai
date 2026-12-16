@@ -400,27 +400,91 @@ describe("judging one cell", () => {
     expect(judge([run(a, []), run(a, [])], [run(a, []), run(a, [])], missed)).toMatchObject({ state: "compared" });
   });
 
-  it("bounds an Up by the anchor's cost per shared row: Δ ≤ W_a / |ids_a ∩ ids_h| × old_dropped", () => {
-    const anchor = { executions: 10, rows: 5 };
-    expect(upReasonOf({ delta: { executions: 6 }, anchor, common: 5, oldDropped: 3 })).toBe("returns_more");
-    expect(upReasonOf({ delta: { executions: 7 }, anchor, common: 5, oldDropped: 3 })).toBe("unexplained");
-    expect(upReasonOf({ delta: { executions: 1 }, anchor, common: 5, oldDropped: 0 })).toBe("unexplained");
-    expect(upReasonOf({ delta: { executions: -1 }, anchor, common: 5, oldDropped: 0 })).toBe("none");
-  });
+  // The bound on an Up was removed (RT2 M4, the advisor's review): one measurement per build cannot separate the fixed cost
+  // of a read from the cost of each row, so every average-cost bound was wrong in some direction. An Up is `unexplained`,
+  // with the facts beside it. Each row of the table is a boundary of a formula that no longer exists; none may be explained.
+  const upTable: Array<
+    [
+      string,
+      {
+        anchorIds: string[];
+        candidateIds: string[];
+        counts: Record<string, number>;
+        a: Record<string, number>;
+        h: Record<string, number>;
+      },
+    ]
+  > = [
+    [
+      "empty anchor, a huge Δ",
+      {
+        anchorIds: [],
+        candidateIds: ["x"],
+        counts: { old_dropped: 1 },
+        a: { executions: 0, vmSteps: 0 },
+        h: { executions: 1_000_000, vmSteps: 50_000_000 },
+      },
+    ],
+    [
+      "d = n: every row the candidate returns is one the anchor dropped",
+      {
+        anchorIds: ["a"],
+        candidateIds: ["a", "b", "c"],
+        counts: { old_dropped: 2 },
+        a: { executions: 5 },
+        h: { executions: 7 },
+      },
+    ],
+    [
+      "the anchor has rows of its own (old_extra > 0): 100 against 2",
+      {
+        anchorIds: ["t1", ...Array.from({ length: 99 }, (_, i) => `x${i}`)],
+        candidateIds: ["t1", "t2"],
+        counts: { old_dropped: 1, old_extra: 99 },
+        a: { executions: 100, vmSteps: 10_000 },
+        h: { executions: 199, vmSteps: 19_900 },
+      },
+    ],
+    [
+      "a fixed cost dominates: one row with 5 executions against two rows with 10",
+      {
+        anchorIds: ["a"],
+        candidateIds: ["a", "b"],
+        counts: { old_dropped: 1 },
+        a: { executions: 5 },
+        h: { executions: 10 },
+      },
+    ],
+    [
+      "a single row on both sides, nothing returned more",
+      { anchorIds: ["a"], candidateIds: ["a"], counts: {}, a: { executions: 1 }, h: { executions: 9 } },
+    ],
+  ];
+  for (const [name, row] of upTable)
+    it(`leaves an Up unexplained, and states the facts without a ratio: ${name}`, () => {
+      const cell = judge(
+        [run(row.a, row.anchorIds), run(row.a, row.anchorIds)],
+        [run(row.h, row.candidateIds), run(row.h, row.candidateIds)],
+        pair(row.counts),
+      );
+      expect(cell).toMatchObject({
+        state: "compared",
+        upReason: "unexplained",
+        facts: {
+          anchorRows: row.anchorIds.length,
+          candidateRows: row.candidateIds.length,
+          oldDropped: row.counts.old_dropped ?? 0,
+          oldExtra: row.counts.old_extra ?? 0,
+        },
+      });
+      expect(JSON.stringify(cell.facts)).not.toMatch(/ratio|perRow|\//);
+    });
 
-  it("leaves an Up unexplained when the builds share no row, however large the Up (the candidate's own cost is no bound)", () => {
-    const anchor = { executions: 0, vmSteps: 0 };
-    const delta = { executions: 999_999, vmSteps: 50_000_000 };
-    expect(upReasonOf({ delta, anchor, common: 0, oldDropped: 1 })).toBe("unexplained");
-    const cell = judge(
-      [{ ...run(anchor, []), projection: { ids: [] } }, run(anchor, [])],
-      [
-        run({ executions: 1_000_000, vmSteps: 50_000_000 }, ["x"]),
-        run({ executions: 1_000_000, vmSteps: 50_000_000 }, ["x"]),
-      ],
-      pair({ old_dropped: 1 }),
-    );
-    expect(cell).toMatchObject({ state: "compared", direction: "up", upReason: "unexplained" });
+  it("names an Up only where a component that is confirmed went up", () => {
+    expect(upReasonOf({ delta: { executions: -1 } })).toBe("none");
+    expect(upReasonOf({ delta: { executions: 0, rows: 0 } })).toBe("none");
+    expect(upReasonOf({ delta: { executions: 1 } })).toBe("unexplained");
+    expect(upReasonOf({ delta: { sortedRows: 5, aggregatedRows: 5, appliesToUnits: 5 } })).toBe("none");
   });
 
   it("decides a direction on the components an independent counter confirms: an uncalibrated component alone is no Down", () => {
