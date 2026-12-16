@@ -277,6 +277,44 @@ describe("the load invariant", () => {
       `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\n`,
       `load(name)`,
     ],
+    // RT13-L-d: a loader is only ever a direct callee, so every other way of holding or using one is a computed load.
+    ["require.call(null, name)", "", `require.call(null, name)`],
+    ["require.apply(null, [name])", "", `require.apply(null, [name])`],
+    ["module.require.call(null, name)", "", `module.require.call(null, name)`],
+    ["require.resolve(name), a use that is not a call", "", `require.resolve(name)`],
+    ["a loader passed as an argument", "", `run(require)`],
+    ["a loader stored in an object", "", `({ load: require })`],
+    ["a loader with new", "", `new require(name)`],
+    [
+      "a copy of a createRequire function",
+      `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\n`,
+      `((copy) => copy(name))(load)`,
+    ],
+    [
+      "a createRequire function called through .call",
+      `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\n`,
+      `load.call(null, name)`,
+    ],
+    [
+      "a createRequire result that is not bound or called",
+      `import { createRequire } from "node:module";\n`,
+      `run(createRequire(import.meta.url))`,
+    ],
+    [
+      "createRequire destructured from module",
+      `import module from "node:module";\nconst { createRequire: make } = module;\n`,
+      `make(import.meta.url)("./entry.mjs")`,
+    ],
+    [
+      "createRequire read from module as a value",
+      `import module from "node:module";\n`,
+      `module.createRequire.call(null, import.meta.url)`,
+    ],
+    [
+      "a createRequire function passed as an argument",
+      `import { createRequire } from "node:module";\n`,
+      `run(createRequire)`,
+    ],
     ["new URL(name, import.meta.url)", "", `import(new URL(name, import.meta.url).href)`],
     ["pathToFileURL(join(dir, name))", "", `import(pathToFileURL(join(directory, name)).href)`],
   ];

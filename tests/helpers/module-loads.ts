@@ -8,8 +8,9 @@ export interface ModuleFacts {
   /** Any export declaration or exported statement, type-only ones included: a file that exports is a library. */
   exportsSomething: boolean;
   /**
-   * The argument, as written (whitespace collapsed), of every load whose argument is not a string literal: a load point is
-   * (file, this text). `""` is a load with no argument.
+   * The text, as written (whitespace collapsed), of every load whose argument is not a string literal, and of every use of a
+   * loader that is not a direct call (`require.call`, a copy, a destructuring, an argument): a load point is (file, this text).
+   * `""` is a load with no argument.
    */
   computed: string[];
   /**
@@ -58,14 +59,22 @@ function constantInitializers(source: ts.SourceFile): Map<string, ts.Expression[
   return initializers;
 }
 
-/** `x.require(...)`, and vitest's `vi.importActual(...)` and `vi.importMock(...)`, load the module their argument names. */
-const LOADER_METHODS = new Set(["require", "importActual", "importMock"]);
+/**
+ * A loader is a value that loads a module when it is called: `require`, a name bound to a `createRequire(...)` result, that
+ * result itself, `x.require` (`module.require`), and vitest's `x.importActual` and `x.importMock`. A factory is `createRequire`
+ * (imported from `node:module`, possibly renamed, or `x.createRequire`): its call makes a loader.
+ * Rule: a loader or a factory may only be the callee of a direct call, and a `createRequire(...)` result may also be bound to a
+ * name (which is then a loader). Every other use, `.call`, `.apply`, an alias copy, a destructuring, an argument, a stored value,
+ * is a computed load at that place, so no way of holding a loader can hide a load, and a form that is not listed fails closed.
+ */
+const LOADER_PROPERTIES = new Set(["require", "importActual", "importMock"]);
+const FACTORY_PROPERTY = "createRequire";
 
 const MODULE_BUILTIN = /^(?:node:)?module$/;
 
 /** `createRequire` as this file names it: imported from `node:module` (possibly renamed), or the bare name. */
 function createRequireNames(source: ts.SourceFile): Set<string> {
-  const names = new Set(["createRequire"]);
+  const names = new Set([FACTORY_PROPERTY]);
   for (const statement of source.statements)
     if (
       ts.isImportDeclaration(statement) &&
@@ -75,7 +84,7 @@ function createRequireNames(source: ts.SourceFile): Set<string> {
       const bindings = statement.importClause?.namedBindings;
       if (bindings && ts.isNamedImports(bindings))
         for (const element of bindings.elements)
-          if ((element.propertyName ?? element.name).text === "createRequire") names.add(element.name.text);
+          if ((element.propertyName ?? element.name).text === FACTORY_PROPERTY) names.add(element.name.text);
     }
   return names;
 }
@@ -88,34 +97,75 @@ function calleeOf(expression: ts.Expression): ts.Expression {
   return expression;
 }
 
-/** `createRequire(...)`, `cr(...)` for a renamed import, or `module.createRequire(...)`. */
-function isCreateRequireCall(node: ts.Node, names: Set<string>): boolean {
-  if (!ts.isCallExpression(node)) return false;
-  const callee = calleeOf(node.expression);
-  return (
-    (ts.isIdentifier(callee) && names.has(callee.text)) ||
-    (ts.isPropertyAccessExpression(callee) && callee.name.text === "createRequire")
+/** The call a node is the callee of, through `(a)` and `(0, a)`. */
+function calledBy(node: ts.Node): ts.CallExpression | undefined {
+  let current = node;
+  let parent = node.parent;
+  while (
+    ts.isParenthesizedExpression(parent) ||
+    (ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.CommaToken &&
+      parent.right === current)
+  ) {
+    current = parent;
+    parent = parent.parent;
+  }
+  return ts.isCallExpression(parent) && parent.expression === current ? parent : undefined;
+}
+
+/** The name a node is bound to as `const name = node` or `name = node`. */
+function boundName(node: ts.Node): string | undefined {
+  const parent = node.parent;
+  if (ts.isVariableDeclaration(parent) && parent.initializer === node && ts.isIdentifier(parent.name))
+    return parent.name.text;
+  if (
+    ts.isBinaryExpression(parent) &&
+    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    parent.right === node &&
+    ts.isIdentifier(parent.left)
+  )
+    return parent.left.text;
+  return undefined;
+}
+
+/** An identifier that reads a binding: not a property name, a declared name, an assignment target or a type position. */
+function isValueReference(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isShorthandPropertyAssignment(parent) || ts.isExportSpecifier(parent)) return true;
+  if (ts.isImportSpecifier(parent) && parent.propertyName === node) return false;
+  if (ts.isBindingElement(parent) && parent.propertyName === node) return false;
+  if ("name" in parent && parent.name === node) return false;
+  if (ts.isTypeQueryNode(parent) || ts.isQualifiedName(parent) || ts.isTypeReferenceNode(parent)) return false;
+  return !(
+    ts.isBinaryExpression(parent) &&
+    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    parent.left === node
   );
 }
 
-/** Names bound to the result of a `createRequire` call, by a declaration or an assignment: calling one loads a module like `require` does. */
+type Held = "loader" | "factory";
+
+/** What a node is, when it holds a loader or a factory: a name, a property `x.require`, or the call `createRequire(...)`. */
+function heldBy(node: ts.Node, loaders: Set<string>, creators: Set<string>): Held | undefined {
+  if (ts.isIdentifier(node) && isValueReference(node))
+    return loaders.has(node.text) ? "loader" : creators.has(node.text) ? "factory" : undefined;
+  const property = ts.isPropertyAccessExpression(node)
+    ? node.name.text
+    : ts.isElementAccessExpression(node) && isStringLike(node.argumentExpression)
+      ? node.argumentExpression.text
+      : undefined;
+  if (property !== undefined)
+    return LOADER_PROPERTIES.has(property) ? "loader" : property === FACTORY_PROPERTY ? "factory" : undefined;
+  if (ts.isCallExpression(node) && heldBy(calleeOf(node.expression), loaders, creators) === "factory") return "loader";
+  return undefined;
+}
+
+/** Names bound to a `createRequire(...)` result: calling one loads a module like `require` does. */
 function requireAliases(source: ts.SourceFile, creators: Set<string>): Set<string> {
   const names = new Set(["require"]);
   const visit = (node: ts.Node): void => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer &&
-      isCreateRequireCall(node.initializer, creators)
-    )
-      names.add(node.name.text);
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      ts.isIdentifier(node.left) &&
-      isCreateRequireCall(node.right, creators)
-    )
-      names.add(node.left.text);
+    const name = ts.isCallExpression(node) && heldBy(node, names, creators) === "loader" ? boundName(node) : undefined;
+    if (name) names.add(name);
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -171,6 +221,10 @@ function readFacts(file: string, text: string): ModuleFacts {
     const constants = constantInitializers(source);
     const creators = createRequireNames(source);
     const loaders = requireAliases(source, creators);
+    const text = (node: ts.Node): string => node.getText(source).replace(/\s+/g, " ");
+    const computed = (node: ts.Node): void => {
+      facts.computed.push(text(node));
+    };
     for (const statement of source.statements)
       if (
         ts.isExportDeclaration(statement) ||
@@ -179,6 +233,12 @@ function readFacts(file: string, text: string): ModuleFacts {
           ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword))
       )
         facts.exportsSomething = true;
+    const loadBy = (call: ts.CallExpression): void => {
+      const argument = call.arguments[0];
+      if (!argument) facts.computed.push("");
+      else if (!isStringLike(argument)) computed(argument);
+      if (argument) facts.loads.push(...literalPaths(argument, constants));
+    };
     const visit = (node: ts.Node): void => {
       if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly && isStringLike(node.moduleSpecifier))
         facts.loads.push(node.moduleSpecifier.text);
@@ -195,17 +255,19 @@ function readFacts(file: string, text: string): ModuleFacts {
         isStringLike(node.moduleReference.expression)
       )
         facts.loads.push(node.moduleReference.expression.text);
-      else if (ts.isCallExpression(node)) {
-        const callee = calleeOf(node.expression);
-        const loads =
-          callee.kind === ts.SyntaxKind.ImportKeyword ||
-          (ts.isIdentifier(callee) && loaders.has(callee.text)) ||
-          (ts.isPropertyAccessExpression(callee) && LOADER_METHODS.has(callee.name.text)) ||
-          isCreateRequireCall(callee, creators);
-        const argument = node.arguments[0];
-        if (loads && (!argument || !isStringLike(argument)))
-          facts.computed.push(argument ? argument.getText(source).replace(/\s+/g, " ") : "");
-        if (loads && argument) facts.loads.push(...literalPaths(argument, constants));
+      else if (ts.isCallExpression(node) && calleeOf(node.expression).kind === ts.SyntaxKind.ImportKeyword)
+        loadBy(node);
+      // A loader or a factory is only ever a direct callee; a `createRequire(...)` result may also be bound to a name.
+      const held = heldBy(node, loaders, creators);
+      if (held) {
+        const call = calledBy(node);
+        if (call) {
+          if (held === "loader") loadBy(call);
+        } else if (!(held === "loader" && ts.isCallExpression(node) && boundName(node))) computed(node);
+      }
+      if (ts.isBindingElement(node) && !ts.isArrayBindingPattern(node.parent)) {
+        const property = (node.propertyName ?? node.name).getText(source);
+        if (LOADER_PROPERTIES.has(property) || property === FACTORY_PROPERTY) computed(node);
       }
       ts.forEachChild(node, visit);
     };
@@ -239,7 +301,7 @@ export interface LoadGraph {
   edges: LoadEdge[];
   /** {(a, b) : b ∈ E ∧ a ∉ E}: the loads that start a program inside a file that is not one. */
   launches: LoadEdge[];
-  /** {(a, argument) : a ∈ scripts ∖ E, a has a load whose argument is not a string literal, written `argument`}. */
+  /** {(a, text) : a ∈ scripts ∖ E, a has a load whose argument is not a string literal, or a use of a loader that is not a direct call, written `text`}. */
   computed: ComputedLoad[];
   /** Relative specifiers, and names of workspace packages, that name no tracked file and no asset. */
   unresolved: UnresolvedLoad[];

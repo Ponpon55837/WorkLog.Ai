@@ -12,8 +12,9 @@ export const LAUNCHES: ReadonlyArray<{ from: string; to: string; why: string }> 
 ];
 
 /**
- * Computed: the module loads whose argument is not a string literal (`import(name)`, a path joined at run time), which a check
- * that reads literals cannot judge. A row is one load point, (file, the argument as written with whitespace collapsed), so a
+ * Computed: the module loads whose argument is not a string literal (`import(name)`, a path joined at run time), and every use of a
+ * loader (`require`, a `createRequire` function, `x.require`) that is not a direct call (`.call`, `.resolve`, an alias, a destructuring,
+ * an argument), which a check that reads literals cannot judge. A row is one load point, (file, the argument as written with whitespace collapsed), so a
  * second computed load in a declared file is a new row, not covered by the first. Each test reads the rows inside its own scope:
  * the product source files (`isProductSource`) for the connection boundary, the scripts that are not entries for the load graph;
  * every row must be in one of the two, or it could never fail.
@@ -23,6 +24,21 @@ export const COMPUTED_LOADS: ReadonlyArray<{ file: string; argument: string; why
     file: "packages/desktop-core/src/runtime/launcher-entry.ts",
     argument: "url",
     why: "importModule(url) loads the runtime bundle the launcher resolved inside its own installation",
+  },
+  {
+    file: "apps/server/src/backup-worker-client.ts",
+    argument: "createRequire(import.meta.url)",
+    why: 'a createRequire function used only for `.resolve("tsx")`, which returns a path and loads nothing; any use of a loader but a direct call is a row',
+  },
+  {
+    file: "apps/server/src/usage-worker-client.ts",
+    argument: "createRequire(import.meta.url)",
+    why: 'a createRequire function used only for `.resolve("tsx")`, which returns a path and loads nothing; any use of a loader but a direct call is a row',
+  },
+  {
+    file: "packages/desktop-core/vitest.config.ts",
+    argument: "requireFromDesktop",
+    why: 'a createRequire function used only for `.resolve("electron")`, which returns a path and loads nothing; any use of a loader but a direct call is a row',
   },
   {
     file: "apps/server/src/standalone-cli.ts",
