@@ -62,9 +62,14 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
   /**
    * @param {{ id: string, root: string }} owner
    * @param {string} key
-   * @param {{ title: string, completedAt: string, files: string[], nextSteps?: string[], decisions?: { text: string, origin: string }[] }} session
+   * @param {{ title: string, completedAt: string, files?: string[], verification?: { status: string, summary?: string }, nextSteps?: string[], decisions?: { text: string, origin: string }[] }} session
+   * `files` and `verification` are the caller's: a Session that leaves one out is finalized without it (no `changedFiles`
+   * leaves the file list unconfirmed, no `verification` leaves it not supplied), and one that leaves neither key in
+   * `session` is a complete Session (the default: a passed verification, the files given).
    */
-  const finalize = (owner, key, { title, completedAt, files, nextSteps, decisions }) => {
+  const finalize = (owner, key, session) => {
+    const { title, completedAt, files, nextSteps, decisions } = session;
+    const verification = "verification" in session ? session.verification : { status: "passed", summary: "synthetic" };
     const result = store.finalizeSession({
       projectRoot: owner.root,
       idempotencyKey: key,
@@ -72,8 +77,8 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
       summary: `Window fixture Session ${key}.`,
       completedAt,
       workSummary: workSummary(nextSteps, decisions),
-      changedFiles: files,
-      verification: { status: "passed", summary: "synthetic" },
+      ...(files === undefined ? {} : { changedFiles: files }),
+      ...(verification === undefined ? {} : { verification }),
       events: [{ type: "execution", summary: "Step", occurredAt: completedAt }],
     });
     if (result.outcome !== "finalized") throw new Error(`Could not finalize ${key}.`);
@@ -259,6 +264,27 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
   });
   if (historyKnowledge.outcome !== "knowledge_recorded") throw new Error("Could not seed the history Knowledge.");
   const candidateProject = project("candidates");
+  // The three ways a Session is left incomplete, one each, through the public API and with no file path (so no search,
+  // graph, hotspot or file-history row is added): a verification that was not run, one that was not supplied, and a file list
+  // that was never confirmed. They are what the follow-up reads (previewMetadataBackfill, countMetadataBackfillFollowUps)
+  // count; on a database of complete Sessions those reads answer nothing. July 2026 holds no other Session.
+  const followUpProject = project("follow-ups");
+  finalize(followUpProject, "f-not-run", {
+    title: "Follow-up Session, verification not run",
+    completedAt: at(200, 0),
+    files: [],
+    verification: { status: "not_run" },
+  });
+  finalize(followUpProject, "f-not-supplied", {
+    title: "Follow-up Session, verification not supplied",
+    completedAt: at(200, 1),
+    files: [],
+    verification: undefined,
+  });
+  finalize(followUpProject, "f-unconfirmed-files", {
+    title: "Follow-up Session, file list not confirmed",
+    completedAt: at(200, 2),
+  });
   store.close();
   log("window projects seeded");
 
