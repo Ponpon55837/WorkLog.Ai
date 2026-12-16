@@ -16,11 +16,13 @@ import {
   fileHistoryPaths,
   firstPendingItem,
   graphProject,
+  knowledgePageTarget,
   largestKnowledgeProject,
   largestSessionProject,
   mostAuditedKnowledge,
   mostRevisedReport,
   mostVersionedPage,
+  newestPresentation,
   newestSessionRange,
   newestSessionText,
   pathSearchInput,
@@ -53,6 +55,7 @@ import {
  * @property {Function} base
  * @property {Function} branch
  * @property {(db: import("node:sqlite").DatabaseSync) => unknown} select What each build is asked about: undefined when the database has nothing for the case.
+ * @property {(store: any, input: any) => unknown} [prepare] What the read needs and the window must not hold (an upload the build exports first); the endpoint mode runs it outside the window.
  * @property {(db: import("node:sqlite").DatabaseSync, input: unknown, context?: CaseContext) => Projection | Promise<Projection>} [truth] The answer the database itself gives, by SQL, for the cases that have one.
  * @property {number} [daysAfterNow] The case reads this many days after the pinned now.
  * @property {boolean} [timed] false: a write case, not timed.
@@ -862,6 +865,169 @@ const laterPhaseCases = [
   ),
 ];
 
+/** The reads that only the work baseline measured before: the same call on both builds, on the data the tiers hold. */
+const coverageCases = [
+  both("search", 4, "sequence", newestSessionText, (store, input) => {
+    const result = store.search(input.word);
+    if (!Array.isArray(result)) throw new Error("search was skipped.");
+    return { ids: result.map((hit) => hit.session.id) };
+  }),
+  both("getActivity", 4, "sequence", newestSessionRange, (store, input) => {
+    const result = rows(store.getActivity({ from: input.from, to: input.to }));
+    return {
+      ids: result.days.map((day) => day.date),
+      facts: { sessions: result.days.reduce((sum, day) => sum + day.sessions, 0) },
+    };
+  }),
+  both("getSessionDetail", 4, "set", newestSessionText, (store, input) => {
+    const result = rows(store.getSessionDetail(input.sessionId));
+    return {
+      ids: [result.session.id, ...result.events.map((event) => event.id)],
+      facts: { links: (result.links.items ?? result.links).length },
+    };
+  }),
+  both("getSessionDetailForAgent (full)", 4, "set", newestSessionText, (store, input) => {
+    const result = rows(store.getSessionDetailForAgent({ sessionId: input.sessionId }));
+    return {
+      ids: [result.session.id, ...result.events.map((event) => event.id)],
+      facts: { links: (result.links.items ?? result.links).length },
+    };
+  }),
+  both("getSessionDetailForAgent (completion)", 4, "set", newestSessionText, (store, input) => {
+    const result = rows(store.getSessionDetailForAgent({ sessionId: input.sessionId, view: "completion" }));
+    return { ids: [result.session.id], facts: { links: (result.links.items ?? result.links).length } };
+  }),
+  // The base answers by page number and ignores `limit`; the branch by cursor: the same Sessions, read two ways.
+  /** @type {EquivalenceCase} */ ({
+    name: "listSessionsForAgent (page walk, cursor walk)",
+    sincePhase: 4,
+    compare: "sequence",
+    select: () => ({}),
+    base: (store, _input, context) => ({
+      ids: walkPages(
+        (page) => store.listSessionsForAgent({ page, pageSize: PAGE }),
+        (item) => item.id,
+        capOf(context, WALK_LIMIT),
+      ).ids,
+    }),
+    branch: (store, _input, context) => {
+      const cap = capOf(context, WALK_LIMIT);
+      const ids = [];
+      let cursor;
+      while (ids.length < cap) {
+        const result = rows(store.listSessionsForAgent({ limit: PAGE, ...(cursor ? { cursor } : {}) }));
+        for (const item of result.items) ids.push(item.id);
+        if (result.completeness.state === "complete") break;
+        assertProgress(result.items.length);
+        cursor = result.completeness.nextCursor;
+      }
+      return { ids: ids.slice(0, cap) };
+    },
+  }),
+  both("getSessionDetailForAgent (handoff)", 4, "set", newestSessionText, (store, input) => {
+    const result = rows(store.getSessionDetailForAgent({ sessionId: input.sessionId, view: "handoff" }));
+    return { ids: [result.session.id], facts: { links: (result.links.items ?? result.links).length } };
+  }),
+  // The revision the Agent already holds is read outside the window, so the read is the unchanged check alone.
+  {
+    ...both("getSessionDetailForAgent (unchanged revision)", 4, "set", newestSessionText, (store, input) => {
+      const result = rows(
+        store.getSessionDetailForAgent({ sessionId: input.sessionId, knownRevision: input.revision }),
+      );
+      return { ids: [input.sessionId], facts: { unchanged: result.outcome === "session_unchanged" ? 1 : 0 } };
+    }),
+    prepare: (store, input) => ({
+      ...input,
+      revision: rows(store.getSessionDetailForAgent({ sessionId: input.sessionId })).session.revision,
+    }),
+  },
+  both(
+    "listSessionDecisions (pending)",
+    4,
+    "sequence",
+    () => ({}),
+    (store) => {
+      const result = rows(store.listSessionDecisions({ status: "pending", limit: 50 }));
+      return { ids: result.items.map((item) => item.id), facts: { pendingCount: result.pendingCount } };
+    },
+  ),
+  both(
+    "matchingProjects",
+    4,
+    "set",
+    (db) => largestSessionProject(db),
+    (store, input) => ({
+      ids: store.matchingProjects(`${input.root}/unregistered`).map((project) => project.rootPath),
+    }),
+  ),
+  both("searchKnowledgeCompactForAgent", 4, "sequence", largestKnowledgeProject, (store, input) => {
+    const result = rows(store.searchKnowledgeCompactForAgent({ projectRoot: input.root, limit: 20 }));
+    return { ids: result.items.map((item) => item.id) };
+  }),
+  both("getKnowledgePageContext", 4, "set", knowledgePageTarget, (store, input) => {
+    const result = rows(store.getKnowledgePageContext({ projectRoot: input.root, slug: input.slug }));
+    return { ids: result.sessions.map((session) => session.id), facts: { truncated: result.truncated ? 1 : 0 } };
+  }),
+  both("getKnowledgePageContext (review only)", 4, "set", knowledgePageTarget, (store, input) => {
+    const result = rows(store.getKnowledgePageContext({ projectRoot: input.root, slug: input.slug, reviewOnly: true }));
+    return { ids: (result.sessions ?? []).map((session) => session.id) };
+  }),
+  both(
+    "summarizeAgentReads",
+    4,
+    "set",
+    () => ({}),
+    (store) => ({
+      ids: store.summarizeAgentReads({}).tools.map((tool) => tool.tool ?? tool.name),
+    }),
+  ),
+  both(
+    "previewMetadataBackfill",
+    4,
+    "set",
+    () => ({}),
+    (store) => {
+      const result = rows(store.previewMetadataBackfill({}));
+      return { ids: ["totals", ...result.items.map((item) => item.sessionId)], facts: { ...result.totals } };
+    },
+  ),
+  both(
+    "countMetadataBackfillFollowUps",
+    4,
+    "set",
+    () => ({}),
+    (store) => ({
+      ids: ["totals"],
+      facts: { ...store.countMetadataBackfillFollowUps() },
+    }),
+  ),
+  both("exportReportPresentation", 4, "set", newestPresentation, (store, input) => {
+    const result = rows(
+      store.exportReportPresentation({ summaryId: input.summaryId, revision: input.revision, locale: "zh-TW" }),
+    );
+    return { ids: [`${result.summaryId}:${result.revision}`] };
+  }),
+  {
+    ...both(
+      "previewProjectDataImport",
+      4,
+      "set",
+      (db) => largestSessionProject(db),
+      (store, input) => {
+        const result = rows(store.previewProjectDataImport(input.upload));
+        return {
+          ids: ["plan"],
+          facts: { added: Object.values(result.additions).reduce((sum, count) => sum + count, 0) },
+        };
+      },
+    ),
+    prepare: (store, input) => ({
+      ...input,
+      upload: { bundle: store.exportProjectData({ type: "project", projectId: input.id }), strategy: "newer-wins" },
+    }),
+  },
+];
+
 function stillPending(db, projectId, ids) {
   const pending = new Set(
     db
@@ -1131,6 +1297,7 @@ const RAW_CASES = [
   ...fileHistoryCases,
   ...appliesToCases,
   ...laterPhaseCases,
+  ...coverageCases,
   overlapCase,
   selectAllCase,
   // Late: it rewrites sort keys, which would move the oldest Session that the date-based cases select.
@@ -1152,6 +1319,19 @@ const WRITE_CASES = new Set([
 ]);
 
 const CASE_NAMES = new Set(RAW_CASES.map((entry) => entry.name));
+
+/**
+ * Reads the work baseline measures that no Equivalence tier holds the data for: a case here would be skipped on every
+ * tier, which proves nothing, so each is listed as evidence still to supply (the ruling's "缺夾具") until a minimal
+ * fixture exists. Each needs a request of a state the synthetic tiers never reach.
+ */
+export const COVERAGE_GAPS = [
+  { method: "listOutstandingCleanupRequests", need: "an outstanding cleanup request" },
+  { method: "getOutstandingCleanupContext", need: "an outstanding cleanup request" },
+  { method: "listOutstandingCleanupProposals", need: "an outstanding cleanup request with proposals" },
+  { method: "getAgentReviewContext", need: "an open Agent review request (every request of the tiers is completed)" },
+  { method: "getReportSynthesisContext", need: "an open report synthesis request (the tiers' one is completed)" },
+];
 
 /** @param {string} name */
 export const isWriteCase = (name) => WRITE_CASES.has(name);

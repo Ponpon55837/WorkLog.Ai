@@ -17,7 +17,7 @@ import {
   upReasonOf,
   vectorOf,
 } from "../../packages/storage/bench/equivalence/endpoint.mjs";
-import { CASES } from "../../packages/storage/bench/equivalence/cases.mjs";
+import { CASES, COVERAGE_GAPS } from "../../packages/storage/bench/equivalence/cases.mjs";
 import { ftsSegments } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
@@ -367,5 +367,37 @@ describe("a walk reads to the end in the endpoint mode (M3)", () => {
   it("fails on a page that is empty and still says more follow, instead of looping", async () => {
     const stuck = { listSessionsPage: () => ({ items: [], pageInfo: { total: 1, hasNext: true } }) };
     await expect(Promise.resolve().then(() => entry?.base(stuck, {}, { exhaustive: true }))).rejects.toThrow(/no rows/);
+  });
+});
+
+describe("the coverage inventory of the reads only the work baseline measured", () => {
+  const methods = [
+    "search",
+    "getActivity",
+    "getSessionDetail",
+    "getSessionDetailForAgent",
+    "listSessionsForAgent",
+    "listSessionDecisions",
+    "matchingProjects",
+    "searchKnowledgeCompactForAgent",
+    "getKnowledgePageContext",
+    "getAgentReviewContext",
+    "getReportSynthesisContext",
+    "getOutstandingCleanupContext",
+    "listOutstandingCleanupRequests",
+    "listOutstandingCleanupProposals",
+    "summarizeAgentReads",
+    "previewMetadataBackfill",
+    "countMetadataBackfillFollowUps",
+    "exportReportPresentation",
+    "previewProjectDataImport",
+  ];
+  const called = (method: string) =>
+    CASES.some((entry) => [entry.base, entry.branch].some((read) => String(read).includes(`.${method}(`)));
+
+  it("has each method as a case, or as a gap that says which fixture is missing, and never as both", () => {
+    const gaps = COVERAGE_GAPS.map((gap) => gap.method);
+    for (const method of methods) expect(called(method) !== gaps.includes(method), method).toBe(true);
+    for (const gap of COVERAGE_GAPS) expect(gap.need.length).toBeGreaterThan(0);
   });
 });

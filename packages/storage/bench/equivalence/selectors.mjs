@@ -316,3 +316,24 @@ export function mostRevisedReport(db) {
     )
     .get();
 }
+
+/** The first Knowledge page of a tracked project, by slug, with the project root that names it. */
+export function knowledgePageTarget(db) {
+  return db
+    .prepare(
+      `SELECT p.root_path AS root, pg.slug FROM knowledge_pages pg
+       JOIN projects p ON p.id = pg.project_id AND p.status = 'tracked'
+       ORDER BY pg.id ASC LIMIT 1`,
+    )
+    .get();
+}
+
+/** The newest saved presentation revision of the most revised report. */
+export function newestPresentation(db) {
+  const report = mostRevisedReport(db);
+  if (!report) return undefined;
+  const row = db
+    .prepare("SELECT MAX(revision) AS revision FROM report_presentations WHERE summary_id = ?")
+    .get(report.id);
+  return row?.revision ? { summaryId: report.id, revision: row.revision } : undefined;
+}

@@ -20,7 +20,7 @@ import {
   unprovenDowns,
 } from "./endpoint.mjs";
 import { assertRealCopyAllowed, assertSchemaSupported, liveLocations } from "./guards.mjs";
-import { assertKnownCases, CASES, isWriteCase, selectCases } from "./cases.mjs";
+import { assertKnownCases, CASES, COVERAGE_GAPS, isWriteCase, selectCases } from "./cases.mjs";
 import { FIXTURE_NOW, pinClock } from "../lib/work-baseline.mjs";
 import { checkBaseRefusesBranchExport } from "./format-check.mjs";
 import { prepareBase, readBaseRef, repositoryRoot } from "./prepare-base.mjs";
@@ -506,6 +506,8 @@ async function runEndpoint(baseRoot) {
   });
   for (const name of unproven)
     console.log(`  ${name}: a Down that fewer than two tiers prove against an independent truth`);
+  for (const { method, need } of COVERAGE_GAPS)
+    console.log(`  evidence to supply, no fixture: ${method} needs ${need}`);
   for (const stress of EXCLUDED_STRESS) console.log(`  excluded by the ruling, ledger only: ${stress}`);
   console.log(formatTotals({ unprovenDowns: unproven.length, processes }));
   return failed;

@@ -154,16 +154,17 @@ async function timeCases(store, db, build) {
       const input = entry.select(db);
       if (input === undefined) continue;
       const context = { db, buildRoot };
-      for (let run = 0; run < WARM_UP_RUNS; run += 1) await entry[build](store, input, context);
+      const prepared = entry.prepare ? entry.prepare(store, input) : input;
+      for (let run = 0; run < WARM_UP_RUNS; run += 1) await entry[build](store, prepared, context);
       const samples = [];
       for (let run = 0; run < TIMED_RUNS; run += 1) {
         const started = performance.now();
-        await entry[build](store, input, context);
+        await entry[build](store, prepared, context);
         samples.push(performance.now() - started);
       }
       probe.rows = 0;
       probe.bytes = 0;
-      await entry[build](store, input, context);
+      await entry[build](store, prepared, context);
       samples.sort((a, b) => a - b);
       timing[entry.name] = {
         medianUs: Math.round(samples[Math.floor(samples.length / 2)] * 1000),
@@ -241,10 +242,11 @@ async function endpointMeasure() {
     shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
     const recorder = recordCalls(store);
     const context = { db, buildRoot, exhaustive: true };
+    const prepared = entry.prepare ? entry.prepare(store, input) : input;
     let measured;
     try {
       measured = await measureWindow({
-        run: () => read(recorder.store, input, context),
+        run: () => read(recorder.store, prepared, context),
         probe: withProcessReadProbe,
         setBudgetProbe: setAppliesToBudgetProbe,
         segmentsOf: ftsSegments,
@@ -341,7 +343,8 @@ async function main() {
       }
       const context = { db, buildRoot };
       shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
-      const projection = await read(role === "truth" ? db : store, input, context);
+      const prepared = entry.prepare && store ? entry.prepare(store, input) : input;
+      const projection = await read(role === "truth" ? db : store, prepared, context);
       output.cases[entry.name] = sealed(projection);
     } catch (error) {
       output.cases[entry.name] = {
