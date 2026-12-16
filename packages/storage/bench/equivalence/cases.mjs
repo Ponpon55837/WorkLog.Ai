@@ -57,7 +57,7 @@ import {
  * @property {Function} branch
  * @property {(db: import("node:sqlite").DatabaseSync) => unknown} select What each build is asked about: undefined when the database has nothing for the case.
  * @property {(store: PrepareStore, input: Record<string, string>, db: import("node:sqlite").DatabaseSync) => Record<string, unknown>} [prepare] What the read needs and the window must not hold (an upload the build exports first, a document marked dirty); the endpoint mode runs it in a process of its own, seals what it leaves and hands the read its product.
- * @property {boolean} [sharedPrepare] The anchor's product is read by both builds (an upload both must preview), so the logical input is that product. Otherwise each build makes its own (a revision token only it can match).
+ * @property {boolean} [sharedPrepare] The anchor's product is read by both builds (an upload both must preview), so the read is given the same product on both sides. Otherwise each build makes its own (a revision token only it can match).
  * @property {(db: import("node:sqlite").DatabaseSync, input: unknown, context?: CaseContext) => Projection | Promise<Projection>} [truth] The answer the database itself gives, by SQL, for the cases that have one.
  * @property {number} [daysAfterNow] The case reads this many days after the pinned now.
  * @property {boolean} [timed] false: a write case, not timed.

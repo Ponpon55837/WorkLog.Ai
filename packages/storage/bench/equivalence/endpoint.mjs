@@ -2,7 +2,8 @@
  * The cold-read work mode of the equivalence harness: the vector one case costs a build on its first read in a new
  * process, and the rule that says when two builds' vectors may be compared (docs/testing.md, "端點證明").
  *
- * comparable ⇔ same contract facts ∧ no uncounted work on either side ∧ W¹ = W² on each side, with a band of 0.
+ * comparable ⇔ same scope (the same rows and the same completeness) ∧ no uncounted work on either side ∧ W¹ = W² on each
+ * side, with a band of 0.
  */
 
 /** The components of one vector. `sortedRows` is a plan estimate, so it is a component of its own and never part of `rows`. */
@@ -35,7 +36,7 @@ export const STATES = ["compared", "no_equivalent", "excluded", "pending"];
 /** The closed set of reasons a cell is not compared; a cause outside it is a harness error. */
 export const REASONS = [
   "none",
-  "contract_differs",
+  "answers_differ",
   "anchor_lacks_method",
   "stress_fixture",
   "no_data",
@@ -54,7 +55,6 @@ export const UP_REASONS = ["none", "unexplained"];
 
 /**
  * @typedef {Partial<Record<(typeof COMPONENTS)[number], number>>} Vector
- * @typedef {{ input: string, first: string, methods: Record<string, string> }} Contract the request side only: the logical input, the first call, and how each method was first asked
  * @typedef {{ executions: number, rows: number, sortedRows: number, aggregatedRows: number, bytes: number, vmSteps?: number, changes: number }} Counts
  * @typedef {Counts & { writers: unknown[] }} Totals what the process-wide read probe counted
  * @typedef {object} Run what one child process reported for one case
@@ -63,12 +63,11 @@ export const UP_REASONS = ["none", "unexplained"];
  * @property {string[]} [absent] store properties the case read that the build does not have
  * @property {string[]} [uncounted]
  * @property {Vector} [vector]
- * @property {Contract} [contract]
  * @property {number} [wallMs]
  * @property {{ ids: string[] }} [projection]
  * @property {string[]} [leaves] the fields of the answers the window got (`recordCalls`, `leafPathsOf`)
  * @property {{ ids: string[] }} [truth]
- * @property {boolean} [open] a method's last answer still said more follows (a result, not part of the contract)
+ * @property {boolean} [open] a method's last answer still said more follows
  * @property {Record<string, number>} [totals]
  */
 
@@ -159,14 +158,6 @@ function isRecord(value) {
 }
 
 /**
- * @param {unknown} value
- * @returns {value is number}
- */
-function isNumber(value) {
-  return typeof value === "number";
-}
-
-/**
  * Whether an answer says more follows, at any depth: a `completeness` that is partial, a `pageInfo` that has a next
  * page, or a cursor to continue from. A walk that ends on such an answer did not read everything.
  * @param {unknown} result
@@ -179,26 +170,6 @@ export function saysMoreFollows(result) {
   if (isRecord(result.pageInfo) && result.pageInfo.hasNext === true) return true;
   if (typeof result.nextCursor === "string" && result.nextCursor !== "") return true;
   return Object.values(result).some(saysMoreFollows);
-}
-
-/**
- * How one call asked: the page model, the size asked for, and the names of the parameters (never their values).
- * @param {unknown[]} args
- * @returns {{ model: "page" | "cursor" | "once", requested: number | undefined, keys: string }}
- */
-function shapeOf(args) {
-  const objects = args.filter(isRecord);
-  const requested = objects.flatMap((arg) => [Reflect.get(arg, "limit"), Reflect.get(arg, "pageSize")]).find(isNumber);
-  const model = objects.some((arg) => Object.hasOwn(arg, "cursor"))
-    ? "cursor"
-    : objects.some((arg) => isNumber(Reflect.get(arg, "page")))
-      ? "page"
-      : "once";
-  const keys = objects
-    .flatMap((arg) => Object.keys(arg))
-    .sort()
-    .join(",");
-  return { model, requested, keys };
 }
 
 /**
@@ -241,20 +212,20 @@ export function lacksOf(anchor, candidate) {
 }
 
 /**
- * Wraps a store so every method call is recorded: which method, how it asked, and whether its answer says more follows.
- * The methods run on the store itself, so private fields keep working.
+ * Wraps a store so every method call is recorded: which method, and whether its answer says more follows. The methods run
+ * on the store itself, so private fields keep working.
  * @template {object} S
  * @param {S} store
  */
 export function recordCalls(store) {
-  /** @type {Array<{ method: string, model: string, requested: number | undefined, keys: string, open: boolean }>} */
+  /** @type {Array<{ method: string, open: boolean }>} */
   const trace = [];
   /** @type {Set<string>} */
   const absent = new Set();
   /** @type {Array<{ method: string, result: unknown }>} */
   const answers = [];
-  const record = (/** @type {string} */ method, /** @type {unknown[]} */ args, /** @type {unknown} */ result) => {
-    trace.push({ method, ...shapeOf(args), open: saysMoreFollows(result) });
+  const record = (/** @type {string} */ method, /** @type {unknown} */ result) => {
+    trace.push({ method, open: saysMoreFollows(result) });
     answers.push({ method, result });
     return result;
   };
@@ -268,9 +239,7 @@ export function recordCalls(store) {
       return (/** @type {unknown[]} */ ...args) => {
         const result = value.apply(target, args);
         const method = String(property);
-        return result instanceof Promise
-          ? result.then((done) => record(method, args, done))
-          : record(method, args, result);
+        return result instanceof Promise ? result.then((done) => record(method, done)) : record(method, result);
       };
     },
   });
@@ -280,22 +249,6 @@ export function recordCalls(store) {
       ...new Set(answers.flatMap(({ method, result }) => leafPathsOf(result).map((path) => `${method} ${path}`))),
     ].sort();
   return { store: proxy, trace, absent, leaves };
-}
-
-/**
- * The facts that say two builds were asked the same question, and only those: the logical input, the first call, and
- * how each method was first asked (page model, size, parameter names). Whether an answer was complete, or longer than the
- * size asked for, is a fact of the result: it is classified (old_dropped, marker_added) and listed with the Up (`facts`), never a
- * reason to leave the cell uncompared. A method that follows a cursor under another name is not a different request.
- * @param {{ trace: ReturnType<typeof recordCalls>["trace"], input: string }} options
- * @returns {Contract}
- */
-export function contractOf({ trace, input }) {
-  /** @type {Record<string, string>} */
-  const methods = {};
-  for (const call of trace) methods[call.method] ??= `${call.model}|${call.requested ?? ""}|${call.keys}`;
-  const [first] = trace;
-  return { input, first: first ? `${first.method}|${methods[first.method]}` : "", methods };
 }
 
 /**
@@ -310,12 +263,19 @@ export function endedOpen(trace) {
 }
 
 /**
- * @param {Contract} a
- * @param {Contract} b
+ * Whether two builds read the same scope, decided by their answers and not by how they were asked: the same rows (the ids of
+ * the window's projection, as multisets) and the same completeness (a method's last answer says more follows on both or on
+ * neither). A page walk and a cursor walk that read the same 100 rows are the same read; a build that ignores `limit` and
+ * answers 200 is not.
+ * same ⇔ sorted(ids_a) = sorted(ids_h) ∧ open_a = open_h. O(n log n) in the rows.
+ * @param {{ ids: string[], open: boolean }} a
+ * @param {{ ids: string[], open: boolean }} h
  */
-export function sameContract(a, b) {
-  const shared = Object.keys(a.methods).filter((name) => Object.hasOwn(b.methods, name));
-  return a.input === b.input && a.first === b.first && shared.every((name) => a.methods[name] === b.methods[name]);
+export function sameScope(a, h) {
+  if (a.open !== h.open || a.ids.length !== h.ids.length) return false;
+  const left = [...a.ids].sort();
+  const right = [...h.ids].sort();
+  return left.every((id, index) => id === right[index]);
 }
 
 /**
@@ -349,21 +309,6 @@ export function gateCalibration({ cells, failures }) {
   if (failures.length === 0) return cells;
   const gap = failures.join("; ");
   return new Map([...cells.keys()].map((key) => [key, { ...cell("pending", "uncalibrated", true), gap }]));
-}
-
-/**
- * What differs between two contracts, field by field, for the report of a cell that cannot be compared.
- * @param {Contract} a
- * @param {Contract} b
- * @returns {string}
- */
-export function contractGap(a, b) {
-  const gaps = [];
-  if (a.input !== b.input) gaps.push("the logical input differs");
-  if (a.first !== b.first) gaps.push(`first call anchor "${a.first}" vs candidate "${b.first}"`);
-  for (const name of Object.keys(a.methods).filter((method) => Object.hasOwn(b.methods, method)))
-    if (a.methods[name] !== b.methods[name]) gaps.push(`${name} asked "${a.methods[name]}" vs "${b.methods[name]}"`);
-  return gaps.join("; ");
 }
 
 /**
@@ -407,7 +352,7 @@ export function deliveredOf({ truth, candidate, counts, ledgerOk }) {
  * @property {Vector} [candidate]
  * @property {string} [upReason]
  * @property {{ anchorRows: number, candidateRows: number, oldDropped: number, oldExtra: number }} [facts] what the answers say, with no ratio: the two row counts and what the classification found
- * @property {string} [gap] the request-side difference that kept the cell from being compared
+ * @property {string} [gap] what kept the cell from being compared, or what the ledger's judgement found
  * @property {{ anchor: boolean, candidate: boolean }} [open] a side's last answer still said more follows
  * @property {{ anchor: number, candidate: number }} [wallMs]
  * @property {Record<string, number>} [counts]
@@ -441,9 +386,6 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
     return lacks ? cell("no_equivalent", "anchor_lacks_method") : cell("pending", "error", true);
   }
   if (all.some((run) => run.skipped)) return cell("pending", "no_data");
-  if (!a1.contract || !h1.contract) return cell("pending", "error", true);
-  if (!sameContract(a1.contract, h1.contract))
-    return { ...cell("no_equivalent", "contract_differs"), gap: contractGap(a1.contract, h1.contract) };
   if (all.some((run) => (run.uncounted ?? []).length > 0 || !run.vector))
     return {
       ...cell("pending", "uncounted"),
@@ -459,27 +401,42 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   // count is not the ledger's exact (or allowed) count for the tier, is a result the candidate must not give.
   const { counts, problems } = classifyPair(a1, h1);
   if (problems.length > 0) return { ...cell("pending", "result", true), counts, gap: problems.join(", ") };
+  // The fields the anchor's answer has and the candidate's lacks are a fact of the cell, listed with it; they decide nothing.
+  const lacks = lacksOf(a1.leaves, h1.leaves);
+  const anchorVector = /** @type {Vector} */ (a1.vector);
+  const candidateVector = /** @type {Vector} */ (h1.vector);
+  const shared = {
+    lacks,
+    anchor: anchorVector,
+    candidate: candidateVector,
+    open: { anchor: a1.open === true, candidate: h1.open === true },
+    wallMs: {
+      anchor: Math.min(a1.wallMs ?? 0, a2.wallMs ?? 0),
+      candidate: Math.min(h1.wallMs ?? 0, h2.wallMs ?? 0),
+    },
+    counts,
+  };
+  // The scope is the answers' own: the same rows and the same completeness. Two builds that answered different rows were
+  // not asked the same thing as far as the work goes: both vectors and the classification are listed, no direction is.
+  if (
+    !sameScope({ ids: a1.projection.ids, open: a1.open === true }, { ids: h1.projection.ids, open: h1.open === true })
+  )
+    return { ...cell("no_equivalent", "answers_differ"), ...shared };
   // Two empty answers prove nothing, unless the truth holds the row and both missed it (the appliesTo window tail): then
   // what each build spent to miss it is the evidence.
   const missedBoth = (counts.both_missed ?? 0) + (counts.marker_added ?? 0) > 0;
   if (a1.projection.ids.length === 0 && h1.projection.ids.length === 0 && !missedBoth)
     return { ...cell("pending", "empty"), counts };
-  // The fields the anchor's answer has and the candidate's lacks are a fact of the cell, listed with it; they decide nothing.
-  const lacks = lacksOf(a1.leaves, h1.leaves);
-  const anchorVector = /** @type {Vector} */ (a1.vector);
-  const candidateVector = /** @type {Vector} */ (h1.vector);
   const delta = deltaOf(anchorVector, candidateVector);
   const values = DIRECTIONAL.flatMap((name) => delta[name] ?? []);
   const down = values.some((value) => value < 0);
   const up = values.some((value) => value > 0);
   return {
-    delivered: deliveredOf({ truth: a1.truth, candidate: h1.projection, counts, ledgerOk: true }),
-    lacks,
     ...cell("compared", "none"),
+    ...shared,
+    delivered: deliveredOf({ truth: a1.truth, candidate: h1.projection, counts, ledgerOk: true }),
     direction: down && up ? "mixed" : down ? "down" : up ? "up" : "same",
     delta,
-    anchor: anchorVector,
-    candidate: candidateVector,
     upReason: upReasonOf({ delta }),
     facts: {
       anchorRows: a1.projection.ids.length,
@@ -487,12 +444,6 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
       oldDropped: counts.old_dropped ?? 0,
       oldExtra: counts.old_extra ?? 0,
     },
-    open: { anchor: a1.open === true, candidate: h1.open === true },
-    wallMs: {
-      anchor: Math.min(a1.wallMs ?? 0, a2.wallMs ?? 0),
-      candidate: Math.min(h1.wallMs ?? 0, h2.wallMs ?? 0),
-    },
-    counts,
   };
 }
 

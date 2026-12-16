@@ -593,14 +593,22 @@ function printEndpointTier({ rows, tally }, tier) {
       console.log(
         `  ${name}: the candidate's answer lacks ${cell.lacks.length} field(s) of the anchor's${["down", "mixed"].includes(cell.direction ?? "") ? " (its drop in work may come from the fields it no longer returns)" : ""}: ${cell.lacks.join(", ")}`,
       );
+    // Two builds that answered different rows: no direction, but what the ledger's classification found is listed.
+    if (cell.reason === "answers_differ" && cell.counts)
+      console.log(
+        `  ${name}: the answers differ, no direction is decided; classification ${Object.entries(cell.counts)
+          .filter(([, count]) => count > 0)
+          .map(([klass, count]) => `${klass} ${count}`)
+          .join(", ")}`,
+      );
     if (cell.open?.anchor || cell.open?.candidate)
       console.log(
         `  ${name}: the answer still says more follows on ${[cell.open.anchor ? "the anchor" : "", cell.open.candidate ? "the candidate" : ""].filter(Boolean).join(" and ")}`,
       );
   }
-  // A compared cell carries both vectors and both wall clocks, which is what makes it compared.
+  // A cell that was measured carries both vectors and both wall clocks; one whose answers differ lists them without a direction.
   const compared = rows.flatMap(({ name, cell }) =>
-    cell.state === "compared" && cell.anchor && cell.candidate && cell.wallMs
+    cell.anchor && cell.candidate && cell.wallMs
       ? [{ name, anchor: cell.anchor, candidate: cell.candidate, wallMs: cell.wallMs }]
       : [],
   );

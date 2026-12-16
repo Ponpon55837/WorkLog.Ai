@@ -8,7 +8,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { selectCases, settled, windowed } from "./cases.mjs";
-import { contractOf, endedOpen, measureWindow, recordCalls } from "./endpoint.mjs";
+import { endedOpen, measureWindow, recordCalls } from "./endpoint.mjs";
 import { repositoryRoot } from "./prepare-base.mjs";
 import { ftsSegments, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
 
@@ -298,14 +298,10 @@ async function endpointMeasure() {
       return { ...output, absent: [...recorder.absent], error: describeError(error) };
     }
     shiftClock(0);
-    // The logical input is what the read was given when both builds are given the same product, else the selected input.
-    const logical = entry.sharedPrepare ? prepared : input;
-    const contract = contractOf({ trace: recorder.trace, input: hashed(JSON.stringify(logical)) });
-    if (!measured.counted) return { ...output, contract, uncounted: measured.uncounted };
+    if (!measured.counted) return { ...output, uncounted: measured.uncounted };
     const truth = wantsTruth && entry.truth ? sealed(await entry.truth(db, input, context)) : undefined;
     return {
       ...output,
-      contract,
       vector: measured.vector,
       wallMs: measured.wallMs,
       open: endedOpen(recorder.trace),

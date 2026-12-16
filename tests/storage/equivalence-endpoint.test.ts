@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   calibrationOf,
   COMPONENTS,
-  contractOf,
   deliveredOf,
   deltaOf,
   DIRECTIONAL,
@@ -19,7 +18,7 @@ import {
   measureWindow,
   endedOpen,
   recordCalls,
-  sameContract,
+  sameScope,
   saysMoreFollows,
   sameVector,
   unprovenDowns,
@@ -262,7 +261,7 @@ describe("W¹ = W² and the delta", () => {
   });
 });
 
-describe("the contract facts", () => {
+describe("the calls a store records", () => {
   class Store {
     readonly #pages = [2, 1];
     private cursor = 0;
@@ -276,48 +275,15 @@ describe("the contract facts", () => {
       };
     }
   }
-  /** The same method, asked the same way, answering more than it was asked for (a build that ignores `limit`). */
-  class IgnoringStore {
-    list(query: { limit: number }) {
-      return { items: Array.from({ length: query.limit + 5 }) };
-    }
-  }
-  const read = (calls: (store: Store) => void) => {
+
+  it("keeps private fields working and records the method of each call", () => {
     const recorder = recordCalls(new Store());
-    calls(recorder.store);
-    return contractOf({ trace: recorder.trace, input: "i" });
-  };
-
-  it("keeps private fields working and records only how each method was first asked", () => {
-    const contract = read((store) => {
-      store.list({ limit: 2 });
-      store.list({ limit: 2, cursor: "c" });
-    });
-    expect(contract).toEqual({ input: "i", first: "list|once|2|limit", methods: { list: "once|2|limit" } });
-  });
-
-  it("does not make an answer a part of the contract: a longer or an honestly partial answer is the same request", () => {
-    const honoring = read((store) => void store.list({ limit: 2 }));
-    // The same call on a store that ignores the limit: the answers differ in length, the request does not.
-    const greedy = recordCalls(new IgnoringStore());
-    const answer = greedy.store.list({ limit: 2 });
-    const honest = new Store().list({ limit: 2 });
-    expect(answer.items.length).toBeGreaterThan(honest.items.length);
-    const ignoring = contractOf({ trace: greedy.trace, input: "i" });
-    expect(ignoring).toEqual(honoring);
-    expect(sameContract(honoring, ignoring)).toBe(true);
-    // And the test can fail: a request for another size is another contract.
-    expect(
-      sameContract(
-        honoring,
-        read((store) => void store.list({ limit: 3 })),
-      ),
-    ).toBe(false);
-    const complete = read((store) => {
-      store.list({ limit: 2 });
-      store.list({ limit: 2 });
-    });
-    expect(sameContract(honoring, complete)).toBe(true);
+    recorder.store.list({ limit: 2 });
+    recorder.store.list({ limit: 2, cursor: "c" });
+    expect(recorder.trace).toEqual([
+      { method: "list", open: true },
+      { method: "list", open: false },
+    ]);
   });
 
   it("says a walk ended open when an answer says more follows at any depth", () => {
@@ -333,20 +299,6 @@ describe("the contract facts", () => {
     expect(endedOpen(recorder.trace)).toBe(false);
   });
 
-  it("calls a page walk and a cursor walk different contracts, and a different input too", () => {
-    const paged = read((store) => void store.list({ limit: 2 }));
-    const cursored = read((store) => void store.list({ limit: 2, cursor: undefined }));
-    expect(sameContract(paged, cursored)).toBe(false);
-    expect(sameContract(paged, { ...paged, input: "other" })).toBe(false);
-    expect(sameContract(paged, { ...paged })).toBe(true);
-  });
-
-  it("lets a build call extra methods the other does not have, since their work is counted", () => {
-    const one = read((store) => void store.list({ limit: 2 }));
-    const more = { ...one, methods: { ...one.methods, count: "once||" } };
-    expect(sameContract(one, more)).toBe(true);
-  });
-
   it("records a property the build does not have", () => {
     const recorder = recordCalls(new Store());
     expect((recorder.store as unknown as Record<string, unknown>).countSomething).toBeUndefined();
@@ -354,11 +306,38 @@ describe("the contract facts", () => {
   });
 });
 
+describe("the same scope ⇔ sorted(ids_a) = sorted(ids_h) ∧ open_a = open_h (boundary table)", () => {
+  const table: Array<[string, { ids: string[]; open: boolean }, { ids: string[]; open: boolean }, boolean]> = [
+    ["the same rows, the same completeness", { ids: ["a", "b"], open: false }, { ids: ["a", "b"], open: false }, true],
+    [
+      "the same rows in another order (a page walk and a cursor walk)",
+      { ids: ["a", "b"], open: false },
+      { ids: ["b", "a"], open: false },
+      true,
+    ],
+    ["both answers empty", { ids: [], open: false }, { ids: [], open: false }, true],
+    ["the candidate read fewer rows", { ids: ["a", "b"], open: false }, { ids: ["a"], open: false }, false],
+    [
+      "the candidate read more rows (a build that ignores limit)",
+      { ids: ["a"], open: false },
+      { ids: ["a", "b"], open: false },
+      false,
+    ],
+    ["the same count of other rows", { ids: ["a"], open: false }, { ids: ["b"], open: false }, false],
+    ["a row that one side returned twice", { ids: ["a", "a"], open: false }, { ids: ["a", "b"], open: false }, false],
+    ["the same rows, one side ended open", { ids: ["a"], open: false }, { ids: ["a"], open: true }, false],
+    ["both ended open on the same rows", { ids: ["a"], open: true }, { ids: ["a"], open: true }, true],
+  ];
+  for (const [name, a, h, same] of table)
+    it(name, () => {
+      expect(sameScope(a, h)).toBe(same);
+      expect(sameScope(h, a)).toBe(same);
+    });
+});
+
 describe("judging one cell", () => {
-  const contract = { input: "i", first: "m|once||", methods: { m: "once||" } };
   const run = (vector: Record<string, number>, ids = ["a", "b"]) => ({
     vector,
-    contract,
     wallMs: 5,
     projection: { ids },
     leaves: ["m id", "m name"],
@@ -371,7 +350,7 @@ describe("judging one cell", () => {
   ) => judgeCell({ anchor, candidate, classifyPair: () => classified });
   const a = { executions: 10, rows: 8, vmSteps: 100 };
 
-  it("compares two stable, counted, same-contract builds and says which way the work moved", () => {
+  it("compares two stable, counted, same-scope builds and says which way the work moved", () => {
     const cell = judge([run(a), run(a)], [run({ ...a, executions: 4 }), run({ ...a, executions: 4 })]);
     expect(cell).toMatchObject({ state: "compared", direction: "down", red: false, upReason: "none" });
     expect(judge([run(a), run(a)], [run(a), run(a)])).toMatchObject({ direction: "same" });
@@ -406,12 +385,26 @@ describe("judging one cell", () => {
     expect(judge([run(a), run(a)], [run(a), moved])).toMatchObject({ reason: "unstable", red: true });
   });
 
-  it("sets contracts apart, and names the method an anchor does not have", () => {
-    const other = { ...run(a), contract: { ...contract, first: "n|cursor|" } };
-    expect(judge([run(a), run(a)], [other, other])).toMatchObject({
+  it("lists two builds that answered different rows with both vectors and no direction", () => {
+    const fewer = (vector: Record<string, number>) => run(vector, ["a"]);
+    const cell = judge(
+      [run(a), run(a)],
+      [fewer({ ...a, executions: 3 }), fewer({ ...a, executions: 3 })],
+      pair({ old_dropped: 1 }),
+    );
+    expect(cell).toMatchObject({
       state: "no_equivalent",
-      reason: "contract_differs",
+      reason: "answers_differ",
+      red: false,
+      anchor: a,
+      candidate: { ...a, executions: 3 },
+      counts: { old_dropped: 1 },
     });
+    expect(cell).not.toHaveProperty("direction");
+    expect(cell).not.toHaveProperty("delta");
+  });
+
+  it("names the method an anchor does not have", () => {
     const lacking = { error: { name: "TypeError", message: "store.x is not a function" }, absent: ["x"] };
     expect(judge([lacking, lacking], [run(a), run(a)])).toMatchObject({
       state: "no_equivalent",
@@ -490,25 +483,32 @@ describe("judging one cell", () => {
       { anchorIds: ["a"], candidateIds: ["a"], counts: {}, a: { executions: 1 }, h: { executions: 9 } },
     ],
   ];
-  for (const [name, row] of upTable)
-    it(`leaves an Up unexplained, and states the facts without a ratio: ${name}`, () => {
+  for (const [name, row] of upTable.slice(0, 4))
+    it(`lists rows that differ with both vectors and no direction: ${name}`, () => {
       const cell = judge(
         [run(row.a, row.anchorIds), run(row.a, row.anchorIds)],
         [run(row.h, row.candidateIds), run(row.h, row.candidateIds)],
         pair(row.counts),
       );
-      expect(cell).toMatchObject({
-        state: "compared",
-        upReason: "unexplained",
-        facts: {
-          anchorRows: row.anchorIds.length,
-          candidateRows: row.candidateIds.length,
-          oldDropped: row.counts.old_dropped ?? 0,
-          oldExtra: row.counts.old_extra ?? 0,
-        },
-      });
-      expect(JSON.stringify(cell.facts)).not.toMatch(/ratio|perRow|\//);
+      expect(cell).toMatchObject({ state: "no_equivalent", reason: "answers_differ", anchor: row.a, candidate: row.h });
+      expect(cell).not.toHaveProperty("direction");
     });
+
+  it("leaves an Up unexplained on the same rows, and states the facts without a ratio", () => {
+    const row = upTable[4]?.[1];
+    if (!row) throw new Error("the Up table has a fifth row");
+    const cell = judge(
+      [run(row.a, row.anchorIds), run(row.a, row.anchorIds)],
+      [run(row.h, row.candidateIds), run(row.h, row.candidateIds)],
+      pair(row.counts),
+    );
+    expect(cell).toMatchObject({
+      state: "compared",
+      upReason: "unexplained",
+      facts: { anchorRows: 1, candidateRows: 1, oldDropped: 0, oldExtra: 0 },
+    });
+    expect(JSON.stringify(cell.facts)).not.toMatch(/ratio|perRow|\//);
+  });
 
   it("names an Up only where a component that is confirmed went up", () => {
     expect(upReasonOf({ delta: { executions: -1 } })).toBe("none");
@@ -537,11 +537,16 @@ describe("judging one cell", () => {
     });
   });
 
-  it("compares the same request whose answers differ in completeness, and says which side ended open", () => {
+  it("lists the same rows that differ in completeness without a direction, and says which side ended open", () => {
     const open = { ...run(a), open: true };
     expect(judge([run(a), run(a)], [open, open])).toMatchObject({
-      state: "compared",
+      state: "no_equivalent",
+      reason: "answers_differ",
       open: { anchor: false, candidate: true },
+    });
+    expect(judge([open, open], [open, open])).toMatchObject({
+      state: "compared",
+      open: { anchor: true, candidate: true },
     });
   });
 });
@@ -649,11 +654,9 @@ describe("delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 
     });
 
   it("is put on a judged cell: W both_missed is compared but not delivered", () => {
-    const contract = { input: "i", first: "m|once||", methods: { m: "once||" } };
     const v = { executions: 50, rows: 10 };
     const run = (vector: Record<string, number>) => ({
       vector,
-      contract,
       projection: { ids: [] as string[] },
       leaves: [] as string[],
       truth: { ids: ["k"] },
@@ -720,7 +723,7 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
     return Number(row?.trim().split(/ {2,}/)[names.indexOf(column)]);
   };
 
-  it("compares a build with itself and finds no difference (the identity), and leaves a case out of no cell", () => {
+  it("compares a build with itself (the same rows in, the same work out unless a case reads a list two ways), and leaves a case out of no cell", () => {
     expect(existsSync(`${repository}packages/storage/dist/index.js`), "build the workspace first (pnpm build)").toBe(
       true,
     );
@@ -739,12 +742,14 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
     // The probe is calibrated on each build and on every compared cell: an independent count equals it, component by component.
     expect(
       run.stdout.match(
-        /calibration (anchor|candidate): independent counter equal to the probe on [a-zA-Z, ]+ for 4 of 4 compared cells/g,
+        /calibration (anchor|candidate): independent counter equal to the probe on [a-zA-Z, ]+ for 5 of 5 compared cells/g,
       ),
     ).toHaveLength(2);
     expect(run.stdout).not.toContain("NOT EQUAL");
     expect(run.stdout).toMatch(/recall\s+compared\s+none\s+same/);
-    expect(run.stdout).toMatch(/sessions\.list \(cursor, all projects\)\s+no_equivalent\s+contract_differs/);
+    // The case reads one list by pages with the anchor's call and by a cursor with the candidate's: the same 113 rows, so it
+    // is compared, and the cursor walk's extra statements are an Up the cell lists.
+    expect(run.stdout).toMatch(/sessions\.list \(cursor, all projects\)\s+compared\s+none\s+up/);
     expect(run.stdout).toMatch(/outstanding\.selectAll\s+pending\s+write_path/);
     // A product both builds read is made once, by the anchor, and sealed: the same bundle on both sides.
     expect(run.stdout).toMatch(/previewProjectDataImport\s+compared\s+none\s+same/);
@@ -756,7 +761,7 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
     // the same cell reads "uncounted" and names the statements, which this identity run cannot show.
     expect(run.stdout).toMatch(/search \(first read after a dirty document\)\s+compared\s+none\s+same/);
     expect(workCell(run.stdout, "search (first read after a dirty document)", "changes_h")).toBeGreaterThan(0);
-    expect(run.stdout).toContain("compared: 4   no_equivalent: 1   excluded: 0   pending: 1   red: 0   dataDrift: 0");
+    expect(run.stdout).toContain("compared: 5   no_equivalent: 0   excluded: 0   pending: 1   red: 0   dataDrift: 0");
   }, 180_000);
 
   it("measures the same work vector on every run of the same fixture, the wall clock aside", () => {
@@ -863,11 +868,9 @@ describe("the fields of an answer are a report: A \\ H is listed on the cell and
     ]);
   });
 
-  const contract = { input: "i", first: "m|once||", methods: { m: "once||" } };
   const v = { executions: 10, rows: 8 };
   const run = (leaves: string[], vector: Record<string, number> = v, ids = ["a"]) => ({
     vector,
-    contract,
     wallMs: 1,
     projection: { ids },
     leaves,
@@ -960,11 +963,9 @@ describe("the fields of an answer are a report: A \\ H is listed on the cell and
 });
 
 describe("the ledger's judgement is the endpoint's own (RT3 M1)", () => {
-  const contract = { input: "i", first: "m|once||", methods: { m: "once||" } };
   const v = { executions: 10, rows: 8 };
   const run = (vector: Record<string, number>) => ({
     vector,
-    contract,
     wallMs: 1,
     projection: { ids: ["a"] },
     leaves: ["m id"],
