@@ -1002,7 +1002,8 @@ export async function main(args = process.argv.slice(2)) {
     for (const name of result.empties ?? []) emptyOn.set(name, (emptyOn.get(name) ?? 0) + 1);
     console.log(formatTotals({ forbidden: result.forbidden, mismatched: result.mismatched, errors: result.threw }));
   }
-  // A case that returns nothing on every tier proves nothing, so a synthetic run refuses it.
+  // A case that returns nothing on every tier proves nothing, so a synthetic run refuses it. This relies on I' (Projection.ids
+  // in classify.mjs): ids are rows of the answer, so a read that found nothing is empty, whatever label the case once carried.
   const never = [...emptyOn].filter(([, count]) => count === options.tiers.length).map(([name]) => name);
   for (const name of never) console.log(`  ${name}: empty on every tier`);
   if (never.length > 0) failed = true;

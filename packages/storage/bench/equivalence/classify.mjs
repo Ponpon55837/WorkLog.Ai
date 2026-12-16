@@ -1,5 +1,13 @@
 /**
  * What a case answered, by id. Parallel arrays (`groups`, `sections`) hold one entry per id.
+ *
+ * `ids` are the rows of the answer, each named by a key read from the answer: a list's items, a record's id, or an
+ * aggregate's non-zero groups ({k : count_k > 0}; a zero count is no row). Invariant I': for a fixed input, `ids` is not
+ * a constant function of the database, and `ids` is empty exactly when the answer holds no row that depends on it (a read
+ * that finds no record throws, which is also a value). An input, a constant label or the bundle an import is given are not
+ * rows. The endpoint mode's hit is |ids| > 0 and relies on it. The write cases (their `ids` are read back after the write)
+ * keep I' by the same rule. I' is declared and reviewed, with a fake-store test per case that is called on an empty and on
+ * a non-empty database (tests/storage/equivalence-endpoint.test.ts, "a projection's ids are rows of the answer").
  * @typedef {object} Projection
  * @property {string[]} ids
  * @property {Record<string, number>} [facts]

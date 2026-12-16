@@ -1400,3 +1400,102 @@ describe("the ledger's judgement is the endpoint's own (RT3 M1)", () => {
     });
   });
 });
+
+// I': for a fixed input x, ids(x, D) is not a constant function of the database D, and |ids| = 0 exactly when the answer holds no
+// row that depends on D. Each case below is called twice with a fake store: an empty D (nothing, or an answer with no rows) and a D
+// that has rows. The ids must differ, and the non-empty ones must be values read from the answer, never from the input or a label.
+describe("a projection's ids are rows of the answer (EP-HIT-1, I')", () => {
+  const project = (name: string, store: Record<string, unknown>, input: Record<string, unknown> = {}) => {
+    const entry = CASES.find((candidate) => candidate.name === name);
+    expect(entry).toBeDefined();
+    return Promise.resolve().then(() => entry?.base(store, input, {}));
+  };
+  const zeroTotals = { needsBackfill: 0, changedFilesMissing: 0, verificationMissing: 0, verificationNotRun: 0 };
+  const noGroups = { additions: {}, skipped: {}, conflicts: {}, updates: {}, keptLocal: {} };
+
+  it("getSessionDetailForAgent (unchanged revision): the id is the answer's, and a read with no record is an error", async () => {
+    const name = "getSessionDetailForAgent (unchanged revision)";
+    await expect(
+      project(name, { getSessionDetailForAgent: () => ({ outcome: "not_found" }) }, { sessionId: "s1" }),
+    ).rejects.toThrow(/did not return data/);
+    const answered = { getSessionDetailForAgent: () => ({ outcome: "session_unchanged", session: { id: "s2" } }) };
+    expect((await project(name, answered, { sessionId: "s1" })).ids).toEqual(["s2"]);
+  });
+
+  it("previewMetadataBackfill: no items is no rows, and the rows are the items' sessions", async () => {
+    const name = "previewMetadataBackfill";
+    const preview = (items: Array<{ sessionId: string }>) => ({
+      previewMetadataBackfill: () => ({ items, totals: { needsBackfill: items.length } }),
+    });
+    expect((await project(name, preview([]))).ids).toEqual([]);
+    expect((await project(name, preview([{ sessionId: "a" }, { sessionId: "b" }]))).ids).toEqual(["a", "b"]);
+  });
+
+  it("countMetadataBackfillFollowUps: the rows are the non-zero counts, and the facts are all of them", async () => {
+    const name = "countMetadataBackfillFollowUps";
+    const counting = (counts: Record<string, number>) => ({ countMetadataBackfillFollowUps: () => counts });
+    expect(await project(name, counting(zeroTotals))).toMatchObject({ ids: [], facts: zeroTotals });
+    const some = { ...zeroTotals, needsBackfill: 3, verificationMissing: 3 };
+    expect(await project(name, counting(some))).toMatchObject({
+      ids: ["needsBackfill", "verificationMissing"],
+      facts: some,
+    });
+  });
+
+  it("previewProjectDataImport: the rows are the dispositions' non-zero tables, whatever the bundle selects", async () => {
+    const name = "previewProjectDataImport";
+    const previewing = (plan: Record<string, Record<string, number>>) => ({
+      previewProjectDataImport: () => ({ ...plan, selectedProjects: [{ id: "p" }] }),
+    });
+    // The bundle selects project "p" in both: only the database decides whether anything is read.
+    expect((await project(name, previewing(noGroups))).ids).toEqual([]);
+    expect(
+      (
+        await project(
+          name,
+          previewing({ ...noGroups, additions: { sessions: 2, events: 0 }, keptLocal: { sessions: 1 } }),
+        )
+      ).ids,
+    ).toEqual(["additions:sessions", "keptLocal:sessions"]);
+  });
+
+  it("previewProjectDataImport: the same bundle gives different ids on an empty and a non-empty database", async () => {
+    const entry = CASES.find((candidate) => candidate.name === "previewProjectDataImport");
+    const upload = { bundle: {}, strategy: "newer-wins" };
+    const empty = await entry?.base(
+      { previewProjectDataImport: () => ({ ...noGroups, selectedProjects: [{ id: "p" }] }) },
+      { upload },
+      {},
+    );
+    const full = await entry?.base(
+      { previewProjectDataImport: () => ({ ...noGroups, skipped: { sessions: 4 }, selectedProjects: [{ id: "p" }] }) },
+      { upload },
+      {},
+    );
+    expect(empty.ids).not.toEqual(full.ids);
+  });
+
+  it("an answer whose counts are all zero has no hit, so its Down proves nothing", async () => {
+    const zeros = await project("countMetadataBackfillFollowUps", { countMetadataBackfillFollowUps: () => zeroTotals });
+    const run = (vector: Record<string, number>) => ({
+      vector,
+      wallMs: 5,
+      projection: zeros,
+      leaves: ["m id", "m name"],
+    });
+    const high = { executions: 10, rows: 8, vmSteps: 100 };
+    const cell = judgeCell({
+      anchor: [run(high), run(high)],
+      candidate: [run({ ...high, executions: 4 }), run({ ...high, executions: 4 })],
+      verdict: { counts: {}, problems: [] },
+    });
+    expect(cell).toMatchObject({ state: "compared", direction: "down", hit: false });
+    const found = downsOf({
+      rows: [
+        { tier: "W", name: "c", cell },
+        { tier: "S", name: "c", cell },
+      ] as never,
+    });
+    expect(found).toMatchObject({ proven: [], unproven: ["c"] });
+  });
+});

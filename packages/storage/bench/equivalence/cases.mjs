@@ -674,6 +674,8 @@ const fileHistoryCases = ["hot", "cold"].map((kind) =>
   ),
 );
 
+// On a tier that omits the window's tail row (both builds miss it, both_missed), the answer has one row fewer on both sides;
+// on a tier where the row is missing altogether, neither side has a hit. The hit is read from the answer's rows (I').
 const appliesToSelect = (db) => appliesToTarget(db);
 const appliesToCases = [
   both("knowledge.appliesTo (file history)", 1, "set", appliesToSelect, (store, input) => {
@@ -977,7 +979,7 @@ const coverageCases = [
       const result = rows(
         store.getSessionDetailForAgent({ sessionId: input.sessionId, knownRevision: input.revision }),
       );
-      return { ids: [input.sessionId], facts: { unchanged: result.outcome === "session_unchanged" ? 1 : 0 } };
+      return { ids: [result.session.id], facts: { unchanged: result.outcome === "session_unchanged" ? 1 : 0 } };
     }),
     prepare: (store, input) => ({
       ...input,
@@ -1031,7 +1033,7 @@ const coverageCases = [
     () => ({}),
     (store) => {
       const result = rows(store.previewMetadataBackfill({}));
-      return { ids: ["totals", ...result.items.map((item) => item.sessionId)], facts: { ...result.totals } };
+      return { ids: result.items.map((item) => item.sessionId), facts: { ...result.totals } };
     },
   ),
   both(
@@ -1039,10 +1041,11 @@ const coverageCases = [
     4,
     "set",
     () => ({}),
-    (store) => ({
-      ids: ["totals"],
-      facts: { ...store.countMetadataBackfillFollowUps() },
-    }),
+    (store) => {
+      // The rows of a count are its non-zero groups: {k : count_k > 0}.
+      const counts = rows(store.countMetadataBackfillFollowUps());
+      return { ids: Object.keys(counts).filter((key) => counts[key] > 0), facts: { ...counts } };
+    },
   ),
   both("exportReportPresentation", 4, "set", newestPresentation, (store, input) => {
     const result = rows(
@@ -1058,8 +1061,14 @@ const coverageCases = [
       (db) => largestSessionProject(db),
       (store, input) => {
         const result = rows(store.previewProjectDataImport(input.upload));
+        // The rows of a plan are its non-zero groups: {disposition:table : count > 0}.
+        const groups = ["additions", "skipped", "conflicts", "updates", "keptLocal"].flatMap((disposition) =>
+          Object.keys(result[disposition])
+            .filter((table) => result[disposition][table] > 0)
+            .map((table) => `${disposition}:${table}`),
+        );
         return {
-          ids: ["plan"],
+          ids: groups,
           facts: { added: Object.values(result.additions).reduce((sum, count) => sum + count, 0) },
         };
       },

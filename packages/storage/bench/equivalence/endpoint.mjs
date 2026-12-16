@@ -543,7 +543,8 @@ export function gridOf({ cases, tiers, cells }) {
  * One predicate is used for the claim and the witness, so a tier that did less on a case is the only kind of tier that can
  * vouch for a case that did less. The rows are the anchor's as well, so 1.7.33 is the reference and no independent truth is
  * asked for (the ruling, question 2). Two empty answers, a read whose answers differ and a result the candidate must not give
- * have no hit. A row of the truth that both builds missed (the appliesTo window tail) does not take the hit away, and a cell
+ * have no hit (the hit is |ids| > 0, and ids are the answer's rows by I', Projection.ids in classify.mjs: a count whose every
+ * group is zero has none). A row of the truth that both builds missed (the appliesTo window tail) does not take the hit away, and a cell
  * compared on the ledger's marker_added can witness: the report notes both on the cell. O(cells).
  * @param {{ rows: Array<{ name: string, tier: string, cell: Cell }> }} input
  * @returns {{ proven: string[], unproven: string[], witnesses: Map<string, string[]> }} the cases with a Down cell, apart by whether this proves it, and the tiers that witness each (sorted)
