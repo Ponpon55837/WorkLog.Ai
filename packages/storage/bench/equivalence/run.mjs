@@ -587,6 +587,12 @@ function printEndpointTier({ rows, tally }, tier) {
           .map((component) => `${component} +${cell.delta?.[component]}`)
           .join(", ")}`,
       );
+    // The fields the anchor's answer has and the candidate's lacks are listed as a fact. Work that went down on such a cell
+    // may be work not done for the fields no longer returned, which the cell says in so many words.
+    if (cell.lacks && cell.lacks.length > 0)
+      console.log(
+        `  ${name}: the candidate's answer lacks ${cell.lacks.length} field(s) of the anchor's${["down", "mixed"].includes(cell.direction ?? "") ? " (its drop in work may come from the fields it no longer returns)" : ""}: ${cell.lacks.join(", ")}`,
+      );
     if (cell.open?.anchor || cell.open?.candidate)
       console.log(
         `  ${name}: the answer still says more follows on ${[cell.open.anchor ? "the anchor" : "", cell.open.candidate ? "the candidate" : ""].filter(Boolean).join(" and ")}`,

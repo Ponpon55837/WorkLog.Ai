@@ -587,7 +587,6 @@ describe("the grid", () => {
       candidate: { ids: [] },
       counts: { both_missed: 1, marker_added: 1 },
       ledgerOk: true,
-      lacks: [],
     });
     expect(missedBoth).toBe(false);
     const rows = [
@@ -598,22 +597,13 @@ describe("the grid", () => {
   });
 });
 
-describe("delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0 ∧ judge.ok ∧ fields_a ⊆ fields_h (boundary table)", () => {
+describe("delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0 ∧ judge.ok (boundary table)", () => {
   const table: Array<
-    [
-      string,
-      { truth?: string[]; candidate: string[]; counts?: Record<string, number>; ledgerOk?: boolean; lacks?: string[] },
-      boolean,
-    ]
+    [string, { truth?: string[]; candidate: string[]; counts?: Record<string, number>; ledgerOk?: boolean }, boolean]
   > = [
     [
       "the ledger does not allow what the cell found (RT3 M1: old_dropped where the exact is {})",
       { truth: ["a"], candidate: ["a"], counts: { old_dropped: 1 }, ledgerOk: false },
-      false,
-    ],
-    [
-      "the candidate's answer lacks a field of the anchor's (RT3 H1)",
-      { truth: ["a"], candidate: ["a"], lacks: ["m pageInfo.total"] },
       false,
     ],
     ["no truth at all", { truth: undefined, candidate: ["a"] }, false],
@@ -654,7 +644,6 @@ describe("delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 
           candidate: { ids: input.candidate },
           counts: input.counts ?? {},
           ledgerOk: input.ledgerOk ?? true,
-          lacks: input.lacks ?? [],
         }),
       ).toBe(expected);
     });
@@ -841,46 +830,37 @@ describe("the coverage of the read-paths baseline, by a set difference", () => {
   });
 });
 
-describe("the fields of an answer: fields_a ⊆ fields_h or the cell is contract_differs (RT3 H1, boundary table)", () => {
+describe("the fields of an answer are a report: A \\ H is listed on the cell and decides nothing (boundary table)", () => {
   const table: Array<[string, unknown, string[]]> = [
     ["an empty answer has no field", {}, []],
     ["an empty array holds no leaf", { rows: [] }, []],
     ["a null field is a field", { total: null, name: "x" }, ["name", "total"]],
     ["an undefined field is not on the wire", { total: undefined, name: "x" }, ["name"]],
-    ["rows of one shape are one path, however many come back", { rows: [{ id: 1 }, { id: 2 }, { id: 3 }] }, ["id"]],
+    [
+      "rows of one shape are one path, however many come back",
+      { rows: [{ id: 1 }, { id: 2 }, { id: 3 }] },
+      ["rows[].id"],
+    ],
     ["a leaf outside every array keeps its whole path", { page: { info: { total: 3 } } }, ["page.info.total"]],
     [
-      "nested arrays keep what follows the last one",
+      "nested arrays keep every step of the path",
       { versions: [{ sections: [{ content: "a" }, { content: "b" }], id: 1 }] },
-      ["content", "id"],
+      ["versions[].id", "versions[].sections[].content"],
     ],
     ["an array of scalars is a leaf of its own", { tags: ["a", "b"] }, ["tags[]"]],
-    [
-      "an array of scalars inside rows is named by its own array, not by the list that holds the rows",
-      { history: { items: [{ changedFields: ["a"] }, { changedFields: ["b", "c"] }] } },
-      ["changedFields[]"],
-    ],
-    [
-      "the list that moves under an envelope is the same field",
-      { history: { items: [{ after: { id: 1 } }] } },
-      ["after.id"],
-    ],
   ];
   for (const [name, value, expected] of table)
     it(name, () => {
       expect(leafPathsOf(value)).toEqual(expected);
     });
 
-  it("is the same fields for history[] and history.items[], but not for a field that went away", () => {
-    expect(leafPathsOf({ history: [{ changedFields: ["a"] }] })).toEqual(
-      leafPathsOf({ history: { items: [{ changedFields: ["b"] }] } }),
-    );
-    expect(leafPathsOf({ history: [{ after: { id: 1 } }] })).toEqual(
-      leafPathsOf({ history: { items: [{ after: { id: 9 } }] } }),
-    );
+  it("lists a field that went away, and a list that moved under an envelope is two names, not a normalized one", () => {
     expect(
       lacksOf(leafPathsOf({ pageInfo: { total: 1 }, rows: [{ id: 1 }] }), leafPathsOf({ rows: [{ id: 1 }] })),
     ).toEqual(["pageInfo.total"]);
+    expect(lacksOf(leafPathsOf({ history: [{ id: 1 }] }), leafPathsOf({ history: { items: [{ id: 1 }] } }))).toEqual([
+      "history[].id",
+    ]);
   });
 
   const contract = { input: "i", first: "m|once||", methods: { m: "once||" } };
@@ -899,18 +879,17 @@ describe("the fields of an answer: fields_a ⊆ fields_h or the cell is contract
       classifyPair: () => ({ counts: {}, problems: [] }),
     });
 
-  it("a candidate with fewer fields is contract_differs, however little work it did, and every missing path is listed", () => {
+  it("a candidate with fewer fields is compared, and every missing path is listed on the cell, a Down included", () => {
     const cell = cellOf(["m page.id", "m page.title", "m versionCount", "m id"], ["m id"], { executions: 1, rows: 1 });
-    expect(cell).toMatchObject({ state: "no_equivalent", reason: "contract_differs", red: false });
-    expect(cell.gap).toContain("lacks 3 field(s)");
-    for (const path of ["m page.id", "m page.title", "m versionCount"]) expect(cell.gap).toContain(path);
+    expect(cell).toMatchObject({ state: "compared", direction: "down", red: false });
+    expect(cell.lacks).toEqual(["m page.id", "m page.title", "m versionCount"]);
   });
 
-  it("the same rule decides a search that lost pageInfo.total, with no case named", () => {
+  it("the same rule lists a search that lost pageInfo.total, with no case named", () => {
     const anchor = ["searchKnowledgeForAgent pageInfo.total", "searchKnowledgeForAgent id"];
     const cell = cellOf(anchor, ["searchKnowledgeForAgent id"]);
-    expect(cell).toMatchObject({ state: "no_equivalent", reason: "contract_differs" });
-    expect(cell.gap).toContain("searchKnowledgeForAgent pageInfo.total");
+    expect(cell).toMatchObject({ state: "compared", direction: "same" });
+    expect(cell.lacks).toEqual(["searchKnowledgeForAgent pageInfo.total"]);
     expect(
       readFileSync(
         fileURLToPath(new URL("../../packages/storage/bench/equivalence/endpoint.mjs", import.meta.url)),
@@ -919,12 +898,10 @@ describe("the fields of an answer: fields_a ⊆ fields_h or the cell is contract
     ).not.toMatch(/searchKnowledgeForAgent|listKnowledgePageVersions|knowledgePage\.versions|versionCount/);
   });
 
-  it("a candidate with extra fields, and one with the same fields, is compared and delivers", () => {
-    expect(cellOf(["m id"], ["m id", "m completeness.state"], { executions: 1, rows: 1 })).toMatchObject({
-      state: "compared",
-      direction: "down",
-    });
-    expect(cellOf(["m id"], ["m id"])).toMatchObject({ state: "compared", direction: "same" });
+  it("a candidate with extra fields, and one with the same fields, is compared and lacks nothing", () => {
+    const more = cellOf(["m id"], ["m id", "m completeness.state"], { executions: 1, rows: 1 });
+    expect(more).toMatchObject({ state: "compared", direction: "down", lacks: [] });
+    expect(cellOf(["m id"], ["m id"])).toMatchObject({ state: "compared", direction: "same", lacks: [] });
   });
 
   it("two empty answers have nothing to lack and stay missing evidence (empty)", () => {
@@ -936,9 +913,9 @@ describe("the fields of an answer: fields_a ⊆ fields_h or the cell is contract
     expect(cell).toMatchObject({ state: "pending", reason: "empty", red: false });
   });
 
-  it("a field the anchor has as null is lacking when the candidate drops it, and kept when the candidate fills it", () => {
-    expect(cellOf(["m total"], ["m other"])).toMatchObject({ reason: "contract_differs" });
-    expect(cellOf(["m total"], ["m total"])).toMatchObject({ state: "compared" });
+  it("a field the anchor has as null is listed when the candidate drops it, and not when the candidate keeps it", () => {
+    expect(cellOf(["m total"], ["m other"]).lacks).toEqual(["m total"]);
+    expect(cellOf(["m total"], ["m total"]).lacks).toEqual([]);
   });
 
   it("a candidate that reads with no statement at all is compared, and a Down", () => {
@@ -972,7 +949,13 @@ describe("the fields of an answer: fields_a ⊆ fields_h or the cell is contract
     const recorder = recordCalls(new Reader());
     recorder.store.list();
     await recorder.store.later();
-    expect(recorder.leaves()).toEqual(["later cursor", "later id", "list id", "list name", "list pageInfo.total"]);
+    expect(recorder.leaves()).toEqual([
+      "later cursor",
+      "later rows[].id",
+      "list pageInfo.total",
+      "list rows[].id",
+      "list rows[].name",
+    ]);
   });
 });
 

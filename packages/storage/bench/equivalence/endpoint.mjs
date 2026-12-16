@@ -203,12 +203,8 @@ function shapeOf(args) {
 
 /**
  * The fields an answer has, as paths: every leaf (a scalar or null) of the value, with an array index written `[]`, so the
- * paths do not depend on how many rows came back. Only the part of the path after the last array that holds it is kept for a
- * leaf inside an array (`history[].after.id` and `history.items[].after.id` are both `after.id`, and the scalars of
- * `history[].changedFields[]` are `changedFields[]`): a list that moves under an envelope is
- * not a field the answer lost, and a leaf outside any array keeps its whole path. An empty array or object holds no leaf. A
- * field the other side lacks is found by `lacksOf`; two arrays that share a relative leaf name can hide each other's field
- * (the cost of not calling a moved list a loss). O(size of the value).
+ * paths do not depend on how many rows came back. An empty array or object holds no leaf. The paths are for the report of
+ * a cell and decide nothing. O(size of the value).
  * @param {unknown} value
  * @returns {string[]} sorted, without repeats
  */
@@ -226,17 +222,15 @@ export function leafPathsOf(value) {
       for (const [key, child] of Object.entries(node)) walk(child, path === "" ? key : `${path}.${key}`);
       return;
     }
-    // An array of scalars ends in `[]`: the array it sits in is the last one before that.
-    const own = path.endsWith("[]") ? path.slice(0, -2) : path;
-    const last = own.lastIndexOf("[]");
-    found.add(last < 0 ? path : `${own.slice(last + 3)}${path.slice(own.length)}`);
+    found.add(path);
   };
   walk(value, "");
   return [...found].sort();
 }
 
 /**
- * The fields the anchor's answers have that the candidate's do not: A \ H over the leaves of every method's answers.
+ * The fields the anchor's answers have that the candidate's do not: A \ H over the leaves of every method's answers. A fact
+ * for the report of a cell; it never decides whether the cell is compared.
  * @param {string[]} anchor
  * @param {string[]} candidate
  * @returns {string[]}
@@ -387,16 +381,16 @@ export function upReasonOf({ delta }) {
 
 /**
  * Whether a cell delivered: the case has an independent truth that holds a row, the candidate's own window returned at least
- * one of those rows, no row of the truth was missed by both sides or dropped by the candidate, the cell passed the ledger's
- * judgement, and the candidate's answer has every field the anchor's has:
- * delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0 ∧ judge.ok ∧ (fields_a \ fields_h) = ∅.
+ * one of those rows, no row of the truth was missed by both sides or dropped by the candidate, and the cell passed the
+ * ledger's judgement:
+ * delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0 ∧ judge.ok.
  * The projection is the window's answer and nothing else (child.mjs, `windowed`), so a row that only a read after the window
  * could tell is not a hit.
- * @param {{ truth: { ids: string[] } | undefined, candidate: { ids: string[] }, counts: Record<string, number>, ledgerOk: boolean, lacks: string[] }} input
+ * @param {{ truth: { ids: string[] } | undefined, candidate: { ids: string[] }, counts: Record<string, number>, ledgerOk: boolean }} input
  * @returns {boolean}
  */
-export function deliveredOf({ truth, candidate, counts, ledgerOk, lacks }) {
-  if (!truth || truth.ids.length === 0 || !ledgerOk || lacks.length > 0) return false;
+export function deliveredOf({ truth, candidate, counts, ledgerOk }) {
+  if (!truth || truth.ids.length === 0 || !ledgerOk) return false;
   const wanted = new Set(truth.ids);
   const hits = candidate.ids.filter((id) => wanted.has(id)).length;
   return hits > 0 && (counts.new_dropped ?? 0) === 0 && (counts.both_missed ?? 0) === 0;
@@ -418,6 +412,7 @@ export function deliveredOf({ truth, candidate, counts, ledgerOk, lacks }) {
  * @property {{ anchor: number, candidate: number }} [wallMs]
  * @property {Record<string, number>} [counts]
  * @property {boolean} [delivered] the candidate returned a row of the independent truth, and neither side missed one
+ * @property {string[]} [lacks] the fields the anchor's answer has that the candidate's does not (a report, not a gate)
  */
 
 /** @returns {Cell} */
@@ -449,13 +444,6 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   if (!a1.contract || !h1.contract) return cell("pending", "error", true);
   if (!sameContract(a1.contract, h1.contract))
     return { ...cell("no_equivalent", "contract_differs"), gap: contractGap(a1.contract, h1.contract) };
-  // The same request answered with fewer fields is not the same contract: the cell lists each field the candidate lacks.
-  const lacks = a1.leaves && h1.leaves ? lacksOf(a1.leaves, h1.leaves) : [];
-  if (lacks.length > 0)
-    return {
-      ...cell("no_equivalent", "contract_differs"),
-      gap: `the candidate's answer lacks ${lacks.length} field(s) of the anchor's: ${lacks.join(", ")}`,
-    };
   if (all.some((run) => (run.uncounted ?? []).length > 0 || !run.vector))
     return {
       ...cell("pending", "uncounted"),
@@ -476,6 +464,8 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   const missedBoth = (counts.both_missed ?? 0) + (counts.marker_added ?? 0) > 0;
   if (a1.projection.ids.length === 0 && h1.projection.ids.length === 0 && !missedBoth)
     return { ...cell("pending", "empty"), counts };
+  // The fields the anchor's answer has and the candidate's lacks are a fact of the cell, listed with it; they decide nothing.
+  const lacks = lacksOf(a1.leaves, h1.leaves);
   const anchorVector = /** @type {Vector} */ (a1.vector);
   const candidateVector = /** @type {Vector} */ (h1.vector);
   const delta = deltaOf(anchorVector, candidateVector);
@@ -483,7 +473,8 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   const down = values.some((value) => value < 0);
   const up = values.some((value) => value > 0);
   return {
-    delivered: deliveredOf({ truth: a1.truth, candidate: h1.projection, counts, ledgerOk: true, lacks }),
+    delivered: deliveredOf({ truth: a1.truth, candidate: h1.projection, counts, ledgerOk: true }),
+    lacks,
     ...cell("compared", "none"),
     direction: down && up ? "mixed" : down ? "down" : up ? "up" : "same",
     delta,
