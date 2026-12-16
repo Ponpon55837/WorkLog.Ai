@@ -1,13 +1,19 @@
 // A file that runs its work when it is loaded must never be loaded by a library: the load would run it inside the importer
 // (RT5-L2/L3, RT6-L2, RT7-L4). The set is a formula over the syntax tree of the file itself, not a list and not a guess about its text:
-//   runs on load = a script that exports nothing and has no isMainModule / import.meta.main guard.
-// Such a file has no "was I started?" question to answer, so whatever it contains runs whenever it is loaded. The invariant,
-// over every load edge a→b (static import or re-export, import(), require(), createRequire, and a literal path built by
-// new URL(…, import.meta.url) or pathToFileURL(…) inside one of them; dist/X.js is src/X.ts):
-//   b runs on load ⇒ a runs on load, for every load that is not inside a function body (a function body runs when it is called,
-//   which is a use, not a side effect of loading a).
+//   runs on load = a script ∧ ¬export.
+// Such a file exports nothing, so nothing can use it but by running it, and whatever it contains runs whenever it is loaded.
+// A file that carries an isMainModule / import.meta.main guard is a library with a main, so the formula holds only if
+//   guarded ⇒ exports
+// for every script, and that is asserted on the data (a guarded script that exports nothing is listed, and the list must be empty).
+// The invariant, over every load edge a→b (static import or re-export, import(), require(), createRequire, a package name of the
+// workspace, and a literal path built by new URL(…, import.meta.url) or pathToFileURL(…) inside one of them; dist/X.js is src/X.ts):
+//   b runs on load ⇒ a runs on load, for every load that runs while a is loaded: written at the top level, or in a function the
+//   top level reaches (calls by name, calls where it is written, hands over as an argument; breadth-first over the file's own
+//   call graph). A function nothing reaches runs when it is called, which is a use, not a side effect of loading a; the branch
+//   of a guard runs when the file is started, not when it is loaded.
+//   A library's load at load time whose target is not a literal may be any entry, so it fails closed: only an entry may make one.
 // An entry may start an entry at its top level (scripts/start.mjs → apps/server/dist/index.js); a library may load one only
-// inside a function (standalone-cli.ts → apps/mcp/dist/index.js, in the handler of the mcp command).
+// inside a function that runs when it is called (standalone-cli.ts → apps/mcp/dist/index.js, in the handler of the mcp command).
 // There is no exception list. The thin entries (a file with its library beside it as X-core) are the designed members of the set.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -95,9 +101,13 @@ describe("thin entries", () => {
         "scripts/mcpb-launch.mjs",
       ]),
     );
-    // A file that exports something is a library: importing it is its use. A guarded file answers "was I started?".
+    // A file that exports something is a library: importing it is its use, and a guarded file is one with a main.
     expect(runOnLoad).not.toContain("scripts/main-module.mjs");
     expect(runOnLoad).not.toContain("packages/storage/bench/equivalence/run.mjs");
+  });
+
+  it("hold the invariant the formula rests on: a script with a guard exports something", () => {
+    expect(graph.guardedWithoutExport).toEqual([]);
   });
 
   it("are loaded at load time only by files that run on load: for every such edge a→b, b runs on load ⇒ a runs on load", () => {
@@ -373,10 +383,20 @@ describe("the run-on-load formula is read from the syntax tree", () => {
     expect(moduleFacts("scripts/a.mjs", "console.log(`isMainModule(import.meta)`);").guarded).toBe(false);
   });
 
-  it("takes isMainModule(...) and import.meta.main as the guard, wherever they stand", () => {
-    expect(moduleFacts("scripts/a.mjs", `if (import.meta.main) run();`).guarded).toBe(true);
-    expect(moduleFacts("scripts/a.mjs", `if (isMainModule(import.meta)) run();`).guarded).toBe(true);
-    expect(moduleFacts("scripts/a.mjs", `run(); // started\nconst started = import.meta.main;`).guarded).toBe(true);
+  it("takes isMainModule(...) and import.meta.main as the guard of a library, not as a reason to leave the set", () => {
+    expect(moduleFacts("scripts/a.mjs", `export const x = 1;\nif (import.meta.main) run();`).guarded).toBe(true);
+    expect(moduleFacts("scripts/a.mjs", `export const x = 1;\nif (isMainModule(import.meta)) run();`).guarded).toBe(
+      true,
+    );
+    const guarded = (files: Record<string, string>) =>
+      loadGraph(new Map(Object.entries(files)), (file) => file.startsWith("scripts/"));
+    // A guarded library is not in the set; a guard on a file that exports nothing breaks the invariant and is listed.
+    const library = guarded({ "scripts/a.mjs": `export const x = 1;\nif (import.meta.main) run();` });
+    expect(library.runOnLoad).toEqual([]);
+    expect(library.guardedWithoutExport).toEqual([]);
+    const script = guarded({ "scripts/a.mjs": `if (import.meta.main) run();` });
+    expect(script.runOnLoad).toEqual(["scripts/a.mjs"]);
+    expect(script.guardedWithoutExport).toEqual(["scripts/a.mjs"]);
   });
 
   it("is not disturbed by a trailing comment, or by a glob string that holds /* and */", () => {

@@ -7,7 +7,10 @@ import ts from "typescript";
 export interface ModuleFacts {
   /** Any export declaration or exported statement, type-only ones included: a file that exports is a library. */
   exportsSomething: boolean;
-  /** An `isMainModule(...)` call or an `import.meta.main` read: the file answers "was I started?". */
+  /**
+   * An `isMainModule(...)` call or an `import.meta.main` read: the file answers "was I started?". Only the invariant
+   * "guarded ⇒ exports" reads it (a guard is a library's companion); the run-on-load set does not (RT10-L3).
+   */
   guarded: boolean;
   /**
    * Every module the file loads, by a static import or re-export, `import()`, `require()` or a `createRequire` function:
@@ -276,8 +279,13 @@ export interface LoadEdge {
 }
 
 export interface LoadGraph {
-  /** Scripts that run their work when they are loaded: export nothing and have no `isMainModule` / `import.meta.main` guard. */
+  /** Scripts that run their work when they are loaded: a script that exports nothing. */
   runOnLoad: string[];
+  /**
+   * Scripts that carry a guard (`isMainModule` / `import.meta.main`) and export nothing. The formula above takes them for
+   * run-on-load, which a guard says they are not: the data invariant "guarded ⇒ exports" makes the formula true, and this list is empty.
+   */
+  guardedWithoutExport: string[];
   edges: LoadEdge[];
   /**
    * Load-time edges a→b where a does not run on load and either b does (loading a would run b inside it) or b is not a
@@ -354,9 +362,9 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
     return undefined;
   };
 
-  const runOnLoad = [...sources.keys()]
-    .filter((file) => isScript(file) && !facts.get(file)?.exportsSomething && !facts.get(file)?.guarded)
-    .sort();
+  const scripts = [...sources.keys()].filter(isScript);
+  const runOnLoad = scripts.filter((file) => !facts.get(file)?.exportsSomething).sort();
+  const guardedWithoutExport = runOnLoad.filter((file) => facts.get(file)?.guarded);
   const edges: LoadEdge[] = [];
   for (const [from, fact] of facts)
     for (const { specifier, atLoad } of fact.loads) {
@@ -370,6 +378,7 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
   const running = new Set(runOnLoad);
   return {
     runOnLoad,
+    guardedWithoutExport,
     edges,
     violations: edges.filter(
       (edge) =>
