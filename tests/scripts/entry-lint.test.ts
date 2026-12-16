@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
-import configuration, { scriptPathReaders } from "../../eslint.config.js";
+import configuration, { lintedExtensions, scriptPathReaders } from "../../eslint.config.js";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const eslint = new ESLint({ cwd: repositoryRoot });
@@ -126,6 +126,19 @@ describe("the script path is read nowhere outside the closed table", () => {
     expect(await hits(`const g = globalThis as object;\nvoid g;`, "apps/server/src/synthetic.ts")).toBeGreaterThan(0);
   });
 
+  // RT7-L3: the rule and the scan read one list of extensions (eslint.config.js), so a file ESLint lints is a file they cover.
+  it.each(lintedExtensions)(
+    "refuses the script path in a .%s file, in the file's own module system",
+    async (extension) => {
+      const path = `scripts/synthetic-entry.${extension}`;
+      expect(await hits(`if (process.argv[1]) main();`, path)).toBeGreaterThan(0);
+      expect(await hits(`if (globalThis.process.argv[1]) main();`, path)).toBeGreaterThan(0);
+      if (extension === "cjs")
+        expect(await hits(`if (require("node:process").argv[1]) main();`, path)).toBeGreaterThan(0);
+      expect(await hits(`const [first] = process.argv.slice(2);\nvoid first;`, path)).toBe(0);
+    },
+  );
+
   it.each(Object.entries(ALLOWED))("allows %s", async (name, code) => {
     // A TypeScript spelling needs the TypeScript parser; the rest is the same.
     const filePath = name.startsWith("a cast") ? "apps/server/src/synthetic.ts" : "scripts/synthetic-entry.mjs";
@@ -168,38 +181,66 @@ describe("the closed table", () => {
 });
 
 describe("no comment switches the rule off", () => {
-  // `eslint-disable` with a rule list that names this rule, or with no list at all (which switches every rule off), in
-  // any file that is checked in. A lint rule that a comment can turn off is a rule that the next author turns off.
-  const DIRECTIVE = /eslint-disable(?:-next-line|-line)?(?<rules>[^\n*]*)/g;
+  // The rule is off only where eslint.config.js says so. Any comment ESLint reads (`eslint-disable`, `eslint-enable`, the
+  // `/* eslint rule: off */` configuration comment, in any spelling) can hide a hit, so the scan does not list the
+  // spellings: it lints every tracked file that mentions `eslint` again with `allowInlineConfig: false`, which ignores
+  // every such comment, and asserts that the rule has no hit. A hit that only a comment hides is then a failure, whatever
+  // the comment looks like (RT7-L2). A comment is the only way to name ESLint in a file, so a file without the word
+  // `eslint` cannot hide anything.
+  const ignoringComments = new ESLint({ cwd: repositoryRoot, allowInlineConfig: false });
 
-  function trackedSources(): string[] {
-    const files = execFileSync("git", ["ls-files", "-z", "--", "*.js", "*.mjs", "*.ts", "*.vue"], {
-      cwd: repositoryRoot,
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    return files.split("\0").filter(Boolean);
+  async function hitsIgnoringComments(code: string, filePath = "scripts/synthetic-entry.mjs"): Promise<number> {
+    const [result] = await ignoringComments.lintText(code, { filePath: `${repositoryRoot}/${filePath}` });
+    return (result?.messages ?? []).filter((message) => message.ruleId === RULE).length;
   }
 
-  it("does not appear in any file", () => {
-    const offenders: string[] = [];
-    for (const file of trackedSources()) {
-      // This file and the rule's own documentation quote the directive; they are not directives.
-      if (file === "tests/scripts/entry-lint.test.ts" || file === "scripts/eslint-script-path.mjs") continue;
-      const text = readFileSync(`${repositoryRoot}/${file}`, "utf8");
-      for (const match of text.matchAll(DIRECTIVE)) {
-        const rules = (match.groups?.rules ?? "").split("--")[0]?.trim() ?? "";
-        if (rules === "" || rules.split(",").some((rule) => rule.trim() === RULE))
-          offenders.push(`${file}: ${match[0]}`);
-      }
-    }
+  async function mentioningEslint(): Promise<string[]> {
+    const files = execFileSync(
+      "git",
+      ["ls-files", "-z", "--", ...lintedExtensions.map((extension) => `*.${extension}`)],
+      {
+        cwd: repositoryRoot,
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      },
+    );
+    const mentioning = files
+      .split("\0")
+      .filter(Boolean)
+      .filter((file) => readFileSync(`${repositoryRoot}/${file}`, "utf8").includes("eslint"));
+    const kept: string[] = [];
+    for (const file of mentioning)
+      if (!(await ignoringComments.isPathIgnored(`${repositoryRoot}/${file}`))) kept.push(file);
+    return kept;
+  }
+
+  it("hides no hit in any tracked file", async () => {
+    const files = await mentioningEslint();
+    expect(files.length).toBeGreaterThan(0);
+    const results = await ignoringComments.lintFiles(files.map((file) => `${repositoryRoot}/${file}`));
+    const offenders = results.flatMap((result) =>
+      result.messages
+        .filter((message) => message.ruleId === RULE)
+        .map((message) => `${result.filePath.slice(repositoryRoot.length)}:${message.line}`),
+    );
     expect(offenders).toEqual([]);
   });
 
-  it("is refused when it does appear: the directive is a comment ESLint would honour", async () => {
-    const code = `// eslint-disable-next-line ${RULE} -- starts on any Node\nconst script = process.argv[1];`;
+  const COMMENTS: Record<string, string> = {
+    "disable-next-line naming the rule": `// eslint-disable-next-line ${RULE} -- starts on any Node\n`,
+    "disable-line naming the rule": `const script = process.argv[1]; // eslint-disable-line ${RULE}\n`,
+    "a block disable naming the rule": `/* eslint-disable ${RULE} */\n`,
+    "a block disable with no rule (every rule)": `/* eslint-disable */\n`,
+    "a disable-next-line with no rule": `// eslint-disable-next-line\n`,
+    "a configuration comment, off": `/* eslint ${RULE}: off */\n`,
+    "a configuration comment, 0": `/* eslint ${RULE}: 0 */\n`,
+    "a configuration comment, an array": `/* eslint ${RULE}: ["off"] */\n`,
+    "a disable after an enable": `/* eslint-enable ${RULE} */\n/* eslint-disable ${RULE} */\n`,
+  };
+
+  it.each(Object.entries(COMMENTS))("%s: ESLint honours it, and the scan sees through it", async (_name, comment) => {
+    const code = comment.includes("process.argv") ? comment : `${comment}const script = process.argv[1];\n`;
     expect(await hits(code)).toBe(0);
-    const text = `/* eslint-disable */\nconst a = 1;`;
-    expect([...text.matchAll(DIRECTIVE)].map((match) => (match.groups?.rules ?? "").trim())).toEqual([""]);
+    expect(await hitsIgnoringComments(code)).toBeGreaterThan(0);
   });
 });

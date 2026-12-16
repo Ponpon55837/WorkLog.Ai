@@ -37,6 +37,11 @@ export const scriptPathReaders = {
     "Passes the whole argv to detectLaunchMode, which only tests for the background flag; it never reads the script path.",
 };
 
+// Every extension ESLint lints as JavaScript or TypeScript. The rule below and the scan in tests/scripts/entry-lint.test.ts
+// both read this one list, so a file the rule covers is a file the scan covers.
+export const lintedExtensions = ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx"];
+const typescriptExtensions = lintedExtensions.filter((extension) => extension.includes("ts"));
+
 export default [
   {
     ignores: [
@@ -52,16 +57,20 @@ export default [
   },
   eslint.configs.recommended,
   {
-    files: ["**/*.{js,mjs,ts}"],
+    files: [`**/*.{${lintedExtensions.join(",")}}`],
     plugins: { worklog: scriptPath },
     rules: { "worklog/script-path": "error" },
+  },
+  {
+    files: ["**/*.jsx"],
+    languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
   },
   {
     files: Object.keys(scriptPathReaders),
     rules: { "worklog/script-path": "off" },
   },
   {
-    files: ["**/*.{ts,tsx}"],
+    files: [`**/*.{${typescriptExtensions.join(",")}}`],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
