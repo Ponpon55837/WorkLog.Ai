@@ -32,12 +32,8 @@ import {
 import { CLASSES, judge as ledgerJudge } from "../../packages/storage/bench/equivalence/classify.mjs";
 import { CASES, isWriteCase, settled, windowed } from "../../packages/storage/bench/equivalence/cases.mjs";
 import { PROBE_CASES, verdictOf } from "../../packages/storage/bench/equivalence/run.mjs";
-import {
-  coverageDifference,
-  gapsOf,
-  READ_PATHS_COVERAGE,
-  readPathsNames,
-} from "../../packages/storage/bench/equivalence/coverage.mjs";
+import { coverageDifference, gapsOf, READ_PATHS_COVERAGE } from "../../packages/storage/bench/equivalence/coverage.mjs";
+import { readPathsNames } from "../helpers/read-paths-names.js";
 import { ftsSegments } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
 import { withProcessReadProbe, withReadProbe } from "../../packages/storage/src/query/read-probe.js";

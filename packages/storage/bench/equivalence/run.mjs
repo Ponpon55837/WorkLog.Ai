@@ -14,7 +14,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { classify, expectedOf, judge } from "./classify.mjs";
 import {
@@ -375,9 +375,7 @@ const coverageProblems = (/** @type {string[]} */ uncovered) =>
 
 /** The statement methods the probe of this checkout wraps (the probe both builds are measured with). */
 async function wrappedByProbe() {
-  const { withReadProbe } = await import(
-    pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
-  );
+  const { withReadProbe } = await import("../../dist/query/read-probe.js");
   const db = new DatabaseSync(":memory:");
   try {
     return /** @type {string[]} */ (withReadProbe(db, () => wrappedOf(db.prepare("SELECT 1"))).value);

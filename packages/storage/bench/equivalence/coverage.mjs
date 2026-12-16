@@ -1,5 +1,3 @@
-import ts from "typescript";
-
 /**
  * The coverage of the read-paths work baseline by the Equivalence case table: for each case of the baseline (a read
  * behaviour x its parameters x its fixture), the Equivalence case that reads the same behaviour with the same
@@ -217,41 +215,6 @@ export const READ_PATHS_COVERAGE = {
   "previewProjectDataImport (all projects)": { gap: "previewProjectDataImport over all projects" },
   "importProjectData (all projects, already present)": { write: true },
 };
-
-/**
- * The case names of the read-paths baseline, read from the syntax tree of its source: the properties of the object
- * literals `cases` and `makeHeavyCases` return, whatever the layout of the file. O(size of the source).
- * @param {string} source
- * @returns {string[]}
- */
-export function readPathsNames(source) {
-  const file = ts.createSourceFile("read-paths.bench.mjs", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  /** @type {Set<string>} */
-  const names = new Set();
-  /** @param {ts.ObjectLiteralExpression} object */
-  const collect = (object) => {
-    for (const property of object.properties) {
-      const key = ts.isPropertyAssignment(property) ? property.name : undefined;
-      if (key && (ts.isIdentifier(key) || ts.isStringLiteral(key) || ts.isNoSubstitutionTemplateLiteral(key)))
-        names.add(key.text);
-    }
-  };
-  /** @param {ts.Node} node */
-  const visit = (node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      if (node.name.text === "cases" && ts.isObjectLiteralExpression(node.initializer)) collect(node.initializer);
-      if (node.name.text === "makeHeavyCases" && ts.isArrowFunction(node.initializer)) {
-        const body = ts.isParenthesizedExpression(node.initializer.body)
-          ? node.initializer.body.expression
-          : node.initializer.body;
-        if (ts.isObjectLiteralExpression(body)) collect(body);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return [...names];
-}
 
 /**
  * The set difference of the baseline and the table, both ways: what the table does not cover, and what it names that the
