@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import console from "node:console";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -7,9 +7,20 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { classify, judge } from "./classify.mjs";
+import { classify, FORBIDDEN_CLASSES, judge } from "./classify.mjs";
+import {
+  COMPONENTS,
+  DIRECTIONS,
+  EXCLUDED_STRESS,
+  gridOf,
+  judgeCell,
+  REASONS,
+  STATES,
+  UP_REASONS,
+  unprovenDowns,
+} from "./endpoint.mjs";
 import { assertRealCopyAllowed, assertSchemaSupported, liveLocations } from "./guards.mjs";
-import { assertKnownCases, CASES, selectCases } from "./cases.mjs";
+import { assertKnownCases, CASES, isWriteCase, selectCases } from "./cases.mjs";
 import { FIXTURE_NOW, pinClock } from "../lib/work-baseline.mjs";
 import { checkBaseRefusesBranchExport } from "./format-check.mjs";
 import { prepareBase, readBaseRef, repositoryRoot } from "./prepare-base.mjs";
@@ -26,6 +37,7 @@ const TIERS = ["W", "S", "M"];
  * @property {string | undefined} revealCase
  * @property {boolean} checkMode
  * @property {boolean} timeMode
+ * @property {boolean} endpointMode the cold-read work of the anchor build against this one (docs/testing.md, "端點證明")
  * @property {string | undefined} realCopy the copy of a real database
  * @property {number | undefined} phaseEnd
  */
@@ -47,6 +59,7 @@ export function parseRunArguments(args) {
     revealCase: undefined,
     checkMode: false,
     timeMode: false,
+    endpointMode: false,
     realCopy: undefined,
     phaseEnd: undefined,
   };
@@ -66,6 +79,7 @@ export function parseRunArguments(args) {
       throw new Error(`${flag}= is empty: it needs a value.`);
     if (flag === "--check" && value === undefined) options.checkMode = true;
     else if (flag === "--time" && value === undefined) options.timeMode = true;
+    else if (flag === "--endpoint" && value === undefined) options.endpointMode = true;
     else if (flag === "--reveal" && value === undefined) options.revealCase = next();
     else if (flag === "--real-copy" && value === undefined) options.realCopy = next();
     else if (flag === "--tier" && value !== undefined) {
@@ -83,6 +97,8 @@ export function parseRunArguments(args) {
   }
   if (options.timeMode && options.realCopy === undefined)
     throw new Error("--time needs --real-copy: it times a copy of a real database.");
+  if (options.endpointMode && (options.realCopy !== undefined || options.revealCase !== undefined))
+    throw new Error("--endpoint measures the synthetic tiers only: it takes neither --real-copy nor --reveal.");
   return options;
 }
 
@@ -143,11 +159,31 @@ async function generateSynthetic(tier, directory, baseRoot) {
  * days later on the same timeline, so a clock-relative part of a response (the 7-day Knowledge backlog hint) is
  * compared on purpose, not by the date the job happens to run.
  */
-function runChild(role, { buildRoot, databasePath, outputPath, salt, now, quiet, time = false }) {
+/**
+ * @param {string} role
+ * @param {{ buildRoot?: string, databasePath: string, outputPath: string, salt: string, now: string, quiet: boolean, time?: boolean, endpoint?: string, cases?: string[], truth?: boolean }} childOptions
+ */
+function runChild(
+  role,
+  {
+    buildRoot,
+    databasePath,
+    outputPath,
+    salt,
+    now,
+    quiet,
+    time = false,
+    endpoint,
+    cases = options.caseFilter,
+    truth = false,
+  },
+) {
   const childArguments = [join(here, "child.mjs"), `--role=${role}`, `--db=${databasePath}`, `--out=${outputPath}`];
   if (buildRoot) childArguments.push(`--build=${buildRoot}`);
-  if (options.caseFilter) childArguments.push(`--cases=${options.caseFilter.join("|")}`);
+  if (cases) childArguments.push(`--cases=${cases.join("|")}`);
   if (time) childArguments.push("--time");
+  if (endpoint) childArguments.push(`--endpoint=${endpoint}`);
+  if (truth) childArguments.push("--truth");
   const result = spawnSync(process.execPath, childArguments, {
     env: { ...process.env, WI_EQ_SALT: salt, WI_EQ_NOW: now, NODE_OPTIONS: "--disable-warning=ExperimentalWarning" },
     stdio: ["ignore", "ignore", quiet ? "ignore" : "inherit"],
@@ -270,6 +306,209 @@ async function runSynthetic(tier, baseRoot) {
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
+}
+
+const ENDPOINT_COMPONENT_COLUMNS = COMPONENTS.flatMap((name) => [`${name}_a`, `${name}_h`]);
+const ENDPOINT_WORDS = [...STATES, ...REASONS, ...DIRECTIONS, ...UP_REASONS];
+
+/** @param {string} path */
+function sha256Of(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+/**
+ * Seals a database file: its WAL is checkpointed into it, its SHA-256 is taken and it is made read-only. Every use of it
+ * is a copy that proves the same hash.
+ * @param {string} path
+ */
+function sealSnapshot(path) {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
+  chmodSync(path, 0o444);
+  return { path, sha: sha256Of(path) };
+}
+
+/**
+ * A new copy of a sealed snapshot in a directory of its own, equal to it byte for byte (SHA-256) or an error.
+ * @param {{ path: string, sha: string }} seal
+ * @param {string} directory
+ */
+function verifiedCopy(seal, directory) {
+  mkdirSync(directory, { recursive: true });
+  const target = join(directory, "database.sqlite");
+  copyFileSync(seal.path, target);
+  chmodSync(target, 0o600);
+  if (sha256Of(target) !== seal.sha) throw new Error("A copy of a sealed snapshot is not byte-equal to it.");
+  return target;
+}
+
+/** What the ruling counts as the data a case reads: equal before and after the upgrade, or the two builds read different data. */
+function sameData(a, b) {
+  return ["projects", "sessions", "knowledge", "pages", "outstanding"].every((name) => a[name] === b[name]);
+}
+
+/**
+ * One tier of the endpoint mode. The anchor seeds one source, which is sealed after a checkpoint; the candidate upgrades
+ * a byte-equal copy of it through its own open and the upgraded file is sealed. Every case then runs on each build in two
+ * new processes on two new copies, once each, unwarmed. Cost, for C comparable cells: 4C child processes, 4C copies of
+ * a snapshot, plus 1 upgrade child and 1 truth query per case on the anchor side.
+ * @param {string} tier
+ * @param {string} baseRoot
+ */
+async function runEndpointTier(tier, baseRoot) {
+  const workspace = mkdtempSync(join(tmpdir(), "wi-endpoint-"));
+  chmodSync(workspace, 0o700);
+  const salt = randomBytes(32).toString("hex");
+  let processes = 0;
+  try {
+    const generated = await generateSynthetic(tier, join(workspace, "source"), baseRoot);
+    generated.store.close();
+    const now = new Date().toISOString();
+    const anchorSeal = sealSnapshot(generated.databasePath);
+    const common = { salt, now, quiet: false };
+    /** One measuring process on a new verified copy of `seal`. */
+    const spawn = (role, buildRoot, seal, name, child) => {
+      processes += 1;
+      const databasePath = verifiedCopy(seal, join(workspace, name));
+      return runChild(role, {
+        ...common,
+        buildRoot,
+        databasePath,
+        outputPath: join(workspace, `${name}.json`),
+        ...child,
+      });
+    };
+    // Byte equality is checked before the upgrade: the candidate starts from exactly the anchor's file.
+    const upgradePath = verifiedCopy(anchorSeal, join(workspace, "upgrade"));
+    processes += 1;
+    runChild("branch", {
+      ...common,
+      buildRoot: repositoryRoot,
+      databasePath: upgradePath,
+      outputPath: join(workspace, "upgrade.json"),
+      endpoint: "upgrade",
+      cases: undefined,
+    });
+    const candidateSeal = sealSnapshot(upgradePath);
+    /** @type {Map<string, any>} */
+    const cells = new Map();
+    const names = selectCases(options.caseFilter).map((entry) => entry.name);
+    let drift = 0;
+    for (const entry of selectCases(options.caseFilter)) {
+      const key = `${tier}|${entry.name}`;
+      if (isWriteCase(entry.name)) {
+        cells.set(key, { state: "pending", reason: "write_path", red: false });
+        continue;
+      }
+      /** @type {Record<"anchor" | "candidate", any[]>} */
+      const runs = { anchor: [], candidate: [] };
+      for (const [side, role, root, seal] of /** @type {const} */ ([
+        ["anchor", "base", baseRoot, anchorSeal],
+        ["candidate", "branch", repositoryRoot, candidateSeal],
+      ])) {
+        for (const attempt of [1, 2]) {
+          const name = `${side}-${attempt}`;
+          const measured = spawn(role, root, seal, name, {
+            endpoint: "measure",
+            cases: [entry.name],
+            truth: side === "anchor" && attempt === 1,
+          });
+          runs[side].push(measured);
+          rmSync(join(workspace, name), { recursive: true, force: true });
+          // A selector that finds nothing, or a read that throws, ends the case: the second process would say the same.
+          if (attempt === 1 && (measured.skipped || measured.error)) break;
+        }
+      }
+      if (
+        runs.anchor[0].totals &&
+        runs.candidate[0].totals &&
+        !sameData(runs.anchor[0].totals, runs.candidate[0].totals)
+      )
+        drift += 1;
+      const skipped = runs.anchor[0].skipped || runs.candidate[0].skipped;
+      const ended = skipped || runs.anchor[0].error || runs.candidate[0].error;
+      cells.set(
+        key,
+        judgeCell({
+          anchor: ended ? [runs.anchor[0], runs.anchor[0]] : runs.anchor,
+          candidate: ended ? [runs.candidate[0], runs.candidate[0]] : runs.candidate,
+          classifyPair: (a, h) => {
+            const counts = classify({
+              base: /** @type {any} */ (a).projection,
+              branch: /** @type {any} */ (h).projection,
+              truth: /** @type {any} */ (a).truth,
+              compare: entry.compare,
+            });
+            return { counts, forbidden: FORBIDDEN_CLASSES.reduce((sum, name) => sum + counts[name], 0) };
+          },
+        }),
+      );
+    }
+    return { cells, names, tier, processes, drift };
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+}
+
+/** Prints the grid and the work table of one tier. */
+function printEndpointTier({ rows, tally }, tier) {
+  console.log(`\nendpoint tier ${tier}`);
+  console.log(
+    formatTable({
+      columns: ["state", "reason", "direction", "up_reason"],
+      rows: rows.map(({ name, cell }) => ({
+        name,
+        cells: [cell.state, cell.reason, cell.direction ?? "none", cell.upReason ?? "none"],
+      })),
+      allowedNames: CASES.map((entry) => entry.name),
+      words: ENDPOINT_WORDS,
+    }),
+  );
+  const compared = rows.filter(({ cell }) => cell.state === "compared");
+  console.log(
+    formatTable({
+      columns: [...ENDPOINT_COMPONENT_COLUMNS, "wall_a_ms", "wall_h_ms"],
+      rows: compared.map(({ name, cell }) => ({
+        name,
+        cells: [
+          ...COMPONENTS.flatMap((component) => [cell.anchor[component] ?? -1, cell.candidate[component] ?? -1]),
+          Math.round(cell.wallMs.anchor),
+          Math.round(cell.wallMs.candidate),
+        ],
+      })),
+      allowedNames: CASES.map((entry) => entry.name),
+    }),
+  );
+  return tally;
+}
+
+async function runEndpoint(baseRoot) {
+  pinClock(FIXTURE_NOW);
+  const grids = [];
+  let failed = false;
+  let processes = 0;
+  for (const tier of options.tiers) {
+    const result = await runEndpointTier(tier, baseRoot);
+    processes += result.processes;
+    const grid = gridOf({ cases: result.names, tiers: [tier], cells: result.cells });
+    printEndpointTier(grid, tier);
+    console.log(formatTotals({ ...grid.tally, red: grid.red, dataDrift: result.drift, processes: result.processes }));
+    if (grid.red > 0 || result.drift > 0) failed = true;
+    grids.push(...grid.rows);
+  }
+  const unproven = unprovenDowns({
+    rows: grids,
+    truthDefined: (name) => CASES.find((entry) => entry.name === name)?.truth !== undefined,
+  });
+  for (const name of unproven)
+    console.log(`  ${name}: a Down that fewer than two tiers prove against an independent truth`);
+  for (const stress of EXCLUDED_STRESS) console.log(`  excluded by the ruling, ledger only: ${stress}`);
+  console.log(formatTotals({ unprovenDowns: unproven.length, processes }));
+  return failed;
 }
 
 const TIME_COLUMNS = [
@@ -495,6 +734,11 @@ export async function main(args = process.argv.slice(2)) {
   const baseRoot = prepareBase({ log: (message) => console.error(message) });
   let failed = false;
   const emptyOn = new Map();
+  if (options.endpointMode) {
+    const red = await runEndpoint(baseRoot);
+    if (red && options.checkMode) process.exitCode = 1;
+    return;
+  }
   if (realCopy !== undefined) {
     const result = await runRealCopy(realCopy, baseRoot);
     // A forbidden class or an error always fails a real-copy run; unlisted classes fail it with --check.

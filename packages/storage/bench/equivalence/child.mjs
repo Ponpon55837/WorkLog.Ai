@@ -7,7 +7,9 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { selectCases } from "./cases.mjs";
-import { pinClock } from "../lib/work-baseline.mjs";
+import { contractOf, measureWindow, recordCalls } from "./endpoint.mjs";
+import { repositoryRoot } from "./prepare-base.mjs";
+import { ftsSegments, pinClock } from "../lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -15,6 +17,8 @@ const roleOption = option("role");
 const buildRoot = option("build");
 const timeMode = args.includes("--time");
 const caseNames = option("cases")?.split("|").filter(Boolean);
+const endpointStep = option("endpoint");
+const wantsTruth = args.includes("--truth");
 
 if (roleOption !== "base" && roleOption !== "branch" && roleOption !== "truth")
   throw new Error("--role must be base, branch or truth.");
@@ -209,6 +213,80 @@ function timeFinalize(store, db) {
   return { medianUs: Math.round(samples[Math.floor(samples.length / 2)] * 1000), rows: 0, bytes: 0 };
 }
 
+/** The loaded build's module `name` under `root`, by its path in dist. */
+async function buildModule(root, name) {
+  return import(pathToFileURL(join(root, "packages", "storage", "dist", name)).href);
+}
+
+/**
+ * The endpoint mode (docs/testing.md, "端點證明"): one case, once, on a new copy in a new process, so every cache is empty
+ * and nothing is warmed. Everything but the read itself is outside the window: opening the store, choosing the input, the
+ * truth query and sealing the result. The probe is this checkout's, one probe only (installReadProbe stays off), and
+ * the budget probe is the measured build's own.
+ */
+async function endpointMeasure() {
+  if (role === "truth" || caseNames?.length !== 1 || buildRoot === undefined)
+    throw new Error("--endpoint=measure needs --role=base|branch, --build and exactly one case in --cases.");
+  const [entry] = selectCases(caseNames);
+  const read = entry[role];
+  const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
+  const { setAppliesToBudgetProbe } = await buildModule(buildRoot, "applies-to-match.js");
+  const { withProcessReadProbe } = await buildModule(repositoryRoot, join("query", "read-probe.js"));
+  const store = new WorkIntelligenceStore(databasePath);
+  const db = store.databaseHandle ?? store.db;
+  const output = { role, case: entry.name, totals: totalsOf(db) };
+  try {
+    const input = entry.select(db);
+    if (input === undefined) return { ...output, skipped: true };
+    shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
+    const recorder = recordCalls(store);
+    const context = { db, buildRoot, exhaustive: true };
+    let measured;
+    try {
+      measured = await measureWindow({
+        run: () => read(recorder.store, input, context),
+        probe: withProcessReadProbe,
+        setBudgetProbe: setAppliesToBudgetProbe,
+        segmentsOf: ftsSegments,
+        now: () => performance.now(),
+      });
+    } catch (error) {
+      return { ...output, absent: [...recorder.absent], error: describeError(error) };
+    }
+    shiftClock(0);
+    const contract = contractOf({ trace: recorder.trace, input: hashed(JSON.stringify(input)) });
+    if (!measured.counted) return { ...output, contract, uncounted: measured.uncounted };
+    const truth = wantsTruth && entry.truth ? sealed(await entry.truth(db, input, context)) : undefined;
+    return {
+      ...output,
+      contract,
+      vector: measured.vector,
+      wallMs: measured.wallMs,
+      projection: sealed(measured.value),
+      ...(truth ? { truth } : {}),
+    };
+  } finally {
+    store.close();
+  }
+}
+
+/** Opens the store once, which is the build's own upgrade of the file. */
+async function endpointUpgrade() {
+  if (role !== "branch" || buildRoot === undefined)
+    throw new Error("--endpoint=upgrade needs --role=branch and --build.");
+  const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
+  const store = new WorkIntelligenceStore(databasePath);
+  const totals = totalsOf(store.databaseHandle ?? store.db);
+  store.close();
+  return { role, totals };
+}
+
+function describeError(error) {
+  return error instanceof Error
+    ? { name: error.name, message: error.message }
+    : { name: "Error", message: String(error) };
+}
+
 function integrityOf(db) {
   const integrity = db.prepare("PRAGMA integrity_check").all();
   const foreign = db.prepare("PRAGMA foreign_key_check").all();
@@ -219,6 +297,12 @@ function integrityOf(db) {
 }
 
 async function main() {
+  if (endpointStep !== undefined) {
+    if (endpointStep !== "measure" && endpointStep !== "upgrade") throw new Error("--endpoint is measure or upgrade.");
+    const result = await (endpointStep === "measure" ? endpointMeasure() : endpointUpgrade());
+    writeFileSync(outputPath, JSON.stringify(result));
+    return;
+  }
   let store;
   let db;
   if (role === "truth") {

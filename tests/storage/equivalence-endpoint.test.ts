@@ -1,5 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   contractOf,
@@ -305,6 +308,38 @@ describe("the grid", () => {
       "no truth",
       "one tier",
     ]);
+  });
+});
+
+describe("smoke: the endpoint mode on the synthetic W tier", () => {
+  const repository = fileURLToPath(new URL("../..", import.meta.url));
+  const runScript = fileURLToPath(new URL("../../packages/storage/bench/equivalence/run.mjs", import.meta.url));
+
+  it("compares a build with itself and finds no difference (the identity), and leaves a case out of no cell", () => {
+    expect(existsSync(`${repository}packages/storage/dist/index.js`), "build the workspace first (pnpm build)").toBe(
+      true,
+    );
+    const run = spawnSync(
+      process.execPath,
+      [
+        runScript,
+        "--endpoint",
+        "--check",
+        "--tier=W",
+        "--cases=recall|sessions.list (cursor, all projects)|outstanding.selectAll",
+      ],
+      { encoding: "utf8", env: { ...process.env, WI_EQUIVALENCE_BASE_ROOT: repository } },
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toMatch(/recall\s+compared\s+none\s+same/);
+    expect(run.stdout).toMatch(/sessions\.list \(cursor, all projects\)\s+no_equivalent\s+contract_differs/);
+    expect(run.stdout).toMatch(/outstanding\.selectAll\s+pending\s+write_path/);
+    expect(run.stdout).toContain("compared: 1   no_equivalent: 1   excluded: 0   pending: 1   red: 0   dataDrift: 0");
+  }, 120_000);
+
+  it("refuses a real copy, which it does not measure", () => {
+    const run = spawnSync(process.execPath, [runScript, "--endpoint", "--real-copy", "x.sqlite"], { encoding: "utf8" });
+    expect(run.status).toBe(1);
   });
 });
 

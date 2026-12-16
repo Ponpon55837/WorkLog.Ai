@@ -1,10 +1,12 @@
 /** The only way harness output reaches a terminal: case names from the registry and integers, nothing else. */
 /**
- * @param {{ columns: string[], rows: Array<{ name: string, cells: number[] }>, allowedNames: Iterable<string> }} input
+ * A cell is an integer, or a word of the closed list `words` (the endpoint grid's states and reasons).
+ * @param {{ columns: string[], rows: Array<{ name: string, cells: Array<number | string> }>, allowedNames: Iterable<string>, words?: Iterable<string> }} input
  * @returns {string}
  */
-export function formatTable({ columns, rows, allowedNames }) {
+export function formatTable({ columns, rows, allowedNames, words = [] }) {
   const allowed = new Set(allowedNames);
+  const closedWords = new Set(words);
   const header = ["case", ...columns];
   const lines = [];
   const widths = header.map((name) => name.length);
@@ -13,7 +15,9 @@ export function formatTable({ columns, rows, allowedNames }) {
       throw new Error("The printer refuses a name that is not a registered case.");
     if (row.cells.length !== columns.length) throw new Error("The printer needs one cell per column.");
     const cells = row.cells.map((cell) => {
-      if (!Number.isSafeInteger(cell)) throw new Error("The printer refuses a cell that is not an integer.");
+      if (typeof cell === "string" && closedWords.has(cell)) return cell;
+      if (typeof cell === "string" || !Number.isSafeInteger(cell))
+        throw new Error("The printer refuses a cell that is not an integer or a word of the closed list.");
       return cell < 0 ? "-" : String(cell);
     });
     cells.forEach((cell, index) => {
