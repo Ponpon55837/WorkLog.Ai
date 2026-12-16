@@ -49,13 +49,6 @@ export const REASONS = [
 export const DIRECTIONS = ["none", "same", "down", "up", "mixed"];
 export const UP_REASONS = ["none", "returns_more", "unexplained"];
 
-/** Read-paths fixtures that only the ledger guards; the ruling gives them no endpoint number this round. */
-export const EXCLUDED_STRESS = [
-  "appliesTo with hundreds of star globs",
-  "Knowledge graph at 30,000 records",
-  "every other read-paths pressure fixture",
-];
-
 /**
  * @typedef {Partial<Record<(typeof COMPONENTS)[number], number>>} Vector
  * @typedef {{ input: string, first: string, methods: Record<string, string> }} Contract the request side only: the logical input, the first call, and how each method was first asked

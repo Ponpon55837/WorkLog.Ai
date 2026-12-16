@@ -22,7 +22,6 @@ import {
   COMPONENTS,
   DIRECTIONAL,
   DIRECTIONS,
-  EXCLUDED_STRESS,
   gateCalibration,
   gridOf,
   judgeCell,
@@ -33,7 +32,8 @@ import {
 } from "./endpoint.mjs";
 import { assertRealCopyAllowed, assertSchemaSupported, liveLocations } from "./guards.mjs";
 import { assertKnownCases, CASES, isWriteCase, selectCases } from "./cases.mjs";
-import { gapsOf } from "./coverage.mjs";
+import { caseCalls, readPathsCalls } from "./calls.mjs";
+import { excludedOf, gapsOf, verifyCoverage } from "./coverage.mjs";
 import { FIXTURE_NOW, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
 import { checkBaseRefusesBranchExport } from "./format-check.mjs";
 import { prepareBase, readBaseRef, repositoryRoot } from "./prepare-base.mjs";
@@ -645,8 +645,16 @@ async function runEndpoint(baseRoot) {
     console.log(
       `  evidence to supply, no fixture: ${need} (${count} case${count === 1 ? "" : "s"} of the read-paths baseline)`,
     );
-  for (const stress of EXCLUDED_STRESS) console.log(`  excluded by the ruling, ledger only: ${stress}`);
-  console.log(formatTotals({ unprovenDowns: unproven.length, processes }));
+  // The table's claims are checked against the code: the store calls of each baseline case and of each case, from their sources.
+  const claims = verifyCoverage({
+    baseline: readPathsCalls(readFileSync(join(here, "..", "read-paths.bench.mjs"), "utf8")),
+    cases: caseCalls({ source: readFileSync(join(here, "cases.mjs"), "utf8"), cases: CASES }),
+  });
+  for (const { name, problem } of claims)
+    console.log(`  evidence to supply, the coverage table's claim is not borne out: ${name} ${problem}`);
+  for (const { reason, count } of excludedOf())
+    console.log(`  excluded by the ruling, ledger only: ${reason} (${count} case${count === 1 ? "" : "s"})`);
+  console.log(formatTotals({ unprovenDowns: unproven.length, unprovenCoverage: claims.length, processes }));
   return { failed, uncalibrated };
 }
 

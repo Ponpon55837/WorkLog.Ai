@@ -29,7 +29,15 @@ import {
   gapsOf,
   READ_PATHS_COVERAGE,
   readPathsNames,
+  verifyCoverage,
 } from "../../packages/storage/bench/equivalence/coverage.mjs";
+import {
+  caseCalls,
+  localFunctions,
+  parseSource,
+  readPathsCalls,
+  signaturesOf,
+} from "../../packages/storage/bench/equivalence/calls.mjs";
 import { ftsSegments } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
@@ -695,5 +703,82 @@ describe("the coverage of the read-paths baseline, by a set difference", () => {
       if ("gap" in entry) expect(entry.gap.length, name).toBeGreaterThan(0);
     }
     expect(gapsOf().length).toBeGreaterThan(0);
+  });
+});
+
+describe("the coverage table is checked against the code (RT2 M3)", () => {
+  const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+  const baseline = readPathsCalls(read("../../packages/storage/bench/read-paths.bench.mjs"));
+  const cases = caseCalls({ source: read("../../packages/storage/bench/equivalence/cases.mjs"), cases: CASES });
+
+  it("finds no claim of the table that the store calls of the sources contradict", () => {
+    expect(baseline.size).toBeGreaterThan(100);
+    expect(cases.size).toBe(CASES.length);
+    expect(verifyCoverage({ baseline, cases })).toEqual([]);
+  });
+
+  it("reads the four mismatches the red team found as differences in structure (they were mapped by hand before)", () => {
+    // getContext with the task-path inference off sets a flag no case sets.
+    expect([...(baseline.get("getContext (task only, no inference)") ?? [])]).toContain("set:inferTaskPaths");
+    // getGraph({}) over every project has no parameter; the case passes projectId, pageSize and cursor.
+    expect([...(baseline.get("getGraph") ?? [])]).toEqual(["getGraph(0;)"]);
+    expect([...(cases.get("graph (first page to last page)") ?? [])].some((call) => call.includes("projectId"))).toBe(
+      true,
+    );
+    // searchKnowledge by project root and limit is not the page-numbered list by project id.
+    expect([...(baseline.get("searchKnowledge (staleness)") ?? [])]).toEqual(["searchKnowledge(0;limit,projectRoot)"]);
+    expect([...(cases.get("knowledge.list") ?? [])]).toEqual(["searchKnowledge(0;page,pageSize,projectId)"]);
+    // getAgentReviewContext has no case, so it cannot be a stress fixture of one.
+    expect(
+      [...cases.values()].some((calls) => [...calls].some((call) => call.startsWith("getAgentReviewContext"))),
+    ).toBe(false);
+    const table = {
+      "getContext (task only, no inference)": { case: "getContext (task)" },
+      getGraph: { case: "graph (first page to last page)" },
+      "searchKnowledge (staleness)": { case: "knowledge.list" },
+      "agentReview (500 pending decisions: snapshot, first context page)": { stress: true },
+    } as const;
+    expect(verifyCoverage({ table, baseline, cases }).map((problem) => problem.name)).toEqual(Object.keys(table));
+  });
+
+  // The boundary table of "every store call of the baseline case is a call of the case".
+  const claim = (entry: object, baselineCalls: string[], caseCalls: string[] | undefined) =>
+    verifyCoverage({
+      table: { b: entry } as never,
+      baseline: new Map([["b", new Set(baselineCalls)]]),
+      cases: new Map(caseCalls === undefined ? [] : [["c", new Set(caseCalls)]]),
+    }).map((problem) => problem.problem);
+
+  it("a case claim: equal, a superset in the case and an empty baseline set differ", () => {
+    expect(claim({ case: "c" }, ["a(0;x)"], ["a(0;x)"])).toEqual([]);
+    expect(claim({ case: "c" }, ["a(0;x)"], ["a(0;x)", "b(0;)"])).toEqual([]);
+    expect(claim({ case: "c" }, [], ["a(0;x)"])).toEqual(["makes no store call to compare with the case"]);
+    expect(claim({ case: "c" }, ["a(0;x)", "d(0;)"], ["a(0;x)"])).toEqual(['calls d(0;), which "c" does not']);
+    expect(claim({ case: "c" }, ["a(0;x)"], ["a(0;x,y)"])).toEqual(['calls a(0;x), which "c" does not']);
+    expect(claim({ case: "c" }, ["a(0;x)"], undefined)).toEqual(['names the case "c", which does not exist']);
+  });
+
+  it("a stress claim needs store calls that some case makes; an outside claim needs none", () => {
+    expect(claim({ stress: true }, ["a(0;x)"], ["a(0;x)"])).toEqual([]);
+    expect(claim({ stress: true }, ["a(0;x)"], ["b(0;)"])).toEqual(["calls a(0;x), which no case does"]);
+    expect(claim({ stress: true }, [], ["a(0;x)"])).toEqual(["makes no store call, so no case can trigger it"]);
+    expect(claim({ outside: "files" }, [], [])).toEqual([]);
+    expect(claim({ outside: "files" }, ["a(0;x)"], [])).toEqual(["is outside the store but calls a(0;x)"]);
+  });
+
+  it("reads a call as its method, its positional arguments and its parameter names, following helpers and spreads", () => {
+    const source = `
+      const helper = (store, options) => store.getHotspots({ ...options, limit: 5 });
+      function walk(read) { return read(1); }
+      const one = (store) => helper(store, { from: 1 });
+      const two = (store) => walk((page) => store.listThings({ page, pageSize: 10 }));
+      const three = (benchStore) => { benchStore.contextRecallService.inferTaskPaths = false; return benchStore.getContext("root", { task: "t" }); };
+    `;
+    const file = parseSource(source);
+    const functions = localFunctions(file);
+    const calls = (name: string) => [...signaturesOf(functions.get(name)!, functions)];
+    expect(calls("one")).toEqual(["getHotspots(0;from,limit)"]);
+    expect(calls("two")).toEqual(["listThings(0;page,pageSize)"]);
+    expect(calls("three").sort()).toEqual(["getContext(1;task)", "set:inferTaskPaths"]);
   });
 });
