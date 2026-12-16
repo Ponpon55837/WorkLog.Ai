@@ -363,7 +363,7 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
       const targets = targetsOf(from, specifier);
       if (!targets) continue;
       for (const to of new Set(targets.found)) if (to !== from) edges.push({ from, to });
-      const named = targets.paths.some((path) => (files.has(path) && !indexed.has(path)) || ASSET_EXTENSION.test(path));
+      const named = targets.paths.some((path) => files.has(path) || ASSET_EXTENSION.test(path));
       if (targets.found.length === 0 && !named) unresolved.push({ from, specifier });
     }
   return {
