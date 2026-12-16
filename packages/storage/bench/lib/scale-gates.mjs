@@ -36,7 +36,7 @@ export const GATE_MEASURES = /** @type {Record<string, string[]>} */ ({
 });
 
 /** The gates that compare a tier with S (the rest, a budget, holds at every tier). */
-const COMPARED_GATES = ["growth", "rows", "aggregated"];
+const COMPARED_GATES = /** @type {const} */ (["growth", "rows", "aggregated"]);
 export const WRITE_CASE = "finalizeSession";
 
 export const RULES = /** @type {Record<string, string>} */ ({
@@ -113,7 +113,8 @@ export function jobCaseProblems(job, caseFilter) {
  * @returns {string[]}
  */
 export function caseSetProblems(tier, measured, expected) {
-  const budgetOf = (entries) => new Map(entries.map((entry) => [entry.name, entry.budget ?? ""]));
+  const budgetOf = (/** @type {Array<{ name: string, budget?: string }>} */ entries) =>
+    new Map(entries.map((entry) => [entry.name, entry.budget ?? ""]));
   const have = budgetOf(measured);
   const want = budgetOf(expected);
   const problems = [];
@@ -133,6 +134,12 @@ export function caseSetProblems(tier, measured, expected) {
  */
 export const comparedTiers = (tiers) => (tiers.includes("S") ? tiers.filter((tier) => tier !== "S") : []);
 
+/**
+ * @param {string} name
+ * @param {string} gate
+ * @param {string} tier
+ * @param {string} measure
+ */
 const itemKey = (name, gate, tier, measure) => `${name}|${gate}|${tier}|${measure}`;
 
 /**
@@ -201,7 +208,9 @@ export function acceptanceProblems(owed, verdicts) {
  * @returns {{ failures: string[], reported: ScaleFinding[], verdicts: ScaleVerdict[], exempted: ScaleFinding[] }}
  */
 export function evaluateScale(results, tiers, { known, budgetViolation, tolerance = repositoryTolerance() }) {
+  /** @type {string[]} */
   const failures = [];
+  /** @type {Map<string, ScaleFinding>} */
   const observed = new Map();
   // A rows formula that fails on a case with a budget: the budget gate decides it instead. It is listed, never counted
   // as passing, so a budget added to a case cannot make its known rows violation look fixed.
@@ -209,8 +218,23 @@ export function evaluateScale(results, tiers, { known, budgetViolation, toleranc
   const stale = new Set();
   const overCeiling = new Map();
   const targets = comparedTiers(tiers);
+  /**
+   * @param {string} name
+   * @param {string} gate
+   * @param {string} tier
+   */
   const key = (name, gate, tier) => `${name}|${gate}|${tier}`;
+  /**
+   * @param {string} name
+   * @param {string} gate
+   * @param {string} tier
+   * @param {string} detail
+   */
   const note = (name, gate, tier, detail) => observed.set(key(name, gate, tier), { name, gate, tier, detail });
+  /**
+   * @param {string} tier
+   * @param {string} name
+   */
   const found = (tier, name) => results[tier].cases.find((entry) => entry.name === name);
   for (const tier of tiers)
     for (const entry of results[tier].cases) {
@@ -254,6 +278,12 @@ export function evaluateScale(results, tiers, { known, budgetViolation, toleranc
         );
     }
   const reported = [];
+  /**
+   * @param {string} name
+   * @param {string} gate
+   * @param {string} tier
+   * @param {ScaleCase} big
+   */
   const bound = (name, gate, tier, big) => {
     const knownEntry = known[name]?.find((candidate) => candidate.gate === gate);
     if (knownEntry === undefined)
@@ -284,6 +314,12 @@ export function evaluateScale(results, tiers, { known, budgetViolation, toleranc
         const big = found(tier, name);
         if (big) bound(name, "budget", tier, big);
       }
+  /**
+   * @param {string} name
+   * @param {string} gate
+   * @param {string} tier
+   * @param {string} text
+   */
   const staleAt = (name, gate, tier, text) => {
     stale.add(key(name, gate, tier));
     failures.push(text);
@@ -327,7 +363,14 @@ export function evaluateScale(results, tiers, { known, budgetViolation, toleranc
       }
     }
   // Every case's verdict per gate and tier, and the rule it was judged by: pass, fail, known (listed violation), exempt.
+  /** @type {ScaleVerdict[]} */
   const verdicts = [];
+  /**
+   * @param {string} name
+   * @param {ScaleVerdict["gate"]} gate
+   * @param {string} tier
+   * @param {"not-applied"} [applicable]
+   */
   const verdict = (name, gate, tier, applicable) => {
     const itemKeyOf = key(name, gate, tier);
     const outcome =

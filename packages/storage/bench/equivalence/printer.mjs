@@ -22,7 +22,7 @@ export function formatTable({ columns, rows, allowedNames }) {
     widths[0] = Math.max(widths[0], row.name.length);
     return [row.name, ...cells];
   });
-  const render = (cells) =>
+  const render = (/** @type {string[]} */ cells) =>
     cells.map((cell, index) => (index === 0 ? cell.padEnd(widths[0]) : cell.padStart(widths[index]))).join("  ");
   lines.push(render(header), ...body.map(render));
   return lines.join("\n");

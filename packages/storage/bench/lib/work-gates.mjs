@@ -18,7 +18,10 @@ import {
  * @typedef {import("./ledger.mjs").Sequences} Sequences
  * @typedef {import("./ledger.mjs").Valid} Valid
  * @typedef {{ executions?: number, rows?: number, bytes?: number, vmSteps?: number, changes?: number, appliesToUnits?: number, ftsSegments?: number, aggregatedRows?: number, result?: string }} WorkValues
- * @typedef {Exclude<keyof WorkValues, "result">} WorkMeasure a measure that is a count (`result` is a hash)
+ * @typedef {keyof WorkValues} CaseMeasure a measure of a case: its counts and `result`
+ * @typedef {Exclude<CaseMeasure, "result">} WorkMeasure a measure that is a count (`result` is a hash)
+ * @typedef {(measure: string, value: unknown) => string | undefined} ValueProblem
+ * @typedef {{ name: string, log: LedgerEvent[], valueProblem: ValueProblem, defines: string[], lacks?: (measure: string) => string }} SequenceLog a sequence of a ledger file with the values it may hold
  * @typedef {{ factor: number, cap: number, slack: number }} Band
  * @typedef {Record<string, Band>} Tolerance
  * @typedef {Record<string, LedgerEvent[]>} Ledger the work baseline: a table of sequences (a case's name, or `(tolerance)`, `(measuredWith)`, `(fixture)`)
@@ -105,7 +108,7 @@ export const BASELINE_MEASURES = /** @type {WorkMeasure[]} */ ([
 export const WORK_MEASURES = /** @type {WorkMeasure[]} */ ([...BASELINE_MEASURES, "aggregatedRows"]);
 
 /** The measures of a case's events: its counts, and `result` (the hash of what the read returned), compared exactly. */
-const CASE_MEASURES = [...BASELINE_MEASURES, "result"];
+const CASE_MEASURES = /** @type {CaseMeasure[]} */ ([...BASELINE_MEASURES, "result"]);
 
 export const TOLERANCE = "(tolerance)";
 export const MEASURED_WITH = "(measuredWith)";
@@ -217,6 +220,7 @@ const isObject = (value) => typeof value === "object" && value !== null && !Arra
  * @returns {value is number}
  */
 const isCount = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+/** @param {unknown} value */
 const shown = (value) => (typeof value === "number" ? String(value) : JSON.stringify(value));
 const HASH = /^[0-9a-f]{32}$/;
 /** What `result` and `fixture` are: hashes, compared exactly. */
@@ -292,6 +296,10 @@ export function workClock(repositoryRoot) {
 }
 const VERSION = /^\d+\.\d+\.\d+$/;
 
+/**
+ * @param {string} left
+ * @param {string} right
+ */
 function compareVersions(left, right) {
   const a = left.split(".").map(Number);
   const b = right.split(".").map(Number);
@@ -300,6 +308,7 @@ function compareVersions(left, right) {
 }
 
 /** The first release of the minor line after `version`'s: 1.7.28 -> 1.8.0. */
+/** @param {string} version */
 function nextMinor(version) {
   const [major, minor] = version.split(".").map(Number);
   return `${major}.${minor + 1}.0`;
@@ -424,7 +433,12 @@ export function engineProblem(ledger, now) {
  * The measures of a `to` that do not hold their recorded value: no value yet, one beyond its band, or one that
  * `conflicted` names (R2b: events of the history that no later event covers state other values, so the value is written
  * once more, by an event that covers them all). One rule for the check and the writer: valueConflicts (lib/ledger.mjs).
+ * @param {Record<string, string | number | undefined>} recorded
+ * @param {Record<string, string | number | undefined>} values
+ * @param {readonly string[]} measures
+ * @param {Tolerance} tolerance
  * @param {(measure: string) => boolean} [conflicted]
+ * @returns {Record<string, string | number>}
  */
 function movedTo(recorded, values, measures, tolerance, conflicted = () => false) {
   return Object.fromEntries(
@@ -439,6 +453,10 @@ function movedTo(recorded, values, measures, tolerance, conflicted = () => false
   );
 }
 
+/**
+ * @param {string | undefined} reason
+ * @param {string | undefined} issue
+ */
 const explained = (reason, issue) => Boolean(reason?.trim()) && ISSUE.test(issue ?? "");
 
 /** The measures that follow the engine (the SQLite bundled with Node): a run on another engine may record only these. */
@@ -448,12 +466,17 @@ const ENGINE_MEASURES = ["vmSteps", "ftsSegments"];
  * The conflicts R2b found (`conflictKey`s) a write tool still owes an event, as it writes: `settle(sequence, measures)`
  * for the events it appends (every conflict of the sequence when `measures` is omitted, a tombstone's), `has(sequence)`
  * for whether the sequence has one, `left()` for the refusals of the conflicts no event settled.
+ * @param {Iterable<string>} conflicts
  */
 function conflictTally(conflicts) {
   const open = new Set(conflicts);
-  const measureOf = (key) => key.slice(key.lastIndexOf("|") + 1);
+  const measureOf = (/** @type {string} */ key) => key.slice(key.lastIndexOf("|") + 1);
   return {
-    has: (sequence) => [...open].some((key) => conflictSequence(key) === sequence),
+    has: (/** @type {string} */ sequence) => [...open].some((key) => conflictSequence(key) === sequence),
+    /**
+     * @param {string} sequence
+     * @param {string[]} [measures]
+     */
     settle(sequence, measures) {
       for (const key of [...open])
         if (conflictSequence(key) === sequence && (measures === undefined || measures.includes(measureOf(key))))
@@ -494,14 +517,24 @@ export function updateLedger(
   const tolerance = toleranceOf(ledger);
   const ok = explained(reason, issue);
   const owed = conflictTally(conflicts);
+  /**
+   * @param {string} name
+   * @param {Partial<LedgerEvent>} event
+   */
   const append = (name, event) => {
-    const written = { ...event, issue, reason: reason?.trim() };
+    // `append` runs only once `ok` holds: the issue and the reason are stated.
+    const written = /** @type {LedgerEvent} */ ({ ...event, issue, reason: reason?.trim() });
     if ((own(next, name) ?? []).some((held) => canonical(held) === canonical(written)))
       refusals.push(`${name}: the log has this event already; give this one its own --reason`);
     else next[name] = [...(own(next, name) ?? []), written];
   };
   const recordedEngine = fold(MEASURED_WITH, ledger[MEASURED_WITH]).values;
   const engineMoves = Object.entries(engine).some(([measure, value]) => recordedEngine[measure] !== value);
+  /**
+   * @param {string} name
+   * @param {Record<string, unknown>} values
+   * @param {string} what
+   */
   const moveMeta = (name, values, what) => {
     const recorded = fold(name, own(ledger, name)).values;
     if (
@@ -582,7 +615,16 @@ export const CEILING_MEASURES = /** @type {Record<string, Array<[keyof ScaleWork
 const GATES = new Set([...Object.keys(CEILING_MEASURES), "write"]);
 
 /** The name of an entry's `excuse` sequence, and of the log of one of its tiers: the ledger's sequences. */
+/**
+ * @param {string} name
+ * @param {string} gate
+ */
 const excuseName = (name, gate) => `${name} (${gate})`;
+/**
+ * @param {string} name
+ * @param {string} gate
+ * @param {string} tier
+ */
 const tierName = (name, gate, tier) => `${name} (${gate}) at ${tier}`;
 
 /**
@@ -741,11 +783,17 @@ export function recordCeilingMoves(
 const VERSIONS = new Set(["node", "sqlite"]);
 
 /** The problems of one value of a sequence of `measures`: a count, a hash for `result` and `fixture`, a version for `node` and `sqlite`. */
+/**
+ * @param {readonly string[]} measures
+ * @param {string} measure
+ * @param {unknown} value
+ * @returns {string | undefined}
+ */
 function valueProblem(measures, measure, value) {
   if (!measures.includes(measure)) return `is not a measure of this sequence (${measures.join(", ")})`;
   if (measure === PENDING) return isObject(value) ? undefined : `${shown(value)} is not a mark (an object)`;
   if (measure === "phase")
-    return Number.isInteger(value) && value >= 0 && value <= LAST_PHASE
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= LAST_PHASE
       ? undefined
       : `${shown(value)} is not a phase (an integer from 0 to ${LAST_PHASE}, the last)`;
   if (measure === "onlyAt")
@@ -759,8 +807,9 @@ function valueProblem(measures, measure, value) {
   return isCount(value) ? undefined : `${shown(value)} is not a count (a non-negative integer)`;
 }
 
+/** @type {ValueProblem} */
 function bandProblem(measure, value) {
-  if (!WORK_MEASURES.includes(measure)) return `is not a measure with a band`;
+  if (!(/** @type {readonly string[]} */ (WORK_MEASURES).includes(measure))) return `is not a measure with a band`;
   if (!isObject(value) || Object.keys(value).some((key) => !["factor", "cap", "slack"].includes(key)))
     return "is { factor, cap, slack }";
   const { factor, cap, slack } = value;
@@ -773,13 +822,20 @@ function bandProblem(measure, value) {
  * What each kind of sequence may hold, the one rule of valid(s, e) (lib/ledger.mjs): a case's counts, `result` and its
  * `pending` mark; `(tolerance)` bands; the other two meta sequences their own measures; an `excuse` its phase and tier; a
  * tier of a known violation the measures its gate compares. B (`fold`), R2b and R3 all ask these.
+ * @param {string} name
+ * @returns {ValueProblem}
  */
 function baselineValueProblem(name) {
   if (name === TOLERANCE) return bandProblem;
   const measures = MUST_HOLD.get(name) ?? [...CASE_MEASURES, PENDING];
   return (measure, value) => valueProblem(measures, measure, value);
 }
+/** @type {ValueProblem} */
 const excuseValueProblem = (measure, value) => valueProblem(EXCUSE_MEASURES, measure, value);
+/**
+ * @param {string} gate
+ * @returns {ValueProblem}
+ */
 function tierValueProblem(gate) {
   const measures = (CEILING_MEASURES[gate] ?? []).map(([, measure]) => measure);
   return (measure, value) => valueProblem(measures, measure, value);
@@ -792,10 +848,18 @@ function tierValueProblem(gate) {
  * that ends in a tombstone holds none, so one with measures to hold (a meta sequence, an `excuse`) may not end in one:
  * must(s) => not retired(s) and B(s) holds defines(s). A case or a tier may retire. It is red in the file itself, not
  * only where a bench reads it (L runs on no pull request). O(events).
+ * @param {(file: unknown) => SequenceLog[]} logs
+ * @returns {(file: unknown) => string[]}
  */
 const definedProblems = (logs) => (file) =>
   logs(file).flatMap(
-    ({ name, log, valueProblem: problem, defines, lacks = (measure) => `no value for ${measure}` }) => {
+    ({
+      name,
+      log,
+      valueProblem: problem,
+      defines,
+      lacks = (/** @type {string} */ measure) => `no value for ${measure}`,
+    }) => {
       const { values, retired, pending } = foldLog(log, problem);
       if (retired) return defines.length > 0 ? [`${name}: retired, but B must hold ${defines.join(", ")}`] : [];
       const lacking = defines
@@ -809,7 +873,11 @@ const definedProblems = (logs) => (file) =>
     },
   );
 
-/** The sequences of a work baseline with the values each may hold: a case's log, and the three meta sequences. */
+/**
+ * The sequences of a work baseline with the values each may hold: a case's log, and the three meta sequences.
+ * @param {unknown} file
+ * @returns {SequenceLog[]}
+ */
 const baselineLogs = (file) =>
   Object.entries(isObject(file) ? file : {})
     .filter(([, log]) => Array.isArray(log))
@@ -818,13 +886,15 @@ const baselineLogs = (file) =>
       log,
       valueProblem: baselineValueProblem(name),
       defines: mustHold(name),
-      ...(name === TOLERANCE ? { lacks: (measure) => `no band for ${measure}` } : {}),
+      ...(name === TOLERANCE ? { lacks: (/** @type {string} */ measure) => `no band for ${measure}` } : {}),
     }));
 
 /**
  * R3 for the work baseline at file level: a table of sequences, the three meta sequences present, each log a non-empty
  * list of distinct events, and a band for every measure that has one (B of `(tolerance)`). The events themselves are
  * judged where the history says which are new (`baselineEventProblems`).
+ * @param {unknown} file
+ * @returns {string[]}
  */
 function baselineProblems(file) {
   if (!isObject(file)) return ['the file needs { <case>: [ events ], "(tolerance)": [ ... ], ... }'];
@@ -842,7 +912,12 @@ function baselineProblems(file) {
   return problems;
 }
 
-/** R3 for the events of the work baseline that `isOld(sequence, event)` says no ancestor holds: each must be valid. */
+/**
+ * R3 for the events of the work baseline that `isOld(sequence, event)` says no ancestor holds: each must be valid.
+ * @param {unknown} file
+ * @param {(sequence: string, event: unknown) => boolean} isOld
+ * @returns {string[]}
+ */
 const baselineEventProblems = (file, isOld) =>
   baselineLogs(file).flatMap(({ name, log, valueProblem: value }) =>
     eventsProblems(name, log, value, (event) => !isOld(name, event)),
@@ -851,6 +926,8 @@ const baselineEventProblems = (file, isOld) =>
 /**
  * The sequences of a known-violations file: each entry's `excuse` (`<case> (<gate>)`) and the log of each of its tiers
  * (`<case> (<gate>) at <tier>`), with the values each may hold.
+ * @param {unknown} file
+ * @returns {SequenceLog[]}
  */
 const ceilingLogs = (file) =>
   Object.entries(isObject(file) ? file : {}).flatMap(([name, entries]) =>
@@ -862,7 +939,7 @@ const ceilingLogs = (file) =>
               log: entry.excuse,
               valueProblem: excuseValueProblem,
               defines: EXCUSE_REQUIRED,
-              lacks: (measure) => `has no ${measure}`,
+              lacks: (/** @type {string} */ measure) => `has no ${measure}`,
             },
           ]
         : []),
@@ -897,6 +974,8 @@ const TIER_KEYS = (/** @type {string} */ key) => CEILING_TIERS.includes(key) || 
  *   The events' values are judged where the history says which are new
  *   (`ceilingEventProblems`): a measure its gate does not compare (CEILING_MEASURES), a value that is not a count
  *   (round 4, H1, L6).
+ * @param {unknown} file
+ * @returns {string[]}
  */
 function ceilingProblems(file) {
   if (!isObject(file)) return ["the file needs { <case>: [ { gate, excuse, at } ] }"];
@@ -933,19 +1012,30 @@ function ceilingProblems(file) {
   return problems;
 }
 
-/** R3 for the events of a known-violations file that `isOld(sequence, event)` says no ancestor holds: each must be valid. */
+/**
+ * R3 for the events of a known-violations file that `isOld(sequence, event)` says no ancestor holds: each must be valid.
+ * @param {unknown} file
+ * @param {(sequence: string, event: unknown) => boolean} isOld
+ * @returns {string[]}
+ */
 const ceilingEventProblems = (file, isOld) =>
   ceilingLogs(file).flatMap(({ name, log, valueProblem: value }) =>
     eventsProblems(name, log, value, (event) => !isOld(name, event)),
   );
 
-/** The sequences of a file, by name: a work baseline's table, or a known-violations file's excuses and tiers. */
-const sequencesOf = (logs) => (file) => new Map(logs(file).map(({ name, log }) => [name, log]));
+/**
+ * The sequences of a file, by name: a work baseline's table, or a known-violations file's excuses and tiers.
+ * @param {(file: unknown) => SequenceLog[]} logs
+ */
+const sequencesOf = (logs) => (/** @type {unknown} */ file) => new Map(logs(file).map(({ name, log }) => [name, log]));
 
-/** valid(s, e) for the sequences of a file: `(name, event) => boolean`, the predicate R3 judges a new event by. */
-const validityOf = (logs) => (file) => {
+/**
+ * valid(s, e) for the sequences of a file: `(name, event) => boolean`, the predicate R3 judges a new event by.
+ * @param {(file: unknown) => SequenceLog[]} logs
+ */
+const validityOf = (logs) => (/** @type {unknown} */ file) => {
   const problems = new Map(logs(file).map(({ name, valueProblem: problem }) => [name, problem]));
-  return (name, event) => isValid(event, problems.get(name));
+  return (/** @type {string} */ name, /** @type {unknown} */ event) => isValid(event, problems.get(name));
 };
 
 /**
@@ -953,8 +1043,10 @@ const validityOf = (logs) => (file) => {
  * known violations whose tiers hold plain values. A record is read as the event it became: the measure it reached, the
  * issue and the reason. An ancestor version in that format that the migration did not cover (a branch that forked
  * before it) is judged by whether the head still holds every record's reason (`legacyProblems`).
+ * @param {unknown} file
  */
 const legacyBaseline = (file) => isObject(file) && isObject(file.cases);
+/** @param {unknown} file */
 const legacyCeilings = (file) =>
   isObject(file) &&
   Object.values(file).some(
@@ -968,6 +1060,12 @@ const legacyCeilings = (file) =>
             Object.values(isObject(entry.at) ? entry.at : {}).some(isObject)),
       ),
   );
+/**
+ * @param {string} sequence
+ * @param {unknown} list
+ * @param {string} [tier]
+ * @returns {LegacyRecord[]}
+ */
 const recordsOf = (sequence, list, tier) =>
   (Array.isArray(list) ? list : [])
     .filter((record) => isObject(record) && (tier === undefined || record.tier === tier))
@@ -978,15 +1076,23 @@ const recordsOf = (sequence, list, tier) =>
       issue: record.issue,
       reason: record.reason,
     }));
+/**
+ * @param {unknown} file
+ * @returns {LegacyRecord[]}
+ */
 const legacyBaselineRecords = (file) => [
-  ...Object.entries(isObject(file?.cases) ? file.cases : {}).flatMap(([name, entry]) => [
+  ...Object.entries(isObject(file) && isObject(file.cases) ? file.cases : {}).flatMap(([name, entry]) => [
     ...recordsOf(name, entry?.raised),
     ...recordsOf(name, entry?.lowered),
   ]),
-  ...(Array.isArray(file?.retired) ? file.retired : [])
+  ...(isObject(file) && Array.isArray(file.retired) ? file.retired : [])
     .filter(isObject)
     .map((entry) => ({ sequence: entry.name, retired: true, issue: entry.issue, reason: entry.reason })),
 ];
+/**
+ * @param {unknown} file
+ * @returns {LegacyRecord[]}
+ */
 const legacyCeilingRecords = (file) =>
   Object.entries(isObject(file) ? file : {}).flatMap(([name, entries]) =>
     (Array.isArray(entries) ? entries : [])

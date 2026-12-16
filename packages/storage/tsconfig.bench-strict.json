@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.bench.json",
+  "compilerOptions": {
+    "noImplicitAny": true
+  },
+  "files": [
+    "bench/lib/ledger.mjs",
+    "bench/lib/ledger-history.mjs",
+    "bench/lib/work-gates.mjs",
+    "bench/lib/work-baseline.mjs",
+    "bench/lib/work-result.mjs",
+    "bench/lib/scale-gates.mjs",
+    "bench/scale-compare.mjs",
+    "bench/equivalence/classify.mjs",
+    "bench/equivalence/guards.mjs",
+    "bench/equivalence/printer.mjs",
+    "../../scripts/check-work-baseline.mjs"
+  ]
+}

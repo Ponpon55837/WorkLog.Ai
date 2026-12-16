@@ -313,6 +313,7 @@ export function coldDifferences(name, { advanced, renewed }, tolerance = reposit
  * @returns {Promise<CaseWork>}
  */
 async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders = [] }) {
+  /** @type {Array<{ units: number }>} */
   const budgets = [];
   setAppliesToBudgetProbe(budgets);
   try {

@@ -25,6 +25,9 @@ const OPAQUE_TOKEN_KEYS = new Set(["cursor", "nextCursor", "reviewToken"]);
  * JSON with every object's keys sorted, and the values JSON drops or flattens (Map, Set, bytes, bigint, undefined)
  * written out, so two answers that carry the same facts give the same text; a string under one of `opaqueKeys` is
  * written as a token.
+ * @param {unknown} value
+ * @param {ReadonlySet<string>} [opaqueKeys]
+ * @returns {string}
  */
 function canonicalJson(value, opaqueKeys = new Set()) {
   const text = JSON.stringify(value, function replacer(key, item) {
@@ -34,18 +37,24 @@ function canonicalJson(value, opaqueKeys = new Set()) {
     if (item instanceof Map) return { "@map": [...item].map(([key, entry]) => [key, entry]) };
     if (item instanceof Set) return { "@set": [...item] };
     if (item instanceof Uint8Array) return `@bytes:${Buffer.from(item).toString("hex")}`;
-    if (item !== null && typeof item === "object" && !Array.isArray(item))
+    if (item !== null && typeof item === "object" && !Array.isArray(item)) {
+      const record = /** @type {Record<string, unknown>} */ (item);
       return Object.fromEntries(
-        Object.keys(item)
+        Object.keys(record)
           .sort()
-          .map((key) => [key, item[key]]),
+          .map((key) => [key, record[key]]),
       );
+    }
     return item;
   });
   return text ?? "@undefined";
 }
 
-/** The rank of an instant among `instants`: its place in their order, the same for the same moment however spelled. */
+/**
+ * The rank of an instant among `instants`: its place in their order, the same for the same moment however spelled.
+ * @param {readonly string[]} instants
+ * @returns {(instant: string) => number | undefined}
+ */
 function rankOf(instants) {
   const order = [...new Set(instants.map((value) => Date.parse(value)))].sort((left, right) => left - right);
   const rank = new Map(order.map((value, index) => [value, index]));
@@ -64,7 +73,12 @@ export function compressTimestamps(text) {
   return text.replace(TIMESTAMP, (instant) => `<T${rank(instant)}>`);
 }
 
-/** Random directories replaced by their placeholders. */
+/**
+ * Random directories replaced by their placeholders.
+ * @param {string} text
+ * @param {ReadonlyArray<readonly [string, string]>} placeholders
+ * @returns {string}
+ */
 function replacePaths(text, placeholders) {
   let replaced = text;
   for (const [directory, placeholder] of placeholders) replaced = replaced.replaceAll(directory, placeholder);
@@ -84,21 +98,31 @@ export function resultHash(value, placeholders = []) {
     .slice(0, HASH_LENGTH);
 }
 
+/**
+ * @param {DatabaseSync} database
+ * @returns {Array<{ name: string, sql: string }>}
+ */
 function tablesOf(database) {
-  return database
-    .prepare(
-      "SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name",
-    )
-    .all();
+  return /** @type {Array<{ name: string, sql: string }>} */ (
+    database
+      .prepare(
+        "SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name",
+      )
+      .all()
+  );
 }
 
-/** Every row of a table in a fixed order: primary key for a WITHOUT ROWID table, rowid for the rest. */
+/**
+ * Every row of a table in a fixed order: primary key for a WITHOUT ROWID table, rowid for the rest.
+ * @param {DatabaseSync} database
+ * @param {{ name: string, sql: string }} table
+ */
 function rowsOf(database, table) {
   const order = /WITHOUT\s+ROWID/i.test(table.sql)
     ? database
         .prepare(`SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk`)
         .all(table.name)
-        .map((column) => `"${column.name}"`)
+        .map((column) => `"${/** @type {{ name: string }} */ (column).name}"`)
         .join(", ")
     : "rowid";
   return database.prepare(`SELECT * FROM "${table.name}" ORDER BY ${order}`).iterate();
@@ -147,9 +171,10 @@ export function seedDatabaseId(file, name) {
  */
 export function fixtureHash(directory, placeholders = []) {
   const files = databaseFiles(directory);
-  const rowText = (row) => replacePaths(canonicalJson(row), placeholders);
+  const rowText = (/** @type {unknown} */ row) => replacePaths(canonicalJson(row), placeholders);
+  /** @type {Set<string>} */
   const instants = new Set();
-  const visit = (each) => {
+  const visit = (/** @type {(text: string) => void} */ each) => {
     for (const file of files) {
       const database = new DatabaseSync(file, { readOnly: true });
       try {

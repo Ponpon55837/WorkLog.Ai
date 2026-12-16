@@ -53,14 +53,28 @@ export const FORBIDDEN_CLASSES = [
 
 const MARKER_FACTS = new Set(["partial", "unresumable", "examined", "limit"]);
 
+/**
+ * @template T
+ * @param {Iterable<T>} values
+ * @returns {Map<T, number>}
+ */
 function counts(values) {
+  /** @type {Map<T, number>} */
   const map = new Map();
   for (const value of values) map.set(value, (map.get(value) ?? 0) + 1);
   return map;
 }
 
+/**
+ * @template T
+ * @param {Iterable<T>} values
+ * @param {Set<T> | Map<T, unknown>} keep
+ * @returns {T[]}
+ */
 function firstOccurrences(values, keep) {
+  /** @type {Set<T>} */
   const seen = new Set();
+  /** @type {T[]} */
   const result = [];
   for (const value of values) {
     if (!keep.has(value) || seen.has(value)) continue;
@@ -70,12 +84,21 @@ function firstOccurrences(values, keep) {
   return result;
 }
 
+/**
+ * @param {Projection} projection
+ * @param {string} id
+ */
 function groupOf(projection, id) {
   const index = projection.ids.indexOf(id);
   return projection.groups?.[index];
 }
 
+/**
+ * @param {Projection} projection
+ * @returns {Map<string, string[]>}
+ */
 function sectionsOf(projection) {
+  /** @type {Map<string, string[]>} */
   const sections = new Map();
   projection.ids.forEach((id, index) => {
     const section = projection.sections?.[index] ?? "";
@@ -92,6 +115,11 @@ function sectionsOf(projection) {
  * records the budget popped (where the response holds such a count): it must be higher by exactly the tail length.
  * Elsewhere `omitted` names some of what the section left out and counts the rest in `more`; that also holds records
  * left out for other reasons, so it only bounds the pops: each tail record must be named, or covered by `more`.
+ * @param {string} section
+ * @param {string[]} rest
+ * @param {Projection} trimmed
+ * @param {Projection} other
+ * @returns {boolean}
  */
 function provesBudgetPops(section, rest, trimmed, other) {
   const shownByTrimmed = new Set(trimmed.ids);
@@ -104,10 +132,16 @@ function provesBudgetPops(section, rest, trimmed, other) {
   return rest.filter((id) => !named.has(id)).length <= omission.more;
 }
 
-/** The records a byte budget moved into omitted. A projection without `sections` is one section, keyed "". */
+/**
+ * The records a byte budget moved into omitted. A projection without `sections` is one section, keyed "".
+ * @param {Projection} base
+ * @param {Projection} branch
+ * @returns {Set<string>}
+ */
 function budgetMovedIds(base, branch) {
   const baseSections = sectionsOf(base);
   const branchSections = sectionsOf(branch);
+  /** @type {Set<string>} */
   const moved = new Set();
   for (const section of new Set([...baseSections.keys(), ...branchSections.keys()])) {
     const baseIds = baseSections.get(section) ?? [];

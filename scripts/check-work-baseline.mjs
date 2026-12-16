@@ -46,6 +46,10 @@ const repositoryRoot = resolve(fileURLToPath(import.meta.url), "../..");
  */
 export const LEDGER_EPOCH = "c34e4e9fe5c76aa709886169c2ca00b0349968b1";
 
+/**
+ * @typedef {typeof import("../packages/storage/bench/lib/work-gates.mjs") & typeof import("../packages/storage/bench/lib/ledger.mjs") & typeof import("../packages/storage/bench/lib/ledger-history.mjs")} Library
+ * @returns {Promise<Library>}
+ */
 async function library() {
   const bench = resolve(repositoryRoot, "packages/storage/bench/lib");
   return {
@@ -55,7 +59,13 @@ async function library() {
   };
 }
 
-/** The commits that are `epoch` or its ancestors; none when the repository does not have it (a squash, a test). */
+/**
+ * The commits that are `epoch` or its ancestors; none when the repository does not have it (a squash, a test).
+ * @param {string} repo
+ * @param {string} epoch
+ * @param {Pick<Library, "git" | "isGitTimeout">} lib
+ * @returns {Set<string>}
+ */
 function ancestorsOf(repo, epoch, { git, isGitTimeout }) {
   try {
     git(repo, ["cat-file", "-e", `${epoch}^{commit}`]);
@@ -72,6 +82,10 @@ function ancestorsOf(repo, epoch, { git, isGitTimeout }) {
  * The problems of one ledger file (a LEDGER_FILES entry) at the head of `repo`, and what was judged. The versions of
  * the file are the distinct blobs over the commits `git rev-list --full-history` lists for its path, from the head's
  * parents: the ancestors, the head itself not among them.
+ * @param {string} repo
+ * @param {import("../packages/storage/bench/lib/work-gates.mjs").LedgerFile} layout
+ * @param {Library} lib
+ * @param {Set<string>} beforeEpoch
  */
 function judge(repo, layout, lib, beforeEpoch) {
   const { path } = layout;
@@ -113,7 +127,8 @@ function judge(repo, layout, lib, beforeEpoch) {
       for (const event of log) keys.add(canonical(event));
       held.set(name, keys);
     }
-  const isOld = (name, event) => held.get(name)?.has(canonical(event)) ?? false;
+  const isOld = (/** @type {string} */ name, /** @type {unknown} */ event) =>
+    held.get(name)?.has(canonical(event)) ?? false;
   const problems = [
     ...(headFile === undefined ? [] : layout.newEventProblems(headFile, isOld)),
     ...historyProblems([...ledger.values()], headSequences, layout.valid(headFile)),

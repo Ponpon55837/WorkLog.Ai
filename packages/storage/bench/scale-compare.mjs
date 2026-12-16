@@ -22,7 +22,10 @@ import { isMainModule } from "../../../scripts/main-module.mjs";
  * @typedef {{ cases: ScaleCase[], finalize?: { p90Ms: number, medianMs?: number, rows?: number, vmSteps?: number } }} ScaleTier
  * @typedef {{ name: string, gate: string, tier?: string, detail: string }} Reported
  * @typedef {{ tiers?: string[], results: Record<string, ScaleTier>, knownViolationsReported?: Reported[], exempted?: Reported[], failures?: string[] }} ScaleReport
- * @typedef {{ statements?: number, vmSteps?: number, rows?: number }} Work
+ * @typedef {{ statements?: number, vmSteps?: number, rows?: number, aggregatedRows?: number }} Work
+ * @typedef {{ before: number, after: number, rowsBefore: number, rowsAfter: number, bytesBefore: number, bytesAfter: number, vmStepsBefore?: number, vmStepsAfter?: number }} Cell the p90, rows, bytes and VM steps of a case at one tier, before and after
+ * @typedef {{ name: string, cells: Record<string, Cell> }} Row
+ * @typedef {{ rows: Row[], tiers: string[], problems: string[], moved: { fixed: string[], exempted: string[], added: string[] } }} Comparison
  */
 
 const REPORT_BEGIN = "=====BEGIN SCALE REPORT JSON=====";
@@ -34,6 +37,7 @@ const STAMP = /^\S+Z /;
  * indented by at least two spaces. Every other line of the block is another stream's (a job log interleaves stderr, such
  * as the bench's FAIL lines, into the block): a column-0 line that is neither brace. O(lines).
  */
+/** @param {string} line */
 const isReportLine = (line) => line === "{" || line === "}" || line.startsWith("  ");
 
 /**
@@ -87,7 +91,7 @@ export function parseReport(text) {
         ...(row[7] && row[7] !== "-" ? { vmSteps: Number(row[7]) } : {}),
       };
       const cases = results[tier].cases;
-      const at = cases.findIndex((candidate) => candidate.name === entry.name);
+      const at = cases.findIndex((/** @type {ScaleCase} */ candidate) => candidate.name === entry.name);
       if (at >= 0) cases[at] = entry;
       else cases.push(entry);
       continue;
@@ -103,21 +107,25 @@ export function parseReport(text) {
   return { tiers: Object.keys(results), results, knownViolationsReported: reported, failures };
 }
 
-/** A violation's key `case|gate|tier`, as text. */
+/**
+ * A violation's key `case|gate|tier`, as text.
+ * @param {string} key
+ */
 const describe = (key) => {
   const [name, gate, tier] = key.split("|");
   return `${name} (${gate})${tier ? ` at ${tier}` : ""}`;
 };
 
+/** @param {ScaleTier | undefined} tier */
 const byName = (tier) => new Map((tier?.cases ?? []).map((entry) => [entry.name, entry]));
 
 /** The report's name for each work-baseline measure a scale case carries. */
-const SAME_DATA_MEASURES = [
+const SAME_DATA_MEASURES = /** @type {Array<[keyof Work, import("./lib/work-gates.mjs").WorkMeasure]>} */ ([
   ["statements", "executions"],
   ["vmSteps", "vmSteps"],
   ["rows", "rows"],
   ["aggregatedRows", "aggregatedRows"],
-];
+]);
 
 /**
  * Why a case did more SQL work after than before on the same tier, or undefined. The same tier is the same seeded data,
@@ -146,13 +154,16 @@ export function workRegression(was, now, tolerance = repositoryTolerance()) {
  * @param {ScaleReport} before
  * @param {ScaleReport} after
  * @param {{ knownViolations?: KnownViolations, phase?: number }} [options]
- * @returns {{ rows: unknown[], tiers: string[], problems: string[], moved: { fixed: string[], exempted: string[], added: string[] } }}
+ * @returns {Comparison}
  */
 export function compareReports(before, after, { knownViolations = {}, phase } = {}) {
+  /** @type {string[]} */
   const problems = [];
+  /** @type {Row[]} */
   const rows = [];
   const tiers = ["S", "M", "L"].filter((tier) => before.results[tier] && after.results[tier]);
   for (const name of new Set(tiers.flatMap((tier) => [...byName(after.results[tier]).keys()]))) {
+    /** @type {Row} */
     const row = { name, cells: {} };
     for (const tier of tiers) {
       const was = byName(before.results[tier]).get(name);
@@ -180,7 +191,7 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
     const regression = was?.rows !== undefined && now?.rows !== undefined ? workRegression(was, now) : undefined;
     if (regression) problems.push(`finalizeSession: transaction work at ${tier} regressed, ${regression}`);
   }
-  const keyOf = (entry) => `${entry.name}|${entry.gate}|${entry.tier ?? ""}`;
+  const keyOf = (/** @type {Reported} */ entry) => `${entry.name}|${entry.gate}|${entry.tier ?? ""}`;
   const beforeKeys = new Set((before.knownViolationsReported ?? []).map(keyOf));
   const afterKeys = new Set((after.knownViolationsReported ?? []).map(keyOf));
   const afterGates = new Set((after.knownViolationsReported ?? []).map((entry) => `${entry.name}|${entry.gate}`));
@@ -223,7 +234,7 @@ export function compareReports(before, after, { knownViolations = {}, phase } = 
  * @returns {{ knownViolations: KnownViolations, refusals: string[] }}
  */
 export function recordCeilings(report, knownViolations, { reason, issue, conflicts } = {}) {
-  const tiers = (name) =>
+  const tiers = (/** @type {string} */ name) =>
     Object.fromEntries(
       ["M", "L"].flatMap((tier) => {
         const entry = byName(report.results[tier]).get(name);
@@ -233,9 +244,10 @@ export function recordCeilings(report, knownViolations, { reason, issue, conflic
   return recordCeilingMoves(knownViolations, tiers, { reason, issue, conflicts });
 }
 
+/** @param {Comparison} result */
 function format(result) {
   const lines = [];
-  const cell = (value) => (value === undefined ? "-" : String(value));
+  const cell = (/** @type {number | undefined} */ value) => (value === undefined ? "-" : String(value));
   lines.push(
     [
       "case",
@@ -272,7 +284,8 @@ function format(result) {
 function main() {
   const args = process.argv.slice(2);
   const files = args.filter((argument) => !argument.startsWith("--"));
-  const valueOf = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const valueOf = (/** @type {string} */ name) =>
+    args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
   // The checkout whose known violations and history are read and written: this one, or `--repo=<dir>` (the tests').
   const repository = valueOf("repo") ?? join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   const knownPath = join(repository, LEDGER_FILES[1].path);

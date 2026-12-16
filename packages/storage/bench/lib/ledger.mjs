@@ -226,7 +226,7 @@ export function valueConflicts(versions, head, valid) {
     const events = distinctEvents(log);
     const place = new Map(events.map(({ key }, index) => [key, index]));
     const known = new Array(events.length).fill(undefined);
-    const scan = (sequence) => {
+    const scan = (/** @type {LedgerEvent[] | undefined} */ sequence) => {
       let prefix = 0n;
       for (const { key } of distinctEvents(sequence)) {
         const index = place.get(key);

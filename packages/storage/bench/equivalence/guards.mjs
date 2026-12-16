@@ -4,8 +4,13 @@ import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 
 /** The real path of `path`; a part that does not exist yet is appended to the real path of its nearest existing ancestor. */
+/**
+ * @param {string} path
+ * @returns {string}
+ */
 function canonical(path) {
   const absolute = resolve(path);
+  /** @type {string[]} */
   const missing = [];
   let existing = absolute;
   while (!existsSync(existing)) {
@@ -18,13 +23,22 @@ function canonical(path) {
 }
 
 const CASE_INSENSITIVE = process.platform === "darwin" || process.platform === "win32";
+/** @param {string} path */
 const comparable = (path) => (CASE_INSENSITIVE ? path.toLowerCase() : path);
 
+/**
+ * @param {string} directory
+ * @param {string} path
+ */
 function inside(directory, path) {
   const from = relative(comparable(directory), comparable(path));
   return from === "" || (!from.startsWith("..") && !isAbsolute(from));
 }
 
+/**
+ * @param {string} left
+ * @param {string} right
+ */
 function sameFile(left, right) {
   return comparable(left) === comparable(right) || left.split(sep).join("/") === right.split(sep).join("/");
 }
@@ -37,6 +51,12 @@ function sameFile(left, right) {
  */
 
 /**
+ * @param {string | undefined} path
+ * @returns {path is string}
+ */
+const present = (path) => Boolean(path);
+
+/**
  * @param {{ env: Record<string, string | undefined>, home: string, repositoryRoot: string }} input
  * @returns {LiveLocations}
  */
@@ -44,8 +64,8 @@ export function liveLocations({ env, home, repositoryRoot }) {
   const files = [env.WORK_INTELLIGENCE_DB, join(repositoryRoot, "data", "work-intelligence.sqlite")];
   const directories = [repositoryRoot, join(home, ".work-intelligence"), env.WORK_INTELLIGENCE_CONFIG_DIR];
   return {
-    files: files.filter(Boolean).map(canonical),
-    directories: directories.filter(Boolean).map(canonical),
+    files: files.filter(present).map(canonical),
+    directories: directories.filter(present).map(canonical),
   };
 }
 
