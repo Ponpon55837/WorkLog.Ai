@@ -235,7 +235,11 @@ function timeFinalize(store, db) {
   return { medianUs: Math.round(samples[Math.floor(samples.length / 2)] * 1000), rows: 0, bytes: 0 };
 }
 
-/** The loaded build's module `name` under `root`, by its path in dist. */
+/**
+ * The loaded build's module `name` under `root`, by its path in dist.
+ * @param {string} root
+ * @param {string} name
+ */
 async function buildModule(root, name) {
   return import(pathToFileURL(join(root, "packages", "storage", "dist", name)).href);
 }
@@ -325,7 +329,7 @@ function isIterable(value) {
  */
 function installCallCounter(counted, armed) {
   const prepare = DatabaseSync.prototype.prepare;
-  DatabaseSync.prototype.prepare = function patched(sql) {
+  DatabaseSync.prototype.prepare = function patched(/** @type {string} */ sql) {
     const statement = prepare.call(this, sql);
     for (const method of ["all", "get", "run", "iterate"]) {
       /** @type {(...parameters: unknown[]) => unknown} */
@@ -410,6 +414,7 @@ async function endpointUpgrade() {
   return { role, totals };
 }
 
+/** @param {unknown} error */
 function describeError(error) {
   return error instanceof Error
     ? { name: error.name, message: error.message }

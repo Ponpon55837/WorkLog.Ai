@@ -362,7 +362,11 @@ function verifiedCopy(seal, directory) {
   return target;
 }
 
-/** What the ruling counts as the data a case reads: equal before and after the upgrade, or the two builds read different data. */
+/**
+ * What the ruling counts as the data a case reads: equal before and after the upgrade, or the two builds read different data.
+ * @param {Record<string, number>} a
+ * @param {Record<string, number>} b
+ */
 function sameData(a, b) {
   return ["projects", "sessions", "knowledge", "pages", "outstanding"].every((name) => a[name] === b[name]);
 }
@@ -386,7 +390,15 @@ async function runEndpointTier(tier, baseRoot) {
     const now = FIXTURE_NOW;
     const anchorSeal = sealSnapshot(generated.databasePath);
     const common = { salt, now, quiet: false };
-    /** One measuring process on a new verified copy of `seal`. */
+    /**
+     * One measuring process on a new verified copy of `seal`.
+     * @param {"base" | "branch"} role
+     * @param {string} buildRoot
+     * @param {{ path: string, sha: string }} seal
+     * @param {string} name
+     * @param {{ endpoint: string, cases: string[], truth?: boolean, prepared?: { path: string, sha: string } }} child
+     * @returns {import("./endpoint.mjs").Run & { counted?: { executions: number, rows: number } }}
+     */
     const spawn = (role, buildRoot, seal, name, child) => {
       processes += 1;
       const databasePath = verifiedCopy(seal, join(workspace, name));
@@ -540,7 +552,11 @@ async function runEndpointTier(tier, baseRoot) {
   }
 }
 
-/** Prints the grid and the work table of one tier. */
+/**
+ * Prints the grid and the work table of one tier.
+ * @param {ReturnType<typeof gridOf>} grid
+ * @param {string} tier
+ */
 function printEndpointTier({ rows, tally }, tier) {
   console.log(`\nendpoint tier ${tier}`);
   console.log(
@@ -561,16 +577,21 @@ function printEndpointTier({ rows, tally }, tier) {
         `  ${name}: the answer still says more follows on ${[cell.open.anchor ? "the anchor" : "", cell.open.candidate ? "the candidate" : ""].filter(Boolean).join(" and ")}`,
       );
   }
-  const compared = rows.filter(({ cell }) => cell.state === "compared");
+  // A compared cell carries both vectors and both wall clocks, which is what makes it compared.
+  const compared = rows.flatMap(({ name, cell }) =>
+    cell.state === "compared" && cell.anchor && cell.candidate && cell.wallMs
+      ? [{ name, anchor: cell.anchor, candidate: cell.candidate, wallMs: cell.wallMs }]
+      : [],
+  );
   console.log(
     formatTable({
       columns: [...ENDPOINT_COMPONENT_COLUMNS, "wall_a_ms", "wall_h_ms"],
-      rows: compared.map(({ name, cell }) => ({
+      rows: compared.map(({ name, anchor, candidate, wallMs }) => ({
         name,
         cells: [
-          ...COMPONENTS.flatMap((component) => [cell.anchor[component] ?? -1, cell.candidate[component] ?? -1]),
-          Math.round(cell.wallMs.anchor),
-          Math.round(cell.wallMs.candidate),
+          ...COMPONENTS.flatMap((component) => [anchor[component] ?? -1, candidate[component] ?? -1]),
+          Math.round(wallMs.anchor),
+          Math.round(wallMs.candidate),
         ],
       })),
       allowedNames: CASES.map((entry) => entry.name),
@@ -579,6 +600,7 @@ function printEndpointTier({ rows, tally }, tier) {
   return tally;
 }
 
+/** @param {string} baseRoot */
 async function runEndpoint(baseRoot) {
   // The work vector is a function of the data and the code only: ids come from a seeded generator (their order shapes the
   // B-trees) and every timestamp from a logical clock, one millisecond per read, so two runs seed the same bytes.
