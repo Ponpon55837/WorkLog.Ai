@@ -145,6 +145,21 @@ function installReadProbe() {
   };
 }
 
+/**
+ * What the read is given: the input as selected, or what the case's `prepare` made of it outside any window. A case with
+ * a `prepare` selects an input of strings (ids), which is checked, not assumed.
+ * @param {import("./cases.mjs").EquivalenceCase} entry
+ * @param {import("./cases.mjs").PrepareStore} store
+ * @param {unknown} input
+ */
+function preparedInput(entry, store, input) {
+  if (!entry.prepare) return input;
+  const strings = typeof input === "object" && input !== null ? Object.entries(input) : [];
+  if (strings.length === 0 || !strings.every(([, value]) => typeof value === "string"))
+    throw new Error(`The case "${entry.name}" has a prepare, so its input must be an object of strings.`);
+  return entry.prepare(store, Object.fromEntries(strings));
+}
+
 /** @param {"base" | "branch"} build */
 async function timeCases(store, db, build) {
   const timing = {};
@@ -154,7 +169,7 @@ async function timeCases(store, db, build) {
       const input = entry.select(db);
       if (input === undefined) continue;
       const context = { db, buildRoot };
-      const prepared = entry.prepare ? entry.prepare(store, input) : input;
+      const prepared = preparedInput(entry, store, input);
       for (let run = 0; run < WARM_UP_RUNS; run += 1) await entry[build](store, prepared, context);
       const samples = [];
       for (let run = 0; run < TIMED_RUNS; run += 1) {
@@ -242,7 +257,7 @@ async function endpointMeasure() {
     shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
     const recorder = recordCalls(store);
     const context = { db, buildRoot, exhaustive: true };
-    const prepared = entry.prepare ? entry.prepare(store, input) : input;
+    const prepared = preparedInput(entry, store, input);
     let measured;
     try {
       measured = await measureWindow({
@@ -343,7 +358,7 @@ async function main() {
       }
       const context = { db, buildRoot };
       shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
-      const prepared = entry.prepare && store ? entry.prepare(store, input) : input;
+      const prepared = store ? preparedInput(entry, store, input) : input;
       const projection = await read(role === "truth" ? db : store, prepared, context);
       output.cases[entry.name] = sealed(projection);
     } catch (error) {

@@ -49,6 +49,8 @@ export const EXCLUDED_STRESS = [
 /**
  * @typedef {Partial<Record<(typeof COMPONENTS)[number], number>>} Vector
  * @typedef {{ input: string, first: string, methods: Record<string, string[]>, honored: boolean, complete: boolean }} Contract
+ * @typedef {{ executions: number, rows: number, sortedRows: number, aggregatedRows: number, bytes: number, vmSteps?: number, changes: number }} Counts
+ * @typedef {Counts & { writers: unknown[] }} Totals what the process-wide read probe counted
  * @typedef {object} Run what one child process reported for one case
  * @property {boolean} [skipped] the selector found nothing
  * @property {{ name: string, message: string }} [error]
@@ -64,7 +66,7 @@ export const EXCLUDED_STRESS = [
 
 /**
  * The vector of one measured window. `rows` leaves out `sortedRows`, which the probe adds to it.
- * @param {{ executions: number, rows: number, sortedRows: number, aggregatedRows: number, bytes: number, vmSteps?: number, changes: number }} totals
+ * @param {Counts} totals
  * @param {number} appliesToUnits
  * @param {number | undefined} ftsSegments
  * @returns {Vector}
@@ -88,7 +90,7 @@ export function vectorOf(totals, appliesToUnits, ftsSegments) {
  * could not count. The wall clock is read inside the window and is not part of the vector.
  * @template T
  * @template {{ units: number }} B the budget records the build's own appliesTo probe fills
- * @param {{ run: () => T | Promise<T>, probe: (run: () => Promise<T>) => Promise<{ value: T, totals: any }>, setBudgetProbe: (budgets: B[] | undefined) => void, segmentsOf: (writers: unknown[]) => number | undefined, now: () => number }} options
+ * @param {{ run: () => T | Promise<T>, probe: (run: () => Promise<T>) => Promise<{ value: T, totals: Totals }>, setBudgetProbe: (budgets: B[] | undefined) => void, segmentsOf: (writers: unknown[]) => number | undefined, now: () => number }} options
  * @returns {Promise<{ counted: true, value: T, vector: Vector, wallMs: number } | { counted: false, uncounted: string[] }>}
  */
 export async function measureWindow({ run, probe, setBudgetProbe, segmentsOf, now }) {
@@ -141,14 +143,31 @@ export function deltaOf(anchor, candidate) {
 }
 
 /**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+  return typeof value === "object" && value !== null;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is number}
+ */
+function isNumber(value) {
+  return typeof value === "number";
+}
+
+/**
  * @param {unknown} result
  * @returns {boolean} whether the result says nothing is left to read
  */
 function isFinal(result) {
-  const value = /** @type {any} */ (result);
-  if (value?.completeness?.state !== undefined) return value.completeness.state !== "partial";
-  if (value?.pageInfo !== undefined) return !value.pageInfo.hasNext;
-  return !value?.nextCursor;
+  if (typeof result !== "object" || result === null) return true;
+  if ("completeness" in result && isRecord(result.completeness) && result.completeness.state !== undefined)
+    return result.completeness.state !== "partial";
+  if ("pageInfo" in result && isRecord(result.pageInfo)) return !result.pageInfo.hasNext;
+  return !("nextCursor" in result && result.nextCursor);
 }
 
 /**
@@ -167,11 +186,10 @@ function pageLength(result) {
  */
 function shapeOf(args) {
   const objects = args.filter((arg) => typeof arg === "object" && arg !== null);
-  const sized = objects.map((arg) => /** @type {any} */ (arg).limit ?? /** @type {any} */ (arg).pageSize);
-  const requested = sized.find((value) => typeof value === "number");
+  const requested = objects.flatMap((arg) => [Reflect.get(arg, "limit"), Reflect.get(arg, "pageSize")]).find(isNumber);
   const model = objects.some((arg) => Object.hasOwn(arg, "cursor"))
     ? "cursor"
-    : objects.some((arg) => typeof (/** @type {any} */ (arg).page) === "number")
+    : objects.some((arg) => isNumber(Reflect.get(arg, "page")))
       ? "page"
       : "once";
   return { model, requested };

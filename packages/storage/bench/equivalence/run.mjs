@@ -394,7 +394,7 @@ async function runEndpointTier(tier, baseRoot) {
       cases: undefined,
     });
     const candidateSeal = sealSnapshot(upgradePath);
-    /** @type {Map<string, any>} */
+    /** @type {Map<string, import("./endpoint.mjs").Cell>} */
     const cells = new Map();
     const names = selectCases(options.caseFilter).map((entry) => entry.name);
     let drift = 0;
@@ -404,7 +404,7 @@ async function runEndpointTier(tier, baseRoot) {
         cells.set(key, { state: "pending", reason: "write_path", red: false });
         continue;
       }
-      /** @type {Record<"anchor" | "candidate", any[]>} */
+      /** @type {Record<"anchor" | "candidate", Array<import("./endpoint.mjs").Run>>} */
       const runs = { anchor: [], candidate: [] };
       for (const [side, role, root, seal] of /** @type {const} */ ([
         ["anchor", "base", baseRoot, anchorSeal],
@@ -437,10 +437,11 @@ async function runEndpointTier(tier, baseRoot) {
           anchor: ended ? [runs.anchor[0], runs.anchor[0]] : runs.anchor,
           candidate: ended ? [runs.candidate[0], runs.candidate[0]] : runs.candidate,
           classifyPair: (a, h) => {
+            if (!a.projection || !h.projection) throw new Error("A cell that reached the comparison has a projection.");
             const counts = classify({
-              base: /** @type {any} */ (a).projection,
-              branch: /** @type {any} */ (h).projection,
-              truth: /** @type {any} */ (a).truth,
+              base: a.projection,
+              branch: h.projection,
+              truth: a.truth,
               compare: entry.compare,
             });
             return { counts, forbidden: FORBIDDEN_CLASSES.reduce((sum, name) => sum + counts[name], 0) };

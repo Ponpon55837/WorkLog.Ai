@@ -48,6 +48,7 @@ import {
  * One thing both builds are asked, and how the two answers are compared. `base` and `branch` are called as
  * `(store, input, context)` and return a Projection (child.mjs validates it at run time); they are open `Function`s
  * because the two builds do not share a store type: only the case knows which methods of which build it calls.
+ * @typedef {{ exportProjectData: (scope: { type: "project", projectId: string }) => unknown, getSessionDetailForAgent: (request: { sessionId: string }) => unknown }} PrepareStore the reads a `prepare` hook makes on either build
  * @typedef {object} EquivalenceCase
  * @property {string} name
  * @property {number} sincePhase
@@ -55,7 +56,7 @@ import {
  * @property {Function} base
  * @property {Function} branch
  * @property {(db: import("node:sqlite").DatabaseSync) => unknown} select What each build is asked about: undefined when the database has nothing for the case.
- * @property {(store: any, input: any) => unknown} [prepare] What the read needs and the window must not hold (an upload the build exports first); the endpoint mode runs it outside the window.
+ * @property {(store: PrepareStore, input: Record<string, string>) => Record<string, unknown>} [prepare] What the read needs and the window must not hold (an upload the build exports first); the endpoint mode runs it outside the window.
  * @property {(db: import("node:sqlite").DatabaseSync, input: unknown, context?: CaseContext) => Projection | Promise<Projection>} [truth] The answer the database itself gives, by SQL, for the cases that have one.
  * @property {number} [daysAfterNow] The case reads this many days after the pinned now.
  * @property {boolean} [timed] false: a write case, not timed.
@@ -467,7 +468,7 @@ const knowledgeCases = [
       // The base returns two arrays; the branch returns two pages, each read on with its own cursor while it says partial.
       const audit = [...(first.history.items ?? first.history)];
       const feedback = [...(first.feedback.items ?? first.feedback)];
-      /** @type {Array<["history" | "feedback", any[]]>} */
+      /** @type {Array<["history" | "feedback", Array<{ id: string, occurredAt: string }>]>} */
       const pages = [
         ["history", audit],
         ["feedback", feedback],
