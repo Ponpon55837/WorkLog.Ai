@@ -31,7 +31,7 @@ import {
   risesOf,
   REASONS,
   STATES,
-  unprovenDowns,
+  downsOf,
   uncalibratedCells,
 } from "./endpoint.mjs";
 import { assertRealCopyAllowed, assertSchemaSupported, liveLocations } from "./guards.mjs";
@@ -716,7 +716,7 @@ async function runEndpoint(baseRoot) {
     if (grid.red > 0 || result.drift > 0) failed = true;
     grids.push(...grid.rows);
   }
-  const unproven = unprovenDowns({ rows: grids });
+  const { proven, unproven } = downsOf({ rows: grids });
   for (const name of unproven)
     console.log(`  ${name}: a Down that fewer than two tiers prove (a compared cell whose answer holds a row)`);
   for (const { need, count } of gapsOf())
@@ -725,7 +725,7 @@ async function runEndpoint(baseRoot) {
     );
   for (const { reason, count } of excludedOf())
     console.log(`  excluded by the ruling, ledger only: ${reason} (${count} case${count === 1 ? "" : "s"})`);
-  console.log(formatTotals({ unprovenDowns: unproven.length, processes }));
+  console.log(formatTotals({ provenDowns: proven.length, unprovenDowns: unproven.length, processes }));
   return failed;
 }
 

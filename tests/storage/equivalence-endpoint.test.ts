@@ -22,7 +22,7 @@ import {
   saysMoreFollows,
   sameVector,
   sumOf,
-  unprovenDowns,
+  downsOf,
   wrappedOf,
   uncalibratedCells,
   risesOf,
@@ -836,8 +836,8 @@ describe("the grid", () => {
   });
 });
 
-describe("Down proven ⇔ |{t : compared_t ∧ hit_t}| ≥ 2 (boundary table)", () => {
-  type Row = Parameters<typeof unprovenDowns>[0]["rows"][number];
+describe("Down proven ⇔ a down cell ∧ |{t : compared_t ∧ hit_t}| ≥ 2 (boundary table)", () => {
+  type Row = Parameters<typeof downsOf>[0]["rows"][number];
   const row = (tier: string, name: string, extra: Record<string, unknown> = {}): Row => ({
     name,
     tier,
@@ -865,7 +865,11 @@ describe("Down proven ⇔ |{t : compared_t ∧ hit_t}| ≥ 2 (boundary table)", 
       [row("W", "c", { counts: { both_missed: 1 } }), row("S", "c")],
       [],
     ],
-    ["a mixed counts as a Down", [row("W", "c", { direction: "mixed" }), row("S", "c", { direction: "up" })], []],
+    [
+      "a mixed and an up claim no Down, so there is nothing to prove",
+      [row("W", "c", { direction: "mixed" }), row("S", "c", { direction: "up" })],
+      [],
+    ],
     [
       "a case with no Down needs no proof",
       [row("W", "c", { direction: "same" }), row("S", "c", { direction: "up" })],
@@ -875,7 +879,28 @@ describe("Down proven ⇔ |{t : compared_t ∧ hit_t}| ≥ 2 (boundary table)", 
   ];
   for (const [name, rows, expected] of table)
     it(name, () => {
-      expect(unprovenDowns({ rows })).toEqual(expected);
+      expect(downsOf({ rows }).unproven).toEqual(expected);
+    });
+
+  // Only a cell whose direction is down claims a Down (RT5 L6): what the proven list holds, with the mixed and the up apart.
+  const listed: Array<[string, Row[], string[]]> = [
+    ["two down cells that hit", [row("W", "c"), row("S", "c")], ["c"]],
+    [
+      "a down on one tier and a mixed on the other, both hit, is proven by the rows",
+      [row("W", "c"), row("S", "c", { direction: "mixed" })],
+      ["c"],
+    ],
+    [
+      "a mixed and an up alone are not listed",
+      [row("W", "c", { direction: "mixed" }), row("S", "c", { direction: "up" })],
+      [],
+    ],
+    ["a down on one tier only is not proven", [row("W", "c"), row("S", "c", { hit: false })], []],
+    ["a same is not listed", [row("W", "c", { direction: "same" }), row("S", "c", { direction: "same" })], []],
+  ];
+  for (const [name, rows, expected] of listed)
+    it(`lists as proven: ${name}`, () => {
+      expect(downsOf({ rows }).proven).toEqual(expected);
     });
 });
 

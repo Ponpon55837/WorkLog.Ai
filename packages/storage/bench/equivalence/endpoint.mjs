@@ -518,17 +518,19 @@ export function gridOf({ cases, tiers, cells }) {
  * so 1.7.33 is the reference and no independent truth is asked for (the ruling, question 2). Two empty answers, a read whose
  * answers differ and a result the candidate must not give have no hit. A row of the truth that both builds missed (the
  * appliesTo window tail) does not take the hit away: the report notes it on its cell.
+ * Only a case with a cell whose direction is `down` claims a Down: a mixed or an up cell claims none, so it is neither
+ * proven nor unproven here (what rose is listed on the cell).
  * @param {{ rows: Array<{ name: string, tier: string, cell: Cell }> }} input
- * @returns {string[]} the cases with a Down (or a mixed) that this does not prove
+ * @returns {{ proven: string[], unproven: string[] }} the cases with a Down cell, apart by whether this proves it
  */
-export function unprovenDowns({ rows }) {
-  const names = new Set(
-    rows.filter((row) => ["down", "mixed"].includes(row.cell.direction ?? "")).map((row) => row.name),
-  );
-  return [...names].filter((name) => {
-    const tiers = new Set(
+export function downsOf({ rows }) {
+  const names = new Set(rows.filter((row) => row.cell.direction === "down").map((row) => row.name));
+  const proves = (/** @type {string} */ name) =>
+    new Set(
       rows.filter((row) => row.name === name && row.cell.state === "compared" && row.cell.hit).map((row) => row.tier),
-    );
-    return tiers.size < 2;
-  });
+    ).size >= 2;
+  return {
+    proven: [...names].filter(proves),
+    unproven: [...names].filter((name) => !proves(name)),
+  };
 }
