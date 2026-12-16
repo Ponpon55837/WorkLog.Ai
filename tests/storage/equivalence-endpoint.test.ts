@@ -595,6 +595,51 @@ describe("the ledger's judgement is given first, to every cell that has answers 
         expect(cell).toMatchObject({ state: "pending", reason: "result", red: true, gap: "forbidden:new_dropped" });
       });
 
+  // Every path a cell can take, each with a verdict that failed: the judgement comes before all of them, so all are red.
+  // (RT5 H1: a selector that found nothing and a method the anchor lacks ended the cell before the judgement.)
+  const failed = { counts: { new_dropped: 1 }, problems: ["forbidden:new_dropped"] };
+  const skipped = { skipped: true };
+  const lacking = { error: { name: "TypeError", message: "x is not a function" }, absent: ["x"] };
+  const threw = { error: { name: "Error", message: "boom" } };
+  const ok = side(three);
+  const paths: Array<[string, Array<Side | undefined>, Array<Side | undefined>]> = [
+    ["a missing run", [ok, undefined], [ok, ok]],
+    ["a selector that found nothing on the anchor", [skipped, skipped], [ok, ok]],
+    ["a selector that found nothing on the candidate", [ok, ok], [skipped, skipped]],
+    ["a selector that found nothing on both", [skipped, skipped], [skipped, skipped]],
+    ["a method the anchor does not have", [lacking, lacking], [ok, ok]],
+    ["a read that threw on the anchor", [threw, threw], [ok, ok]],
+    ["a read that threw on the candidate", [ok, ok], [threw, threw]],
+    ["work that was not counted", [ok, ok], [{ ...ok, uncounted: ["exec: x"] }, ok]],
+    ["two runs that disagree", [ok, { ...ok, vector: { ...v, rows: 9 } }], [ok, ok]],
+    [
+      "answers that differ in completeness",
+      [ok, ok],
+      [
+        { ...ok, open: true },
+        { ...ok, open: true },
+      ],
+    ],
+    ["answers that are the same", [ok, ok], [ok, ok]],
+  ];
+  for (const [label, anchor, candidate] of paths)
+    it(`a failed judgement is red on this path: ${label}`, () => {
+      expect(judgeCell({ anchor: anchor as never, candidate: candidate as never, verdict: failed })).toMatchObject({
+        state: "pending",
+        reason: "result",
+        red: true,
+      });
+    });
+
+  // The sides that have no answer are the empty answer, as the Equivalence mode reads them, so the real ledger judges them.
+  it("a side that found nothing, or threw, is the empty answer to the ledger's judgement", () => {
+    for (const none of [skipped, lacking, threw]) {
+      expect(verdict(none as Side, side(three)).problems).toContain("forbidden:new_extra");
+      expect(verdict(side(three), none as Side).problems).toContain("forbidden:new_dropped");
+    }
+    expect(verdict(skipped as Side, skipped as Side)).toMatchObject({ problems: [] });
+  });
+
   it("a cell that has answers and no verdict is a harness error, not a pass", () => {
     const run = side(three);
     expect(judgeCell({ anchor: [run, run], candidate: [run, run] })).toMatchObject({

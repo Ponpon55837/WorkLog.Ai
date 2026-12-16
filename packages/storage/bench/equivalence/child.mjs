@@ -284,6 +284,7 @@ async function endpointMeasure() {
     shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
     const recorder = recordCalls(store);
     const context = { db, buildRoot, exhaustive: true };
+    const truthOf = async () => (wantsTruth && entry.truth ? sealed(await entry.truth(db, input, context)) : undefined);
     const prepared = entry.prepare ? sealedProduct(entry) : input;
     let measured;
     try {
@@ -295,12 +296,15 @@ async function endpointMeasure() {
         now: () => performance.now(),
       });
     } catch (error) {
-      return { ...output, absent: [...recorder.absent], error: describeError(error) };
+      shiftClock(0);
+      // A read that threw is the empty answer to the ledger's judgement, which still needs the truth to judge it by.
+      const truth = await truthOf();
+      return { ...output, absent: [...recorder.absent], error: describeError(error), ...(truth ? { truth } : {}) };
     }
     shiftClock(0);
     // The truth query and the projection are made in every case, uncounted work included: the ledger's judgement of the rows
     // the read returned does not wait on how its work was counted.
-    const truth = wantsTruth && entry.truth ? sealed(await entry.truth(db, input, context)) : undefined;
+    const truth = await truthOf();
     const answer = {
       ...output,
       open: endedOpen(recorder.trace),

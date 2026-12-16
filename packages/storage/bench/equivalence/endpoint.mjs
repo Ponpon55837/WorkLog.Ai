@@ -347,6 +347,27 @@ export function fallsOf(delta) {
  * @property {string[]} [lacks] the fields the anchor's answer has that the candidate's does not (a report, not a gate)
  */
 
+/**
+ * What a run answered, as the Equivalence mode reads it: the projection, or for a side whose selector found nothing the empty
+ * answer `{ ids: [], facts: { skipped: 1 } }`, or for a read that threw `{ ids: [], facts: { threw: 1 } }`. Nothing else.
+ * @param {Run} run
+ * @returns {{ ids: string[], facts?: Record<string, number> }}
+ */
+export function answerOf(run) {
+  if (run.projection) return run.projection;
+  if (run.skipped) return { ids: [], facts: { skipped: 1 } };
+  if (run.error) return { ids: [], facts: { threw: 1 } };
+  throw new Error("A run has an answer, was skipped or threw; this one is none of them.");
+}
+
+/**
+ * The anchor's independent truth of a run, where the selector found nothing the truth is as empty as the answer.
+ * @param {Run} run
+ */
+export function truthOf(run) {
+  return run.truth ?? (run.skipped ? { ids: [], facts: { skipped: 1 } } : undefined);
+}
+
 /** @returns {Cell} */
 const cell = (/** @type {Cell["state"]} */ state, /** @type {string} */ reason, red = false) => ({
   state,
@@ -363,22 +384,26 @@ const cell = (/** @type {Cell["state"]} */ state, /** @type {string} */ reason, 
  * @returns {Cell}
  */
 export function judgeCell({ anchor, candidate, verdict }) {
+  // The ledger's judgement is the first thing looked at, before a missing run, an error or a selector that found nothing is
+  // told apart: those causes name why a cell was not compared, and a cell the ledger found wrong is red whatever its cause.
+  if (verdict && verdict.problems.length > 0)
+    return { ...cell("pending", "result", true), counts: verdict.counts, gap: verdict.problems.join(", ") };
   const runs = [...anchor, ...candidate];
   if (anchor.length !== 2 || candidate.length !== 2 || runs.some((run) => run === undefined))
     return cell("pending", "missing", true);
   const [a1, a2] = /** @type {Run[]} */ (anchor);
   const [h1, h2] = /** @type {Run[]} */ (candidate);
   const all = [a1, a2, h1, h2];
+  // A cell with no verdict was never judged: a harness error, never a pass.
+  if (!verdict) return cell("pending", "error", true);
+  const { counts } = verdict;
   const failed = all.find((run) => run.error);
   if (failed) {
     const lacks = a1.error?.name === "TypeError" && (a1.absent ?? []).length > 0 && h1.error === undefined;
     return lacks ? cell("no_equivalent", "anchor_lacks_method") : cell("pending", "error", true);
   }
   if (all.some((run) => run.skipped)) return cell("pending", "no_data");
-  // A cell with answers has the ledger's verdict of them; one without is a harness error, never a pass.
-  if (!a1.projection || !h1.projection || !a1.leaves || !h1.leaves || !verdict) return cell("pending", "error", true);
-  const { counts, problems } = verdict;
-  if (problems.length > 0) return { ...cell("pending", "result", true), counts, gap: problems.join(", ") };
+  if (!a1.projection || !h1.projection || !a1.leaves || !h1.leaves) return cell("pending", "error", true);
   if (all.some((run) => (run.uncounted ?? []).length > 0 || !run.vector))
     return {
       ...cell("pending", "uncounted"),

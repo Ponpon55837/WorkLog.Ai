@@ -22,6 +22,8 @@ import {
   DIRECTIONS,
   gridOf,
   judgeCell,
+  answerOf,
+  truthOf,
   probeOf,
   risesOf,
   REASONS,
@@ -135,6 +137,7 @@ const SHOWN = [
 
 /**
  * @typedef {import("./classify.mjs").Projection} Projection
+ * @typedef {import("./endpoint.mjs").Run} Run
  * @typedef {import("./classify.mjs").LedgerEntry} LedgerEntry
  * @typedef {{ cases: Record<string, Projection & { error?: string }> }} ChildOutput what one child process wrote
  */
@@ -263,17 +266,16 @@ export function compareRuns({ base, branch, truth, ledger, tier, real, only }) {
  * The ledger's judgement of one endpoint cell: the Equivalence mode's own `compareRuns` (classify, then `judge` against the
  * ledger's exact and allowed counts for the tier) on the first run of each build and the anchor's truth. Nothing here decides
  * a cell by another rule; a case that has a truth query and no truth is a missing side, which `compareRuns` reports.
- * @param {{ name: string, anchor: import("./endpoint.mjs").Run, candidate: import("./endpoint.mjs").Run, ledger: Record<string, LedgerEntry>, tier: string }} input
+ * @param {{ name: string, anchor: Run, candidate: Run, ledger: Record<string, LedgerEntry>, tier: string }} input
  * @returns {import("./endpoint.mjs").Verdict}
  */
 export function verdictOf({ name, anchor, candidate, ledger, tier }) {
-  if (!anchor.projection || !candidate.projection)
-    throw new Error("The ledger's judgement is given to cells that have answers.");
-  const only = (/** @type {Projection} */ projection) => ({ cases: { [name]: projection } });
+  const only = (/** @type {Run} */ run) => ({ cases: { [name]: answerOf(run) } });
+  const truth = truthOf(anchor);
   const result = compareRuns({
-    base: only(anchor.projection),
-    branch: only(candidate.projection),
-    truth: { cases: anchor.truth ? { [name]: anchor.truth } : {} },
+    base: only(anchor),
+    branch: only(candidate),
+    truth: { cases: truth ? { [name]: truth } : {} },
     ledger,
     tier,
     real: false,
@@ -477,19 +479,19 @@ async function runEndpointTier(tier, baseRoot) {
      * own on a copy of the build's snapshot: the copy it leaves is sealed again, and the product the read is given is
      * sealed by its SHA-256, so the measuring process only reads cold. A product both builds read is the anchor's.
      * @param {import("./cases.mjs").EquivalenceCase} entry
-     * @returns {Record<"anchor" | "candidate", { seal: { path: string, sha: string }, prepared?: { path: string, sha: string } }> | undefined} undefined when the selector found nothing
+     * @returns {Partial<Record<"anchor" | "candidate", { seal: { path: string, sha: string }, prepared?: { path: string, sha: string } }>>} a side whose selector found nothing has none: it answers nothing, as an empty answer
      */
     const sourcesOf = (entry) => {
-      const plain = { anchor: { seal: anchorSeal }, candidate: { seal: candidateSeal } };
-      if (!entry.prepare) return plain;
-      /** @type {Partial<ReturnType<typeof sourcesOf>> & Record<string, unknown>} */
+      if (!entry.prepare) return { anchor: { seal: anchorSeal }, candidate: { seal: candidateSeal } };
+      /** @type {ReturnType<typeof sourcesOf>} */
       const made = {};
       for (const [side, role, root, seal] of /** @type {const} */ ([
         ["anchor", "base", baseRoot, anchorSeal],
         ["candidate", "branch", repositoryRoot, candidateSeal],
       ])) {
-        if (side === "candidate" && entry.sharedPrepare && made.anchor) {
-          made.candidate = { seal, prepared: made.anchor.prepared };
+        // A product both builds read is the anchor's: where the anchor found no input there is none to give the candidate.
+        if (side === "candidate" && entry.sharedPrepare) {
+          if (made.anchor) made.candidate = { seal, prepared: made.anchor.prepared };
           continue;
         }
         processes += 1;
@@ -504,13 +506,13 @@ async function runEndpointTier(tier, baseRoot) {
           endpoint: "prepare",
           cases: [entry.name],
         });
-        if (out.skipped) return undefined;
+        if (out.skipped) continue;
         const productPath = join(directory, "product.json");
         writeFileSync(productPath, JSON.stringify(out.product));
         chmodSync(productPath, 0o444);
         made[side] = { seal: sealSnapshot(databasePath), prepared: { path: productPath, sha: sha256Of(productPath) } };
       }
-      return made.anchor && made.candidate ? { anchor: made.anchor, candidate: made.candidate } : undefined;
+      return made;
     };
     /** @type {Map<string, import("./endpoint.mjs").Cell>} */
     const cells = new Map();
@@ -523,24 +525,25 @@ async function runEndpointTier(tier, baseRoot) {
         continue;
       }
       const sources = sourcesOf(entry);
-      if (sources === undefined) {
-        const none = { skipped: true };
-        cells.set(key, judgeCell({ anchor: [none, none], candidate: [none, none] }));
-        continue;
-      }
-      /** @type {Record<"anchor" | "candidate", Array<import("./endpoint.mjs").Run>>} */
+      /** @type {Record<"anchor" | "candidate", Array<Run>>} */
       const runs = { anchor: [], candidate: [] };
       for (const [side, role, root] of /** @type {const} */ ([
         ["anchor", "base", baseRoot],
         ["candidate", "branch", repositoryRoot],
       ])) {
+        const source = sources[side];
+        // A side with no input is a selector that found nothing: it is judged as the empty answer it is.
+        if (source === undefined) {
+          runs[side].push({ skipped: true });
+          continue;
+        }
         for (const attempt of [1, 2]) {
           const name = `${side}-${attempt}`;
-          const measured = spawn(role, root, sources[side].seal, name, {
+          const measured = spawn(role, root, source.seal, name, {
             endpoint: "measure",
             cases: [entry.name],
             truth: side === "anchor" && attempt === 1,
-            prepared: sources[side].prepared,
+            prepared: source.prepared,
           });
           runs[side].push(measured);
           rmSync(join(workspace, name), { recursive: true, force: true });
@@ -554,13 +557,15 @@ async function runEndpointTier(tier, baseRoot) {
         !sameData(runs.anchor[0].totals, runs.candidate[0].totals)
       )
         drift += 1;
-      const skipped = runs.anchor[0].skipped || runs.candidate[0].skipped;
-      const ended = skipped || runs.anchor[0].error || runs.candidate[0].error;
-      const first = ended ? undefined : { anchor: runs.anchor[0], candidate: runs.candidate[0] };
-      const verdict =
-        first?.anchor.projection && first.candidate.projection
-          ? verdictOf({ name: entry.name, ...first, ledger, tier })
-          : undefined;
+      // The ledger's judgement of every cell, whatever ended it: a side that has no answer is the empty answer.
+      const ended = [runs.anchor[0], runs.candidate[0]].some((run) => run.skipped || run.error);
+      const verdict = verdictOf({
+        name: entry.name,
+        anchor: runs.anchor[0],
+        candidate: runs.candidate[0],
+        ledger,
+        tier,
+      });
       const judged = judgeCell({
         anchor: ended ? [runs.anchor[0], runs.anchor[0]] : runs.anchor,
         candidate: ended ? [runs.candidate[0], runs.candidate[0]] : runs.candidate,
