@@ -1,0 +1,308 @@
+import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { performance } from "node:perf_hooks";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  contractOf,
+  deltaOf,
+  gridOf,
+  judgeCell,
+  measureWindow,
+  recordCalls,
+  sameContract,
+  sameVector,
+  unprovenDowns,
+  upReasonOf,
+  vectorOf,
+} from "../../packages/storage/bench/equivalence/endpoint.mjs";
+import { ftsSegments } from "../../packages/storage/bench/lib/work-baseline.mjs";
+import { setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
+import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
+
+const databases: DatabaseSync[] = [];
+const restores: Array<() => void> = [];
+
+afterEach(() => {
+  for (const restore of restores.splice(0)) restore();
+  for (const db of databases.splice(0)) db.close();
+});
+
+function setup(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  databases.push(db);
+  db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)");
+  const insert = db.prepare("INSERT INTO t (id, name) VALUES (?, ?)");
+  for (let id = 1; id <= 7; id += 1) insert.run(id, `row ${id}`);
+  return db;
+}
+
+/**
+ * A counter that knows nothing of the probe: it wraps the statement methods themselves and counts what they return, for
+ * the statements of the table the test reads (the probe's own plan and schema queries are not the read).
+ */
+function independentCounter(db: DatabaseSync): { executions: number; rows: number } {
+  const prototype = Object.getPrototypeOf(db.prepare("SELECT 1")) as StatementSync;
+  const counted = { executions: 0, rows: 0 };
+  for (const method of ["all", "get"] as const) {
+    const original = prototype[method] as (...args: unknown[]) => unknown;
+    (prototype as unknown as Record<string, unknown>)[method] = function (this: StatementSync, ...args: unknown[]) {
+      const result = original.apply(this, args);
+      if (/^\s*SELECT\b[^;]*\bFROM t\b/i.test(this.sourceSQL)) {
+        counted.executions += 1;
+        counted.rows += Array.isArray(result) ? result.length : result === undefined ? 0 : 1;
+      }
+      return result;
+    };
+    restores.push(() => {
+      (prototype as unknown as Record<string, unknown>)[method] = original;
+    });
+  }
+  return counted;
+}
+
+const window = (db: DatabaseSync, run: () => unknown) =>
+  measureWindow({
+    run,
+    probe: withProcessReadProbe,
+    setBudgetProbe: setAppliesToBudgetProbe,
+    segmentsOf: ftsSegments,
+    now: () => performance.now(),
+  });
+
+describe("the endpoint window counts the work of the read, and only that", () => {
+  it("counts non-zero work that equals what an independent counter saw", async () => {
+    const db = setup();
+    const independent = independentCounter(db);
+    const measured = await window(db, () => {
+      db.prepare("SELECT id FROM t WHERE id > ?").all(2);
+      db.prepare("SELECT name FROM t WHERE id = ?").get(1);
+      db.prepare("SELECT name FROM t WHERE id = ?").get(99);
+    });
+    expect(measured.counted).toBe(true);
+    if (!measured.counted) return;
+    expect(measured.vector.executions).toBeGreaterThan(0);
+    expect(measured.vector.executions).toBe(independent.executions);
+    expect(measured.vector.rows).toBe(independent.rows);
+    expect(measured.vector.rows).toBe(6);
+  });
+
+  it("reports work in an exec call as uncounted, so it cannot pass as zero", async () => {
+    const db = setup();
+    const measured = await window(db, () => db.exec("SELECT id FROM t"));
+    expect(measured).toMatchObject({ counted: false });
+    expect(measured.counted ? [] : measured.uncounted).not.toHaveLength(0);
+  });
+
+  it("reports a statement built before the window and run inside it as uncounted", async () => {
+    const db = setup();
+    const prebuilt = db.prepare("SELECT id FROM t");
+    const measured = await window(db, () => prebuilt.all());
+    expect(measured).toMatchObject({ counted: false });
+  });
+
+  it("leaves sortedRows out of rows, so a plan estimate cannot read as a returned row", () => {
+    const vector = vectorOf(
+      { executions: 1, rows: 10, sortedRows: 4, aggregatedRows: 2, bytes: 5, changes: 0 },
+      3,
+      undefined,
+    );
+    expect(vector).toMatchObject({ rows: 6, sortedRows: 4, aggregatedRows: 2, appliesToUnits: 3 });
+    expect(vector).not.toHaveProperty("vmSteps");
+  });
+});
+
+describe("W¹ = W² and the delta", () => {
+  const base = { executions: 4, rows: 9, vmSteps: 100, changes: 0 };
+
+  it("is equal only when every component is equal, a missing component included", () => {
+    expect(sameVector(base, { ...base })).toBe(true);
+    expect(sameVector(base, { ...base, vmSteps: 101 })).toBe(false);
+    expect(sameVector(base, { executions: 4, rows: 9, changes: 0 })).toBe(false);
+  });
+
+  it("is the candidate minus the anchor on the components both have", () => {
+    expect(deltaOf(base, { ...base, executions: 3, rows: 12 })).toEqual({
+      executions: -1,
+      rows: 3,
+      vmSteps: 0,
+      changes: 0,
+    });
+  });
+});
+
+describe("the contract facts", () => {
+  class Store {
+    readonly #pages = [2, 1];
+    private cursor = 0;
+    list(query: { limit?: number; cursor?: string }) {
+      const length = this.#pages[this.cursor] ?? 0;
+      this.cursor += 1;
+      return {
+        items: Array.from({ length }),
+        completeness: { state: this.cursor < 2 ? "partial" : "complete" },
+        query,
+      };
+    }
+    ignoresLimit(query: { limit: number }) {
+      return { items: Array.from({ length: query.limit + 5 }) };
+    }
+  }
+  const read = (calls: (store: Store) => void) => {
+    const recorder = recordCalls(new Store());
+    calls(recorder.store);
+    return contractOf({ trace: recorder.trace, input: "i" });
+  };
+
+  it("keeps private fields working and says whether the read ended because nothing was left", () => {
+    const contract = read((store) => {
+      store.list({ limit: 2 });
+      store.list({ limit: 2, cursor: "c" });
+    });
+    expect(contract).toMatchObject({ complete: true, honored: true, first: "list|once|2" });
+    expect(contract.methods.list).toEqual(["once|2", "cursor|2"]);
+    expect(read((store) => void store.list({ limit: 2 }))).toMatchObject({ complete: false });
+  });
+
+  it("calls a build that ignores the size it was asked for a different contract", () => {
+    const honoring = read((store) => void store.list({ limit: 2 }));
+    const ignoring = read((store) => void store.ignoresLimit({ limit: 2 }));
+    expect(ignoring.honored).toBe(false);
+    expect(sameContract(honoring, ignoring)).toBe(false);
+  });
+
+  it("calls a page walk and a cursor walk different contracts, and a different input too", () => {
+    const paged = read((store) => void store.list({ limit: 2 }));
+    const cursored = read((store) => void store.list({ limit: 2, cursor: undefined }));
+    expect(sameContract(paged, cursored)).toBe(false);
+    expect(sameContract(paged, { ...paged, input: "other" })).toBe(false);
+    expect(sameContract(paged, { ...paged })).toBe(true);
+  });
+
+  it("lets a build call extra methods the other does not have, since their work is counted", () => {
+    const one = read((store) => void store.list({ limit: 2 }));
+    const more = { ...one, methods: { ...one.methods, count: ["once|"] } };
+    expect(sameContract(one, more)).toBe(true);
+  });
+
+  it("records a property the build does not have", () => {
+    const recorder = recordCalls(new Store());
+    expect((recorder.store as unknown as Record<string, unknown>).countSomething).toBeUndefined();
+    expect([...recorder.absent]).toContain("countSomething");
+  });
+});
+
+describe("judging one cell", () => {
+  const contract = { input: "i", first: "m|once|", methods: { m: ["once|"] }, honored: true, complete: true };
+  const run = (vector: Record<string, number>, ids = ["a", "b"]) => ({
+    vector,
+    contract,
+    wallMs: 5,
+    projection: { ids },
+  });
+  const pair = (counts: Record<string, number> = {}, forbidden = 0) => ({ counts, forbidden });
+  const judge = (
+    anchor: Array<ReturnType<typeof run> | Record<string, unknown> | undefined>,
+    candidate: Array<ReturnType<typeof run> | Record<string, unknown> | undefined>,
+    classified = pair(),
+  ) => judgeCell({ anchor, candidate, classifyPair: () => classified });
+  const a = { executions: 10, rows: 8, vmSteps: 100 };
+
+  it("compares two stable, counted, same-contract builds and says which way the work moved", () => {
+    const cell = judge([run(a), run(a)], [run({ ...a, executions: 4 }), run({ ...a, executions: 4 })]);
+    expect(cell).toMatchObject({ state: "compared", direction: "down", red: false, upReason: "none" });
+    expect(judge([run(a), run(a)], [run(a), run(a)])).toMatchObject({ direction: "same" });
+    expect(
+      judge([run(a), run(a)], [run({ ...a, executions: 4, rows: 9 }), run({ ...a, executions: 4, rows: 9 })]),
+    ).toMatchObject({ direction: "mixed" });
+  });
+
+  it("is red when a run is missing, which is a case that was left out", () => {
+    expect(judge([run(a), run(a)], [run(a)])).toMatchObject({ state: "pending", reason: "missing", red: true });
+    expect(judge([run(a), undefined], [run(a), run(a)])).toMatchObject({ reason: "missing", red: true });
+  });
+
+  it("is red when the candidate returns fewer rows, however much less work it did", () => {
+    const cell = judge(
+      [run(a), run(a)],
+      [run({ ...a, executions: 1 }), run({ ...a, executions: 1 })],
+      pair({ new_dropped: 2 }, 2),
+    );
+    expect(cell).toMatchObject({ state: "pending", reason: "result", red: true });
+  });
+
+  it("does not compare work that was not fully counted, and does not read a lower bound as a value", () => {
+    const uncounted = { ...run(a), uncounted: ["exec: SELECT 1"] };
+    expect(judge([uncounted, uncounted], [run(a), run(a)])).toMatchObject({ state: "pending", reason: "uncounted" });
+    expect(judge([run(a), run(a)], [uncounted, uncounted])).toMatchObject({ reason: "uncounted" });
+  });
+
+  it("does not compare a side whose two new processes disagree, and is red only when it is the candidate", () => {
+    const moved = run({ ...a, vmSteps: 101 });
+    expect(judge([run(a), moved], [run(a), run(a)])).toMatchObject({ reason: "unstable", red: false });
+    expect(judge([run(a), run(a)], [run(a), moved])).toMatchObject({ reason: "unstable", red: true });
+  });
+
+  it("sets contracts apart, and names the method an anchor does not have", () => {
+    const other = { ...run(a), contract: { ...contract, first: "n|cursor|" } };
+    expect(judge([run(a), run(a)], [other, other])).toMatchObject({
+      state: "no_equivalent",
+      reason: "contract_differs",
+    });
+    const lacking = { error: { name: "TypeError", message: "store.x is not a function" }, absent: ["x"] };
+    expect(judge([lacking, lacking], [run(a), run(a)])).toMatchObject({
+      state: "no_equivalent",
+      reason: "anchor_lacks_method",
+    });
+    const threw = { error: { name: "Error", message: "boom" } };
+    expect(judge([threw, threw], [run(a), run(a)])).toMatchObject({ reason: "error", red: true });
+  });
+
+  it("lists a selector that found nothing and a result that is empty on both sides as missing evidence", () => {
+    const skipped = { skipped: true };
+    expect(judge([skipped, skipped], [skipped, skipped])).toMatchObject({ state: "pending", reason: "no_data" });
+    expect(judge([run(a, []), run(a, [])], [run(a, []), run(a, [])])).toMatchObject({ reason: "empty" });
+  });
+
+  it("bounds an Up by what the rows the anchor dropped can cost: Δ ≤ work_h / |ids_h| × old_dropped", () => {
+    const candidate = { executions: 30, rows: 10 };
+    expect(upReasonOf({ delta: { executions: 20 }, candidate, candidateIds: 10, oldDropped: 7 })).toBe("returns_more");
+    expect(upReasonOf({ delta: { executions: 20 }, candidate, candidateIds: 10, oldDropped: 6 })).toBe("unexplained");
+    expect(upReasonOf({ delta: { executions: 1 }, candidate, candidateIds: 10, oldDropped: 0 })).toBe("unexplained");
+    expect(upReasonOf({ delta: { executions: -1 }, candidate, candidateIds: 10, oldDropped: 0 })).toBe("none");
+  });
+});
+
+describe("the grid", () => {
+  const compared = { state: "compared", reason: "none", red: false } as const;
+
+  it("gives every case on every tier one cell, and a case that was not run is red", () => {
+    const cells = new Map<string, { state: "compared" | "pending"; reason: string; red: boolean }>([
+      ["W|one", compared],
+      ["S|one", compared],
+      ["W|two", { state: "pending", reason: "no_data", red: false }],
+    ]);
+    const grid = gridOf({ cases: ["one", "two"], tiers: ["W", "S"], cells });
+    expect(grid.rows).toHaveLength(4);
+    expect(Object.values(grid.tally).reduce((sum, count) => sum + count, 0)).toBe(4);
+    expect(grid.red).toBe(1);
+    expect(grid.rows.find((row) => row.name === "two" && row.tier === "S")?.cell).toMatchObject({ reason: "missing" });
+  });
+
+  it("counts a Down as delivered only when two tiers prove it against a truth", () => {
+    const down = (tier: string, name: string, dropped = 0) => ({
+      name,
+      tier,
+      cell: { ...compared, direction: "down", counts: { new_dropped: dropped } } as const,
+    });
+    const rows = [
+      down("W", "has truth"),
+      down("S", "has truth"),
+      down("W", "one tier"),
+      down("W", "no truth"),
+      down("S", "no truth"),
+    ];
+    expect(unprovenDowns({ rows, truthDefined: (name) => name !== "no truth" }).sort()).toEqual([
+      "no truth",
+      "one tier",
+    ]);
+  });
+});

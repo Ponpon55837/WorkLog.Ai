@@ -24,6 +24,7 @@
     "bench/equivalence/child.mjs",
     "bench/equivalence/cases.mjs",
     "bench/equivalence/classify.mjs",
+    "bench/equivalence/endpoint.mjs",
     "bench/equivalence/guards.mjs",
     "bench/equivalence/printer.mjs",
     "bench/lib/finalize-call.mjs",
