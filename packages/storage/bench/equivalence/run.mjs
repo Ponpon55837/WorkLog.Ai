@@ -357,17 +357,21 @@ async function runSynthetic(tier, baseRoot) {
 }
 
 /**
- * The cases the probe is checked on, together: each reads with SQL on every tier on both builds, and between them they go down
- * every way of reading the probe wraps (`coverageOf`; the test that reads the probe's own wrappers fails when they do not).
+ * The cases the probe is checked on, together: each reads with SQL on every tier, and between them, over the two builds, they
+ * go down every way of reading the probe wraps (`coverageOf`). The probe is one program both builds are measured with, so a way
+ * of reading that one build's case walks is walked: 1.7.33 has no read that writes on the S tier (no `run`), the candidate has.
  */
-export const PROBE_CASES = ["recall", "relatedWork", "fileHistory (hot)"];
+export const PROBE_CASES = ["fileHistory (hot)", "relatedWork", "timeline"];
 
-/** What is wrong with a probe: the components that differ from the independent count, the ones that are zero, the ways it wraps that no case went. */
-const probeProblems = (/** @type {ReturnType<typeof probeOf> & { uncovered: string[] }} */ probe) => [
+/** What is wrong with a probe: the components that differ from the independent count, and the ones that are zero. */
+const probeProblems = (/** @type {ReturnType<typeof probeOf>} */ probe) => [
   ...probe.differing,
   ...probe.zero.map((name) => `${name} is zero`),
-  ...probe.uncovered.map((method) => `${method} is wrapped by the probe and walked by no probe case`),
 ];
+
+/** What is wrong with the probe cases as a set: the ways of reading the probe wraps that none of them walked. */
+const coverageProblems = (/** @type {string[]} */ uncovered) =>
+  uncovered.map((method) => `${method} is wrapped by the probe and walked by no probe case on either build`);
 
 /** The statement methods the probe of this checkout wraps (the probe both builds are measured with). */
 async function wrappedByProbe() {
@@ -484,7 +488,7 @@ async function runEndpointTier(tier, baseRoot) {
     const candidateSeal = sealSnapshot(upgradePath);
     // The probe is checked once per build before any case is measured: the probe cases counted by statement wrappers in
     // processes with no probe, and by the probe in others. Equal and not zero on each build, and every way of reading the
-    // probe wraps walked by some case, or the whole tier is red.
+    // probe wraps walked by some case on some build, or the whole tier is red.
     const wrapped = await wrappedByProbe();
     const probes = /** @type {const} */ ([
       ["anchor", "base", baseRoot, anchorSeal],
@@ -497,19 +501,31 @@ async function runEndpointTier(tier, baseRoot) {
           rmSync(join(workspace, directory), { recursive: true, force: true });
         return { counted: counted.counted, vector: probed.vector, walked: counted.walked ?? [] };
       });
-      const uncovered = coverageOf({ wrapped, walked: [...new Set(parts.flatMap((part) => part.walked))] });
       const equal = probeOf({
         counted: sumOf(parts.map((part) => part.counted)),
         vector: sumOf(parts.map((part) => part.vector)),
       });
-      return { side, ...equal, ok: equal.ok && uncovered.length === 0, uncovered, wrapped };
+      return { side, ...equal, walked: parts.flatMap((part) => part.walked) };
     });
+    const uncovered = coverageOf({ wrapped, walked: [...new Set(probes.flatMap((probe) => probe.walked))] });
+    const coverage = { wrapped, uncovered };
     const names = selectCases(options.caseFilter).map((entry) => entry.name);
-    const failures = probes
-      .filter((probe) => !probe.ok)
-      .map((probe) => `the probe on the ${probe.side}: ${probeProblems(probe).join(", ")}`);
+    const failures = [
+      ...probes
+        .filter((probe) => !probe.ok)
+        .map((probe) => `the probe on the ${probe.side}: ${probeProblems(probe).join(", ")}`),
+      ...(uncovered.length > 0 ? [`the probe cases: ${coverageProblems(uncovered).join(", ")}`] : []),
+    ];
     if (failures.length > 0)
-      return { cells: uncalibratedCells({ cases: names, tier, failures }), names, tier, processes, drift: 0, probes };
+      return {
+        cells: uncalibratedCells({ cases: names, tier, failures }),
+        names,
+        tier,
+        processes,
+        drift: 0,
+        probes,
+        coverage,
+      };
     /**
      * What each build's measuring processes copy and read. A case with a `prepare` gets it done first, in a process of its
      * own on a copy of the build's snapshot: the copy it leaves is sealed again, and the product the read is given is
@@ -609,7 +625,7 @@ async function runEndpointTier(tier, baseRoot) {
       });
       cells.set(key, judged);
     }
-    return { cells, names, tier, processes, drift, probes };
+    return { cells, names, tier, processes, drift, probes, coverage };
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
@@ -710,8 +726,11 @@ async function runEndpoint(baseRoot) {
     printEndpointTier(grid, tier);
     for (const probe of result.probes)
       console.log(
-        `  probe on the ${probe.side}: ${probe.ok ? `the independent counter equals the probe and none is zero, over ${PROBE_CASES.length} case(s) that walk every way the probe wraps (${probe.wrapped.join(", ")})` : `NOT OK (${probeProblems(probe).join(", ")}); the probe is not to be believed`}: independent ${JSON.stringify(probe.counted)}, probe ${JSON.stringify(probe.probe)}`,
+        `  probe on the ${probe.side}: ${probe.ok ? "the independent counter equals the probe and none is zero" : `NOT OK (${probeProblems(probe).join(", ")}); the probe is not to be believed`}: independent ${JSON.stringify(probe.counted)}, probe ${JSON.stringify(probe.probe)}`,
       );
+    console.log(
+      `  probe cases ${PROBE_CASES.join(", ")}: ${result.coverage.uncovered.length === 0 ? `walk every way the probe wraps (${result.coverage.wrapped.join(", ")}), over the two builds` : `NOT OK (${coverageProblems(result.coverage.uncovered).join(", ")})`}`,
+    );
     console.log(formatTotals({ ...grid.tally, red: grid.red, dataDrift: result.drift, processes: result.processes }));
     if (grid.red > 0 || result.drift > 0) failed = true;
     grids.push(...grid.rows);
