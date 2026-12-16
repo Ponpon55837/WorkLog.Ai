@@ -99,6 +99,22 @@ describe("real-copy mode refusals", () => {
   });
 });
 
+describe("the command refuses a line that would compare nothing, before any build is prepared (RT7-L6)", () => {
+  const run = (...args: string[]) => spawnSync(process.execPath, [runScript, ...args], { encoding: "utf8" });
+
+  it("--tier= with no value exits 1", () => {
+    const refused = run("--check", "--tier=");
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("--tier= is empty");
+  });
+
+  it("--real-copy with no path exits 1 instead of running on synthetic data", () => {
+    const refused = run("--check", "--real-copy");
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("--real-copy needs a value");
+  });
+});
+
 describe("real-copy printer", () => {
   it("prints registered case names and integers only", () => {
     const table = formatTable({ columns: ["base"], rows: [{ name: "a", cells: [3] }], allowedNames: ["a"] });

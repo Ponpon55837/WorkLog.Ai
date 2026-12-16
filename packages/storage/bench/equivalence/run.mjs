@@ -17,15 +17,73 @@ import { formatTable, formatTotals } from "./printer.mjs";
 import { isMainModule } from "../../../../scripts/main-module.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const args = process.argv.slice(2);
-const option = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
-const tiers = (option("tier") ?? "S,M").split(",").filter(Boolean);
-const caseFilter = option("cases")?.split("|").filter(Boolean);
-const revealCase = args.includes("--reveal") ? args[args.indexOf("--reveal") + 1] : undefined;
-const checkMode = args.includes("--check");
-const timeMode = args.includes("--time");
-const realCopy = args.includes("--real-copy") ? args[args.indexOf("--real-copy") + 1] : undefined;
-const phaseEnd = option("phase-end") === undefined ? undefined : Number(option("phase-end"));
+const TIERS = ["W", "S", "M"];
+
+/**
+ * @typedef {object} RunOptions
+ * @property {string[]} tiers the tiers to compare, never empty
+ * @property {string[] | undefined} caseFilter
+ * @property {string | undefined} revealCase
+ * @property {boolean} checkMode
+ * @property {boolean} timeMode
+ * @property {string | undefined} realCopy the copy of a real database
+ * @property {number | undefined} phaseEnd
+ */
+
+/**
+ * The command line, read as a closed set: every argument is one of the flags below, and a flag that takes a value has one.
+ * Whatever is not understood is an error, never a default: `--tier=` would otherwise compare no tier, and `--real-copy`
+ * without a path would run on the synthetic data, and both ended with exit 0 as if a comparison had passed (RT7-L6).
+ * @param {readonly string[]} args
+ * @returns {RunOptions}
+ */
+export function parseRunArguments(args) {
+  /** @type {RunOptions} */
+  const options = {
+    tiers: ["S", "M"],
+    caseFilter: undefined,
+    revealCase: undefined,
+    checkMode: false,
+    timeMode: false,
+    realCopy: undefined,
+    phaseEnd: undefined,
+  };
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    const equals = argument.indexOf("=");
+    const [flag, value] = equals < 0 ? [argument, undefined] : [argument.slice(0, equals), argument.slice(equals + 1)];
+    /** The next argument, for a flag whose value follows it. */
+    const next = () => {
+      const following = args[index + 1];
+      if (following === undefined || following === "" || following.startsWith("--"))
+        throw new Error(`${flag} needs a value after it.`);
+      index += 1;
+      return following;
+    };
+    if (value !== undefined && ["--tier", "--cases", "--phase-end"].includes(flag) && value === "")
+      throw new Error(`${flag}= is empty: it needs a value.`);
+    if (flag === "--check" && value === undefined) options.checkMode = true;
+    else if (flag === "--time" && value === undefined) options.timeMode = true;
+    else if (flag === "--reveal" && value === undefined) options.revealCase = next();
+    else if (flag === "--real-copy" && value === undefined) options.realCopy = next();
+    else if (flag === "--tier" && value !== undefined) {
+      options.tiers = value.split(",");
+      const unknown = options.tiers.filter((tier) => !TIERS.includes(tier));
+      if (unknown.length > 0)
+        throw new Error(`--tier takes ${TIERS.join(", ")} comma separated, not ${unknown.join(", ")}.`);
+    } else if (flag === "--cases" && value !== undefined) {
+      options.caseFilter = value.split("|");
+      if (options.caseFilter.includes("")) throw new Error("--cases has an empty case name.");
+    } else if (flag === "--phase-end" && value !== undefined) {
+      options.phaseEnd = Number(value);
+      if (!Number.isInteger(options.phaseEnd)) throw new Error(`--phase-end takes a phase number, not ${value}.`);
+    } else throw new Error(`Unknown argument ${argument}.`);
+  }
+  return options;
+}
+
+/** What this run was asked for: set by `main`, so that importing this file reads no command line. */
+let options = parseRunArguments([]);
 const SHOWN = [
   "base",
   "branch",
@@ -84,7 +142,7 @@ async function generateSynthetic(tier, directory, baseRoot) {
 function runChild(role, { buildRoot, databasePath, outputPath, salt, now, quiet, time = false }) {
   const childArguments = [join(here, "child.mjs"), `--role=${role}`, `--db=${databasePath}`, `--out=${outputPath}`];
   if (buildRoot) childArguments.push(`--build=${buildRoot}`);
-  if (caseFilter) childArguments.push(`--cases=${caseFilter.join("|")}`);
+  if (options.caseFilter) childArguments.push(`--cases=${options.caseFilter.join("|")}`);
   if (time) childArguments.push("--time");
   const result = spawnSync(process.execPath, childArguments, {
     env: { ...process.env, WI_EQ_SALT: salt, WI_EQ_NOW: now, NODE_OPTIONS: "--disable-warning=ExperimentalWarning" },
@@ -108,7 +166,7 @@ export function compareRuns({ base, branch, truth, ledger, tier, real }) {
   let threw = 0;
   const problems = [];
   const empties = [];
-  for (const entry of selectCases(caseFilter)) {
+  for (const entry of selectCases(options.caseFilter)) {
     const b = base.cases[entry.name];
     const n = branch.cases[entry.name];
     const t = truth?.cases[entry.name];
@@ -191,15 +249,17 @@ async function runSynthetic(tier, baseRoot) {
         const error = side.cases[entry.name]?.error;
         if (error) console.log(`  ${entry.name} threw: ${error}`);
       }
-    if (revealCase) {
+    if (options.revealCase) {
       for (const [label, side] of [
         ["base", base],
         ["branch", branch],
         ["truth", truth],
       ]) {
-        const found = side.cases[revealCase];
+        const found = side.cases[options.revealCase];
         if (found)
-          console.log(`  ${revealCase} ${label}: ${found.ids.length} hashed ids, facts ${JSON.stringify(found.facts)}`);
+          console.log(
+            `  ${options.revealCase} ${label}: ${found.ids.length} hashed ids, facts ${JSON.stringify(found.facts)}`,
+          );
       }
     }
     return result;
@@ -228,6 +288,23 @@ const GATE_OK = 0;
 const GATE_FAILED = 1;
 const GATE_NOT_GATED = 2;
 
+/** @typedef {{ timing: Record<string, { medianUs: number }>, integrityOk: number, foreignKeyViolations: number }} TimingRound what a timing child wrote */
+
+/**
+ * The cases a build tried to time (it has an entry for the case, `medianUs` -1 when the read threw) that some build did
+ * not time in any round. A case that is gone from the table because it threw would otherwise drop out of the report and
+ * out of the failures: the comparison needs all three builds, so a missing one is a failure, not a skipped row (RT7-L6).
+ * @param {Array<{ id: string, rounds: TimingRound[] }>} builds
+ * @returns {Array<{ name: string, builds: string[] }>}
+ */
+export function untimedCases(builds) {
+  const tried = new Set(builds.flatMap((build) => build.rounds.flatMap((round) => Object.keys(round.timing))));
+  const timed = (build, name) => build.rounds.some((round) => round.timing[name]?.medianUs >= 0);
+  return [...tried]
+    .map((name) => ({ name, builds: builds.filter((build) => !timed(build, name)).map((build) => build.id) }))
+    .filter((entry) => entry.builds.length > 0);
+}
+
 /**
  * E3. Seven rounds with a rotating order of three builds: the base, the branch and a second copy of the base (A/A, so
  * the noise of the machine is measured on the same code). Each build keeps one database copy across rounds. A case
@@ -237,16 +314,13 @@ const GATE_NOT_GATED = 2;
  * gated by the scale bench and the work baseline (docs/testing.md, "寫入成本").
  */
 function runTiming({ source, workspace, baseRoot, salt, now }) {
+  /** @type {Array<{ id: string, role: string, root: string, copy: string, rounds: TimingRound[] }>} */
   const builds = [
     { id: "base", role: "base", root: baseRoot },
     { id: "branch", role: "branch", root: repositoryRoot },
     { id: "aa", role: "base", root: baseRoot },
-  ];
-  for (const build of builds) {
-    build.copy = join(workspace, `time-${build.id}.sqlite`);
-    copyFileSync(source, build.copy);
-    build.rounds = [];
-  }
+  ].map((build) => ({ ...build, copy: join(workspace, `time-${build.id}.sqlite`), rounds: [] }));
+  for (const build of builds) copyFileSync(source, build.copy);
   for (let round = 0; round < TIME_ROUNDS; round += 1) {
     const shift = round % builds.length;
     for (const build of [...builds.slice(shift), ...builds.slice(0, shift)]) {
@@ -257,7 +331,7 @@ function runTiming({ source, workspace, baseRoot, salt, now }) {
           outputPath: join(workspace, `time-${build.id}-${round}.json`),
           salt,
           now,
-          quiet: realCopy !== undefined,
+          quiet: options.realCopy !== undefined,
           time: true,
         }),
       );
@@ -277,6 +351,10 @@ function runTiming({ source, workspace, baseRoot, salt, now }) {
   };
   const rows = [];
   let failures = 0;
+  for (const { name, builds: without } of untimedCases(builds)) {
+    console.log(`  ${name}: not timed on ${without.join(", ")} (it threw, or there is nothing to read)`);
+    failures += 1;
+  }
   for (const name of [...CASES.map((entry) => entry.name), "finalizeSession"]) {
     const b = stat(base, name);
     const n = stat(branch, name);
@@ -307,6 +385,10 @@ function runTiming({ source, workspace, baseRoot, salt, now }) {
       ],
     });
   }
+  if (rows.length === 0) {
+    console.log("  no case was timed on all three builds");
+    failures += 1;
+  }
   const finalBranch = branch.rounds[branch.rounds.length - 1];
   console.log(
     formatTable({
@@ -327,7 +409,7 @@ function runTiming({ source, workspace, baseRoot, salt, now }) {
 
 /** Aggregate-only run on a copy of a real database: refusals first, a private copy, salted hashes, integers only. */
 async function runRealCopy(path, baseRoot) {
-  if (args.includes("--reveal")) throw new Error("--reveal is refused with --real-copy.");
+  if (options.revealCase !== undefined) throw new Error("--reveal is refused with --real-copy.");
   const source = assertRealCopyAllowed(path, liveLocations({ env: process.env, home: homedir(), repositoryRoot }));
   const workspace = mkdtempSync(join(tmpdir(), "wi-equivalence-real-"));
   chmodSync(workspace, 0o700);
@@ -343,7 +425,7 @@ async function runRealCopy(path, baseRoot) {
       chmodSync(copies[role], 0o600);
     }
     const schemaFrom = assertSchemaSupported(copies.base, readBaseRef().schemaVersion);
-    if (timeMode) {
+    if (options.timeMode) {
       const failures = runTiming({ source: copies.base, workspace, baseRoot, salt, now });
       return { forbidden: failures, mismatched: 0, threw: 0 };
     }
@@ -390,8 +472,10 @@ export function pendingEntries(ledger, phase) {
     .map(([name]) => name);
 }
 
-export async function main() {
-  selectCases(caseFilter);
+export async function main(args = process.argv.slice(2)) {
+  options = parseRunArguments(args);
+  const { phaseEnd, realCopy } = options;
+  selectCases(options.caseFilter);
   if (phaseEnd !== undefined) {
     const pending = pendingEntries(loadLedger(), phaseEnd);
     if (pending.length > 0) {
@@ -400,7 +484,7 @@ export async function main() {
     }
   }
   if (realCopy !== undefined) {
-    if (args.includes("--reveal")) throw new Error("--reveal is refused with --real-copy.");
+    if (options.revealCase !== undefined) throw new Error("--reveal is refused with --real-copy.");
     assertRealCopyAllowed(realCopy, liveLocations({ env: process.env, home: homedir(), repositoryRoot }));
   }
   const baseRoot = prepareBase({ log: (message) => console.error(message) });
@@ -409,32 +493,31 @@ export async function main() {
   if (realCopy !== undefined) {
     const result = await runRealCopy(realCopy, baseRoot);
     // A forbidden class or an error always fails a real-copy run; unlisted classes fail it with --check.
-    if (result.forbidden > 0 || result.threw > 0 || (checkMode && result.mismatched > 0)) process.exitCode = 1;
+    if (result.forbidden > 0 || result.threw > 0 || (options.checkMode && result.mismatched > 0)) process.exitCode = 1;
     return;
   }
   // The synthetic data sits on a fixed timeline (lib/synthetic-scale.mjs, lib/synthetic-window.mjs), so its "now" is
   // fixed on it too, as in the scale bench: the generator and every child read on that timeline, never today's date.
   pinClock(FIXTURE_NOW);
-  for (const tier of tiers) {
-    if (!["W", "S", "M"].includes(tier)) throw new Error("--tier takes W, S and M, comma separated.");
+  for (const tier of options.tiers) {
     const result = await runSynthetic(tier, baseRoot);
     if (result.forbidden > 0 || result.mismatched > 0 || result.threw > 0) failed = true;
     for (const name of result.empties ?? []) emptyOn.set(name, (emptyOn.get(name) ?? 0) + 1);
     console.log(formatTotals({ forbidden: result.forbidden, mismatched: result.mismatched, errors: result.threw }));
   }
   // A case that returns nothing on every tier proves nothing, so a synthetic run refuses it.
-  const never = [...emptyOn].filter(([, count]) => count === tiers.length).map(([name]) => name);
+  const never = [...emptyOn].filter(([, count]) => count === options.tiers.length).map(([name]) => name);
   for (const name of never) console.log(`  ${name}: empty on every tier`);
   if (never.length > 0) failed = true;
   // E5 check 3(c): a file exported by this build is refused by the base build, which stays byte-identical.
-  if (!caseFilter) {
+  if (!options.caseFilter) {
     const format = checkBaseRefusesBranchExport({ baseRoot, branchRoot: repositoryRoot });
     console.log(
       `format check: export version ${format.formatVersion}, base refused ${format.refused}, base unchanged ${format.unchanged}`,
     );
     if (format.refused !== 1 || format.unchanged !== 1) failed = true;
   }
-  if (failed && checkMode) process.exitCode = 1;
+  if (failed && options.checkMode) process.exitCode = 1;
 }
 
 if (isMainModule(import.meta)) {

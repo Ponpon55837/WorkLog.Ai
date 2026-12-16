@@ -460,3 +460,73 @@ describe("a real copy on which nothing was compared is an error (RT6-L7)", () =>
     expect((await compare(answer, true)).empties).toEqual([]);
   });
 });
+
+// RT7-L6: a command line that compares nothing must not exit 0 like a comparison that passed.
+describe("the command line is a closed set", () => {
+  const parse = (...args: string[]) =>
+    import("../../packages/storage/bench/equivalence/run.mjs").then(({ parseRunArguments }) => parseRunArguments(args));
+  const refused = (...args: string[]) => expect(parse(...args)).rejects;
+
+  it("reads every flag the documented commands use", async () => {
+    expect(await parse("--check", "--tier=W,S,M")).toMatchObject({ checkMode: true, tiers: ["W", "S", "M"] });
+    expect(await parse()).toMatchObject({ tiers: ["S", "M"], checkMode: false, realCopy: undefined });
+    expect(await parse("--tier=S", "--reveal", "someCase")).toMatchObject({ tiers: ["S"], revealCase: "someCase" });
+    expect(await parse("--check", "--real-copy", "/some/copy.sqlite", "--time")).toMatchObject({
+      checkMode: true,
+      timeMode: true,
+      realCopy: "/some/copy.sqlite",
+    });
+    expect(await parse("--cases=a|b", "--phase-end=2")).toMatchObject({ caseFilter: ["a", "b"], phaseEnd: 2 });
+  });
+
+  it("refuses --tier= with no value, a trailing comma and an unknown tier: no tier would be compared", async () => {
+    await refused("--tier=").toThrow(/empty/);
+    await refused("--tier=S,").toThrow(/--tier takes/);
+    await refused("--tier=S,L").toThrow(/not L/);
+  });
+
+  it("refuses --real-copy without a path, or with a flag where the path goes: it would run on synthetic data", async () => {
+    await refused("--check", "--real-copy").toThrow(/needs a value/);
+    await refused("--real-copy", "--time").toThrow(/needs a value/);
+    await refused("--reveal").toThrow(/needs a value/);
+  });
+
+  it("refuses an empty --cases=, an empty case name, a phase that is no number, and any flag it does not know", async () => {
+    await refused("--cases=").toThrow(/empty/);
+    await refused("--cases=a||b").toThrow(/empty case name/);
+    await refused("--phase-end=two").toThrow(/phase number/);
+    await refused("--phase-end=").toThrow(/empty/);
+    await refused("--tier", "S").toThrow(/Unknown argument/);
+    await refused("--chek").toThrow(/Unknown argument/);
+    await refused("--check=1").toThrow(/Unknown argument/);
+  });
+});
+
+describe("timing: a case that some build did not time is a failure, not a row that is left out", () => {
+  const round = (timing: Record<string, number>) => ({
+    timing: Object.fromEntries(Object.entries(timing).map(([name, medianUs]) => [name, { medianUs }])),
+  });
+  const untimed = (builds: Array<{ id: string; rounds: Array<ReturnType<typeof round>> }>) =>
+    import("../../packages/storage/bench/equivalence/run.mjs").then((run) => run.untimedCases(builds));
+
+  it("is empty when every case that was tried has a time on all three builds, in some round", async () => {
+    const builds = ["base", "branch", "aa"].map((id) => ({
+      id,
+      rounds: [round({ a: 5, b: 7 }), round({ a: 6, b: -1 })],
+    }));
+    expect(await untimed(builds)).toEqual([]);
+  });
+
+  it("names the builds on which a case threw in every round (-1) or has no entry at all", async () => {
+    const builds = [
+      { id: "base", rounds: [round({ a: 5, b: 7 })] },
+      { id: "branch", rounds: [round({ a: -1, b: 7 })] },
+      { id: "aa", rounds: [round({ b: 7 })] },
+    ];
+    expect(await untimed(builds)).toEqual([{ name: "a", builds: ["branch", "aa"] }]);
+  });
+
+  it("does not ask for a case no build tried (a write case, or a read with nothing to select)", async () => {
+    expect(await untimed(["base", "branch", "aa"].map((id) => ({ id, rounds: [round({ a: 5 })] })))).toEqual([]);
+  });
+});
