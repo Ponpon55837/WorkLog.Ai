@@ -318,6 +318,21 @@ export function upReasonOf({ delta, anchor, common, oldDropped }) {
 }
 
 /**
+ * Whether a cell delivered: the case has an independent truth that holds a row, the candidate's own window returned at least
+ * one of those rows, and no row of the truth was missed by both sides or dropped by the candidate:
+ * delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0. The projection is the window's answer
+ * and nothing else (child.mjs, `windowed`), so a row that only a read after the window could tell is not a hit.
+ * @param {{ truth: { ids: string[] } | undefined, candidate: { ids: string[] }, counts: Record<string, number> }} input
+ * @returns {boolean}
+ */
+export function deliveredOf({ truth, candidate, counts }) {
+  if (!truth || truth.ids.length === 0) return false;
+  const wanted = new Set(truth.ids);
+  const hits = candidate.ids.filter((id) => wanted.has(id)).length;
+  return hits > 0 && (counts.new_dropped ?? 0) === 0 && (counts.both_missed ?? 0) === 0;
+}
+
+/**
  * @typedef {object} Cell
  * @property {"compared" | "no_equivalent" | "excluded" | "pending"} state
  * @property {string} reason
@@ -331,6 +346,7 @@ export function upReasonOf({ delta, anchor, common, oldDropped }) {
  * @property {{ anchor: boolean, candidate: boolean }} [open] a side's last answer still said more follows
  * @property {{ anchor: number, candidate: number }} [wallMs]
  * @property {Record<string, number>} [counts]
+ * @property {boolean} [delivered] the candidate returned a row of the independent truth, and neither side missed one
  */
 
 /** @returns {Cell} */
@@ -389,6 +405,7 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   const anchorIds = new Set(a1.projection.ids);
   const common = new Set(h1.projection.ids.filter((id) => anchorIds.has(id))).size;
   return {
+    delivered: deliveredOf({ truth: a1.truth, candidate: h1.projection, counts }),
     ...cell("compared", "none"),
     direction: down && up ? "mixed" : down ? "down" : up ? "up" : "same",
     delta,
@@ -424,21 +441,26 @@ export function gridOf({ cases, tiers, cells }) {
   return { rows, red: rows.filter((row) => row.cell.red).length, tally };
 }
 
+/** The tier that holds the appliesTo window tail (`appliesToKnowledge` 2,001), the fixture the ruling names. */
+export const WINDOW_TIER = "W";
+
 /**
- * A Down counts only when at least two tiers show it delivered: the case has an independent truth, the candidate
- * returned rows, and the result is not forbidden.
- * @param {{ rows: Array<{ name: string, tier: string, cell: Cell }>, truthDefined: (name: string) => boolean }} input
- * @returns {string[]} the cases with a Down that no two tiers prove
+ * A Down is proven when at least two fixtures (tiers) delivered it and one of them is the appliesTo window (tier W):
+ * |{t : delivered_t}| ≥ 2 ∧ W ∈ {t : delivered_t}. Two empty answers, a row both sides missed and a result the candidate
+ * must not give all fail `delivered`, so they never prove a drop in work.
+ * @param {{ rows: Array<{ name: string, tier: string, cell: Cell }> }} input
+ * @returns {string[]} the cases with a Down (or a mixed) that this does not prove
  */
-export function unprovenDowns({ rows, truthDefined }) {
+export function unprovenDowns({ rows }) {
   const names = new Set(
     rows.filter((row) => ["down", "mixed"].includes(row.cell.direction ?? "")).map((row) => row.name),
   );
   return [...names].filter((name) => {
-    if (!truthDefined(name)) return true;
-    const proving = rows.filter(
-      (row) => row.name === name && row.cell.state === "compared" && (row.cell.counts?.new_dropped ?? 0) === 0,
+    const tiers = new Set(
+      rows
+        .filter((row) => row.name === name && row.cell.state === "compared" && row.cell.delivered)
+        .map((row) => row.tier),
     );
-    return proving.length < 2;
+    return tiers.size < 2 || !tiers.has(WINDOW_TIER);
   });
 }

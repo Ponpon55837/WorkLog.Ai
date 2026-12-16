@@ -6,7 +6,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { selectCases, settled } from "./cases.mjs";
+import { selectCases, settled, windowed } from "./cases.mjs";
 import { contractOf, endedOpen, measureWindow, recordCalls } from "./endpoint.mjs";
 import { repositoryRoot } from "./prepare-base.mjs";
 import { ftsSegments, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
@@ -308,7 +308,7 @@ async function endpointMeasure() {
       vector: measured.vector,
       wallMs: measured.wallMs,
       open: endedOpen(recorder.trace),
-      projection: sealed(settled(measured.value, store)),
+      projection: sealed(windowed(measured.value)),
       ...(truth ? { truth } : {}),
     };
   } finally {

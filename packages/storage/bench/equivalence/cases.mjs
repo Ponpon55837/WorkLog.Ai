@@ -1344,6 +1344,17 @@ export function settled(projection, store) {
   return later === undefined ? rest : { ...rest, facts: { ...rest.facts, ...later(store) } };
 }
 
+/**
+ * A case's projection as the window's own read made it: what a `later` read would add is left behind, so what the cells
+ * are judged on is information the window paid for (info(projection) ⊆ info(window)). A read after the window may still
+ * serve as a truth, never as the projection.
+ * @param {Projection & { later?: unknown }} projection
+ * @returns {Projection}
+ */
+export function windowed(projection) {
+  return /** @type {Projection} */ (Object.fromEntries(Object.entries(projection).filter(([key]) => key !== "later")));
+}
+
 /** @type {EquivalenceCase[]} */
 const RAW_CASES = [
   ...sessionListCases,

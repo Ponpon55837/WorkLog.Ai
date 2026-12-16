@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   calibrationOf,
   contractOf,
+  deliveredOf,
   deltaOf,
   gridOf,
   judgeCell,
@@ -20,7 +21,7 @@ import {
   upReasonOf,
   vectorOf,
 } from "../../packages/storage/bench/equivalence/endpoint.mjs";
-import { CASES } from "../../packages/storage/bench/equivalence/cases.mjs";
+import { CASES, settled, windowed } from "../../packages/storage/bench/equivalence/cases.mjs";
 import {
   coverageDifference,
   gapsOf,
@@ -366,23 +367,130 @@ describe("the grid", () => {
     expect(grid.rows.find((row) => row.name === "two" && row.tier === "S")?.cell).toMatchObject({ reason: "missing" });
   });
 
-  it("counts a Down as delivered only when two tiers prove it against a truth", () => {
-    const down = (tier: string, name: string, dropped = 0) => ({
+  it("counts a Down as proven only when two tiers deliver it and one of them is the appliesTo window (W)", () => {
+    const down = (tier: string, name: string, delivered = true) => ({
       name,
       tier,
-      cell: { ...compared, direction: "down", counts: { new_dropped: dropped } } as const,
+      cell: { ...compared, direction: "down", delivered } as const,
     });
     const rows = [
-      down("W", "has truth"),
-      down("S", "has truth"),
+      down("W", "both"),
+      down("S", "both"),
       down("W", "one tier"),
-      down("W", "no truth"),
+      down("S", "no window"),
+      down("M", "no window"),
+      down("W", "no truth", false),
       down("S", "no truth"),
     ];
-    expect(unprovenDowns({ rows, truthDefined: (name) => name !== "no truth" }).sort()).toEqual([
-      "no truth",
-      "one tier",
-    ]);
+    expect(unprovenDowns({ rows }).sort()).toEqual(["no truth", "no window", "one tier"]);
+  });
+
+  it("does not prove a Down from a tier where both builds missed the truth row (RT H1: W both_missed + S equal)", () => {
+    const truth = { ids: ["k"] };
+    const missedBoth = deliveredOf({ truth, candidate: { ids: [] }, counts: { both_missed: 1, marker_added: 1 } });
+    expect(missedBoth).toBe(false);
+    const rows = [
+      { name: "appliesTo", tier: "W", cell: { ...compared, direction: "down", delivered: missedBoth } as const },
+      { name: "appliesTo", tier: "S", cell: { ...compared, direction: "down", delivered: true } as const },
+    ];
+    expect(unprovenDowns({ rows })).toEqual(["appliesTo"]);
+  });
+});
+
+describe("delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0 (boundary table)", () => {
+  const table: Array<[string, { truth?: string[]; candidate: string[]; counts?: Record<string, number> }, boolean]> = [
+    ["no truth at all", { truth: undefined, candidate: ["a"] }, false],
+    ["empty truth", { truth: [], candidate: ["a"] }, false],
+    [
+      "both sides missed the only truth row (d = n)",
+      { truth: ["k"], candidate: [], counts: { both_missed: 1 } },
+      false,
+    ],
+    [
+      "the candidate dropped a row the anchor had",
+      { truth: ["a", "b"], candidate: ["a"], counts: { new_dropped: 1 } },
+      false,
+    ],
+    [
+      "the candidate hit one row and both missed another",
+      { truth: ["a", "b"], candidate: ["a"], counts: { both_missed: 1 } },
+      false,
+    ],
+    ["the candidate returned only rows outside the truth", { truth: ["a"], candidate: ["x"] }, false],
+    ["a single row, hit", { truth: ["a"], candidate: ["a"] }, true],
+    [
+      "the anchor had extra rows (old_extra), the candidate hit all of the truth",
+      { truth: ["a"], candidate: ["a"], counts: { old_extra: 99 } },
+      true,
+    ],
+    [
+      "very large work does not matter, only rows",
+      { truth: ["a", "b"], candidate: ["a", "b", "c"], counts: { old_dropped: 1 } },
+      true,
+    ],
+  ];
+  for (const [name, input, expected] of table)
+    it(name, () => {
+      expect(
+        deliveredOf({
+          truth: input.truth === undefined ? undefined : { ids: input.truth },
+          candidate: { ids: input.candidate },
+          counts: input.counts ?? {},
+        }),
+      ).toBe(expected);
+    });
+
+  it("is put on a judged cell: W both_missed is compared but not delivered", () => {
+    const contract = { input: "i", first: "m|once||", methods: { m: "once||" } };
+    const v = { executions: 50, rows: 10 };
+    const run = (vector: Record<string, number>) => ({
+      vector,
+      contract,
+      projection: { ids: [] as string[] },
+      truth: { ids: ["k"] },
+    });
+    const cell = judgeCell({
+      anchor: [run(v), run(v)],
+      candidate: [run({ executions: 5, rows: 1 }), run({ executions: 5, rows: 1 })],
+      classifyPair: () => ({ counts: { both_missed: 1, marker_added: 1 }, forbidden: 0 }),
+    });
+    expect(cell).toMatchObject({ state: "compared", direction: "down", delivered: false });
+  });
+});
+
+describe("the projection is what the window read (info(projection) ⊆ info(window))", () => {
+  const versions = CASES.find((entry) => entry.name === "knowledgePage.versions");
+  const reads = { version: 0, count: 0 };
+  const store = {
+    listKnowledgePageVersions: () => ({
+      outcome: "ok",
+      versions: [{ id: "v1" }, { id: "v2" }],
+      completeness: { state: "complete" },
+      versionCount: 2,
+    }),
+    getKnowledgePageVersion: () => {
+      reads.version += 1;
+      return { outcome: "ok", version: { sections: [] } };
+    },
+    countKnowledgePageVersions: () => {
+      reads.count += 1;
+      return { outcome: "ok", versionCount: 2 };
+    },
+  };
+
+  it("keeps the facts of a read after the window out of the projection, and makes no such read", async () => {
+    const answer = await versions?.branch(store, { pageId: "p" }, {});
+    // The red: `settled` is what the endpoint mode used, and it reads after the window and puts the result in the projection.
+    const after = settled(answer, store);
+    expect(after.facts).toHaveProperty("versionCount");
+    expect(reads.version + reads.count).toBeGreaterThan(0);
+    reads.version = 0;
+    reads.count = 0;
+    const inWindow = windowed(answer);
+    expect(inWindow).not.toHaveProperty("later");
+    expect(inWindow.facts).toBeUndefined();
+    expect(inWindow.ids).toEqual(["v1", "v2"]);
+    expect(reads).toEqual({ version: 0, count: 0 });
   });
 });
 

@@ -624,12 +624,11 @@ async function runEndpoint(baseRoot) {
     if (grid.red > 0 || result.drift > 0) failed = true;
     grids.push(...grid.rows);
   }
-  const unproven = unprovenDowns({
-    rows: grids,
-    truthDefined: (name) => CASES.find((entry) => entry.name === name)?.truth !== undefined,
-  });
+  const unproven = unprovenDowns({ rows: grids });
   for (const name of unproven)
-    console.log(`  ${name}: a Down that fewer than two tiers prove against an independent truth`);
+    console.log(
+      `  ${name}: a Down that fewer than two tiers deliver against an independent truth, or that the appliesTo window (W) does not`,
+    );
   for (const { need, count } of gapsOf())
     console.log(
       `  evidence to supply, no fixture: ${need} (${count} case${count === 1 ? "" : "s"} of the read-paths baseline)`,
