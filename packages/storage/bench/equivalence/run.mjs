@@ -348,6 +348,12 @@ async function runSynthetic(tier, baseRoot) {
 /** The case the probe is checked on: it reads with SQL on every tier, on both builds. */
 const PROBE_CASE = "recall";
 
+/** What is wrong with a probe: the components that differ from the independent count, and the ones that are zero. */
+const probeProblems = (/** @type {ReturnType<typeof probeOf>} */ probe) => [
+  ...probe.differing,
+  ...probe.zero.map((name) => `${name} is zero`),
+];
+
 const ENDPOINT_COMPONENT_COLUMNS = COMPONENTS.flatMap((name) => [`${name}_a`, `${name}_h`]);
 const ENDPOINT_WORDS = [...STATES, ...REASONS, ...DIRECTIONS];
 
@@ -460,23 +466,12 @@ async function runEndpointTier(tier, baseRoot) {
         rmSync(join(workspace, name), { recursive: true, force: true });
       return { side, ...probeOf({ counted: counted.counted, vector: probed.vector }) };
     });
+    const names = selectCases(options.caseFilter).map((entry) => entry.name);
     const failures = probes
       .filter((probe) => !probe.ok)
-      .map(
-        (probe) =>
-          `the probe on the ${probe.side}: ${[...probe.differing, ...probe.zero.map((name) => `${name} is zero`)].join(", ")}`,
-      );
-    const names = selectCases(options.caseFilter).map((entry) => entry.name);
+      .map((probe) => `the probe on the ${probe.side}: ${probeProblems(probe).join(", ")}`);
     if (failures.length > 0)
-      return {
-        cells: uncalibratedCells({ cases: names, tier, failures }),
-        names,
-        tier,
-        processes,
-        drift: 0,
-        probes,
-        failures,
-      };
+      return { cells: uncalibratedCells({ cases: names, tier, failures }), names, tier, processes, drift: 0, probes };
     /**
      * What each build's measuring processes copy and read. A case with a `prepare` gets it done first, in a process of its
      * own on a copy of the build's snapshot: the copy it leaves is sealed again, and the product the read is given is
@@ -573,7 +568,7 @@ async function runEndpointTier(tier, baseRoot) {
       });
       cells.set(key, judged);
     }
-    return { cells, names, tier, processes, drift, probes, failures };
+    return { cells, names, tier, processes, drift, probes };
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
@@ -669,7 +664,7 @@ async function runEndpoint(baseRoot) {
     printEndpointTier(grid, tier);
     for (const probe of result.probes)
       console.log(
-        `  probe on the ${probe.side}: ${probe.ok ? "the independent counter equals the probe and none is zero" : `NOT OK (${[...probe.differing, ...probe.zero.map((name) => `${name} is zero`)].join(", ")}); the probe is not to be believed`}: independent ${JSON.stringify(probe.counted)}, probe ${JSON.stringify(probe.probe)}`,
+        `  probe on the ${probe.side}: ${probe.ok ? "the independent counter equals the probe and none is zero" : `NOT OK (${probeProblems(probe).join(", ")}); the probe is not to be believed`}: independent ${JSON.stringify(probe.counted)}, probe ${JSON.stringify(probe.probe)}`,
       );
     console.log(formatTotals({ ...grid.tally, red: grid.red, dataDrift: result.drift, processes: result.processes }));
     if (grid.red > 0 || result.drift > 0) failed = true;
