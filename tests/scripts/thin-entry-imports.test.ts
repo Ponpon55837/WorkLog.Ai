@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { codeOf, loadGraph, moduleFacts } from "../helpers/module-loads.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -170,6 +170,31 @@ describe("the load invariant", () => {
         "lib/library.ts": `import type { X } from "../scripts/entry.mjs";\nimport { y } from "./other.ts";\nexport const x = y;`,
       }),
     ).toEqual([]);
+  });
+});
+
+describe("the load graph does not depend on the platform's path separator", () => {
+  // The nodes are git's paths, always `/`. With node:path as its Windows flavour, a graph built from the platform's path
+  // functions has no edge at all, and "no violation" holds because there is nothing to judge (RT10-H1).
+  it("holds the same edge when node:path is the win32 flavour", async () => {
+    const files = new Map([
+      ["scripts/entry.mjs", `console.log("started");`],
+      ["lib/library.ts", `import "../scripts/entry.mjs";\nexport const x = 1;`],
+    ]);
+    vi.resetModules();
+    vi.doMock("node:path", async () => {
+      const { win32 } = await vi.importActual<typeof import("node:path")>("node:path");
+      return { ...win32, default: win32 };
+    });
+    try {
+      const windows = await import("../helpers/module-loads.ts");
+      const isScript = (file: string): boolean => file.startsWith("scripts/");
+      expect(windows.loadGraph(files, isScript).edges).toEqual(loadGraph(files, isScript).edges);
+      expect(windows.loadGraph(files, isScript).edges).toHaveLength(1);
+    } finally {
+      vi.doUnmock("node:path");
+      vi.resetModules();
+    }
   });
 });
 

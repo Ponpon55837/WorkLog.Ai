@@ -1,7 +1,7 @@
 // What a source file does when it is loaded, read from its syntax tree: whether it exports anything, whether it asks "was I
 // started?", and which files it loads. A comment or a string is not a node, so naming `import.meta.main` in either is no
 // guard, and a `/*` inside a glob string cannot swallow code (RT9-L2). Walking the tree is O(file size).
-import { dirname, resolve } from "node:path";
+import { posix } from "node:path";
 import ts from "typescript";
 
 export interface ModuleFacts {
@@ -194,7 +194,8 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
   const byStem = new Map<string, string>();
   for (const file of files.keys()) if (SOURCE_EXTENSION.test(file)) byStem.set(withoutExtension(file), file);
   const resolveTarget = (from: string, specifier: string): string | undefined => {
-    const target = withoutExtension(resolve("/", dirname(from), specifier)).slice(1);
+    // The nodes are git's paths (always `/`): the path algebra is posix on every platform (RT10-H1).
+    const target = withoutExtension(posix.resolve("/", posix.dirname(from), specifier)).slice(1);
     // The packaged layout puts the built apps and packages under `libexec/` (scripts/standalone/work-intelligence.mjs).
     const inPackage = target.includes("libexec/")
       ? target.slice(target.lastIndexOf("libexec/") + "libexec/".length)
