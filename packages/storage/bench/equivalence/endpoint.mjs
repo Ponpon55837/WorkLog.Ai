@@ -345,7 +345,11 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   if (!a1.contract || !h1.contract) return cell("pending", "error", true);
   if (!sameContract(a1.contract, h1.contract))
     return { ...cell("no_equivalent", "contract_differs"), gap: contractGap(a1.contract, h1.contract) };
-  if (all.some((run) => (run.uncounted ?? []).length > 0 || !run.vector)) return cell("pending", "uncounted");
+  if (all.some((run) => (run.uncounted ?? []).length > 0 || !run.vector))
+    return {
+      ...cell("pending", "uncounted"),
+      gap: [...new Set(all.flatMap((run) => run.uncounted ?? []))].map((text) => text.slice(0, 100)).join("; "),
+    };
   const unstable = [
     [a1, a2],
     [h1, h2],

@@ -56,7 +56,8 @@ import {
  * @property {Function} base
  * @property {Function} branch
  * @property {(db: import("node:sqlite").DatabaseSync) => unknown} select What each build is asked about: undefined when the database has nothing for the case.
- * @property {(store: PrepareStore, input: Record<string, string>) => Record<string, unknown>} [prepare] What the read needs and the window must not hold (an upload the build exports first); the endpoint mode runs it outside the window.
+ * @property {(store: PrepareStore, input: Record<string, string>, db: import("node:sqlite").DatabaseSync) => Record<string, unknown>} [prepare] What the read needs and the window must not hold (an upload the build exports first, a document marked dirty); the endpoint mode runs it in a process of its own, seals what it leaves and hands the read its product.
+ * @property {boolean} [sharedPrepare] The anchor's product is read by both builds (an upload both must preview), so the logical input is that product. Otherwise each build makes its own (a revision token only it can match).
  * @property {(db: import("node:sqlite").DatabaseSync, input: unknown, context?: CaseContext) => Projection | Promise<Projection>} [truth] The answer the database itself gives, by SQL, for the cases that have one.
  * @property {number} [daysAfterNow] The case reads this many days after the pinned now.
  * @property {boolean} [timed] false: a write case, not timed.
@@ -877,6 +878,21 @@ const coverageCases = [
     if (!Array.isArray(result)) throw new Error("search was skipped.");
     return { ids: result.map((hit) => hit.session.id) };
   }),
+  {
+    // The work a read leaves for its first caller: a document marked dirty is re-indexed by the next search, so the
+    // window holds writes (changes > 0) that a clean index never shows.
+    ...both("search (first read after a dirty document)", 4, "sequence", newestSessionText, (store, input) => {
+      const result = store.search(input.word);
+      if (!Array.isArray(result)) throw new Error("search was skipped.");
+      return { ids: result.map((hit) => hit.session.id) };
+    }),
+    prepare: (_store, input, db) => {
+      db.exec(
+        "INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions ORDER BY id LIMIT 1",
+      );
+      return input;
+    },
+  },
   both("getActivity", 4, "sequence", newestSessionRange, (store, input) => {
     const result = rows(store.getActivity({ from: input.from, to: input.to }));
     return {
@@ -1026,6 +1042,7 @@ const coverageCases = [
         };
       },
     ),
+    sharedPrepare: true,
     prepare: (store, input) => ({
       ...input,
       upload: { bundle: store.exportProjectData({ type: "project", projectId: input.id }), strategy: "newer-wins" },

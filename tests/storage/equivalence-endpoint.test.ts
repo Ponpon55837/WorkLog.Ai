@@ -367,35 +367,54 @@ describe("the grid", () => {
 describe("smoke: the endpoint mode on the synthetic W tier", () => {
   const repository = fileURLToPath(new URL("../..", import.meta.url));
   const runScript = fileURLToPath(new URL("../../packages/storage/bench/equivalence/run.mjs", import.meta.url));
+  const endpoint = (cases: string[], extra: string[] = []) =>
+    spawnSync(process.execPath, [runScript, "--endpoint", "--tier=W", `--cases=${cases.join("|")}`, ...extra], {
+      encoding: "utf8",
+      env: { ...process.env, WI_EQUIVALENCE_BASE_ROOT: repository },
+    });
+  /** One cell of the work table: the row of `name` under the column `column`. */
+  const workCell = (output: string, name: string, column: string) => {
+    const lines = output.split("\n");
+    const at = lines.findIndex((line) => line.startsWith("case") && line.includes("executions_a"));
+    const names = (lines[at] ?? "").trim().split(/ {2,}/);
+    const row = lines.slice(at + 1).find((line) => line.startsWith(`${name} `));
+    return Number(row?.trim().split(/ {2,}/)[names.indexOf(column)]);
+  };
 
   it("compares a build with itself and finds no difference (the identity), and leaves a case out of no cell", () => {
     expect(existsSync(`${repository}packages/storage/dist/index.js`), "build the workspace first (pnpm build)").toBe(
       true,
     );
-    const run = spawnSync(
-      process.execPath,
+    const run = endpoint(
       [
-        runScript,
-        "--endpoint",
-        "--check",
-        "--tier=W",
-        "--cases=recall|sessions.list (cursor, all projects)|outstanding.selectAll",
+        "recall",
+        "sessions.list (cursor, all projects)",
+        "outstanding.selectAll",
+        "previewProjectDataImport",
+        "relatedWork",
+        "search (first read after a dirty document)",
       ],
-      { encoding: "utf8", env: { ...process.env, WI_EQUIVALENCE_BASE_ROOT: repository } },
+      ["--check"],
     );
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout).toMatch(/recall\s+compared\s+none\s+same/);
     expect(run.stdout).toMatch(/sessions\.list \(cursor, all projects\)\s+no_equivalent\s+contract_differs/);
     expect(run.stdout).toMatch(/outstanding\.selectAll\s+pending\s+write_path/);
-    expect(run.stdout).toContain("compared: 1   no_equivalent: 1   excluded: 0   pending: 1   red: 0   dataDrift: 0");
-  }, 120_000);
+    // A product both builds read is made once, by the anchor, and sealed: the same bundle on both sides.
+    expect(run.stdout).toMatch(/previewProjectDataImport\s+compared\s+none\s+same/);
+    // A deferred write is counted by the window: a read that fills a cache shows changes > 0 on both builds.
+    expect(workCell(run.stdout, "relatedWork", "changes_a")).toBeGreaterThan(0);
+    expect(workCell(run.stdout, "relatedWork", "changes_h")).toBeGreaterThan(0);
+    // The fixture of a deferred derived write: a document marked dirty is re-indexed by the first search, so the window
+    // holds that work (changes > 0). The anchor build re-indexes with exec, which the probe cannot count, so against it
+    // the same cell reads "uncounted" and names the statements, which this identity run cannot show.
+    expect(run.stdout).toMatch(/search \(first read after a dirty document\)\s+compared\s+none\s+same/);
+    expect(workCell(run.stdout, "search (first read after a dirty document)", "changes_h")).toBeGreaterThan(0);
+    expect(run.stdout).toContain("compared: 4   no_equivalent: 1   excluded: 0   pending: 1   red: 0   dataDrift: 0");
+  }, 180_000);
 
   it("measures the same work vector on every run of the same fixture, the wall clock aside", () => {
-    const measure = () =>
-      spawnSync(process.execPath, [runScript, "--endpoint", "--tier=W", "--cases=recall|knowledgePages.list"], {
-        encoding: "utf8",
-        env: { ...process.env, WI_EQUIVALENCE_BASE_ROOT: repository },
-      });
+    const measure = () => endpoint(["recall", "knowledgePages.list"]);
     // The last two columns of the work table are the wall clock of each build.
     const withoutWall = (output: string) => output.replace(/ +[0-9-]+ +[0-9-]+ *$/gm, "");
     const first = measure();

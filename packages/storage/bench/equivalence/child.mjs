@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import console from "node:console";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -19,6 +19,8 @@ const timeMode = args.includes("--time");
 const caseNames = option("cases")?.split("|").filter(Boolean);
 const endpointStep = option("endpoint");
 const wantsTruth = args.includes("--truth");
+const preparedPath = option("prepared");
+const preparedSha = option("prepared-sha");
 
 if (roleOption !== "base" && roleOption !== "branch" && roleOption !== "truth")
   throw new Error("--role must be base, branch or truth.");
@@ -153,13 +155,14 @@ function installReadProbe() {
  * @param {import("./cases.mjs").EquivalenceCase} entry
  * @param {import("./cases.mjs").PrepareStore} store
  * @param {unknown} input
+ * @param {import("node:sqlite").DatabaseSync} db
  */
-function preparedInput(entry, store, input) {
+function preparedInput(entry, store, input, db) {
   if (!entry.prepare) return input;
   const strings = typeof input === "object" && input !== null ? Object.entries(input) : [];
   if (strings.length === 0 || !strings.every(([, value]) => typeof value === "string"))
     throw new Error(`The case "${entry.name}" has a prepare, so its input must be an object of strings.`);
-  return entry.prepare(store, Object.fromEntries(strings));
+  return entry.prepare(store, Object.fromEntries(strings), db);
 }
 
 /** @param {"base" | "branch"} build */
@@ -171,7 +174,7 @@ async function timeCases(store, db, build) {
       const input = entry.select(db);
       if (input === undefined) continue;
       const context = { db, buildRoot };
-      const prepared = preparedInput(entry, store, input);
+      const prepared = preparedInput(entry, store, input, db);
       for (let run = 0; run < WARM_UP_RUNS; run += 1)
         await settled(await entry[build](store, prepared, context), store);
       const samples = [];
@@ -238,6 +241,22 @@ async function buildModule(root, name) {
 }
 
 /**
+ * What a case's `prepare` made in the process before this one: the file is sealed by its SHA-256, which is checked here,
+ * so the read gets exactly the bytes that were sealed and this process makes no business read before the window.
+ * @param {import("./cases.mjs").EquivalenceCase} entry
+ */
+function sealedProduct(entry) {
+  if (preparedPath === undefined || preparedSha === undefined)
+    throw new Error(
+      `The case "${entry.name}" has a prepare, so its product must be given (--prepared, --prepared-sha).`,
+    );
+  const bytes = readFileSync(preparedPath);
+  if (createHash("sha256").update(bytes).digest("hex") !== preparedSha)
+    throw new Error(`The product of the prepare of "${entry.name}" is not the bytes that were sealed.`);
+  return JSON.parse(bytes.toString("utf8"));
+}
+
+/**
  * The endpoint mode (docs/testing.md, "端點證明"): one case, once, on a new copy in a new process, so every cache is empty
  * and nothing is warmed. Everything but the read itself is outside the window: opening the store, choosing the input, the
  * truth query and sealing the result. The probe is this checkout's, one probe only (installReadProbe stays off), and
@@ -260,7 +279,7 @@ async function endpointMeasure() {
     shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
     const recorder = recordCalls(store);
     const context = { db, buildRoot, exhaustive: true };
-    const prepared = preparedInput(entry, store, input);
+    const prepared = entry.prepare ? sealedProduct(entry) : input;
     let measured;
     try {
       measured = await measureWindow({
@@ -274,7 +293,9 @@ async function endpointMeasure() {
       return { ...output, absent: [...recorder.absent], error: describeError(error) };
     }
     shiftClock(0);
-    const contract = contractOf({ trace: recorder.trace, input: hashed(JSON.stringify(input)) });
+    // The logical input is what the read was given when both builds are given the same product, else the selected input.
+    const logical = entry.sharedPrepare ? prepared : input;
+    const contract = contractOf({ trace: recorder.trace, input: hashed(JSON.stringify(logical)) });
     if (!measured.counted) return { ...output, contract, uncounted: measured.uncounted };
     const truth = wantsTruth && entry.truth ? sealed(await entry.truth(db, input, context)) : undefined;
     return {
@@ -286,6 +307,27 @@ async function endpointMeasure() {
       projection: sealed(settled(measured.value, store)),
       ...(truth ? { truth } : {}),
     };
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * A case's `prepare`, in a process of its own on a copy of the build's snapshot: it makes the product the read is given and
+ * leaves the copy as the read must find it. The caller seals both. Nothing here is measured.
+ */
+async function endpointPrepare() {
+  if (role === "truth" || caseNames?.length !== 1 || buildRoot === undefined)
+    throw new Error("--endpoint=prepare needs --role=base|branch, --build and exactly one case in --cases.");
+  const [entry] = selectCases(caseNames);
+  const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
+  const store = new WorkIntelligenceStore(databasePath);
+  const db = store.databaseHandle ?? store.db;
+  try {
+    const input = entry.select(db);
+    if (input === undefined) return { role, case: entry.name, skipped: true };
+    shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
+    return { role, case: entry.name, product: preparedInput(entry, store, input, db) };
   } finally {
     store.close();
   }
@@ -319,8 +361,15 @@ function integrityOf(db) {
 
 async function main() {
   if (endpointStep !== undefined) {
-    if (endpointStep !== "measure" && endpointStep !== "upgrade") throw new Error("--endpoint is measure or upgrade.");
-    const result = await (endpointStep === "measure" ? endpointMeasure() : endpointUpgrade());
+    const result =
+      endpointStep === "measure"
+        ? await endpointMeasure()
+        : endpointStep === "upgrade"
+          ? await endpointUpgrade()
+          : endpointStep === "prepare"
+            ? await endpointPrepare()
+            : undefined;
+    if (result === undefined) throw new Error("--endpoint is measure, upgrade or prepare.");
     writeFileSync(outputPath, JSON.stringify(result));
     return;
   }
@@ -362,7 +411,7 @@ async function main() {
       }
       const context = { db, buildRoot };
       shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
-      const prepared = store ? preparedInput(entry, store, input) : input;
+      const prepared = store ? preparedInput(entry, store, input, db) : input;
       const answer = await read(role === "truth" ? db : store, prepared, context);
       const projection = store ? settled(answer, store) : answer;
       output.cases[entry.name] = sealed(projection);

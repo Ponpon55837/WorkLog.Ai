@@ -1,7 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import console from "node:console";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
@@ -161,7 +170,7 @@ async function generateSynthetic(tier, directory, baseRoot) {
  */
 /**
  * @param {string} role
- * @param {{ buildRoot?: string, databasePath: string, outputPath: string, salt: string, now: string, quiet: boolean, time?: boolean, endpoint?: string, cases?: string[], truth?: boolean }} childOptions
+ * @param {{ buildRoot?: string, databasePath: string, outputPath: string, salt: string, now: string, quiet: boolean, time?: boolean, endpoint?: string, cases?: string[], truth?: boolean, prepared?: { path: string, sha: string } }} childOptions
  */
 function runChild(
   role,
@@ -176,6 +185,7 @@ function runChild(
     endpoint,
     cases = options.caseFilter,
     truth = false,
+    prepared,
   },
 ) {
   const childArguments = [join(here, "child.mjs"), `--role=${role}`, `--db=${databasePath}`, `--out=${outputPath}`];
@@ -184,6 +194,7 @@ function runChild(
   if (time) childArguments.push("--time");
   if (endpoint) childArguments.push(`--endpoint=${endpoint}`);
   if (truth) childArguments.push("--truth");
+  if (prepared) childArguments.push(`--prepared=${prepared.path}`, `--prepared-sha=${prepared.sha}`);
   const result = spawnSync(process.execPath, childArguments, {
     env: { ...process.env, WI_EQ_SALT: salt, WI_EQ_NOW: now, NODE_OPTIONS: "--disable-warning=ExperimentalWarning" },
     stdio: ["ignore", "ignore", quiet ? "ignore" : "inherit"],
@@ -394,6 +405,46 @@ async function runEndpointTier(tier, baseRoot) {
       cases: undefined,
     });
     const candidateSeal = sealSnapshot(upgradePath);
+    /**
+     * What each build's measuring processes copy and read. A case with a `prepare` gets it done first, in a process of its
+     * own on a copy of the build's snapshot: the copy it leaves is sealed again, and the product the read is given is
+     * sealed by its SHA-256, so the measuring process only reads cold. A product both builds read is the anchor's.
+     * @param {import("./cases.mjs").EquivalenceCase} entry
+     * @returns {Record<"anchor" | "candidate", { seal: { path: string, sha: string }, prepared?: { path: string, sha: string } }> | undefined} undefined when the selector found nothing
+     */
+    const sourcesOf = (entry) => {
+      const plain = { anchor: { seal: anchorSeal }, candidate: { seal: candidateSeal } };
+      if (!entry.prepare) return plain;
+      /** @type {Partial<ReturnType<typeof sourcesOf>> & Record<string, unknown>} */
+      const made = {};
+      for (const [side, role, root, seal] of /** @type {const} */ ([
+        ["anchor", "base", baseRoot, anchorSeal],
+        ["candidate", "branch", repositoryRoot, candidateSeal],
+      ])) {
+        if (side === "candidate" && entry.sharedPrepare && made.anchor) {
+          made.candidate = { seal, prepared: made.anchor.prepared };
+          continue;
+        }
+        processes += 1;
+        const directory = join(workspace, `prepare-${side}`);
+        rmSync(directory, { recursive: true, force: true });
+        const databasePath = verifiedCopy(seal, directory);
+        const out = runChild(role, {
+          ...common,
+          buildRoot: root,
+          databasePath,
+          outputPath: join(directory, "prepare.json"),
+          endpoint: "prepare",
+          cases: [entry.name],
+        });
+        if (out.skipped) return undefined;
+        const productPath = join(directory, "product.json");
+        writeFileSync(productPath, JSON.stringify(out.product));
+        chmodSync(productPath, 0o444);
+        made[side] = { seal: sealSnapshot(databasePath), prepared: { path: productPath, sha: sha256Of(productPath) } };
+      }
+      return made.anchor && made.candidate ? { anchor: made.anchor, candidate: made.candidate } : undefined;
+    };
     /** @type {Map<string, import("./endpoint.mjs").Cell>} */
     const cells = new Map();
     const names = selectCases(options.caseFilter).map((entry) => entry.name);
@@ -404,18 +455,32 @@ async function runEndpointTier(tier, baseRoot) {
         cells.set(key, { state: "pending", reason: "write_path", red: false });
         continue;
       }
+      const sources = sourcesOf(entry);
+      if (sources === undefined) {
+        const none = { skipped: true };
+        cells.set(
+          key,
+          judgeCell({
+            anchor: [none, none],
+            candidate: [none, none],
+            classifyPair: () => ({ counts: {}, forbidden: 0 }),
+          }),
+        );
+        continue;
+      }
       /** @type {Record<"anchor" | "candidate", Array<import("./endpoint.mjs").Run>>} */
       const runs = { anchor: [], candidate: [] };
-      for (const [side, role, root, seal] of /** @type {const} */ ([
-        ["anchor", "base", baseRoot, anchorSeal],
-        ["candidate", "branch", repositoryRoot, candidateSeal],
+      for (const [side, role, root] of /** @type {const} */ ([
+        ["anchor", "base", baseRoot],
+        ["candidate", "branch", repositoryRoot],
       ])) {
         for (const attempt of [1, 2]) {
           const name = `${side}-${attempt}`;
-          const measured = spawn(role, root, seal, name, {
+          const measured = spawn(role, root, sources[side].seal, name, {
             endpoint: "measure",
             cases: [entry.name],
             truth: side === "anchor" && attempt === 1,
+            prepared: sources[side].prepared,
           });
           runs[side].push(measured);
           rmSync(join(workspace, name), { recursive: true, force: true });
