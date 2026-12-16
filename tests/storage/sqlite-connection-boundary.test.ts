@@ -435,6 +435,18 @@ describe("SQLite connection boundary", () => {
       `import { createRequire } from "node:module";\nconst r = createRequire(import.meta.url);\nr(name);`,
       true,
     ],
+    ["module.createRequire(url)(name)", `import module from "node:module";\nmodule.createRequire(url)(name);`, true],
+    [
+      "a renamed createRequire function",
+      `import { createRequire as make } from "node:module";\nconst r = make(import.meta.url);\nr(name);`,
+      true,
+    ],
+    [
+      "(0, r)(name)",
+      `import { createRequire } from "node:module";\nconst r = createRequire(url);\n(0, r)(name);`,
+      true,
+    ],
+    ["vi.importActual(name)", "export const a = () => vi.importActual(name);", true],
     ["a literal import", `export const a = () => import("./x.js");`, false],
     ["a backquoted literal", "export const a = () => import(`./x.js`);", false],
   ])("judges %s as the load graph does", (_name, text, computed) => {

@@ -136,6 +136,28 @@ describe("the load invariant", () => {
       `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\n`,
       `load("../scripts/entry.mjs")`,
     ],
+    [
+      "a renamed createRequire function (RT12-L1)",
+      `import { createRequire as makeRequire } from "node:module";\nconst load = makeRequire(import.meta.url);\n`,
+      `load("../scripts/entry.mjs")`,
+    ],
+    [
+      "module.createRequire (RT12-L1)",
+      `import module from "node:module";\n`,
+      `module.createRequire(import.meta.url)("../scripts/entry.mjs")`,
+    ],
+    [
+      "a createRequire function called as (0, load) (RT12-L1)",
+      `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\n`,
+      `(0, load)("../scripts/entry.mjs")`,
+    ],
+    [
+      "a createRequire function assigned after its declaration (RT12-L1)",
+      `import { createRequire } from "node:module";\nlet load;\nload = createRequire(import.meta.url);\n`,
+      `load("../scripts/entry.mjs")`,
+    ],
+    ["vi.importActual (RT12-L1)", "", `vi.importActual("../scripts/entry.mjs")`],
+    ["vi.importMock (RT12-L1)", "", `vi.importMock("../scripts/entry.mjs")`],
     ["new URL(literal, import.meta.url)", "", `import(new URL("../scripts/entry.mjs", import.meta.url).href)`],
     [
       "pathToFileURL(resolve(dir, literal))",
@@ -226,6 +248,17 @@ describe("the load invariant", () => {
     ["import() of a template with a substitution", "", "import(`./${name}.mjs`)"],
     ["require(name)", "", `require(name)`],
     ["module.require(name)", "", `module.require(name)`],
+    ["vi.importActual(name) (RT12-L1)", "", `vi.importActual(name)`],
+    [
+      "module.createRequire(url)(name) (RT12-L1)",
+      `import module from "node:module";\n`,
+      `module.createRequire(url)(name)`,
+    ],
+    [
+      "a renamed createRequire function called as (0, load)(name) (RT12-L1)",
+      `import { createRequire as makeRequire } from "node:module";\nconst load = makeRequire(import.meta.url);\n`,
+      `(0, load)(name)`,
+    ],
     [
       "a createRequire function called with a name",
       `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\n`,

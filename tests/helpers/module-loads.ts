@@ -55,19 +55,64 @@ function constantInitializers(source: ts.SourceFile): Map<string, ts.Expression[
   return initializers;
 }
 
-/** Names bound to the result of `createRequire(...)`: calling one loads a module like `require` does. */
-function requireAliases(source: ts.SourceFile): Set<string> {
+/** `x.require(...)`, and vitest's `vi.importActual(...)` and `vi.importMock(...)`, load the module their argument names. */
+const LOADER_METHODS = new Set(["require", "importActual", "importMock"]);
+
+const MODULE_BUILTIN = /^(?:node:)?module$/;
+
+/** `createRequire` as this file names it: imported from `node:module` (possibly renamed), or the bare name. */
+function createRequireNames(source: ts.SourceFile): Set<string> {
+  const names = new Set(["createRequire"]);
+  for (const statement of source.statements)
+    if (
+      ts.isImportDeclaration(statement) &&
+      isStringLike(statement.moduleSpecifier) &&
+      MODULE_BUILTIN.test(statement.moduleSpecifier.text)
+    ) {
+      const bindings = statement.importClause?.namedBindings;
+      if (bindings && ts.isNamedImports(bindings))
+        for (const element of bindings.elements)
+          if ((element.propertyName ?? element.name).text === "createRequire") names.add(element.name.text);
+    }
+  return names;
+}
+
+/** The expression of `(a, b)` and `(a)` that is the callee: the last operand. */
+function calleeOf(expression: ts.Expression): ts.Expression {
+  if (ts.isParenthesizedExpression(expression)) return calleeOf(expression.expression);
+  if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.CommaToken)
+    return calleeOf(expression.right);
+  return expression;
+}
+
+/** `createRequire(...)`, `cr(...)` for a renamed import, or `module.createRequire(...)`. */
+function isCreateRequireCall(node: ts.Node, names: Set<string>): boolean {
+  if (!ts.isCallExpression(node)) return false;
+  const callee = calleeOf(node.expression);
+  return (
+    (ts.isIdentifier(callee) && names.has(callee.text)) ||
+    (ts.isPropertyAccessExpression(callee) && callee.name.text === "createRequire")
+  );
+}
+
+/** Names bound to the result of a `createRequire` call, by a declaration or an assignment: calling one loads a module like `require` does. */
+function requireAliases(source: ts.SourceFile, creators: Set<string>): Set<string> {
   const names = new Set(["require"]);
   const visit = (node: ts.Node): void => {
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
       node.initializer &&
-      ts.isCallExpression(node.initializer) &&
-      ts.isIdentifier(node.initializer.expression) &&
-      node.initializer.expression.text === "createRequire"
+      isCreateRequireCall(node.initializer, creators)
     )
       names.add(node.name.text);
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left) &&
+      isCreateRequireCall(node.right, creators)
+    )
+      names.add(node.left.text);
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -121,7 +166,8 @@ function readFacts(file: string, text: string): ModuleFacts {
   const facts: ModuleFacts = { exportsSomething: false, computesLoads: false, loads: [] };
   for (const source of sourceFilesOf(file, text)) {
     const constants = constantInitializers(source);
-    const loaders = requireAliases(source);
+    const creators = createRequireNames(source);
+    const loaders = requireAliases(source, creators);
     for (const statement of source.statements)
       if (
         ts.isExportDeclaration(statement) ||
@@ -147,14 +193,12 @@ function readFacts(file: string, text: string): ModuleFacts {
       )
         facts.loads.push(node.moduleReference.expression.text);
       else if (ts.isCallExpression(node)) {
-        const callee = node.expression;
+        const callee = calleeOf(node.expression);
         const loads =
           callee.kind === ts.SyntaxKind.ImportKeyword ||
           (ts.isIdentifier(callee) && loaders.has(callee.text)) ||
-          (ts.isPropertyAccessExpression(callee) && callee.name.text === "require") ||
-          (ts.isCallExpression(callee) &&
-            ts.isIdentifier(callee.expression) &&
-            callee.expression.text === "createRequire");
+          (ts.isPropertyAccessExpression(callee) && LOADER_METHODS.has(callee.name.text)) ||
+          isCreateRequireCall(callee, creators);
         const argument = node.arguments[0];
         if (loads && (!argument || !isStringLike(argument))) facts.computesLoads = true;
         if (loads && argument) facts.loads.push(...literalPaths(argument, constants));
