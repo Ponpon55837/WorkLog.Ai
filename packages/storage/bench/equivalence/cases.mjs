@@ -40,6 +40,7 @@ import {
  * @typedef {object} CaseContext
  * @property {import("node:sqlite").DatabaseSync} db
  * @property {string} [buildRoot]
+ * @property {boolean} [exhaustive] the endpoint mode: a walk ends when the read says nothing is left, never at a row or page cap
  */
 /**
  * One thing both builds are asked, and how the two answers are compared. `base` and `branch` are called as
@@ -71,17 +72,28 @@ function rows(result) {
   return result;
 }
 
-/** Walks a page-number list the way the Web does, up to WALK_LIMIT rows. */
-function walkPages(read, idOf) {
+/** The most rows or pages a walk reads: capped for the comparison, unbounded where the cost of reading everything is the measure. */
+function capOf(context, cap) {
+  return context?.exhaustive ? Number.POSITIVE_INFINITY : cap;
+}
+
+/** A page that returns nothing while it says more follows would repeat forever: that is an error, not a long walk. */
+function assertProgress(count) {
+  if (count === 0) throw new Error("A page returned no rows and still said that more follow.");
+}
+
+/** Walks a page-number list the way the Web does, up to `cap` rows. */
+function walkPages(read, idOf, cap = WALK_LIMIT) {
   const ids = [];
   let total = 0;
-  for (let page = 1; ids.length < WALK_LIMIT; page += 1) {
+  for (let page = 1; ids.length < cap; page += 1) {
     const result = rows(read(page));
     total = result.pageInfo.total;
     for (const item of result.items) ids.push(idOf(item));
     if (!result.pageInfo.hasNext) break;
+    assertProgress(result.items.length);
   }
-  return { ids: ids.slice(0, WALK_LIMIT), facts: { total } };
+  return { ids: ids.slice(0, cap), facts: { total } };
 }
 
 /** 1 when a result says it did not read everything: the shipped legacy flags, or `completeness.state` of the contract. */
@@ -234,24 +246,27 @@ function sessionCursorCase(name, select, scope) {
     sincePhase: 1,
     compare: "sequence",
     select,
-    base: (store, input) => ({
+    base: (store, input, context) => ({
       ids: walkPages(
         (page) => store.listSessionsPage({ ...scope(input), trackedOnly: true, page, pageSize: PAGE }),
         (item) => item.id,
+        capOf(context, WALK_LIMIT),
       ).ids,
     }),
-    branch: (store, input) => {
+    branch: (store, input, context) => {
+      const cap = capOf(context, WALK_LIMIT);
       const ids = [];
       let cursor;
-      while (ids.length < WALK_LIMIT) {
+      while (ids.length < cap) {
         const result = rows(
           store.listSessionsByCursor({ ...scope(input), trackedOnly: true }, { cursor, limit: PAGE }),
         );
         for (const item of result.items) ids.push(item.id);
         if (result.completeness.state === "complete") break;
+        assertProgress(result.items.length);
         cursor = result.completeness.nextCursor;
       }
-      return { ids: ids.slice(0, WALK_LIMIT) };
+      return { ids: ids.slice(0, cap) };
     },
   };
 }
@@ -278,10 +293,11 @@ const sessionListCases = [
       const project = largestSessionProject(db);
       return project ? { projectId: project.id } : undefined;
     },
-    (store, input) =>
+    (store, input, context) =>
       walkPages(
         (page) => store.listSessionsPage({ projectId: input.projectId, trackedOnly: true, page, pageSize: PAGE }),
         (item) => item.id,
+        capOf(context, WALK_LIMIT),
       ),
   ),
   both(
@@ -289,10 +305,11 @@ const sessionListCases = [
     1,
     "sequence",
     () => ({}),
-    (store) =>
+    (store, _input, context) =>
       walkPages(
         (page) => store.listSessionsPage({ trackedOnly: true, page, pageSize: PAGE }),
         (item) => item.id,
+        capOf(context, WALK_LIMIT),
       ),
   ),
   both(
@@ -304,7 +321,7 @@ const sessionListCases = [
       const range = project ? projectSessionRange(db, project.id) : undefined;
       return project && range ? { projectId: project.id, from: range.from, to: range.to } : undefined;
     },
-    (store, input) =>
+    (store, input, context) =>
       walkPages(
         (page) =>
           store.listSessionsPage({
@@ -316,6 +333,7 @@ const sessionListCases = [
             pageSize: PAGE,
           }),
         (item) => item.id,
+        capOf(context, WALK_LIMIT),
       ),
   ),
   both(
@@ -326,10 +344,11 @@ const sessionListCases = [
       const text = newestSessionText(db);
       return text ? { query: text.word } : undefined;
     },
-    (store, input) =>
+    (store, input, context) =>
       walkPages(
         (page) => store.listSessionsPage({ query: input.query, page, pageSize: PAGE }),
         (item) => item.id,
+        capOf(context, WALK_LIMIT),
       ),
   ),
 ];
@@ -343,10 +362,11 @@ const outstandingCases = [
       const project = projectWithMostPending(db);
       return project ? { projectId: project.id } : undefined;
     },
-    (store, input) =>
+    (store, input, context) =>
       walkPages(
         (page) => store.listOutstandingItems({ projectId: input.projectId, status: "pending", page, pageSize: PAGE }),
         (item) => item.id,
+        capOf(context, WALK_LIMIT),
       ),
   ),
 ];
@@ -360,10 +380,11 @@ const knowledgeCases = [
       const project = largestKnowledgeProject(db);
       return project ? { projectId: project.id } : undefined;
     },
-    (store, input) =>
+    (store, input, context) =>
       walkPages(
         (page) => store.searchKnowledge({ projectId: input.projectId, page, pageSize: PAGE }),
         (item) => item.id,
+        capOf(context, WALK_LIMIT),
       ),
   ),
   both(
@@ -510,11 +531,11 @@ const knowledgeCases = [
   ),
 ];
 
-function graphProjection(store, input) {
+function graphProjection(store, input, context) {
   const nodes = new Set();
   const edges = new Set();
   let cursor;
-  for (let pages = 0; pages < GRAPH_MAX_PAGES; pages += 1) {
+  for (let pages = 0; pages < capOf(context, GRAPH_MAX_PAGES); pages += 1) {
     const result = rows(store.getGraph({ projectId: input.projectId, pageSize: GRAPH_PAGE_SIZE, cursor }));
     for (const node of result.nodes) if (GRAPH_NODE_KINDS.includes(node.kind)) nodes.add(`n:${node.id}`);
     for (const edge of result.edges)
@@ -603,11 +624,11 @@ const hotspotCases = [
  * pages are a cursor read. The base build returned a full entry per page with `nextCursor` beside `recent`; this
  * build returns `recent` as a page and a cursor call returns only its list. Attention is compared on the first read.
  */
-function fileHistoryProjection(store, root, path) {
+function fileHistoryProjection(store, root, path, context) {
   const ids = [];
   const facts = {};
   let cursor;
-  for (let page = 0; page < FILE_HISTORY_PAGES; page += 1) {
+  for (let page = 0; page < capOf(context, FILE_HISTORY_PAGES); page += 1) {
     const result = rows(store.getFileHistory({ projectRoot: root, paths: [path], limit: 10, cursor }));
     const entry = result.files?.[0];
     if (page === 0) {
@@ -640,7 +661,7 @@ const fileHistoryCases = ["hot", "cold"].map((kind) =>
       const paths = project ? fileHistoryPaths(db, project.id) : undefined;
       return paths ? { root: project.root, path: paths[kind] } : undefined;
     },
-    (store, input) => fileHistoryProjection(store, input.root, input.path),
+    (store, input, context) => fileHistoryProjection(store, input.root, input.path, context),
   ),
 );
 
@@ -749,10 +770,10 @@ const laterPhaseCases = [
     3,
     "sequence",
     () => ({}),
-    (store) => {
+    (store, _input, context) => {
       const ids = [];
       let total = -1;
-      for (let page = 1; page <= 10; page += 1) {
+      for (let page = 1; page <= capOf(context, 10); page += 1) {
         const result = rows(store.getAttention({ page, pageSize: 100 }));
         total = result.total ?? -1;
         for (const item of result.items) ids.push(item.id);
@@ -1131,6 +1152,9 @@ const WRITE_CASES = new Set([
 ]);
 
 const CASE_NAMES = new Set(RAW_CASES.map((entry) => entry.name));
+
+/** @param {string} name */
+export const isWriteCase = (name) => WRITE_CASES.has(name);
 
 /**
  * A table or a filter keyed by case name may only name cases: `names ⊆ CASE_NAMES`. A key that names no case is a

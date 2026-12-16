@@ -14,6 +14,7 @@ import {
   upReasonOf,
   vectorOf,
 } from "../../packages/storage/bench/equivalence/endpoint.mjs";
+import { CASES } from "../../packages/storage/bench/equivalence/cases.mjs";
 import { ftsSegments } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
@@ -304,5 +305,32 @@ describe("the grid", () => {
       "no truth",
       "one tier",
     ]);
+  });
+});
+
+describe("a walk reads to the end in the endpoint mode (M3)", () => {
+  const total = 3_000;
+  const store = {
+    listSessionsPage: ({ page, pageSize }: { page: number; pageSize: number }) => {
+      const from = (page - 1) * pageSize;
+      const items = Array.from({ length: Math.max(0, Math.min(pageSize, total - from)) }, (_, index) => ({
+        id: `s${from + index}`,
+      }));
+      return { items, pageInfo: { total, hasNext: from + pageSize < total } };
+    },
+  };
+  const entry = CASES.find((candidate) => candidate.name === "sessions.list (all projects)");
+
+  it("stops at the row cap of the comparison, and at nothing but the end of the list in the endpoint mode", async () => {
+    expect(entry).toBeDefined();
+    const capped = await entry?.base(store, {}, {});
+    const whole = await entry?.base(store, {}, { exhaustive: true });
+    expect(capped.ids).toHaveLength(2_500);
+    expect(whole.ids).toHaveLength(total);
+  });
+
+  it("fails on a page that is empty and still says more follow, instead of looping", async () => {
+    const stuck = { listSessionsPage: () => ({ items: [], pageInfo: { total: 1, hasNext: true } }) };
+    await expect(Promise.resolve().then(() => entry?.base(stuck, {}, { exhaustive: true }))).rejects.toThrow(/no rows/);
   });
 });
