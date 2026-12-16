@@ -246,7 +246,10 @@ describe("the contract facts", () => {
         query,
       };
     }
-    ignoresLimit(query: { limit: number }) {
+  }
+  /** The same method, asked the same way, answering more than it was asked for (a build that ignores `limit`). */
+  class IgnoringStore {
+    list(query: { limit: number }) {
       return { items: Array.from({ length: query.limit + 5 }) };
     }
   }
@@ -266,8 +269,21 @@ describe("the contract facts", () => {
 
   it("does not make an answer a part of the contract: a longer or an honestly partial answer is the same request", () => {
     const honoring = read((store) => void store.list({ limit: 2 }));
-    const ignoring = read((store) => void store.ignoresLimit({ limit: 2 }));
-    expect(sameContract(honoring, { ...ignoring, first: honoring.first, methods: honoring.methods })).toBe(true);
+    // The same call on a store that ignores the limit: the answers differ in length, the request does not.
+    const greedy = recordCalls(new IgnoringStore());
+    const answer = greedy.store.list({ limit: 2 });
+    const honest = new Store().list({ limit: 2 });
+    expect(answer.items.length).toBeGreaterThan(honest.items.length);
+    const ignoring = contractOf({ trace: greedy.trace, input: "i" });
+    expect(ignoring).toEqual(honoring);
+    expect(sameContract(honoring, ignoring)).toBe(true);
+    // And the test can fail: a request for another size is another contract.
+    expect(
+      sameContract(
+        honoring,
+        read((store) => void store.list({ limit: 3 })),
+      ),
+    ).toBe(false);
     const complete = read((store) => {
       store.list({ limit: 2 });
       store.list({ limit: 2 });
