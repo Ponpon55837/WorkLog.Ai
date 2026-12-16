@@ -66,6 +66,7 @@ export const UP_REASONS = ["none", "unexplained"];
  * @property {Contract} [contract]
  * @property {number} [wallMs]
  * @property {{ ids: string[] }} [projection]
+ * @property {string[]} [leaves] the fields of the answers the window got (`recordCalls`, `leafPathsOf`)
  * @property {{ ids: string[] }} [truth]
  * @property {boolean} [open] a method's last answer still said more follows (a result, not part of the contract)
  * @property {Record<string, number>} [totals]
@@ -201,6 +202,51 @@ function shapeOf(args) {
 }
 
 /**
+ * The fields an answer has, as paths: every leaf (a scalar or null) of the value, with an array index written `[]`, so the
+ * paths do not depend on how many rows came back. Only the part of the path after the last array that holds it is kept for a
+ * leaf inside an array (`history[].after.id` and `history.items[].after.id` are both `after.id`, and the scalars of
+ * `history[].changedFields[]` are `changedFields[]`): a list that moves under an envelope is
+ * not a field the answer lost, and a leaf outside any array keeps its whole path. An empty array or object holds no leaf. A
+ * field the other side lacks is found by `lacksOf`; two arrays that share a relative leaf name can hide each other's field
+ * (the cost of not calling a moved list a loss). O(size of the value).
+ * @param {unknown} value
+ * @returns {string[]} sorted, without repeats
+ */
+export function leafPathsOf(value) {
+  /** @type {Set<string>} */
+  const found = new Set();
+  /** @param {unknown} node @param {string} path */
+  const walk = (node, path) => {
+    if (node === undefined || typeof node === "function") return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, `${path}[]`);
+      return;
+    }
+    if (isRecord(node) && !(node instanceof Date)) {
+      for (const [key, child] of Object.entries(node)) walk(child, path === "" ? key : `${path}.${key}`);
+      return;
+    }
+    // An array of scalars ends in `[]`: the array it sits in is the last one before that.
+    const own = path.endsWith("[]") ? path.slice(0, -2) : path;
+    const last = own.lastIndexOf("[]");
+    found.add(last < 0 ? path : `${own.slice(last + 3)}${path.slice(own.length)}`);
+  };
+  walk(value, "");
+  return [...found].sort();
+}
+
+/**
+ * The fields the anchor's answers have that the candidate's do not: A \ H over the leaves of every method's answers.
+ * @param {string[]} anchor
+ * @param {string[]} candidate
+ * @returns {string[]}
+ */
+export function lacksOf(anchor, candidate) {
+  const have = new Set(candidate);
+  return anchor.filter((path) => !have.has(path));
+}
+
+/**
  * Wraps a store so every method call is recorded: which method, how it asked, and whether its answer says more follows.
  * The methods run on the store itself, so private fields keep working.
  * @template {object} S
@@ -211,8 +257,11 @@ export function recordCalls(store) {
   const trace = [];
   /** @type {Set<string>} */
   const absent = new Set();
+  /** @type {Array<{ method: string, result: unknown }>} */
+  const answers = [];
   const record = (/** @type {string} */ method, /** @type {unknown[]} */ args, /** @type {unknown} */ result) => {
     trace.push({ method, ...shapeOf(args), open: saysMoreFollows(result) });
+    answers.push({ method, result });
     return result;
   };
   const proxy = new Proxy(/** @type {S & object} */ (store), {
@@ -231,7 +280,12 @@ export function recordCalls(store) {
       };
     },
   });
-  return { store: proxy, trace, absent };
+  /** Every method's fields: `${method} ${path}` (leafPathsOf), over all the answers the window got. */
+  const leaves = () =>
+    [
+      ...new Set(answers.flatMap(({ method, result }) => leafPathsOf(result).map((path) => `${method} ${path}`))),
+    ].sort();
+  return { store: proxy, trace, absent, leaves };
 }
 
 /**
@@ -333,14 +387,16 @@ export function upReasonOf({ delta }) {
 
 /**
  * Whether a cell delivered: the case has an independent truth that holds a row, the candidate's own window returned at least
- * one of those rows, and no row of the truth was missed by both sides or dropped by the candidate:
- * delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0. The projection is the window's answer
- * and nothing else (child.mjs, `windowed`), so a row that only a read after the window could tell is not a hit.
- * @param {{ truth: { ids: string[] } | undefined, candidate: { ids: string[] }, counts: Record<string, number> }} input
+ * one of those rows, no row of the truth was missed by both sides or dropped by the candidate, the cell passed the ledger's
+ * judgement, and the candidate's answer has every field the anchor's has:
+ * delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0 ∧ judge.ok ∧ (fields_a \ fields_h) = ∅.
+ * The projection is the window's answer and nothing else (child.mjs, `windowed`), so a row that only a read after the window
+ * could tell is not a hit.
+ * @param {{ truth: { ids: string[] } | undefined, candidate: { ids: string[] }, counts: Record<string, number>, ledgerOk: boolean, lacks: string[] }} input
  * @returns {boolean}
  */
-export function deliveredOf({ truth, candidate, counts }) {
-  if (!truth || truth.ids.length === 0) return false;
+export function deliveredOf({ truth, candidate, counts, ledgerOk, lacks }) {
+  if (!truth || truth.ids.length === 0 || !ledgerOk || lacks.length > 0) return false;
   const wanted = new Set(truth.ids);
   const hits = candidate.ids.filter((id) => wanted.has(id)).length;
   return hits > 0 && (counts.new_dropped ?? 0) === 0 && (counts.both_missed ?? 0) === 0;
@@ -374,7 +430,7 @@ const cell = (/** @type {Cell["state"]} */ state, /** @type {string} */ reason, 
 /**
  * Decides one case on one tier from the two runs of each build. A cell is exactly one of compared, no_equivalent,
  * excluded or pending, and a missing run is never a quiet pass.
- * @param {{ anchor: Array<Run | undefined>, candidate: Array<Run | undefined>, classifyPair: (anchor: Run, candidate: Run) => { counts: Record<string, number>, forbidden: number }, threw?: boolean }} input
+ * @param {{ anchor: Array<Run | undefined>, candidate: Array<Run | undefined>, classifyPair: (anchor: Run, candidate: Run) => { counts: Record<string, number>, problems: string[] }, threw?: boolean }} input
  * @returns {Cell}
  */
 export function judgeCell({ anchor, candidate, classifyPair }) {
@@ -393,6 +449,13 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   if (!a1.contract || !h1.contract) return cell("pending", "error", true);
   if (!sameContract(a1.contract, h1.contract))
     return { ...cell("no_equivalent", "contract_differs"), gap: contractGap(a1.contract, h1.contract) };
+  // The same request answered with fewer fields is not the same contract: the cell lists each field the candidate lacks.
+  const lacks = a1.leaves && h1.leaves ? lacksOf(a1.leaves, h1.leaves) : [];
+  if (lacks.length > 0)
+    return {
+      ...cell("no_equivalent", "contract_differs"),
+      gap: `the candidate's answer lacks ${lacks.length} field(s) of the anchor's: ${lacks.join(", ")}`,
+    };
   if (all.some((run) => (run.uncounted ?? []).length > 0 || !run.vector))
     return {
       ...cell("pending", "uncounted"),
@@ -403,9 +466,11 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
     [h1, h2],
   ].map(([x, y]) => !sameVector(/** @type {Vector} */ (x.vector), /** @type {Vector} */ (y.vector)));
   if (unstable[0] || unstable[1]) return cell("pending", "unstable", unstable[1]);
-  if (!a1.projection || !h1.projection) return cell("pending", "error", true);
-  const { counts, forbidden } = classifyPair(a1, h1);
-  if (forbidden > 0) return { ...cell("pending", "result", true), counts };
+  if (!a1.projection || !h1.projection || !a1.leaves || !h1.leaves) return cell("pending", "error", true);
+  // The ledger's judgement (classify.mjs, `judge`) is the one the Equivalence mode gives: a forbidden class, or a class whose
+  // count is not the ledger's exact (or allowed) count for the tier, is a result the candidate must not give.
+  const { counts, problems } = classifyPair(a1, h1);
+  if (problems.length > 0) return { ...cell("pending", "result", true), counts, gap: problems.join(", ") };
   // Two empty answers prove nothing, unless the truth holds the row and both missed it (the appliesTo window tail): then
   // what each build spent to miss it is the evidence.
   const missedBoth = (counts.both_missed ?? 0) + (counts.marker_added ?? 0) > 0;
@@ -418,7 +483,7 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   const down = values.some((value) => value < 0);
   const up = values.some((value) => value > 0);
   return {
-    delivered: deliveredOf({ truth: a1.truth, candidate: h1.projection, counts }),
+    delivered: deliveredOf({ truth: a1.truth, candidate: h1.projection, counts, ledgerOk: true, lacks }),
     ...cell("compared", "none"),
     direction: down && up ? "mixed" : down ? "down" : up ? "up" : "same",
     delta,

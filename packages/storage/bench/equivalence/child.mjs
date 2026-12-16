@@ -310,6 +310,7 @@ async function endpointMeasure() {
       wallMs: measured.wallMs,
       open: endedOpen(recorder.trace),
       projection: sealed(windowed(measured.value)),
+      leaves: recorder.leaves(),
       ...(truth ? { truth } : {}),
     };
   } finally {

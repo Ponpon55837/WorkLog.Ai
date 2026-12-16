@@ -14,6 +14,8 @@ import {
   gateCalibration,
   gridOf,
   judgeCell,
+  lacksOf,
+  leafPathsOf,
   measureWindow,
   endedOpen,
   recordCalls,
@@ -24,6 +26,7 @@ import {
   upReasonOf,
   vectorOf,
 } from "../../packages/storage/bench/equivalence/endpoint.mjs";
+import { CLASSES, judge as ledgerJudge } from "../../packages/storage/bench/equivalence/classify.mjs";
 import { CASES, settled, windowed } from "../../packages/storage/bench/equivalence/cases.mjs";
 import {
   coverageDifference,
@@ -366,8 +369,9 @@ describe("judging one cell", () => {
     contract,
     wallMs: 5,
     projection: { ids },
+    leaves: ["m id", "m name"],
   });
-  const pair = (counts: Record<string, number> = {}, forbidden = 0) => ({ counts, forbidden });
+  const pair = (counts: Record<string, number> = {}, problems: string[] = []) => ({ counts, problems });
   const judge = (
     anchor: Array<ReturnType<typeof run> | Record<string, unknown> | undefined>,
     candidate: Array<ReturnType<typeof run> | Record<string, unknown> | undefined>,
@@ -393,7 +397,7 @@ describe("judging one cell", () => {
     const cell = judge(
       [run(a), run(a)],
       [run({ ...a, executions: 1 }), run({ ...a, executions: 1 })],
-      pair({ new_dropped: 2 }, 2),
+      pair({ new_dropped: 2 }, ["forbidden:new_dropped"]),
     );
     expect(cell).toMatchObject({ state: "pending", reason: "result", red: true });
   });
@@ -586,7 +590,13 @@ describe("the grid", () => {
 
   it("does not prove a Down from a tier where both builds missed the truth row (RT H1: W both_missed + S equal)", () => {
     const truth = { ids: ["k"] };
-    const missedBoth = deliveredOf({ truth, candidate: { ids: [] }, counts: { both_missed: 1, marker_added: 1 } });
+    const missedBoth = deliveredOf({
+      truth,
+      candidate: { ids: [] },
+      counts: { both_missed: 1, marker_added: 1 },
+      ledgerOk: true,
+      lacks: [],
+    });
     expect(missedBoth).toBe(false);
     const rows = [
       { name: "appliesTo", tier: "W", cell: { ...compared, direction: "down", delivered: missedBoth } as const },
@@ -596,8 +606,24 @@ describe("the grid", () => {
   });
 });
 
-describe("delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0 (boundary table)", () => {
-  const table: Array<[string, { truth?: string[]; candidate: string[]; counts?: Record<string, number> }, boolean]> = [
+describe("delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0 ∧ judge.ok ∧ fields_a ⊆ fields_h (boundary table)", () => {
+  const table: Array<
+    [
+      string,
+      { truth?: string[]; candidate: string[]; counts?: Record<string, number>; ledgerOk?: boolean; lacks?: string[] },
+      boolean,
+    ]
+  > = [
+    [
+      "the ledger does not allow what the cell found (RT3 M1: old_dropped where the exact is {})",
+      { truth: ["a"], candidate: ["a"], counts: { old_dropped: 1 }, ledgerOk: false },
+      false,
+    ],
+    [
+      "the candidate's answer lacks a field of the anchor's (RT3 H1)",
+      { truth: ["a"], candidate: ["a"], lacks: ["m pageInfo.total"] },
+      false,
+    ],
     ["no truth at all", { truth: undefined, candidate: ["a"] }, false],
     ["empty truth", { truth: [], candidate: ["a"] }, false],
     [
@@ -635,6 +661,8 @@ describe("delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 
           truth: input.truth === undefined ? undefined : { ids: input.truth },
           candidate: { ids: input.candidate },
           counts: input.counts ?? {},
+          ledgerOk: input.ledgerOk ?? true,
+          lacks: input.lacks ?? [],
         }),
       ).toBe(expected);
     });
@@ -646,12 +674,13 @@ describe("delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 
       vector,
       contract,
       projection: { ids: [] as string[] },
+      leaves: [] as string[],
       truth: { ids: ["k"] },
     });
     const cell = judgeCell({
       anchor: [run(v), run(v)],
       candidate: [run({ executions: 5, rows: 1 }), run({ executions: 5, rows: 1 })],
-      classifyPair: () => ({ counts: { both_missed: 1, marker_added: 1 }, forbidden: 0 }),
+      classifyPair: () => ({ counts: { both_missed: 1, marker_added: 1 }, problems: [] }),
     });
     expect(cell).toMatchObject({ state: "compared", direction: "down", delivered: false });
   });
@@ -963,5 +992,189 @@ describe("the coverage table is checked against the code (RT2 M3)", () => {
     };
     const result = caseCalls({ source: "", cases: [entry as never] });
     expect([...(result.get("c") ?? [])]).toEqual(["candidate(;)"]);
+  });
+});
+
+describe("the fields of an answer: fields_a ⊆ fields_h or the cell is contract_differs (RT3 H1, boundary table)", () => {
+  const table: Array<[string, unknown, string[]]> = [
+    ["an empty answer has no field", {}, []],
+    ["an empty array holds no leaf", { rows: [] }, []],
+    ["a null field is a field", { total: null, name: "x" }, ["name", "total"]],
+    ["an undefined field is not on the wire", { total: undefined, name: "x" }, ["name"]],
+    ["rows of one shape are one path, however many come back", { rows: [{ id: 1 }, { id: 2 }, { id: 3 }] }, ["id"]],
+    ["a leaf outside every array keeps its whole path", { page: { info: { total: 3 } } }, ["page.info.total"]],
+    [
+      "nested arrays keep what follows the last one",
+      { versions: [{ sections: [{ content: "a" }, { content: "b" }], id: 1 }] },
+      ["content", "id"],
+    ],
+    ["an array of scalars is a leaf of its own", { tags: ["a", "b"] }, ["tags[]"]],
+    [
+      "an array of scalars inside rows is named by its own array, not by the list that holds the rows",
+      { history: { items: [{ changedFields: ["a"] }, { changedFields: ["b", "c"] }] } },
+      ["changedFields[]"],
+    ],
+    [
+      "the list that moves under an envelope is the same field",
+      { history: { items: [{ after: { id: 1 } }] } },
+      ["after.id"],
+    ],
+  ];
+  for (const [name, value, expected] of table)
+    it(name, () => {
+      expect(leafPathsOf(value)).toEqual(expected);
+    });
+
+  it("is the same fields for history[] and history.items[], but not for a field that went away", () => {
+    expect(leafPathsOf({ history: [{ changedFields: ["a"] }] })).toEqual(
+      leafPathsOf({ history: { items: [{ changedFields: ["b"] }] } }),
+    );
+    expect(leafPathsOf({ history: [{ after: { id: 1 } }] })).toEqual(
+      leafPathsOf({ history: { items: [{ after: { id: 9 } }] } }),
+    );
+    expect(
+      lacksOf(leafPathsOf({ pageInfo: { total: 1 }, rows: [{ id: 1 }] }), leafPathsOf({ rows: [{ id: 1 }] })),
+    ).toEqual(["pageInfo.total"]);
+  });
+
+  const contract = { input: "i", first: "m|once||", methods: { m: "once||" } };
+  const v = { executions: 10, rows: 8 };
+  const run = (leaves: string[], vector: Record<string, number> = v, ids = ["a"]) => ({
+    vector,
+    contract,
+    wallMs: 1,
+    projection: { ids },
+    leaves,
+  });
+  const cellOf = (anchor: string[], candidate: string[], candidateVector = v) =>
+    judgeCell({
+      anchor: [run(anchor), run(anchor)],
+      candidate: [run(candidate, candidateVector), run(candidate, candidateVector)],
+      classifyPair: () => ({ counts: {}, problems: [] }),
+    });
+
+  it("a candidate with fewer fields is contract_differs, however little work it did, and every missing path is listed", () => {
+    const cell = cellOf(["m page.id", "m page.title", "m versionCount", "m id"], ["m id"], { executions: 1, rows: 1 });
+    expect(cell).toMatchObject({ state: "no_equivalent", reason: "contract_differs", red: false });
+    expect(cell.gap).toContain("lacks 3 field(s)");
+    for (const path of ["m page.id", "m page.title", "m versionCount"]) expect(cell.gap).toContain(path);
+  });
+
+  it("the same rule decides a search that lost pageInfo.total, with no case named", () => {
+    const anchor = ["searchKnowledgeForAgent pageInfo.total", "searchKnowledgeForAgent id"];
+    const cell = cellOf(anchor, ["searchKnowledgeForAgent id"]);
+    expect(cell).toMatchObject({ state: "no_equivalent", reason: "contract_differs" });
+    expect(cell.gap).toContain("searchKnowledgeForAgent pageInfo.total");
+    expect(
+      readFileSync(
+        fileURLToPath(new URL("../../packages/storage/bench/equivalence/endpoint.mjs", import.meta.url)),
+        "utf8",
+      ),
+    ).not.toMatch(/searchKnowledgeForAgent|listKnowledgePageVersions|knowledgePage\.versions|versionCount/);
+  });
+
+  it("a candidate with extra fields, and one with the same fields, is compared and delivers", () => {
+    expect(cellOf(["m id"], ["m id", "m completeness.state"], { executions: 1, rows: 1 })).toMatchObject({
+      state: "compared",
+      direction: "down",
+    });
+    expect(cellOf(["m id"], ["m id"])).toMatchObject({ state: "compared", direction: "same" });
+  });
+
+  it("two empty answers have nothing to lack and stay missing evidence (empty)", () => {
+    const cell = judgeCell({
+      anchor: [{ ...run([], v, []) }, { ...run([], v, []) }],
+      candidate: [{ ...run([], v, []) }, { ...run([], v, []) }],
+      classifyPair: () => ({ counts: {}, problems: [] }),
+    });
+    expect(cell).toMatchObject({ state: "pending", reason: "empty", red: false });
+  });
+
+  it("a field the anchor has as null is lacking when the candidate drops it, and kept when the candidate fills it", () => {
+    expect(cellOf(["m total"], ["m other"])).toMatchObject({ reason: "contract_differs" });
+    expect(cellOf(["m total"], ["m total"])).toMatchObject({ state: "compared" });
+  });
+
+  it("a candidate that reads with no statement at all is compared, and a Down", () => {
+    expect(cellOf(["m id"], ["m id"], { executions: 0, rows: 0 })).toMatchObject({
+      state: "compared",
+      direction: "down",
+    });
+  });
+
+  it("a run that has no fields is a harness error, not a pass", () => {
+    const cell = judgeCell({
+      anchor: [
+        { ...run(["m id"]), leaves: undefined },
+        { ...run(["m id"]), leaves: undefined },
+      ],
+      candidate: [run(["m id"]), run(["m id"])],
+      classifyPair: () => ({ counts: {}, problems: [] }),
+    });
+    expect(cell).toMatchObject({ state: "pending", reason: "error", red: true });
+  });
+
+  it("records the fields of every answer a method gave, a promise included", async () => {
+    class Reader {
+      list() {
+        return { rows: [{ id: 1, name: null }], pageInfo: { total: 1 } };
+      }
+      async later() {
+        return { rows: [{ id: 2 }], cursor: "c" };
+      }
+    }
+    const recorder = recordCalls(new Reader());
+    recorder.store.list();
+    await recorder.store.later();
+    expect(recorder.leaves()).toEqual(["later cursor", "later id", "list id", "list name", "list pageInfo.total"]);
+  });
+});
+
+describe("the ledger's judgement is the endpoint's own (RT3 M1)", () => {
+  const contract = { input: "i", first: "m|once||", methods: { m: "once||" } };
+  const v = { executions: 10, rows: 8 };
+  const run = (vector: Record<string, number>) => ({
+    vector,
+    contract,
+    wallMs: 1,
+    projection: { ids: ["a"] },
+    leaves: ["m id"],
+    truth: { ids: ["a"] },
+  });
+  const cellWith = (found: Record<string, number>, entry: object | undefined, tier: string) => {
+    const counts = { ...Object.fromEntries(CLASSES.map((name) => [name, 0])), ...found };
+    return judgeCell({
+      anchor: [run(v), run(v)],
+      candidate: [run({ executions: 2, rows: 1 }), run({ executions: 2, rows: 1 })],
+      classifyPair: () => ({ counts, problems: ledgerJudge({ counts, entry, tier, real: false } as never).problems }),
+    });
+  };
+
+  it("a silent window cut (marker_added where the ledger's exact says none) is red, not a Down", () => {
+    const cell = cellWith({ marker_added: 1 }, { exact: { W: {} } }, "W");
+    expect(cell).toMatchObject({ state: "pending", reason: "result", red: true });
+    expect(cell.gap).toBe("count:marker_added:0:1");
+  });
+
+  it("an old_dropped the ledger does not allow (exact S is {}) is red and does not deliver", () => {
+    const cell = cellWith({ old_dropped: 1 }, { exact: { S: {} } }, "S");
+    expect(cell).toMatchObject({ state: "pending", reason: "result", red: true });
+    expect(cell.delivered).toBeUndefined();
+  });
+
+  it("the count the ledger lists is passed and delivers; a count that is missing is red too", () => {
+    expect(cellWith({ old_dropped: 1 }, { exact: { S: { old_dropped: 1 } } }, "S")).toMatchObject({
+      state: "compared",
+      delivered: true,
+    });
+    expect(cellWith({}, { exact: { S: { old_dropped: 1 } } }, "S")).toMatchObject({ reason: "result", red: true });
+  });
+
+  it("an entry with no exact for the tier means an empty exact, and a forbidden class is red whatever the ledger says", () => {
+    expect(cellWith({}, undefined, "S")).toMatchObject({ state: "compared" });
+    expect(cellWith({ new_dropped: 1 }, { allowed: ["new_dropped"] }, "S")).toMatchObject({
+      reason: "result",
+      red: true,
+    });
   });
 });

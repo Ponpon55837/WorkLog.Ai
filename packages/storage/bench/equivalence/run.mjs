@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { classify, FORBIDDEN_CLASSES, judge } from "./classify.mjs";
+import { classify, judge } from "./classify.mjs";
 import {
   calibrationOf,
   COMPONENTS,
@@ -374,8 +374,9 @@ function sameData(a, b) {
 /**
  * One tier of the endpoint mode. The anchor seeds one source, which is sealed after a checkpoint; the candidate upgrades
  * a byte-equal copy of it through its own open and the upgraded file is sealed. Every case then runs on each build in two
- * new processes on two new copies, once each, unwarmed. Cost, for C comparable cells: 4C child processes, 4C copies of
- * a snapshot, plus 1 upgrade child and 1 truth query per case on the anchor side.
+ * new processes on two new copies, once each, unwarmed, and each compared cell is calibrated once per build. Cost, for C
+ * comparable cells: 4C measuring and 2C calibrating child processes (6C), 6C copies of a snapshot, plus 1 upgrade child and
+ * 1 truth query per case on the anchor side.
  * @param {string} tier
  * @param {string} baseRoot
  */
@@ -465,6 +466,7 @@ async function runEndpointTier(tier, baseRoot) {
     /** @type {Map<string, import("./endpoint.mjs").Cell>} */
     const cells = new Map();
     const names = selectCases(options.caseFilter).map((entry) => entry.name);
+    const ledger = loadLedger();
     let drift = 0;
     /** @type {Array<{ name: string, side: string } & ReturnType<typeof calibrationOf>>} */
     const calibration = [];
@@ -484,7 +486,7 @@ async function runEndpointTier(tier, baseRoot) {
           judgeCell({
             anchor: [none, none],
             candidate: [none, none],
-            classifyPair: () => ({ counts: {}, forbidden: 0 }),
+            classifyPair: () => ({ counts: {}, problems: [] }),
           }),
         );
         continue;
@@ -528,7 +530,7 @@ async function runEndpointTier(tier, baseRoot) {
             truth: a.truth,
             compare: entry.compare,
           });
-          return { counts, forbidden: FORBIDDEN_CLASSES.reduce((sum, name) => sum + counts[name], 0) };
+          return { counts, problems: judge({ counts, entry: ledger[entry.name], tier, real: false }).problems };
         },
       });
       cells.set(key, judged);
