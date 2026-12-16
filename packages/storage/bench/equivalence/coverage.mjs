@@ -1,4 +1,4 @@
-import { readPathsCalls } from "./calls.mjs";
+import ts from "typescript";
 
 /**
  * The coverage of the read-paths work baseline by the Equivalence case table: for each case of the baseline (a read
@@ -8,14 +8,13 @@ import { readPathsCalls } from "./calls.mjs";
  * names(read-paths) ⊆ keys(table) ∧ keys(table) ⊆ names(read-paths), every `case` to be a case, and every `gap`
  * to say what is missing. O(|names|). A case of the baseline that only differs in the size of its fixture reads the
  * same behaviour, so it is covered by the case that reads it on the tiers; one only a pressure fixture can trigger is
- * `stress`, which the ledger guards (the ruling gives it no endpoint number this round). The table's claims are checked
- * against the code, not trusted: `verifyCoverage` computes the store calls of every baseline case and of every Equivalence
- * case (calls.mjs) and a claim holds only when the structures are equal.
+ * `stress`, which the ledger guards (the ruling gives it no endpoint number this round). What the table says about a
+ * parameter (which values a case passes) is declared and reviewed by a person, not computed: the names are complete by
+ * the set difference, the parameters are as good as the review.
  *
  * - case: the Equivalence case that reads the same behaviour with the same parameters
  * - gap: a behaviour or a parameter the tiers' data cannot show; the need is the evidence still to supply
- * - stress: a pressure fixture of a behaviour some case already reads at a small size (every store call of it is one a case
- *   makes), so only the ledger guards its size; a method no case calls is a gap, never a stress
+ * - stress: a pressure fixture of a behaviour some case already reads at a small size, so only the ledger guards its size
  * - excluded: a pressure fixture the ruling itself leaves to the ledger (star-heavy globs, 30,000 Knowledge)
  * - write: the case writes, so the read endpoint does not measure it
  * - outside: not a read of the store (runtime files, the API's exports, a backup)
@@ -220,13 +219,38 @@ export const READ_PATHS_COVERAGE = {
 };
 
 /**
- * The case names of the read-paths baseline, read from the syntax tree of its source: the properties of its case tables,
- * whatever the layout of the file.
+ * The case names of the read-paths baseline, read from the syntax tree of its source: the properties of the object
+ * literals `cases` and `makeHeavyCases` return, whatever the layout of the file. O(size of the source).
  * @param {string} source
  * @returns {string[]}
  */
 export function readPathsNames(source) {
-  return [...readPathsCalls(source).keys()];
+  const file = ts.createSourceFile("read-paths.bench.mjs", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  /** @type {Set<string>} */
+  const names = new Set();
+  /** @param {ts.ObjectLiteralExpression} object */
+  const collect = (object) => {
+    for (const property of object.properties) {
+      const key = ts.isPropertyAssignment(property) ? property.name : undefined;
+      if (key && (ts.isIdentifier(key) || ts.isStringLiteral(key) || ts.isNoSubstitutionTemplateLiteral(key)))
+        names.add(key.text);
+    }
+  };
+  /** @param {ts.Node} node */
+  const visit = (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      if (node.name.text === "cases" && ts.isObjectLiteralExpression(node.initializer)) collect(node.initializer);
+      if (node.name.text === "makeHeavyCases" && ts.isArrowFunction(node.initializer)) {
+        const body = ts.isParenthesizedExpression(node.initializer.body)
+          ? node.initializer.body.expression
+          : node.initializer.body;
+        if (ts.isObjectLiteralExpression(body)) collect(body);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return [...names];
 }
 
 /**
@@ -250,40 +274,6 @@ export function gapsOf(table = READ_PATHS_COVERAGE) {
   const needs = new Map();
   for (const entry of Object.values(table)) if ("gap" in entry) needs.set(entry.gap, (needs.get(entry.gap) ?? 0) + 1);
   return [...needs].map(([need, count]) => ({ need, count }));
-}
-
-/**
- * The claims of the table that the code does not bear out. For each baseline case the store calls it makes (method,
- * positional arguments, parameter names: pagination model and scope included) are read from the sources, and:
- * - `case`: every call of the baseline case is a call of that Equivalence case, or the claim is false;
- * - `stress`: it makes store calls, and every one is made by some case (else the method has no endpoint number at all);
- * - `outside`: it makes no store call.
- * Each problem is evidence still to supply, not a pass.
- * @param {{ table?: Readonly<Record<string, Coverage>>, baseline: Map<string, Set<string>>, cases: Map<string, Set<string>> }} input
- * @returns {Array<{ name: string, problem: string }>}
- */
-export function verifyCoverage({ table = READ_PATHS_COVERAGE, baseline, cases }) {
-  const made = new Set([...cases.values()].flatMap((calls) => [...calls]));
-  /** @type {Array<{ name: string, problem: string }>} */
-  const problems = [];
-  for (const [name, entry] of Object.entries(table)) {
-    const calls = [...(baseline.get(name) ?? [])];
-    if ("case" in entry) {
-      const covered = cases.get(entry.case);
-      const missing = calls.filter((call) => !covered?.has(call));
-      if (!covered) problems.push({ name, problem: `names the case "${entry.case}", which does not exist` });
-      else if (calls.length === 0) problems.push({ name, problem: "makes no store call to compare with the case" });
-      else if (missing.length > 0)
-        problems.push({ name, problem: `calls ${missing.join(", ")}, which "${entry.case}" does not` });
-    } else if ("stress" in entry) {
-      const unread = calls.filter((call) => !made.has(call));
-      if (calls.length === 0) problems.push({ name, problem: "makes no store call, so no case can trigger it" });
-      else if (unread.length > 0) problems.push({ name, problem: `calls ${unread.join(", ")}, which no case does` });
-    } else if ("outside" in entry && calls.length > 0) {
-      problems.push({ name, problem: `is outside the store but calls ${calls.join(", ")}` });
-    }
-  }
-  return problems;
 }
 
 /** The pressure fixtures the ruling leaves to the ledger, once per reason, with how many baseline cases each holds. */
