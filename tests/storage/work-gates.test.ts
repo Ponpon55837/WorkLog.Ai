@@ -36,6 +36,7 @@ import {
   toleranceBand,
   toleranceOf,
   LEDGER_FILES,
+  MEASURED_WITH,
   recordCeilingMoves,
   updateLedger,
   workGrowth,
@@ -99,7 +100,14 @@ const ledgerOf = (cases: Record<string, unknown[]>) =>
     "(fixture)": [event({ fixture: "0".repeat(32), sessions: 5000 })],
     ...cases,
   }) as Ledger;
+/** The engine of a run in these tests: the Node that runs them, which `ledgerOf` also records as its `(measuredWith)`. */
 const engine = { node: process.version, sqlite: process.versions.sqlite! };
+/**
+ * The engine of a run against the real ledger is the one the real ledger was measured with: engine = B((measuredWith)).
+ * Taking `process.version` there would pass only on the one Node the ledger names (RT7-M1, CI run on Node 26.13.1 and
+ * 24.22.3); `engine` above is for ledgers built by `ledgerOf`, whose `(measuredWith)` is the running Node.
+ */
+const ledgerEngine = fold(MEASURED_WITH, realLedger[MEASURED_WITH]).values as { node: string; sqlite: string };
 
 describe("work ledger (R1, both directions)", () => {
   const ledger = ledgerOf({
@@ -758,7 +766,11 @@ describe("B is defined for every sequence of every ledger file", () => {
       cases[name]!.push(tombstone);
       expect(baseline!.problems(cases), name).toEqual([expect.stringContaining(`${name}: retired, but B must hold`)]);
       // RT5-L6: the write tool reads the same table: it refuses to append that tombstone, instead of writing a red file.
-      const refused = updateLedger(realLedger, {}, { clock, engine, retire: [name], reason: "gone", issue });
+      const refused = updateLedger(
+        realLedger,
+        {},
+        { clock, engine: ledgerEngine, retire: [name], reason: "gone", issue },
+      );
       expect(refused.refusals, name).toEqual([`--retire "${name}": not a case of the ledger`]);
     }
     const entry = { gate: "growth", excuse: [...excuse, tombstone], at: { L: good } };
@@ -792,7 +804,7 @@ describe("B is defined for every sequence of every ledger file", () => {
         configurable: true,
         writable: true,
       });
-      const retired = updateLedger(ledger, {}, { clock, engine, retire: [name], reason: "gone", issue });
+      const retired = updateLedger(ledger, {}, { clock, engine: ledgerEngine, retire: [name], reason: "gone", issue });
       expect(retired.refusals, name).toEqual([]);
       expect(Object.getOwnPropertyDescriptor(retired.ledger, name)?.value, name).toHaveLength(good.length + 1);
     }
@@ -800,14 +812,18 @@ describe("B is defined for every sequence of every ledger file", () => {
 
   it("a name that is in no ledger is refused as not a case, never a TypeError", () => {
     for (const name of ["constructor", "hasOwnProperty", "toString", "excuse"]) {
-      const refused = updateLedger(realLedger, {}, { clock, engine, retire: [name], reason: "gone", issue });
+      const refused = updateLedger(
+        realLedger,
+        {},
+        { clock, engine: ledgerEngine, retire: [name], reason: "gone", issue },
+      );
       expect(refused.refusals, name).toEqual([`--retire "${name}": not a case of the ledger`]);
     }
   });
 
   it("a measured case with an Object.prototype name gets its first event, and the ledger has its own entry for it", () => {
     const measured = { constructor: { executions: 3 } } as never;
-    const written = updateLedger(realLedger, measured, { clock, engine, reason: "first", issue });
+    const written = updateLedger(realLedger, measured, { clock, engine: ledgerEngine, reason: "first", issue });
     expect(written.refusals).toEqual([]);
     expect(Object.getOwnPropertyDescriptor(written.ledger, "constructor")?.value).toHaveLength(1);
   });
