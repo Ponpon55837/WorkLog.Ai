@@ -20,12 +20,15 @@ export const COMPONENTS = [
 
 /**
  * The components that decide a direction or an Up: each has a second source that counts it apart from the probe (the
- * independent counter of child.mjs: statement wrappers, `total_changes()`, the FTS5 segment count), and the two are equal
- * on the cell or the cell is not evidence (`calibrationOf`). The others are listed and decide nothing: `sortedRows` is a
- * plan estimate, `aggregatedRows` is computed from the plan and `appliesToUnits` from the build's own budget probe, and
- * nothing counts either of the two apart from the probe that reports it.
+ * independent counter of child.mjs: its own statement wrappers and `total_changes()`; it imports nothing the probe or the
+ * baseline's counters are made of), and the two are equal on the cell or the cell is not evidence (`calibrationOf`). What
+ * the calibration verifies is the aggregation of the probe's wrappers: `vmSteps` and `changes` read the same SQLite
+ * counters on both sides, so SQLite itself is not checked. The others are listed and decide nothing: `sortedRows` is a plan
+ * estimate, `aggregatedRows` is computed from the plan, `appliesToUnits` comes from the build's own budget probe, and
+ * `ftsSegments` is read by one function (work-baseline.mjs, `ftsSegments`) that the probe's vector and any second count
+ * would both call, so nothing counts it apart from the probe that reports it.
  */
-export const DIRECTIONAL = ["executions", "rows", "bytes", "vmSteps", "changes", "ftsSegments"];
+export const DIRECTIONAL = ["executions", "rows", "bytes", "vmSteps", "changes"];
 
 export const STATES = ["compared", "no_equivalent", "excluded", "pending"];
 
@@ -269,15 +272,15 @@ export function sameContract(a, b) {
 
 /**
  * The calibration of one cell on one build: the count of an independent counter (child.mjs, `endpointCalibrate`) set against
- * the probe's vector of the same cell, for every component that decides a direction. They are equal on each, and the read
- * ran some statement, or the probe is not to be believed on this build and nothing it counted is evidence.
+ * the probe's vector of the same cell, for every component that decides a direction: counted[c] = probe[c] for each, or the
+ * probe is not to be believed on this build and nothing it counted is evidence. Zero equals zero: a candidate that reads
+ * without a statement is a valid answer, not a failed calibration.
  * @param {{ counted?: Vector, vector?: Vector }} input
  * @returns {{ equal: boolean, counted?: Vector, probe?: Vector, differing: string[] }}
  */
 export function calibrationOf({ counted, vector }) {
   if (!counted || !vector) return { equal: false, counted, differing: ["missing"] };
   const differing = DIRECTIONAL.filter((name) => counted[name] !== vector[name]);
-  if ((counted.executions ?? 0) === 0) differing.unshift("executions is zero");
   return {
     equal: differing.length === 0,
     counted,

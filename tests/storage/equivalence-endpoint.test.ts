@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   calibrationOf,
+  COMPONENTS,
   contractOf,
   deliveredOf,
   deltaOf,
@@ -137,13 +138,15 @@ describe("the endpoint window counts the work of the read, and only that", () =>
 describe("the calibration of the probe", () => {
   const counted = { executions: 36, rows: 570 };
 
-  it("believes the probe only when an independent count of the same case equals it and is not zero", () => {
+  it("believes the probe only when an independent count of the same case equals it, zero included", () => {
     expect(calibrationOf({ counted, vector: { executions: 36, rows: 570 } }).equal).toBe(true);
     // A probe that drops executions, or rows, or has nothing to say, is not to be believed.
     expect(calibrationOf({ counted, vector: { executions: 32, rows: 570 } }).equal).toBe(false);
     expect(calibrationOf({ counted, vector: { executions: 36, rows: 500 } }).equal).toBe(false);
     expect(calibrationOf({ counted, vector: undefined }).equal).toBe(false);
-    expect(calibrationOf({ counted: { executions: 0, rows: 0 }, vector: { executions: 0, rows: 0 } }).equal).toBe(
+    // A candidate may read without one statement (a cached answer): 0 = 0 is equal, not a failed calibration (RT3 L5).
+    expect(calibrationOf({ counted: { executions: 0, rows: 0 }, vector: { executions: 0, rows: 0 } }).equal).toBe(true);
+    expect(calibrationOf({ counted: { executions: 0, rows: 0 }, vector: { executions: 1, rows: 0 } }).equal).toBe(
       false,
     );
   });
@@ -161,7 +164,8 @@ describe("the calibration of the probe", () => {
       false,
       ["changes"],
     ],
-    ["ftsSegments differ", { counted: full, vector: { ...full, ftsSegments: 2 } }, false, ["ftsSegments"]],
+    // ftsSegments is listed and decides nothing (RT3 M2), so a difference in it is not a failed calibration.
+    ["ftsSegments differ (listed only)", { counted: full, vector: { ...full, ftsSegments: 2 } }, true, []],
     [
       "one statement kind not counted (RT injection B): executions and rows both short",
       { counted: full, vector: { ...full, executions: 30, rows: 500 } },
@@ -181,10 +185,16 @@ describe("the calibration of the probe", () => {
       [],
     ],
     [
-      "no statement ran at all",
+      "no statement ran at all (a zero-SQL candidate)",
       { counted: { executions: 0, rows: 0 }, vector: { executions: 0, rows: 0 } },
+      true,
+      [],
+    ],
+    [
+      "the probe saw a statement the counter did not, on a zero-SQL read",
+      { counted: { executions: 0, rows: 0 }, vector: { executions: 2, rows: 0 } },
       false,
-      ["executions is zero"],
+      ["executions"],
     ],
   ];
   for (const [name, input, equal, differing] of table)
@@ -195,7 +205,31 @@ describe("the calibration of the probe", () => {
     });
 
   it("names the components that decide a direction, and leaves out the ones nothing counts apart from the probe", () => {
-    expect(DIRECTIONAL).toEqual(["executions", "rows", "bytes", "vmSteps", "changes", "ftsSegments"]);
+    expect(DIRECTIONAL).toEqual(["executions", "rows", "bytes", "vmSteps", "changes"]);
+    // ftsSegments is read by the one function both the probe's vector and a second count would call, so it only lists.
+    expect(COMPONENTS).toContain("ftsSegments");
+    expect(DIRECTIONAL).not.toContain("ftsSegments");
+  });
+
+  it("makes the independent counter out of nothing the probe is made of (RT3 M2: a counter that calls the same function is no second source)", () => {
+    const child = readFileSync(
+      fileURLToPath(new URL("../../packages/storage/bench/equivalence/child.mjs", import.meta.url)),
+      "utf8",
+    );
+    const start = child.indexOf("async function endpointCalibrate()");
+    const body = child.slice(start, child.indexOf("\n}\n", start));
+    expect(body.length).toBeGreaterThan(500);
+    for (const shared of [
+      "withProcessReadProbe",
+      "measureWindow",
+      "ftsSegments",
+      "setAppliesToBudgetProbe",
+      "work-baseline",
+    ])
+      expect(body, shared).not.toContain(shared);
+    // and it reports exactly the components that decide a direction
+    for (const name of DIRECTIONAL)
+      expect(body + child.slice(child.indexOf("function installCallCounter")), name).toContain(name);
   });
 
   it("makes every cell of a tier missing evidence, and red, when any calibration failed", () => {

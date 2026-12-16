@@ -407,14 +407,16 @@ function installCallCounter(counted, armed) {
 
 /**
  * The independent count of one cell (docs/testing.md, "端點證明"): the same case on the same snapshot and product, read in
- * a process that has no probe, counted by statement wrappers, `total_changes()` and the FTS5 segment count alone. The
- * caller sets each component against what the probe counted for that cell.
+ * a process that has no probe, counted by its own statement wrappers and `total_changes()` alone (it imports nothing the
+ * probe is made of; vmSteps and changes read the same SQLite counters as the probe, so what is checked is the
+ * aggregation of the probe's wrappers, not SQLite). The caller sets each component of `DIRECTIONAL` against what the probe
+ * counted for that cell.
  */
 async function endpointCalibrate() {
   if (role === "truth" || caseNames?.length !== 1 || buildRoot === undefined)
     throw new Error("--endpoint=calibrate needs --role=base|branch, --build and exactly one case in --cases.");
   const [entry] = selectCases(caseNames);
-  /** @type {{ executions: number, rows: number, bytes: number, vmSteps?: number, changes?: number, ftsSegments?: number }} */
+  /** @type {{ executions: number, rows: number, bytes: number, vmSteps?: number, changes?: number }} */
   const counted = { executions: 0, rows: 0, bytes: 0 };
   let armed = false;
   installCallCounter(counted, () => armed);
@@ -432,10 +434,6 @@ async function endpointCalibrate() {
     await entry[role](store, prepared, { db, buildRoot, exhaustive: true });
     armed = false;
     counted.changes = changes() - before;
-    if (counted.changes > 0) {
-      const segments = ftsSegments([db]);
-      if (segments !== undefined) counted.ftsSegments = segments;
-    }
     return { role, case: entry.name, counted };
   } finally {
     store.close();
