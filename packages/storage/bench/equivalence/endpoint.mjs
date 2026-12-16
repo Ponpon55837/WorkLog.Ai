@@ -268,6 +268,23 @@ export function sameContract(a, b) {
 }
 
 /**
+ * The calibration of the probe: the executions and rows of one case that statement wrappers counted in a process with no
+ * probe, set against what the probe counted for the same case. They are equal and not zero, or the probe is not to be
+ * believed on this build, and nothing it counted is evidence.
+ * @param {{ counted?: { executions: number, rows: number }, vector?: Vector }} input
+ * @returns {{ equal: boolean, counted?: { executions: number, rows: number }, probe?: { executions?: number, rows?: number } }}
+ */
+export function calibrationOf({ counted, vector }) {
+  if (!counted || !vector) return { equal: false, counted };
+  const probe = { executions: vector.executions, rows: vector.rows };
+  return {
+    equal: counted.executions > 0 && counted.executions === probe.executions && counted.rows === probe.rows,
+    counted,
+    probe,
+  };
+}
+
+/**
  * What differs between two contracts, field by field, for the report of a cell that cannot be compared.
  * @param {Contract} a
  * @param {Contract} b

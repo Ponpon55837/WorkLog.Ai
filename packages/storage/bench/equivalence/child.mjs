@@ -312,6 +312,72 @@ async function endpointMeasure() {
   }
 }
 
+/** @param {unknown} value @returns {value is Iterable<unknown>} */
+function isIterable(value) {
+  return typeof value === "object" && value !== null && Symbol.iterator in value;
+}
+
+/**
+ * Counts every execution of a statement and the rows it returns, by wrapping the statements themselves, and nothing
+ * else: no probe is installed in the process that uses it, so what it counts is the proof of what the probe counts.
+ * @param {{ executions: number, rows: number }} counted
+ * @param {() => boolean} armed whether a read is running
+ */
+function installCallCounter(counted, armed) {
+  const prepare = DatabaseSync.prototype.prepare;
+  DatabaseSync.prototype.prepare = function patched(sql) {
+    const statement = prepare.call(this, sql);
+    for (const method of ["all", "get", "run", "iterate"]) {
+      /** @type {(...parameters: unknown[]) => unknown} */
+      const original = Reflect.get(statement, method).bind(statement);
+      /** @type {(...parameters: unknown[]) => unknown} */
+      const counting = (...parameters) => {
+        if (!armed()) return original(...parameters);
+        counted.executions += 1;
+        const result = original(...parameters);
+        if (method === "all" && Array.isArray(result)) counted.rows += result.length;
+        if (method === "get" && result !== undefined) counted.rows += 1;
+        if (method !== "iterate" || !isIterable(result)) return result;
+        return (function* () {
+          for (const row of result) {
+            counted.rows += 1;
+            yield row;
+          }
+        })();
+      };
+      Object.defineProperty(statement, method, { value: counting });
+    }
+    return statement;
+  };
+}
+
+/**
+ * The calibration of the probe (docs/testing.md, "端點證明"): the executions and rows of one case counted by statement
+ * wrappers alone, in a process that has no probe. The caller sets them against what the probe counted for the same case.
+ */
+async function endpointCalibrate() {
+  if (role === "truth" || caseNames?.length !== 1 || buildRoot === undefined)
+    throw new Error("--endpoint=calibrate needs --role=base|branch, --build and exactly one case in --cases.");
+  const [entry] = selectCases(caseNames);
+  const counted = { executions: 0, rows: 0 };
+  let armed = false;
+  installCallCounter(counted, () => armed);
+  const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
+  const store = new WorkIntelligenceStore(databasePath);
+  const db = store.databaseHandle ?? store.db;
+  try {
+    const input = entry.select(db);
+    if (input === undefined) return { role, case: entry.name, skipped: true };
+    shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
+    armed = true;
+    await entry[role](store, input, { db, buildRoot, exhaustive: true });
+    armed = false;
+    return { role, case: entry.name, counted };
+  } finally {
+    store.close();
+  }
+}
+
 /**
  * A case's `prepare`, in a process of its own on a copy of the build's snapshot: it makes the product the read is given and
  * leaves the copy as the read must find it. The caller seals both. Nothing here is measured.
@@ -368,8 +434,10 @@ async function main() {
           ? await endpointUpgrade()
           : endpointStep === "prepare"
             ? await endpointPrepare()
-            : undefined;
-    if (result === undefined) throw new Error("--endpoint is measure, upgrade or prepare.");
+            : endpointStep === "calibrate"
+              ? await endpointCalibrate()
+              : undefined;
+    if (result === undefined) throw new Error("--endpoint is measure, upgrade, prepare or calibrate.");
     writeFileSync(outputPath, JSON.stringify(result));
     return;
   }

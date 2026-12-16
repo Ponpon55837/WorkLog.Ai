@@ -5,6 +5,7 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  calibrationOf,
   contractOf,
   deltaOf,
   gridOf,
@@ -113,6 +114,21 @@ describe("the endpoint window counts the work of the read, and only that", () =>
     );
     expect(vector).toMatchObject({ rows: 6, sortedRows: 4, aggregatedRows: 2, appliesToUnits: 3 });
     expect(vector).not.toHaveProperty("vmSteps");
+  });
+});
+
+describe("the calibration of the probe", () => {
+  const counted = { executions: 36, rows: 570 };
+
+  it("believes the probe only when an independent count of the same case equals it and is not zero", () => {
+    expect(calibrationOf({ counted, vector: { executions: 36, rows: 570 } }).equal).toBe(true);
+    // A probe that drops executions, or rows, or has nothing to say, is not to be believed.
+    expect(calibrationOf({ counted, vector: { executions: 32, rows: 570 } }).equal).toBe(false);
+    expect(calibrationOf({ counted, vector: { executions: 36, rows: 500 } }).equal).toBe(false);
+    expect(calibrationOf({ counted, vector: undefined }).equal).toBe(false);
+    expect(calibrationOf({ counted: { executions: 0, rows: 0 }, vector: { executions: 0, rows: 0 } }).equal).toBe(
+      false,
+    );
   });
 });
 
@@ -397,6 +413,9 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
       ["--check"],
     );
     expect(run.status, run.stderr).toBe(0);
+    // The probe is calibrated on each build: its count of one case equals an independent count of it.
+    expect(run.stdout.match(/calibration (anchor|candidate): independent counter/g)).toHaveLength(2);
+    expect(run.stdout).not.toContain("NOT EQUAL");
     expect(run.stdout).toMatch(/recall\s+compared\s+none\s+same/);
     expect(run.stdout).toMatch(/sessions\.list \(cursor, all projects\)\s+no_equivalent\s+contract_differs/);
     expect(run.stdout).toMatch(/outstanding\.selectAll\s+pending\s+write_path/);

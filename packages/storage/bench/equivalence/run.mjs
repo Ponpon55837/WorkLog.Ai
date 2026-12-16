@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { classify, FORBIDDEN_CLASSES, judge } from "./classify.mjs";
 import {
+  calibrationOf,
   COMPONENTS,
   DIRECTIONS,
   EXCLUDED_STRESS,
@@ -319,6 +320,9 @@ async function runSynthetic(tier, baseRoot) {
   }
 }
 
+/** The case the probe is calibrated on: it reads with SQL on every tier. */
+const CALIBRATION_CASE = "recall";
+
 const ENDPOINT_COMPONENT_COLUMNS = COMPONENTS.flatMap((name) => [`${name}_a`, `${name}_h`]);
 const ENDPOINT_WORDS = [...STATES, ...REASONS, ...DIRECTIONS, ...UP_REASONS];
 
@@ -405,6 +409,21 @@ async function runEndpointTier(tier, baseRoot) {
       cases: undefined,
     });
     const candidateSeal = sealSnapshot(upgradePath);
+    // The probe is calibrated on every tier and build: one case counted by statement wrappers in a process with no
+    // probe, and the same case counted by the probe in another, equal and not zero (two processes per build).
+    const calibration = /** @type {const} */ ([
+      ["anchor", "base", baseRoot, anchorSeal],
+      ["candidate", "branch", repositoryRoot, candidateSeal],
+    ]).map(([side, role, root, seal]) => {
+      const counted = spawn(role, root, seal, `calibrate-${side}`, {
+        endpoint: "calibrate",
+        cases: [CALIBRATION_CASE],
+      });
+      const probed = spawn(role, root, seal, `probe-${side}`, { endpoint: "measure", cases: [CALIBRATION_CASE] });
+      rmSync(join(workspace, `calibrate-${side}`), { recursive: true, force: true });
+      rmSync(join(workspace, `probe-${side}`), { recursive: true, force: true });
+      return { side, ...calibrationOf({ counted: counted.counted, vector: probed.vector }) };
+    });
     /**
      * What each build's measuring processes copy and read. A case with a `prepare` gets it done first, in a process of its
      * own on a copy of the build's snapshot: the copy it leaves is sealed again, and the product the read is given is
@@ -514,7 +533,7 @@ async function runEndpointTier(tier, baseRoot) {
         }),
       );
     }
-    return { cells, names, tier, processes, drift };
+    return { cells, names, tier, processes, drift, calibration };
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
@@ -572,6 +591,12 @@ async function runEndpoint(baseRoot) {
     processes += result.processes;
     const grid = gridOf({ cases: result.names, tiers: [tier], cells: result.cells });
     printEndpointTier(grid, tier);
+    for (const { side, equal, counted, probe } of result.calibration) {
+      console.log(
+        `  calibration ${side}: independent counter ${JSON.stringify(counted)}, probe ${JSON.stringify(probe)}${equal ? "" : ": NOT EQUAL, the probe is not to be believed"}`,
+      );
+      if (!equal) failed = true;
+    }
     console.log(formatTotals({ ...grid.tally, red: grid.red, dataDrift: result.drift, processes: result.processes }));
     if (grid.red > 0 || result.drift > 0) failed = true;
     grids.push(...grid.rows);
