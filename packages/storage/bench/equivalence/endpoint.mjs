@@ -53,7 +53,6 @@ export const REASONS = [
 ];
 
 export const DIRECTIONS = ["none", "same", "down", "up", "mixed"];
-export const UP_REASONS = ["none", "unexplained"];
 
 /**
  * @typedef {Partial<Record<(typeof COMPONENTS)[number], number>>} Vector
@@ -306,16 +305,23 @@ export function uncalibratedCells({ cases, tier, failures }) {
 }
 
 /**
- * An Up has no automatic reason. One measurement per build cannot tell what each extra row costs apart from the fixed cost
- * of the read (four unknowns, two observations), so every bound built from the average cost per row picked a wrong
- * direction somewhere (the fixed cost counted as per-row, the anchor's own extra rows as the candidate's). What the cell
- * states is the facts (`facts`: both row counts, old_dropped, old_extra and each component's delta); whether a returned row
- * explains the work is for a person to trace cell by cell.
- * @param {{ delta: Vector }} input
- * @returns {"none" | "unexplained"}
+ * The components that went up and by how much, which is all an Up says: no ratio and no cause. One measurement per build
+ * cannot tell what each extra row costs apart from the fixed cost of the read, so no bound or attribution is computed; why a
+ * component went up is for a person to trace. Components listed in `COMPONENTS` order.
+ * @param {Vector} delta
+ * @returns {Array<[string, number]>}
  */
-export function upReasonOf({ delta }) {
-  return COMPONENTS.some((name) => (delta[name] ?? 0) > 0) ? "unexplained" : "none";
+export function risesOf(delta) {
+  return COMPONENTS.flatMap((name) => ((delta[name] ?? 0) > 0 ? [[name, /** @type {number} */ (delta[name])]] : []));
+}
+
+/**
+ * The components that went down and by how much.
+ * @param {Vector} delta
+ * @returns {Array<[string, number]>}
+ */
+export function fallsOf(delta) {
+  return COMPONENTS.flatMap((name) => ((delta[name] ?? 0) < 0 ? [[name, /** @type {number} */ (delta[name])]] : []));
 }
 
 /**
@@ -327,8 +333,6 @@ export function upReasonOf({ delta }) {
  * @property {Vector} [delta]
  * @property {Vector} [anchor]
  * @property {Vector} [candidate]
- * @property {string} [upReason]
- * @property {{ anchorRows: number, candidateRows: number, oldDropped: number, oldExtra: number }} [facts] what the answers say, with no ratio: the two row counts and what the classification found
  * @property {string} [gap] what kept the cell from being compared, or what the ledger's judgement found
  * @property {{ anchor: boolean, candidate: boolean }} [open] a side's last answer still said more follows
  * @property {{ anchor: number, candidate: number }} [wallMs]
@@ -400,22 +404,14 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   )
     return { ...cell("no_equivalent", "answers_differ"), ...shared };
   const delta = deltaOf(anchorVector, candidateVector);
-  const values = COMPONENTS.flatMap((name) => delta[name] ?? []);
-  const down = values.some((value) => value < 0);
-  const up = values.some((value) => value > 0);
+  const down = fallsOf(delta).length > 0;
+  const up = risesOf(delta).length > 0;
   return {
     ...cell("compared", "none"),
     ...shared,
     hit: h1.projection.ids.length > 0,
     direction: down && up ? "mixed" : down ? "down" : up ? "up" : "same",
     delta,
-    upReason: upReasonOf({ delta }),
-    facts: {
-      anchorRows: a1.projection.ids.length,
-      candidateRows: h1.projection.ids.length,
-      oldDropped: counts.old_dropped ?? 0,
-      oldExtra: counts.old_extra ?? 0,
-    },
   };
 }
 

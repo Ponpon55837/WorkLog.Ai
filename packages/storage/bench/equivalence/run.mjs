@@ -23,9 +23,9 @@ import {
   gridOf,
   judgeCell,
   probeOf,
+  risesOf,
   REASONS,
   STATES,
-  UP_REASONS,
   unprovenDowns,
   uncalibratedCells,
 } from "./endpoint.mjs";
@@ -325,7 +325,7 @@ async function runSynthetic(tier, baseRoot) {
 const PROBE_CASE = "recall";
 
 const ENDPOINT_COMPONENT_COLUMNS = COMPONENTS.flatMap((name) => [`${name}_a`, `${name}_h`]);
-const ENDPOINT_WORDS = [...STATES, ...REASONS, ...DIRECTIONS, ...UP_REASONS];
+const ENDPOINT_WORDS = [...STATES, ...REASONS, ...DIRECTIONS];
 
 /** @param {string} path */
 function sha256Of(path) {
@@ -575,24 +575,19 @@ function printEndpointTier({ rows, tally }, tier) {
   console.log(`\nendpoint tier ${tier}`);
   console.log(
     formatTable({
-      columns: ["state", "reason", "direction", "up_reason"],
-      rows: rows.map(({ name, cell }) => ({
-        name,
-        cells: [cell.state, cell.reason, cell.direction ?? "none", cell.upReason ?? "none"],
-      })),
+      columns: ["state", "reason", "direction"],
+      rows: rows.map(({ name, cell }) => ({ name, cells: [cell.state, cell.reason, cell.direction ?? "none"] })),
       allowedNames: CASES.map((entry) => entry.name),
       words: ENDPOINT_WORDS,
     }),
   );
   for (const { name, cell } of rows) {
     if (cell.gap) console.log(`  ${name}: ${cell.gap}`);
-    // An Up has no automatic reason: what the cell can state is the facts, and the deltas that went up, never a ratio.
-    if (cell.upReason === "unexplained" && cell.facts && cell.delta)
+    // An Up is listed as the components that went up and by how much, with no ratio and no cause.
+    if (cell.delta && risesOf(cell.delta).length > 0)
       console.log(
-        `  ${name}: up, to trace by hand: |ids_a| ${cell.facts.anchorRows}, |ids_h| ${cell.facts.candidateRows}, old_dropped ${cell.facts.oldDropped}, old_extra ${cell.facts.oldExtra}; delta ${COMPONENTS.filter(
-          (component) => (cell.delta?.[component] ?? 0) > 0,
-        )
-          .map((component) => `${component} +${cell.delta?.[component]}`)
+        `  ${name}: up on ${risesOf(cell.delta)
+          .map(([component, rise]) => `${component} +${rise}`)
           .join(", ")}`,
       );
     // The fields the anchor's answer has and the candidate's lacks are listed as a fact. Work that went down on such a cell

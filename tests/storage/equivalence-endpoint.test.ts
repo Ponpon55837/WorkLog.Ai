@@ -22,7 +22,8 @@ import {
   sameVector,
   unprovenDowns,
   uncalibratedCells,
-  upReasonOf,
+  risesOf,
+  fallsOf,
   vectorOf,
 } from "../../packages/storage/bench/equivalence/endpoint.mjs";
 import { CLASSES, judge as ledgerJudge } from "../../packages/storage/bench/equivalence/classify.mjs";
@@ -351,7 +352,7 @@ describe("judging one cell", () => {
 
   it("compares two stable, counted, same-scope builds and says which way the work moved", () => {
     const cell = judge([run(a), run(a)], [run({ ...a, executions: 4 }), run({ ...a, executions: 4 })]);
-    expect(cell).toMatchObject({ state: "compared", direction: "down", red: false, upReason: "none" });
+    expect(cell).toMatchObject({ state: "compared", direction: "down", red: false });
     expect(judge([run(a), run(a)], [run(a), run(a)])).toMatchObject({ direction: "same" });
     expect(
       judge([run(a), run(a)], [run({ ...a, executions: 4, rows: 9 }), run({ ...a, executions: 4, rows: 9 })]),
@@ -425,101 +426,66 @@ describe("judging one cell", () => {
     expect(judge([run(a), run(a)], [run(a), run(a)])).toMatchObject({ state: "compared", hit: true });
   });
 
-  // The bound on an Up was removed (RT2 M4, the advisor's review): one measurement per build cannot separate the fixed cost
-  // of a read from the cost of each row, so every average-cost bound was wrong in some direction. An Up is `unexplained`,
-  // with the facts beside it. Each row of the table is a boundary of a formula that no longer exists; none may be explained.
-  const upTable: Array<
+  it("lists rows that differ with both vectors and no direction, whatever the delta", () => {
+    const huge = { executions: 1_000_000, vmSteps: 50_000_000 };
+    for (const [anchorIds, candidateIds] of [
+      [[], ["x"]],
+      [["a"], ["a", "b", "c"]],
+      [["a", "b"], ["a"]],
+    ] as const) {
+      const cell = judge(
+        [run({ executions: 0, vmSteps: 0 }, [...anchorIds]), run({ executions: 0, vmSteps: 0 }, [...anchorIds])],
+        [run(huge, [...candidateIds]), run(huge, [...candidateIds])],
+        pair({ old_dropped: 1 }),
+      );
+      expect(cell).toMatchObject({
+        state: "no_equivalent",
+        reason: "answers_differ",
+        anchor: { executions: 0 },
+        candidate: huge,
+      });
+      expect(cell).not.toHaveProperty("direction");
+    }
+  });
+
+  it("states an Up on the same rows as the components that went up, with no ratio and no cause", () => {
+    const cell = judge(
+      [run({ executions: 5 }), run({ executions: 5 })],
+      [run({ executions: 10 }), run({ executions: 10 })],
+    );
+    expect(cell).toMatchObject({ state: "compared", direction: "up", delta: { executions: 5 } });
+    expect(Object.keys(cell).join(" ")).not.toMatch(/ratio|perRow|reason.*up|facts|upReason/i);
+  });
+
+  const risesTable: Array<[string, Record<string, number>, Array<[string, number]>, Array<[string, number]>]> = [
+    ["no component moved", { executions: 0, rows: 0 }, [], []],
+    ["an empty delta", {}, [], []],
+    ["one component up", { executions: 1 }, [["executions", 1]], []],
+    ["one component down", { executions: -1 }, [], [["executions", -1]]],
     [
-      string,
-      {
-        anchorIds: string[];
-        candidateIds: string[];
-        counts: Record<string, number>;
-        a: Record<string, number>;
-        h: Record<string, number>;
-      },
-    ]
-  > = [
-    [
-      "empty anchor, a huge Δ",
-      {
-        anchorIds: [],
-        candidateIds: ["x"],
-        counts: { old_dropped: 1 },
-        a: { executions: 0, vmSteps: 0 },
-        h: { executions: 1_000_000, vmSteps: 50_000_000 },
-      },
+      "a plan estimate and appliesToUnits up",
+      { sortedRows: 5, appliesToUnits: 7 },
+      [
+        ["sortedRows", 5],
+        ["appliesToUnits", 7],
+      ],
+      [],
     ],
     [
-      "d = n: every row the candidate returns is one the anchor dropped",
-      {
-        anchorIds: ["a"],
-        candidateIds: ["a", "b", "c"],
-        counts: { old_dropped: 2 },
-        a: { executions: 5 },
-        h: { executions: 7 },
-      },
-    ],
-    [
-      "the anchor has rows of its own (old_extra > 0): 100 against 2",
-      {
-        anchorIds: ["t1", ...Array.from({ length: 99 }, (_, i) => `x${i}`)],
-        candidateIds: ["t1", "t2"],
-        counts: { old_dropped: 1, old_extra: 99 },
-        a: { executions: 100, vmSteps: 10_000 },
-        h: { executions: 199, vmSteps: 19_900 },
-      },
-    ],
-    [
-      "a fixed cost dominates: one row with 5 executions against two rows with 10",
-      {
-        anchorIds: ["a"],
-        candidateIds: ["a", "b"],
-        counts: { old_dropped: 1 },
-        a: { executions: 5 },
-        h: { executions: 10 },
-      },
-    ],
-    [
-      "a single row on both sides, nothing returned more",
-      { anchorIds: ["a"], candidateIds: ["a"], counts: {}, a: { executions: 1 }, h: { executions: 9 } },
+      "mixed, in component order",
+      { appliesToUnits: -2, executions: 3, vmSteps: -1 },
+      [["executions", 3]],
+      [
+        ["vmSteps", -1],
+        ["appliesToUnits", -2],
+      ],
     ],
   ];
-  for (const [name, row] of upTable.slice(0, 4))
-    it(`lists rows that differ with both vectors and no direction: ${name}`, () => {
-      const cell = judge(
-        [run(row.a, row.anchorIds), run(row.a, row.anchorIds)],
-        [run(row.h, row.candidateIds), run(row.h, row.candidateIds)],
-        pair(row.counts),
-      );
-      expect(cell).toMatchObject({ state: "no_equivalent", reason: "answers_differ", anchor: row.a, candidate: row.h });
-      expect(cell).not.toHaveProperty("direction");
+  for (const [name, delta, up, down] of risesTable)
+    it(`risesOf and fallsOf: ${name}`, () => {
+      expect(risesOf(delta)).toEqual(up);
+      expect(fallsOf(delta)).toEqual(down);
     });
-
-  it("leaves an Up unexplained on the same rows, and states the facts without a ratio", () => {
-    const row = upTable[4]?.[1];
-    if (!row) throw new Error("the Up table has a fifth row");
-    const cell = judge(
-      [run(row.a, row.anchorIds), run(row.a, row.anchorIds)],
-      [run(row.h, row.candidateIds), run(row.h, row.candidateIds)],
-      pair(row.counts),
-    );
-    expect(cell).toMatchObject({
-      state: "compared",
-      upReason: "unexplained",
-      facts: { anchorRows: 1, candidateRows: 1, oldDropped: 0, oldExtra: 0 },
-    });
-    expect(JSON.stringify(cell.facts)).not.toMatch(/ratio|perRow|\//);
-  });
-
-  it("names an Up where any measured component went up, and a plan estimate counts like the rest", () => {
-    expect(upReasonOf({ delta: { executions: -1 } })).toBe("none");
-    expect(upReasonOf({ delta: { executions: 0, rows: 0 } })).toBe("none");
-    expect(upReasonOf({ delta: { executions: 1 } })).toBe("unexplained");
-    expect(upReasonOf({ delta: { sortedRows: 5 } })).toBe("unexplained");
-    expect(upReasonOf({ delta: { aggregatedRows: 5 } })).toBe("unexplained");
-    expect(upReasonOf({ delta: { appliesToUnits: 5 } })).toBe("unexplained");
-  });
 
   it("decides a direction on every measured component, appliesToUnits and the plan estimates included", () => {
     const listed = { ...a, aggregatedRows: 100, appliesToUnits: 50, sortedRows: 100, ftsSegments: 4 };
