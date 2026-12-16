@@ -3,6 +3,10 @@
 // somebody made: this table maps each MCP_LAUNCHER_VERSION to the hash of the file it identifies. Editing launcher.ts in
 // any way that changes the emitted bytes (a comment included: tsconfig keeps comments) turns the current row red, and the
 // way to green is to bump MCP_LAUNCHER_VERSION and add a row. The relation is the invariant: hash(launcher.js) = row[version].
+// The comment above MCP_LAUNCHER_VERSION in launcher.ts says it is "bumped only when the launcher protocol with the child
+// changes". That is older than this table and no longer the rule: the version is bumped whenever the emitted bytes change,
+// the protocol or not. The sentence is a byte of launcher.ts (this card must not change one: RT6-M1), so it is left as it is
+// and the next change to launcher.ts, for whatever reason, rewrites it in the same commit (RT7-L7).
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
