@@ -403,11 +403,10 @@ function installCallCounter(counted, armed) {
 }
 
 /**
- * The independent count of one cell (docs/testing.md, "端點證明"): the same case on the same snapshot and product, read in
- * a process that has no probe, counted by its own statement wrappers and `total_changes()` alone (it imports nothing the
- * probe is made of; vmSteps and changes read the same SQLite counters as the probe, so what is checked is the
- * aggregation of the probe's wrappers, not SQLite). The caller sets each component of `DIRECTIONAL` against what the probe
- * counted for that cell.
+ * The independent count of the probe case (docs/testing.md, "端點證明"): the same case on the same snapshot, read in a process
+ * that has no probe, counted by its own statement wrappers and `total_changes()` alone (it imports nothing the probe is made
+ * of; vmSteps and changes read the same SQLite counters as the probe, so what is checked is the aggregation of the probe's
+ * wrappers, not SQLite). The caller sets each component of `COUNTED` against what the probe counted for the same case.
  */
 async function endpointCalibrate() {
   if (role === "truth" || caseNames?.length !== 1 || buildRoot === undefined)

@@ -5,23 +5,24 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  calibrationOf,
   COMPONENTS,
   deliveredOf,
   deltaOf,
-  DIRECTIONAL,
-  gateCalibration,
+  COUNTED,
+  NONZERO,
   gridOf,
   judgeCell,
   lacksOf,
   leafPathsOf,
   measureWindow,
+  probeOf,
   endedOpen,
   recordCalls,
   sameScope,
   saysMoreFollows,
   sameVector,
   unprovenDowns,
+  uncalibratedCells,
   upReasonOf,
   vectorOf,
 } from "../../packages/storage/bench/equivalence/endpoint.mjs";
@@ -129,80 +130,80 @@ describe("the endpoint window counts the work of the read, and only that", () =>
   });
 });
 
-describe("the calibration of the probe", () => {
-  const counted = { executions: 36, rows: 570 };
-
-  it("believes the probe only when an independent count of the same case equals it, zero included", () => {
-    expect(calibrationOf({ counted, vector: { executions: 36, rows: 570 } }).equal).toBe(true);
-    // A probe that drops executions, or rows, or has nothing to say, is not to be believed.
-    expect(calibrationOf({ counted, vector: { executions: 32, rows: 570 } }).equal).toBe(false);
-    expect(calibrationOf({ counted, vector: { executions: 36, rows: 500 } }).equal).toBe(false);
-    expect(calibrationOf({ counted, vector: undefined }).equal).toBe(false);
-    // A candidate may read without one statement (a cached answer): 0 = 0 is equal, not a failed calibration (RT3 L5).
-    expect(calibrationOf({ counted: { executions: 0, rows: 0 }, vector: { executions: 0, rows: 0 } }).equal).toBe(true);
-    expect(calibrationOf({ counted: { executions: 0, rows: 0 }, vector: { executions: 1, rows: 0 } }).equal).toBe(
-      false,
-    );
-  });
-
-  // The boundary table of "every component that decides a direction is equal on the cell" (RT2 M1: only recall's
-  // executions and rows were checked, so a halved vmSteps or a statement that was not counted stayed green).
-  const full = { executions: 36, rows: 570, bytes: 9_000, vmSteps: 10_670, changes: 4, ftsSegments: 3 };
-  const table: Array<[string, Parameters<typeof calibrationOf>[0], boolean, string[]]> = [
-    ["every component equal", { counted: full, vector: { ...full } }, true, []],
-    ["vmSteps halved (RT injection A)", { counted: full, vector: { ...full, vmSteps: 5_335 } }, false, ["vmSteps"]],
-    ["bytes short", { counted: full, vector: { ...full, bytes: 8_999 } }, false, ["bytes"]],
+describe("the probe check: every component equal to an independent count, and not zero (boundary table)", () => {
+  // The probe case reads on every tier: every component but `changes` is above zero.
+  const full = { executions: 36, rows: 570, bytes: 9_000, vmSteps: 10_670, changes: 0 };
+  const table: Array<[string, Parameters<typeof probeOf>[0], boolean, string[], string[]]> = [
+    ["every component equal and above zero", { counted: full, vector: { ...full } }, true, [], []],
+    ["vmSteps halved (RT injection A)", { counted: full, vector: { ...full, vmSteps: 5_335 } }, false, ["vmSteps"], []],
+    ["bytes short", { counted: full, vector: { ...full, bytes: 8_999 } }, false, ["bytes"], []],
     [
-      "changes missed (an FTS write the probe did not see)",
-      { counted: full, vector: { ...full, changes: 0 } },
+      "changes missed (a write the probe did not see)",
+      { counted: { ...full, changes: 4 }, vector: { ...full, changes: 0 } },
       false,
       ["changes"],
+      [],
     ],
-    // ftsSegments is listed and decides nothing (RT3 M2), so a difference in it is not a failed calibration.
-    ["ftsSegments differ (listed only)", { counted: full, vector: { ...full, ftsSegments: 2 } }, true, []],
     [
       "one statement kind not counted (RT injection B): executions and rows both short",
       { counted: full, vector: { ...full, executions: 30, rows: 500 } },
       false,
       ["executions", "rows"],
+      [],
     ],
     [
-      "a component only one side has",
-      { counted: { executions: 1, rows: 1 }, vector: { executions: 1, rows: 1, vmSteps: 9 } },
+      "a component only the probe has",
+      { counted: { executions: 1, rows: 1, bytes: 1 }, vector: { executions: 1, rows: 1, bytes: 1, vmSteps: 9 } },
       false,
       ["vmSteps"],
-    ],
-    [
-      "no vmSteps on either (Node before 26.8)",
-      { counted: { executions: 1, rows: 1 }, vector: { executions: 1, rows: 1 } },
-      true,
       [],
     ],
     [
-      "no statement ran at all (a zero-SQL candidate)",
-      { counted: { executions: 0, rows: 0 }, vector: { executions: 0, rows: 0 } },
+      "no vmSteps on either (Node before 26.8): not required",
+      {
+        counted: { executions: 1, rows: 1, bytes: 1, changes: 0 },
+        vector: { executions: 1, rows: 1, bytes: 1, changes: 0 },
+      },
       true,
+      [],
       [],
     ],
     [
-      "the probe saw a statement the counter did not, on a zero-SQL read",
-      { counted: { executions: 0, rows: 0 }, vector: { executions: 2, rows: 0 } },
+      "the probe counts nothing and the counter counts nothing (zero equals zero): red",
+      {
+        counted: { executions: 0, rows: 0, bytes: 0, vmSteps: 0, changes: 0 },
+        vector: { executions: 0, rows: 0, bytes: 0, vmSteps: 0, changes: 0 },
+      },
       false,
-      ["executions"],
+      [],
+      ["executions", "rows", "bytes", "vmSteps"],
     ],
+    [
+      "one component of the probe is zero while the counter agrees",
+      { counted: { ...full, bytes: 0 }, vector: { ...full, bytes: 0 } },
+      false,
+      [],
+      ["bytes"],
+    ],
+    ["the probe saw nothing of the case (no vector)", { counted: full, vector: undefined }, false, ["missing"], []],
+    ["the counter saw nothing of the case", { counted: undefined, vector: full }, false, ["missing"], []],
   ];
-  for (const [name, input, equal, differing] of table)
-    it(`${name}: ${equal ? "equal" : "not equal"}`, () => {
-      const result = calibrationOf(input);
-      expect(result.equal).toBe(equal);
+  for (const [name, input, ok, differing, zero] of table)
+    it(`${name}: ${ok ? "ok" : "not ok"}`, () => {
+      const result = probeOf(input);
+      expect(result.ok).toBe(ok);
       expect(result.differing).toEqual(differing);
+      expect(result.zero).toEqual(zero);
     });
 
-  it("names the components that decide a direction, and leaves out the ones nothing counts apart from the probe", () => {
-    expect(DIRECTIONAL).toEqual(["executions", "rows", "bytes", "vmSteps", "changes"]);
-    // ftsSegments is read by the one function both the probe's vector and a second count would call, so it only lists.
-    expect(COMPONENTS).toContain("ftsSegments");
-    expect(DIRECTIONAL).not.toContain("ftsSegments");
+  it("names the components counted apart from the probe, and the ones that must be above zero", () => {
+    expect(COUNTED).toEqual(["executions", "rows", "bytes", "vmSteps", "changes"]);
+    expect(NONZERO).toEqual(["executions", "rows", "bytes", "vmSteps"]);
+    // ftsSegments, sortedRows, aggregatedRows and appliesToUnits are measured and listed; nothing counts them apart from the probe.
+    expect(COMPONENTS).toEqual(
+      expect.arrayContaining(["ftsSegments", "sortedRows", "aggregatedRows", "appliesToUnits"]),
+    );
+    expect(COUNTED).not.toContain("ftsSegments");
   });
 
   it("makes the independent counter out of nothing the probe is made of (RT3 M2: a counter that calls the same function is no second source)", () => {
@@ -221,24 +222,23 @@ describe("the calibration of the probe", () => {
       "work-baseline",
     ])
       expect(body, shared).not.toContain(shared);
-    // and it reports exactly the components that decide a direction
-    for (const name of DIRECTIONAL)
+    // and it reports every component it is set against
+    for (const name of COUNTED)
       expect(body + child.slice(child.indexOf("function installCallCounter")), name).toContain(name);
   });
 
-  it("makes every cell of a tier missing evidence, and red, when any calibration failed", () => {
-    const compared = { state: "compared", reason: "none", red: false } as const;
-    const cells = new Map<string, typeof compared | { state: "pending"; reason: string; red: boolean }>([
-      ["W|one", compared],
-      ["W|two", { state: "pending", reason: "no_data", red: false }],
+  it("makes every case of a tier red when the probe check failed", () => {
+    const cells = uncalibratedCells({
+      cases: ["one", "two"],
+      tier: "W",
+      failures: ["the probe on the anchor: vmSteps"],
+    });
+    expect([...cells.keys()]).toEqual(["W|one", "W|two"]);
+    expect([...cells.values()]).toEqual([
+      { state: "pending", reason: "uncalibrated", red: true, gap: "the probe on the anchor: vmSteps" },
+      { state: "pending", reason: "uncalibrated", red: true, gap: "the probe on the anchor: vmSteps" },
     ]);
-    expect(gateCalibration({ cells: cells as never, failures: [] })).toBe(cells);
-    const gated = gateCalibration({ cells: cells as never, failures: ["one on the anchor: vmSteps"] });
-    expect([...gated.values()]).toEqual([
-      { state: "pending", reason: "uncalibrated", red: true, gap: "one on the anchor: vmSteps" },
-      { state: "pending", reason: "uncalibrated", red: true, gap: "one on the anchor: vmSteps" },
-    ]);
-    expect(gridOf({ cases: ["one", "two"], tiers: ["W"], cells: gated }).red).toBe(2);
+    expect(gridOf({ cases: ["one", "two"], tiers: ["W"], cells }).red).toBe(2);
   });
 });
 
@@ -510,31 +510,28 @@ describe("judging one cell", () => {
     expect(JSON.stringify(cell.facts)).not.toMatch(/ratio|perRow|\//);
   });
 
-  it("names an Up only where a component that is confirmed went up", () => {
+  it("names an Up where any measured component went up, and a plan estimate counts like the rest", () => {
     expect(upReasonOf({ delta: { executions: -1 } })).toBe("none");
     expect(upReasonOf({ delta: { executions: 0, rows: 0 } })).toBe("none");
     expect(upReasonOf({ delta: { executions: 1 } })).toBe("unexplained");
-    expect(upReasonOf({ delta: { sortedRows: 5, aggregatedRows: 5, appliesToUnits: 5 } })).toBe("none");
+    expect(upReasonOf({ delta: { sortedRows: 5 } })).toBe("unexplained");
+    expect(upReasonOf({ delta: { aggregatedRows: 5 } })).toBe("unexplained");
+    expect(upReasonOf({ delta: { appliesToUnits: 5 } })).toBe("unexplained");
   });
 
-  it("decides a direction on the components an independent counter confirms: an uncalibrated component alone is no Down", () => {
-    const listed = { ...a, aggregatedRows: 100, appliesToUnits: 50 };
-    expect(
-      judge(
-        [run(listed), run(listed)],
-        [run({ ...a, aggregatedRows: 0, appliesToUnits: 0 }), run({ ...a, aggregatedRows: 0, appliesToUnits: 0 })],
-      ),
-    ).toMatchObject({ state: "compared", direction: "same" });
-  });
-
-  it("decides a direction on the measured components only: a plan estimate alone is no Down", () => {
-    const withSort = { ...a, sortedRows: 100 };
-    expect(
-      judge([run(withSort), run(withSort)], [run({ ...a, sortedRows: 0 }), run({ ...a, sortedRows: 0 })]),
-    ).toMatchObject({
+  it("decides a direction on every measured component, appliesToUnits and the plan estimates included", () => {
+    const listed = { ...a, aggregatedRows: 100, appliesToUnits: 50, sortedRows: 100, ftsSegments: 4 };
+    const gone = { ...a, aggregatedRows: 0, appliesToUnits: 0, sortedRows: 0, ftsSegments: 4 };
+    expect(judge([run(listed), run(listed)], [run(gone), run(gone)])).toMatchObject({
       state: "compared",
-      direction: "same",
+      direction: "down",
     });
+    expect(judge([run(gone), run(gone)], [run(listed), run(listed)])).toMatchObject({
+      state: "compared",
+      direction: "up",
+    });
+    const mixed = { ...gone, appliesToUnits: 60 };
+    expect(judge([run(listed), run(listed)], [run(mixed), run(mixed)])).toMatchObject({ direction: "mixed" });
   });
 
   it("lists the same rows that differ in completeness without a direction, and says which side ended open", () => {
@@ -739,17 +736,15 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
       ["--check"],
     );
     expect(run.status, run.stderr).toBe(0);
-    // The probe is calibrated on each build and on every compared cell: an independent count equals it, component by component.
+    // The probe is checked on each build before any case: an independent count equals it, component by component, and none is zero.
     expect(
-      run.stdout.match(
-        /calibration (anchor|candidate): independent counter equal to the probe on [a-zA-Z, ]+ for 5 of 5 compared cells/g,
-      ),
+      run.stdout.match(/probe on the (anchor|candidate): the independent counter equals the probe and none is zero/g),
     ).toHaveLength(2);
-    expect(run.stdout).not.toContain("NOT EQUAL");
+    expect(run.stdout).not.toContain("NOT OK");
     expect(run.stdout).toMatch(/recall\s+compared\s+none\s+same/);
     // The case reads one list by pages with the anchor's call and by a cursor with the candidate's: the same 113 rows, so it
-    // is compared, and the cursor walk's extra statements are an Up the cell lists.
-    expect(run.stdout).toMatch(/sessions\.list \(cursor, all projects\)\s+compared\s+none\s+up/);
+    // is compared; the cursor walk spends more statements and fewer aggregated rows, which the cell lists as mixed.
+    expect(run.stdout).toMatch(/sessions\.list \(cursor, all projects\)\s+compared\s+none\s+mixed/);
     expect(run.stdout).toMatch(/outstanding\.selectAll\s+pending\s+write_path/);
     // A product both builds read is made once, by the anchor, and sealed: the same bundle on both sides.
     expect(run.stdout).toMatch(/previewProjectDataImport\s+compared\s+none\s+same/);

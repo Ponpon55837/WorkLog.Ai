@@ -20,16 +20,19 @@ export const COMPONENTS = [
 ];
 
 /**
- * The components that decide a direction or an Up: each has a second source that counts it apart from the probe (the
- * independent counter of child.mjs: its own statement wrappers and `total_changes()`; it imports nothing the probe or the
- * baseline's counters are made of), and the two are equal on the cell or the cell is not evidence (`calibrationOf`). What
- * the calibration verifies is the aggregation of the probe's wrappers: `vmSteps` and `changes` read the same SQLite
- * counters on both sides, so SQLite itself is not checked. The others are listed and decide nothing: `sortedRows` is a plan
- * estimate, `aggregatedRows` is computed from the plan, `appliesToUnits` comes from the build's own budget probe, and
- * `ftsSegments` is read by one function (work-baseline.mjs, `ftsSegments`) that the probe's vector and any second count
- * would both call, so nothing counts it apart from the probe that reports it.
+ * The components an independent counter counts apart from the probe (child.mjs, `endpointCalibrate`: its own statement
+ * wrappers and `total_changes()`, importing nothing the probe is made of). On the probe case the probe's vector equals the
+ * counter's on each of them. `vmSteps` and `changes` read the same SQLite counters on both sides, so what the probe case
+ * checks is the aggregation of the probe's wrappers, not SQLite itself.
  */
-export const DIRECTIONAL = ["executions", "rows", "bytes", "vmSteps", "changes"];
+export const COUNTED = ["executions", "rows", "bytes", "vmSteps", "changes"];
+
+/**
+ * The components the probe case must count above zero: a probe that counts nothing is equal to a counter that counts nothing.
+ * `changes` is left out because a read of the probe case writes nothing, so its count is zero by design; `vmSteps` is
+ * required only where the Node has the statement stat (26.8 and later).
+ */
+export const NONZERO = ["executions", "rows", "bytes", "vmSteps"];
 
 export const STATES = ["compared", "no_equivalent", "excluded", "pending"];
 
@@ -279,36 +282,28 @@ export function sameScope(a, h) {
 }
 
 /**
- * The calibration of one cell on one build: the count of an independent counter (child.mjs, `endpointCalibrate`) set against
- * the probe's vector of the same cell, for every component that decides a direction: counted[c] = probe[c] for each, or the
- * probe is not to be believed on this build and nothing it counted is evidence. Zero equals zero: a candidate that reads
- * without a statement is a valid answer, not a failed calibration.
- * @param {{ counted?: Vector, vector?: Vector }} input
- * @returns {{ equal: boolean, counted?: Vector, probe?: Vector, differing: string[] }}
+ * The probe check of one build on one tier, before any case is measured: the independent counter's count of the probe case
+ * set against the probe's vector of the same case. Each component of `COUNTED` is equal, and each of `NONZERO` that the
+ * probe reports is above zero, or the probe is not to be believed on this build and nothing it counts is evidence.
+ * ok ⇔ ∀c ∈ COUNTED: counted_c = probe_c  ∧  ∀c ∈ NONZERO with probe_c defined: probe_c > 0.
+ * @param {{ counted?: Partial<Record<string, number>>, vector?: Vector }} input
+ * @returns {{ ok: boolean, counted?: Partial<Record<string, number>>, probe?: Vector, differing: string[], zero: string[] }}
  */
-export function calibrationOf({ counted, vector }) {
-  if (!counted || !vector) return { equal: false, counted, differing: ["missing"] };
-  const differing = DIRECTIONAL.filter((name) => counted[name] !== vector[name]);
-  return {
-    equal: differing.length === 0,
-    counted,
-    probe: Object.fromEntries(
-      DIRECTIONAL.flatMap((name) => (vector[name] === undefined ? [] : [[name, vector[name]]])),
-    ),
-    differing,
-  };
+export function probeOf({ counted, vector }) {
+  if (!counted || !vector) return { ok: false, counted, differing: ["missing"], zero: [] };
+  const differing = COUNTED.filter((name) => counted[name] !== vector[name]);
+  const zero = NONZERO.filter((name) => vector[name] !== undefined && vector[name] <= 0);
+  return { ok: differing.length === 0 && zero.length === 0, counted, probe: vector, differing, zero };
 }
 
 /**
- * A tier whose probe was found wrong on any compared cell has no evidence at all: every cell of it becomes missing
- * evidence and red, whether or not `--check` is given.
- * @param {{ cells: Map<string, Cell>, failures: string[] }} input
+ * A tier whose probe check failed has no evidence at all: every case of it is a red cell whatever `--check` says.
+ * @param {{ cases: string[], tier: string, failures: string[] }} input
  * @returns {Map<string, Cell>}
  */
-export function gateCalibration({ cells, failures }) {
-  if (failures.length === 0) return cells;
+export function uncalibratedCells({ cases, tier, failures }) {
   const gap = failures.join("; ");
-  return new Map([...cells.keys()].map((key) => [key, { ...cell("pending", "uncalibrated", true), gap }]));
+  return new Map(cases.map((name) => [`${tier}|${name}`, { ...cell("pending", "uncalibrated", true), gap }]));
 }
 
 /**
@@ -321,7 +316,7 @@ export function gateCalibration({ cells, failures }) {
  * @returns {"none" | "unexplained"}
  */
 export function upReasonOf({ delta }) {
-  return DIRECTIONAL.some((name) => (delta[name] ?? 0) > 0) ? "unexplained" : "none";
+  return COMPONENTS.some((name) => (delta[name] ?? 0) > 0) ? "unexplained" : "none";
 }
 
 /**
@@ -428,7 +423,7 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   if (a1.projection.ids.length === 0 && h1.projection.ids.length === 0 && !missedBoth)
     return { ...cell("pending", "empty"), counts };
   const delta = deltaOf(anchorVector, candidateVector);
-  const values = DIRECTIONAL.flatMap((name) => delta[name] ?? []);
+  const values = COMPONENTS.flatMap((name) => delta[name] ?? []);
   const down = values.some((value) => value < 0);
   const up = values.some((value) => value > 0);
   return {

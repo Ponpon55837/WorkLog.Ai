@@ -18,17 +18,16 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { classify, judge } from "./classify.mjs";
 import {
-  calibrationOf,
   COMPONENTS,
-  DIRECTIONAL,
   DIRECTIONS,
-  gateCalibration,
   gridOf,
   judgeCell,
+  probeOf,
   REASONS,
   STATES,
   UP_REASONS,
   unprovenDowns,
+  uncalibratedCells,
 } from "./endpoint.mjs";
 import { assertRealCopyAllowed, assertSchemaSupported, liveLocations } from "./guards.mjs";
 import { assertKnownCases, CASES, isWriteCase, selectCases } from "./cases.mjs";
@@ -322,7 +321,9 @@ async function runSynthetic(tier, baseRoot) {
   }
 }
 
-/** The case the probe is calibrated on: it reads with SQL on every tier. */
+/** The case the probe is checked on: it reads with SQL on every tier, on both builds. */
+const PROBE_CASE = "recall";
+
 const ENDPOINT_COMPONENT_COLUMNS = COMPONENTS.flatMap((name) => [`${name}_a`, `${name}_h`]);
 const ENDPOINT_WORDS = [...STATES, ...REASONS, ...DIRECTIONS, ...UP_REASONS];
 
@@ -373,9 +374,10 @@ function sameData(a, b) {
 /**
  * One tier of the endpoint mode. The anchor seeds one source, which is sealed after a checkpoint; the candidate upgrades
  * a byte-equal copy of it through its own open and the upgraded file is sealed. Every case then runs on each build in two
- * new processes on two new copies, once each, unwarmed, and each compared cell is calibrated once per build. Cost, for C
- * comparable cells: 4C measuring and 2C calibrating child processes (6C), 6C copies of a snapshot, plus 1 upgrade child and
- * 1 truth query per case on the anchor side.
+ * new processes on two new copies, once each, unwarmed. Before any case, the probe is checked once per build on the probe
+ * case: an independent counter's count equals the probe's vector and is not zero, or the tier is red. Cost, for C comparable
+ * cells: 4C measuring child processes and 4 for the probe check (4C + 4), the same number of copies of a snapshot, plus 1
+ * upgrade child and 1 truth query per case on the anchor side.
  * @param {string} tier
  * @param {string} baseRoot
  */
@@ -397,7 +399,7 @@ async function runEndpointTier(tier, baseRoot) {
      * @param {{ path: string, sha: string }} seal
      * @param {string} name
      * @param {{ endpoint: string, cases: string[], truth?: boolean, prepared?: { path: string, sha: string } }} child
-     * @returns {import("./endpoint.mjs").Run & { counted?: { executions: number, rows: number } }}
+     * @returns {import("./endpoint.mjs").Run & { counted?: { executions: number, rows: number, bytes: number, vmSteps?: number, changes?: number } }}
      */
     const spawn = (role, buildRoot, seal, name, child) => {
       processes += 1;
@@ -422,6 +424,35 @@ async function runEndpointTier(tier, baseRoot) {
       cases: undefined,
     });
     const candidateSeal = sealSnapshot(upgradePath);
+    // The probe is checked once per build before any case is measured: the probe case counted by statement wrappers in a
+    // process with no probe, and by the probe in another. Equal and not zero on each build, or the whole tier is red.
+    const probes = /** @type {const} */ ([
+      ["anchor", "base", baseRoot, anchorSeal],
+      ["candidate", "branch", repositoryRoot, candidateSeal],
+    ]).map(([side, role, root, seal]) => {
+      const counted = spawn(role, root, seal, `calibrate-${side}`, { endpoint: "calibrate", cases: [PROBE_CASE] });
+      const probed = spawn(role, root, seal, `probe-${side}`, { endpoint: "measure", cases: [PROBE_CASE] });
+      for (const name of [`calibrate-${side}`, `probe-${side}`])
+        rmSync(join(workspace, name), { recursive: true, force: true });
+      return { side, ...probeOf({ counted: counted.counted, vector: probed.vector }) };
+    });
+    const failures = probes
+      .filter((probe) => !probe.ok)
+      .map(
+        (probe) =>
+          `the probe on the ${probe.side}: ${[...probe.differing, ...probe.zero.map((name) => `${name} is zero`)].join(", ")}`,
+      );
+    const names = selectCases(options.caseFilter).map((entry) => entry.name);
+    if (failures.length > 0)
+      return {
+        cells: uncalibratedCells({ cases: names, tier, failures }),
+        names,
+        tier,
+        processes,
+        drift: 0,
+        probes,
+        failures,
+      };
     /**
      * What each build's measuring processes copy and read. A case with a `prepare` gets it done first, in a process of its
      * own on a copy of the build's snapshot: the copy it leaves is sealed again, and the product the read is given is
@@ -464,13 +495,8 @@ async function runEndpointTier(tier, baseRoot) {
     };
     /** @type {Map<string, import("./endpoint.mjs").Cell>} */
     const cells = new Map();
-    const names = selectCases(options.caseFilter).map((entry) => entry.name);
     const ledger = loadLedger();
     let drift = 0;
-    /** @type {Array<{ name: string, side: string } & ReturnType<typeof calibrationOf>>} */
-    const calibration = [];
-    /** @type {string[]} */
-    const failures = [];
     for (const entry of selectCases(options.caseFilter)) {
       const key = `${tier}|${entry.name}`;
       if (isWriteCase(entry.name)) {
@@ -533,26 +559,8 @@ async function runEndpointTier(tier, baseRoot) {
         },
       });
       cells.set(key, judged);
-      // Every compared cell is calibrated on each build: the same case on the same snapshot and product, counted by the
-      // independent counter in a process with no probe, equal to the probe's vector on each component that decides a direction.
-      if (judged.state === "compared")
-        for (const [side, role, root] of /** @type {const} */ ([
-          ["anchor", "base", baseRoot],
-          ["candidate", "branch", repositoryRoot],
-        ])) {
-          const name = `calibrate-${side}`;
-          const counted = spawn(role, root, sources[side].seal, name, {
-            endpoint: "calibrate",
-            cases: [entry.name],
-            prepared: sources[side].prepared,
-          });
-          rmSync(join(workspace, name), { recursive: true, force: true });
-          const result = calibrationOf({ counted: counted.counted, vector: runs[side][0].vector });
-          calibration.push({ name: entry.name, side, ...result });
-          if (!result.equal) failures.push(`${entry.name} on the ${side}: ${result.differing.join(", ")}`);
-        }
     }
-    return { cells: gateCalibration({ cells, failures }), names, tier, processes, drift, calibration, failures };
+    return { cells, names, tier, processes, drift, probes, failures };
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
@@ -581,7 +589,7 @@ function printEndpointTier({ rows, tally }, tier) {
     // An Up has no automatic reason: what the cell can state is the facts, and the deltas that went up, never a ratio.
     if (cell.upReason === "unexplained" && cell.facts && cell.delta)
       console.log(
-        `  ${name}: up, to trace by hand: |ids_a| ${cell.facts.anchorRows}, |ids_h| ${cell.facts.candidateRows}, old_dropped ${cell.facts.oldDropped}, old_extra ${cell.facts.oldExtra}; delta ${DIRECTIONAL.filter(
+        `  ${name}: up, to trace by hand: |ids_a| ${cell.facts.anchorRows}, |ids_h| ${cell.facts.candidateRows}, old_dropped ${cell.facts.oldDropped}, old_extra ${cell.facts.oldExtra}; delta ${COMPONENTS.filter(
           (component) => (cell.delta?.[component] ?? 0) > 0,
         )
           .map((component) => `${component} +${cell.delta?.[component]}`)
@@ -644,17 +652,10 @@ async function runEndpoint(baseRoot) {
     processes += result.processes;
     const grid = gridOf({ cases: result.names, tiers: [tier], cells: result.cells });
     printEndpointTier(grid, tier);
-    for (const side of ["anchor", "candidate"]) {
-      const checked = result.calibration.filter((entry) => entry.side === side);
-      const wrong = checked.filter((entry) => !entry.equal);
+    for (const probe of result.probes)
       console.log(
-        `  calibration ${side}: independent counter equal to the probe on ${DIRECTIONAL.join(", ")} for ${checked.length - wrong.length} of ${checked.length} compared cells`,
+        `  probe on the ${probe.side}: ${probe.ok ? "the independent counter equals the probe and none is zero" : `NOT OK (${[...probe.differing, ...probe.zero.map((name) => `${name} is zero`)].join(", ")}); the probe is not to be believed`}: independent ${JSON.stringify(probe.counted)}, probe ${JSON.stringify(probe.probe)}`,
       );
-      for (const entry of wrong)
-        console.log(
-          `  calibration ${side} ${entry.name}: NOT EQUAL on ${entry.differing.join(", ")}: independent ${JSON.stringify(entry.counted)}, probe ${JSON.stringify(entry.probe)}; the probe is not to be believed`,
-        );
-    }
     console.log(formatTotals({ ...grid.tally, red: grid.red, dataDrift: result.drift, processes: result.processes }));
     if (grid.red > 0 || result.drift > 0) failed = true;
     if (result.failures.length > 0) uncalibrated = true;
