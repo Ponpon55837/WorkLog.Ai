@@ -576,7 +576,6 @@ async function main(): Promise<void> {
 /** Run directly, not imported. Compares real paths: the checkout may sit behind a symlink. */
 function isEntryPoint(): boolean {
   try {
-    // eslint-disable-next-line no-restricted-syntax -- imports only node: modules so it starts on any Node, and doctor hashes this one file: no helper, no core file.
     return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? "")).href;
   } catch {
     return false;

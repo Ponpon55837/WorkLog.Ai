@@ -24,7 +24,8 @@ const unusedVariables = [
 // packaged entry, which is a thin file that calls its process function unconditionally. A comparison of path strings
 // (argv[1] against import.meta.url) is false behind a symlink (/var on macOS): the script then does nothing and exits 0.
 // So the script path, `process.argv[1]`, is not read anywhere else, however it is spelled. A place that must read it
-// (it runs on any Node, or ships alone) says so on the line: `eslint-disable-next-line no-restricted-syntax -- reason`.
+// (it runs on any Node, or ships alone) says so on the line: `eslint-disable-next-line no-restricted-syntax -- reason`;
+// the one file that cannot carry a comment (apps/mcp/src/launcher.ts) is switched off below.
 const entryComparisonMessage =
   "Do not read process.argv[1] (the script path): comparing it with import.meta.url is false behind a symlink. Use isMainModule(import.meta) from scripts/main-module.mjs, or make the file a thin entry that calls its process function unconditionally.";
 const entryComparison = [
@@ -58,6 +59,13 @@ export default [
   {
     files: ["**/*.{js,mjs,ts}"],
     rules: { "no-restricted-syntax": ["error", ...entryComparison] },
+  },
+  {
+    // The launcher's identity is the hash of the file `tsc` emits for it, so one byte, a comment included, makes every
+    // supervised MCP ask its Agent to reconnect (tests/mcp/launcher-identity.test.ts). It cannot carry an exemption
+    // comment; the exemption is here. It only imports node: modules so it starts on any Node: no helper, no core file.
+    files: ["apps/mcp/src/launcher.ts"],
+    rules: { "no-restricted-syntax": "off" },
   },
   {
     files: ["**/*.{ts,tsx}"],
