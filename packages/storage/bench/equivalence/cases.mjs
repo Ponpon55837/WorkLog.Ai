@@ -814,23 +814,45 @@ const laterPhaseCases = [
     timed: false,
   },
   both("timeline", 3, "set", (db) => newestSessionRange(db), timelineProjection),
+  ...[
+    ["report", "year"],
+    ["report (week)", "week"],
+    ["report (month)", "month"],
+  ].map(([name, period]) =>
+    both(
+      name,
+      3,
+      "set",
+      (db) => {
+        const range = newestSessionRange(db);
+        return range ? { date: range.date } : undefined;
+      },
+      (store, input) => {
+        const result = rows(store.getReport({ period, date: input.date }));
+        return {
+          ids: result.sessions.map((session) => session.id),
+          facts: {
+            sessions: result.totals.sessions,
+            events: result.totals.events,
+            changedFiles: result.totals.changedFiles,
+          },
+        };
+      },
+    ),
+  ),
   both(
-    "report",
-    3,
+    "sessions.digests (page 100 + pending items)",
+    4,
     "set",
     (db) => {
-      const range = newestSessionRange(db);
-      return range ? { date: range.date } : undefined;
+      const project = largestSessionProject(db);
+      return project ? { projectId: project.id } : undefined;
     },
     (store, input) => {
-      const result = rows(store.getReport({ period: "year", date: input.date }));
+      const page = store.listSessionsPage({ projectId: input.projectId, trackedOnly: true, page: 1, pageSize: 100 });
+      const pending = store.pendingOutstandingItemsForSessions(page.items.map((item) => item.id));
       return {
-        ids: result.sessions.map((session) => session.id),
-        facts: {
-          sessions: result.totals.sessions,
-          events: result.totals.events,
-          changedFiles: result.totals.changedFiles,
-        },
+        ids: [...page.items.map((item) => `s:${item.id}`), ...pending.map((item) => `o:${item.id}`)],
       };
     },
   ),
@@ -1354,19 +1376,6 @@ const WRITE_CASES = new Set([
 ]);
 
 const CASE_NAMES = new Set(RAW_CASES.map((entry) => entry.name));
-
-/**
- * Reads the work baseline measures that no Equivalence tier holds the data for: a case here would be skipped on every
- * tier, which proves nothing, so each is listed as evidence still to supply (the ruling's "缺夾具") until a minimal
- * fixture exists. Each needs a request of a state the synthetic tiers never reach.
- */
-export const COVERAGE_GAPS = [
-  { method: "listOutstandingCleanupRequests", need: "an outstanding cleanup request" },
-  { method: "getOutstandingCleanupContext", need: "an outstanding cleanup request" },
-  { method: "listOutstandingCleanupProposals", need: "an outstanding cleanup request with proposals" },
-  { method: "getAgentReviewContext", need: "an open Agent review request (every request of the tiers is completed)" },
-  { method: "getReportSynthesisContext", need: "an open report synthesis request (the tiers' one is completed)" },
-];
 
 /** @param {string} name */
 export const isWriteCase = (name) => WRITE_CASES.has(name);

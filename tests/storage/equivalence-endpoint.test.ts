@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,13 @@ import {
   upReasonOf,
   vectorOf,
 } from "../../packages/storage/bench/equivalence/endpoint.mjs";
-import { CASES, COVERAGE_GAPS } from "../../packages/storage/bench/equivalence/cases.mjs";
+import { CASES } from "../../packages/storage/bench/equivalence/cases.mjs";
+import {
+  coverageDifference,
+  gapsOf,
+  READ_PATHS_COVERAGE,
+  readPathsNames,
+} from "../../packages/storage/bench/equivalence/coverage.mjs";
 import { ftsSegments } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
@@ -476,34 +482,29 @@ describe("a walk reads to the end in the endpoint mode (M3)", () => {
   });
 });
 
-describe("the coverage inventory of the reads only the work baseline measured", () => {
-  const methods = [
-    "search",
-    "getActivity",
-    "getSessionDetail",
-    "getSessionDetailForAgent",
-    "listSessionsForAgent",
-    "listSessionDecisions",
-    "matchingProjects",
-    "searchKnowledgeCompactForAgent",
-    "getKnowledgePageContext",
-    "getAgentReviewContext",
-    "getReportSynthesisContext",
-    "getOutstandingCleanupContext",
-    "listOutstandingCleanupRequests",
-    "listOutstandingCleanupProposals",
-    "summarizeAgentReads",
-    "previewMetadataBackfill",
-    "countMetadataBackfillFollowUps",
-    "exportReportPresentation",
-    "previewProjectDataImport",
-  ];
-  const called = (method: string) =>
-    CASES.some((entry) => [entry.base, entry.branch].some((read) => String(read).includes(`.${method}(`)));
+describe("the coverage of the read-paths baseline, by a set difference", () => {
+  const source = readFileSync(
+    fileURLToPath(new URL("../../packages/storage/bench/read-paths.bench.mjs", import.meta.url)),
+    "utf8",
+  );
+  const names = readPathsNames(source);
 
-  it("has each method as a case, or as a gap that says which fixture is missing, and never as both", () => {
-    const gaps = COVERAGE_GAPS.map((gap) => gap.method);
-    for (const method of methods) expect(called(method) !== gaps.includes(method), method).toBe(true);
-    for (const gap of COVERAGE_GAPS) expect(gap.need.length).toBeGreaterThan(0);
+  it("reads the baseline's case names from its source, and none of them is missing from the table or stale in it", () => {
+    expect(names.length).toBeGreaterThan(100);
+    expect(coverageDifference(names)).toEqual({ uncovered: [], stale: [] });
+  });
+
+  it("notices a case the baseline gains and a case it loses", () => {
+    expect(coverageDifference([...names, "a new baseline case"]).uncovered).toEqual(["a new baseline case"]);
+    expect(coverageDifference(names.slice(1)).stale).toEqual([names[0]]);
+  });
+
+  it("maps every covered behaviour to a case that exists, and every gap to the evidence it needs", () => {
+    const known = new Set(CASES.map((entry) => entry.name));
+    for (const [name, entry] of Object.entries(READ_PATHS_COVERAGE)) {
+      if ("case" in entry) expect(known.has(entry.case), `${name} -> ${entry.case}`).toBe(true);
+      if ("gap" in entry) expect(entry.gap.length, name).toBeGreaterThan(0);
+    }
+    expect(gapsOf().length).toBeGreaterThan(0);
   });
 });
