@@ -128,16 +128,28 @@ const EXCUSE_REQUIRED = ["phase"];
 /** The measures an `excuse` may hold: those, and the one tier it is checked at. */
 const EXCUSE_MEASURES = [...EXCUSE_REQUIRED, "onlyAt"];
 
-/** The key of `MUST_HOLD` for the `excuse` of a known-violations entry (a name, such as `(tolerance)`, is a key of its own). */
-const EXCUSE = "excuse";
 /**
- * The one table of "must have a value", for every kind of sequence: the measures B(s) must hold, so that s may not retire.
- * The three meta sequences hold theirs (`META_MEASURES`), an `excuse` its phase. A case or a tier is in no row: it holds
- * none by rule, and may retire. `--retire` (planLedgerUpdate) and the file check (`definedProblems`) both read this.
- * @type {Record<string, string[]>}
+ * The one table of "must have a value": the measures B(s) must hold, so that the sequence s may not retire, keyed by the
+ * name of a meta sequence. A Map, so a case named `constructor` is not found on a prototype; a case, a tier and an
+ * `excuse` are in no row by name, because their names are free text: a case may be called `excuse`. A case or a tier
+ * holds none by rule and may retire; an excuse holds `EXCUSE_REQUIRED`, asked by its kind (`ceilingLogs`), not by a name.
+ * `--retire` (planLedgerUpdate) and the file check (`definedProblems`) both read this, and `isMeta` is its key set.
+ * @type {ReadonlyMap<string, string[]>}
  */
-const MUST_HOLD = { ...META_MEASURES, [EXCUSE]: EXCUSE_REQUIRED };
-const mustHold = (/** @type {string} */ name) => MUST_HOLD[name] ?? [];
+const MUST_HOLD = new Map(Object.entries(META_MEASURES));
+const mustHold = (/** @type {string} */ name) => MUST_HOLD.get(name) ?? [];
+const isMeta = (/** @type {string} */ name) => MUST_HOLD.has(name);
+
+/**
+ * A property of a table keyed by case name, or undefined: never one that the table inherits (`constructor`).
+ * @template T
+ * @param {Record<string, T>} table
+ * @param {string} name
+ * @returns {T | undefined}
+ */
+function own(table, name) {
+  return Object.hasOwn(table, name) ? table[name] : undefined;
+}
 
 /**
  * B of the work baseline's sequence `name` (a case, or one of the three meta sequences): lib/ledger.mjs `foldLog` with
@@ -333,8 +345,6 @@ export function pendingProblems(baseline, clock) {
   });
 }
 
-const isMeta = (name) => Object.hasOwn(META_MEASURES, name);
-
 /**
  * R1 for the work baseline: compares the measured cases with B of each case's sequence, in both directions. A value
  * above its band is a regression, below it a stale record (it would hide the next regression up to the old value),
@@ -353,7 +363,7 @@ export function compareToLedger(ledger, measured, clock, only) {
   const stale = [];
   const missing = [];
   for (const [name, values] of Object.entries(measured)) {
-    const log = ledger[name];
+    const log = own(ledger, name);
     if (!Array.isArray(log) || isMeta(name)) {
       missing.push(`${name}: measured but not in the ledger; add its first event (--update-baseline --reason --issue)`);
       continue;
@@ -391,7 +401,7 @@ export function compareToLedger(ledger, measured, clock, only) {
     }
   }
   for (const [name, log] of Object.entries(ledger))
-    if (!isMeta(name) && !(name in measured) && name !== only && !fold(name, log).retired)
+    if (!isMeta(name) && !Object.hasOwn(measured, name) && name !== only && !fold(name, log).retired)
       if (only === undefined)
         missing.push(`${name}: in the ledger but not measured; retire it (--update-baseline --retire)`);
   return { regressions, stale, missing };
@@ -486,14 +496,14 @@ export function updateLedger(
   const owed = conflictTally(conflicts);
   const append = (name, event) => {
     const written = { ...event, issue, reason: reason?.trim() };
-    if ((next[name] ?? []).some((held) => canonical(held) === canonical(written)))
+    if ((own(next, name) ?? []).some((held) => canonical(held) === canonical(written)))
       refusals.push(`${name}: the log has this event already; give this one its own --reason`);
-    else next[name] = [...(next[name] ?? []), written];
+    else next[name] = [...(own(next, name) ?? []), written];
   };
   const recordedEngine = fold(MEASURED_WITH, ledger[MEASURED_WITH]).values;
   const engineMoves = Object.entries(engine).some(([measure, value]) => recordedEngine[measure] !== value);
   const moveMeta = (name, values, what) => {
-    const recorded = fold(name, ledger[name]).values;
+    const recorded = fold(name, own(ledger, name)).values;
     if (
       Object.entries(values).every(
         ([measure, value]) => recorded[measure] === value && !conflicts.has(conflictKey(name, measure)),
@@ -509,11 +519,11 @@ export function updateLedger(
   moveMeta(MEASURED_WITH, engine, "the Node and SQLite");
   if (fixture !== undefined) moveMeta(FIXTURE, fixture, "the seeded data");
   for (const name of retire) {
-    const state = fold(name, ledger[name]);
-    if (!Array.isArray(ledger[name]) || mustHold(name).length > 0)
+    const state = fold(name, own(ledger, name));
+    if (!Array.isArray(own(ledger, name)) || mustHold(name).length > 0)
       refusals.push(`--retire "${name}": not a case of the ledger`);
     else if (state.retired && !owed.has(name)) refusals.push(`--retire "${name}": already retired`);
-    else if (name in measured) refusals.push(`--retire "${name}": still measured`);
+    else if (Object.hasOwn(measured, name)) refusals.push(`--retire "${name}": still measured`);
     else if (!ok) refusals.push(`--retire "${name}" needs --reason and --issue=#n`);
     else {
       append(name, { retired: true });
@@ -522,7 +532,7 @@ export function updateLedger(
   }
   for (const [name, values] of Object.entries(measured)) {
     if (isMeta(name)) continue;
-    const { values: recorded, pending } = fold(name, ledger[name]);
+    const { values: recorded, pending } = fold(name, own(ledger, name));
     const pendingIssue = pendingProblem(name, pending, clock);
     if (pendingIssue) refusals.push(pendingIssue);
     for (const measure of CASE_MEASURES)
@@ -766,7 +776,7 @@ function bandProblem(measure, value) {
  */
 function baselineValueProblem(name) {
   if (name === TOLERANCE) return bandProblem;
-  const measures = isMeta(name) ? META_MEASURES[name] : [...CASE_MEASURES, PENDING];
+  const measures = MUST_HOLD.get(name) ?? [...CASE_MEASURES, PENDING];
   return (measure, value) => valueProblem(measures, measure, value);
 }
 const excuseValueProblem = (measure, value) => valueProblem(EXCUSE_MEASURES, measure, value);
@@ -851,7 +861,7 @@ const ceilingLogs = (file) =>
               name: excuseName(name, entry.gate),
               log: entry.excuse,
               valueProblem: excuseValueProblem,
-              defines: mustHold(EXCUSE),
+              defines: EXCUSE_REQUIRED,
               lacks: (measure) => `has no ${measure}`,
             },
           ]

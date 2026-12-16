@@ -771,6 +771,47 @@ describe("B is defined for every sequence of every ledger file", () => {
     expect(scale!.problems({ recall: [{ gate: "growth", excuse, at: { L: [...good, tombstone] } }] })).toEqual([]);
   });
 
+  // RT6-L9: the table of "must have a value" is keyed by the name of a meta sequence only, and found with a Map. A case
+  // may be called `excuse` (that is the kind of an entry's excuse, not a name), and a name that Object.prototype has
+  // (`constructor`) is a case like any other: before, the first could not retire and the second threw in the file check.
+  it("a case named like a kind or like an Object.prototype member is a case: it may retire and the file is green", () => {
+    const [baseline] = LEDGER_FILES;
+    const tombstone = { retired: true, issue, reason: "gone" };
+    for (const name of ["excuse", "constructor", "hasOwnProperty", "toString", "__proto__"]) {
+      const cases = JSON.parse(JSON.stringify(realLedger)) as Record<string, unknown[]>;
+      Object.defineProperty(cases, name, {
+        value: [...good, tombstone],
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+      expect(baseline!.problems(cases), name).toEqual([]);
+      const ledger = Object.defineProperty(JSON.parse(JSON.stringify(realLedger)) as Ledger, name, {
+        value: good,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+      const retired = updateLedger(ledger, {}, { clock, engine, retire: [name], reason: "gone", issue });
+      expect(retired.refusals, name).toEqual([]);
+      expect(Object.getOwnPropertyDescriptor(retired.ledger, name)?.value, name).toHaveLength(good.length + 1);
+    }
+  });
+
+  it("a name that is in no ledger is refused as not a case, never a TypeError", () => {
+    for (const name of ["constructor", "hasOwnProperty", "toString", "excuse"]) {
+      const refused = updateLedger(realLedger, {}, { clock, engine, retire: [name], reason: "gone", issue });
+      expect(refused.refusals, name).toEqual([`--retire "${name}": not a case of the ledger`]);
+    }
+  });
+
+  it("a measured case with an Object.prototype name gets its first event, and the ledger has its own entry for it", () => {
+    const measured = { constructor: { executions: 3 } } as never;
+    const written = updateLedger(realLedger, measured, { clock, engine, reason: "first", issue });
+    expect(written.refusals).toEqual([]);
+    expect(Object.getOwnPropertyDescriptor(written.ledger, "constructor")?.value).toHaveLength(1);
+  });
+
   it("a key of at that is no tier above S and no size is red, where two keys could name one sequence", () => {
     const [, scale, budgets] = LEDGER_FILES;
     for (const key of ["Z", "S", "l", "05", "1e3"])
