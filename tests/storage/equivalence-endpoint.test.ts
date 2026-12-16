@@ -432,33 +432,64 @@ describe("the same scope ⇔ sorted(ids_a) = sorted(ids_h) ∧ open_a = open_h (
     });
 });
 
-describe("the same scope with a marker the ledger registers (RT5 M2, boundary table)", () => {
-  const table: Array<[string, { ids: string[]; open: boolean }, { ids: string[]; open: boolean }, boolean, boolean]> = [
-    // name, anchor, candidate, marker registered, same scope
-    ["open on the candidate only, no marker", { ids: ["a"], open: false }, { ids: ["a"], open: true }, false, false],
+describe("the same scope with a marker the ledger registers: only an added marker (RT5 M2, boundary table)", () => {
+  type Side = { ids: string[]; open: boolean };
+  // name, anchor, candidate, marker registered, same scope, same scope with the two sides swapped (the opposite direction)
+  const table: Array<[string, Side, Side, boolean, boolean, boolean]> = [
     [
-      "open on the candidate only, marker registered",
+      "open on the candidate only, no marker",
+      { ids: ["a"], open: false },
+      { ids: ["a"], open: true },
+      false,
+      false,
+      false,
+    ],
+    [
+      "open on the candidate only, marker registered: the candidate adds the marker",
       { ids: ["a"], open: false },
       { ids: ["a"], open: true },
       true,
       true,
+      false,
     ],
-    ["open on the anchor only, marker registered", { ids: ["a"], open: true }, { ids: ["a"], open: false }, true, true],
-    ["a marker does not excuse a row fewer", { ids: ["a", "b"], open: false }, { ids: ["a"], open: true }, true, false],
-    ["a marker does not excuse another row", { ids: ["a"], open: false }, { ids: ["b"], open: true }, true, false],
+    [
+      "open on the anchor only, marker registered: the anchor has the marker, the candidate lost it",
+      { ids: ["a"], open: true },
+      { ids: ["a"], open: false },
+      true,
+      false,
+      true,
+    ],
+    [
+      "a marker does not excuse a row fewer",
+      { ids: ["a", "b"], open: false },
+      { ids: ["a"], open: true },
+      true,
+      false,
+      false,
+    ],
+    [
+      "a marker does not excuse another row",
+      { ids: ["a"], open: false },
+      { ids: ["b"], open: true },
+      true,
+      false,
+      false,
+    ],
     [
       "the same rows and completeness, marker registered",
       { ids: ["a"], open: true },
       { ids: ["a"], open: true },
       true,
       true,
+      true,
     ],
-    ["both empty, marker registered", { ids: [], open: false }, { ids: [], open: true }, true, true],
+    ["both empty, the candidate adds the marker", { ids: [], open: false }, { ids: [], open: true }, true, true, false],
   ];
-  for (const [name, a, h, marker, same] of table)
+  for (const [name, a, h, marker, same, swapped] of table)
     it(name, () => {
       expect(sameScope(a, h, marker)).toBe(same);
-      expect(sameScope(h, a, marker)).toBe(same);
+      expect(sameScope(h, a, marker)).toBe(swapped);
     });
 
   const ledger = {
@@ -500,6 +531,14 @@ describe("the same scope with a marker the ledger registers (RT5 M2, boundary ta
     expect(judged("#612")).toMatchObject({ state: "compared", reason: "none", scopeBy: "#612", hit: true });
     expect(judged()).toMatchObject({ state: "no_equivalent", reason: "answers_differ" });
     expect(judged("#612", ["b"])).toMatchObject({ state: "no_equivalent", reason: "answers_differ" });
+    // The marker is the candidate's: an anchor that says more follows against a candidate that does not is not compared.
+    expect(
+      judgeCell({
+        anchor: [run(["a"], true), run(["a"], true)],
+        candidate: [run(["a"], false), run(["a"], false)],
+        verdict: { counts: {}, problems: [], marker: "#612" },
+      }),
+    ).toMatchObject({ state: "no_equivalent", reason: "answers_differ" });
     // The same completeness needs no ground.
     expect(
       judgeCell({

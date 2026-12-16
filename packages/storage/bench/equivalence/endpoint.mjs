@@ -295,15 +295,17 @@ export function endedOpen(trace) {
  * the window's projection, as multisets) and the same completeness (the read ended open on both or on neither: one boolean
  * for the whole read, whichever methods it called, as a page walk and a cursor walk call different ones). A page walk and a
  * cursor walk that read the same 100 rows are the same read; a build that ignores `limit` and answers 200 is not.
- * A difference in completeness alone is accepted where the ledger registers `marker_added` for this case on this tier: the
- * candidate says in so many words that more follows, which the ledger's exact count already holds it to.
- * same ⇔ sorted(ids_a) = sorted(ids_h) ∧ (open_a = open_h ∨ marker). O(n log n) in the rows.
+ * A completeness the candidate adds is accepted where the ledger registers `marker_added` for this case on this tier: the
+ * candidate says in so many words that more follows, which the ledger's exact count already holds it to. The other way round
+ * (the anchor says more follows and the candidate does not) is not an added marker and is never accepted.
+ * same ⇔ sorted(ids_a) = sorted(ids_h) ∧ (open_a = open_h ∨ (marker ∧ ¬open_a ∧ open_h)). O(n log n) in the rows.
  * @param {{ ids: string[], open: boolean }} a
  * @param {{ ids: string[], open: boolean }} h
  * @param {boolean} [marker] the ledger registers marker_added for the case on the tier
  */
 export function sameScope(a, h, marker = false) {
-  if ((a.open !== h.open && !marker) || a.ids.length !== h.ids.length) return false;
+  const added = marker && !a.open && h.open;
+  if ((a.open !== h.open && !added) || a.ids.length !== h.ids.length) return false;
   const left = [...a.ids].sort();
   const right = [...h.ids].sort();
   return left.every((id, index) => id === right[index]);
