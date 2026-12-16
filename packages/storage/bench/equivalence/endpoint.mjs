@@ -206,15 +206,37 @@ export function leafPathsOf(value) {
 }
 
 /**
- * The fields the anchor's answers have that the candidate's do not: A \ H over the leaves of every method's answers. A fact
- * for the report of a cell; it never decides whether the cell is compared.
+ * The fields the anchor's answers have that the candidate's do not, a fact for the report of a cell that never decides whether
+ * it is compared. A leaf is `${method} ${path}`. With P(m) the paths of method m and M the methods that answered with a field:
+ * lacks = ∪_{m ∈ M_a} (P_a(m) ∖ Q(m)), Q(m) = P_h(m) when the candidate called m too, else ∪_{m' ∈ M_h} P_h(m').
+ * A method both builds called is compared with itself, so a field one of two methods stopped returning is listed though
+ * the other still returns the path; a method only the anchor called (the candidate read the same thing another way) is
+ * compared with everything the candidate returned, so the move is not a loss. Paths are printed with their method.
+ * O(leaves).
  * @param {string[]} anchor
  * @param {string[]} candidate
  * @returns {string[]}
  */
 export function lacksOf(anchor, candidate) {
-  const have = new Set(candidate);
-  return anchor.filter((path) => !have.has(path));
+  const split = (/** @type {string} */ leaf) => {
+    const at = leaf.indexOf(" ");
+    if (at < 0) throw new Error(`A leaf is "<method> <path>": ${leaf}`);
+    return [leaf.slice(0, at), leaf.slice(at + 1)];
+  };
+  /** @type {Map<string, Set<string>>} */
+  const byMethod = new Map();
+  const everything = new Set();
+  for (const leaf of candidate) {
+    const [method, path] = split(leaf);
+    const paths = byMethod.get(method) ?? new Set();
+    paths.add(path);
+    byMethod.set(method, paths);
+    everything.add(path);
+  }
+  return anchor.filter((leaf) => {
+    const [method, path] = split(leaf);
+    return !(byMethod.get(method) ?? everything).has(path);
+  });
 }
 
 /**

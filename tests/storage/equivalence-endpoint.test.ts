@@ -1187,13 +1187,43 @@ describe("the fields of an answer are a report: A \\ H is listed on the cell and
     });
 
   it("lists a field that went away, and a list that moved under an envelope is two names, not a normalized one", () => {
-    expect(
-      lacksOf(leafPathsOf({ pageInfo: { total: 1 }, rows: [{ id: 1 }] }), leafPathsOf({ rows: [{ id: 1 }] })),
-    ).toEqual(["pageInfo.total"]);
-    expect(lacksOf(leafPathsOf({ history: [{ id: 1 }] }), leafPathsOf({ history: { items: [{ id: 1 }] } }))).toEqual([
-      "history[].id",
+    const of = (method: string, value: unknown) => leafPathsOf(value).map((path) => `${method} ${path}`);
+    expect(lacksOf(of("m", { pageInfo: { total: 1 }, rows: [{ id: 1 }] }), of("m", { rows: [{ id: 1 }] }))).toEqual([
+      "m pageInfo.total",
+    ]);
+    expect(lacksOf(of("m", { history: [{ id: 1 }] }), of("m", { history: { items: [{ id: 1 }] } }))).toEqual([
+      "m history[].id",
     ]);
   });
+
+  // lacks = ∪_{m ∈ M_a} (P_a(m) ∖ Q(m)): a method both builds called is compared with itself, one only the anchor called with all of
+  // the candidate's paths (RT M1 of the second step back).
+  const leaves: Array<[string, string[], string[], string[]]> = [
+    ["one method returns one field fewer", ["m id", "m title"], ["m id"], ["m title"]],
+    [
+      "two methods both builds called, one of them lost items[].title: it is listed though the other still has it",
+      ["a items[].id", "a items[].title", "b items[].id", "b items[].title"],
+      ["a items[].id", "a items[].title", "b items[].id"],
+      ["b items[].title"],
+    ],
+    [
+      "the candidate read it another way (another method), same fields: nothing lacks",
+      ["old id", "old title"],
+      ["new id", "new title"],
+      [],
+    ],
+    ["another method and one field fewer: that field is listed", ["old id", "old title"], ["new id"], ["old title"]],
+    ["fields only the candidate has are not listed", ["m id"], ["m id", "m extra", "other more"], []],
+    [
+      "a method only the anchor called, its field returned by a method both called: not listed",
+      ["m id", "old id"],
+      ["m id"],
+      [],
+    ],
+    ["no field on either side", [], [], []],
+  ];
+  for (const [name, anchor, candidate, expected] of leaves)
+    it(`lacksOf: ${name}`, () => expect(lacksOf(anchor, candidate)).toEqual(expected));
 
   const v = { executions: 10, rows: 8 };
   const run = (leaves: string[], vector: Record<string, number> = v, ids = ["a"]) => ({
