@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hookSandbox } from "../helpers/hook-sandbox.js";
+import { PROCESS_TIMEOUT_MS } from "../helpers/bounded-process.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const version = (JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")) as { version: string }).version;
@@ -88,7 +89,7 @@ function talkToPlugin(pluginRoot: string, home: string, extra: NodeJS.ProcessEnv
     encoding: "utf8",
     env: environmentFor(home, extra),
     cwd: home,
-    timeout: 30_000,
+    timeout: PROCESS_TIMEOUT_MS,
   });
   const responses = new Map<number, { result?: Record<string, unknown> }>();
   for (const line of result.stdout.split("\n").filter(Boolean)) {
@@ -236,7 +237,7 @@ describe("pnpm build:plugin", () => {
           encoding: "utf8",
           env: environmentFor(home),
           cwd: home,
-          timeout: 30_000,
+          timeout: PROCESS_TIMEOUT_MS,
         });
       expect(JSON.parse(start().stdout.split("\n")[0] as string).result.serverInfo).toEqual({
         name: "work-intelligence",

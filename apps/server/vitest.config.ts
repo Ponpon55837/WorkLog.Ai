@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { PROCESS_TIMEOUT_MS } from "../../tests/helpers/bounded-process.ts";
 import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
 import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
 
@@ -57,8 +58,9 @@ export const serverAliases = {
 // On Windows CI runners a fresh file can be briefly locked and SQLite waits up to its 5 s busy_timeout, so the
 // default 5 s test timeout fails there.
 // The timeout only detects a hung test; speed is asserted by work counts and the Ubuntu performance gates. Windows
-// runners take about twice as long for the same files, so the hang limit there is 60 s.
-export const serverTestTimeout = process.platform === "win32" ? 60_000 : 20_000;
+// runners take about twice as long for the same files, so the hang limit there is 60 s. Never below the limit of a child
+// process a test waits for (PROCESS_TIMEOUT_MS), so that limit is the one that fires and names the command (RT9-M1).
+export const serverTestTimeout = Math.max(process.platform === "win32" ? 60_000 : 20_000, PROCESS_TIMEOUT_MS);
 
 export default defineConfig({
   resolve: { alias: serverAliases },

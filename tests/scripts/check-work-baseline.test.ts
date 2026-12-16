@@ -10,7 +10,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ledgerConflicts } from "../../packages/storage/bench/lib/ledger-history.mjs";
 import { planLedgerUpdate } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import {
@@ -21,9 +21,6 @@ import {
 } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { checkWorkLedgers } from "../../scripts/check-work-baseline.mjs";
 import { execBounded, spawnBounded } from "../helpers/bounded-process.js";
-
-// Each test spawns git and node several times; no outcome depends on time. The limit is set to stop only a hung process.
-vi.setConfig({ testTimeout: 30_000 });
 
 const script = fileURLToPath(new URL("../../scripts/check-work-baseline.mjs", import.meta.url));
 const BASELINE = "packages/storage/bench/work-baseline.json";
