@@ -10,12 +10,13 @@ export interface ModuleFacts {
   /** An `isMainModule(...)` call or an `import.meta.main` read: the file answers "was I started?". */
   guarded: boolean;
   /**
-   * Every relative path the file loads, by a static import or re-export, `import()`, `require()` or a `createRequire` function.
+   * Every module the file loads, by a static import or re-export, `import()`, `require()` or a `createRequire` function:
+   * the literal specifier, or `null` for a load whose target is not a literal (`import(name)`, a template with a substitution).
    * `atLoad` is true when the load runs while the file is loaded: it stands at the top level, or in a function that runs then
    * (called from the top level, directly or through other functions, written in place and called, or handed over as an argument).
    * A load in a function nothing at load time reaches runs when that function is called, which is a use.
    */
-  loads: Array<{ specifier: string; atLoad: boolean }>;
+  loads: Array<{ specifier: string | null; atLoad: boolean }>;
 }
 
 const SCRIPT_BLOCK = /<script\b[^>]*>([\s\S]*?)<\/script>/g;
@@ -73,17 +74,25 @@ function requireAliases(source: ts.SourceFile): Set<string> {
   return names;
 }
 
-/** The relative paths an expression is made of: a literal, `new URL("<literal>", import.meta.url)`, `pathToFileURL(resolve(dir, "<literal>"))`, or a `const` that holds one. */
+/**
+ * The targets an expression names: the literal itself (a package name or a path), or a relative literal inside
+ * `new URL("<literal>", import.meta.url)`, `pathToFileURL(resolve(dir, "<literal>"))`, or a `const` that holds one. Nothing found
+ * means the target is not a literal, and the caller fails closed (RT10-L2). A string in a larger expression that is not
+ * a relative path (`resolve(dir, "dist")`) is a part of a path, not the target.
+ */
 function literalPaths(
   expression: ts.Node,
   constants: Map<string, ts.Expression[]>,
+  whole = true,
   seen = new Set<string>(),
 ): string[] {
-  if (isStringLike(expression)) return isRelative(expression.text) ? [expression.text] : [];
+  if (isStringLike(expression)) return whole || isRelative(expression.text) ? [expression.text] : [];
   if (ts.isIdentifier(expression)) {
     if (seen.has(expression.text)) return [];
     seen.add(expression.text);
-    return (constants.get(expression.text) ?? []).flatMap((initializer) => literalPaths(initializer, constants, seen));
+    return (constants.get(expression.text) ?? []).flatMap((initializer) =>
+      literalPaths(initializer, constants, whole, seen),
+    );
   }
   return collectChildren(expression, constants, seen);
 }
@@ -91,7 +100,7 @@ function literalPaths(
 function collectChildren(node: ts.Node, constants: Map<string, ts.Expression[]>, seen: Set<string>): string[] {
   const paths: string[] = [];
   ts.forEachChild(node, (child) => {
-    paths.push(...literalPaths(child, constants, seen));
+    paths.push(...literalPaths(child, constants, false, seen));
   });
   return paths;
 }
@@ -131,6 +140,29 @@ function runnable(expression: ts.Expression): ts.Node | string | undefined {
   return undefined;
 }
 
+/** `isMainModule(...)` or `import.meta.main`: the file's own answer to "was I started?". */
+const isGuard = (node: ts.Node): boolean =>
+  (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "isMainModule") ||
+  (ts.isPropertyAccessExpression(node) &&
+    node.name.text === "main" &&
+    ts.isMetaProperty(node.expression) &&
+    node.expression.keywordToken === ts.SyntaxKind.ImportKeyword);
+
+const mentionsGuard = (node: ts.Node): boolean => isGuard(node) || ts.forEachChild(node, mentionsGuard) === true;
+
+/**
+ * The code that runs only when the file is started, not when it is loaded: the branch `if (isMainModule(import.meta)) { … }`
+ * or `import.meta.main && …` takes. A library may carry its main this way (RT10-L3: the guard is an export's companion);
+ * what its main loads is the started program's business, as a function body is the caller's.
+ */
+const runsOnlyWhenStarted = (node: ts.Node): boolean =>
+  node.parent !== undefined &&
+  ((ts.isIfStatement(node.parent) && node.parent.thenStatement === node && mentionsGuard(node.parent.expression)) ||
+    (ts.isBinaryExpression(node.parent) &&
+      node.parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+      node.parent.right === node &&
+      mentionsGuard(node.parent.left)));
+
 /**
  * The function-like nodes that run while the file is loaded, as a reachability over the file's own call graph. The top level
  * of the file runs; a function runs when something that runs calls it by name, calls it where it is written (an IIFE), or
@@ -162,7 +194,7 @@ export function moduleFacts(file: string, text: string): ModuleFacts {
     const loaders = requireAliases(source);
     const uses = new Map<ts.Node, Array<ts.Node | string>>();
     const named = new Map<string, ts.Node[]>();
-    const dynamicLoads: Array<{ specifier: string; scope: ts.Node }> = [];
+    const dynamicLoads: Array<{ specifier: string | null; scope: ts.Node }> = [];
     const use = (scope: ts.Node, used: ts.Node | string | undefined): void => {
       if (used !== undefined) uses.set(scope, [...(uses.get(scope) ?? []), used]);
     };
@@ -205,17 +237,13 @@ export function moduleFacts(file: string, text: string): ModuleFacts {
               ts.isIdentifier(callee.expression) &&
               callee.expression.text === "createRequire");
           const argument = node.arguments[0];
-          if (loads && argument)
-            for (const specifier of literalPaths(argument, constants)) dynamicLoads.push({ specifier, scope });
-          if (ts.isIdentifier(callee) && callee.text === "isMainModule") facts.guarded = true;
+          if (loads && argument) {
+            const targets = literalPaths(argument, constants);
+            for (const specifier of targets.length > 0 ? targets : [null]) dynamicLoads.push({ specifier, scope });
+          }
         }
-      } else if (
-        ts.isPropertyAccessExpression(node) &&
-        node.name.text === "main" &&
-        ts.isMetaProperty(node.expression) &&
-        node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
-      )
-        facts.guarded = true;
+      }
+      if (isGuard(node)) facts.guarded = true;
       if (ts.isFunctionDeclaration(node) && node.name) name(node.name.text, node);
       else if (
         ts.isVariableDeclaration(node) &&
@@ -226,7 +254,9 @@ export function moduleFacts(file: string, text: string): ModuleFacts {
         name(node.name.text, unwrapped(node.initializer));
       else if ((ts.isClassDeclaration(node) || ts.isClassExpression(node)) && node.name)
         for (const member of node.members) if (ts.isConstructorDeclaration(member)) name(node.name.text, member);
-      ts.forEachChild(node, (child) => visit(child, isFunctionLike(child) ? child : scope));
+      ts.forEachChild(node, (child) =>
+        visit(child, isFunctionLike(child) || runsOnlyWhenStarted(child) ? child : scope),
+      );
     };
     visit(source, source);
     const running = loadTimeScopes(source, uses, named);
@@ -239,7 +269,8 @@ const withoutExtension = (path: string): string => path.replace(SOURCE_EXTENSION
 
 export interface LoadEdge {
   from: string;
-  to: string;
+  /** The file loaded, or `null` when the target is not a literal: it may be any file, an entry included. */
+  to: string | null;
   /** The load runs while the importer is loaded (see `ModuleFacts.loads`). */
   atLoad: boolean;
 }
@@ -248,26 +279,69 @@ export interface LoadGraph {
   /** Scripts that run their work when they are loaded: export nothing and have no `isMainModule` / `import.meta.main` guard. */
   runOnLoad: string[];
   edges: LoadEdge[];
-  /** Load-time edges a→b where b runs on load and a does not: loading a would run b inside it. */
+  /**
+   * Load-time edges a→b where a does not run on load and either b does (loading a would run b inside it) or b is not a
+   * literal and a is a script (a library: its load may be any entry, so it fails closed, RT10-L2). A file that is no script
+   * (a test, a fixture) is a consumer: its non-literal loads are not judged, its literal loads of an entry are.
+   */
   violations: LoadEdge[];
+}
+
+/**
+ * What a package name loads, from the workspace manifests (path → text of each `package.json`): `name` and `name/sub` map to
+ * the file `exports` (the `import`, else `default`, condition) or `main` names. A name no manifest declares is an external
+ * package and loads no file of the repository.
+ */
+function packageEntries(manifests: ReadonlyMap<string, string>): Map<string, string> {
+  const entries = new Map<string, string>();
+  for (const [path, text] of manifests) {
+    const manifest = JSON.parse(text) as { name?: string; main?: string; exports?: unknown };
+    if (!manifest.name) continue;
+    const name = manifest.name;
+    const declare = (specifier: string, target: unknown): void => {
+      const file =
+        typeof target === "string"
+          ? target
+          : target && typeof target === "object"
+            ? ((target as Record<string, unknown>).import ?? (target as Record<string, unknown>).default)
+            : undefined;
+      if (typeof file === "string") entries.set(specifier, posix.join(posix.dirname(path), file));
+    };
+    const exported = manifest.exports;
+    if (exported && typeof exported === "object" && Object.keys(exported).every((key) => key.startsWith(".")))
+      for (const [key, target] of Object.entries(exported))
+        declare(key === "." ? name : `${name}${key.slice(1)}`, target);
+    else declare(name, exported ?? manifest.main);
+    if (!entries.has(name)) declare(name, manifest.main);
+  }
+  return entries;
 }
 
 /**
  * The load graph of a set of files (path → text), and the invariant on it: for every load-time edge a→b
  * (one that runs while a is loaded), `b ∈ runs-on-load ⇒ a ∈ runs-on-load`. An entry may start an entry at its top level
- * (start.mjs → server/dist/index.js); a library may load one only inside a function, where it runs when called
- * (standalone-cli.ts → mcp/dist/index.js).
- * `isScript` says which files can be run-on-load (not tests, type declarations, components). `dist/X.js` is X's source under `src/`, and `libexec/` is the packaged root.
+ * (start.mjs → server/dist/index.js); a library may load one only in a function that runs when it is called
+ * (standalone-cli.ts → mcp/dist/index.js). A library's load at load time whose target is not a literal may be any entry, so
+ * only an entry may make one: the invariant fails closed.
+ * The files are the sources and the `package.json` of the workspace packages, which say which file a package name is
+ * (`@work-intelligence/mcp` is `apps/mcp/dist/index.js`, the entry). `isScript` says which files can be run-on-load (not tests,
+ * type declarations, components). `dist/X.js` is X's source under `src/`, and `libexec/` is the packaged root.
  * Cost: one parse per file and one walk, then a breadth-first search over the file's own call graph (loadTimeScopes), O(file size);
  * then O(edges).
  */
 export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: string) => boolean): LoadGraph {
-  const facts = new Map([...files].map(([file, text]) => [file, moduleFacts(file, text)] as const));
+  const sources = new Map([...files].filter(([file]) => SOURCE_EXTENSION.test(file) || file.endsWith(".vue")));
+  const packages = packageEntries(new Map([...files].filter(([file]) => /(?:^|\/)package\.json$/.test(file))));
+  const facts = new Map([...sources].map(([file, text]) => [file, moduleFacts(file, text)] as const));
   const byStem = new Map<string, string>();
-  for (const file of files.keys()) if (SOURCE_EXTENSION.test(file)) byStem.set(withoutExtension(file), file);
+  for (const file of sources.keys()) if (SOURCE_EXTENSION.test(file)) byStem.set(withoutExtension(file), file);
   const resolveTarget = (from: string, specifier: string): string | undefined => {
     // The nodes are git's paths (always `/`): the path algebra is posix on every platform (RT10-H1).
-    const target = withoutExtension(posix.resolve("/", posix.dirname(from), specifier)).slice(1);
+    const path = isRelative(specifier)
+      ? posix.resolve("/", posix.dirname(from), specifier).slice(1)
+      : packages.get(specifier);
+    if (path === undefined) return undefined;
+    const target = withoutExtension(path);
     // The packaged layout puts the built apps and packages under `libexec/` (scripts/standalone/work-intelligence.mjs).
     const inPackage = target.includes("libexec/")
       ? target.slice(target.lastIndexOf("libexec/") + "libexec/".length)
@@ -280,20 +354,26 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
     return undefined;
   };
 
-  const runOnLoad = [...files.keys()]
+  const runOnLoad = [...sources.keys()]
     .filter((file) => isScript(file) && !facts.get(file)?.exportsSomething && !facts.get(file)?.guarded)
     .sort();
   const edges: LoadEdge[] = [];
   for (const [from, fact] of facts)
     for (const { specifier, atLoad } of fact.loads) {
-      const to = resolveTarget(from, specifier);
-      if (to && to !== from) edges.push({ from, to, atLoad });
+      if (specifier === null) edges.push({ from, to: null, atLoad });
+      else {
+        const to = resolveTarget(from, specifier);
+        if (to && to !== from) edges.push({ from, to, atLoad });
+      }
     }
 
   const running = new Set(runOnLoad);
   return {
     runOnLoad,
     edges,
-    violations: edges.filter((edge) => edge.atLoad && running.has(edge.to) && !running.has(edge.from)),
+    violations: edges.filter(
+      (edge) =>
+        edge.atLoad && !running.has(edge.from) && (edge.to === null ? isScript(edge.from) : running.has(edge.to)),
+    ),
   };
 }

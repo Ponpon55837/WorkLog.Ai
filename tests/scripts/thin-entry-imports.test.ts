@@ -14,10 +14,19 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { codeOf, loadGraph, moduleFacts } from "../helpers/module-loads.ts";
+import { codeOf, loadGraph, moduleFacts, type LoadEdge } from "../helpers/module-loads.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const SOURCE = /\.(?:mjs|js|ts|vue)$/;
+
+/** The workspace packages' directories (`apps/*`, `packages/*` in pnpm-workspace.yaml): their `package.json` say which file a package name is. */
+const workspaceDirectories = [
+  ...readFileSync(resolve(repositoryRoot, "pnpm-workspace.yaml"), "utf8").matchAll(/^\s+-\s+(\S+\/)\*\s*$/gm),
+].map((match) => match[1] ?? "");
+const isManifest = (file: string): boolean =>
+  workspaceDirectories.some(
+    (directory) => file.startsWith(directory) && /^[^/]+\/package\.json$/.test(file.slice(directory.length)),
+  );
 
 const tracked = execFileSync("git", ["ls-files", "-z"], {
   cwd: repositoryRoot,
@@ -25,7 +34,7 @@ const tracked = execFileSync("git", ["ls-files", "-z"], {
   maxBuffer: 64 * 1024 * 1024,
 })
   .split("\0")
-  .filter((file) => SOURCE.test(file));
+  .filter((file) => SOURCE.test(file) || isManifest(file));
 
 /** The scripts that are not tests, not type declarations, and not documentation experiments. `.vue` components are imported by design. */
 const SCRIPT = /^(?!tests\/|docs\/|.*\/tests\/).*\.(?:mjs|js|ts)$/;
@@ -43,12 +52,14 @@ const repository = new Map(tracked.map((file) => [file, readFileSync(resolve(rep
 const graph = loadGraph(repository, isScript);
 const runOnLoad = graph.runOnLoad;
 
+const NOT_A_LITERAL = "(a target that is not a literal)";
+const describeEdge = (edge: LoadEdge): string => `${edge.from} -> ${edge.to ?? NOT_A_LITERAL}`;
+
 /** A synthetic repository: the files given, judged by the same formula as the real one. */
 const violationsIn = (files: Record<string, string>): string[] =>
-  loadGraph(
-    new Map(Object.entries(files)),
-    (file) => file.startsWith("scripts/") || file.startsWith("lib/"),
-  ).violations.map((edge) => `${edge.from} -> ${edge.to}`);
+  loadGraph(new Map(Object.entries(files)), (file) => /^(?:scripts|lib|apps|packages)\//.test(file)).violations.map(
+    describeEdge,
+  );
 
 describe("thin entries", () => {
   it("are the seven that were decided", () => {
@@ -90,7 +101,7 @@ describe("thin entries", () => {
   });
 
   it("are loaded at load time only by files that run on load: for every such edge a→b, b runs on load ⇒ a runs on load", () => {
-    expect(graph.violations.map((edge) => `${edge.from} -> ${edge.to}`)).toEqual([]);
+    expect(graph.violations.map(describeEdge)).toEqual([]);
   });
 
   it("see the two designed entry-to-entry loads, by the URL and the path spellings, and judge them legal", () => {
@@ -204,6 +215,104 @@ describe("the load invariant", () => {
     ])
       expect(violationsIn({ ...entry, "lib/library.ts": `${setup}${body}` }), body).toEqual([]);
   });
+
+  // RT10-L2: a load at load time whose target is not a literal may be any entry. Fail closed: only an entry may make one.
+  const notLiteral: Array<[string, string, string]> = [
+    ["import(name)", "", `import(name)`],
+    ["import() of a template with a substitution", "", "import(`./${name}.mjs`)"],
+    ["require(name)", "", `require(name)`],
+    [
+      "a createRequire function called with a name",
+      `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\n`,
+      `load(name)`,
+    ],
+    ["new URL(name, import.meta.url)", "", `import(new URL(name, import.meta.url).href)`],
+    ["pathToFileURL(join(dir, name))", "", `import(pathToFileURL(join(directory, name)).href)`],
+  ];
+
+  it.each(notLiteral)("catches a library that loads %s at the top level", (_name, setup, load) => {
+    expect(violationsIn({ ...entry, "lib/library.ts": `${setup}export const x = await ${load};` })).toEqual([
+      `lib/library.ts -> ${NOT_A_LITERAL}`,
+    ]);
+  });
+
+  it.each(notLiteral)("catches a library that loads %s in a function it calls at load", (_name, setup, load) => {
+    expect(
+      violationsIn({ ...entry, "lib/library.ts": `${setup}export const x = await (async () => ${load})();` }),
+    ).toEqual([`lib/library.ts -> ${NOT_A_LITERAL}`]);
+  });
+
+  it.each(notLiteral)(
+    "accepts %s in an entry, in a function nothing calls, and in the branch of the guard",
+    (_name, setup, load) => {
+      expect(violationsIn({ ...entry, "scripts/other.mjs": `${setup}await ${load};` })).toEqual([]);
+      expect(violationsIn({ "lib/library.ts": `${setup}export const run = () => ${load};` })).toEqual([]);
+      expect(
+        violationsIn({ "lib/library.ts": `${setup}export const x = 1;\nif (import.meta.main) await ${load};` }),
+      ).toEqual([]);
+      expect(
+        violationsIn({
+          "lib/library.ts": `${setup}export const x = 1;\nif (isMainModule(import.meta)) { await ${load}; }`,
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  it("does not judge the non-literal load of a test or a fixture, which is a consumer, not a library; a literal load of an entry it does", () => {
+    expect(violationsIn({ ...entry, "tests/a.test.ts": `export const x = await import(name);` })).toEqual([]);
+    // A literal load of an entry is judged wherever it stands: a test that loads one runs it in the test's process.
+    expect(violationsIn({ ...entry, "tests/a.test.ts": `import "../scripts/entry.mjs";` })).toEqual([
+      "tests/a.test.ts -> scripts/entry.mjs",
+    ]);
+  });
+
+  // A package name is a load too: its file is what the workspace's package.json says (name → main / exports).
+  const manifests = {
+    "apps/mcp/package.json": JSON.stringify({ name: "@work-intelligence/mcp", main: "dist/index.js" }),
+    "packages/tool/package.json": JSON.stringify({
+      name: "@work-intelligence/tool",
+      exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" }, "./run": { import: "./dist/run.js" } },
+    }),
+    "apps/mcp/src/index.ts": `console.log("mcp started");`,
+    "packages/tool/src/run.ts": `console.log("tool started");`,
+    "packages/tool/src/index.ts": `export const tool = 1;`,
+  };
+
+  it.each([
+    [
+      "a static import of the package name",
+      `import "@work-intelligence/mcp";\nexport const x = 1;`,
+      "apps/mcp/src/index.ts",
+    ],
+    [
+      "import() of the package name",
+      `export const x = await import("@work-intelligence/mcp");`,
+      "apps/mcp/src/index.ts",
+    ],
+    ["a subpath of exports", `import "@work-intelligence/tool/run";\nexport const x = 1;`, "packages/tool/src/run.ts"],
+  ])("catches a library that loads an entry by its package name: %s", (_name, library, entryFile) => {
+    expect(violationsIn({ ...manifests, "lib/library.ts": library })).toEqual([`lib/library.ts -> ${entryFile}`]);
+  });
+
+  it("takes a package that is not a workspace package, and a package that is not an entry, for no violation", () => {
+    expect(
+      violationsIn({
+        ...manifests,
+        "lib/library.ts": `import "typescript";\nimport "@work-intelligence/tool";\nimport("@work-intelligence/mcp");\nexport const x = () => import("@work-intelligence/mcp");`,
+      }),
+    ).toEqual(["lib/library.ts -> apps/mcp/src/index.ts"]);
+  });
+
+  it.each(["@work-intelligence/mcp", "@work-intelligence/server"])(
+    "reads the real manifests: a library that loads %s is a violation, an entry may",
+    (name) => {
+      const withLibrary = (path: string, text: string) => loadGraph(new Map([...repository, [path, text]]), isScript);
+      const library = withLibrary("lib-check/library.ts", `import "${name}";\nexport const x = 1;`).violations;
+      expect(library.map((edge) => edge.from)).toEqual(["lib-check/library.ts"]);
+      expect(library[0]?.to).toMatch(/^apps\/(?:mcp|server)\/src\/index\.ts$/);
+      expect(withLibrary("lib-check/entry.mjs", `import "${name}";`).violations).toEqual([]);
+    },
+  );
 
   it("accepts an entry that starts an entry at its top level, and an entry that loads a library", () => {
     expect(
