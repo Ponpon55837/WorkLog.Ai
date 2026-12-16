@@ -469,6 +469,13 @@ function printEndpointTier({ rows, tally }, tier) {
       words: ENDPOINT_WORDS,
     }),
   );
+  for (const { name, cell } of rows) {
+    if (cell.gap) console.log(`  ${name}: ${cell.gap}`);
+    if (cell.open?.anchor || cell.open?.candidate)
+      console.log(
+        `  ${name}: the answer still says more follows on ${[cell.open.anchor ? "the anchor" : "", cell.open.candidate ? "the candidate" : ""].filter(Boolean).join(" and ")}`,
+      );
+  }
   const compared = rows.filter(({ cell }) => cell.state === "compared");
   console.log(
     formatTable({

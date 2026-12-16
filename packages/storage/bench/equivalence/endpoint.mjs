@@ -18,6 +18,9 @@ export const COMPONENTS = [
   "ftsSegments",
 ];
 
+/** The components that are measured. `sortedRows` is a plan estimate: it is listed, and it never decides a direction or an Up. */
+export const MEASURED = COMPONENTS.filter((name) => name !== "sortedRows");
+
 export const STATES = ["compared", "no_equivalent", "excluded", "pending"];
 
 /** The closed set of reasons a cell is not compared; a cause outside it is a harness error. */
@@ -48,7 +51,7 @@ export const EXCLUDED_STRESS = [
 
 /**
  * @typedef {Partial<Record<(typeof COMPONENTS)[number], number>>} Vector
- * @typedef {{ input: string, first: string, methods: Record<string, string[]>, honored: boolean, complete: boolean }} Contract
+ * @typedef {{ input: string, first: string, methods: Record<string, string> }} Contract the request side only: the logical input, the first call, and how each method was first asked
  * @typedef {{ executions: number, rows: number, sortedRows: number, aggregatedRows: number, bytes: number, vmSteps?: number, changes: number }} Counts
  * @typedef {Counts & { writers: unknown[] }} Totals what the process-wide read probe counted
  * @typedef {object} Run what one child process reported for one case
@@ -61,6 +64,7 @@ export const EXCLUDED_STRESS = [
  * @property {number} [wallMs]
  * @property {{ ids: string[] }} [projection]
  * @property {{ ids: string[] }} [truth]
+ * @property {boolean} [open] a method's last answer still said more follows (a result, not part of the contract)
  * @property {Record<string, number>} [totals]
  */
 
@@ -159,55 +163,53 @@ function isNumber(value) {
 }
 
 /**
+ * Whether an answer says more follows, at any depth: a `completeness` that is partial, a `pageInfo` that has a next
+ * page, or a cursor to continue from. A walk that ends on such an answer did not read everything.
  * @param {unknown} result
- * @returns {boolean} whether the result says nothing is left to read
+ * @returns {boolean}
  */
-function isFinal(result) {
-  if (typeof result !== "object" || result === null) return true;
-  if ("completeness" in result && isRecord(result.completeness) && result.completeness.state !== undefined)
-    return result.completeness.state !== "partial";
-  if ("pageInfo" in result && isRecord(result.pageInfo)) return !result.pageInfo.hasNext;
-  return !("nextCursor" in result && result.nextCursor);
+export function saysMoreFollows(result) {
+  if (Array.isArray(result)) return result.some(saysMoreFollows);
+  if (!isRecord(result)) return false;
+  if (isRecord(result.completeness) && result.completeness.state === "partial") return true;
+  if (isRecord(result.pageInfo) && result.pageInfo.hasNext === true) return true;
+  if (typeof result.nextCursor === "string" && result.nextCursor !== "") return true;
+  return Object.values(result).some(saysMoreFollows);
 }
 
 /**
- * The largest list a call returned, the size of its page.
- * @param {unknown} result
- */
-function pageLength(result) {
-  if (Array.isArray(result)) return result.length;
-  if (typeof result !== "object" || result === null) return 0;
-  return Math.max(0, ...Object.values(result).map((value) => (Array.isArray(value) ? value.length : 0)));
-}
-
-/**
+ * How one call asked: the page model, the size asked for, and the names of the parameters (never their values).
  * @param {unknown[]} args
- * @returns {{ model: "page" | "cursor" | "once", requested: number | undefined }}
+ * @returns {{ model: "page" | "cursor" | "once", requested: number | undefined, keys: string }}
  */
 function shapeOf(args) {
-  const objects = args.filter((arg) => typeof arg === "object" && arg !== null);
+  const objects = args.filter(isRecord);
   const requested = objects.flatMap((arg) => [Reflect.get(arg, "limit"), Reflect.get(arg, "pageSize")]).find(isNumber);
   const model = objects.some((arg) => Object.hasOwn(arg, "cursor"))
     ? "cursor"
     : objects.some((arg) => isNumber(Reflect.get(arg, "page")))
       ? "page"
       : "once";
-  return { model, requested };
+  const keys = objects
+    .flatMap((arg) => Object.keys(arg))
+    .sort()
+    .join(",");
+  return { model, requested, keys };
 }
 
 /**
- * Wraps a store so every method call is recorded: which method, how it pages, what size it asked for and what it got.
+ * Wraps a store so every method call is recorded: which method, how it asked, and whether its answer says more follows.
  * The methods run on the store itself, so private fields keep working.
  * @template {object} S
  * @param {S} store
  */
 export function recordCalls(store) {
-  /** @type {Array<{ method: string, model: string, requested: number | undefined, length: number, final: boolean }>} */
+  /** @type {Array<{ method: string, model: string, requested: number | undefined, keys: string, open: boolean }>} */
   const trace = [];
   /** @type {Set<string>} */
   const absent = new Set();
   const record = (/** @type {string} */ method, /** @type {unknown[]} */ args, /** @type {unknown} */ result) => {
-    trace.push({ method, ...shapeOf(args), length: pageLength(result), final: isFinal(result) });
+    trace.push({ method, ...shapeOf(args), open: saysMoreFollows(result) });
     return result;
   };
   const proxy = new Proxy(/** @type {S & object} */ (store), {
@@ -230,30 +232,30 @@ export function recordCalls(store) {
 }
 
 /**
- * The facts that say two builds were asked the same question: the logical input, the first call, how each shared method
- * pages, whether every call honoured the size it asked for, and whether the read ended because nothing was left.
+ * The facts that say two builds were asked the same question, and only those: the logical input, the first call, and
+ * how each method was first asked (page model, size, parameter names). Whether an answer was complete, or longer than the
+ * size asked for, is a fact of the result: it is classified (old_dropped, marker_added) and bounded (upReasonOf), never a
+ * reason to leave the cell uncompared. A method that follows a cursor under another name is not a different request.
  * @param {{ trace: ReturnType<typeof recordCalls>["trace"], input: string }} options
  * @returns {Contract}
  */
 export function contractOf({ trace, input }) {
-  /** @type {Record<string, string[]>} */
+  /** @type {Record<string, string>} */
   const methods = {};
+  for (const call of trace) methods[call.method] ??= `${call.model}|${call.requested ?? ""}|${call.keys}`;
+  const [first] = trace;
+  return { input, first: first ? `${first.method}|${methods[first.method]}` : "", methods };
+}
+
+/**
+ * Whether a method's last answer still said more follows, for any method of the trace.
+ * @param {ReturnType<typeof recordCalls>["trace"]} trace
+ */
+export function endedOpen(trace) {
   /** @type {Map<string, boolean>} */
   const last = new Map();
-  for (const call of trace) {
-    const signature = `${call.model}|${call.requested ?? ""}`;
-    const list = (methods[call.method] ??= []);
-    if (!list.includes(signature)) list.push(signature);
-    last.set(call.method, call.final);
-  }
-  const [first] = trace;
-  return {
-    input,
-    first: first ? `${first.method}|${first.model}|${first.requested ?? ""}` : "",
-    methods,
-    honored: trace.every((call) => call.requested === undefined || call.length <= call.requested),
-    complete: [...last.values()].every(Boolean),
-  };
+  for (const call of trace) last.set(call.method, call.open);
+  return [...last.values()].some(Boolean);
 }
 
 /**
@@ -262,27 +264,38 @@ export function contractOf({ trace, input }) {
  */
 export function sameContract(a, b) {
   const shared = Object.keys(a.methods).filter((name) => Object.hasOwn(b.methods, name));
-  return (
-    a.input === b.input &&
-    a.first === b.first &&
-    a.honored === b.honored &&
-    a.complete === b.complete &&
-    shared.every((name) => a.methods[name].join(",") === b.methods[name].join(","))
-  );
+  return a.input === b.input && a.first === b.first && shared.every((name) => a.methods[name] === b.methods[name]);
 }
 
 /**
- * The reason an Up is not a regression: the candidate returned rows the anchor dropped, and each Up component is at most
- * the candidate's cost per returned row times the rows dropped (Δ ≤ work_h / |ids_h| × old_dropped).
- * @param {{ delta: Vector, candidate: Vector, candidateIds: number, oldDropped: number }} input
+ * What differs between two contracts, field by field, for the report of a cell that cannot be compared.
+ * @param {Contract} a
+ * @param {Contract} b
+ * @returns {string}
+ */
+export function contractGap(a, b) {
+  const gaps = [];
+  if (a.input !== b.input) gaps.push("the logical input differs");
+  if (a.first !== b.first) gaps.push(`first call anchor "${a.first}" vs candidate "${b.first}"`);
+  for (const name of Object.keys(a.methods).filter((method) => Object.hasOwn(b.methods, method)))
+    if (a.methods[name] !== b.methods[name]) gaps.push(`${name} asked "${a.methods[name]}" vs "${b.methods[name]}"`);
+  return gaps.join("; ");
+}
+
+/**
+ * The reason an Up is not a regression: the candidate returned rows the anchor dropped, and every Up component is at
+ * most what the rows both builds returned cost per row on the anchor, times the rows the anchor dropped:
+ * Δ ≤ c × old_dropped, c = W_a / |ids_a ∩ ids_h|. The bound reads the anchor's work only, so Δ is not on its right
+ * side; with nothing in common there is no per-row cost, and the Up is unexplained.
+ * @param {{ delta: Vector, anchor: Vector, common: number, oldDropped: number }} input
  * @returns {"none" | "returns_more" | "unexplained"}
  */
-export function upReasonOf({ delta, candidate, candidateIds, oldDropped }) {
-  const up = COMPONENTS.filter((name) => (delta[name] ?? 0) > 0);
+export function upReasonOf({ delta, anchor, common, oldDropped }) {
+  const up = MEASURED.filter((name) => (delta[name] ?? 0) > 0);
   if (up.length === 0) return "none";
-  if (oldDropped <= 0 || candidateIds <= 0) return "unexplained";
+  if (oldDropped <= 0 || common <= 0) return "unexplained";
   const bounded = up.every(
-    (name) => /** @type {number} */ (delta[name]) <= ((candidate[name] ?? 0) / candidateIds) * oldDropped,
+    (name) => /** @type {number} */ (delta[name]) <= ((anchor[name] ?? 0) / common) * oldDropped,
   );
   return bounded ? "returns_more" : "unexplained";
 }
@@ -297,6 +310,8 @@ export function upReasonOf({ delta, candidate, candidateIds, oldDropped }) {
  * @property {Vector} [anchor]
  * @property {Vector} [candidate]
  * @property {string} [upReason]
+ * @property {string} [gap] the request-side difference that kept the cell from being compared
+ * @property {{ anchor: boolean, candidate: boolean }} [open] a side's last answer still said more follows
  * @property {{ anchor: number, candidate: number }} [wallMs]
  * @property {Record<string, number>} [counts]
  */
@@ -328,7 +343,8 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   }
   if (all.some((run) => run.skipped)) return cell("pending", "no_data");
   if (!a1.contract || !h1.contract) return cell("pending", "error", true);
-  if (!sameContract(a1.contract, h1.contract)) return cell("no_equivalent", "contract_differs");
+  if (!sameContract(a1.contract, h1.contract))
+    return { ...cell("no_equivalent", "contract_differs"), gap: contractGap(a1.contract, h1.contract) };
   if (all.some((run) => (run.uncounted ?? []).length > 0 || !run.vector)) return cell("pending", "uncounted");
   const unstable = [
     [a1, a2],
@@ -338,13 +354,19 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   if (!a1.projection || !h1.projection) return cell("pending", "error", true);
   const { counts, forbidden } = classifyPair(a1, h1);
   if (forbidden > 0) return { ...cell("pending", "result", true), counts };
-  if (a1.projection.ids.length === 0 && h1.projection.ids.length === 0) return { ...cell("pending", "empty"), counts };
+  // Two empty answers prove nothing, unless the truth holds the row and both missed it (the appliesTo window tail): then
+  // what each build spent to miss it is the evidence.
+  const missedBoth = (counts.both_missed ?? 0) + (counts.marker_added ?? 0) > 0;
+  if (a1.projection.ids.length === 0 && h1.projection.ids.length === 0 && !missedBoth)
+    return { ...cell("pending", "empty"), counts };
   const anchorVector = /** @type {Vector} */ (a1.vector);
   const candidateVector = /** @type {Vector} */ (h1.vector);
   const delta = deltaOf(anchorVector, candidateVector);
-  const values = /** @type {number[]} */ (Object.values(delta));
+  const values = MEASURED.flatMap((name) => delta[name] ?? []);
   const down = values.some((value) => value < 0);
   const up = values.some((value) => value > 0);
+  const anchorIds = new Set(a1.projection.ids);
+  const common = new Set(h1.projection.ids.filter((id) => anchorIds.has(id))).size;
   return {
     ...cell("compared", "none"),
     direction: down && up ? "mixed" : down ? "down" : up ? "up" : "same",
@@ -353,10 +375,11 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
     candidate: candidateVector,
     upReason: upReasonOf({
       delta,
-      candidate: candidateVector,
-      candidateIds: h1.projection.ids.length,
+      anchor: anchorVector,
+      common,
       oldDropped: counts.old_dropped ?? 0,
     }),
+    open: { anchor: a1.open === true, candidate: h1.open === true },
     wallMs: {
       anchor: Math.min(a1.wallMs ?? 0, a2.wallMs ?? 0),
       candidate: Math.min(h1.wallMs ?? 0, h2.wallMs ?? 0),

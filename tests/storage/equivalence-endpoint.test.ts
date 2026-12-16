@@ -10,8 +10,10 @@ import {
   gridOf,
   judgeCell,
   measureWindow,
+  endedOpen,
   recordCalls,
   sameContract,
+  saysMoreFollows,
   sameVector,
   unprovenDowns,
   upReasonOf,
@@ -156,21 +158,36 @@ describe("the contract facts", () => {
     return contractOf({ trace: recorder.trace, input: "i" });
   };
 
-  it("keeps private fields working and says whether the read ended because nothing was left", () => {
+  it("keeps private fields working and records only how each method was first asked", () => {
     const contract = read((store) => {
       store.list({ limit: 2 });
       store.list({ limit: 2, cursor: "c" });
     });
-    expect(contract).toMatchObject({ complete: true, honored: true, first: "list|once|2" });
-    expect(contract.methods.list).toEqual(["once|2", "cursor|2"]);
-    expect(read((store) => void store.list({ limit: 2 }))).toMatchObject({ complete: false });
+    expect(contract).toEqual({ input: "i", first: "list|once|2|limit", methods: { list: "once|2|limit" } });
   });
 
-  it("calls a build that ignores the size it was asked for a different contract", () => {
+  it("does not make an answer a part of the contract: a longer or an honestly partial answer is the same request", () => {
     const honoring = read((store) => void store.list({ limit: 2 }));
     const ignoring = read((store) => void store.ignoresLimit({ limit: 2 }));
-    expect(ignoring.honored).toBe(false);
-    expect(sameContract(honoring, ignoring)).toBe(false);
+    expect(sameContract(honoring, { ...ignoring, first: honoring.first, methods: honoring.methods })).toBe(true);
+    const complete = read((store) => {
+      store.list({ limit: 2 });
+      store.list({ limit: 2 });
+    });
+    expect(sameContract(honoring, complete)).toBe(true);
+  });
+
+  it("says a walk ended open when an answer says more follows at any depth", () => {
+    expect(saysMoreFollows({ completeness: { state: "partial" } })).toBe(true);
+    expect(saysMoreFollows({ history: { completeness: { state: "partial" } } })).toBe(true);
+    expect(saysMoreFollows([{ pageInfo: { hasNext: true } }])).toBe(true);
+    expect(saysMoreFollows({ nextCursor: "c" })).toBe(true);
+    expect(saysMoreFollows({ completeness: { state: "complete" }, pageInfo: { hasNext: false } })).toBe(false);
+    const recorder = recordCalls(new Store());
+    recorder.store.list({ limit: 2 });
+    expect(endedOpen(recorder.trace)).toBe(true);
+    recorder.store.list({ limit: 2, cursor: "c" });
+    expect(endedOpen(recorder.trace)).toBe(false);
   });
 
   it("calls a page walk and a cursor walk different contracts, and a different input too", () => {
@@ -183,7 +200,7 @@ describe("the contract facts", () => {
 
   it("lets a build call extra methods the other does not have, since their work is counted", () => {
     const one = read((store) => void store.list({ limit: 2 }));
-    const more = { ...one, methods: { ...one.methods, count: ["once|"] } };
+    const more = { ...one, methods: { ...one.methods, count: "once||" } };
     expect(sameContract(one, more)).toBe(true);
   });
 
@@ -195,7 +212,7 @@ describe("the contract facts", () => {
 });
 
 describe("judging one cell", () => {
-  const contract = { input: "i", first: "m|once|", methods: { m: ["once|"] }, honored: true, complete: true };
+  const contract = { input: "i", first: "m|once||", methods: { m: "once||" } };
   const run = (vector: Record<string, number>, ids = ["a", "b"]) => ({
     vector,
     contract,
@@ -264,14 +281,50 @@ describe("judging one cell", () => {
     const skipped = { skipped: true };
     expect(judge([skipped, skipped], [skipped, skipped])).toMatchObject({ state: "pending", reason: "no_data" });
     expect(judge([run(a, []), run(a, [])], [run(a, []), run(a, [])])).toMatchObject({ reason: "empty" });
+    // Both empty while the truth holds the row: both missed it, and what each spent to miss it is compared.
+    const missed = pair({ both_missed: 1, marker_added: 1 });
+    expect(judge([run(a, []), run(a, [])], [run(a, []), run(a, [])], missed)).toMatchObject({ state: "compared" });
   });
 
-  it("bounds an Up by what the rows the anchor dropped can cost: Δ ≤ work_h / |ids_h| × old_dropped", () => {
-    const candidate = { executions: 30, rows: 10 };
-    expect(upReasonOf({ delta: { executions: 20 }, candidate, candidateIds: 10, oldDropped: 7 })).toBe("returns_more");
-    expect(upReasonOf({ delta: { executions: 20 }, candidate, candidateIds: 10, oldDropped: 6 })).toBe("unexplained");
-    expect(upReasonOf({ delta: { executions: 1 }, candidate, candidateIds: 10, oldDropped: 0 })).toBe("unexplained");
-    expect(upReasonOf({ delta: { executions: -1 }, candidate, candidateIds: 10, oldDropped: 0 })).toBe("none");
+  it("bounds an Up by the anchor's cost per shared row: Δ ≤ W_a / |ids_a ∩ ids_h| × old_dropped", () => {
+    const anchor = { executions: 10, rows: 5 };
+    expect(upReasonOf({ delta: { executions: 6 }, anchor, common: 5, oldDropped: 3 })).toBe("returns_more");
+    expect(upReasonOf({ delta: { executions: 7 }, anchor, common: 5, oldDropped: 3 })).toBe("unexplained");
+    expect(upReasonOf({ delta: { executions: 1 }, anchor, common: 5, oldDropped: 0 })).toBe("unexplained");
+    expect(upReasonOf({ delta: { executions: -1 }, anchor, common: 5, oldDropped: 0 })).toBe("none");
+  });
+
+  it("leaves an Up unexplained when the builds share no row, however large the Up (the candidate's own cost is no bound)", () => {
+    const anchor = { executions: 0, vmSteps: 0 };
+    const delta = { executions: 999_999, vmSteps: 50_000_000 };
+    expect(upReasonOf({ delta, anchor, common: 0, oldDropped: 1 })).toBe("unexplained");
+    const cell = judge(
+      [{ ...run(anchor, []), projection: { ids: [] } }, run(anchor, [])],
+      [
+        run({ executions: 1_000_000, vmSteps: 50_000_000 }, ["x"]),
+        run({ executions: 1_000_000, vmSteps: 50_000_000 }, ["x"]),
+      ],
+      pair({ old_dropped: 1 }),
+    );
+    expect(cell).toMatchObject({ state: "compared", direction: "up", upReason: "unexplained" });
+  });
+
+  it("decides a direction on the measured components only: a plan estimate alone is no Down", () => {
+    const withSort = { ...a, sortedRows: 100 };
+    expect(
+      judge([run(withSort), run(withSort)], [run({ ...a, sortedRows: 0 }), run({ ...a, sortedRows: 0 })]),
+    ).toMatchObject({
+      state: "compared",
+      direction: "same",
+    });
+  });
+
+  it("compares the same request whose answers differ in completeness, and says which side ended open", () => {
+    const open = { ...run(a), open: true };
+    expect(judge([run(a), run(a)], [open, open])).toMatchObject({
+      state: "compared",
+      open: { anchor: false, candidate: true },
+    });
   });
 });
 

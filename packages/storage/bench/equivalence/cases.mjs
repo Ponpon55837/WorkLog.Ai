@@ -410,23 +410,27 @@ const knowledgeCases = [
         ids.push(...next.versions.map((version) => version.id));
         state = next.completeness;
       }
-      // The text of the newest 50: from the base's list, and from the branch's read of each version by ID.
-      const newest = first.versions
-        .slice(0, 50)
-        .map((version) =>
-          version.sections !== undefined
-            ? version.sections
-            : rows(store.getKnowledgePageVersion({ pageId: input.pageId, versionId: version.id })).version.sections,
-        );
-      const digest = createHash("sha256").update(JSON.stringify(newest)).digest("hex");
-      // The base counts on the list's first page; the branch on the delete confirmation's own read.
-      const versionCount =
-        typeof store.countKnowledgePageVersions === "function"
-          ? rows(store.countKnowledgePageVersions(input.pageId)).versionCount
-          : first.versionCount;
+      // What only a second read can tell is read after the window (`later`): the text of the newest 50, from the base's
+      // list and from the branch's read of each version by ID, and the count, which the base has on the list's first
+      // page and the branch on the delete confirmation's own read.
       return {
         ids,
-        facts: { versionCount, newestSections: Number.parseInt(digest.slice(0, 12), 16) },
+        later: (reader) => {
+          const newest = first.versions
+            .slice(0, 50)
+            .map((version) =>
+              version.sections !== undefined
+                ? version.sections
+                : rows(reader.getKnowledgePageVersion({ pageId: input.pageId, versionId: version.id })).version
+                    .sections,
+            );
+          const digest = createHash("sha256").update(JSON.stringify(newest)).digest("hex");
+          const versionCount =
+            typeof reader.countKnowledgePageVersions === "function"
+              ? rows(reader.countKnowledgePageVersions(input.pageId)).versionCount
+              : first.versionCount;
+          return { versionCount, newestSections: Number.parseInt(digest.slice(0, 12), 16) };
+        },
       };
     },
   ),
@@ -1287,6 +1291,19 @@ const linkRemoveCase = {
   base: removedLink(""),
   branch: removedLink("AND removed_at IS NULL"),
 };
+
+/**
+ * A case's projection once its `later` reads are done. They need a second look at the store that the product's read does
+ * not make, so the endpoint mode runs them after its window and the other modes right after the read.
+ * @typedef {{ getKnowledgePageVersion: (request: { pageId: string, versionId: string }) => unknown, countKnowledgePageVersions?: (pageId: string) => unknown }} LaterStore
+ * @param {Projection & { later?: (store: LaterStore) => Record<string, number> }} projection
+ * @param {LaterStore} store
+ * @returns {Projection}
+ */
+export function settled(projection, store) {
+  const { later, ...rest } = projection;
+  return later === undefined ? rest : { ...rest, facts: { ...rest.facts, ...later(store) } };
+}
 
 /** @type {EquivalenceCase[]} */
 const RAW_CASES = [

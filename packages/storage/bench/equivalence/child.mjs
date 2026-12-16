@@ -6,8 +6,8 @@ import { join } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { selectCases } from "./cases.mjs";
-import { contractOf, measureWindow, recordCalls } from "./endpoint.mjs";
+import { selectCases, settled } from "./cases.mjs";
+import { contractOf, endedOpen, measureWindow, recordCalls } from "./endpoint.mjs";
 import { repositoryRoot } from "./prepare-base.mjs";
 import { ftsSegments, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
 
@@ -172,16 +172,17 @@ async function timeCases(store, db, build) {
       if (input === undefined) continue;
       const context = { db, buildRoot };
       const prepared = preparedInput(entry, store, input);
-      for (let run = 0; run < WARM_UP_RUNS; run += 1) await entry[build](store, prepared, context);
+      for (let run = 0; run < WARM_UP_RUNS; run += 1)
+        await settled(await entry[build](store, prepared, context), store);
       const samples = [];
       for (let run = 0; run < TIMED_RUNS; run += 1) {
         const started = performance.now();
-        await entry[build](store, prepared, context);
+        await settled(await entry[build](store, prepared, context), store);
         samples.push(performance.now() - started);
       }
       probe.rows = 0;
       probe.bytes = 0;
-      await entry[build](store, prepared, context);
+      await settled(await entry[build](store, prepared, context), store);
       samples.sort((a, b) => a - b);
       timing[entry.name] = {
         medianUs: Math.round(samples[Math.floor(samples.length / 2)] * 1000),
@@ -281,7 +282,8 @@ async function endpointMeasure() {
       contract,
       vector: measured.vector,
       wallMs: measured.wallMs,
-      projection: sealed(measured.value),
+      open: endedOpen(recorder.trace),
+      projection: sealed(settled(measured.value, store)),
       ...(truth ? { truth } : {}),
     };
   } finally {
@@ -361,7 +363,8 @@ async function main() {
       const context = { db, buildRoot };
       shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
       const prepared = store ? preparedInput(entry, store, input) : input;
-      const projection = await read(role === "truth" ? db : store, prepared, context);
+      const answer = await read(role === "truth" ? db : store, prepared, context);
+      const projection = store ? settled(answer, store) : answer;
       output.cases[entry.name] = sealed(projection);
     } catch (error) {
       output.cases[entry.name] = {
