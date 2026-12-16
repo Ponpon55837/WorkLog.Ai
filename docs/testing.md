@@ -657,6 +657,35 @@ W 資料庫由 `packages/storage/bench/lib/synthetic-window.mjs` 以舊版建置
 
 `expected-differences.json` 是 ledger：每個案例有 `issue`、`why`、`allowed`，以及 W／S／M 各層級必須「剛好」出現的筆數 `exact`（寫的是 Phase 1 修好之後的狀態）。分支尚未轉換時，這些列會顯示為 `both_missed`／`both_duplicated`，`--check` 因此以非零結束；失敗的列恰好是 Phase 1 要修的列，輸出就是 E2 的「前」。CI 的 `equivalence` job（`scale-bench.yml`）跑同一個指令；它每次都從 `base-ref.json` 的 commit 重新建置舊版（約 10 秒），沒有另外快取。
 
+### 端點證明：冷讀工作量模式（`--endpoint`）
+
+回答的問題是「在 Equivalence 的案例母體上，候選的冷讀工作量是否不劣於錨點（1.7.33）」。它是 Equivalence 的一種執行模式，用同一份案例表、同一份 `base`／`branch` 呼叫與同一份獨立真值，不是第二套機制；逐提交的驗證與大量星號 glob、30,000 筆 Knowledge 這類壓力夾具仍由讀取工作量帳本（`read-paths.bench.mjs --work`）把關，本模式不宣稱它們的端點數字。
+
+```powershell
+$env:WI_EQUIVALENCE_BASE_ROOT = "<已建好的 1.7.33 檢出路徑>"   # 錨點
+node packages/storage/bench/equivalence/run.mjs --endpoint --tier=W,S,M [--check] [--cases=名稱|名稱]
+```
+
+**程序（每個層級）。** 錨點播種一份來源，checkpoint（TRUNCATE）後算 SHA-256 並設為唯讀，這就是封存。每次使用都是一份新副本，複製後驗 SHA-256，不相等就中止。候選拿一份與錨點逐位元組相等的副本（相等檢查在升級前）開庫一次，這就是正式升級；升級後的檔案再封存一次。每個「案例 × 層級 × 版本」用兩份新副本、兩個新行程，每個行程只跑一次完整案例，不預熱、不先跑別的案例。播種、升級、開庫、選取輸入、`prepare`、真值查詢與結果序列化都在量測窗外；窗內只有讀取，而且多頁案例讀到「沒有下一頁」為止（`context.exhaustive`，不受 `WALK_LIMIT`、頁數上限截斷，頁回傳零筆卻說還有下一頁則報錯而不是空轉）。只裝一個探針（HEAD 的 `withProcessReadProbe` 與該建置自己的 appliesTo 預算探針）；本模式不裝 `installReadProbe`，`--time` 不變。
+
+**向量。** `executions`、`rows`（已扣掉 `sortedRows`）、`sortedRows`（計畫推算值，獨立成一個分量）、`aggregatedRows`、`bytes`、`vmSteps`（Node 26.8 起才有，沒有時兩端都沒有這個分量）、`changes`、`appliesToUnits`、`ftsSegments`。牆鐘在窗內另記，不進判定式。
+
+**判定式。** 帶寬為 0：
+
+`可比較 ⇔ 契約事實相等 ∧ 兩端 uncounted = ∅ ∧ 兩端各自 W¹ = W²`
+
+- 契約事實由案例實際發出的呼叫（`recordCalls`）得出：邏輯輸入（雜湊）、第一個呼叫的方法、分頁模型（頁碼、游標或單次）與要求的筆數、兩端都呼叫的方法各自的分頁序列、每個呼叫是否遵守要求的筆數（舊版忽略 `limit` 時為否）、讀取是否因為「沒有剩下的」而結束。任何一項不同，該格是「錨點無相同行為（契約不同）」，不比較。一端多呼叫另一端沒有的方法不算契約不同，因為它的工作量照算。
+- 有 `uncounted`（窗內的 `exec`、窗外預建而窗內執行的語句）就是不可比較，不拿下界判定。
+- 結果必須通過 Equivalence 的分類：`forbidden`（結果變少、多出、順序變、事實錯）大於 0 的格是紅的；帳本 `expected-differences.json` 是對 `3028c80a` 校準的，端點執行只看 forbidden 與錯誤，與帳本逐筆數的差異不列為失敗。
+- 每格恰好落在四類之一：已比較、錨點無相同行為（`contract_differs`、`anchor_lacks_method`）、經裁決排除（壓力夾具，列在輸出末尾）、待補證據（`no_data`、`empty`、`uncounted`、`unstable`、`error`、`result`、`write_path`、`missing`、缺夾具的 `COVERAGE_GAPS`）。漏跑的格是 `missing` 而且紅；候選不穩定（W¹ ≠ W²）、讀取丟錯、結果變少也紅；其餘待補證據不使執行失敗，但不算證據。6 個寫入案例是 `write_path`：寫入路徑的工作量本輪沒有量。
+- Up 的原因：只有「候選回傳了錨點漏掉的列」（`old_dropped`）可以自動推導，而且要在上界內：每個 Up 分量 Δ ≤ 候選該分量 ÷ 候選回傳筆數 × `old_dropped`；超過就是 `unexplained`（原因未明）。Down 只有在至少兩個層級都有獨立真值、候選回傳非空且 `new_dropped` 為 0 時才算證明；排序相關的讀取（`recall`、`getContext`）沒有獨立真值，Down 會被列為「無法由兩個層級證明」，要先補成員真值（必須出現 ⊆ 實際結果 ⊆ 合格集合）再裁決。
+
+**成本。** C 個可比較的「案例 × 層級」需要 4C 個量測子行程與 4C 份封存快照的複製，加每個層級 1 個升級子行程；選取器沒找到資料或讀取丟錯的案例每個版本只啟動 1 個行程。另計每個案例在錨點側的 1 次真值查詢，以及每個層級的播種。W 層約 1 分鐘內；S、M 層的總時間尚未實測，I/O 以副本複製為主。
+
+**結論範圍。** 「在 Equivalence 母體上不劣於 1.7.33」。母體是 `cases.mjs` 的讀取案例加上 `COVERAGE_GAPS` 之外的 18 個補入案例，不是整個讀取面；`COVERAGE_GAPS` 列出的 5 個方法（三個清理讀取、開啟狀態的 Agent 審查與報告彙整請求）沒有任何層級有資料，是待補的缺夾具。`vmSteps` 看不到 JS 端與 FTS5 內部的工作，`appliesToUnits` 是唯一看得到 appliesTo 比對的量值，所以工作量下降不等於「整體做得更少」，要與回傳筆數與 bytes 一起看。
+
+測試在 `tests/storage/equivalence-endpoint.test.ts`：計數非零且等於獨立計數器；窗內 `exec` 與窗外預建兩個反例會紅；漏跑的格、結果變少、候選不穩定會紅；契約事實（忽略 `limit`、頁碼對游標）能分開；多頁讀到底；19 個方法每個都是案例或列出的缺夾具；冒煙測試以錨點等於候選跑一次，所有 Δ 為 0。
+
 ### 真實資料副本與計時（只輸出彙總）
 
 ```bash
