@@ -1,10 +1,11 @@
-// A thin entry runs its process function when it is loaded, with no question about being started (RT5-L2/L3). So it may
-// be run and never imported: an import would run the process inside the importer (RT6-L2). The set of thin entries is
-// not a list kept by hand but a relation: X is a thin entry exactly when its library sits beside it as X-core.
-// A script with no `-core` runs on load too when it calls its main unconditionally (dashboard.mjs, launch.mjs: RT7-L4).
-// That set is a relation as well: a file that exports nothing, calls something at the top level, and is named by a
-// manifest (a package.json script, a plugin or hook json) is a file somebody starts by name, and an import of it would
-// start it inside the importer. The guard below covers both sets.
+// A file that runs its work when it is loaded must never be imported: the import would run it inside the importer
+// (RT5-L2/L3, RT6-L2, RT7-L4). The set is a formula over the file itself, not a list and not a guess about its text:
+//   runs on load = a script that exports nothing and has no isMainModule / import.meta.main guard.
+// Such a file has no "was I started?" question to answer, so whatever it contains runs whenever it is loaded. The
+// invariant is that this set has no importer. The thin entries (a file with its library beside it as X-core) are the
+// designed members of the set; dashboard.mjs, launch.mjs, wal-peer.mjs and the like are members too (RT8-L1: the earlier
+// rule asked for a top-level call matched by a regex and a manifest that names the file, and missed those that are
+// started by a workflow, by another script, or by a call that is not at the start of a line).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -23,20 +24,14 @@ const tracked = execFileSync("git", ["ls-files", "-z"], {
   .split("\0")
   .filter((file) => SOURCE.test(file));
 
-const MANIFESTS = execFileSync("git", ["ls-files", "-z", "--", "*.json"], {
-  cwd: repositoryRoot,
-  encoding: "utf8",
-  maxBuffer: 64 * 1024 * 1024,
-})
-  .split("\0")
-  .filter((file) => file !== "" && !file.includes("/fixtures/") && !file.startsWith("tests/"))
-  .map((file) => readFileSync(resolve(repositoryRoot, file), "utf8"))
-  .join("\n");
 const EXPORTS_SOMETHING = /^export\s/m;
-/** A call at the top level, with nothing around it: `await main();`, `void run();`, `main();`. */
-const CALLS_AT_TOP_LEVEL = /^(?:await |void )?[A-Za-z_][\w.]*\(/m;
+/** The guard that makes a file answer "was I started?": the only way a file that runs work may also be imported. */
+const GUARDED = /isMainModule\(|import\.meta\.main/;
 /** The scripts that are not tests, not type declarations, and not documentation experiments. */
 const SCRIPT = /^(?!tests\/|docs\/|.*\/tests\/).*\.(?:mjs|js|ts)$/;
+
+/** The file without its comments: a comment that names `import.meta.main` (bootstrap.mjs explains why it has none) is no guard. */
+const withoutComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 const withoutExtension = (path: string): string => path.replace(/\.(?:mjs|js|ts)$/, "");
 
@@ -46,17 +41,12 @@ const thinEntries = tracked.filter((file) => {
   return !stem.endsWith("-core") && tracked.some((other) => withoutExtension(other) === `${stem}-core`);
 });
 
-/** Unconditional scripts: they export nothing, call at the top level, and a manifest names them (by their last two path segments). */
-const unconditionalScripts = tracked.filter((file) => {
-  if (!SCRIPT.test(file) || /\.d\.m?ts$/.test(file) || thinEntries.includes(file)) return false;
-  const text = readFileSync(resolve(repositoryRoot, file), "utf8");
-  return (
-    !EXPORTS_SOMETHING.test(text) &&
-    CALLS_AT_TOP_LEVEL.test(text) &&
-    MANIFESTS.includes(file.split("/").slice(-2).join("/"))
-  );
+/** Runs on load: a script that exports nothing and has no guard. `.vue` components are not scripts: they are imported by design. */
+const runOnLoad = tracked.filter((file) => {
+  if (!SCRIPT.test(file) || /\.d\.m?ts$/.test(file)) return false;
+  const text = withoutComments(readFileSync(resolve(repositoryRoot, file), "utf8"));
+  return !EXPORTS_SOMETHING.test(text) && !GUARDED.test(text);
 });
-const runOnLoad = [...thinEntries, ...unconditionalScripts];
 
 describe("thin entries", () => {
   it("are the seven that were decided", () => {
@@ -73,25 +63,28 @@ describe("thin entries", () => {
 
   it("are thin: imports and one call, no function, no condition", () => {
     for (const entry of thinEntries) {
-      const code = readFileSync(resolve(repositoryRoot, entry), "utf8")
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/^\s*\/\/.*$/gm, "");
+      const code = withoutComments(readFileSync(resolve(repositoryRoot, entry), "utf8"));
       expect(code.length, entry).toBeLessThan(500);
       expect(code, entry).not.toMatch(/\bfunction\b|\bclass\b|=>|\bif\s*\(|\bfor\s*\(|\btry\b/);
     }
   });
 
-  it("include the two scripts that call their main unconditionally, and not a library", () => {
-    expect(unconditionalScripts).toEqual(
-      expect.arrayContaining(["scripts/dashboard.mjs", "plugins/work-intelligence/scripts/launch.mjs"]),
+  it("are in the run-on-load set, with the scripts that call their main unconditionally or are started by name", () => {
+    expect(runOnLoad).toEqual(expect.arrayContaining(thinEntries));
+    expect(runOnLoad).toEqual(
+      expect.arrayContaining([
+        "scripts/dashboard.mjs",
+        "plugins/work-intelligence/scripts/launch.mjs",
+        // RT8-L1: started by another script, by a workflow or by a launcher, and found by no call-and-manifest rule.
+        "packages/storage/bench/lib/wal-peer.mjs",
+        "packages/storage/bench/worker-cold-start.bench.mjs",
+        "scripts/service-runner.mjs",
+        "scripts/mcpb-launch.mjs",
+      ]),
     );
-    // A file that exports something is a library: importing it is its use.
-    expect(unconditionalScripts).not.toContain("scripts/main-module.mjs");
-    expect(
-      unconditionalScripts.every(
-        (file) => !EXPORTS_SOMETHING.test(readFileSync(resolve(repositoryRoot, file), "utf8")),
-      ),
-    ).toBe(true);
+    // A file that exports something is a library: importing it is its use. A guarded file answers "was I started?".
+    expect(runOnLoad).not.toContain("scripts/main-module.mjs");
+    expect(runOnLoad).not.toContain("packages/storage/bench/equivalence/run.mjs");
   });
 
   it("are imported by no file in the repository, thin or not", () => {
@@ -105,6 +98,24 @@ describe("thin entries", () => {
       }
     }
     expect(importers).toEqual([]);
+  });
+
+  it("are imported by no file: the entries the earlier rule did not see are scanned too", () => {
+    const entries = new Set(runOnLoad.map((entry) => resolve(repositoryRoot, withoutExtension(entry))));
+    for (const [importer, text] of [
+      ["packages/storage/bench/other.mjs", `import "./lib/wal-peer.mjs";`],
+      ["packages/storage/bench/other.mjs", `await import("./worker-cold-start.bench.mjs");`],
+      ["scripts/other.mjs", `import "./service-runner.mjs";`],
+      ["scripts/other.mjs", `const launch = () => import("./mcpb-launch.mjs");`],
+    ] as const) {
+      const targets = [...text.matchAll(SPECIFIER)].map((match) =>
+        resolve(dirname(resolve(repositoryRoot, importer)), withoutExtension(match.groups?.specifier ?? "")),
+      );
+      expect(
+        targets.some((target) => entries.has(target)),
+        text,
+      ).toBe(true);
+    }
   });
 
   it("would be caught: dashboard.mjs imported from another script is found by the same scan", () => {
