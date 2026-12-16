@@ -1,25 +1,20 @@
-// A file that runs its work when it is loaded must never be loaded by a library: the load would run it inside the importer
-// (RT5-L2/L3, RT6-L2, RT7-L4). The set is a formula over the syntax tree of the file itself, not a list and not a guess about its text:
-//   runs on load = a script ∧ ¬export.
-// Such a file exports nothing, so nothing can use it but by running it, and whatever it contains runs whenever it is loaded.
-// A file that carries an isMainModule / import.meta.main guard is a library with a main, so the formula holds only if
-//   guarded ⇒ exports
-// for every script, and that is asserted on the data (a guarded script that exports nothing is listed, and the list must be empty).
-// The invariant, over every load edge a→b (static import or re-export, import(), require(), createRequire, a package name of the
-// workspace, and a literal path built by new URL(…, import.meta.url) or pathToFileURL(…) inside one of them; dist/X.js is src/X.ts):
-//   b runs on load ⇒ a runs on load, for every load that runs while a is loaded: written at the top level, or in a function the
-//   top level reaches (calls by name, calls where it is written, hands over as an argument; breadth-first over the file's own
-//   call graph). A function nothing reaches runs when it is called, which is a use, not a side effect of loading a; the branch
-//   of a guard runs when the file is started, not when it is loaded.
-//   A library's load at load time whose target is not a literal may be any entry, so it fails closed: only an entry may make one.
-// An entry may start an entry at its top level (scripts/start.mjs → apps/server/dist/index.js); a library may load one only
-// inside a function that runs when it is called (standalone-cli.ts → apps/mcp/dist/index.js, in the handler of the mcp command).
-// There is no exception list. The thin entries (a file with its library beside it as X-core) are the designed members of the set.
+// A file that runs its work when it is loaded must never be loaded by a file that is not one of them: the load would run it inside
+// the importer (RT5-L2/L3, RT6-L2, RT7-L4). Every set here is a formula over the syntax trees and a declared set it must equal:
+//   E = a script ∧ ¬export          the files that run on load. Such a file exports nothing, so nothing can use it but by running it.
+//   {(a, b) : b ∈ E ∧ a ∉ E} = Launch      over every load a→b, wherever in a it stands
+//   {a ∈ scripts ∖ E : a has a load whose argument is not a literal} = Computed
+//   {a specifier that names no tracked file and no asset} = Unresolved
+// A load is a static import or re-export, import(), require(), createRequire, a package name of the workspace, and a literal path
+// built by new URL(…, import.meta.url) or pathToFileURL(…) inside one of them; dist/X.js is src/X.ts, and a packaged layout
+// (libexec/, server/) is a prefix. There is no "at load time": the position of a load is not read, because what a function
+// does when it is called cannot be known from the file that holds it (a library that exports `() => import(entry)` and a library
+// that calls it at its top level). The declared sets are in tests/helpers/load-declarations.ts, each row with its reason.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { COMPUTED_LOADS, LAUNCHES, UNRESOLVED_LOADS } from "../helpers/load-declarations.ts";
 import { codeOf, loadGraph, moduleFacts, type LoadEdge } from "../helpers/module-loads.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -58,14 +53,12 @@ const repository = new Map(tracked.map((file) => [file, readFileSync(resolve(rep
 const graph = loadGraph(repository, isScript);
 const runOnLoad = graph.runOnLoad;
 
-const NOT_A_LITERAL = "(a target that is not a literal)";
-const describeEdge = (edge: LoadEdge): string => `${edge.from} -> ${edge.to ?? NOT_A_LITERAL}`;
+const describeEdge = (edge: LoadEdge): string => `${edge.from} -> ${edge.to}`;
 
-/** A synthetic repository: the files given, judged by the same formula as the real one. */
-const violationsIn = (files: Record<string, string>): string[] =>
-  loadGraph(new Map(Object.entries(files)), (file) => /^(?:scripts|lib|apps|packages)\//.test(file)).violations.map(
-    describeEdge,
-  );
+/** A synthetic repository: the files given, judged by the same formulas as the real one. */
+const graphOf = (files: Record<string, string>) =>
+  loadGraph(new Map(Object.entries(files)), (file) => /^(?:scripts|lib|apps|packages)\//.test(file));
+const launchesIn = (files: Record<string, string>): string[] => graphOf(files).launches.map(describeEdge);
 
 describe("thin entries", () => {
   it("are the seven that were decided", () => {
@@ -88,7 +81,7 @@ describe("thin entries", () => {
     }
   });
 
-  it("are in the run-on-load set, with the scripts that call their main unconditionally or are started by name", () => {
+  it("are in the run-on-load set, with the scripts that are started by name", () => {
     expect(runOnLoad).toEqual(expect.arrayContaining(thinEntries));
     expect(runOnLoad).toEqual(
       expect.arrayContaining([
@@ -101,34 +94,40 @@ describe("thin entries", () => {
         "scripts/mcpb-launch.mjs",
       ]),
     );
-    // A file that exports something is a library: importing it is its use, and a guarded file is one with a main.
+    // A file that exports something is a library: importing it is its use.
     expect(runOnLoad).not.toContain("scripts/main-module.mjs");
     expect(runOnLoad).not.toContain("packages/storage/bench/equivalence/run.mjs");
   });
 
-  it("hold the invariant the formula rests on: a script with a guard exports something", () => {
-    expect(graph.guardedWithoutExport).toEqual([]);
+  it("are loaded from a file outside the set only by the declared launches: {(a, b) : b ∈ E ∧ a ∉ E} = Launch", () => {
+    expect(graph.launches.map(describeEdge).sort()).toEqual(LAUNCHES.map((row) => `${row.from} -> ${row.to}`).sort());
   });
 
-  it("are loaded at load time only by files that run on load: for every such edge a→b, b runs on load ⇒ a runs on load", () => {
-    expect(graph.violations.map(describeEdge)).toEqual([]);
-  });
-
-  it("see the two designed entry-to-entry loads, by the URL and the path spellings, and judge them legal", () => {
-    const find = (from: string, to: string) => graph.edges.find((edge) => edge.from === from && edge.to === to);
-    // In a function body: runs when the command is called. At the top level of an entry: the entry starts the entry.
-    expect(find("apps/server/src/standalone-cli.ts", "apps/mcp/src/index.ts")?.atLoad).toBe(false);
-    expect(find("scripts/start.mjs", "apps/server/src/index.ts")?.atLoad).toBe(true);
-    expect(runOnLoad).toContain("apps/mcp/src/index.ts");
-    expect(runOnLoad).toContain("apps/server/src/index.ts");
-    expect(runOnLoad).toContain("scripts/start.mjs");
+  it("see the designed loads of one entry by another, by the URL, path, package-name and packaged-layout spellings", () => {
+    const has = (from: string, to: string) => graph.edges.some((edge) => edge.from === from && edge.to === to);
+    expect(has("apps/server/src/standalone-cli.ts", "apps/mcp/src/index.ts")).toBe(true);
+    expect(has("scripts/start.mjs", "apps/server/src/index.ts")).toBe(true);
+    // The packaged launcher's `server/` prefix, which the `libexec/` special case did not see.
+    expect(has("scripts/mcpb-launch.mjs", "apps/mcp/src/index.ts")).toBe(true);
+    expect(runOnLoad).toEqual(expect.arrayContaining(["apps/mcp/src/index.ts", "apps/server/src/index.ts"]));
     expect(runOnLoad).not.toContain("apps/server/src/standalone-cli.ts");
+  });
+
+  it("have the files with a computed load that were declared: scripts that are not entries, each with its reason", () => {
+    const inScope = [...COMPUTED_LOADS.keys()].filter((file) => isScript(file) && !runOnLoad.includes(file));
+    expect(graph.computed).toEqual(inScope.sort());
+    for (const [file, why] of COMPUTED_LOADS) expect(why.length, file).toBeGreaterThan(20);
+  });
+
+  it("name every relative specifier and workspace package name: the unresolved are the declared ones", () => {
+    expect(graph.unresolved.map((load) => `${load.from} ${load.specifier}`).sort()).toEqual(
+      UNRESOLVED_LOADS.map((row) => `${row.from} ${row.specifier}`).sort(),
+    );
   });
 });
 
 describe("the load invariant", () => {
   const entry = { "scripts/entry.mjs": `console.log("started");\n` };
-  /** The same dynamic load as a top-level statement (`atLoad`) and inside a function body (runs when called). */
   const dynamicLoads: Array<[string, string, string]> = [
     ["import() of a literal", "", `import("../scripts/entry.mjs")`],
     ["require()", "", `require("../scripts/entry.mjs")`],
@@ -158,79 +157,75 @@ describe("the load invariant", () => {
       `${setup}export const x = await ${load};`,
     ]),
   ])("catches a library that loads an entry by %s", (_name, library) => {
-    expect(violationsIn({ ...entry, "lib/library.ts": library })).toEqual(["lib/library.ts -> scripts/entry.mjs"]);
+    expect(launchesIn({ ...entry, "lib/library.ts": library })).toEqual(["lib/library.ts -> scripts/entry.mjs"]);
   });
 
-  it.each(dynamicLoads)("accepts a library that loads an entry by %s inside a function", (_name, setup, load) => {
-    for (const body of [
-      `export const x = () => ${load};`,
-      `export async function x() { return ${load}; }`,
-      `export const o = { async m() { return ${load}; } };`,
-      `export class C { constructor() { void ${load}; } get g() { return ${load}; } }`,
-      `export const f = function () { return ${load}; };`,
-    ])
-      expect(violationsIn({ ...entry, "lib/library.ts": `${setup}${body}` }), body).toEqual([]);
+  // RT12 (semantic change, a tightening): these were accepted while a function nothing calls at load time was "a use". Where a
+  // load stands says nothing about when it runs, so no position is exempt (see the next test for what a file cannot know).
+  it.each(dynamicLoads)(
+    "catches a library that loads an entry by %s inside a function, wherever the function is",
+    (_name, setup, load) => {
+      for (const body of [
+        `export const x = () => ${load};`,
+        `export async function x() { return ${load}; }`,
+        `export const o = { async m() { return ${load}; } };`,
+        `export class C { constructor() { void ${load}; } get g() { return ${load}; } }`,
+        `export const f = function () { return ${load}; };`,
+        `function unused() { return ${load}; }\nexport const x = 1;`,
+        `export const x = (() => ${load})();`,
+        `export const library = 1;\nit("loads it", async () => { await ${load}; });`,
+      ])
+        expect(launchesIn({ ...entry, "lib/library.ts": `${setup}${body}` }), body).toEqual([
+          "lib/library.ts -> scripts/entry.mjs",
+        ]);
+    },
+  );
+
+  // The counterexample that rules out "only at load time": A's function runs the entry, and B, which loads nothing that looks
+  // like an entry, calls it at its top level. No analysis of one file sees it; the edge A → entry is the whole of what can be said.
+  it("catches the library whose exported function loads an entry, which another library calls at its top level", () => {
+    const files = {
+      ...entry,
+      "lib/a.ts": `export const start = () => import("../scripts/entry.mjs");`,
+      "lib/b.ts": `import { start } from "./a.ts";\nexport const running = await start();`,
+    };
+    expect(launchesIn(files)).toEqual(["lib/a.ts -> scripts/entry.mjs"]);
   });
 
-  // RT10-L1: "at load" is what the top level reaches, not "not written inside a function". The same dynamic loads, written in
-  // a function that runs while the file is loaded: all are violations.
-  const runsAtLoad: Array<[string, (load: string) => string]> = [
-    ["an arrow function called where it is written", (load) => `export const x = (() => ${load})();`],
-    ["an async arrow function called where it is written", (load) => `export const x = await (async () => ${load})();`],
-    ["a function expression called where it is written", (load) => `(function () { ${load}; })();`],
-    ["a function expression called with .call", (load) => `(function () { ${load}; }).call(globalThis);`],
-    [
-      "a named function the top level calls",
-      (load) => `function boot() { return ${load}; }\nexport const x = await boot();`,
-    ],
-    [
-      "a named function reached through another one",
-      (load) => `const inner = () => ${load};\nfunction boot() { return inner(); }\nawait boot();`,
-    ],
-    [
-      "a function the top level passes on (.then)",
-      (load) => `export const x = await Promise.resolve().then(() => ${load});`,
-    ],
-    ["a function a test registers (it)", (load) => `it("loads it", async () => { await ${load}; });`],
-    [
-      "a function inside a callback (describe, it)",
-      (load) => `describe("d", () => { it("i", () => { void ${load}; }); });`,
-    ],
-    [
-      "the constructor of a class the top level creates",
-      (load) => `class C { constructor() { void ${load}; } }\nexport const x = new C();`,
-    ],
-    ["a named function handed over by its name", (load) => `function boot() { return ${load}; }\nsetup(boot);`],
-  ];
-
-  it.each(
-    dynamicLoads.flatMap(([loadName, setup, load]) =>
-      runsAtLoad.map(
-        ([shapeName, shape]) =>
-          [`${loadName}, in ${shapeName}`, `export const library = 1;\n${setup}${shape(load)}`] as const,
-      ),
-    ),
-  )("catches a library whose load runs at load: %s", (_name, library) => {
-    expect(violationsIn({ ...entry, "lib/library.ts": library })).toEqual(["lib/library.ts -> scripts/entry.mjs"]);
+  it("accepts a load of an entry by an entry, wherever it stands, and by a library that is declared", () => {
+    expect(
+      launchesIn({
+        ...entry,
+        "scripts/start.mjs": `await import(new URL("./entry.mjs", import.meta.url).href);`,
+        "scripts/main.mjs": `const { run } = await import("../lib/launched.mjs");\nrun();`,
+        "scripts/lazy.mjs": `const go = () => import("./entry.mjs");\ngo();`,
+        "lib/launched.mjs": `export const run = () => 1;`,
+      }),
+    ).toEqual([]);
   });
 
-  // The other side, kept: a function nothing reaches at load time runs when it is called, and that is a use.
-  it.each(dynamicLoads)("accepts a library whose %s sits in a function nothing calls at load", (_name, setup, load) => {
-    for (const body of [
-      `function boot() { return ${load}; }\nexport const run = boot;`,
-      `const inner = () => ${load};\nexport function run() { return inner(); }`,
-      `function unused() { return ${load}; }\nexport const x = 1;`,
-      `const handler = () => ${load};\nexport const o = { handler };`,
-      `export class C { run = () => ${load}; static make() { return new C(); } }`,
-    ])
-      expect(violationsIn({ ...entry, "lib/library.ts": `${setup}${body}` }), body).toEqual([]);
+  it("does not take a load of something that is not an entry, or a type-only import, for a launch", () => {
+    expect(
+      launchesIn({
+        ...entry,
+        "lib/other.ts": `export const y = 2;`,
+        "lib/library.ts": `import type { X } from "../scripts/entry.mjs";\nimport { y } from "./other.ts";\nexport const x = y;`,
+      }),
+    ).toEqual([]);
   });
 
-  // RT10-L2: a load at load time whose target is not a literal may be any entry. Fail closed: only an entry may make one.
+  it("judges a test or a fixture like a library: a literal load of an entry runs it in the test's process", () => {
+    expect(launchesIn({ ...entry, "tests/a.test.ts": `import "../scripts/entry.mjs";` })).toEqual([
+      "tests/a.test.ts -> scripts/entry.mjs",
+    ]);
+  });
+
+  // A load whose argument is not a literal cannot be judged: the file that makes one is declared (Computed).
   const notLiteral: Array<[string, string, string]> = [
     ["import(name)", "", `import(name)`],
     ["import() of a template with a substitution", "", "import(`./${name}.mjs`)"],
     ["require(name)", "", `require(name)`],
+    ["module.require(name)", "", `module.require(name)`],
     [
       "a createRequire function called with a name",
       `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\n`,
@@ -240,40 +235,28 @@ describe("the load invariant", () => {
     ["pathToFileURL(join(dir, name))", "", `import(pathToFileURL(join(directory, name)).href)`],
   ];
 
-  it.each(notLiteral)("catches a library that loads %s at the top level", (_name, setup, load) => {
-    expect(violationsIn({ ...entry, "lib/library.ts": `${setup}export const x = await ${load};` })).toEqual([
-      `lib/library.ts -> ${NOT_A_LITERAL}`,
-    ]);
+  it.each(notLiteral)("lists a script that is not an entry and loads %s, wherever it stands", (_name, setup, load) => {
+    for (const body of [`export const x = await ${load};`, `export const run = () => ${load};`])
+      expect(graphOf({ ...entry, "lib/library.ts": `${setup}${body}` }).computed, body).toEqual(["lib/library.ts"]);
   });
 
-  it.each(notLiteral)("catches a library that loads %s in a function it calls at load", (_name, setup, load) => {
-    expect(
-      violationsIn({ ...entry, "lib/library.ts": `${setup}export const x = await (async () => ${load})();` }),
-    ).toEqual([`lib/library.ts -> ${NOT_A_LITERAL}`]);
+  it.each(notLiteral)("does not list an entry, a test or a fixture that loads %s", (_name, setup, load) => {
+    const files = {
+      ...entry,
+      "scripts/other.mjs": `${setup}await ${load};`,
+      "tests/a.test.ts": `${setup}export const x = await ${load};`,
+      "tests/fixtures/f.mjs": `${setup}export const x = await ${load};`,
+    };
+    expect(graphOf(files).computed).toEqual([]);
   });
 
-  it.each(notLiteral)(
-    "accepts %s in an entry, in a function nothing calls, and in the branch of the guard",
-    (_name, setup, load) => {
-      expect(violationsIn({ ...entry, "scripts/other.mjs": `${setup}await ${load};` })).toEqual([]);
-      expect(violationsIn({ "lib/library.ts": `${setup}export const run = () => ${load};` })).toEqual([]);
-      expect(
-        violationsIn({ "lib/library.ts": `${setup}export const x = 1;\nif (import.meta.main) await ${load};` }),
-      ).toEqual([]);
-      expect(
-        violationsIn({
-          "lib/library.ts": `${setup}export const x = 1;\nif (isMainModule(import.meta)) { await ${load}; }`,
-        }),
-      ).toEqual([]);
-    },
-  );
-
-  it("does not judge the non-literal load of a test or a fixture, which is a consumer, not a library; a literal load of an entry it does", () => {
-    expect(violationsIn({ ...entry, "tests/a.test.ts": `export const x = await import(name);` })).toEqual([]);
-    // A literal load of an entry is judged wherever it stands: a test that loads one runs it in the test's process.
-    expect(violationsIn({ ...entry, "tests/a.test.ts": `import "../scripts/entry.mjs";` })).toEqual([
-      "tests/a.test.ts -> scripts/entry.mjs",
-    ]);
+  it("does not list a script whose loads are all literals", () => {
+    const files = {
+      ...entry,
+      "lib/library.ts": `export const x = () => import("./other.ts");`,
+      "lib/other.ts": `export const y = 1;`,
+    };
+    expect(graphOf(files).computed).toEqual([]);
   });
 
   // A package name is a load too: its file is what the workspace's package.json says (name → main / exports).
@@ -301,48 +284,96 @@ describe("the load invariant", () => {
     ],
     ["a subpath of exports", `import "@work-intelligence/tool/run";\nexport const x = 1;`, "packages/tool/src/run.ts"],
   ])("catches a library that loads an entry by its package name: %s", (_name, library, entryFile) => {
-    expect(violationsIn({ ...manifests, "lib/library.ts": library })).toEqual([`lib/library.ts -> ${entryFile}`]);
+    expect(launchesIn({ ...manifests, "lib/library.ts": library })).toEqual([`lib/library.ts -> ${entryFile}`]);
   });
 
-  it("takes a package that is not a workspace package, and a package that is not an entry, for no violation", () => {
-    expect(
-      violationsIn({
-        ...manifests,
-        "lib/library.ts": `import "typescript";\nimport "@work-intelligence/tool";\nimport("@work-intelligence/mcp");\nexport const x = () => import("@work-intelligence/mcp");`,
-      }),
-    ).toEqual(["lib/library.ts -> apps/mcp/src/index.ts"]);
+  it("takes a package that is not a workspace package, and a package that is not an entry, for no launch", () => {
+    const files = {
+      ...manifests,
+      "lib/library.ts": `import "typescript";\nimport "@work-intelligence/tool";\nexport const x = 1;`,
+    };
+    expect(launchesIn(files)).toEqual([]);
+    expect(graphOf(files).unresolved).toEqual([]);
   });
 
+  // The real manifests, with only the two entries the names resolve to: the graph of the whole repository is built once, above.
   it.each(["@work-intelligence/mcp", "@work-intelligence/server"])(
-    "reads the real manifests: a library that loads %s is a violation, an entry may",
+    "reads the real manifests: a library that loads %s is a launch, an entry may",
     (name) => {
-      const withLibrary = (path: string, text: string) => loadGraph(new Map([...repository, [path, text]]), isScript);
-      const library = withLibrary("lib-check/library.ts", `import "${name}";\nexport const x = 1;`).violations;
+      const small = new Map(
+        [...repository].filter(
+          ([file]) => isManifest(file) || file === "apps/mcp/src/index.ts" || file === "apps/server/src/index.ts",
+        ),
+      );
+      const withFile = (path: string, text: string) => loadGraph(new Map([...small, [path, text]]), isScript);
+      const library = withFile("lib-check/library.ts", `import "${name}";\nexport const x = 1;`).launches;
       expect(library.map((edge) => edge.from)).toEqual(["lib-check/library.ts"]);
       expect(library[0]?.to).toMatch(/^apps\/(?:mcp|server)\/src\/index\.ts$/);
-      expect(withLibrary("lib-check/entry.mjs", `import "${name}";`).violations).toEqual([]);
+      expect(withFile("lib-check/entry.mjs", `import "${name}";`).launches).toEqual([]);
     },
   );
+});
 
-  it("accepts an entry that starts an entry at its top level, and an entry that loads a library", () => {
-    expect(
-      violationsIn({
-        ...entry,
-        "scripts/start.mjs": `await import(new URL("./entry.mjs", import.meta.url).href);`,
-        "scripts/main.mjs": `const { run } = await import("../lib/launched.mjs");\nrun();`,
-        "lib/launched.mjs": `export const run = () => import(new URL("../scripts/entry.mjs", import.meta.url).href);`,
-      }),
-    ).toEqual([]);
+describe("the load graph resolves every load, or says it did not", () => {
+  const files = {
+    "scripts/entry.mjs": `console.log("started");`,
+    "packages/tool/package.json": JSON.stringify({
+      name: "@x/tool",
+      exports: {
+        ".": { node: { import: "./dist/a.js" }, default: "./dist/b.js" },
+        "./*": { types: "./dist/*.d.ts", default: "./dist/*.js" },
+      },
+    }),
+    "packages/tool/src/a.ts": `export const a = 1;`,
+    "packages/tool/src/b.ts": `console.log("b started");`,
+    "packages/tool/src/run.ts": `console.log("run started");`,
+    "packages/none/package.json": JSON.stringify({ name: "@x/none" }),
+  };
+
+  it("reads nested conditions and patterns of exports, every condition but types", () => {
+    expect(launchesIn({ ...files, "lib/library.ts": `import "@x/tool";\nexport const x = 1;` })).toEqual([
+      "lib/library.ts -> packages/tool/src/b.ts",
+    ]);
+    expect(launchesIn({ ...files, "lib/library.ts": `import "@x/tool/run";\nexport const x = 1;` })).toEqual([
+      "lib/library.ts -> packages/tool/src/run.ts",
+    ]);
   });
 
-  it("does not take a load of something that is not an entry, or a type-only import, for a violation", () => {
-    expect(
-      violationsIn({
-        ...entry,
-        "lib/other.ts": `export const y = 2;`,
-        "lib/library.ts": `import type { X } from "../scripts/entry.mjs";\nimport { y } from "./other.ts";\nexport const x = y;`,
-      }),
-    ).toEqual([]);
+  it("looks a target up by the tails of its path: a packaged layout prefix and dist read as src", () => {
+    for (const specifier of [
+      "../libexec/apps/mcp/dist/index.js",
+      "../server/apps/mcp/dist/index.js",
+      "../apps/mcp/dist/index.js",
+    ])
+      expect(
+        launchesIn({
+          "apps/mcp/src/index.ts": `console.log("mcp");`,
+          "lib/library.ts": `import "${specifier}";\nexport const x = 1;`,
+        }),
+        specifier,
+      ).toEqual(["lib/library.ts -> apps/mcp/src/index.ts"]);
+  });
+
+  it("reports a specifier that names no file, and a tail that names several", () => {
+    const loads = (text: string) =>
+      graphOf({
+        ...files,
+        "apps/a/src/index.ts": `export const a = 1;`,
+        "apps/b/src/index.ts": `export const b = 1;`,
+        "lib/library.ts": text,
+      }).unresolved;
+    expect(loads(`import "./missing.mjs";\nexport const x = 1;`)).toEqual([
+      { from: "lib/library.ts", specifier: "./missing.mjs" },
+    ]);
+    expect(loads(`import "@x/none";\nexport const x = 1;`)).toEqual([{ from: "lib/library.ts", specifier: "@x/none" }]);
+    expect(loads(`import "../vendor/dist/index.js";\nexport const x = 1;`)).toEqual([
+      { from: "lib/library.ts", specifier: "../vendor/dist/index.js" },
+    ]);
+  });
+
+  it("does not report an asset, an external package or a path that is only a directory part", () => {
+    const text = `import "./data.json";\nimport "node:fs";\nimport "typescript";\nexport const x = await import(resolve(dir, "../..", name));`;
+    expect(graphOf({ ...files, "lib/library.ts": text }).unresolved).toEqual([]);
   });
 });
 
@@ -371,43 +402,24 @@ describe("the load graph does not depend on the platform's path separator", () =
   });
 });
 
-describe("the run-on-load formula is read from the syntax tree", () => {
-  it("takes a mention of import.meta.main in a comment or a string for no guard", () => {
+describe("the facts of a file are read from the syntax tree", () => {
+  it("takes a mention of a load or an export in a comment or a string for neither", () => {
+    expect(moduleFacts("scripts/a.mjs", `// export const x = 1; import("./b.mjs")\nconsole.log(1);`)).toEqual({
+      exportsSomething: false,
+      computesLoads: false,
+      loads: [],
+    });
     expect(
-      moduleFacts("scripts/a.mjs", `// guarded by import.meta.main in the real one\nconsole.log(1);`).guarded,
-    ).toBe(false);
-    expect(
-      moduleFacts("scripts/a.mjs", `/* isMainModule(import.meta) */\nconsole.log("import.meta.main", 'isMainModule(');`)
-        .guarded,
-    ).toBe(false);
-    expect(moduleFacts("scripts/a.mjs", "console.log(`isMainModule(import.meta)`);").guarded).toBe(false);
-  });
-
-  it("takes isMainModule(...) and import.meta.main as the guard of a library, not as a reason to leave the set", () => {
-    expect(moduleFacts("scripts/a.mjs", `export const x = 1;\nif (import.meta.main) run();`).guarded).toBe(true);
-    expect(moduleFacts("scripts/a.mjs", `export const x = 1;\nif (isMainModule(import.meta)) run();`).guarded).toBe(
-      true,
-    );
-    const guarded = (files: Record<string, string>) =>
-      loadGraph(new Map(Object.entries(files)), (file) => file.startsWith("scripts/"));
-    // A guarded library is not in the set; a guard on a file that exports nothing breaks the invariant and is listed.
-    const library = guarded({ "scripts/a.mjs": `export const x = 1;\nif (import.meta.main) run();` });
-    expect(library.runOnLoad).toEqual([]);
-    expect(library.guardedWithoutExport).toEqual([]);
-    const script = guarded({ "scripts/a.mjs": `if (import.meta.main) run();` });
-    expect(script.runOnLoad).toEqual(["scripts/a.mjs"]);
-    expect(script.guardedWithoutExport).toEqual(["scripts/a.mjs"]);
+      moduleFacts("scripts/a.mjs", `/* require("./b.mjs") */\nconsole.log("export const x", 'import("./c.mjs")');`)
+        .loads,
+    ).toEqual([]);
   });
 
   it("is not disturbed by a trailing comment, or by a glob string that holds /* and */", () => {
-    expect(moduleFacts("scripts/a.mjs", `run(); // export const x = 1; isMainModule(import.meta)`)).toMatchObject({
-      exportsSomething: false,
-      guarded: false,
-    });
     const swallowed = `const glob = "src/*";\nexport const x = 1;\nconst end = "*/dist";`;
     expect(moduleFacts("scripts/a.mjs", swallowed).exportsSomething).toBe(true);
-    const hidden = `const glob = "src/*";\nif (import.meta.main) run();\nconst end = "*/dist";`;
-    expect(moduleFacts("scripts/a.mjs", hidden).guarded).toBe(true);
+    const hidden = `const glob = "src/*";\nimport("./b.mjs");\nconst end = "*/dist";`;
+    expect(moduleFacts("scripts/a.mjs", hidden).loads).toEqual(["./b.mjs"]);
   });
 
   it("counts every form of export, type-only ones included", () => {
@@ -429,6 +441,6 @@ describe("the run-on-load formula is read from the syntax tree", () => {
       "apps/web/src/A.vue",
       `<template><i/></template>\n<script setup lang="ts">\nimport "../../../scripts/entry.mjs";\n</script>`,
     );
-    expect(facts.loads).toEqual([{ specifier: "../../../scripts/entry.mjs", atLoad: true }]);
+    expect(facts.loads).toEqual(["../../../scripts/entry.mjs"]);
   });
 });
