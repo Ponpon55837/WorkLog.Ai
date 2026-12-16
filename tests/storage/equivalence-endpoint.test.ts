@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   COMPONENTS,
+  coverageOf,
   deltaOf,
   COUNTED,
   NONZERO,
@@ -20,15 +21,17 @@ import {
   sameScope,
   saysMoreFollows,
   sameVector,
+  sumOf,
   unprovenDowns,
+  wrappedOf,
   uncalibratedCells,
   risesOf,
   fallsOf,
   vectorOf,
 } from "../../packages/storage/bench/equivalence/endpoint.mjs";
 import { CLASSES, judge as ledgerJudge } from "../../packages/storage/bench/equivalence/classify.mjs";
-import { CASES, settled, windowed } from "../../packages/storage/bench/equivalence/cases.mjs";
-import { verdictOf } from "../../packages/storage/bench/equivalence/run.mjs";
+import { CASES, isWriteCase, settled, windowed } from "../../packages/storage/bench/equivalence/cases.mjs";
+import { PROBE_CASES, verdictOf } from "../../packages/storage/bench/equivalence/run.mjs";
 import {
   coverageDifference,
   gapsOf,
@@ -37,7 +40,7 @@ import {
 } from "../../packages/storage/bench/equivalence/coverage.mjs";
 import { ftsSegments } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
-import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { withProcessReadProbe, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 
 const databases: DatabaseSync[] = [];
 const restores: Array<() => void> = [];
@@ -311,6 +314,93 @@ describe("the calls a store records", () => {
     expect((recorder.store as unknown as Record<string, unknown>).countSomething).toBeUndefined();
     expect([...recorder.absent]).toContain("countSomething");
   });
+});
+
+describe("the probe is believed on the ways of reading it wraps: wrapped ⊆ walked (RT5 M1, boundary table)", () => {
+  const all = ["all", "get", "iterate", "run"];
+  const table: Array<[string, { wrapped?: string[]; walked?: string[] }, string[]]> = [
+    ["every wrapped method walked", { wrapped: all, walked: all }, []],
+    ["walked more than the probe wraps", { wrapped: ["all"], walked: all }, []],
+    [
+      "iterate wrapped and no case iterated (RT5 M1: the recall-only probe)",
+      { wrapped: all, walked: ["all", "get", "run"] },
+      ["iterate"],
+    ],
+    ["two wrapped ways not walked", { wrapped: all, walked: ["all", "get"] }, ["iterate", "run"]],
+    [
+      "the probe wraps a new way of reading and the counter never saw it",
+      { wrapped: [...all, "columns"], walked: all },
+      ["columns"],
+    ],
+    ["nothing wrapped, nothing to cover", { wrapped: [], walked: [] }, []],
+    ["no wrapped set is known", { walked: all }, ["missing"]],
+    ["no walked set is known", { wrapped: all }, ["missing"]],
+  ];
+  for (const [name, input, uncovered] of table) it(name, () => expect(coverageOf(input)).toEqual(uncovered));
+
+  it("reads the wrapped methods from the probe itself, so a method it starts to wrap is listed with no edit here", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const wrapped = withReadProbe(db, () => wrappedOf(db.prepare("SELECT 1"))).value;
+      expect(wrapped).toEqual(expect.arrayContaining(all));
+      // A statement that hands one more method back as something other than the engine's bound function is wrapped.
+      const more = withReadProbe(db, () => {
+        const statement = db.prepare("SELECT 1");
+        return wrappedOf(
+          new Proxy(statement, {
+            get: (target, property) => (property === "columns" ? () => [] : Reflect.get(target, property, target)),
+          }),
+        );
+      }).value;
+      expect(more).toEqual([...wrapped, "columns"].sort());
+      expect(coverageOf({ wrapped: more, walked: all })).toEqual(["columns"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("makes every way the probe wraps one the independent counter can walk", () => {
+    const child = readFileSync(
+      fileURLToPath(new URL("../../packages/storage/bench/equivalence/child.mjs", import.meta.url)),
+      "utf8",
+    );
+    const listed =
+      /for \(const method of \[([^\]]*)\]\)/.exec(child.slice(child.indexOf("function installCallCounter")))?.[1] ?? "";
+    const counter = [...listed.matchAll(/"(\w+)"/g)].map((match) => match[1]);
+    const db = new DatabaseSync(":memory:");
+    try {
+      for (const method of withReadProbe(db, () => wrappedOf(db.prepare("SELECT 1"))).value)
+        expect(counter, method).toContain(method);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("names probe cases that are reads without a prepare, each once", () => {
+    expect(new Set(PROBE_CASES).size).toBe(PROBE_CASES.length);
+    for (const name of PROBE_CASES) {
+      const entry = CASES.find((candidate) => candidate.name === name);
+      expect(entry, name).toBeDefined();
+      expect(isWriteCase(name), name).toBe(false);
+      expect(entry?.prepare, name).toBeUndefined();
+    }
+  });
+
+  const sums: Array<[string, Array<Record<string, number> | undefined>, Record<string, number> | undefined]> = [
+    [
+      "two cases add component by component",
+      [
+        { executions: 1, rows: 2 },
+        { executions: 3, rows: 4 },
+      ],
+      { executions: 4, rows: 6 },
+    ],
+    ["one case is itself", [{ executions: 5 }], { executions: 5 }],
+    ["a component one case lacks is left out", [{ executions: 1, vmSteps: 9 }, { executions: 2 }], { executions: 3 }],
+    ["a case that saw nothing leaves nothing to add", [{ executions: 1 }, undefined], undefined],
+    ["no case, no sum", [], undefined],
+  ];
+  for (const [name, parts, sum] of sums) it(`sumOf: ${name}`, () => expect(sumOf(parts)).toEqual(sum));
 });
 
 describe("the same scope ⇔ sorted(ids_a) = sorted(ids_h) ∧ open_a = open_h (boundary table)", () => {
@@ -863,6 +953,8 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
       run.stdout.match(/probe on the (anchor|candidate): the independent counter equals the probe and none is zero/g),
     ).toHaveLength(2);
     expect(run.stdout).not.toContain("NOT OK");
+    // and the probe cases go down every way of reading the probe wraps.
+    expect(run.stdout).toMatch(/walk every way the probe wraps \(all, get, iterate, run\)/);
     expect(run.stdout).toMatch(/recall\s+compared\s+none\s+same/);
     // The case reads one list by pages with the anchor's call and by a cursor with the candidate's: the same 113 rows, so it
     // is compared; the cursor walk spends more statements and fewer aggregated rows, which the cell lists as mixed.

@@ -14,7 +14,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { classify, expectedOf, judge } from "./classify.mjs";
 import {
@@ -24,7 +24,10 @@ import {
   judgeCell,
   answerOf,
   truthOf,
+  coverageOf,
   probeOf,
+  sumOf,
+  wrappedOf,
   risesOf,
   REASONS,
   STATES,
@@ -353,14 +356,31 @@ async function runSynthetic(tier, baseRoot) {
   }
 }
 
-/** The case the probe is checked on: it reads with SQL on every tier, on both builds. */
-const PROBE_CASE = "recall";
+/**
+ * The cases the probe is checked on, together: each reads with SQL on every tier on both builds, and between them they go down
+ * every way of reading the probe wraps (`coverageOf`; the test that reads the probe's own wrappers fails when they do not).
+ */
+export const PROBE_CASES = ["recall", "relatedWork", "fileHistory (hot)"];
 
-/** What is wrong with a probe: the components that differ from the independent count, and the ones that are zero. */
-const probeProblems = (/** @type {ReturnType<typeof probeOf>} */ probe) => [
+/** What is wrong with a probe: the components that differ from the independent count, the ones that are zero, the ways it wraps that no case went. */
+const probeProblems = (/** @type {ReturnType<typeof probeOf> & { uncovered: string[] }} */ probe) => [
   ...probe.differing,
   ...probe.zero.map((name) => `${name} is zero`),
+  ...probe.uncovered.map((method) => `${method} is wrapped by the probe and walked by no probe case`),
 ];
+
+/** The statement methods the probe of this checkout wraps (the probe both builds are measured with). */
+async function wrappedByProbe() {
+  const { withReadProbe } = await import(
+    pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
+  );
+  const db = new DatabaseSync(":memory:");
+  try {
+    return /** @type {string[]} */ (withReadProbe(db, () => wrappedOf(db.prepare("SELECT 1"))).value);
+  } finally {
+    db.close();
+  }
+}
 
 const ENDPOINT_COMPONENT_COLUMNS = COMPONENTS.flatMap((name) => [`${name}_a`, `${name}_h`]);
 const ENDPOINT_WORDS = [...STATES, ...REASONS, ...DIRECTIONS];
@@ -437,7 +457,7 @@ async function runEndpointTier(tier, baseRoot) {
      * @param {{ path: string, sha: string }} seal
      * @param {string} name
      * @param {{ endpoint: string, cases: string[], truth?: boolean, prepared?: { path: string, sha: string } }} child
-     * @returns {import("./endpoint.mjs").Run & { counted?: { executions: number, rows: number, bytes: number, vmSteps?: number, changes?: number } }}
+     * @returns {import("./endpoint.mjs").Run & { counted?: { executions: number, rows: number, bytes: number, vmSteps?: number, changes?: number }, walked?: string[] }}
      */
     const spawn = (role, buildRoot, seal, name, child) => {
       processes += 1;
@@ -462,17 +482,27 @@ async function runEndpointTier(tier, baseRoot) {
       cases: undefined,
     });
     const candidateSeal = sealSnapshot(upgradePath);
-    // The probe is checked once per build before any case is measured: the probe case counted by statement wrappers in a
-    // process with no probe, and by the probe in another. Equal and not zero on each build, or the whole tier is red.
+    // The probe is checked once per build before any case is measured: the probe cases counted by statement wrappers in
+    // processes with no probe, and by the probe in others. Equal and not zero on each build, and every way of reading the
+    // probe wraps walked by some case, or the whole tier is red.
+    const wrapped = await wrappedByProbe();
     const probes = /** @type {const} */ ([
       ["anchor", "base", baseRoot, anchorSeal],
       ["candidate", "branch", repositoryRoot, candidateSeal],
     ]).map(([side, role, root, seal]) => {
-      const counted = spawn(role, root, seal, `calibrate-${side}`, { endpoint: "calibrate", cases: [PROBE_CASE] });
-      const probed = spawn(role, root, seal, `probe-${side}`, { endpoint: "measure", cases: [PROBE_CASE] });
-      for (const name of [`calibrate-${side}`, `probe-${side}`])
-        rmSync(join(workspace, name), { recursive: true, force: true });
-      return { side, ...probeOf({ counted: counted.counted, vector: probed.vector }) };
+      const parts = PROBE_CASES.map((name, index) => {
+        const counted = spawn(role, root, seal, `calibrate-${side}-${index}`, { endpoint: "calibrate", cases: [name] });
+        const probed = spawn(role, root, seal, `probe-${side}-${index}`, { endpoint: "measure", cases: [name] });
+        for (const directory of [`calibrate-${side}-${index}`, `probe-${side}-${index}`])
+          rmSync(join(workspace, directory), { recursive: true, force: true });
+        return { counted: counted.counted, vector: probed.vector, walked: counted.walked ?? [] };
+      });
+      const uncovered = coverageOf({ wrapped, walked: [...new Set(parts.flatMap((part) => part.walked))] });
+      const equal = probeOf({
+        counted: sumOf(parts.map((part) => part.counted)),
+        vector: sumOf(parts.map((part) => part.vector)),
+      });
+      return { side, ...equal, ok: equal.ok && uncovered.length === 0, uncovered, wrapped };
     });
     const names = selectCases(options.caseFilter).map((entry) => entry.name);
     const failures = probes
@@ -680,7 +710,7 @@ async function runEndpoint(baseRoot) {
     printEndpointTier(grid, tier);
     for (const probe of result.probes)
       console.log(
-        `  probe on the ${probe.side}: ${probe.ok ? "the independent counter equals the probe and none is zero" : `NOT OK (${probeProblems(probe).join(", ")}); the probe is not to be believed`}: independent ${JSON.stringify(probe.counted)}, probe ${JSON.stringify(probe.probe)}`,
+        `  probe on the ${probe.side}: ${probe.ok ? `the independent counter equals the probe and none is zero, over ${PROBE_CASES.length} case(s) that walk every way the probe wraps (${probe.wrapped.join(", ")})` : `NOT OK (${probeProblems(probe).join(", ")}); the probe is not to be believed`}: independent ${JSON.stringify(probe.counted)}, probe ${JSON.stringify(probe.probe)}`,
       );
     console.log(formatTotals({ ...grid.tally, red: grid.red, dataDrift: result.drift, processes: result.processes }));
     if (grid.red > 0 || result.drift > 0) failed = true;

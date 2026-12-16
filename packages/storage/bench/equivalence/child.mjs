@@ -357,8 +357,9 @@ function hasStats(statement) {
  * counts is the proof of what the probe counts.
  * @param {{ executions: number, rows: number, bytes: number, vmSteps?: number }} counted
  * @param {() => boolean} armed whether a read is running
+ * @param {Set<string>} walked the statement methods the read called (all, get, iterate, run): which ways of reading the case went
  */
-function installCallCounter(counted, armed) {
+function installCallCounter(counted, armed, walked) {
   const scratch = new DatabaseSync(":memory:");
   if (hasStats(scratch.prepare("SELECT 1"))) counted.vmSteps = 0;
   scratch.close();
@@ -380,6 +381,7 @@ function installCallCounter(counted, armed) {
       /** @type {(...parameters: unknown[]) => unknown} */
       const counting = (...parameters) => {
         if (!armed()) return original(...parameters);
+        walked.add(method);
         counted.executions += 1;
         stats?.resetStats();
         if (method === "iterate") {
@@ -421,7 +423,9 @@ async function endpointCalibrate() {
   /** @type {{ executions: number, rows: number, bytes: number, vmSteps?: number, changes?: number }} */
   const counted = { executions: 0, rows: 0, bytes: 0 };
   let armed = false;
-  installCallCounter(counted, () => armed);
+  /** @type {Set<string>} */
+  const walked = new Set();
+  installCallCounter(counted, () => armed, walked);
   const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
   const store = new WorkIntelligenceStore(databasePath);
   const db = store.databaseHandle ?? store.db;
@@ -436,7 +440,7 @@ async function endpointCalibrate() {
     await entry[role](store, prepared, { db, buildRoot, exhaustive: true });
     armed = false;
     counted.changes = changes() - before;
-    return { role, case: entry.name, counted };
+    return { role, case: entry.name, counted, walked: [...walked].sort() };
   } finally {
     store.close();
   }

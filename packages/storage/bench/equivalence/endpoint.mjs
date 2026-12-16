@@ -303,6 +303,50 @@ export function probeOf({ counted, vector }) {
 }
 
 /**
+ * The statement methods the probe wraps, read from the probe's own statement and not from a list: a method of the statement
+ * that the probe hands back as something other than the engine's own bound function is one it wrapped. A new way of reading
+ * that the probe starts to wrap shows up here by itself.
+ * @param {object} statement a statement prepared inside a probe
+ * @returns {string[]} sorted
+ */
+export function wrappedOf(statement) {
+  const wrapped = (/** @type {string} */ name) => {
+    const value = Reflect.get(statement, name);
+    return typeof value === "function" && !value.name.startsWith("bound ");
+  };
+  return Object.getOwnPropertyNames(Object.getPrototypeOf(statement)).filter(wrapped).sort();
+}
+
+/**
+ * What the probe case set walked that the probe wraps: the probe is believed only on the ways of reading the independent counter
+ * saw the cases go, so wrapped ⊆ walked. A way the probe wraps that no probe case went down is a path the equality above
+ * says nothing about (an iterator that counted a row too few passed while the probe case read only with `all`).
+ * Without either set nothing is known, which is not a pass.
+ * @param {{ wrapped?: string[], walked?: string[] }} input
+ * @returns {string[]} the wrapped methods no case walked
+ */
+export function coverageOf({ wrapped, walked }) {
+  if (!wrapped || !walked) return ["missing"];
+  return wrapped.filter((method) => !walked.includes(method));
+}
+
+/**
+ * The vector of several probe cases added up, component by component; a component that any case lacks is left out.
+ * @param {Array<Partial<Record<string, number>> | undefined>} parts
+ * @returns {Partial<Record<string, number>> | undefined} undefined when a case has none
+ */
+export function sumOf(parts) {
+  if (parts.length === 0 || parts.some((part) => part === undefined)) return undefined;
+  const lists = /** @type {Array<Partial<Record<string, number>>>} */ (parts);
+  const names = [...new Set(lists.flatMap((part) => Object.keys(part)))];
+  return Object.fromEntries(
+    names
+      .filter((name) => lists.every((part) => part[name] !== undefined))
+      .map((name) => [name, lists.reduce((sum, part) => sum + /** @type {number} */ (part[name]), 0)]),
+  );
+}
+
+/**
  * A tier whose probe check failed has no evidence at all: every case of it is a red cell whatever `--check` says.
  * @param {{ cases: string[], tier: string, failures: string[] }} input
  * @returns {Map<string, Cell>}
