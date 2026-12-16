@@ -4,9 +4,10 @@
 // Such a file has no "was I started?" question to answer, so whatever it contains runs whenever it is loaded. The invariant,
 // over every load edge a→b (static import or re-export, import(), require(), createRequire, and a literal path built by
 // new URL(…, import.meta.url) or pathToFileURL(…) inside one of them; dist/X.js is src/X.ts):
-//   b runs on load ⇒ a is started by a script (a runs on load, or a run-on-load file loads it by import()), transitively.
-// An entry may start an entry (scripts/start.mjs → apps/server/dist/index.js), and the library an entry launches may start
-// the entry beside it (work-intelligence.mjs → standalone-cli.js → apps/mcp/dist/index.js); a library nobody launches may not.
+//   b runs on load ⇒ a runs on load, for every load that is not inside a function body (a function body runs when it is called,
+//   which is a use, not a side effect of loading a).
+// An entry may start an entry at its top level (scripts/start.mjs → apps/server/dist/index.js); a library may load one only
+// inside a function (standalone-cli.ts → apps/mcp/dist/index.js, in the handler of the mcp command).
 // There is no exception list. The thin entries (a file with its library beside it as X-core) are the designed members of the set.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -88,60 +89,74 @@ describe("thin entries", () => {
     expect(runOnLoad).not.toContain("packages/storage/bench/equivalence/run.mjs");
   });
 
-  it("are loaded only by files a script started: for every load edge a→b, b runs on load ⇒ a is started by a script", () => {
+  it("are loaded at load time only by files that run on load: for every such edge a→b, b runs on load ⇒ a runs on load", () => {
     expect(graph.violations.map((edge) => `${edge.from} -> ${edge.to}`)).toEqual([]);
   });
 
   it("see the two designed entry-to-entry loads, by the URL and the path spellings, and judge them legal", () => {
-    const seen = (from: string, to: string) => graph.edges.some((edge) => edge.from === from && edge.to === to);
-    expect(seen("apps/server/src/standalone-cli.ts", "apps/mcp/src/index.ts")).toBe(true);
-    expect(seen("scripts/start.mjs", "apps/server/src/index.ts")).toBe(true);
+    const find = (from: string, to: string) => graph.edges.find((edge) => edge.from === from && edge.to === to);
+    // In a function body: runs when the command is called. At the top level of an entry: the entry starts the entry.
+    expect(find("apps/server/src/standalone-cli.ts", "apps/mcp/src/index.ts")?.atLoad).toBe(false);
+    expect(find("scripts/start.mjs", "apps/server/src/index.ts")?.atLoad).toBe(true);
     expect(runOnLoad).toContain("apps/mcp/src/index.ts");
     expect(runOnLoad).toContain("apps/server/src/index.ts");
-    expect(graph.startedByAScript.has("apps/server/src/standalone-cli.ts")).toBe(true);
-    expect(graph.startedByAScript.has("scripts/start.mjs")).toBe(true);
+    expect(runOnLoad).toContain("scripts/start.mjs");
+    expect(runOnLoad).not.toContain("apps/server/src/standalone-cli.ts");
   });
 });
 
-describe("the load invariant would catch", () => {
+describe("the load invariant", () => {
   const entry = { "scripts/entry.mjs": `console.log("started");\n` };
+  /** The same dynamic load as a top-level statement (`atLoad`) and inside a function body (runs when called). */
+  const dynamicLoads: Array<[string, string, string]> = [
+    ["import() of a literal", "", `import("../scripts/entry.mjs")`],
+    ["require()", "", `require("../scripts/entry.mjs")`],
+    [
+      "a createRequire function",
+      `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\n`,
+      `load("../scripts/entry.mjs")`,
+    ],
+    ["new URL(literal, import.meta.url)", "", `import(new URL("../scripts/entry.mjs", import.meta.url).href)`],
+    [
+      "pathToFileURL(resolve(dir, literal))",
+      `import { resolve } from "node:path";\nimport { pathToFileURL } from "node:url";\n`,
+      `import(pathToFileURL(resolve(directory, "../scripts/entry.mjs")).href)`,
+    ],
+    [
+      "pathToFileURL of a constant that holds the path",
+      `const target = resolve(directory, "../scripts/entry.mjs");\n`,
+      `import(pathToFileURL(target).href)`,
+    ],
+  ];
 
   it.each([
     ["a static import", `import "../scripts/entry.mjs";\nexport const x = 1;`],
     ["a re-export", `export * from "../scripts/entry.mjs";`],
-    ["import() of a literal", `export const x = () => import("../scripts/entry.mjs");`],
-    ["require()", `export const x = () => require("../scripts/entry.mjs");`],
-    [
-      "a createRequire function",
-      `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\nexport const x = () => load("../scripts/entry.mjs");`,
-    ],
-    [
-      "new URL(literal, import.meta.url)",
-      `export const x = () => import(new URL("../scripts/entry.mjs", import.meta.url).href);`,
-    ],
-    [
-      "pathToFileURL(resolve(dir, literal))",
-      `import { resolve } from "node:path";\nimport { pathToFileURL } from "node:url";\nexport const x = () => import(pathToFileURL(resolve(directory, "../scripts/entry.mjs")).href);`,
-    ],
-    [
-      "pathToFileURL of a constant that holds the path",
-      `const target = resolve(directory, "../scripts/entry.mjs");\nexport const x = () => import(pathToFileURL(target).href);`,
-    ],
-  ])("a library that loads an entry by %s", (_name, library) => {
+    ...dynamicLoads.map(([name, setup, load]) => [
+      `${name} at the top level`,
+      `${setup}export const x = await ${load};`,
+    ]),
+  ])("catches a library that loads an entry by %s", (_name, library) => {
     expect(violationsIn({ ...entry, "lib/library.ts": library })).toEqual(["lib/library.ts -> scripts/entry.mjs"]);
   });
 
-  it("accepts an entry that starts an entry, and a library an entry launches that starts another entry", () => {
+  it.each(dynamicLoads)("accepts a library that loads an entry by %s inside a function", (_name, setup, load) => {
+    for (const body of [
+      `export const x = () => ${load};`,
+      `export async function x() { return ${load}; }`,
+      `export const o = { async m() { return ${load}; } };`,
+      `export class C { constructor() { void ${load}; } get g() { return ${load}; } }`,
+      `export const f = function () { return ${load}; };`,
+    ])
+      expect(violationsIn({ ...entry, "lib/library.ts": `${setup}${body}` }), body).toEqual([]);
+  });
+
+  it("accepts an entry that starts an entry at its top level, and an entry that loads a library", () => {
     expect(
       violationsIn({
         ...entry,
         "scripts/start.mjs": `await import(new URL("./entry.mjs", import.meta.url).href);`,
-      }),
-    ).toEqual([]);
-    expect(
-      violationsIn({
-        ...entry,
-        "scripts/main.mjs": `const { run } = await import(new URL("../lib/launched.mjs", import.meta.url).href);\nrun();`,
+        "scripts/main.mjs": `const { run } = await import("../lib/launched.mjs");\nrun();`,
         "lib/launched.mjs": `export const run = () => import(new URL("../scripts/entry.mjs", import.meta.url).href);`,
       }),
     ).toEqual([]);
@@ -206,6 +221,6 @@ describe("the run-on-load formula is read from the syntax tree", () => {
       "apps/web/src/A.vue",
       `<template><i/></template>\n<script setup lang="ts">\nimport "../../../scripts/entry.mjs";\n</script>`,
     );
-    expect(facts.loads).toEqual([{ specifier: "../../../scripts/entry.mjs", kind: "static" }]);
+    expect(facts.loads).toEqual([{ specifier: "../../../scripts/entry.mjs", atLoad: true }]);
   });
 });

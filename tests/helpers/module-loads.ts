@@ -9,8 +9,11 @@ export interface ModuleFacts {
   exportsSomething: boolean;
   /** An `isMainModule(...)` call or an `import.meta.main` read: the file answers "was I started?". */
   guarded: boolean;
-  /** Every relative path the file loads, by a static import or re-export, `import()`, `require()` or a `createRequire` function. */
-  loads: Array<{ specifier: string; kind: "static" | "dynamic" }>;
+  /**
+   * Every relative path the file loads, by a static import or re-export, `import()`, `require()` or a `createRequire` function.
+   * `atLoad` is false when the load stands inside a function body: it runs when the function is called, not when the file is loaded.
+   */
+  loads: Array<{ specifier: string; atLoad: boolean }>;
 }
 
 const SCRIPT_BLOCK = /<script\b[^>]*>([\s\S]*?)<\/script>/g;
@@ -91,6 +94,16 @@ function collectChildren(node: ts.Node, constants: Map<string, ts.Expression[]>,
   return paths;
 }
 
+/** A node whose body runs when it is called, not when the file is loaded. */
+const isFunctionLike = (node: ts.Node): boolean =>
+  ts.isFunctionDeclaration(node) ||
+  ts.isFunctionExpression(node) ||
+  ts.isArrowFunction(node) ||
+  ts.isMethodDeclaration(node) ||
+  ts.isConstructorDeclaration(node) ||
+  ts.isGetAccessorDeclaration(node) ||
+  ts.isSetAccessorDeclaration(node);
+
 export function moduleFacts(file: string, text: string): ModuleFacts {
   const facts: ModuleFacts = { exportsSomething: false, guarded: false, loads: [] };
   for (const source of sourceFilesOf(file, text)) {
@@ -104,22 +117,23 @@ export function moduleFacts(file: string, text: string): ModuleFacts {
       )
         facts.exportsSomething = true;
     }
+    let functionDepth = 0;
     const visit = (node: ts.Node): void => {
       if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly && isStringLike(node.moduleSpecifier))
-        facts.loads.push({ specifier: node.moduleSpecifier.text, kind: "static" });
+        facts.loads.push({ specifier: node.moduleSpecifier.text, atLoad: true });
       else if (
         ts.isExportDeclaration(node) &&
         !node.isTypeOnly &&
         node.moduleSpecifier &&
         isStringLike(node.moduleSpecifier)
       )
-        facts.loads.push({ specifier: node.moduleSpecifier.text, kind: "static" });
+        facts.loads.push({ specifier: node.moduleSpecifier.text, atLoad: true });
       else if (
         ts.isImportEqualsDeclaration(node) &&
         ts.isExternalModuleReference(node.moduleReference) &&
         isStringLike(node.moduleReference.expression)
       )
-        facts.loads.push({ specifier: node.moduleReference.expression.text, kind: "static" });
+        facts.loads.push({ specifier: node.moduleReference.expression.text, atLoad: true });
       else if (ts.isCallExpression(node)) {
         const callee = node.expression;
         const loads =
@@ -130,7 +144,8 @@ export function moduleFacts(file: string, text: string): ModuleFacts {
             callee.expression.text === "createRequire");
         const argument = node.arguments[0];
         if (loads && argument)
-          for (const specifier of literalPaths(argument, constants)) facts.loads.push({ specifier, kind: "dynamic" });
+          for (const specifier of literalPaths(argument, constants))
+            facts.loads.push({ specifier, atLoad: functionDepth === 0 });
         if (ts.isIdentifier(callee) && callee.text === "isMainModule") facts.guarded = true;
       } else if (
         ts.isPropertyAccessExpression(node) &&
@@ -139,7 +154,10 @@ export function moduleFacts(file: string, text: string): ModuleFacts {
         node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
       )
         facts.guarded = true;
+      const isFunction = isFunctionLike(node);
+      if (isFunction) functionDepth += 1;
       ts.forEachChild(node, visit);
+      if (isFunction) functionDepth -= 1;
     };
     visit(source);
   }
@@ -151,25 +169,25 @@ const withoutExtension = (path: string): string => path.replace(SOURCE_EXTENSION
 export interface LoadEdge {
   from: string;
   to: string;
-  kind: "static" | "dynamic";
+  /** The load runs when the importer is loaded (not inside a function body). */
+  atLoad: boolean;
 }
 
 export interface LoadGraph {
   /** Scripts that run their work when they are loaded: export nothing and have no `isMainModule` / `import.meta.main` guard. */
   runOnLoad: string[];
-  /** The run-on-load scripts and every file one of them loads by a delegating `import()` / `require()`, followed transitively. */
-  startedByAScript: Set<string>;
   edges: LoadEdge[];
-  /** Edges a→b where b runs on load and a is not started by a script: the importer would run b inside itself. */
+  /** Load-time edges a→b where b runs on load and a does not: loading a would run b inside it. */
   violations: LoadEdge[];
 }
 
 /**
- * The load graph of a set of files (path → text), and the invariant on it: for every load edge a→b,
- * `b ∈ runs-on-load ⇒ a ∈ started-by-a-script`. An entry may start an entry (start.mjs → server/dist/index.js), a file an entry
- * launches may start another entry (work-intelligence.mjs → standalone-cli.js → mcp/dist/index.js), a library may not.
+ * The load graph of a set of files (path → text), and the invariant on it: for every load-time edge a→b
+ * (one that stands in no function body), `b ∈ runs-on-load ⇒ a ∈ runs-on-load`. An entry may start an entry at its top level
+ * (start.mjs → server/dist/index.js); a library may load one only inside a function, where it runs when called
+ * (standalone-cli.ts → mcp/dist/index.js).
  * `isScript` says which files can be run-on-load (not tests, type declarations, components). `dist/X.js` is X's source under `src/`, and `libexec/` is the packaged root.
- * Cost: one parse per file, then O(edges) to resolve and one breadth-first pass over the dynamic edges.
+ * Cost: one parse per file with a walk that counts the function nodes on the ancestor chain, O(file size); then O(edges).
  */
 export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: string) => boolean): LoadGraph {
   const facts = new Map([...files].map(([file, text]) => [file, moduleFacts(file, text)] as const));
@@ -194,27 +212,15 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
     .sort();
   const edges: LoadEdge[] = [];
   for (const [from, fact] of facts)
-    for (const { specifier, kind } of fact.loads) {
+    for (const { specifier, atLoad } of fact.loads) {
       const to = resolveTarget(from, specifier);
-      if (to && to !== from) edges.push({ from, to, kind });
+      if (to && to !== from) edges.push({ from, to, atLoad });
     }
 
-  const delegates = new Map<string, string[]>();
-  for (const edge of edges)
-    if (edge.kind === "dynamic") delegates.set(edge.from, [...(delegates.get(edge.from) ?? []), edge.to]);
-  const startedByAScript = new Set(runOnLoad);
-  const queue = [...runOnLoad];
-  for (const file of queue)
-    for (const target of delegates.get(file) ?? [])
-      if (!startedByAScript.has(target)) {
-        startedByAScript.add(target);
-        queue.push(target);
-      }
   const running = new Set(runOnLoad);
   return {
     runOnLoad,
-    startedByAScript,
     edges,
-    violations: edges.filter((edge) => running.has(edge.to) && !startedByAScript.has(edge.from)),
+    violations: edges.filter((edge) => edge.atLoad && running.has(edge.to) && !running.has(edge.from)),
   };
 }
