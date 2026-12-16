@@ -342,6 +342,85 @@ describe("the same scope ⇔ sorted(ids_a) = sorted(ids_h) ∧ open_a = open_h (
     });
 });
 
+describe("the same scope with a marker the ledger registers (RT5 M2, boundary table)", () => {
+  const table: Array<[string, { ids: string[]; open: boolean }, { ids: string[]; open: boolean }, boolean, boolean]> = [
+    // name, anchor, candidate, marker registered, same scope
+    ["open on the candidate only, no marker", { ids: ["a"], open: false }, { ids: ["a"], open: true }, false, false],
+    [
+      "open on the candidate only, marker registered",
+      { ids: ["a"], open: false },
+      { ids: ["a"], open: true },
+      true,
+      true,
+    ],
+    ["open on the anchor only, marker registered", { ids: ["a"], open: true }, { ids: ["a"], open: false }, true, true],
+    ["a marker does not excuse a row fewer", { ids: ["a", "b"], open: false }, { ids: ["a"], open: true }, true, false],
+    ["a marker does not excuse another row", { ids: ["a"], open: false }, { ids: ["b"], open: true }, true, false],
+    [
+      "the same rows and completeness, marker registered",
+      { ids: ["a"], open: true },
+      { ids: ["a"], open: true },
+      true,
+      true,
+    ],
+    ["both empty, marker registered", { ids: [], open: false }, { ids: [], open: true }, true, true],
+  ];
+  for (const [name, a, h, marker, same] of table)
+    it(name, () => {
+      expect(sameScope(a, h, marker)).toBe(same);
+      expect(sameScope(h, a, marker)).toBe(same);
+    });
+
+  const ledger = {
+    "knowledge.appliesTo (recall)": {
+      allowed: ["marker_added"],
+      issue: "#612",
+      exact: { W: { marker_added: 1 }, S: {} },
+    },
+    "knowledge.list": { allowed: [] },
+  };
+  const side = (ids: string[]) => ({ projection: { ids }, leaves: ["m id"], truth: { ids } });
+  it("reads the registration from the ledger's count of the case on the tier, with no case named", () => {
+    const of = (name: string, tier: string, entry = ledger) =>
+      verdictOf({ name, anchor: side(["a"]), candidate: side(["a"]), ledger: entry as never, tier }).marker;
+    expect(of("knowledge.appliesTo (recall)", "W")).toBe("#612");
+    expect(of("knowledge.appliesTo (recall)", "S")).toBeUndefined();
+    expect(of("knowledge.list", "W")).toBeUndefined();
+    // A pending entry holds its `before` counts, which are what the build is judged against until it is no longer pending.
+    const pending = {
+      "knowledge.appliesTo (recall)": { issue: "#612", pending: true, before: { W: { marker_added: 1 } }, exact: {} },
+    };
+    expect(of("knowledge.appliesTo (recall)", "W", pending as never)).toBe("#612");
+  });
+
+  const run = (ids: string[], open: boolean) => ({
+    vector: { executions: 3, rows: 2 },
+    wallMs: 1,
+    projection: { ids },
+    leaves: ["m id"],
+    open,
+  });
+  it("compares a candidate that ends open on the same rows when the ledger registers it, and says on what ground", () => {
+    const judged = (marker?: string, ids = ["a"]) =>
+      judgeCell({
+        anchor: [run(["a"], false), run(["a"], false)],
+        candidate: [run(ids, true), run(ids, true)],
+        verdict: { counts: {}, problems: [], ...(marker ? { marker } : {}) },
+      });
+    expect(judged("#612")).toMatchObject({ state: "compared", reason: "none", scopeBy: "#612", hit: true });
+    expect(judged()).toMatchObject({ state: "no_equivalent", reason: "answers_differ" });
+    expect(judged("#612", ["b"])).toMatchObject({ state: "no_equivalent", reason: "answers_differ" });
+    // The same completeness needs no ground.
+    expect(
+      judgeCell({
+        anchor: [run(["a"], true), run(["a"], true)],
+        candidate: [run(["a"], true), run(["a"], true)],
+        verdict: { counts: {}, problems: [], marker: "#612" },
+      }),
+    ).not.toHaveProperty("scopeBy");
+  });
+});
+
 describe("judging one cell", () => {
   const run = (vector: Record<string, number>, ids = ["a", "b"]) => ({
     vector,

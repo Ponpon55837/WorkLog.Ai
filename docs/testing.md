@@ -674,18 +674,18 @@ node packages/storage/bench/equivalence/run.mjs --endpoint --tier=W,S,M [--check
 
 **判定式。** 端點模式只回答一件事：同一請求、同一份資料，候選與錨點的冷讀工作向量各是多少，以及逐分量的差異。正確性一律交給 Equivalence，端點模式內沒有其他正確性判定。帶寬為 0：
 
-`同一讀取範圍 ⇔ sorted(ids_錨點) = sorted(ids_候選) ∧ 完整度旗標_錨點 = 完整度旗標_候選`
+`同一讀取範圍 ⇔ sorted(ids_錨點) = sorted(ids_候選) ∧ (完整度旗標_錨點 = 完整度旗標_候選 ∨ 帳本對該案例、該層的 exact 登記了 marker_added)`
 
 `可比較 ⇔ 同一讀取範圍 ∧ 兩端 uncounted = ∅ ∧ 兩端各自 W¹ = W²`
 
 `Down 已證明（案例）⇔ |{層級 t : 該格已比較 ∧ |ids_候選| > 0}| ≥ 2`
 
 - 每一格先跑 Equivalence 自己的 `compareRuns`（`classify` 與 `judge()` 對 `expected-differences.json` 的 exact／allowed 判定，用兩端各自第一次執行的結果與錨點的真值），一律先跑，沒有任何提早結束：該格的任何一筆問題（`forbidden:*`、`count:類別:帳本數:實測數`、有真值查詢卻沒有真值的 `missing:truth`）都是待補證據 `result` 並計入 red。窗內有 uncounted 時答案照樣取出並判定（`measureWindow` 把答案連同 uncounted 一起交回）。有答案而沒有判定結果是 harness 錯誤，也是 red。候選對某案例一律回 0 筆、少一列都是 `new_dropped`，不論工作量降了多少、也不論格上其他條件如何都是紅的。紅的格使整個執行的結束碼為 1，不論有沒有 `--check`（`--check` 在端點模式只被接受）。
-- 同一讀取範圍由兩端的答案判定，不看呼叫簽名、參數名或分頁方法名：窗內投影的 id 多重集合相等，而且完整度旗標相等（每個方法最後一次回應在任何深度仍說還有後續，即 `completeness` 為 partial、`pageInfo.hasNext`、游標，兩端要同為是或同為否）。頁碼 API 與游標 API 讀到同樣的列就可比較。答案不同的格是 `no_equivalent / answers_differ`：兩端工作向量與 Equivalence 的分類（`old_dropped` 等）照樣列出，不判方向。兩端必須讀同一個值的輸入（上傳預覽）由錨點產生並封存。
+- 同一讀取範圍由兩端的答案判定，不看呼叫簽名、參數名或分頁方法名：窗內投影的 id 多重集合相等，而且完整度旗標相等，或帳本對這個案例、這一層的 `exact` 登記了 `marker_added`。完整度旗標是整次讀取的一個布林：任何一個方法的最後一次回應在任何深度仍說還有後續（`completeness` 為 partial、`pageInfo.hasNext`、游標）就是 true，不逐方法比較，因為頁碼讀法與游標讀法呼叫的是不同的方法，逐方法比較會把呼叫簽名帶回來。頁碼 API 與游標 API 讀到同樣的列就可比較。帳本登記了 `marker_added` 的案例與層級（資料來自帳本，程式裡沒有案例名稱），候選說「還有後續」而錨點沒說，只要列相同就進入比較，格上印出依據（`compared on the same rows although the completeness differs, because the ledger registers marker_added ... (#612)`）；候選的標記數量本身已由帳本的 exact 計數判定，不另開一道閘門。答案不同的格是 `no_equivalent / answers_differ`：兩端工作向量與 Equivalence 的分類（`old_dropped` 等）照樣列出，不判方向。兩端必須讀同一個值的輸入（上傳預覽）由錨點產生並封存。
 - 有 `uncounted`（窗內的 `exec`、窗外預建而窗內執行的語句）就是不可比較，不拿下界判定。候選不穩定（W¹ ≠ W²）是紅的，錨點不穩定是待補證據。
 - 方向：逐分量 Δ = W_候選 − W_錨點；有任何分量下降是 Down，任何分量上升是 Up，兩者同時是 mixed，都沒有是 same。Up 只列「哪些分量上升、各上升多少」（`up on executions +5, rows +3`），不輸出比值、不歸因：每個建置只量一次，固定成本與每列成本是 4 個未知數、只有 2 個觀測點，任何由平均成本推出的上界都會在某個方向判錯；為什麼上升由人逐格追查。
 - 欄位差異只是報告，不是閘門：每格列出錨點的回應有、候選沒有的欄位路徑（陣列索引寫成 `[]`，每個方法分開；候選多出的欄位不列）。少回欄位而降低的工作也算 Down，格上會註明「降低可能來自不再回傳的欄位」。
-- Down 已證明：兩端答案逐筆相同（錨點是參照，不另要獨立真值），ledger 判定通過（沒通過的格是紅的、不算已比較），而且至少兩個層級有命中（答案非空）。兩端答案都空的格是已比較，但沒有命中，證明不了 Down。`appliesTo` 三案在 W 層（2,001 筆）兩端都漏掉視窗尾端那一列（`both_missed`），依 2026-12-16 的裁決接受為 #612 的階段性行為，命中仍算，格上逐格註明。兩版同錯時這個證明看不出來，那是 1.7.33 就有的問題。窗外的第二次讀取（例如 `knowledgePage.versions` 的 `later`）端點模式不做、不進投影（`windowed`），由一般 Equivalence 比較驗。
+- Down 已證明：兩端答案逐筆相同（錨點是參照，不另要獨立真值），ledger 判定通過（沒通過的格是紅的、不算已比較），而且至少兩個層級有命中（答案非空）。兩端答案都空的格是已比較，但沒有命中，證明不了 Down。`appliesTo` 三案在 W 層（2,001 筆）兩端都漏掉視窗尾端那一列（`both_missed`），依 2026-12-16 的裁決接受為 #612 的階段性行為，命中仍算，格上逐格註明。這三格在 W 層錨點不說還有後續、候選說 partial（`marker_added`），靠帳本對 `marker_added` 的登記進入比較（印出依據），不再是 `answers_differ`；`both_missed` 的註記照印。兩版同錯時這個證明看不出來，那是 1.7.33 就有的問題。窗外的第二次讀取（例如 `knowledgePage.versions` 的 `later`）端點模式不做、不進投影（`windowed`），由一般 Equivalence 比較驗。
 - 每格恰好落在四類之一：已比較、錨點無相同行為（`answers_differ`、`anchor_lacks_method`）、經裁決排除（壓力夾具，列在輸出末尾）、待補證據（`no_data`、`uncounted`、`uncalibrated`、`unstable`、`error`、`result`、`write_path`、`missing`、盤點表裡的缺夾具 `gap`）。漏跑的格是 `missing` 而且紅；候選不穩定、讀取丟錯、結果不通過 ledger 判定也紅；其餘待補證據不使執行失敗，但不算證據。6 個寫入案例是 `write_path`：寫入路徑的工作量本輪沒有量。
 
 **前置探針。** 每層每個建置跑一次，在任何案例之前：探針案例（`recall`，兩個建置在每一層都讀 SQL）由沒有探針、只用自己的語句包裝與 `total_changes()` 計數的獨立計數器讀一次（不匯入探針、`measureWindow` 或 work-baseline 的任何東西，有測試讀它的原始碼確認），再由探針讀一次；`executions`、`rows`、`bytes`、`vmSteps`、`changes` 必須逐分量相等，而且 `executions`、`rows`、`bytes`、`vmSteps`（有的話）必須大於零：`ok ⇔ ∀c ∈ 計數分量：獨立計數_c = 探針_c ∧ ∀c ∈ 非零分量（探針有量到的）：探針_c > 0`。`changes` 只要求相等，因為探針案例是讀取，寫入為 0 是設計；`vmSteps` 與 `changes` 兩邊讀的是同一個 SQLite 計數器，所以這驗證的是探針包裝層的彙總，不是 SQLite 本身。不相等或為零，該層每一格都是紅的待補證據（`uncalibrated`），結束碼為 1。其餘的分量（`sortedRows`、`aggregatedRows`、`appliesToUnits`、`ftsSegments`）沒有探針之外的獨立計數來源，照樣量、列出、逐分量比較，這個限制記在這裡，不用「獨立來源」分類把它們從方向排除。
@@ -696,7 +696,7 @@ node packages/storage/bench/equivalence/run.mjs --endpoint --tier=W,S,M [--check
 
 **結論範圍。** 「在 Equivalence 母體上不劣於 1.7.33」。母體是 `cases.mjs` 的讀取案例，不是整個讀取面：讀取工作量帳本的每一個案例名稱都在 `coverage.mjs` 的盤點表裡，對應到讀同一行為同一參數的案例、待補證據（`gap`，列出缺什麼夾具）、壓力夾具（`stress`，只限同一方法與參數已有案例以小尺寸讀的）、裁決排除（`excluded`，星號 glob 與 30,000 筆 Knowledge）、寫入（`write`）或不是讀取（`outside`）。名稱由語法樹取得（不依賴原始碼排版），做集合差（兩個方向），帳本新增或移除案例而盤點表沒跟上就失敗。名稱完整是計算證明的；表上每個對應讀的是哪些方法、哪些參數，是宣告並經人審的，不是算出來的（已移除以呼叫簽名計算的覆蓋驗證）。`vmSteps` 看不到 JS 端與 FTS5 內部的工作，`appliesToUnits` 是唯一看得到 appliesTo 比對的量值，所以工作量下降不等於「整體做得更少」，要與回傳筆數與 bytes 一起看。
 
-測試在 `tests/storage/equivalence-endpoint.test.ts`：計數非零且等於獨立計數器；窗內 `exec` 與窗外預建兩個反例會紅，uncounted 的窗交回答案；前置探針的邊界表（逐分量減半或短少、漏掉 `changes`、計數為零、沒有 vmSteps、沒有探針向量、沒有計數器）與獨立計數器的原始碼不含探針與 `ftsSegments`；同一讀取範圍的邊界表（同樣的列、另一個順序、兩端皆空、少一列、多一列、同樣數量的其他列、同一列出現兩次、一端還有後續、兩端都還有後續）；ledger 判定先於一切的守門：真實的 `classify` 與 `judge()` 下候選回 0 筆、少一列、缺真值、真值案例回 0 筆都是紅，且 7 個條件（答案不同、兩端各自 uncounted、兩端各自不穩定、候選還有後續、候選少欄位）× 候選 0 或 2 筆全部以 ledger 的原因為紅；有答案而沒有判定結果是 harness 錯誤；方向（`risesOf`／`fallsOf` 的邊界表，`appliesToUnits` 與計畫推算值也決定方向）；欄位差異只是報告（邊界表與「候選少欄位的格照樣已比較、列出少的欄位」）；Down 已證明的邊界表（兩層、一層、同層兩次、S 與 M、沒有命中、答案不同、紅、未量測、both_missed、mixed、沒有 Down、各案例獨立）；窗外讀取不進投影；多頁讀到底；帳本案例名稱與盤點表的集合差為空；冒煙測試以錨點等於候選跑一次（兩個探針行都過、同一份資料同樣的工作）並連跑兩次比對向量逐位相等。
+測試在 `tests/storage/equivalence-endpoint.test.ts`：計數非零且等於獨立計數器；窗內 `exec` 與窗外預建兩個反例會紅，uncounted 的窗交回答案；前置探針的邊界表（逐分量減半或短少、漏掉 `changes`、計數為零、沒有 vmSteps、沒有探針向量、沒有計數器）與獨立計數器的原始碼不含探針與 `ftsSegments`；同一讀取範圍的邊界表（同樣的列、另一個順序、兩端皆空、少一列、多一列、同樣數量的其他列、同一列出現兩次、一端還有後續、兩端都還有後續），以及帳本登記 `marker_added` 時完整度不同仍可比較的邊界表（登記從帳本的案例與層級讀，不寫案例名稱）；ledger 判定先於一切的守門：真實的 `classify` 與 `judge()` 下候選回 0 筆、少一列、缺真值、真值案例回 0 筆都是紅，且 7 個條件（答案不同、兩端各自 uncounted、兩端各自不穩定、候選還有後續、候選少欄位）× 候選 0 或 2 筆全部以 ledger 的原因為紅；有答案而沒有判定結果是 harness 錯誤；方向（`risesOf`／`fallsOf` 的邊界表，`appliesToUnits` 與計畫推算值也決定方向）；欄位差異只是報告（邊界表與「候選少欄位的格照樣已比較、列出少的欄位」）；Down 已證明的邊界表（兩層、一層、同層兩次、S 與 M、沒有命中、答案不同、紅、未量測、both_missed、mixed、沒有 Down、各案例獨立）；窗外讀取不進投影；多頁讀到底；帳本案例名稱與盤點表的集合差為空；冒煙測試以錨點等於候選跑一次（兩個探針行都過、同一份資料同樣的工作）並連跑兩次比對向量逐位相等。
 
 ### 真實資料副本與計時（只輸出彙總）
 

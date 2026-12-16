@@ -270,15 +270,18 @@ export function endedOpen(trace) {
 
 /**
  * Whether two builds read the same scope, decided by their answers and not by how they were asked: the same rows (the ids of
- * the window's projection, as multisets) and the same completeness (a method's last answer says more follows on both or on
- * neither). A page walk and a cursor walk that read the same 100 rows are the same read; a build that ignores `limit` and
- * answers 200 is not.
- * same ⇔ sorted(ids_a) = sorted(ids_h) ∧ open_a = open_h. O(n log n) in the rows.
+ * the window's projection, as multisets) and the same completeness (the read ended open on both or on neither: one boolean
+ * for the whole read, whichever methods it called, as a page walk and a cursor walk call different ones). A page walk and a
+ * cursor walk that read the same 100 rows are the same read; a build that ignores `limit` and answers 200 is not.
+ * A difference in completeness alone is accepted where the ledger registers `marker_added` for this case on this tier: the
+ * candidate says in so many words that more follows, which the ledger's exact count already holds it to.
+ * same ⇔ sorted(ids_a) = sorted(ids_h) ∧ (open_a = open_h ∨ marker). O(n log n) in the rows.
  * @param {{ ids: string[], open: boolean }} a
  * @param {{ ids: string[], open: boolean }} h
+ * @param {boolean} [marker] the ledger registers marker_added for the case on the tier
  */
-export function sameScope(a, h) {
-  if (a.open !== h.open || a.ids.length !== h.ids.length) return false;
+export function sameScope(a, h, marker = false) {
+  if ((a.open !== h.open && !marker) || a.ids.length !== h.ids.length) return false;
   const left = [...a.ids].sort();
   const right = [...h.ids].sort();
   return left.every((id, index) => id === right[index]);
@@ -330,7 +333,7 @@ export function fallsOf(delta) {
 }
 
 /**
- * @typedef {{ counts: Record<string, number>, problems: string[] }} Verdict what the ledger's judgement (classify.mjs, `judge`) found of the first runs of the two builds
+ * @typedef {{ counts: Record<string, number>, problems: string[], marker?: string }} Verdict what the ledger's judgement (classify.mjs, `judge`) found of the first runs of the two builds; `marker` is the issue under which the ledger registers marker_added for the case on the tier
  * @typedef {object} Cell
  * @property {"compared" | "no_equivalent" | "excluded" | "pending"} state
  * @property {string} reason
@@ -340,7 +343,8 @@ export function fallsOf(delta) {
  * @property {Vector} [anchor]
  * @property {Vector} [candidate]
  * @property {string} [gap] what kept the cell from being compared, or what the ledger's judgement found
- * @property {{ anchor: boolean, candidate: boolean }} [open] a side's last answer still said more follows
+ * @property {{ anchor: boolean, candidate: boolean }} [open] the read ended open on a side (a method's last answer still said more follows)
+ * @property {string} [scopeBy] the completeness differed and the cell is compared by the ledger's marker_added of this issue
  * @property {{ anchor: number, candidate: number }} [wallMs]
  * @property {Record<string, number>} [counts]
  * @property {boolean} [hit] the answer holds a row (the same rows on both builds): the layer has a hit
@@ -431,9 +435,9 @@ export function judgeCell({ anchor, candidate, verdict }) {
   };
   // The scope is the answers' own: the same rows and the same completeness. Two builds that answered different rows were
   // not asked the same thing as far as the work goes: both vectors and the classification are listed, no direction is.
-  if (
-    !sameScope({ ids: a1.projection.ids, open: a1.open === true }, { ids: h1.projection.ids, open: h1.open === true })
-  )
+  const scope = { ids: a1.projection.ids, open: a1.open === true };
+  const same = { ids: h1.projection.ids, open: h1.open === true };
+  if (!sameScope(scope, same, verdict.marker !== undefined))
     return { ...cell("no_equivalent", "answers_differ"), ...shared };
   const delta = deltaOf(anchorVector, candidateVector);
   const down = fallsOf(delta).length > 0;
@@ -441,6 +445,7 @@ export function judgeCell({ anchor, candidate, verdict }) {
   return {
     ...cell("compared", "none"),
     ...shared,
+    ...(scope.open !== same.open && verdict.marker !== undefined ? { scopeBy: verdict.marker } : {}),
     hit: h1.projection.ids.length > 0,
     direction: down && up ? "mixed" : down ? "down" : up ? "up" : "same",
     delta,

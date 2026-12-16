@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { classify, judge } from "./classify.mjs";
+import { classify, expectedOf, judge } from "./classify.mjs";
 import {
   COMPONENTS,
   DIRECTIONS,
@@ -281,7 +281,13 @@ export function verdictOf({ name, anchor, candidate, ledger, tier }) {
     real: false,
     only: [name],
   });
-  return { counts: result.rows[0]?.counts ?? {}, problems: result.problems.map(({ problem }) => problem) };
+  // The ledger registers marker_added for this case on this tier: the candidate may say more follows where the anchor does not.
+  const registered = (expectedOf(ledger[name])?.[tier]?.marker_added ?? 0) > 0;
+  return {
+    counts: result.rows[0]?.counts ?? {},
+    problems: result.problems.map(({ problem }) => problem),
+    ...(registered ? { marker: ledger[name]?.issue ?? "the ledger" } : {}),
+  };
 }
 
 function printProblems(problems) {
@@ -625,6 +631,11 @@ function printEndpointTier({ rows, tally }, tier) {
     if (cell.open?.anchor || cell.open?.candidate)
       console.log(
         `  ${name}: the answer still says more follows on ${[cell.open.anchor ? "the anchor" : "", cell.open.candidate ? "the candidate" : ""].filter(Boolean).join(" and ")}`,
+      );
+    // Compared although the completeness differs: the ledger registers marker_added for this case on this tier.
+    if (cell.scopeBy)
+      console.log(
+        `  ${name}: compared on the same rows although the completeness differs, because the ledger registers marker_added for this case on this tier (${cell.scopeBy})`,
       );
   }
   // A cell that was measured carries both vectors and both wall clocks; one whose answers differ lists them without a direction.

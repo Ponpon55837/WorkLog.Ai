@@ -248,6 +248,15 @@ export function classify({ base, branch, truth, compare = "set" }) {
 }
 
 /**
+ * The counts a ledger entry expects of each tier: its `before` while the entry is pending, its `exact` once it is not.
+ * @param {LedgerEntry | undefined} entry
+ * @returns {Record<string, Record<string, number>> | undefined}
+ */
+export function expectedOf(entry) {
+  return entry?.pending ? entry.before : entry?.exact;
+}
+
+/**
  * Checks one case result against its ledger entry.
  * Synthetic tiers need the exact counts of `entry.exact[tier]` (no entry or tier means all zero);
  * a real copy needs only classes the entry allows.
@@ -258,7 +267,7 @@ export function judge({ counts: observed, entry, tier, real }) {
   const problems = [];
   const forbidden = FORBIDDEN_CLASSES.reduce((sum, name) => sum + observed[name], 0);
   for (const name of FORBIDDEN_CLASSES) if (observed[name] > 0) problems.push(`forbidden:${name}`);
-  const expected = entry?.pending ? entry.before : entry?.exact;
+  const expected = expectedOf(entry);
   // A real copy may show any class the ledger expects on a synthetic tier (unconverted or marker-only rows included).
   const allowed = new Set([
     ...(entry?.allowed ?? []),
