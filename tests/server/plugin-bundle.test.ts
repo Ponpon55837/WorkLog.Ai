@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hookSandbox } from "../helpers/hook-sandbox.js";
-import { PROCESS_TIMEOUT_MS } from "../helpers/bounded-process.js";
+import { PROCESS_TIMEOUT_MS } from "../helpers/process-limit.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const version = (JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")) as { version: string }).version;

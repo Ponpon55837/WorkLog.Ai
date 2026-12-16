@@ -17,6 +17,8 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { planMcpSpawn, probeMcpHandshake } from "../../packages/desktop-core/src/agents/index.js";
+import { chargeCommand } from "../helpers/bounded-process.js";
+import { commands } from "../helpers/process-limit.js";
 
 const MCP_ENTRY = resolve(__dirname, "../../apps/mcp/dist/index.js");
 const directories: string[] = [];
@@ -45,6 +47,13 @@ afterEach(() => {
 });
 
 describe("probeMcpHandshake against the built Work Intelligence MCP server", () => {
+  // A probe of the real server may take its own limit (20 s). The test waits for each probe it runs one after the other, so its
+  // budget is their sum: the probe charges its limit to the test like a bounded command does (RT10-M1, RT10-L4).
+  function probe(request: Parameters<typeof probeMcpHandshake>[0]): ReturnType<typeof probeMcpHandshake> {
+    chargeCommand(request.command, [...request.args], request.timeoutMs);
+    return probeMcpHandshake(request);
+  }
+
   function realServer(directory: string, databasePath: string) {
     expect(existsSync(MCP_ENTRY), "run `pnpm --filter @work-intelligence/mcp build` first").toBe(true);
     return {
@@ -55,11 +64,11 @@ describe("probeMcpHandshake against the built Work Intelligence MCP server", () 
     };
   }
 
-  it("lists the tools and reports a stable contract fingerprint", async () => {
+  it("lists the tools and reports a stable contract fingerprint", commands(2), async () => {
     const directory = temporaryDirectory();
     const request = realServer(directory, join(directory, "data.sqlite"));
-    const first = await probeMcpHandshake(request);
-    const second = await probeMcpHandshake(request);
+    const first = await probe(request);
+    const second = await probe(request);
 
     expect(first).toMatchObject({ ok: true, serverInfo: { name: "work-intelligence" } });
     if (!first.ok || !second.ok) return;
@@ -71,7 +80,7 @@ describe("probeMcpHandshake against the built Work Intelligence MCP server", () 
     expect(first.elapsedMs).toBeGreaterThan(0);
   });
 
-  it("neither opens nor changes the user's database and writes no runtime state", async () => {
+  it("neither opens nor changes the user's database and writes no runtime state", commands(1), async () => {
     const directory = temporaryDirectory();
     const databasePath = join(directory, "data.sqlite");
     const database = new DatabaseSync(databasePath);
@@ -83,7 +92,7 @@ describe("probeMcpHandshake against the built Work Intelligence MCP server", () 
     const modifiedBefore = statSync(databasePath).mtimeMs;
     const filesBefore = readdirSync(directory).sort();
 
-    const result = await probeMcpHandshake(realServer(directory, databasePath));
+    const result = await probe(realServer(directory, databasePath));
 
     expect(result.ok).toBe(true);
     expect(createHash("sha256").update(readFileSync(databasePath)).digest("hex")).toBe(
@@ -96,11 +105,11 @@ describe("probeMcpHandshake against the built Work Intelligence MCP server", () 
     reopened.close();
   });
 
-  it("creates no database when none exists", async () => {
+  it("creates no database when none exists", commands(1), async () => {
     const directory = temporaryDirectory();
     const databasePath = join(directory, "missing", "data.sqlite");
 
-    expect((await probeMcpHandshake(realServer(directory, databasePath))).ok).toBe(true);
+    expect((await probe(realServer(directory, databasePath))).ok).toBe(true);
     expect(existsSync(join(directory, "missing"))).toBe(false);
     expect(existsSync(join(directory, "config"))).toBe(false);
   });

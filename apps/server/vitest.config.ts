@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { PROCESS_TIMEOUT_MS } from "../../tests/helpers/bounded-process.ts";
+import { PROCESS_TIMEOUT_MS } from "../../tests/helpers/process-limit.ts";
 import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
 import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
 

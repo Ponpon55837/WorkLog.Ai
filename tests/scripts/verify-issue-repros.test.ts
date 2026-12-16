@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnBounded } from "../helpers/bounded-process.js";
+import { commands } from "../helpers/process-limit.js";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const directories: string[] = [];
@@ -61,7 +62,7 @@ describe("verify-issue-repros --phase-end", () => {
 
   const manifest = [entry(101, 1, "open"), entry(102, 2, "open"), entry(103, 1), entry(104, 3, "open")];
 
-  it("lists each open reproduction up to the phase, says how many, and exits 1", () => {
+  it("lists each open reproduction up to the phase, says how many, and exits 1", commands(2), () => {
     const first = run(manifest, 1);
     expect(first.status).toBe(1);
     expect(first.stdout).toBe("#101: still open\n");
@@ -98,7 +99,7 @@ describe("equivalence/run.mjs --phase-end", () => {
 
   const ledger = { alpha: pending(1, true), beta: pending(2, true), gamma: pending(1, false) };
 
-  it("lists each pending entry up to the phase, says how many, and exits 1", () => {
+  it("lists each pending entry up to the phase, says how many, and exits 1", commands(2), () => {
     const first = run(ledger, 1);
     expect(first.status).toBe(1);
     expect(first.stdout).toBe("  alpha: ledger entry is still pending\n");

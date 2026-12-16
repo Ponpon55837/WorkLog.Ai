@@ -1,5 +1,5 @@
 import { defineConfig } from "vitest/config";
-import { PROCESS_TIMEOUT_MS } from "../helpers/bounded-process.ts";
+import { PROCESS_TIMEOUT_MS } from "../helpers/process-limit.ts";
 import { isolatedEnvironmentSetup } from "../helpers/isolated-environment-setup.ts";
 
 // Own config: no vitest project includes tests/scripts. Run with `pnpm test:scripts` (CI runs it on every OS).

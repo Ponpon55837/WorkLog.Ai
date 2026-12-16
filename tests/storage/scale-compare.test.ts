@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { compareReports, parseReport, recordCeilings } from "../../packages/storage/bench/scale-compare.mjs";
 import { execBounded, spawnBounded } from "../helpers/bounded-process.js";
+import { commands } from "../helpers/process-limit.js";
 
 const script = fileURLToPath(new URL("../../packages/storage/bench/scale-compare.mjs", import.meta.url));
 
@@ -73,24 +74,32 @@ describe("scale-compare", () => {
     expect(result.stdout).toContain("gates fixed: 1");
   });
 
-  it("judges reads by work: exits non-zero when executions or VM steps grow, not when only p90 does", () => {
-    expect(run(report(), report({ lP90: 80 })).status).toBe(0);
-    const executions = run(report(), report({ lStatements: 5 }));
-    expect(executions.status).toBe(1);
-    expect(executions.stdout).toContain("executions 2 -> 5");
-    const steps = run(report(), report({ lVmSteps: 9000 }));
-    expect(steps.status).toBe(1);
-    expect(steps.stdout).toContain("vmSteps 4000 -> 9000");
-    expect(run(report(), report({ lVmSteps: 4130 })).status).toBe(0);
-  });
+  it(
+    "judges reads by work: exits non-zero when executions or VM steps grow, not when only p90 does",
+    commands(4),
+    () => {
+      expect(run(report(), report({ lP90: 80 })).status).toBe(0);
+      const executions = run(report(), report({ lStatements: 5 }));
+      expect(executions.status).toBe(1);
+      expect(executions.stdout).toContain("executions 2 -> 5");
+      const steps = run(report(), report({ lVmSteps: 9000 }));
+      expect(steps.status).toBe(1);
+      expect(steps.stdout).toContain("vmSteps 4000 -> 9000");
+      expect(run(report(), report({ lVmSteps: 4130 })).status).toBe(0);
+    },
+  );
 
-  it("judges the finalize transaction by its work: rows exact and VM steps within the tolerance, not its p90", () => {
-    expect(run(report(), report({ lFinalize: { p90Ms: 80 } })).status).toBe(0);
-    const rows = run(report(), report({ lFinalize: { rows: 30 } }));
-    expect(rows.status).toBe(1);
-    expect(rows.stdout).toContain("finalizeSession: transaction work at L regressed, rows 29 -> 30");
-    expect(run(report(), report({ lFinalize: { vmSteps: 9000 } })).status).toBe(1);
-  });
+  it(
+    "judges the finalize transaction by its work: rows exact and VM steps within the tolerance, not its p90",
+    commands(3),
+    () => {
+      expect(run(report(), report({ lFinalize: { p90Ms: 80 } })).status).toBe(0);
+      const rows = run(report(), report({ lFinalize: { rows: 30 } }));
+      expect(rows.status).toBe(1);
+      expect(rows.stdout).toContain("finalizeSession: transaction work at L regressed, rows 29 -> 30");
+      expect(run(report(), report({ lFinalize: { vmSteps: 9000 } })).status).toBe(1);
+    },
+  );
 
   it("compares the same tier with the work baseline's tolerance, not the growth rule between tiers", () => {
     // 24% more VM steps passed the growth rule (1.25 x + 500); the same data allows 2% + 50 (red team F8).
@@ -116,16 +125,20 @@ describe("scale-compare", () => {
     expect(compareReports(report({ violations: ["rows"] }), report()).moved.fixed).toEqual(["recall|rows|L"]);
   });
 
-  it("exits non-zero when rows at the largest tier grow, a gate becomes violated, or the phase entry is still listed", () => {
-    expect(run(report(), report({ lRows: 500 })).status).toBe(1);
-    expect(run(report(), report({ violations: ["growth"] })).status).toBe(1);
-    expect(
-      compareReports(report(), report(), {
-        knownViolations: { recall: [{ gate: "growth", excuse: [{ to: { phase: 1 }, issue: "#659", reason: "x" }] }] },
-        phase: 1,
-      }).problems,
-    ).toHaveLength(1);
-  });
+  it(
+    "exits non-zero when rows at the largest tier grow, a gate becomes violated, or the phase entry is still listed",
+    commands(2),
+    () => {
+      expect(run(report(), report({ lRows: 500 })).status).toBe(1);
+      expect(run(report(), report({ violations: ["growth"] })).status).toBe(1);
+      expect(
+        compareReports(report(), report(), {
+          knownViolations: { recall: [{ gate: "growth", excuse: [{ to: { phase: 1 }, issue: "#659", reason: "x" }] }] },
+          phase: 1,
+        }).problems,
+      ).toHaveLength(1);
+    },
+  );
 
   // The comparison judges every tier on its own, as the scale bench does (red team ledger-impl, the same class as
   // scale-gates): a case only the middle tier has, a regression at M under a clean L, and a violation fixed at one tier
@@ -287,28 +300,36 @@ describe("scale-compare", () => {
       ]);
     };
 
-    it("--record-ceilings refuses a ceiling without a reason and writes nothing, then appends the event with one", () => {
-      const root = repository();
-      const before = readFileSync(join(root, KNOWN), "utf8");
-      const refused = record(root);
-      expect(refused.status).toBe(1);
-      expect(refused.stderr).toContain("REFUSED recall (growth) at L: executions, vmSteps moved beyond the band");
-      expect(readFileSync(join(root, KNOWN), "utf8")).toBe(before);
-      const written = record(root, "--reason=the hotspot scan", "--issue=#659");
-      expect(written.status).toBe(0);
-      expect(written.stdout).toContain("Recorded the known violations' ceilings in");
-      expect(JSON.parse(readFileSync(join(root, KNOWN), "utf8")).recall[0].at).toEqual({
-        L: [{ to: { executions: 2, vmSteps: 4000 }, issue: "#659", reason: "the hotspot scan" }],
-      });
-    });
+    it(
+      "--record-ceilings refuses a ceiling without a reason and writes nothing, then appends the event with one",
+      commands(5),
+      () => {
+        const root = repository();
+        const before = readFileSync(join(root, KNOWN), "utf8");
+        const refused = record(root);
+        expect(refused.status).toBe(1);
+        expect(refused.stderr).toContain("REFUSED recall (growth) at L: executions, vmSteps moved beyond the band");
+        expect(readFileSync(join(root, KNOWN), "utf8")).toBe(before);
+        const written = record(root, "--reason=the hotspot scan", "--issue=#659");
+        expect(written.status).toBe(0);
+        expect(written.stdout).toContain("Recorded the known violations' ceilings in");
+        expect(JSON.parse(readFileSync(join(root, KNOWN), "utf8")).recall[0].at).toEqual({
+          L: [{ to: { executions: 2, vmSteps: 4000 }, issue: "#659", reason: "the hotspot scan" }],
+        });
+      },
+    );
 
-    it("--record-ceilings and the comparison are usage errors without their files, with one line and exit 1", () => {
-      const noReport = spawnBounded(process.execPath, [script, "--record-ceilings"]);
-      expect(noReport.status).toBe(1);
-      expect(noReport.stderr).toMatch(/^Usage: scale-compare.mjs --record-ceilings <report>/);
-      const oneReport = spawnBounded(process.execPath, [script, join(directory, "report.json")]);
-      expect(oneReport.status).toBe(1);
-      expect(oneReport.stderr).toMatch(/^Usage: scale-compare.mjs <before> <after>/);
-    });
+    it(
+      "--record-ceilings and the comparison are usage errors without their files, with one line and exit 1",
+      commands(2),
+      () => {
+        const noReport = spawnBounded(process.execPath, [script, "--record-ceilings"]);
+        expect(noReport.status).toBe(1);
+        expect(noReport.stderr).toMatch(/^Usage: scale-compare.mjs --record-ceilings <report>/);
+        const oneReport = spawnBounded(process.execPath, [script, join(directory, "report.json")]);
+        expect(oneReport.status).toBe(1);
+        expect(oneReport.stderr).toMatch(/^Usage: scale-compare.mjs <before> <after>/);
+      },
+    );
   });
 });

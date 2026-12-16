@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnBounded } from "../helpers/bounded-process.js";
+import { commands } from "../helpers/process-limit.js";
 import { hookSandbox, type HookSandbox } from "../helpers/hook-sandbox.js";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
@@ -39,7 +40,7 @@ describe("a command started through a symlinked directory", () => {
     expect(run.stdout).toMatch(/^Node\.js \S+ bundles SQLite /);
   });
 
-  it("runs the entries of apps/server that are built to dist", () => {
+  it("runs the entries of apps/server that are built to dist", commands(2), () => {
     const link = linkTo(repository);
     const service = through(link, "apps/server/dist/service-cli.js");
     expect(service.status).toBe(2);
