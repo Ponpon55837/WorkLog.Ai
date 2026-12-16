@@ -3,6 +3,8 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { COMPUTED_LOADS } from "../helpers/load-declarations.js";
+import { moduleFacts } from "../helpers/module-loads.js";
 
 /*
  * The WAL size limit (#672) is a setting of the connection that rewinds the WAL, so a writable connection opened
@@ -42,17 +44,6 @@ const ROLES = new Map<string, Role>([
     "apps/mcp/src/recall-evaluation.ts",
     { kind: "call", members: ["backup"], why: "evaluation snapshot of a source the factory opened read-only" },
   ],
-]);
-/*
- * Module loads whose specifier is computed at run time cannot be read by this check, so `import()`, `require()` and a
- * `createRequire(...)` loader must name a literal everywhere but here; each entry loads only its own compiled files.
- */
-const COMPUTED_LOADS = new Map<string, string>([
-  [
-    "packages/desktop-core/src/runtime/launcher-entry.ts",
-    "importModule(url) loads the runtime bundle the launcher resolved inside its own installation",
-  ],
-  ["apps/server/src/standalone-cli.ts", "loads the sibling MCP bundle by a URL relative to import.meta.url"],
 ]);
 const SCRIPT_EXTENSIONS = /\.(?:ts|mts|cts|tsx|js|mjs|cjs)$/;
 
@@ -168,18 +159,13 @@ function useViolation(reference: ts.Identifier, binding: Binding, role: Role): s
   return literalArguments(parent, role) ? undefined : `DatabaseSync arguments are not the ${role.kind} literal`;
 }
 
-function isCreateRequireCall(node: ts.Node): boolean {
-  return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "createRequire";
-}
-
-/** `import(x)`, `require(x)`, `module.require(x)`, `createRequire(...)(x)` and a call to a createRequire loader. */
-function isModuleLoad(node: ts.CallExpression, loaders: ReadonlySet<string>): boolean {
-  const callee = node.expression;
-  if (callee.kind === ts.SyntaxKind.ImportKeyword) return true;
-  if (ts.isIdentifier(callee)) return callee.text === "require" || loaders.has(callee.text);
-  if (ts.isPropertyAccessExpression(callee)) return callee.name.text === "require";
-  return isCreateRequireCall(callee);
-}
+/*
+ * Module loads whose specifier is computed at run time cannot be read by this check, so `import()`, `require()` and a
+ * `createRequire(...)` loader must name a literal everywhere but in the files declared in COMPUTED_LOADS (the table shared with
+ * tests/scripts/thin-entry-imports.test.ts, which has the rows of the other scope); the files that do compute one equal the
+ * declared rows of this scope. Whether a load computes its name is read by one detector, `moduleFacts` of the load graph.
+ */
+const isProductSource = (file: string): boolean => /^(?:packages|apps)\/[^/]+\/src\//.test(file);
 
 export function boundaryViolations(file: string, text: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
@@ -187,22 +173,9 @@ export function boundaryViolations(file: string, text: string): string[] {
   const problems: string[] = [];
   const line = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const bindings: Binding[] = [];
-  const loaders = new Set<string>();
+  if (!COMPUTED_LOADS.has(file) && moduleFacts(file, text).computesLoads)
+    problems.push(`${file} loads a module by a computed name`);
   walk(source, (node) => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer &&
-      isCreateRequireCall(node.initializer)
-    )
-      loaders.add(node.name.text);
-  });
-  walk(source, (node) => {
-    if (ts.isCallExpression(node) && isModuleLoad(node, loaders) && !COMPUTED_LOADS.has(file)) {
-      const specifier = node.arguments[0];
-      if (!specifier || !(ts.isStringLiteral(specifier) || ts.isNoSubstitutionTemplateLiteral(specifier)))
-        problems.push(`${file}:${line(node)} loads a module by a computed name`);
-    }
     if (ts.isIdentifier(node) && node.text === "getBuiltinModule")
       problems.push(`${file}:${line(node)} getBuiltinModule`);
     if (
@@ -263,6 +236,13 @@ describe("SQLite connection boundary", () => {
     expect(files.flatMap(({ file, text }) => boundaryViolations(file, text))).toEqual([]);
     const present = new Set(files.map(({ file }) => file));
     expect([...ROLES.keys()].filter((file) => !present.has(file))).toEqual([]);
+  });
+
+  it("computes a module load in exactly the product source files declared for it", () => {
+    const computing = productSourceFiles()
+      .map((path) => relative(repositoryRoot, path).split(sep).join("/"))
+      .filter((file) => moduleFacts(file, readFileSync(join(repositoryRoot, file), "utf8")).computesLoads);
+    expect(computing.sort()).toEqual([...COMPUTED_LOADS.keys()].filter(isProductSource).sort());
   });
 
   // #659 M-r2 X9: the name lock file is made and opened by SQLite only and never removed, so product source names it
@@ -443,6 +423,26 @@ describe("SQLite connection boundary", () => {
     it(`refuses: ${name}`, () => {
       expect(boundaryViolations(file, text)).not.toEqual([]);
     });
+
+  // One detector: the same text gets the same answer here and in the load graph (tests/scripts/thin-entry-imports.test.ts).
+  it.each([
+    ["import(name)", "export const a = () => import(name);", true],
+    ["require(name)", "const a = require(name);", true],
+    ["module.require(name)", "module.require(name);", true],
+    ["a template with a substitution", "export const a = () => import(`./${name}.js`);", true],
+    [
+      "a createRequire function",
+      `import { createRequire } from "node:module";\nconst r = createRequire(import.meta.url);\nr(name);`,
+      true,
+    ],
+    ["a literal import", `export const a = () => import("./x.js");`, false],
+    ["a backquoted literal", "export const a = () => import(`./x.js`);", false],
+  ])("judges %s as the load graph does", (_name, text, computed) => {
+    const file = "packages/storage/src/zz-probe.ts";
+    const refused = boundaryViolations(file, text).some((problem) => problem.includes("computed name"));
+    expect(refused).toBe(computed);
+    expect(moduleFacts(file, text).computesLoads).toBe(refused);
+  });
 
   it("accepts type-only imports and the listed shapes", () => {
     expect(
