@@ -801,13 +801,15 @@ describe("the coverage table is checked against the code (RT2 M3)", () => {
     // getContext with the task-path inference off sets a flag no case sets.
     expect([...(baseline.get("getContext (task only, no inference)") ?? [])]).toContain("set:inferTaskPaths");
     // getGraph({}) over every project has no parameter; the case passes projectId, pageSize and cursor.
-    expect([...(baseline.get("getGraph") ?? [])]).toEqual(["getGraph(0;)"]);
+    expect([...(baseline.get("getGraph") ?? [])]).toEqual(["getGraph(;)"]);
     expect([...(cases.get("graph (first page to last page)") ?? [])].some((call) => call.includes("projectId"))).toBe(
       true,
     );
     // searchKnowledge by project root and limit is not the page-numbered list by project id.
-    expect([...(baseline.get("searchKnowledge (staleness)") ?? [])]).toEqual(["searchKnowledge(0;limit,projectRoot)"]);
-    expect([...(cases.get("knowledge.list") ?? [])]).toEqual(["searchKnowledge(0;page,pageSize,projectId)"]);
+    expect([...(baseline.get("searchKnowledge (staleness)") ?? [])]).toEqual([
+      "searchKnowledge(;limit=20,projectRoot=?)",
+    ]);
+    expect([...(cases.get("knowledge.list") ?? [])]).toEqual(["searchKnowledge(;page=?,pageSize=?,projectId=?)"]);
     // getAgentReviewContext has no case, so it cannot be a stress fixture of one.
     expect(
       [...cases.values()].some((calls) => [...calls].some((call) => call.startsWith("getAgentReviewContext"))),
@@ -830,20 +832,20 @@ describe("the coverage table is checked against the code (RT2 M3)", () => {
     }).map((problem) => problem.problem);
 
   it("a case claim: equal, a superset in the case and an empty baseline set differ", () => {
-    expect(claim({ case: "c" }, ["a(0;x)"], ["a(0;x)"])).toEqual([]);
-    expect(claim({ case: "c" }, ["a(0;x)"], ["a(0;x)", "b(0;)"])).toEqual([]);
-    expect(claim({ case: "c" }, [], ["a(0;x)"])).toEqual(["makes no store call to compare with the case"]);
-    expect(claim({ case: "c" }, ["a(0;x)", "d(0;)"], ["a(0;x)"])).toEqual(['calls d(0;), which "c" does not']);
-    expect(claim({ case: "c" }, ["a(0;x)"], ["a(0;x,y)"])).toEqual(['calls a(0;x), which "c" does not']);
-    expect(claim({ case: "c" }, ["a(0;x)"], undefined)).toEqual(['names the case "c", which does not exist']);
+    expect(claim({ case: "c" }, ["a(;x=1)"], ["a(;x=1)"])).toEqual([]);
+    expect(claim({ case: "c" }, ["a(;x=1)"], ["a(;x=1)", "b(;)"])).toEqual([]);
+    expect(claim({ case: "c" }, [], ["a(;x=1)"])).toEqual(["makes no store call to compare with the case"]);
+    expect(claim({ case: "c" }, ["a(;x=1)", "d(;)"], ["a(;x=1)"])).toEqual(['calls d(;), which "c" does not']);
+    expect(claim({ case: "c" }, ["a(;x=1)"], ["a(;x=1,y=2)"])).toEqual(['calls a(;x=1), which "c" does not']);
+    expect(claim({ case: "c" }, ["a(;x=1)"], undefined)).toEqual(['names the case "c", which does not exist']);
   });
 
   it("a stress claim needs store calls that some case makes; an outside claim needs none", () => {
-    expect(claim({ stress: true }, ["a(0;x)"], ["a(0;x)"])).toEqual([]);
-    expect(claim({ stress: true }, ["a(0;x)"], ["b(0;)"])).toEqual(["calls a(0;x), which no case does"]);
-    expect(claim({ stress: true }, [], ["a(0;x)"])).toEqual(["makes no store call, so no case can trigger it"]);
+    expect(claim({ stress: true }, ["a(;x=1)"], ["a(;x=1)"])).toEqual([]);
+    expect(claim({ stress: true }, ["a(;x=1)"], ["b(;)"])).toEqual(["calls a(;x=1), which no case does"]);
+    expect(claim({ stress: true }, [], ["a(;x=1)"])).toEqual(["makes no store call, so no case can trigger it"]);
     expect(claim({ outside: "files" }, [], [])).toEqual([]);
-    expect(claim({ outside: "files" }, ["a(0;x)"], [])).toEqual(["is outside the store but calls a(0;x)"]);
+    expect(claim({ outside: "files" }, ["a(;x=1)"], [])).toEqual(["is outside the store but calls a(;x=1)"]);
   });
 
   it("reads a call as its method, its positional arguments and its parameter names, following helpers and spreads", () => {
@@ -857,8 +859,75 @@ describe("the coverage table is checked against the code (RT2 M3)", () => {
     const file = parseSource(source);
     const functions = localFunctions(file);
     const calls = (name: string) => [...signaturesOf(functions.get(name)!, functions)];
-    expect(calls("one")).toEqual(["getHotspots(0;from,limit)"]);
-    expect(calls("two")).toEqual(["listThings(0;page,pageSize)"]);
-    expect(calls("three").sort()).toEqual(["getContext(1;task)", "set:inferTaskPaths"]);
+    expect(calls("one")).toEqual(["getHotspots(;from=1,limit=5)"]);
+    expect(calls("two")).toEqual(["listThings(;page=?,pageSize=10)"]);
+    expect(calls("three").sort()).toEqual(['getContext("root";task="t")', "set:inferTaskPaths"]);
+  });
+
+  // RT3 M3: a signature carries the literal values, a call that only runs after the window is not a call of the window,
+  // the case's candidate build is the one read, and a value only the data decides proves nothing.
+  const fromSource = (source: string, name: string) => {
+    const functions = localFunctions(parseSource(source));
+    return [...signaturesOf(functions.get(name)!, functions)].sort();
+  };
+
+  it("tells two literal values of one parameter apart (the red team's swaps: week and year, completion and handoff)", () => {
+    const source = `
+      const week = (store) => store.getReport({ date: "2026-03-11", period: "week" });
+      const year = (store) => store.getReport({ date: "2026-03-11", period: "year" });
+      const completion = (store) => store.getSessionDetailForAgent({ sessionId: "s", view: "completion" });
+      const handoff = (store) => store.getSessionDetailForAgent({ sessionId: "s", view: "handoff" });
+      const term = (store) => store.search("renderer");
+      const other = (store) => store.search("zzqx");
+    `;
+    const table = (entries: Array<[string, string]>) =>
+      Object.fromEntries(entries.map(([name, caseName]) => [name, { case: caseName }]));
+    const names = ["week", "year", "completion", "handoff", "term", "other"];
+    const calls = new Map(names.map((name) => [name, new Set(fromSource(source, name))]));
+    const verify = (entries: Array<[string, string]>) =>
+      verifyCoverage({ table: table(entries) as never, baseline: calls, cases: calls }).map((problem) => problem.name);
+    expect(verify(names.map((name) => [name, name]))).toEqual([]);
+    expect(verify([["week", "year"]])).toEqual(["week"]);
+    expect(verify([["year", "week"]])).toEqual(["year"]);
+    expect(verify([["completion", "handoff"]])).toEqual(["completion"]);
+    expect(verify([["term", "other"]])).toEqual(["term"]);
+  });
+
+  it("counts a literal the baseline passes against a value the case takes from the fixture as not proven", () => {
+    expect(claim({ case: "c" }, ['a(;period="week")'], ["a(;period=?)"])).toEqual([
+      'calls a(;period="week"), which "c" does not',
+    ]);
+    expect(claim({ case: "c" }, ["a(;projectId=?)"], ["a(;projectId=?)"])).toEqual([]);
+  });
+
+  it("leaves a `later` closure out: only the calls the window makes are the case's calls", () => {
+    const source = `
+      const versions = (store) => ({ ids: store.listVersions({ limit: 1 }), later: async () => store.readVersion({ id: 1 }) });
+      const method = (reader) => ({ ids: [], later: () => reader.getBody("x") });
+    `;
+    expect(fromSource(source, "versions")).toEqual(["listVersions(;limit=1)"]);
+    expect(fromSource(source, "method")).toEqual([]);
+    // a stress claim whose only calls are in a `later` closure is not borne out
+    expect(claim({ stress: true }, ["readVersion(;id=1)"], fromSource(source, "versions"))).toEqual([
+      "calls readVersion(;id=1), which no case does",
+    ]);
+  });
+
+  it("follows one helper once per way it is called, so two literal arguments are two calls", () => {
+    const source = `
+      const one = (store, view) => store.get({ view });
+      const both = (store) => [one(store, "a"), one(store, "b")];
+    `;
+    expect(fromSource(source, "both")).toEqual(['get(;view="a")', 'get(;view="b")']);
+  });
+
+  it("reads the candidate build of a case only", () => {
+    const entry = {
+      name: "c",
+      base: (store: { baseOnly: () => void }) => store.baseOnly(),
+      branch: (store: { candidate: () => void }) => store.candidate(),
+    };
+    const result = caseCalls({ source: "", cases: [entry as never] });
+    expect([...(result.get("c") ?? [])]).toEqual(["candidate(;)"]);
   });
 });

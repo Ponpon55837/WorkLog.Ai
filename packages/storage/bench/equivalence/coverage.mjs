@@ -28,10 +28,14 @@ export const READ_PATHS_COVERAGE = {
   "report Agent context budget": { gap: "an open Agent review request (every request of the tiers is completed)" },
   "report Agent context later page": { gap: "an open Agent review request (every request of the tiers is completed)" },
   "getAttention (suppressed preferences)": { gap: "persisted attention preferences (the suppressed view)" },
-  "exportReportPresentation (snapshot and Markdown)": { case: "exportReportPresentation" },
+  "exportReportPresentation (snapshot and Markdown)": {
+    gap: 'the values the baseline passes (;locale="zh-TW",revision=1,summaryId=?) are not literals in the case "exportReportPresentation", the fixture decides them',
+  },
   "getReportPresentation (version and source gate)": { case: "report.presentationHistory" },
   "getRelatedWork (file overlap)": { case: "relatedWork" },
-  "getAttention (mixed sources)": { case: "attention" },
+  "getAttention (mixed sources)": {
+    gap: 'the values the baseline passes (;page=1,pageSize=20) are not literals in the case "attention", the fixture decides them',
+  },
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": {
     gap: "getAttention scoped to a project and one kind (knowledge)",
   },
@@ -51,18 +55,28 @@ export const READ_PATHS_COVERAGE = {
   },
   "listSessionsPage (date range)": { gap: "a date-range filter without a project" },
   "listSessionsPage (project + range)": { gap: "a project plus date-range filter" },
-  "listSessionsPage (query)": { case: "sessions.list (query)" },
+  "listSessionsPage (query)": {
+    gap: 'the values the baseline passes (;page=1,pageSize=20,query="graph") are not literals in the case "sessions.list (query)", the fixture decides them',
+  },
   "listSessionsPage (query, no match)": { gap: "a query with no match (an empty answer on both sides proves nothing)" },
   "listSessionDigests (page 100 + pending items)": { case: "sessions.digests (page 100 + pending items)" },
   "listSessionsForAgent (commitSha prefix)": { gap: "a commitSha prefix filter" },
   getDashboardSummary: { case: "dashboard.summary" },
-  "getReport week": { case: "report (week)" },
+  "getReport week": {
+    gap: 'the values the baseline passes (;date="2026-03-11",period="week") are not literals in the case "report (week)", the fixture decides them',
+  },
   "getReport (in-progress verification)": { gap: "a project-filtered week report with an in-progress verification" },
-  "getReport month": { case: "report (month)" },
-  "getReport year": { case: "report" },
+  "getReport month": {
+    gap: 'the values the baseline passes (;date="2026-03-11",period="month") are not literals in the case "report (month)", the fixture decides them',
+  },
+  "getReport year": {
+    gap: 'the values the baseline passes (;date="2026-03-11",period="year") are not literals in the case "report", the fixture decides them',
+  },
   getContext: { gap: "getContext with no arguments" },
   "metadata follow-up counts": { case: "countMetadataBackfillFollowUps" },
-  "first read after 5,000 dirty documents": { case: "search (first read after a dirty document)" },
+  "first read after 5,000 dirty documents": {
+    gap: 'the values the baseline passes ("zzqxnomatchterm";) are not literals in the case "search (first read after a dirty document)", the fixture decides them',
+  },
   "requestKnowledgeCandidates selection": { write: true },
   "getContext with knowledge backlog (cold token)": { gap: "a Knowledge backlog token, cold" },
   "getContext with knowledge backlog (warm token)": { gap: "a Knowledge backlog token, warm" },
@@ -86,20 +100,30 @@ export const READ_PATHS_COVERAGE = {
   "getMcpRuntimeStatus (cached identity)": { outside: "runtime lease files, not the store" },
   "getMcpRuntimeStatus (286 expired leases)": { outside: "runtime lease files, not the store" },
   "registerMcpProcess (286 expired leases)": { outside: "runtime lease files, not the store" },
-  "getKnowledgePageContext (review)": { case: "getKnowledgePageContext" },
-  "getKnowledgePageContext (review-only)": { case: "getKnowledgePageContext (review only)" },
+  "getKnowledgePageContext (review)": {
+    gap: 'the values the baseline passes (;projectRoot=?,slug="pitfalls") are not literals in the case "getKnowledgePageContext", the fixture decides them',
+  },
+  "getKnowledgePageContext (review-only)": {
+    gap: 'the values the baseline passes (;projectRoot=?,reviewOnly=true,slug="pitfalls") are not literals in the case "getKnowledgePageContext (review only)", the fixture decides them',
+  },
   "getKnowledgePageContext (not_found diagnostics)": { gap: "a page slug that does not exist (not_found diagnostics)" },
   "getKnowledgePageContext (review, cursor near newest)": { gap: "a review cursor near the newest entry" },
   "listSessionDecisions (pending)": { case: "listSessionDecisions (pending)" },
-  "listOutstandingItems (pending)": { case: "outstanding.list" },
+  "listOutstandingItems (pending)": {
+    gap: 'the values the baseline passes (;page=1,pageSize=20,projectId=?,status="pending") are not literals in the case "outstanding.list", the fixture decides them',
+  },
   "listOutstandingItems (source date range)": { gap: "an outstanding-item source date range" },
   "listOutstandingCleanupRequests (page 5)": { gap: "an outstanding cleanup request" },
   "getOutstandingCleanupContext (first page)": { gap: "an outstanding cleanup request" },
   "listOutstandingCleanupProposals (page 100)": { gap: "an outstanding cleanup request with proposals" },
-  search: { case: "search" },
+  search: {
+    gap: 'the values the baseline passes ("renderer";) are not literals in the case "search", the fixture decides them',
+  },
   "recall (month range)": { gap: "recall with a month range" },
   "recall (synonym expansion)": { gap: "recall that expands synonyms" },
-  "recall (20 Knowledge hits with staleness)": { case: "recall" },
+  "recall (20 Knowledge hits with staleness)": {
+    gap: 'the values the baseline passes (;limit=30,projectRoot=?,q="synthetic knowledge staleness") are not literals in the case "recall", the fixture decides them',
+  },
   "recall (paths, appliesTo)": { case: "knowledge.appliesTo (recall)" },
   "recall evaluator (snapshot + MCP recall/context)": {
     gap: "the recall evaluator's snapshot and MCP recall/context reads",
@@ -125,9 +149,13 @@ export const READ_PATHS_COVERAGE = {
   "getGraphPath (500 nodes)": { case: "graph (path search)" },
   "getTimeline (month)": { gap: "getTimeline with the default limit (the cases pass limit 2,000)" },
   "getTimeline (year)": { gap: "getTimeline with the default limit (the cases pass limit 2,000)" },
-  "getActivity (year)": { case: "getActivity" },
+  "getActivity (year)": {
+    gap: 'the values the baseline passes (;from="2025-10-01",to="2026-09-30") are not literals in the case "getActivity", the fixture decides them',
+  },
   "getHotspots (files)": { case: "hotspots (all time)" },
-  "getHotspots (directories, month)": { case: "hotspots (directory)" },
+  "getHotspots (directories, month)": {
+    gap: 'the values the baseline passes (;from="2026-03-01",groupBy="directory",limit=20,to="2026-03-31") are not literals in the case "hotspots (directory)", the fixture decides them',
+  },
   "getFileHistory (3 paths)": { gap: "getFileHistory with three paths at once" },
   "appliesTo glob (star-heavy pattern, 500-char paths)": {
     excluded: "star-heavy globs: the ruling leaves them to the ledger",
@@ -160,7 +188,7 @@ export const READ_PATHS_COVERAGE = {
     gap: "searchKnowledge by project root and query",
   },
   "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)": {
-    case: "searchKnowledgeCompactForAgent",
+    gap: 'the values the baseline passes (;limit=100,projectRoot=?) are not literals in the case "searchKnowledgeCompactForAgent", the fixture decides them',
   },
   "knowledgeToReview (200 candidates, 5,000 later Sessions)": {
     gap: "an internal function (knowledgeToReview) that no store call of a case reaches",
