@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import console from "node:console";
@@ -322,32 +323,81 @@ function isIterable(value) {
 }
 
 /**
- * Counts every execution of a statement and the rows it returns, by wrapping the statements themselves, and nothing
- * else: no probe is installed in the process that uses it, so what it counts is the proof of what the probe counts.
- * @param {{ executions: number, rows: number }} counted
+ * The bytes of one returned row, counted by this file and not by the probe: a string is its UTF-8 length, a number or a
+ * bigint 8, a blob its length, anything else 0.
+ * @param {unknown} row
+ */
+function bytesOfRow(row) {
+  if (row === null || typeof row !== "object") return 0;
+  let total = 0;
+  for (const value of Object.values(row)) {
+    if (typeof value === "string") total += Buffer.byteLength(value, "utf8");
+    else if (typeof value === "number" || typeof value === "bigint") total += 8;
+    else if (value instanceof Uint8Array) total += value.byteLength;
+  }
+  return total;
+}
+
+/**
+ * @param {object} statement
+ * @returns {statement is { stat(name: "vmStep"): number, resetStats(): void }} whether this Node counts VM steps per statement
+ */
+function hasStats(statement) {
+  return (
+    typeof Reflect.get(statement, "stat") === "function" && typeof Reflect.get(statement, "resetStats") === "function"
+  );
+}
+
+/**
+ * Counts, by wrapping the statements themselves and nothing else, the work of one read: executions, returned rows, their
+ * bytes and (where Node has `StatementSync.stat`) VM steps. No probe is installed in the process that uses it, so what it
+ * counts is the proof of what the probe counts.
+ * @param {{ executions: number, rows: number, bytes: number, vmSteps?: number }} counted
  * @param {() => boolean} armed whether a read is running
  */
 function installCallCounter(counted, armed) {
+  const scratch = new DatabaseSync(":memory:");
+  if (hasStats(scratch.prepare("SELECT 1"))) counted.vmSteps = 0;
+  scratch.close();
   const prepare = DatabaseSync.prototype.prepare;
   DatabaseSync.prototype.prepare = function patched(/** @type {string} */ sql) {
     const statement = prepare.call(this, sql);
+    const stats = hasStats(statement) ? statement : undefined;
     for (const method of ["all", "get", "run", "iterate"]) {
       /** @type {(...parameters: unknown[]) => unknown} */
       const original = Reflect.get(statement, method).bind(statement);
+      /** @param {unknown[]} rows */
+      const tally = (rows) => {
+        counted.rows += rows.length;
+        for (const row of rows) counted.bytes += bytesOfRow(row);
+      };
+      const stepsOf = () => {
+        if (stats && counted.vmSteps !== undefined) counted.vmSteps += stats.stat("vmStep");
+      };
       /** @type {(...parameters: unknown[]) => unknown} */
       const counting = (...parameters) => {
         if (!armed()) return original(...parameters);
         counted.executions += 1;
+        stats?.resetStats();
+        if (method === "iterate") {
+          const result = original(...parameters);
+          if (!isIterable(result)) return result;
+          return (function* () {
+            try {
+              for (const row of result) {
+                tally([row]);
+                yield row;
+              }
+            } finally {
+              stepsOf();
+            }
+          })();
+        }
         const result = original(...parameters);
-        if (method === "all" && Array.isArray(result)) counted.rows += result.length;
-        if (method === "get" && result !== undefined) counted.rows += 1;
-        if (method !== "iterate" || !isIterable(result)) return result;
-        return (function* () {
-          for (const row of result) {
-            counted.rows += 1;
-            yield row;
-          }
-        })();
+        stepsOf();
+        if (method === "all" && Array.isArray(result)) tally(result);
+        if (method === "get" && result !== undefined) tally([result]);
+        return result;
       };
       Object.defineProperty(statement, method, { value: counting });
     }
@@ -356,14 +406,16 @@ function installCallCounter(counted, armed) {
 }
 
 /**
- * The calibration of the probe (docs/testing.md, "端點證明"): the executions and rows of one case counted by statement
- * wrappers alone, in a process that has no probe. The caller sets them against what the probe counted for the same case.
+ * The independent count of one cell (docs/testing.md, "端點證明"): the same case on the same snapshot and product, read in
+ * a process that has no probe, counted by statement wrappers, `total_changes()` and the FTS5 segment count alone. The
+ * caller sets each component against what the probe counted for that cell.
  */
 async function endpointCalibrate() {
   if (role === "truth" || caseNames?.length !== 1 || buildRoot === undefined)
     throw new Error("--endpoint=calibrate needs --role=base|branch, --build and exactly one case in --cases.");
   const [entry] = selectCases(caseNames);
-  const counted = { executions: 0, rows: 0 };
+  /** @type {{ executions: number, rows: number, bytes: number, vmSteps?: number, changes?: number, ftsSegments?: number }} */
+  const counted = { executions: 0, rows: 0, bytes: 0 };
   let armed = false;
   installCallCounter(counted, () => armed);
   const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
@@ -373,9 +425,17 @@ async function endpointCalibrate() {
     const input = entry.select(db);
     if (input === undefined) return { role, case: entry.name, skipped: true };
     shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
+    const prepared = entry.prepare ? sealedProduct(entry) : input;
+    const changes = () => db.prepare("SELECT total_changes() AS n").get().n;
+    const before = changes();
     armed = true;
-    await entry[role](store, input, { db, buildRoot, exhaustive: true });
+    await entry[role](store, prepared, { db, buildRoot, exhaustive: true });
     armed = false;
+    counted.changes = changes() - before;
+    if (counted.changes > 0) {
+      const segments = ftsSegments([db]);
+      if (segments !== undefined) counted.ftsSegments = segments;
+    }
     return { role, case: entry.name, counted };
   } finally {
     store.close();

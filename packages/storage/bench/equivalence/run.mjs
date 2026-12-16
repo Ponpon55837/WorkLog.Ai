@@ -20,8 +20,10 @@ import { classify, FORBIDDEN_CLASSES, judge } from "./classify.mjs";
 import {
   calibrationOf,
   COMPONENTS,
+  DIRECTIONAL,
   DIRECTIONS,
   EXCLUDED_STRESS,
+  gateCalibration,
   gridOf,
   judgeCell,
   REASONS,
@@ -322,8 +324,6 @@ async function runSynthetic(tier, baseRoot) {
 }
 
 /** The case the probe is calibrated on: it reads with SQL on every tier. */
-const CALIBRATION_CASE = "recall";
-
 const ENDPOINT_COMPONENT_COLUMNS = COMPONENTS.flatMap((name) => [`${name}_a`, `${name}_h`]);
 const ENDPOINT_WORDS = [...STATES, ...REASONS, ...DIRECTIONS, ...UP_REASONS];
 
@@ -422,21 +422,6 @@ async function runEndpointTier(tier, baseRoot) {
       cases: undefined,
     });
     const candidateSeal = sealSnapshot(upgradePath);
-    // The probe is calibrated on every tier and build: one case counted by statement wrappers in a process with no
-    // probe, and the same case counted by the probe in another, equal and not zero (two processes per build).
-    const calibration = /** @type {const} */ ([
-      ["anchor", "base", baseRoot, anchorSeal],
-      ["candidate", "branch", repositoryRoot, candidateSeal],
-    ]).map(([side, role, root, seal]) => {
-      const counted = spawn(role, root, seal, `calibrate-${side}`, {
-        endpoint: "calibrate",
-        cases: [CALIBRATION_CASE],
-      });
-      const probed = spawn(role, root, seal, `probe-${side}`, { endpoint: "measure", cases: [CALIBRATION_CASE] });
-      rmSync(join(workspace, `calibrate-${side}`), { recursive: true, force: true });
-      rmSync(join(workspace, `probe-${side}`), { recursive: true, force: true });
-      return { side, ...calibrationOf({ counted: counted.counted, vector: probed.vector }) };
-    });
     /**
      * What each build's measuring processes copy and read. A case with a `prepare` gets it done first, in a process of its
      * own on a copy of the build's snapshot: the copy it leaves is sealed again, and the product the read is given is
@@ -481,6 +466,10 @@ async function runEndpointTier(tier, baseRoot) {
     const cells = new Map();
     const names = selectCases(options.caseFilter).map((entry) => entry.name);
     let drift = 0;
+    /** @type {Array<{ name: string, side: string } & ReturnType<typeof calibrationOf>>} */
+    const calibration = [];
+    /** @type {string[]} */
+    const failures = [];
     for (const entry of selectCases(options.caseFilter)) {
       const key = `${tier}|${entry.name}`;
       if (isWriteCase(entry.name)) {
@@ -528,25 +517,41 @@ async function runEndpointTier(tier, baseRoot) {
         drift += 1;
       const skipped = runs.anchor[0].skipped || runs.candidate[0].skipped;
       const ended = skipped || runs.anchor[0].error || runs.candidate[0].error;
-      cells.set(
-        key,
-        judgeCell({
-          anchor: ended ? [runs.anchor[0], runs.anchor[0]] : runs.anchor,
-          candidate: ended ? [runs.candidate[0], runs.candidate[0]] : runs.candidate,
-          classifyPair: (a, h) => {
-            if (!a.projection || !h.projection) throw new Error("A cell that reached the comparison has a projection.");
-            const counts = classify({
-              base: a.projection,
-              branch: h.projection,
-              truth: a.truth,
-              compare: entry.compare,
-            });
-            return { counts, forbidden: FORBIDDEN_CLASSES.reduce((sum, name) => sum + counts[name], 0) };
-          },
-        }),
-      );
+      const judged = judgeCell({
+        anchor: ended ? [runs.anchor[0], runs.anchor[0]] : runs.anchor,
+        candidate: ended ? [runs.candidate[0], runs.candidate[0]] : runs.candidate,
+        classifyPair: (a, h) => {
+          if (!a.projection || !h.projection) throw new Error("A cell that reached the comparison has a projection.");
+          const counts = classify({
+            base: a.projection,
+            branch: h.projection,
+            truth: a.truth,
+            compare: entry.compare,
+          });
+          return { counts, forbidden: FORBIDDEN_CLASSES.reduce((sum, name) => sum + counts[name], 0) };
+        },
+      });
+      cells.set(key, judged);
+      // Every compared cell is calibrated on each build: the same case on the same snapshot and product, counted by the
+      // independent counter in a process with no probe, equal to the probe's vector on each component that decides a direction.
+      if (judged.state === "compared")
+        for (const [side, role, root] of /** @type {const} */ ([
+          ["anchor", "base", baseRoot],
+          ["candidate", "branch", repositoryRoot],
+        ])) {
+          const name = `calibrate-${side}`;
+          const counted = spawn(role, root, sources[side].seal, name, {
+            endpoint: "calibrate",
+            cases: [entry.name],
+            prepared: sources[side].prepared,
+          });
+          rmSync(join(workspace, name), { recursive: true, force: true });
+          const result = calibrationOf({ counted: counted.counted, vector: runs[side][0].vector });
+          calibration.push({ name: entry.name, side, ...result });
+          if (!result.equal) failures.push(`${entry.name} on the ${side}: ${result.differing.join(", ")}`);
+        }
     }
-    return { cells, names, tier, processes, drift, calibration };
+    return { cells: gateCalibration({ cells, failures }), names, tier, processes, drift, calibration, failures };
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
@@ -608,20 +613,27 @@ async function runEndpoint(baseRoot) {
   pinClock(FIXTURE_NOW, { logical: true });
   const grids = [];
   let failed = false;
+  let uncalibrated = false;
   let processes = 0;
   for (const tier of options.tiers) {
     const result = await runEndpointTier(tier, baseRoot);
     processes += result.processes;
     const grid = gridOf({ cases: result.names, tiers: [tier], cells: result.cells });
     printEndpointTier(grid, tier);
-    for (const { side, equal, counted, probe } of result.calibration) {
+    for (const side of ["anchor", "candidate"]) {
+      const checked = result.calibration.filter((entry) => entry.side === side);
+      const wrong = checked.filter((entry) => !entry.equal);
       console.log(
-        `  calibration ${side}: independent counter ${JSON.stringify(counted)}, probe ${JSON.stringify(probe)}${equal ? "" : ": NOT EQUAL, the probe is not to be believed"}`,
+        `  calibration ${side}: independent counter equal to the probe on ${DIRECTIONAL.join(", ")} for ${checked.length - wrong.length} of ${checked.length} compared cells`,
       );
-      if (!equal) failed = true;
+      for (const entry of wrong)
+        console.log(
+          `  calibration ${side} ${entry.name}: NOT EQUAL on ${entry.differing.join(", ")}: independent ${JSON.stringify(entry.counted)}, probe ${JSON.stringify(entry.probe)}; the probe is not to be believed`,
+        );
     }
     console.log(formatTotals({ ...grid.tally, red: grid.red, dataDrift: result.drift, processes: result.processes }));
     if (grid.red > 0 || result.drift > 0) failed = true;
+    if (result.failures.length > 0) uncalibrated = true;
     grids.push(...grid.rows);
   }
   const unproven = unprovenDowns({ rows: grids });
@@ -635,7 +647,7 @@ async function runEndpoint(baseRoot) {
     );
   for (const stress of EXCLUDED_STRESS) console.log(`  excluded by the ruling, ledger only: ${stress}`);
   console.log(formatTotals({ unprovenDowns: unproven.length, processes }));
-  return failed;
+  return { failed, uncalibrated };
 }
 
 const TIME_COLUMNS = [
@@ -862,8 +874,9 @@ export async function main(args = process.argv.slice(2)) {
   let failed = false;
   const emptyOn = new Map();
   if (options.endpointMode) {
-    const red = await runEndpoint(baseRoot);
-    if (red && options.checkMode) process.exitCode = 1;
+    const { failed: red, uncalibrated } = await runEndpoint(baseRoot);
+    // A probe found wrong is no gate to switch off: the exit code does not wait for --check.
+    if (uncalibrated || (red && options.checkMode)) process.exitCode = 1;
     return;
   }
   if (realCopy !== undefined) {

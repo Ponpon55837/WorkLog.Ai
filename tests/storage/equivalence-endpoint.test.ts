@@ -9,6 +9,8 @@ import {
   contractOf,
   deliveredOf,
   deltaOf,
+  DIRECTIONAL,
+  gateCalibration,
   gridOf,
   judgeCell,
   measureWindow,
@@ -136,6 +138,71 @@ describe("the calibration of the probe", () => {
     expect(calibrationOf({ counted: { executions: 0, rows: 0 }, vector: { executions: 0, rows: 0 } }).equal).toBe(
       false,
     );
+  });
+
+  // The boundary table of "every component that decides a direction is equal on the cell" (RT2 M1: only recall's
+  // executions and rows were checked, so a halved vmSteps or a statement that was not counted stayed green).
+  const full = { executions: 36, rows: 570, bytes: 9_000, vmSteps: 10_670, changes: 4, ftsSegments: 3 };
+  const table: Array<[string, Parameters<typeof calibrationOf>[0], boolean, string[]]> = [
+    ["every component equal", { counted: full, vector: { ...full } }, true, []],
+    ["vmSteps halved (RT injection A)", { counted: full, vector: { ...full, vmSteps: 5_335 } }, false, ["vmSteps"]],
+    ["bytes short", { counted: full, vector: { ...full, bytes: 8_999 } }, false, ["bytes"]],
+    [
+      "changes missed (an FTS write the probe did not see)",
+      { counted: full, vector: { ...full, changes: 0 } },
+      false,
+      ["changes"],
+    ],
+    ["ftsSegments differ", { counted: full, vector: { ...full, ftsSegments: 2 } }, false, ["ftsSegments"]],
+    [
+      "one statement kind not counted (RT injection B): executions and rows both short",
+      { counted: full, vector: { ...full, executions: 30, rows: 500 } },
+      false,
+      ["executions", "rows"],
+    ],
+    [
+      "a component only one side has",
+      { counted: { executions: 1, rows: 1 }, vector: { executions: 1, rows: 1, vmSteps: 9 } },
+      false,
+      ["vmSteps"],
+    ],
+    [
+      "no vmSteps on either (Node before 26.8)",
+      { counted: { executions: 1, rows: 1 }, vector: { executions: 1, rows: 1 } },
+      true,
+      [],
+    ],
+    [
+      "no statement ran at all",
+      { counted: { executions: 0, rows: 0 }, vector: { executions: 0, rows: 0 } },
+      false,
+      ["executions is zero"],
+    ],
+  ];
+  for (const [name, input, equal, differing] of table)
+    it(`${name}: ${equal ? "equal" : "not equal"}`, () => {
+      const result = calibrationOf(input);
+      expect(result.equal).toBe(equal);
+      expect(result.differing).toEqual(differing);
+    });
+
+  it("names the components that decide a direction, and leaves out the ones nothing counts apart from the probe", () => {
+    expect(DIRECTIONAL).toEqual(["executions", "rows", "bytes", "vmSteps", "changes", "ftsSegments"]);
+  });
+
+  it("makes every cell of a tier missing evidence, and red, when any calibration failed", () => {
+    const compared = { state: "compared", reason: "none", red: false } as const;
+    const cells = new Map<string, typeof compared | { state: "pending"; reason: string; red: boolean }>([
+      ["W|one", compared],
+      ["W|two", { state: "pending", reason: "no_data", red: false }],
+    ]);
+    expect(gateCalibration({ cells: cells as never, failures: [] })).toBe(cells);
+    const gated = gateCalibration({ cells: cells as never, failures: ["one on the anchor: vmSteps"] });
+    expect([...gated.values()]).toEqual([
+      { state: "pending", reason: "uncalibrated", red: true, gap: "one on the anchor: vmSteps" },
+      { state: "pending", reason: "uncalibrated", red: true, gap: "one on the anchor: vmSteps" },
+    ]);
+    expect(gridOf({ cases: ["one", "two"], tiers: ["W"], cells: gated }).red).toBe(2);
   });
 });
 
@@ -330,6 +397,16 @@ describe("judging one cell", () => {
       pair({ old_dropped: 1 }),
     );
     expect(cell).toMatchObject({ state: "compared", direction: "up", upReason: "unexplained" });
+  });
+
+  it("decides a direction on the components an independent counter confirms: an uncalibrated component alone is no Down", () => {
+    const listed = { ...a, aggregatedRows: 100, appliesToUnits: 50 };
+    expect(
+      judge(
+        [run(listed), run(listed)],
+        [run({ ...a, aggregatedRows: 0, appliesToUnits: 0 }), run({ ...a, aggregatedRows: 0, appliesToUnits: 0 })],
+      ),
+    ).toMatchObject({ state: "compared", direction: "same" });
   });
 
   it("decides a direction on the measured components only: a plan estimate alone is no Down", () => {
@@ -527,8 +604,12 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
       ["--check"],
     );
     expect(run.status, run.stderr).toBe(0);
-    // The probe is calibrated on each build: its count of one case equals an independent count of it.
-    expect(run.stdout.match(/calibration (anchor|candidate): independent counter/g)).toHaveLength(2);
+    // The probe is calibrated on each build and on every compared cell: an independent count equals it, component by component.
+    expect(
+      run.stdout.match(
+        /calibration (anchor|candidate): independent counter equal to the probe on [a-zA-Z, ]+ for 4 of 4 compared cells/g,
+      ),
+    ).toHaveLength(2);
     expect(run.stdout).not.toContain("NOT EQUAL");
     expect(run.stdout).toMatch(/recall\s+compared\s+none\s+same/);
     expect(run.stdout).toMatch(/sessions\.list \(cursor, all projects\)\s+no_equivalent\s+contract_differs/);

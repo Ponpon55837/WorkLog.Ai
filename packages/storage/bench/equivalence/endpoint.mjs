@@ -18,8 +18,14 @@ export const COMPONENTS = [
   "ftsSegments",
 ];
 
-/** The components that are measured. `sortedRows` is a plan estimate: it is listed, and it never decides a direction or an Up. */
-export const MEASURED = COMPONENTS.filter((name) => name !== "sortedRows");
+/**
+ * The components that decide a direction or an Up: each has a second source that counts it apart from the probe (the
+ * independent counter of child.mjs: statement wrappers, `total_changes()`, the FTS5 segment count), and the two are equal
+ * on the cell or the cell is not evidence (`calibrationOf`). The others are listed and decide nothing: `sortedRows` is a
+ * plan estimate, `aggregatedRows` is computed from the plan and `appliesToUnits` from the build's own budget probe, and
+ * nothing counts either of the two apart from the probe that reports it.
+ */
+export const DIRECTIONAL = ["executions", "rows", "bytes", "vmSteps", "changes", "ftsSegments"];
 
 export const STATES = ["compared", "no_equivalent", "excluded", "pending"];
 
@@ -31,6 +37,7 @@ export const REASONS = [
   "stress_fixture",
   "no_data",
   "uncounted",
+  "uncalibrated",
   "unstable",
   "error",
   "result",
@@ -268,20 +275,36 @@ export function sameContract(a, b) {
 }
 
 /**
- * The calibration of the probe: the executions and rows of one case that statement wrappers counted in a process with no
- * probe, set against what the probe counted for the same case. They are equal and not zero, or the probe is not to be
- * believed on this build, and nothing it counted is evidence.
- * @param {{ counted?: { executions: number, rows: number }, vector?: Vector }} input
- * @returns {{ equal: boolean, counted?: { executions: number, rows: number }, probe?: { executions?: number, rows?: number } }}
+ * The calibration of one cell on one build: the count of an independent counter (child.mjs, `endpointCalibrate`) set against
+ * the probe's vector of the same cell, for every component that decides a direction. They are equal on each, and the read
+ * ran some statement, or the probe is not to be believed on this build and nothing it counted is evidence.
+ * @param {{ counted?: Vector, vector?: Vector }} input
+ * @returns {{ equal: boolean, counted?: Vector, probe?: Vector, differing: string[] }}
  */
 export function calibrationOf({ counted, vector }) {
-  if (!counted || !vector) return { equal: false, counted };
-  const probe = { executions: vector.executions, rows: vector.rows };
+  if (!counted || !vector) return { equal: false, counted, differing: ["missing"] };
+  const differing = DIRECTIONAL.filter((name) => counted[name] !== vector[name]);
+  if ((counted.executions ?? 0) === 0) differing.unshift("executions is zero");
   return {
-    equal: counted.executions > 0 && counted.executions === probe.executions && counted.rows === probe.rows,
+    equal: differing.length === 0,
     counted,
-    probe,
+    probe: Object.fromEntries(
+      DIRECTIONAL.flatMap((name) => (vector[name] === undefined ? [] : [[name, vector[name]]])),
+    ),
+    differing,
   };
+}
+
+/**
+ * A tier whose probe was found wrong on any compared cell has no evidence at all: every cell of it becomes missing
+ * evidence and red, whether or not `--check` is given.
+ * @param {{ cells: Map<string, Cell>, failures: string[] }} input
+ * @returns {Map<string, Cell>}
+ */
+export function gateCalibration({ cells, failures }) {
+  if (failures.length === 0) return cells;
+  const gap = failures.join("; ");
+  return new Map([...cells.keys()].map((key) => [key, { ...cell("pending", "uncalibrated", true), gap }]));
 }
 
 /**
@@ -308,7 +331,7 @@ export function contractGap(a, b) {
  * @returns {"none" | "returns_more" | "unexplained"}
  */
 export function upReasonOf({ delta, anchor, common, oldDropped }) {
-  const up = MEASURED.filter((name) => (delta[name] ?? 0) > 0);
+  const up = DIRECTIONAL.filter((name) => (delta[name] ?? 0) > 0);
   if (up.length === 0) return "none";
   if (oldDropped <= 0 || common <= 0) return "unexplained";
   const bounded = up.every(
@@ -399,7 +422,7 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   const anchorVector = /** @type {Vector} */ (a1.vector);
   const candidateVector = /** @type {Vector} */ (h1.vector);
   const delta = deltaOf(anchorVector, candidateVector);
-  const values = MEASURED.flatMap((name) => delta[name] ?? []);
+  const values = DIRECTIONAL.flatMap((name) => delta[name] ?? []);
   const down = values.some((value) => value < 0);
   const up = values.some((value) => value > 0);
   const anchorIds = new Set(a1.projection.ids);
