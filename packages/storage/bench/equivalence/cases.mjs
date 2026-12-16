@@ -1130,9 +1130,44 @@ const WRITE_CASES = new Set([
   "links.removeThenImport",
 ]);
 
+const CASE_NAMES = new Set(RAW_CASES.map((entry) => entry.name));
+
+/**
+ * A table or a filter keyed by case name may only name cases: `names ⊆ CASE_NAMES`. A key that names no case is a
+ * comparison that silently stopped happening (a case was renamed and its truth, its ledger entry or its filter stayed
+ * behind), so it is an error here, at the first use, and not a smaller run.
+ * @param {string} label what the names come from, for the message
+ * @param {Iterable<string>} names
+ * @param {ReadonlySet<string>} [known] the case names; every case of this file unless a test passes its own
+ */
+export function assertKnownCases(label, names, known = CASE_NAMES) {
+  const unknown = [...names].filter((name) => !known.has(name));
+  if (unknown.length === 0) return;
+  const what = unknown.length > 1 ? "cases that do not exist" : "a case that does not exist";
+  throw new Error(`${label} names ${what}: ${unknown.join(", ")}.`);
+}
+
+assertKnownCases("TRUTH", Object.keys(TRUTH));
+assertKnownCases("WRITE_CASES", WRITE_CASES);
+if (CASE_NAMES.size !== RAW_CASES.length) throw new Error("Two cases have the same name.");
+
 /** @type {EquivalenceCase[]} */
 export const CASES = RAW_CASES.map((entry) => ({
   ...entry,
   ...(TRUTH[entry.name] ? { truth: TRUTH[entry.name] } : {}),
   ...(WRITE_CASES.has(entry.name) ? { timed: false } : {}),
 }));
+
+/**
+ * The cases a `--cases=a|b` filter selects, in the order of CASES: every case without a filter. A filter that names a
+ * case that does not exist, or selects nothing, is an error: a run that compares no case must not look like a pass.
+ * @param {readonly string[] | undefined} filter
+ * @returns {EquivalenceCase[]}
+ */
+export function selectCases(filter) {
+  if (filter === undefined) return CASES;
+  assertKnownCases("--cases", filter);
+  const chosen = CASES.filter((entry) => filter.includes(entry.name));
+  if (chosen.length === 0) throw new Error("--cases selects no case.");
+  return chosen;
+}

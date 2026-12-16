@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classify, judge, type Projection } from "../../packages/storage/bench/equivalence/classify.mjs";
 import { formatTable, formatTotals } from "../../packages/storage/bench/equivalence/printer.mjs";
-import { CASES } from "../../packages/storage/bench/equivalence/cases.mjs";
+import { assertKnownCases, CASES, selectCases } from "../../packages/storage/bench/equivalence/cases.mjs";
 
 const rows = (ids: string[], extra: Partial<Projection> = {}): Projection => ({ ids, ...extra });
 
@@ -387,5 +387,76 @@ describe("equivalence printer", () => {
     expect(() =>
       formatTable({ columns: ["base"], rows: [{ name: "sessions.list", cells: [1, 2] }], allowedNames }),
     ).toThrow("one cell per column");
+  });
+});
+
+describe("a table or a filter keyed by case name may only name cases (RT6-L7)", () => {
+  const names = CASES.map((entry) => entry.name);
+
+  it("accepts every key the tables hold today", () => {
+    expect(() =>
+      assertKnownCases(
+        "t",
+        CASES.filter((entry) => entry.truth).map((entry) => entry.name),
+      ),
+    ).not.toThrow();
+    expect(() => assertKnownCases("t", [])).not.toThrow();
+  });
+
+  it("refuses a key that names no case, so a renamed case cannot leave a silent gap behind", () => {
+    expect(() => assertKnownCases("TRUTH", [names[0]!, "a case that was renamed"])).toThrow(
+      /TRUTH names a case that does not exist: a case that was renamed/,
+    );
+    expect(() => assertKnownCases("ledger", ["x", "y"])).toThrow(/names cases that do not exist: x, y/);
+  });
+
+  it("holds for the ledger file and for TRUTH themselves, not only for the checks", async () => {
+    const { readFileSync } = await import("node:fs");
+    const ledger = JSON.parse(
+      readFileSync(
+        new URL("../../packages/storage/bench/equivalence/expected-differences.json", import.meta.url),
+        "utf8",
+      ),
+    ) as Record<string, unknown>;
+    expect(() => assertKnownCases("expected-differences.json", Object.keys(ledger))).not.toThrow();
+  });
+
+  it("refuses a ledger that describes a case that does not exist, in the comparison itself", async () => {
+    const { compareRuns } = await import("../../packages/storage/bench/equivalence/run.mjs");
+    const every = { cases: Object.fromEntries(CASES.map((entry) => [entry.name, { ids: ["a"], facts: {} }])) };
+    const entry = { allowed: [], phase: 1 } as never;
+    expect(() =>
+      compareRuns({ base: every, branch: every, ledger: { "a renamed case": entry }, tier: "S", real: false }),
+    ).toThrow(/expected-differences.json names a case that does not exist: a renamed case/);
+  });
+
+  it("selects every case without a filter and only the named ones with one, in the order of CASES", () => {
+    expect(selectCases(undefined)).toBe(CASES);
+    expect(selectCases([names[2]!, names[0]!]).map((entry) => entry.name)).toEqual([names[0], names[2]]);
+  });
+
+  it("refuses a filter that names an unknown case or selects nothing, instead of comparing nothing", () => {
+    expect(() => selectCases(["no.such.case"])).toThrow(/--cases names a case that does not exist: no.such.case/);
+    expect(() => selectCases([names[0]!, "no.such.case"])).toThrow(/no.such.case/);
+    expect(() => selectCases([])).toThrow(/--cases selects no case/);
+  });
+});
+
+describe("a real copy on which nothing was compared is an error (RT6-L7)", () => {
+  const skipped: Projection = { ids: [], facts: { skipped: 1 } };
+  const answer: Projection = { ids: ["a"], facts: {} };
+  const compare = (projection: Projection, real: boolean) =>
+    import("../../packages/storage/bench/equivalence/run.mjs").then(({ compareRuns }) => {
+      const every = { cases: Object.fromEntries(CASES.map((entry) => [entry.name, projection])) };
+      return compareRuns({ base: every, branch: every, ledger: {}, tier: "real", real });
+    });
+
+  it("throws when every selected case is empty or skipped", async () => {
+    await expect(compare(skipped, true)).rejects.toThrow(/nothing was compared/);
+  });
+
+  it("still lists the empties of a synthetic run (it has its own every-tier check) and passes a real copy with data", async () => {
+    expect((await compare(skipped, false)).empties).toHaveLength(CASES.length);
+    expect((await compare(answer, true)).empties).toEqual([]);
   });
 });

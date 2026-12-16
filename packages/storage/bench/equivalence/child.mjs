@@ -6,7 +6,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { CASES } from "./cases.mjs";
+import { selectCases } from "./cases.mjs";
 import { pinClock } from "../lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
@@ -144,8 +144,7 @@ function installReadProbe() {
 /** @param {"base" | "branch"} build */
 async function timeCases(store, db, build) {
   const timing = {};
-  for (const entry of CASES) {
-    if (caseNames && !caseNames.includes(entry.name)) continue;
+  for (const entry of selectCases(caseNames)) {
     if (entry.timed === false) continue;
     try {
       const input = entry.select(db);
@@ -242,8 +241,7 @@ async function main() {
     return;
   }
   const output = { role, cases: {} };
-  for (const entry of CASES) {
-    if (caseNames && !caseNames.includes(entry.name)) continue;
+  for (const entry of selectCases(caseNames)) {
     const read = entry[role];
     // Only the truth role may lack one (a case without its own SQL answer is not asked there): a case that cannot be
     // asked of a build is an error, not a case that is left out, or the run would pass by comparing less.

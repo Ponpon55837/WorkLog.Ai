@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { classify, judge } from "./classify.mjs";
 import { assertRealCopyAllowed, assertSchemaSupported, liveLocations } from "./guards.mjs";
-import { CASES } from "./cases.mjs";
+import { assertKnownCases, CASES, selectCases } from "./cases.mjs";
 import { FIXTURE_NOW, pinClock } from "../lib/work-baseline.mjs";
 import { checkBaseRefusesBranchExport } from "./format-check.mjs";
 import { prepareBase, readBaseRef, repositoryRoot } from "./prepare-base.mjs";
@@ -100,14 +100,15 @@ function runChild(role, { buildRoot, databasePath, outputPath, salt, now, quiet,
  * @param {{ base: ChildOutput, branch: ChildOutput, truth?: ChildOutput, ledger: Record<string, LedgerEntry>, tier: string, real: boolean }} runs
  */
 export function compareRuns({ base, branch, truth, ledger, tier, real }) {
+  // The ledger may only describe cases: an entry of a case that was renamed is a verdict that no longer applies to anything.
+  assertKnownCases("expected-differences.json", Object.keys(ledger));
   const rows = [];
   let forbidden = 0;
   let mismatched = 0;
   let threw = 0;
   const problems = [];
   const empties = [];
-  for (const entry of CASES) {
-    if (caseFilter && !caseFilter.includes(entry.name)) continue;
+  for (const entry of selectCases(caseFilter)) {
     const b = base.cases[entry.name];
     const n = branch.cases[entry.name];
     const t = truth?.cases[entry.name];
@@ -139,6 +140,10 @@ export function compareRuns({ base, branch, truth, ledger, tier, real }) {
     };
     rows.push({ name: entry.name, cells: SHOWN.map((column) => cells[column]) });
   }
+  // A real copy has no "empty on every tier" check to fall back on: if every selected case came back without a row or was
+  // skipped (its selector found nothing), nothing was compared, and that is an error, not a clean run.
+  if (real && empties.length === rows.length)
+    throw new Error("Every selected case is empty or skipped on this copy: nothing was compared.");
   return { rows, forbidden, mismatched, threw, problems, empties };
 }
 
@@ -260,6 +265,7 @@ function runTiming({ source, workspace, baseRoot, salt, now }) {
   }
   const [base, branch, aa] = builds;
   const ledger = loadLedger();
+  assertKnownCases("expected-differences.json", Object.keys(ledger));
   const stat = (build, name) => {
     const items = build.rounds.map((round) => round.timing[name]).filter((item) => item && item.medianUs >= 0);
     if (items.length === 0) return undefined;
@@ -385,6 +391,7 @@ export function pendingEntries(ledger, phase) {
 }
 
 export async function main() {
+  selectCases(caseFilter);
   if (phaseEnd !== undefined) {
     const pending = pendingEntries(loadLedger(), phaseEnd);
     if (pending.length > 0) {
