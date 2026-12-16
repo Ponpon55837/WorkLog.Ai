@@ -1,20 +1,22 @@
-// A file that runs its work when it is loaded must never be imported: the import would run it inside the importer
-// (RT5-L2/L3, RT6-L2, RT7-L4). The set is a formula over the file itself, not a list and not a guess about its text:
+// A file that runs its work when it is loaded must never be loaded by a library: the load would run it inside the importer
+// (RT5-L2/L3, RT6-L2, RT7-L4). The set is a formula over the syntax tree of the file itself, not a list and not a guess about its text:
 //   runs on load = a script that exports nothing and has no isMainModule / import.meta.main guard.
-// Such a file has no "was I started?" question to answer, so whatever it contains runs whenever it is loaded. The
-// invariant is that this set has no importer. The thin entries (a file with its library beside it as X-core) are the
-// designed members of the set; dashboard.mjs, launch.mjs, wal-peer.mjs and the like are members too (RT8-L1: the earlier
-// rule asked for a top-level call matched by a regex and a manifest that names the file, and missed those that are
-// started by a workflow, by another script, or by a call that is not at the start of a line).
+// Such a file has no "was I started?" question to answer, so whatever it contains runs whenever it is loaded. The invariant,
+// over every load edge a→b (static import or re-export, import(), require(), createRequire, and a literal path built by
+// new URL(…, import.meta.url) or pathToFileURL(…) inside one of them; dist/X.js is src/X.ts):
+//   b runs on load ⇒ a is started by a script (a runs on load, or a run-on-load file loads it by import()), transitively.
+// An entry may start an entry (scripts/start.mjs → apps/server/dist/index.js), and the library an entry launches may start
+// the entry beside it (work-intelligence.mjs → standalone-cli.js → apps/mcp/dist/index.js); a library nobody launches may not.
+// There is no exception list. The thin entries (a file with its library beside it as X-core) are the designed members of the set.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { codeOf, loadGraph, moduleFacts } from "../helpers/module-loads.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const SOURCE = /\.(?:mjs|js|ts|vue)$/;
-const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?<specifier>\.{1,2}\/[^"']+)["']/g;
 
 const tracked = execFileSync("git", ["ls-files", "-z"], {
   cwd: repositoryRoot,
@@ -24,14 +26,9 @@ const tracked = execFileSync("git", ["ls-files", "-z"], {
   .split("\0")
   .filter((file) => SOURCE.test(file));
 
-const EXPORTS_SOMETHING = /^export\s/m;
-/** The guard that makes a file answer "was I started?": the only way a file that runs work may also be imported. */
-const GUARDED = /isMainModule\(|import\.meta\.main/;
-/** The scripts that are not tests, not type declarations, and not documentation experiments. */
+/** The scripts that are not tests, not type declarations, and not documentation experiments. `.vue` components are imported by design. */
 const SCRIPT = /^(?!tests\/|docs\/|.*\/tests\/).*\.(?:mjs|js|ts)$/;
-
-/** The file without its comments: a comment that names `import.meta.main` (bootstrap.mjs explains why it has none) is no guard. */
-const withoutComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+const isScript = (file: string): boolean => SCRIPT.test(file) && !/\.d\.m?ts$/.test(file);
 
 const withoutExtension = (path: string): string => path.replace(/\.(?:mjs|js|ts)$/, "");
 
@@ -41,12 +38,16 @@ const thinEntries = tracked.filter((file) => {
   return !stem.endsWith("-core") && tracked.some((other) => withoutExtension(other) === `${stem}-core`);
 });
 
-/** Runs on load: a script that exports nothing and has no guard. `.vue` components are not scripts: they are imported by design. */
-const runOnLoad = tracked.filter((file) => {
-  if (!SCRIPT.test(file) || /\.d\.m?ts$/.test(file)) return false;
-  const text = withoutComments(readFileSync(resolve(repositoryRoot, file), "utf8"));
-  return !EXPORTS_SOMETHING.test(text) && !GUARDED.test(text);
-});
+const repository = new Map(tracked.map((file) => [file, readFileSync(resolve(repositoryRoot, file), "utf8")] as const));
+const graph = loadGraph(repository, isScript);
+const runOnLoad = graph.runOnLoad;
+
+/** A synthetic repository: the files given, judged by the same formula as the real one. */
+const violationsIn = (files: Record<string, string>): string[] =>
+  loadGraph(
+    new Map(Object.entries(files)),
+    (file) => file.startsWith("scripts/") || file.startsWith("lib/"),
+  ).violations.map((edge) => `${edge.from} -> ${edge.to}`);
 
 describe("thin entries", () => {
   it("are the seven that were decided", () => {
@@ -63,7 +64,7 @@ describe("thin entries", () => {
 
   it("are thin: imports and one call, no function, no condition", () => {
     for (const entry of thinEntries) {
-      const code = withoutComments(readFileSync(resolve(repositoryRoot, entry), "utf8"));
+      const code = codeOf(entry, repository.get(entry) ?? "");
       expect(code.length, entry).toBeLessThan(500);
       expect(code, entry).not.toMatch(/\bfunction\b|\bclass\b|=>|\bif\s*\(|\bfor\s*\(|\btry\b/);
     }
@@ -87,56 +88,124 @@ describe("thin entries", () => {
     expect(runOnLoad).not.toContain("packages/storage/bench/equivalence/run.mjs");
   });
 
-  it("are imported by no file in the repository, thin or not", () => {
-    const entries = new Set(runOnLoad.map((entry) => resolve(repositoryRoot, withoutExtension(entry))));
-    const importers: string[] = [];
-    for (const file of tracked) {
-      const text = readFileSync(resolve(repositoryRoot, file), "utf8");
-      for (const match of text.matchAll(SPECIFIER)) {
-        const target = resolve(dirname(resolve(repositoryRoot, file)), withoutExtension(match.groups?.specifier ?? ""));
-        if (entries.has(target)) importers.push(`${file} imports ${match.groups?.specifier}`);
-      }
-    }
-    expect(importers).toEqual([]);
+  it("are loaded only by files a script started: for every load edge a→b, b runs on load ⇒ a is started by a script", () => {
+    expect(graph.violations.map((edge) => `${edge.from} -> ${edge.to}`)).toEqual([]);
   });
 
-  it("are imported by no file: the entries the earlier rule did not see are scanned too", () => {
-    const entries = new Set(runOnLoad.map((entry) => resolve(repositoryRoot, withoutExtension(entry))));
-    for (const [importer, text] of [
-      ["packages/storage/bench/other.mjs", `import "./lib/wal-peer.mjs";`],
-      ["packages/storage/bench/other.mjs", `await import("./worker-cold-start.bench.mjs");`],
-      ["scripts/other.mjs", `import "./service-runner.mjs";`],
-      ["scripts/other.mjs", `const launch = () => import("./mcpb-launch.mjs");`],
-    ] as const) {
-      const targets = [...text.matchAll(SPECIFIER)].map((match) =>
-        resolve(dirname(resolve(repositoryRoot, importer)), withoutExtension(match.groups?.specifier ?? "")),
-      );
-      expect(
-        targets.some((target) => entries.has(target)),
-        text,
-      ).toBe(true);
-    }
+  it("see the two designed entry-to-entry loads, by the URL and the path spellings, and judge them legal", () => {
+    const seen = (from: string, to: string) => graph.edges.some((edge) => edge.from === from && edge.to === to);
+    expect(seen("apps/server/src/standalone-cli.ts", "apps/mcp/src/index.ts")).toBe(true);
+    expect(seen("scripts/start.mjs", "apps/server/src/index.ts")).toBe(true);
+    expect(runOnLoad).toContain("apps/mcp/src/index.ts");
+    expect(runOnLoad).toContain("apps/server/src/index.ts");
+    expect(graph.startedByAScript.has("apps/server/src/standalone-cli.ts")).toBe(true);
+    expect(graph.startedByAScript.has("scripts/start.mjs")).toBe(true);
+  });
+});
+
+describe("the load invariant would catch", () => {
+  const entry = { "scripts/entry.mjs": `console.log("started");\n` };
+
+  it.each([
+    ["a static import", `import "../scripts/entry.mjs";\nexport const x = 1;`],
+    ["a re-export", `export * from "../scripts/entry.mjs";`],
+    ["import() of a literal", `export const x = () => import("../scripts/entry.mjs");`],
+    ["require()", `export const x = () => require("../scripts/entry.mjs");`],
+    [
+      "a createRequire function",
+      `import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\nexport const x = () => load("../scripts/entry.mjs");`,
+    ],
+    [
+      "new URL(literal, import.meta.url)",
+      `export const x = () => import(new URL("../scripts/entry.mjs", import.meta.url).href);`,
+    ],
+    [
+      "pathToFileURL(resolve(dir, literal))",
+      `import { resolve } from "node:path";\nimport { pathToFileURL } from "node:url";\nexport const x = () => import(pathToFileURL(resolve(directory, "../scripts/entry.mjs")).href);`,
+    ],
+    [
+      "pathToFileURL of a constant that holds the path",
+      `const target = resolve(directory, "../scripts/entry.mjs");\nexport const x = () => import(pathToFileURL(target).href);`,
+    ],
+  ])("a library that loads an entry by %s", (_name, library) => {
+    expect(violationsIn({ ...entry, "lib/library.ts": library })).toEqual(["lib/library.ts -> scripts/entry.mjs"]);
   });
 
-  it("would be caught: dashboard.mjs imported from another script is found by the same scan", () => {
-    const entries = new Set(runOnLoad.map((entry) => resolve(repositoryRoot, withoutExtension(entry))));
-    for (const [importer, text] of [
-      ["scripts/plugin-link.mjs", `import "./dashboard.mjs";`],
-      ["scripts/anything.mjs", `await import("../plugins/work-intelligence/scripts/launch.mjs");`],
-    ] as const) {
-      const targets = [...text.matchAll(SPECIFIER)].map((match) =>
-        resolve(dirname(resolve(repositoryRoot, importer)), withoutExtension(match.groups?.specifier ?? "")),
-      );
-      expect(
-        targets.some((target) => entries.has(target)),
-        importer,
-      ).toBe(true);
-    }
+  it("accepts an entry that starts an entry, and a library an entry launches that starts another entry", () => {
+    expect(
+      violationsIn({
+        ...entry,
+        "scripts/start.mjs": `await import(new URL("./entry.mjs", import.meta.url).href);`,
+      }),
+    ).toEqual([]);
+    expect(
+      violationsIn({
+        ...entry,
+        "scripts/main.mjs": `const { run } = await import(new URL("../lib/launched.mjs", import.meta.url).href);\nrun();`,
+        "lib/launched.mjs": `export const run = () => import(new URL("../scripts/entry.mjs", import.meta.url).href);`,
+      }),
+    ).toEqual([]);
   });
 
-  it("would be caught: a file that imports a thin entry is found by the same scan", () => {
-    const text = `import { runDoctorProcess } from "./doctor.js";\nconst lazy = () => import("../src/cli.js");`;
-    const specifiers = [...text.matchAll(SPECIFIER)].map((match) => match.groups?.specifier);
-    expect(specifiers).toEqual(["./doctor.js", "../src/cli.js"]);
+  it("does not take a load of something that is not an entry, or a type-only import, for a violation", () => {
+    expect(
+      violationsIn({
+        ...entry,
+        "lib/other.ts": `export const y = 2;`,
+        "lib/library.ts": `import type { X } from "../scripts/entry.mjs";\nimport { y } from "./other.ts";\nexport const x = y;`,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("the run-on-load formula is read from the syntax tree", () => {
+  it("takes a mention of import.meta.main in a comment or a string for no guard", () => {
+    expect(
+      moduleFacts("scripts/a.mjs", `// guarded by import.meta.main in the real one\nconsole.log(1);`).guarded,
+    ).toBe(false);
+    expect(
+      moduleFacts("scripts/a.mjs", `/* isMainModule(import.meta) */\nconsole.log("import.meta.main", 'isMainModule(');`)
+        .guarded,
+    ).toBe(false);
+    expect(moduleFacts("scripts/a.mjs", "console.log(`isMainModule(import.meta)`);").guarded).toBe(false);
+  });
+
+  it("takes isMainModule(...) and import.meta.main as the guard, wherever they stand", () => {
+    expect(moduleFacts("scripts/a.mjs", `if (import.meta.main) run();`).guarded).toBe(true);
+    expect(moduleFacts("scripts/a.mjs", `if (isMainModule(import.meta)) run();`).guarded).toBe(true);
+    expect(moduleFacts("scripts/a.mjs", `run(); // started\nconst started = import.meta.main;`).guarded).toBe(true);
+  });
+
+  it("is not disturbed by a trailing comment, or by a glob string that holds /* and */", () => {
+    expect(moduleFacts("scripts/a.mjs", `run(); // export const x = 1; isMainModule(import.meta)`)).toMatchObject({
+      exportsSomething: false,
+      guarded: false,
+    });
+    const swallowed = `const glob = "src/*";\nexport const x = 1;\nconst end = "*/dist";`;
+    expect(moduleFacts("scripts/a.mjs", swallowed).exportsSomething).toBe(true);
+    const hidden = `const glob = "src/*";\nif (import.meta.main) run();\nconst end = "*/dist";`;
+    expect(moduleFacts("scripts/a.mjs", hidden).guarded).toBe(true);
+  });
+
+  it("counts every form of export, type-only ones included", () => {
+    for (const text of [
+      `export const x = 1;`,
+      `export function f() {}`,
+      `export default 1;`,
+      `export type T = string;`,
+      `export { a } from "./a.mjs";`,
+      `export * from "./a.mjs";`,
+      `const a = 1; export { a };`,
+    ])
+      expect(moduleFacts("scripts/a.ts", text).exportsSomething, text).toBe(true);
+    expect(moduleFacts("scripts/a.ts", `const a = 1; run(a);`).exportsSomething).toBe(false);
+  });
+
+  it("reads the script blocks of a component", () => {
+    const facts = moduleFacts(
+      "apps/web/src/A.vue",
+      `<template><i/></template>\n<script setup lang="ts">\nimport "../../../scripts/entry.mjs";\n</script>`,
+    );
+    expect(facts.loads).toEqual([{ specifier: "../../../scripts/entry.mjs", kind: "static" }]);
   });
 });
