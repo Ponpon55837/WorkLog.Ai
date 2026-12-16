@@ -28,7 +28,7 @@ const scriptKind = (file: string): ts.ScriptKind =>
   /\.(?:mjs|cjs|js)$/.test(file) ? ts.ScriptKind.JS : file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
 
 /** The code a file holds: itself, or the `<script>` blocks of a `.vue` component. */
-function sourceFilesOf(file: string, text: string): ts.SourceFile[] {
+export function sourceFilesOf(file: string, text: string): ts.SourceFile[] {
   const sources = file.endsWith(".vue") ? [...text.matchAll(SCRIPT_BLOCK)].map((match) => match[1] ?? "") : [text];
   return sources.map((source) => ts.createSourceFile(file, source, ts.ScriptTarget.ESNext, true, scriptKind(file)));
 }
@@ -207,17 +207,18 @@ function collectChildren(node: ts.Node, constants: Map<string, ts.Expression[]>,
 /** moduleFacts of a file, once: keyed by path, valid while the text is the one it was read from. */
 const factsCache = new Map<string, { text: string; facts: ModuleFacts }>();
 
-export function moduleFacts(file: string, text: string): ModuleFacts {
+/** `parsed` is the file's syntax tree when the caller has parsed it already, so the file is parsed once. */
+export function moduleFacts(file: string, text: string, parsed?: ts.SourceFile[]): ModuleFacts {
   const cached = factsCache.get(file);
   if (cached?.text === text) return cached.facts;
-  const facts = readFacts(file, text);
+  const facts = readFacts(parsed ?? sourceFilesOf(file, text));
   factsCache.set(file, { text, facts });
   return facts;
 }
 
-function readFacts(file: string, text: string): ModuleFacts {
+function readFacts(sources: ts.SourceFile[]): ModuleFacts {
   const facts: ModuleFacts = { exportsSomething: false, computed: [], loads: [] };
-  for (const source of sourceFilesOf(file, text)) {
+  for (const source of sources) {
     const constants = constantInitializers(source);
     const creators = createRequireNames(source);
     const loaders = requireAliases(source, creators);

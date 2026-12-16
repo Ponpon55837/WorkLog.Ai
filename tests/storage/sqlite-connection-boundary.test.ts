@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { COMPUTED_LOADS, isProductSource, loadPointKey } from "../helpers/load-declarations.js";
-import { moduleFacts } from "../helpers/module-loads.js";
+import { moduleFacts, sourceFilesOf } from "../helpers/module-loads.js";
 
 /*
  * The WAL size limit (#672) is a setting of the connection that rewinds the WAL, so a writable connection opened
@@ -65,14 +65,6 @@ function productSourceFiles(): string[] {
       }
     }),
   );
-}
-
-function scriptKind(file: string): ts.ScriptKind {
-  return /\.(?:js|mjs|cjs)$/.test(file)
-    ? ts.ScriptKind.JS
-    : file.endsWith(".tsx")
-      ? ts.ScriptKind.TSX
-      : ts.ScriptKind.TS;
 }
 
 function walk(node: ts.Node, visit: (node: ts.Node) => void): void {
@@ -163,15 +155,17 @@ function useViolation(reference: ts.Identifier, binding: Binding, role: Role): s
  * Module loads whose specifier is computed at run time cannot be read by this check, so `import()`, `require()` and a
  * `createRequire(...)` loader must name a literal everywhere but at the load points declared in COMPUTED_LOADS (the table shared
  * with tests/scripts/thin-entry-imports.test.ts, which has the rows of the other scope); the load points that do compute one,
- * (file, argument), equal the declared rows of this scope. Whether a load computes its name is read by one detector, `moduleFacts` of the load graph.
+ * (file, argument), equal the declared rows of this scope. Whether a load computes its name is read by one detector, `moduleFacts` of the load graph,
+ * on the syntax tree this function walks: a file is parsed once (RT13-L-b), and its facts are the ones the second test reads again.
  */
 export function boundaryViolations(file: string, text: string): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const parsed = sourceFilesOf(file, text);
+  const source = parsed[0]!;
   const role = ROLES.get(file);
   const problems: string[] = [];
   const line = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const bindings: Binding[] = [];
-  for (const argument of moduleFacts(file, text).computed)
+  for (const argument of moduleFacts(file, text, parsed).computed)
     if (!COMPUTED_LOADS.some((row) => loadPointKey(row) === loadPointKey({ file, argument })))
       problems.push(`${file} loads a module by a computed name: ${argument}`);
   walk(source, (node) => {
