@@ -387,7 +387,7 @@ async function wrappedByProbe() {
 }
 
 const ENDPOINT_COMPONENT_COLUMNS = COMPONENTS.flatMap((name) => [`${name}_a`, `${name}_h`]);
-const ENDPOINT_WORDS = [...STATES, ...REASONS, ...DIRECTIONS];
+const ENDPOINT_WORDS = [...STATES, ...REASONS, ...DIRECTIONS, "hit", "empty"];
 
 /** @param {string} path */
 function sha256Of(path) {
@@ -640,8 +640,17 @@ function printEndpointTier({ rows, tally }, tier) {
   console.log(`\nendpoint tier ${tier}`);
   console.log(
     formatTable({
-      columns: ["state", "reason", "direction"],
-      rows: rows.map(({ name, cell }) => ({ name, cells: [cell.state, cell.reason, cell.direction ?? "none"] })),
+      columns: ["state", "reason", "direction", "hit"],
+      rows: rows.map(({ name, cell }) => ({
+        name,
+        // The answer of a compared cell holds a row (hit) or none: what a Down is witnessed by.
+        cells: [
+          cell.state,
+          cell.reason,
+          cell.direction ?? "none",
+          cell.hit === undefined ? "none" : cell.hit ? "hit" : "empty",
+        ],
+      })),
       allowedNames: CASES.map((entry) => entry.name),
       words: ENDPOINT_WORDS,
     }),
@@ -735,9 +744,12 @@ async function runEndpoint(baseRoot) {
     if (grid.red > 0 || result.drift > 0) failed = true;
     grids.push(...grid.rows);
   }
-  const { proven, unproven } = downsOf({ rows: grids });
+  const { proven, unproven, witnesses } = downsOf({ rows: grids });
+  for (const name of proven) console.log(`  proven: ${name} (${witnesses.get(name)?.join(", ")})`);
   for (const name of unproven)
-    console.log(`  ${name}: a Down that fewer than two tiers prove (a compared cell whose answer holds a row)`);
+    console.log(
+      `  ${name}: a Down that fewer than two tiers witness (a compared cell that went down and whose answer holds a row)${(witnesses.get(name) ?? []).length > 0 ? `: ${witnesses.get(name)?.join(", ")}` : ""}`,
+    );
   for (const { need, count } of gapsOf())
     console.log(
       `  evidence to supply, no fixture: ${need} (${count} case${count === 1 ? "" : "s"} of the read-paths baseline)`,

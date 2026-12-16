@@ -512,25 +512,43 @@ export function gridOf({ cases, tiers, cells }) {
 }
 
 /**
- * A Down is proven when the cell is compared (the same rows and completeness on both builds), the ledger's judgement passed
- * (a cell that failed it is red and not compared) and at least two tiers hit:
- * proven(case) ⇔ |{t : compared_t ∧ hit_t}| ≥ 2, where hit_t ⇔ the answer holds a row. The rows are the anchor's as well,
- * so 1.7.33 is the reference and no independent truth is asked for (the ruling, question 2). Two empty answers, a read whose
- * answers differ and a result the candidate must not give have no hit. A row of the truth that both builds missed (the
- * appliesTo window tail) does not take the hit away: the report notes it on its cell.
- * Only a case with a cell whose direction is `down` claims a Down: a mixed or an up cell claims none, so it is neither
- * proven nor unproven here (what rose is listed on the cell).
+ * A Down is claimed by a case with a cell whose direction is `down` (a mixed or an up cell claims none), and is proven when
+ * at least two tiers witness it, a witness being a cell that is compared (the same rows and completeness on both builds, the
+ * ledger's judgement passed), whose direction is down, and whose answer holds a row:
+ * witness(c, t) ⇔ state_t = compared ∧ hit_t ∧ direction_t = down;  proven(c) ⇔ |{t : witness(c, t)}| ≥ 2.
+ * One predicate is used for the claim and the witness, so a tier that did less on a case is the only kind of tier that can
+ * vouch for a case that did less. The rows are the anchor's as well, so 1.7.33 is the reference and no independent truth is
+ * asked for (the ruling, question 2). Two empty answers, a read whose answers differ and a result the candidate must not give
+ * have no hit. A row of the truth that both builds missed (the appliesTo window tail) does not take the hit away, and a cell
+ * compared on the ledger's marker_added can witness: the report notes both on the cell. O(cells).
  * @param {{ rows: Array<{ name: string, tier: string, cell: Cell }> }} input
- * @returns {{ proven: string[], unproven: string[] }} the cases with a Down cell, apart by whether this proves it
+ * @returns {{ proven: string[], unproven: string[], witnesses: Map<string, string[]> }} the cases with a Down cell, apart by whether this proves it, and the tiers that witness each (sorted)
  */
 export function downsOf({ rows }) {
   const names = new Set(rows.filter((row) => row.cell.direction === "down").map((row) => row.name));
-  const proves = (/** @type {string} */ name) =>
-    new Set(
-      rows.filter((row) => row.name === name && row.cell.state === "compared" && row.cell.hit).map((row) => row.tier),
-    ).size >= 2;
+  /** @type {Map<string, string[]>} */
+  const witnesses = new Map(
+    [...names].map((name) => [
+      name,
+      [
+        ...new Set(
+          rows
+            .filter(
+              (row) =>
+                row.name === name &&
+                row.cell.state === "compared" &&
+                row.cell.hit === true &&
+                row.cell.direction === "down",
+            )
+            .map((row) => row.tier),
+        ),
+      ].sort(),
+    ]),
+  );
+  const proves = (/** @type {string} */ name) => (witnesses.get(name)?.length ?? 0) >= 2;
   return {
     proven: [...names].filter(proves),
     unproven: [...names].filter((name) => !proves(name)),
+    witnesses,
   };
 }

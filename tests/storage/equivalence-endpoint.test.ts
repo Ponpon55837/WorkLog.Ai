@@ -886,9 +886,9 @@ describe("Down proven ⇔ a down cell ∧ |{t : compared_t ∧ hit_t}| ≥ 2 (bo
   const listed: Array<[string, Row[], string[]]> = [
     ["two down cells that hit", [row("W", "c"), row("S", "c")], ["c"]],
     [
-      "a down on one tier and a mixed on the other, both hit, is proven by the rows",
+      "a down on one tier and a mixed on the other is not proven: the mixed tier did not go down, so it witnesses nothing (RT M-a)",
       [row("W", "c"), row("S", "c", { direction: "mixed" })],
-      ["c"],
+      [],
     ],
     [
       "a mixed and an up alone are not listed",
@@ -902,6 +902,99 @@ describe("Down proven ⇔ a down cell ∧ |{t : compared_t ∧ hit_t}| ≥ 2 (bo
     it(`lists as proven: ${name}`, () => {
       expect(downsOf({ rows }).proven).toEqual(expected);
     });
+});
+
+describe("Down proven ⇔ |{t : compared_t ∧ hit_t ∧ direction_t = down}| ≥ 2 (M-a, the advisor's 13 rows and three more)", () => {
+  type Row = Parameters<typeof downsOf>[0]["rows"][number];
+  type Spec = "down" | "mixed" | "up" | "same" | "down, no hit" | "answers differ" | "red" | undefined;
+  const cellOf = (spec: Exclude<Spec, undefined>): Row["cell"] => {
+    const compared = { state: "compared", reason: "none", red: false, hit: true } as const;
+    if (spec === "down, no hit") return { ...compared, direction: "down", hit: false };
+    if (spec === "answers differ") return { state: "no_equivalent", reason: "answers_differ", red: false };
+    if (spec === "red") return { state: "pending", reason: "result", red: true };
+    return { ...compared, direction: spec };
+  };
+  const rowsOf = (tiers: Record<string, Spec>): Row[] =>
+    Object.entries(tiers).flatMap(([tier, spec]) =>
+      spec === undefined ? [] : [{ name: "c", tier, cell: cellOf(spec) }],
+    );
+  // W, S, M; undefined is a tier that was not run. Expected: [claimed and proven, claimed and not proven, the witnessing tiers].
+  const table: Array<[string, Record<string, Spec>, "proven" | "unproven" | "unlisted", string[]]> = [
+    ["1 down, down", { W: "down", S: "down" }, "proven", ["S", "W"]],
+    ["2 down, mixed: only W witnesses", { W: "down", S: "mixed" }, "unproven", ["W"]],
+    ["3 down, up: S went down nowhere", { W: "down", S: "up" }, "unproven", ["W"]],
+    ["4 down, same: S did the same work", { W: "down", S: "same" }, "unproven", ["W"]],
+    ["5 down, down, mixed: the mixed M does not veto", { W: "down", S: "down", M: "mixed" }, "proven", ["S", "W"]],
+    ["6 down, down with no hit", { W: "down", S: "down, no hit" }, "unproven", ["W"]],
+    ["7 down on one tier only", { W: "down" }, "unproven", ["W"]],
+    ["8 down, same, down: a same tier does not veto", { W: "down", S: "same", M: "down" }, "proven", ["M", "W"]],
+    ["9 down with no hit, mixed, up: no witness at all", { W: "down, no hit", S: "mixed", M: "up" }, "unproven", []],
+    ["10 down, answers differ, down", { W: "down", S: "answers differ", M: "down" }, "proven", ["M", "W"]],
+    ["11 down, down, down with no hit", { W: "down", S: "down", M: "down, no hit" }, "proven", ["S", "W"]],
+    ["12 mixed, up claims no Down", { W: "mixed", S: "up" }, "unlisted", []],
+    ["13 down, down, a red tier", { W: "down", S: "down", M: "red" }, "proven", ["S", "W"]],
+  ];
+  for (const [name, tiers, listed, witnesses] of table)
+    it(name, () => {
+      const found = downsOf({ rows: rowsOf(tiers) });
+      expect(found.proven).toEqual(listed === "proven" ? ["c"] : []);
+      expect(found.unproven).toEqual(listed === "unproven" ? ["c"] : []);
+      expect(found.witnesses.get("c") ?? []).toEqual(witnesses);
+    });
+
+  // RT L1: three rows the table above leaves out.
+  const v = { executions: 10, rows: 8 };
+  const down = { executions: 2, rows: 1 };
+  const answered = (ids: string[], vector: Record<string, number>, open = false, marker?: string) => ({
+    vector,
+    wallMs: 1,
+    projection: { ids },
+    leaves: ["m id"],
+    open,
+    ...(marker ? { marker } : {}),
+  });
+  const judged = (ids: string[], candidateOpen: boolean, marker?: string): Row["cell"] =>
+    judgeCell({
+      anchor: [answered(ids, v), answered(ids, v)],
+      candidate: [answered(ids, down, candidateOpen), answered(ids, down, candidateOpen)],
+      verdict: { counts: {}, problems: [], ...(marker ? { marker } : {}) },
+    });
+
+  it("a hit that is always true (fixed ids, not data rows) is a hit by the formula: EP-HIT-1 is a limit of the ids, not of this predicate", () => {
+    const fixed = judged(["totals"], false);
+    expect(fixed).toMatchObject({ state: "compared", direction: "down", hit: true });
+    const found = downsOf({
+      rows: [
+        { name: "c", tier: "W", cell: fixed },
+        { name: "c", tier: "S", cell: fixed },
+      ],
+    });
+    expect(found.proven).toEqual(["c"]);
+  });
+
+  it("a cell compared on the ledger's marker_added witnesses a Down", () => {
+    const marked = judged(["a"], true, "#612");
+    expect(marked).toMatchObject({ state: "compared", direction: "down", hit: true, scopeBy: "#612" });
+    const found = downsOf({
+      rows: [
+        { name: "c", tier: "W", cell: marked },
+        { name: "c", tier: "S", cell: judged(["a"], false) },
+      ],
+    });
+    expect(found.proven).toEqual(["c"]);
+    expect(found.witnesses.get("c")).toEqual(["S", "W"]);
+  });
+
+  it("a cell that was not compared witnesses nothing even when its direction says down", () => {
+    const rows: Row[] = [
+      { name: "c", tier: "W", cell: { state: "pending", reason: "result", red: true, direction: "down", hit: true } },
+      { name: "c", tier: "S", cell: cellOf("down") },
+    ];
+    const found = downsOf({ rows });
+    expect(found.proven).toEqual([]);
+    expect(found.unproven).toEqual(["c"]);
+    expect(found.witnesses.get("c")).toEqual(["S"]);
+  });
 });
 
 describe("the projection is what the window read (info(projection) ⊆ info(window))", () => {
