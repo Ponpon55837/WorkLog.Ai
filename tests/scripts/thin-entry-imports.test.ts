@@ -436,6 +436,17 @@ describe("the facts of a file are read from the syntax tree", () => {
     expect(moduleFacts("scripts/a.ts", `const a = 1; run(a);`).exportsSomething).toBe(false);
   });
 
+  // RT12-L6: the facts of a file are read once, by its path, as long as its text is the same.
+  it("reads a file once: the same path and text give the same facts, a changed text gives new ones", () => {
+    const text = `import "./b.mjs";\nexport const x = 1;`;
+    const first = moduleFacts("scripts/memo.mjs", text);
+    expect(moduleFacts("scripts/memo.mjs", text)).toBe(first);
+    const changed = moduleFacts("scripts/memo.mjs", `import "./c.mjs";`);
+    expect(changed).not.toBe(first);
+    expect(changed.loads).toEqual(["./c.mjs"]);
+    expect(moduleFacts("scripts/memo.mjs", `import "./c.mjs";`)).toBe(changed);
+  });
+
   it("reads the script blocks of a component", () => {
     const facts = moduleFacts(
       "apps/web/src/A.vue",

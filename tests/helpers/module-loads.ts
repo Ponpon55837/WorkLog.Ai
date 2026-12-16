@@ -106,7 +106,18 @@ function collectChildren(node: ts.Node, constants: Map<string, ts.Expression[]>,
   return paths;
 }
 
+/** moduleFacts of a file, once: keyed by path, valid while the text is the one it was read from. */
+const factsCache = new Map<string, { text: string; facts: ModuleFacts }>();
+
 export function moduleFacts(file: string, text: string): ModuleFacts {
+  const cached = factsCache.get(file);
+  if (cached?.text === text) return cached.facts;
+  const facts = readFacts(file, text);
+  factsCache.set(file, { text, facts });
+  return facts;
+}
+
+function readFacts(file: string, text: string): ModuleFacts {
   const facts: ModuleFacts = { exportsSomething: false, computesLoads: false, loads: [] };
   for (const source of sourceFilesOf(file, text)) {
     const constants = constantInitializers(source);
@@ -237,6 +248,7 @@ const ASSET_EXTENSION = /\.(?:json|css|scss|svg|png|jpe?g|ico|node|wasm|md|txt|h
  * the declared set, so `launches` equals Launch. A load whose argument is not a literal (`computed`) is a set that is declared too.
  * Every specifier that is a relative path or a workspace package's name must name a tracked file or an asset (`unresolved`).
  * The files are the sources and the `package.json` of the workspace packages, which say which file a package name is.
+ * Each file's facts are read once (`moduleFacts` is memoized by path).
  * `isScript` says which files can be in E (not tests, type declarations, components).
  * A target is looked up by its path tails in a hash of the tracked files' paths without extension: `dist/X.js` is X's source under
  * `src/`, and a packaged layout (`libexec/`, `server/`) is a prefix the tails drop. Cost: one parse per file and one walk, then
