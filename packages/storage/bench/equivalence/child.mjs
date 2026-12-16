@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { selectCases } from "./cases.mjs";
 import { contractOf, measureWindow, recordCalls } from "./endpoint.mjs";
 import { repositoryRoot } from "./prepare-base.mjs";
-import { ftsSegments, pinClock } from "../lib/work-baseline.mjs";
+import { ftsSegments, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -42,7 +42,9 @@ const now = process.env.WI_EQ_NOW;
 if (!now || Number.isNaN(Date.parse(now))) throw new Error("WI_EQ_NOW must be the instant every build reads at.");
 // Before any build loads: the global Date is replaced, so a build that calls Date.now() or new Date() itself (the base
 // build has no clock of its own to inject) reads at the same instant as the others (run.mjs, runChild).
-const shiftClock = pinClock(now);
+// The endpoint mode compares work, so its clock and its ids are functions of the code (run.mjs, runEndpoint).
+const shiftClock = pinClock(now, { logical: endpointStep !== undefined });
+if (endpointStep !== undefined) seedRandomUuids();
 const DAY_MS = 86_400_000;
 
 function hashed(value) {

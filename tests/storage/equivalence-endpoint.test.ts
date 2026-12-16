@@ -337,6 +337,21 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
     expect(run.stdout).toContain("compared: 1   no_equivalent: 1   excluded: 0   pending: 1   red: 0   dataDrift: 0");
   }, 120_000);
 
+  it("measures the same work vector on every run of the same fixture, the wall clock aside", () => {
+    const measure = () =>
+      spawnSync(process.execPath, [runScript, "--endpoint", "--tier=W", "--cases=recall|knowledgePages.list"], {
+        encoding: "utf8",
+        env: { ...process.env, WI_EQUIVALENCE_BASE_ROOT: repository },
+      });
+    // The last two columns of the work table are the wall clock of each build.
+    const withoutWall = (output: string) => output.replace(/ +[0-9-]+ +[0-9-]+ *$/gm, "");
+    const first = measure();
+    const second = measure();
+    expect(first.status, first.stderr).toBe(0);
+    expect(withoutWall(second.stdout)).toBe(withoutWall(first.stdout));
+    expect(first.stdout).toMatch(/recall\s+\d+\s+\d+/);
+  }, 240_000);
+
   it("refuses a real copy, which it does not measure", () => {
     const run = spawnSync(process.execPath, [runScript, "--endpoint", "--real-copy", "x.sqlite"], { encoding: "utf8" });
     expect(run.status).toBe(1);

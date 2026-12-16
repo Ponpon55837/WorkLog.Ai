@@ -21,7 +21,7 @@ import {
 } from "./endpoint.mjs";
 import { assertRealCopyAllowed, assertSchemaSupported, liveLocations } from "./guards.mjs";
 import { assertKnownCases, CASES, COVERAGE_GAPS, isWriteCase, selectCases } from "./cases.mjs";
-import { FIXTURE_NOW, pinClock } from "../lib/work-baseline.mjs";
+import { FIXTURE_NOW, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
 import { checkBaseRefusesBranchExport } from "./format-check.mjs";
 import { prepareBase, readBaseRef, repositoryRoot } from "./prepare-base.mjs";
 import { formatTable, formatTotals } from "./printer.mjs";
@@ -367,7 +367,7 @@ async function runEndpointTier(tier, baseRoot) {
   try {
     const generated = await generateSynthetic(tier, join(workspace, "source"), baseRoot);
     generated.store.close();
-    const now = new Date().toISOString();
+    const now = FIXTURE_NOW;
     const anchorSeal = sealSnapshot(generated.databasePath);
     const common = { salt, now, quiet: false };
     /** One measuring process on a new verified copy of `seal`. */
@@ -488,7 +488,10 @@ function printEndpointTier({ rows, tally }, tier) {
 }
 
 async function runEndpoint(baseRoot) {
-  pinClock(FIXTURE_NOW);
+  // The work vector is a function of the data and the code only: ids come from a seeded generator (their order shapes the
+  // B-trees) and every timestamp from a logical clock, one millisecond per read, so two runs seed the same bytes.
+  seedRandomUuids();
+  pinClock(FIXTURE_NOW, { logical: true });
   const grids = [];
   let failed = false;
   let processes = 0;

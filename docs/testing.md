@@ -670,6 +670,8 @@ node packages/storage/bench/equivalence/run.mjs --endpoint --tier=W,S,M [--check
 
 **向量。** `executions`、`rows`（已扣掉 `sortedRows`）、`sortedRows`（計畫推算值，獨立成一個分量）、`aggregatedRows`、`bytes`、`vmSteps`（Node 26.8 起才有，沒有時兩端都沒有這個分量）、`changes`、`appliesToUnits`、`ftsSegments`。牆鐘在窗內另記，不進判定式。
 
+**決定性。** 同一版本、同一夾具跑兩次，向量的每個分量（牆鐘除外）逐位相等：`randomUUID` 用固定種子（id 的順序決定 B 樹形狀，也就決定 `vmSteps`；沒有固定時兩次執行的 `recall` 會差幾百步），時鐘用邏輯時鐘（每讀一次前進 1 毫秒，起點是 `FIXTURE_NOW`），所有行程讀同一個「現在」。冒煙測試連跑兩次比對。
+
 **判定式。** 帶寬為 0：
 
 `可比較 ⇔ 契約事實相等 ∧ 兩端 uncounted = ∅ ∧ 兩端各自 W¹ = W²`
