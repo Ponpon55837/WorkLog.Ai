@@ -491,6 +491,11 @@ describe("the command line is a closed set", () => {
     await refused("--reveal").toThrow(/needs a value/);
   });
 
+  it("refuses --time without --real-copy: it times a copy of a real database and would otherwise do nothing", async () => {
+    await refused("--time").toThrow(/--time needs --real-copy/);
+    await refused("--check", "--tier=S", "--time").toThrow(/--time needs --real-copy/);
+  });
+
   it("refuses an empty --cases=, an empty case name, a phase that is no number, and any flag it does not know", async () => {
     await refused("--cases=").toThrow(/empty/);
     await refused("--cases=a||b").toThrow(/empty case name/);

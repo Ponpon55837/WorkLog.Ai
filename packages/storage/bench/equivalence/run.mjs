@@ -34,6 +34,8 @@ const TIERS = ["W", "S", "M"];
  * The command line, read as a closed set: every argument is one of the flags below, and a flag that takes a value has one.
  * Whatever is not understood is an error, never a default: `--tier=` would otherwise compare no tier, and `--real-copy`
  * without a path would run on the synthetic data, and both ended with exit 0 as if a comparison had passed (RT7-L6).
+ * The set is closed over its dependencies too: `--time` times a copy of a real database, so without `--real-copy` it
+ * would be accepted and do nothing (RT8-L2).
  * @param {readonly string[]} args
  * @returns {RunOptions}
  */
@@ -79,6 +81,8 @@ export function parseRunArguments(args) {
       if (!Number.isInteger(options.phaseEnd)) throw new Error(`--phase-end takes a phase number, not ${value}.`);
     } else throw new Error(`Unknown argument ${argument}.`);
   }
+  if (options.timeMode && options.realCopy === undefined)
+    throw new Error("--time needs --real-copy: it times a copy of a real database.");
   return options;
 }
 
@@ -294,7 +298,8 @@ const GATE_NOT_GATED = 2;
  * The cases a build tried to time (it has an entry for the case, `medianUs` -1 when the read threw) that some build did
  * not time in any round. A case that is gone from the table because it threw would otherwise drop out of the report and
  * out of the failures: the comparison needs all three builds, so a missing one is a failure, not a skipped row (RT7-L6).
- * @param {Array<{ id: string, rounds: TimingRound[] }>} builds
+ * Its input is only what it reads: the `timing` table of each round, not the integrity fields the rest of the run reads.
+ * @param {Array<{ id: string, rounds: Array<Pick<TimingRound, "timing">> }>} builds
  * @returns {Array<{ name: string, builds: string[] }>}
  */
 export function untimedCases(builds) {
