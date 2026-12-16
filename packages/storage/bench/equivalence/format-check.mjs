@@ -59,7 +59,10 @@ export function checkBaseRefusesBranchExport({ baseRoot, branchRoot }) {
 
 async function step() {
   const option = (name) =>
-    process.argv.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3) ?? "";
+    process.argv
+      .slice(2)
+      .find((argument) => argument.startsWith(`--${name}=`))
+      ?.slice(name.length + 3) ?? "";
   const { WorkIntelligenceStore } = await import(
     pathToFileURL(join(option("build"), "packages", "storage", "dist", "index.js")).href
   );

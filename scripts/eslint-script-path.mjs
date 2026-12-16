@@ -4,23 +4,34 @@
  * file was started is answered by `isMainModule(import.meta)` or by a thin entry; see scripts/main-module.mjs.
  *
  * The rule is a whitelist, so a new spelling is refused until someone reads it. Of everything that can be done with
- * `process`, only these are allowed: a property other than `argv`; `process.argv[n]` for a literal n >= 2;
- * `process.argv.slice(n)` for a literal n >= 2; `process.argv.length`; `process.argv.includes("literal")`;
- * `process.argv.find(f)` for an f of at most one parameter (so it never sees the index); `typeof process`; destructuring
- * of properties other than `argv`; and writing `process.argv = ...`. `process` itself may be passed on (to a function,
- * as a default value, as a property value), except to `Object.*`, `Reflect.*` and `structuredClone`, which can copy
- * any key. Anything else (an alias in a variable, `globalThis.process`, `Reflect.get`, a computed key, a namespace
- * import, `require("node:process")`, `import("node:process")`) is refused. A file
- * that must read all of argv (the desktop app passes it whole to its flag parsers) is listed in the closed table in
- * eslint.config.js, with the reason, where the rule is turned off for that file alone.
+ * `process.argv`, only these are allowed: `argv[n]` and `argv.slice(n)` for a literal integer n >= 2 (the script path is
+ * argv[1], so nothing from it on is read); `argv.length`; `argv.includes("literal")` (a flag lookup); and writing
+ * `process.argv = ...`. Nothing that walks argv with a callback (`find`, `some`, `indexOf`, `filter`, `map`,
+ * `forEach`, ...) is allowed: such a callback sees the script path, and comparing it by value is the bug. A flag is read
+ * from `argv.slice(2)`. Of the rest of `process`: a property other than `argv`; `typeof process`; destructuring of
+ * properties other than `argv`. `process` itself may be passed on (to a function, as a default value, as a property
+ * value), except to `Object.*`, `Reflect.*` and `structuredClone`, which can copy any key. Anything else (an alias in a
+ * variable, `Reflect.get`, a computed key, a namespace import, `require("node:process")`, `import("node:process")`) is
+ * refused.
  *
- * It is a lint, so it is a help and not a proof: a spelling the rule does not know (a script path read through a
- * helper in another file, a `createRequire` that loads `node:process` from a string built at run time) passes. What guarantees that an entry runs behind a symlink is its structure (a thin
- * entry or isMainModule) and tests/scripts/entry-through-symlink.test.ts, which starts the entries through one.
+ * `globalThis` and `global` are another way to say `process`, so they are read in one shape only: `globalThis.name` for a
+ * name that is not `process` (or another global object), `typeof globalThis`, a destructuring of plain names other than
+ * `process`, and `Object.defineProperty(globalThis, "literal", ...)`. An alias, a call argument, `Reflect.get`, a
+ * computed key (other than a `Symbol`) are refused. A file that must read all of argv (the desktop app passes it whole to its flag parsers) is
+ * listed in the closed table in eslint.config.js, with the reason, where the rule is turned off for that file alone.
+ *
+ * It is a lint, so it is a help and not a proof. Known gaps, by design: `process` handed on whole reaches code the rule does
+ * not follow, in this file too (`function f(p) { return p.argv[1]; } f(process)`, a default parameter, a property value,
+ * `Array.of(process)`, `Promise.resolve(process)`, `f.call(process)`); a script path read through a helper in another
+ * file; a `createRequire` that loads `node:process` from a string built at run time. What guarantees that an entry runs
+ * behind a symlink is its structure (a thin entry or isMainModule) and tests/scripts/entry-through-symlink.test.ts,
+ * which starts the entries through one.
  */
 
 const PROCESS_MODULE = /^(node:)?process$/;
-const GLOBAL_OBJECTS = new Set(["globalThis", "global", "self", "window"]);
+/** Node's names for the global object: `process` is a property of each, so each is a way to say `process`. */
+const NODE_GLOBAL_OBJECTS = new Set(["globalThis", "global"]);
+const GLOBAL_OBJECTS = new Set([...NODE_GLOBAL_OBJECTS, "self", "window"]);
 const MESSAGE =
   "Do not read the script path (process.argv[1], process.mainModule, globalThis.process, an alias of process): comparing it with import.meta.url is false behind a symlink. Use isMainModule(import.meta) from scripts/main-module.mjs, or make the file a thin entry that calls its process function unconditionally. The allowed spellings are listed in scripts/eslint-script-path.mjs.";
 const FORBIDDEN_PROPERTIES = new Set(["argv", "mainModule", "getBuiltinModule", "binding"]);
@@ -65,12 +76,23 @@ function isPassedOn(node) {
   if (callee.type === "Identifier") return callee.name !== "structuredClone";
   const owner = callee.type === "MemberExpression" ? callee.object : undefined;
   if (owner?.type !== "Identifier" || (owner.name !== "Object" && owner.name !== "Reflect")) return true;
-  const key = parent.arguments[1];
+  return isKeyedHelperCall(parent, node, (key) => !FORBIDDEN_PROPERTIES.has(key));
+}
+
+/**
+ * `Object.defineProperty(target, "key", ...)` and `Object.getOwnPropertyDescriptor(target, "key")` (also on `Reflect`)
+ * with `node` as the target and a literal key that `allowedKey` accepts: the call touches that one key and nothing else.
+ */
+function isKeyedHelperCall(call, node, allowedKey) {
+  const key = call.arguments[1];
+  const owner = call.callee.type === "MemberExpression" ? call.callee.object : undefined;
   return (
-    ["defineProperty", "getOwnPropertyDescriptor"].includes(propertyName(callee) ?? "") &&
-    parent.arguments[0] === node &&
+    owner?.type === "Identifier" &&
+    (owner.name === "Object" || owner.name === "Reflect") &&
+    ["defineProperty", "getOwnPropertyDescriptor"].includes(propertyName(call.callee) ?? "") &&
+    call.arguments[0] === node &&
     key?.type === "Literal" &&
-    !FORBIDDEN_PROPERTIES.has(String(key.value))
+    allowedKey(String(key.value))
   );
 }
 
@@ -81,6 +103,21 @@ function isPlainAllowedProperty(property) {
     !property.computed &&
     property.key.type === "Identifier" &&
     !FORBIDDEN_PROPERTIES.has(property.key.name)
+  );
+}
+
+/** A name of the global object that is neither `process` nor another way to reach the global object. */
+function isOrdinaryGlobalName(name) {
+  return name !== "process" && !GLOBAL_OBJECTS.has(name);
+}
+
+/** `const { setTimeout } = globalThis`: plain names, none of them `process`, no rest element. */
+function isPlainGlobalProperty(property) {
+  return (
+    property.type === "Property" &&
+    !property.computed &&
+    property.key.type === "Identifier" &&
+    isOrdinaryGlobalName(property.key.name)
   );
 }
 
@@ -96,13 +133,8 @@ function isAllowedArgvUse(argv) {
   if (call.type !== "CallExpression" || call.callee !== parent) return false;
   const [first] = call.arguments;
   if (name === "slice") return isIntegerLiteralAtLeast(first, 2);
-  if (name === "includes") return call.arguments.length === 1 && first.type === "Literal";
-  if (name === "find")
-    return (
-      call.arguments.length === 1 &&
-      (first.type === "ArrowFunctionExpression" || first.type === "FunctionExpression") &&
-      first.params.length <= 1
-    );
+  if (name === "includes")
+    return call.arguments.length === 1 && first.type === "Literal" && typeof first.value === "string";
   return false;
 }
 
@@ -139,19 +171,63 @@ export const scriptPathRule = {
       if (name === undefined || name === "default" || FORBIDDEN_PROPERTIES.has(name)) report(parent);
     }
 
-    /** `globalThis.process`, `global["process"]`, `globalThis[name]`: the global object is another way to say `process`. */
-    function checkGlobalObject(identifier) {
+    /** `Symbol.for("x")` or `Symbol("x")`. */
+    function isSymbolCall(node) {
+      if (node?.type !== "CallExpression") return false;
+      const { callee } = node;
+      return (
+        (callee.type === "Identifier" && callee.name === "Symbol") ||
+        (callee.type === "MemberExpression" && callee.object.type === "Identifier" && callee.object.name === "Symbol")
+      );
+    }
+
+    /** A computed key that is a Symbol call, or an identifier that is a `const` initialised with one. */
+    function isSymbolKey(node) {
+      if (isSymbolCall(node)) return true;
+      if (node.type !== "Identifier") return false;
+      for (let scope = context.sourceCode.getScope(node); scope; scope = scope.upper) {
+        const definition = scope.set.get(node.name)?.defs[0];
+        if (definition)
+          return (
+            definition.type === "Variable" && definition.parent.kind === "const" && isSymbolCall(definition.node.init)
+          );
+      }
+      return false;
+    }
+
+    /**
+     * `globalThis.process`, `global["process"]`, `globalThis[name]`, an alias, an argument: the global object is another
+     * way to say `process`. A Node global object is read in the few shapes of the header; `window` and `self` only
+     * through `.process` and a computed key (a browser has no process, and they are passed on everywhere).
+     */
+    function checkGlobalObject(reference, globalName) {
+      const identifier = withoutTypeWrappers(reference);
       const parent = identifier.parent;
-      if (parent.type !== "MemberExpression" || parent.object !== identifier) return;
-      const name = propertyName(parent);
-      if (name === undefined || name === "process") report(parent);
+      if (parent.type === "MemberExpression" && parent.object === identifier) {
+        const name = propertyName(parent);
+        if (name === undefined) {
+          // A Symbol is no string, so it is never `process`: `globalThis[STATE]` for `const STATE = Symbol.for("...")`.
+          if (!isSymbolKey(parent.property)) report(parent);
+        } else if (name === "process") report(parent);
+        else if (GLOBAL_OBJECTS.has(name)) checkGlobalObject(parent, name);
+        return;
+      }
+      if (!NODE_GLOBAL_OBJECTS.has(globalName)) return;
+      if (parent.type === "UnaryExpression" && parent.operator === "typeof") return;
+      if (parent.type === "TSTypeQuery") return;
+      if (parent.type === "VariableDeclarator" && parent.init === identifier && parent.id.type === "ObjectPattern") {
+        if (!parent.id.properties.every(isPlainGlobalProperty)) report(identifier);
+        return;
+      }
+      if (parent.type === "CallExpression" && isKeyedHelperCall(parent, identifier, isOrdinaryGlobalName)) return;
+      report(identifier);
     }
 
     function checkReference(reference) {
       const { identifier, resolved } = reference;
       if (resolved === null || resolved.defs.length === 0) {
         if (identifier.name === "process") checkProcessReference(identifier);
-        else if (GLOBAL_OBJECTS.has(identifier.name)) checkGlobalObject(identifier);
+        else if (GLOBAL_OBJECTS.has(identifier.name)) checkGlobalObject(identifier, identifier.name);
         return;
       }
       const definition = resolved.defs[0];

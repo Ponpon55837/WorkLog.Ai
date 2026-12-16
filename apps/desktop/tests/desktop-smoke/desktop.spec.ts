@@ -148,7 +148,7 @@ test("a missing database opens the repair window and creates nothing", async () 
 
   const page = await window.evaluate(() => ({
     require: typeof (globalThis as { require?: unknown }).require,
-    process: typeof (globalThis as { process?: unknown }).process,
+    process: typeof process,
     bridge: Object.keys(
       (globalThis as unknown as { workIntelligenceRepair: Record<string, unknown> }).workIntelligenceRepair,
     ).sort(),

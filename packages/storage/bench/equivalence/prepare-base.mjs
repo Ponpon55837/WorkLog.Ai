@@ -100,6 +100,9 @@ export function prepareBase({ ref = readBaseRef().ref, log = () => {}, full = fa
 }
 
 if (isMainModule(import.meta)) {
-  const refArgument = process.argv.find((argument) => argument.startsWith("--ref="))?.slice("--ref=".length);
+  const refArgument = process.argv
+    .slice(2)
+    .find((argument) => argument.startsWith("--ref="))
+    ?.slice("--ref=".length);
   console.log(prepareBase({ ref: refArgument, log: (message) => console.error(message) }));
 }

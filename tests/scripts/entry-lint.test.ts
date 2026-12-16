@@ -1,6 +1,6 @@
-// The script path, `process.argv[1]`, is read by nobody but the files in a closed table (RT5-L2, RT6-L3, RT6-L4).
-// `worklog/script-path` is a whitelist: a spelling the rule does not know is refused. The 31 rewrites below are the ones
-// the red team used to get past the blacklist that came before it. A lint is a help, not a proof; what makes an entry run
+// The script path, `process.argv[1]`, is read by nobody but the files in a closed table (RT5-L2, RT6-L3, RT6-L4, RT7-L1).
+// `worklog/script-path` is a whitelist: a spelling the rule does not know is refused. The rewrites below are the ones
+// the red team used to get past the blacklist that came before it, and then past the first whitelist. A lint is a help, not a proof; what makes an entry run
 // behind a symlink is its structure and tests/scripts/entry-through-symlink.test.ts.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -63,6 +63,32 @@ const REWRITES: Record<string, string> = {
   "a quoted key in a destructuring": `const { "argv": a } = process;\nif (a[1]) main();`,
   "a renamed key in a destructuring": `const { argv: [, s] } = process;\nif (s) main();`,
   "Object.assign of process": `const o = Object.assign({}, process);\nif (o.argv[1]) main();`,
+  "find by value": `if (process.argv.find((a) => a === import.meta.filename)) main();`,
+  "find by value, a suffix": `if (process.argv.find((a) => a.endsWith("entry.mjs"))) main();`,
+  findLast: `if (process.argv.findLast((a) => a.endsWith(".mjs"))) main();`,
+  "find with the index in arguments": `if (process.argv.find(function () { return arguments[1] === 1; })) main();`,
+  "find with an outer counter": `let i = 0;\nif (process.argv.find(() => i++ === 1)) main();`,
+  "find with a rest parameter": `if (process.argv.find((...a) => a[1] === 1)) main();`,
+  some: `if (process.argv.some((a) => a === import.meta.filename)) main();`,
+  indexOf: `if (process.argv.indexOf(import.meta.filename) === 1) main();`,
+  filter: `const [script] = process.argv.filter((a) => a.endsWith(".mjs"));\nif (script) main();`,
+  map: `const [, script] = process.argv.map((a) => a);\nif (script) main();`,
+  forEach: `process.argv.forEach((a, i) => { if (i === 1 && a) main(); });`,
+  "includes of a value that is not a literal": `if (process.argv.includes(import.meta.filename)) main();`,
+  "includes of a number": `if (process.argv.includes(1)) main();`,
+  "slice(1) with a second argument": `if (process.argv.slice(1, 3)[0]) main();`,
+  "process in an array pattern": `const [p] = [process];\nif (p.argv[1]) main();`,
+  "a class field that holds process": `class A { p = process; }\nif (new A().p.argv[1]) main();`,
+  "Map of process": `const m = new Map([["p", process]]);\nif (m.get("p").argv[1]) main();`,
+  "process.getBuiltinModule": `if (process.getBuiltinModule("process").argv[1]) main();`,
+  "Reflect.get of globalThis": `if (Reflect.get(globalThis, "process").argv[1]) main();`,
+  "globalThis in a variable": `const g = globalThis;\nif (g.process.argv[1]) main();`,
+  "process destructured from globalThis": `const { process: p } = globalThis;\nif (p.argv[1]) main();`,
+  "a descriptor of globalThis.process": `if (Object.getOwnPropertyDescriptor(globalThis, "process").value.argv[1]) main();`,
+  "globalThis passed to a function": `function f(g) { return g.process; }\nif (f(globalThis).argv[1]) main();`,
+  "globalThis.globalThis.process": `if (globalThis.globalThis.process.argv[1]) main();`,
+  "global.process": `if (global.process.argv[1]) main();`,
+  "globalThis with a computed key": `const k = "process";\nif (globalThis[k].argv[1]) main();`,
   "process.mainModule": `if (process.mainModule?.filename === import.meta.url) main();`,
   "a computed property of process": `const k = "argv";\nif (process[k][1]) main();`,
 };
@@ -70,14 +96,18 @@ const REWRITES: Record<string, string> = {
 const ALLOWED: Record<string, string> = {
   "the arguments after the script path": `const [first, second] = process.argv.slice(2);\nconst third = process.argv[3];`,
   "a flag lookup": `const has = process.argv.includes("--x");\nconst length = process.argv.length;`,
-  "a value lookup that never sees the index": `const flag = process.argv.find((argument) => argument.startsWith("--x="));`,
+  "a value lookup in the arguments after the script path": `const flag = process.argv.slice(2).find((argument) => argument.startsWith("--x="));`,
   "writing argv": `process.argv = ["node", "entry", "--x"];`,
   "other properties of process": `const { platform, env } = process;\nconst root = process.cwd() + process.execPath + process.env.HOME;`,
   "process passed on or defaulted": `function f(host = process) { return host; }\nf(process);\nvi.spyOn(process, "kill");`,
   "a literal key of an object helper": `Object.defineProperty(process, "platform", { value: "win32" });`,
   "typeof process": `const available = typeof process !== "undefined";`,
   "a cast before a property": `(process as { noAsar?: boolean }).noAsar = true;`,
+  "a cast global object read by name": `(globalThis as { flag?: boolean }).flag = true;\nconst Original = (globalThis as { Date: unknown }).Date;`,
   "the helper that asks Node": `import { isMainModule } from "./main-module.mjs";\nif (isMainModule(import.meta)) main();`,
+  "the global object read by name": `const timer = globalThis.setTimeout;\nglobalThis.flag = typeof globalThis;\nconst { setImmediate } = globalThis;`,
+  "a Symbol key on the global object": `const KEY = Symbol.for("x");\nconst state = globalThis[KEY];\nglobalThis[Symbol("y")] = 1;`,
+  "a literal key of an object helper on the global object": `Object.defineProperty(globalThis, "__hook", { value: 1 });`,
   "a variable that is not process": `function f(process) { return process.argv[1]; }`,
 };
 
@@ -90,12 +120,15 @@ describe("the script path is read nowhere outside the closed table", () => {
     expect(await hits(`if (process.argv[1]) main();`, "tests/synthetic.test.ts")).toBeGreaterThan(0);
     expect(await hits(`if (process.argv[1]) main();`, "apps/server/src/synthetic.ts")).toBeGreaterThan(0);
     expect(await hits(`if (process.argv[1]) main();`, "packages/storage/src/synthetic.ts")).toBeGreaterThan(0);
+    // A cast changes the type, not the value: the global object under a cast is still the global object.
+    const cast = `if ((globalThis as { process: typeof process }).process.argv[1]) main();`;
+    expect(await hits(cast, "apps/server/src/synthetic.ts")).toBeGreaterThan(0);
+    expect(await hits(`const g = globalThis as object;\nvoid g;`, "apps/server/src/synthetic.ts")).toBeGreaterThan(0);
   });
 
   it.each(Object.entries(ALLOWED))("allows %s", async (name, code) => {
     // A TypeScript spelling needs the TypeScript parser; the rest is the same.
-    const filePath =
-      name === "a cast before a property" ? "apps/server/src/synthetic.ts" : "scripts/synthetic-entry.mjs";
+    const filePath = name.startsWith("a cast") ? "apps/server/src/synthetic.ts" : "scripts/synthetic-entry.mjs";
     expect(await hits(code, filePath)).toBe(0);
   });
 });

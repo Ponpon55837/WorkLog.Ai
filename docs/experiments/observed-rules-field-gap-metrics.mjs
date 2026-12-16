@@ -13,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 
 const dbPath = process.argv[2];
-const basis = (process.argv.find((a) => a.startsWith("--month-basis=")) ?? "--month-basis=created").split("=")[1];
+const basis = (process.argv.slice(2).find((a) => a.startsWith("--month-basis=")) ?? "--month-basis=created").split("=")[1];
 if (!dbPath || !existsSync(dbPath)) {
   console.error("usage: node observed-rules-field-gap-metrics.mjs <db-path> [--month-basis=created|completed]");
   process.exit(2);
