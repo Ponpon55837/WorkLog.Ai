@@ -3,22 +3,22 @@
 // and no checkout server is started, even if the App is not running.
 import { spawn } from "node:child_process";
 import console from "node:console";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_PORT = 3210;
 
-export function dashboardPort(environment = process.env) {
+function dashboardPort(environment = process.env) {
   const port = Number(environment.WORK_INTELLIGENCE_PORT ?? DEFAULT_PORT);
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_PORT;
 }
 
-export async function isHealthy(port) {
+async function isHealthy(port) {
   try {
     const response = await globalThis.fetch(`http://127.0.0.1:${port}/api/health`, {
       signal: globalThis.AbortSignal.timeout(1500),
@@ -59,7 +59,7 @@ async function openInBrowser(url) {
   }
 }
 
-export async function ensureDashboard({ root = repositoryRoot, environment = process.env, timeoutMs = 20_000 } = {}) {
+async function ensureDashboard({ root = repositoryRoot, environment = process.env, timeoutMs = 20_000 } = {}) {
   const port = dashboardPort(environment);
   const url = `http://127.0.0.1:${port}`;
   if (await isHealthy(port)) return { url, started: false };
@@ -88,16 +88,7 @@ export async function ensureDashboard({ root = repositoryRoot, environment = pro
   return { error: `The server did not become ready on ${url}. Run pnpm start in ${root} to see why.` };
 }
 
-function isEntryPoint() {
-  try {
-    // eslint-disable-next-line no-restricted-syntax -- copied alone into other checkouts and must start on any Node: it cannot import isMainModule (it throws before Node 24.2) or hand off to a core file.
-    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
-  } catch {
-    return false;
-  }
-}
-
-export async function handOffToDesktopApp(options) {
+async function handOffToDesktopApp(options) {
   let integration;
   try {
     integration = await import("../plugins/work-intelligence/scripts/desktop-integration.mjs");
@@ -123,4 +114,4 @@ async function printDashboard() {
   }
 }
 
-if (isEntryPoint()) await printDashboard();
+await printDashboard();

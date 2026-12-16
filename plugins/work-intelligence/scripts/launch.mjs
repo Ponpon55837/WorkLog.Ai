@@ -32,16 +32,16 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import {
-  configDirectory,
+  linkFilePath,
   openDashboardInApp,
   resolveDesktopApp,
   resolveDesktopLauncher,
   runDesktopLauncher,
 } from "./desktop-integration.mjs";
 
-export const ENTRY_POINTS = {
+const ENTRY_POINTS = {
   mcp: "apps/mcp/dist/index.js",
   "finalize-reminder": "apps/mcp/dist/finalize-reminder.js",
   "codex-finalize-reminder": "apps/mcp/dist/codex-finalize-reminder.js",
@@ -56,11 +56,6 @@ const BUILT_MARKERS = { dashboard: "apps/server/dist/index.js" };
 const SUPERVISORS = { mcp: "apps/mcp/dist/launcher.js" };
 /** Hook commands: they must never block the Agent, so they stay silent and exit 0 whatever happens. */
 const HOOK_COMMANDS = new Set(["finalize-reminder", "codex-finalize-reminder"]);
-
-/** Written by `pnpm plugin:link`; read when the plugin runs from an agent's plugin cache outside the repository. */
-export function linkFilePath(environment = process.env, home = homedir()) {
-  return join(configDirectory(environment, home), "plugin-link.json");
-}
 
 function isRepository(directory) {
   return (
@@ -84,7 +79,7 @@ function readLinkedRoot(path) {
  * in place from this repository's marketplace), then the link file. Codex runs a plugin inside its own clone of the
  * marketplace repository, which is never built, so an ancestor is only one candidate among several.
  */
-export function findRepositories({ pluginRoot, environment = process.env, home = homedir() }) {
+function findRepositories({ pluginRoot, environment = process.env, home = homedir() }) {
   const candidates = [];
   const fromEnvironment = environment.WORK_INTELLIGENCE_HOME?.trim();
   if (fromEnvironment) candidates.push({ root: resolve(fromEnvironment), source: "WORK_INTELLIGENCE_HOME" });
@@ -118,7 +113,7 @@ function bundledServer(pluginRoot) {
  * Resolves the script to run: the first candidate checkout that is built, else the bundled server, else an
  * explanation (for stderr) of why nothing can run.
  */
-export function resolveEntryPoint(command, options) {
+function resolveEntryPoint(command, options) {
   const relativePath = ENTRY_POINTS[command];
   if (!relativePath) return { error: `Unknown command "${command}". Use: ${Object.keys(ENTRY_POINTS).join(" | ")}.` };
   const repositories = findRepositories(options);
@@ -153,7 +148,7 @@ export function resolveEntryPoint(command, options) {
  * Only a built checkout named by WORK_INTELLIGENCE_HOME outranks the desktop launcher. `skipped` says why an installed
  * desktop App's launcher was not used (its runtime is not ready) when something else runs instead.
  */
-export function resolveLaunch(command, options) {
+function resolveLaunch(command, options) {
   const entry = resolveEntryPoint(command, options);
   if (entry.repository?.source === "WORK_INTELLIGENCE_HOME") return entry;
   let skipped;
@@ -201,14 +196,4 @@ async function main() {
   });
 }
 
-/** Run directly, not imported. Compares real paths: the plugin cache or temp directory may sit behind a symlink. */
-function isEntryPoint() {
-  try {
-    // eslint-disable-next-line no-restricted-syntax -- ships alone in the plugin and must start on any Node, and plugin-link imports its exports: no helper, no core file.
-    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
-  } catch {
-    return false;
-  }
-}
-
-if (isEntryPoint()) await main();
+await main();

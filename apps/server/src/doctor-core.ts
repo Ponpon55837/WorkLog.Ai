@@ -68,15 +68,25 @@ const HEALTH_SCHEMA = z
     database: z.enum(["connected", "unavailable"]).optional(),
   })
   .passthrough();
-const REQUIRED_DIST_FILES = [
+/**
+ * What a built checkout cannot do without, whether or not the sources next to it can be listed. A thin entry
+ * (`doctor.js`) imports its library (`doctor-core.js`) the moment it runs, so a listed entry lists its core too:
+ * tests/server/doctor.test.ts checks that for every entry whose `-core` source exists.
+ * @internal test-only
+ */
+export const REQUIRED_DIST_FILES = [
   "apps/server/dist/index.js",
   "apps/server/dist/cli.js",
+  "apps/server/dist/cli-core.js",
   "apps/server/dist/doctor.js",
+  "apps/server/dist/doctor-core.js",
   "apps/server/dist/server-port.js",
   "apps/mcp/dist/index.js",
   "apps/mcp/dist/launcher.js",
   "apps/mcp/dist/finalize-reminder.js",
+  "apps/mcp/dist/finalize-reminder-core.js",
   "apps/mcp/dist/codex-finalize-reminder.js",
+  "apps/mcp/dist/codex-finalize-reminder-core.js",
   "apps/web/dist/index.html",
   "packages/core/dist/index.js",
   "packages/project-policy/dist/index.js",

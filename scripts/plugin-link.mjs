@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { isMainModule } from "./main-module.mjs";
-import { linkFilePath } from "../plugins/work-intelligence/scripts/launch.mjs";
+import { linkFilePath } from "../plugins/work-intelligence/scripts/desktop-integration.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 

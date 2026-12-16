@@ -2,6 +2,7 @@ import eslint from "@eslint/js";
 import tseslint from "typescript-eslint";
 import vue from "eslint-plugin-vue";
 import vueParser from "vue-eslint-parser";
+import scriptPath from "./scripts/eslint-script-path.mjs";
 
 // Declare before use: a const/let referenced above its declaration throws at runtime (temporal dead zone).
 // Function declarations are hoisted, so they may sit below the code that calls them.
@@ -23,24 +24,18 @@ const unusedVariables = [
 // (scripts/main-module.mjs, i.e. `import.meta.main`) in a script nobody bundles; and no question at all in a bundled or
 // packaged entry, which is a thin file that calls its process function unconditionally. A comparison of path strings
 // (argv[1] against import.meta.url) is false behind a symlink (/var on macOS): the script then does nothing and exits 0.
-// So the script path, `process.argv[1]`, is not read anywhere else, however it is spelled. A place that must read it
-// (it runs on any Node, or ships alone) says so on the line: `eslint-disable-next-line no-restricted-syntax -- reason`;
-// the one file that cannot carry a comment (apps/mcp/src/launcher.ts) is switched off below.
-const entryComparisonMessage =
-  "Do not read process.argv[1] (the script path): comparing it with import.meta.url is false behind a symlink. Use isMainModule(import.meta) from scripts/main-module.mjs, or make the file a thin entry that calls its process function unconditionally.";
-const entryComparison = [
-  // process.argv[1] and process["argv"][1]
-  "MemberExpression[computed=true][property.value=1][object.object.name='process']:matches([object.property.name='argv'], [object.property.value='argv'])",
-  // process.argv.at(1), .slice(1), .with(1, ...)
-  "CallExpression[callee.property.name=/^(at|slice|splice|with|toSpliced)$/][arguments.0.value=1][callee.object.object.name='process'][callee.object.property.name='argv']",
-  // const [, script] = process.argv; const args = process.argv; script = process.argv; [...process.argv]
-  "VariableDeclarator[init.object.name='process'][init.property.name='argv']",
-  "AssignmentExpression[right.object.name='process'][right.property.name='argv']",
-  "SpreadElement[argument.object.name='process'][argument.property.name='argv']",
-  // const { argv } = process; import { argv } from "node:process"
-  "VariableDeclarator[init.name='process'] > ObjectPattern > Property[key.name='argv']",
-  "ImportDeclaration[source.value=/^(node:)?process$/] > ImportSpecifier[imported.name='argv']",
-].map((selector) => ({ selector, message: entryComparisonMessage }));
+// So the script path is read nowhere else: `worklog/script-path` (scripts/eslint-script-path.mjs) allows a short list of
+// spellings of `process.argv` and refuses the rest. A file that must read argv whole is listed here, in a closed table
+// with its reason, and the rule is off for that file alone. There is no inline exemption: tests/scripts/entry-lint.test.ts
+// checks that no comment in the repository disables the rule, and that this table is the one the test expects.
+export const scriptPathReaders = {
+  "apps/mcp/src/launcher.ts":
+    "The launcher's identity is the hash of the file `tsc` emits for it, so one byte, a comment included, makes every supervised MCP ask its Agent to reconnect (tests/mcp/launcher-identity.test.ts). It cannot carry an exemption comment, import a helper or hand off to a core file; it only imports node: modules so it starts on any Node.",
+  "apps/desktop/src/main/index.ts":
+    "Passes the whole argv to the flag parsers (isQuitLaunch, isOpenDashboardLaunch, ...), which only test for flags such as --quit; it never reads the script path.",
+  "apps/desktop/src/main/legacy.ts":
+    "Passes the whole argv to detectLaunchMode, which only tests for the background flag; it never reads the script path.",
+};
 
 export default [
   {
@@ -58,14 +53,12 @@ export default [
   eslint.configs.recommended,
   {
     files: ["**/*.{js,mjs,ts}"],
-    rules: { "no-restricted-syntax": ["error", ...entryComparison] },
+    plugins: { worklog: scriptPath },
+    rules: { "worklog/script-path": "error" },
   },
   {
-    // The launcher's identity is the hash of the file `tsc` emits for it, so one byte, a comment included, makes every
-    // supervised MCP ask its Agent to reconnect (tests/mcp/launcher-identity.test.ts). It cannot carry an exemption
-    // comment; the exemption is here. It only imports node: modules so it starts on any Node: no helper, no core file.
-    files: ["apps/mcp/src/launcher.ts"],
-    rules: { "no-restricted-syntax": "off" },
+    files: Object.keys(scriptPathReaders),
+    rules: { "worklog/script-path": "off" },
   },
   {
     files: ["**/*.{ts,tsx}"],
@@ -94,7 +87,6 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
-        ...entryComparison,
         {
           selector: "BinaryExpression[operator=/^[!=]==?$/] > MemberExpression[property.name='rootPath']",
           message:
@@ -121,6 +113,11 @@ export default [
         },
       ],
     },
+  },
+  {
+    // `vi.hoisted` runs before the imports, so this test cannot `import process from "node:process"`; it uses the global.
+    files: ["tests/shared/mcp-runtime-finalizer.test.mjs"],
+    languageOptions: { globals: { process: "readonly" } },
   },
   {
     // Experiment scripts run under Node and use its globals directly.
@@ -176,7 +173,6 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
-        ...entryComparison,
         {
           selector: "TemplateElement[value.raw=/\\bOFFSET\\s+(\\?|\\d|\\$)/i]",
           message:

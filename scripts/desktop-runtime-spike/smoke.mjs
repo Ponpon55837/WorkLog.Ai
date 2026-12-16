@@ -562,13 +562,14 @@ async function main() {
 }
 
 function writePartialReport() {
-  const runtimeFlag = process.argv.indexOf("--runtime");
+  const args = process.argv.slice(2);
+  const runtimeFlag = args.indexOf("--runtime");
   const failed = results.filter((result) => !result.ok).length;
   const report = {
     platform: platformTag,
     generatedAt: new Date().toISOString(),
     partial: true,
-    runtime: { choice: runtimeFlag === -1 ? "node" : (process.argv[runtimeFlag + 1] ?? "unknown") },
+    runtime: { choice: runtimeFlag === -1 ? "node" : (args[runtimeFlag + 1] ?? "unknown") },
     checks: results,
     passed: results.length - failed,
     failed,

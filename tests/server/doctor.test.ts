@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -15,6 +15,7 @@ import {
   versionRequirementSatisfied,
   wideDatabasePermissions,
   nodeFinding,
+  REQUIRED_DIST_FILES,
 } from "../../apps/server/src/doctor-core.js";
 import { shouldSuggestReclaim } from "../../apps/server/src/database-inspection.js";
 import { commandForAgentHook, commandForLauncherHook, inspectAgentSkillCopies } from "@work-intelligence/agent-setup";
@@ -1470,5 +1471,45 @@ describe("pnpm requirement", () => {
     expect(versionRequirementSatisfied(undefined, ">=11.16.0")).toBe(false);
     expect(versionRequirementSatisfied("11.16.0", "未知")).toBe(false);
     expect(versionRequirementSatisfied("11.16.0", ">=未知")).toBe(false);
+  });
+});
+
+describe("the build files Doctor requires", () => {
+  const sourceRoot = resolve(import.meta.dirname, "../..");
+
+  it("list the library of every thin entry they list (RT6-L1)", () => {
+    const required = new Set<string>(REQUIRED_DIST_FILES);
+    for (const file of required) {
+      const core = file.replace(/\.js$/, "-core.js");
+      const coreSource = core.replace("/dist/", "/src/").replace(/\.js$/, ".ts");
+      if (!file.endsWith("-core.js") && existsSync(resolve(sourceRoot, coreSource)))
+        expect(required.has(core)).toBe(true);
+    }
+    expect(required.has("apps/server/dist/doctor-core.js")).toBe(true);
+  });
+
+  it("are all checked: a checkout with every one but a library reports that library", async () => {
+    const directory = temporaryDirectory();
+    const repositoryRoot = join(directory, "repository");
+    const homeDirectory = join(directory, "home");
+    mkdirSync(homeDirectory, { recursive: true });
+    for (const file of [...REQUIRED_DIST_FILES, "apps/web/dist/assets/index.js", "apps/web/dist/assets/index.css"]) {
+      mkdirSync(dirname(join(repositoryRoot, file)), { recursive: true });
+      writeFileSync(join(repositoryRoot, file), "// fixture\n");
+    }
+    const options = {
+      homeDirectory,
+      repositoryRoot,
+      environment: {
+        HOME: homeDirectory,
+        WORK_INTELLIGENCE_DB: join(directory, "synthetic.sqlite"),
+        WORK_INTELLIGENCE_PORT: "65533",
+      },
+    };
+    const complete = (await collectDoctorFindings(options)).find((finding) => finding.title === "Build 檔案");
+    expect(complete?.severity).toBe("ok");
+    rmSync(join(repositoryRoot, "apps/server/dist/doctor-core.js"));
+    const missing = (await collectDoctorFindings(options)).find((finding) => finding.title === "Build 檔案");
+    expect(missing).toMatchObject({ severity: "warning", detail: expect.stringContaining("doctor-core.js") });
   });
 });

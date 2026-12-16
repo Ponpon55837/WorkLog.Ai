@@ -1,15 +1,23 @@
-// The script path, `process.argv[1]`, is read nowhere but behind a line that says why (RT5-L2). The rule is on the value,
-// not on one spelling of the comparison: each rewrite below is one the red team used to get past the first version.
+// The script path, `process.argv[1]`, is read by nobody but the files in a closed table (RT5-L2, RT6-L3, RT6-L4).
+// `worklog/script-path` is a whitelist: a spelling the rule does not know is refused. The 31 rewrites below are the ones
+// the red team used to get past the blacklist that came before it. A lint is a help, not a proof; what makes an entry run
+// behind a symlink is its structure and tests/scripts/entry-through-symlink.test.ts.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
+import configuration, { scriptPathReaders } from "../../eslint.config.js";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const eslint = new ESLint({ cwd: repositoryRoot });
+const RULE = "worklog/script-path";
 
-async function messages(code: string, filePath = "scripts/synthetic-entry.mjs"): Promise<string[]> {
+async function hits(code: string, filePath = "scripts/synthetic-entry.mjs"): Promise<number> {
   const [result] = await eslint.lintText(code, { filePath: `${repositoryRoot}/${filePath}` });
-  return (result?.messages ?? []).filter((m) => m.ruleId === "no-restricted-syntax").map((m) => m.message);
+  const fatal = (result?.messages ?? []).filter((m) => m.fatal);
+  expect(fatal).toEqual([]);
+  return (result?.messages ?? []).filter((m) => m.ruleId === RULE).length;
 }
 
 const REWRITES: Record<string, string> = {
@@ -19,37 +27,146 @@ const REWRITES: Record<string, string> = {
   "argv destructured from process": `const { argv } = process;\nif (argv[1]) main();`,
   "argv taken as an array pattern": `const [, script] = process.argv;\nif (script) main();`,
   "argv imported by name": `import { argv } from "node:process";\nif (argv[1]) main();`,
+  "argv imported by name and renamed": `import { argv as a } from "process";\nif (a[1]) main();`,
   "Object.is": `if (Object.is(process.argv[1], import.meta.url)) main();`,
   "optional chaining": `if (process.argv[1]?.endsWith("entry.mjs")) main();`,
+  "optional chaining all the way": `if (process?.argv?.[1]) main();`,
   "argv.at(1)": `if (process.argv.at(1) === import.meta.url) main();`,
   "argv.slice(1)": `const [script] = process.argv.slice(1);\nif (script) main();`,
+  "argv.slice(1, 2)": `if (process.argv.slice(1, 2)[0]) main();`,
+  "argv.slice(0)": `const [, s] = process.argv.slice(0);\nif (s) main();`,
+  "argv.slice(-n)": `const [s] = process.argv.slice(-process.argv.length + 1);\nif (s) main();`,
   "a bracket name": `if (process["argv"][1]) main();`,
+  "a string index": `if (process.argv["1"]) main();`,
+  "a computed index": `const i = 1;\nif (process.argv[i]) main();`,
+  "an index sum": `if (process.argv[0 + 1]) main();`,
   "argv copied, then indexed": `const copy = [...process.argv];\nif (copy[1]) main();`,
+  "Array.from": `const a = Array.from(process.argv);\nif (a[1]) main();`,
+  concat: `const a = process.argv.concat();\nif (a[1]) main();`,
+  "find with the index": `if (process.argv.find((_, i) => i === 1)) main();`,
+  "for...of with a counter": `let n = 0;\nfor (const s of process.argv) { if (n++ === 1 && s) main(); }`,
+  "entries()": `const m = new Map(process.argv.entries());\nif (m.get(1)) main();`,
+  "argv passed to a function": `function f(a) { return a[1]; }\nif (f(process.argv)) main();`,
+  "argv returned from a function": `function g() { return process.argv; }\nif (g()[1]) main();`,
+  "argv in a conditional": `const a = true ? process.argv : [];\nif (a[1]) main();`,
+  "argv in ||": `const a = process.argv || [];\nif (a[1]) main();`,
+  structuredClone: `const a = structuredClone(process.argv);\nif (a[1]) main();`,
+  "Reflect.get": `if (Reflect.get(process.argv, 1)) main();`,
+  "globalThis.process": `if (globalThis.process.argv[1] === import.meta.url) main();`,
+  "process in a variable": `const p = process;\nif (p.argv[1]) main();`,
+  "a default import under another name": `import proc from "node:process";\nif (proc.argv[1]) main();`,
+  "the namespace import": `import * as proc from "node:process";\nif (proc.argv[1]) main();`,
+  "the default of the namespace import": `import * as proc from "node:process";\nif (proc.default.argv[1]) main();`,
+  "a dynamic import of node:process": `const proc = (await import("node:process")).default;\nif (proc.argv[1]) main();`,
+  "require of node:process": `if (require("node:process").argv[1]) main();`,
+  "createRequire of node:process": `import { createRequire } from "node:module";\nif (createRequire(import.meta.url)("node:process").argv[1]) main();`,
+  "a quoted key in a destructuring": `const { "argv": a } = process;\nif (a[1]) main();`,
+  "a renamed key in a destructuring": `const { argv: [, s] } = process;\nif (s) main();`,
+  "Object.assign of process": `const o = Object.assign({}, process);\nif (o.argv[1]) main();`,
+  "process.mainModule": `if (process.mainModule?.filename === import.meta.url) main();`,
+  "a computed property of process": `const k = "argv";\nif (process[k][1]) main();`,
 };
 
-describe("the script path is not read outside a line that says why", () => {
-  it.each(Object.entries(REWRITES))("flags %s", async (_name, code) => {
-    expect((await messages(code)).length).toBeGreaterThan(0);
+const ALLOWED: Record<string, string> = {
+  "the arguments after the script path": `const [first, second] = process.argv.slice(2);\nconst third = process.argv[3];`,
+  "a flag lookup": `const has = process.argv.includes("--x");\nconst length = process.argv.length;`,
+  "a value lookup that never sees the index": `const flag = process.argv.find((argument) => argument.startsWith("--x="));`,
+  "writing argv": `process.argv = ["node", "entry", "--x"];`,
+  "other properties of process": `const { platform, env } = process;\nconst root = process.cwd() + process.execPath + process.env.HOME;`,
+  "process passed on or defaulted": `function f(host = process) { return host; }\nf(process);\nvi.spyOn(process, "kill");`,
+  "a literal key of an object helper": `Object.defineProperty(process, "platform", { value: "win32" });`,
+  "typeof process": `const available = typeof process !== "undefined";`,
+  "a cast before a property": `(process as { noAsar?: boolean }).noAsar = true;`,
+  "the helper that asks Node": `import { isMainModule } from "./main-module.mjs";\nif (isMainModule(import.meta)) main();`,
+  "a variable that is not process": `function f(process) { return process.argv[1]; }`,
+};
+
+describe("the script path is read nowhere outside the closed table", () => {
+  it.each(Object.entries(REWRITES))("refuses %s", async (_name, code) => {
+    expect(await hits(code)).toBeGreaterThan(0);
   });
 
-  it("flags it in a test file and in a TypeScript file too", async () => {
-    expect((await messages(`if (process.argv[1]) main();`, "tests/synthetic.test.ts")).length).toBeGreaterThan(0);
-    expect((await messages(`if (process.argv[1]) main();`, "apps/server/src/synthetic.ts")).length).toBeGreaterThan(0);
+  it("refuses them in a test file and in a TypeScript file too", async () => {
+    expect(await hits(`if (process.argv[1]) main();`, "tests/synthetic.test.ts")).toBeGreaterThan(0);
+    expect(await hits(`if (process.argv[1]) main();`, "apps/server/src/synthetic.ts")).toBeGreaterThan(0);
+    expect(await hits(`if (process.argv[1]) main();`, "packages/storage/src/synthetic.ts")).toBeGreaterThan(0);
   });
 
-  it("lets a line through only when that line is exempted, with a reason", async () => {
-    const exempt = `// eslint-disable-next-line no-restricted-syntax -- starts on any Node\nconst script = process.argv[1];`;
-    expect(await messages(exempt)).toEqual([]);
-    const otherLine = `// eslint-disable-next-line no-restricted-syntax -- starts on any Node\nconst a = 1;\nconst script = process.argv[1];`;
-    expect((await messages(otherLine)).length).toBeGreaterThan(0);
+  it.each(Object.entries(ALLOWED))("allows %s", async (name, code) => {
+    // A TypeScript spelling needs the TypeScript parser; the rest is the same.
+    const filePath =
+      name === "a cast before a property" ? "apps/server/src/synthetic.ts" : "scripts/synthetic-entry.mjs";
+    expect(await hits(code, filePath)).toBe(0);
+  });
+});
+
+describe("the closed table", () => {
+  it("lists exactly the files that were decided, each with a reason", () => {
+    expect(Object.keys(scriptPathReaders).sort()).toEqual([
+      "apps/desktop/src/main/index.ts",
+      "apps/desktop/src/main/legacy.ts",
+      "apps/mcp/src/launcher.ts",
+    ]);
+    for (const reason of Object.values(scriptPathReaders)) expect(reason.length).toBeGreaterThan(40);
   });
 
-  it("does not flag the arguments after the script path, or the helper that asks Node", async () => {
-    expect(await messages(`const [first] = process.argv.slice(2);\nconst has = process.argv.includes("--x");`)).toEqual(
-      [],
-    );
-    expect(
-      await messages(`import { isMainModule } from "./main-module.mjs";\nif (isMainModule(import.meta)) main();`),
-    ).toEqual([]);
+  it("is the only place the rule is turned off", () => {
+    const off = configuration.filter((block) => block.rules?.[RULE] === "off");
+    expect(off).toHaveLength(1);
+    expect(off[0]?.files).toEqual(Object.keys(scriptPathReaders));
+    const on = configuration.filter((block) => block.rules?.[RULE] !== undefined && block.rules[RULE] !== "off");
+    expect(on.map((block) => block.rules?.[RULE])).toEqual(["error"]);
+  });
+
+  it("really lets those files read argv whole, and no neighbour", async () => {
+    for (const file of Object.keys(scriptPathReaders)) {
+      const config = (await eslint.calculateConfigForFile(`${repositoryRoot}/${file}`)) as {
+        rules?: Record<string, unknown>;
+      };
+      expect(config.rules?.[RULE]).toEqual([0]);
+    }
+    const neighbour = (await eslint.calculateConfigForFile(
+      `${repositoryRoot}/apps/desktop/src/main/second-instance.ts`,
+    )) as {
+      rules?: Record<string, unknown>;
+    };
+    expect(neighbour.rules?.[RULE]).toEqual([2]);
+  });
+});
+
+describe("no comment switches the rule off", () => {
+  // `eslint-disable` with a rule list that names this rule, or with no list at all (which switches every rule off), in
+  // any file that is checked in. A lint rule that a comment can turn off is a rule that the next author turns off.
+  const DIRECTIVE = /eslint-disable(?:-next-line|-line)?(?<rules>[^\n*]*)/g;
+
+  function trackedSources(): string[] {
+    const files = execFileSync("git", ["ls-files", "-z", "--", "*.js", "*.mjs", "*.ts", "*.vue"], {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return files.split("\0").filter(Boolean);
+  }
+
+  it("does not appear in any file", () => {
+    const offenders: string[] = [];
+    for (const file of trackedSources()) {
+      // This file and the rule's own documentation quote the directive; they are not directives.
+      if (file === "tests/scripts/entry-lint.test.ts" || file === "scripts/eslint-script-path.mjs") continue;
+      const text = readFileSync(`${repositoryRoot}/${file}`, "utf8");
+      for (const match of text.matchAll(DIRECTIVE)) {
+        const rules = (match.groups?.rules ?? "").split("--")[0]?.trim() ?? "";
+        if (rules === "" || rules.split(",").some((rule) => rule.trim() === RULE))
+          offenders.push(`${file}: ${match[0]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("is refused when it does appear: the directive is a comment ESLint would honour", async () => {
+    const code = `// eslint-disable-next-line ${RULE} -- starts on any Node\nconst script = process.argv[1];`;
+    expect(await hits(code)).toBe(0);
+    const text = `/* eslint-disable */\nconst a = 1;`;
+    expect([...text.matchAll(DIRECTIVE)].map((match) => (match.groups?.rules ?? "").trim())).toEqual([""]);
   });
 });

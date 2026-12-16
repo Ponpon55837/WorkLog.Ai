@@ -6,7 +6,7 @@ import { computeMcpBuildIdentity, readMcpBuildIdentity } from "../../packages/sh
 import { finalizeRuntimeBuild, finalizeRuntimePackageBuild } from "../../scripts/runtime-build-finalizer.mjs";
 
 const { testTmpDirectory } = vi.hoisted(() => ({
-  testTmpDirectory: `${globalThis.process.cwd()}/.test-sandbox/finalizer-${globalThis.process.pid}`,
+  testTmpDirectory: `${process.cwd()}/.test-sandbox/finalizer-${process.pid}`,
 }));
 
 vi.mock("node:os", async (importOriginal) => {

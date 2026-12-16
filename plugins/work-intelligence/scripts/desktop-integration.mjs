@@ -60,6 +60,11 @@ export function configDirectory(environment = process.env, home = homedir()) {
   return environment.WORK_INTELLIGENCE_CONFIG_DIR?.trim() || join(home, ".work-intelligence");
 }
 
+/** Written by `pnpm plugin:link`; read when the plugin runs from an agent's plugin cache outside the repository. */
+export function linkFilePath(environment = process.env, home = homedir()) {
+  return join(configDirectory(environment, home), "plugin-link.json");
+}
+
 function isNonEmptyText(value, limit) {
   return typeof value === "string" && value.length > 0 && value.length <= limit;
 }
