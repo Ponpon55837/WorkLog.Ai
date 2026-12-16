@@ -256,13 +256,25 @@ describe("the scale workflows", () => {
 // replaced. Reading the text with patterns approximates this, and a quoted name, a name that carries a `:`, an anchor or a
 // matrix each defeated one pattern or another (RT5-M1). Anything that cannot be expanded to a literal throws: a name this
 // test cannot compute is a name it cannot prove unique.
+//
+// The check run names GitHub gives (read off a real run of release.yml, RT6-L6), which `jobsOf` follows:
+//   - a job: its `name`, else its id;
+//   - a job with a matrix: its `name` with each `${{ matrix.* }}` replaced, one per combination; without a `name`,
+//     `<id> (<value>, <value>)`;
+//   - a job that calls a reusable workflow (`uses:`): `<caller name> / <callee job name>`, the callee's matrix expanded;
+//   - a matrix job that an `if` (or a failed `needs`) skips: the name as written, with its `${{ matrix.* }}` unexpanded.
+// A `name` that YAML does not read as a string (`name: 2024` is a number) cannot be compared, so it throws.
 type Combination = Record<string, unknown>;
 interface WorkflowJob {
   id: string;
-  /** The check run names the job creates: one per matrix combination, the id when it has no `name`. */
+  /** The check run names the job creates, as listed above, and the unexpanded name when a skipped matrix job is possible. */
   names: string[];
   condition: string | undefined;
   needs: boolean;
+  /** It calls a reusable workflow (`uses:`). */
+  reusable: boolean;
+  /** It has a `strategy.matrix`. */
+  matrix: boolean;
 }
 
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
@@ -307,20 +319,51 @@ function expandName(name: string, combination: Combination) {
 
 // `always()` runs the job whatever its needs did, with or without the `${{ }}` that GitHub allows around it.
 const isAlways = (condition: string | undefined) => condition?.replace(/^\$\{\{\s*(.*?)\s*\}\}$/, "$1") === "always()";
+// A job can be skipped by its own condition, or when its `needs` failed; `always()` runs it whatever happened.
+const canBeSkipped = (condition: string | undefined, hasNeeds: boolean) =>
+  !isAlways(condition) && (condition !== undefined || hasNeeds);
 
-function jobsOf(text: string): WorkflowJob[] {
+/** Reads a workflow file that a `uses: ./.github/workflows/<file>` names, by its file name. */
+type ReadCallee = (file: string) => string;
+
+function jobsOf(text: string, readCallee?: ReadCallee): WorkflowJob[] {
   const document = parse(text) as { jobs?: Record<string, Record<string, unknown>> };
   expect(document.jobs, "jobs: in a workflow").toBeDefined();
   return Object.entries(document.jobs!).map(([id, job]) => {
     const matrix = (job.strategy as { matrix?: Record<string, unknown> } | undefined)?.matrix;
-    const name = typeof job.name === "string" ? job.name : id;
+    if (job.name !== undefined && typeof job.name !== "string")
+      throw new Error(
+        `The name of job ${id} is ${JSON.stringify(job.name)}, which YAML reads as a ${typeof job.name}.`,
+      );
     const condition = job.if === undefined ? undefined : String(job.if).trim();
     const needs = job.needs;
+    const hasNeeds = needs !== undefined && !(Array.isArray(needs) && needs.length === 0);
+    const all = combinations(matrix);
+    const named = job.name as string | undefined;
+    const own =
+      named === undefined
+        ? matrix === undefined
+          ? [id]
+          : all.map((combination) => `${id} (${Object.values(combination).join(", ")})`)
+        : all.map((combination) => expandName(named, combination));
+    // A job that a condition or a failed `needs` skips is created with the name as written, matrix unexpanded.
+    const skippedAs = matrix !== undefined && named !== undefined && canBeSkipped(condition, hasNeeds) ? [named] : [];
+    let names = [...own, ...skippedAs];
+    if (typeof job.uses === "string") {
+      const callee = /^\.\/\.github\/workflows\/([\w.-]+\.ya?ml)$/.exec(job.uses)?.[1];
+      if (callee === undefined || readCallee === undefined)
+        throw new Error(`Job ${id} calls ${job.uses}, a workflow this test cannot read.`);
+      names = own.flatMap((caller) =>
+        jobsOf(readCallee(callee), readCallee).flatMap((inner) => inner.names.map((name) => `${caller} / ${name}`)),
+      );
+    }
     return {
       id,
-      names: combinations(matrix).map((combination) => expandName(name, combination)),
+      names,
       condition,
-      needs: needs !== undefined && !(Array.isArray(needs) && needs.length === 0),
+      needs: hasNeeds,
+      reusable: typeof job.uses === "string",
+      matrix: matrix !== undefined,
     };
   });
 }
@@ -330,16 +373,26 @@ function jobsOf(text: string): WorkflowJob[] {
 // so does one that its `needs` failed. Two things make that impossible, both checked on the parsed files (RT5-M1):
 //   1. in a file with required names, a job has no condition that can skip it, and one with `needs` has `always()`;
 //   2. the sets of names N(F) are pairwise disjoint: N(F) and N(G) share nothing for any two files F and G, and no file
-//      has a name twice. GitHub reads the latest check suite of each workflow and calls a name used by several
-//      "ambiguous". Names are literals after the matrix is expanded, so this is set intersection, not pattern matching.
-const skippable = (text: string) =>
-  jobsOf(text).filter((job) => !isAlways(job.condition) && (job.condition !== undefined || job.needs));
+//      has a name twice. GitHub documents that "required status checks only evaluate the latest check suite for each
+//      workflow" and that "successful check statuses are success, skipped, and neutral" (Troubleshooting required status
+//      checks): a name that two workflows can create is a name whose skipped run may stand for another workflow's failed
+//      one, so two workflows never share a name. Names are literals after the matrix is expanded, so this is set
+//      intersection, not pattern matching.
+// A third: a required file calls no reusable workflow (`uses:`). The names of a called workflow's jobs are
+// `<caller> / <callee>`, and a skip inside the callee is not a condition of this file, so rule 1 would not see it.
+const skippable = (text: string) => jobsOf(text).filter((job) => canBeSkipped(job.condition, job.needs));
 
 // The names that more than one check run would carry: twice in one file, or in two files.
 function ambiguousNames(files: Record<string, string>) {
   const owners = new Map<string, string[]>();
+  const readCallee: ReadCallee = (file) => {
+    const text = files[file];
+    if (text === undefined) throw new Error(`${file} is called by a workflow but is not among the workflow files.`);
+    return text;
+  };
   for (const [file, text] of Object.entries(files))
-    for (const job of jobsOf(text)) for (const name of job.names) owners.set(name, [...(owners.get(name) ?? []), file]);
+    for (const job of jobsOf(text, readCallee))
+      for (const name of job.names) owners.set(name, [...(owners.get(name) ?? []), file]);
   return [...owners].filter(([, files]) => files.length > 1).map(([name, files]) => `${name}: ${files.join(", ")}`);
 }
 
@@ -381,6 +434,49 @@ describe("the required check names are never skipped", () => {
     expect(skippable(text)).toEqual([]);
   });
 
+  it.each(required)("%s calls no reusable workflow, and none of its matrix jobs has an if", (_, text) => {
+    const jobs = jobsOf(text);
+    expect(jobs.filter((job) => job.reusable).map((job) => job.id)).toEqual([]);
+    expect(jobs.filter((job) => job.matrix && canBeSkipped(job.condition, false)).map((job) => job.id)).toEqual([]);
+  });
+
+  it("names the jobs as GitHub does: a called workflow as caller / callee, a skipped matrix job as written", () => {
+    const readCallee: ReadCallee = (file) => texts[file]!;
+    const release = Object.fromEntries(jobsOf(texts["release.yml"]!, readCallee).map((job) => [job.id, job.names]));
+    expect(release["desktop-package"]).toEqual([
+      "Desktop installers / Package (windows-x64)",
+      "Desktop installers / Package (macos-arm64)",
+      "Desktop installers / Package (macos-x64)",
+    ]);
+    // `if: needs.verify.outputs.verified != 'true'` can skip this job: then its check run is the template, unexpanded.
+    expect(release["quality"]).toEqual([
+      "Release quality (ubuntu-latest)",
+      "Release quality (windows-latest)",
+      "Release quality (macos-latest)",
+      "Release quality (${{ matrix.os }})",
+    ]);
+    const unnamed = `jobs:\n  shard:\n    strategy:\n      matrix:\n        part: [a, b]\n        os: [x]\n    runs-on: x\n    steps: []\n`;
+    expect(jobsOf(unnamed)[0]!.names).toEqual(["shard (a, x)", "shard (b, x)"]);
+  });
+
+  it("refuses a name that YAML does not read as a string, which it could not compare", () => {
+    expect(() => jobsOf("jobs:\n  year:\n    name: 2024\n    runs-on: x\n    steps: []\n")).toThrow(
+      /name of job year is 2024, which YAML reads as a number/,
+    );
+  });
+
+  it("is red for a required file that calls a reusable workflow, and for a matrix job with an if", () => {
+    const calls = workflowCi.replace(
+      "\n  quality:\n",
+      "\n  called:\n    uses: ./.github/workflows/desktop-smoke.yml\n  quality:\n",
+    );
+    expect(calls).not.toBe(workflowCi);
+    expect(jobsOf(calls, (file) => texts[file]!).filter((job) => job.reusable)).toHaveLength(1);
+    const gated = workflowCi.replace("  e2e-browser:\n", "  e2e-browser:\n    if: github.event_name == 'push'\n");
+    expect(gated).not.toBe(workflowCi);
+    expect(jobsOf(gated).filter((job) => job.matrix && canBeSkipped(job.condition, false))).toHaveLength(1);
+  });
+
   it("gives every check run of every workflow file a name of its own: the sets of names are pairwise disjoint", () => {
     expect(ambiguousNames(texts)).toEqual([]);
   });
@@ -409,7 +505,7 @@ describe("the required check names are never skipped", () => {
     ],
     [
       "a required name in single quotes, with a condition that skips it, in another file",
-      named("release.yml", "name: Desktop smoke", "name: 'Storage (Node 26)'\n    if: false"),
+      named("release.yml", "name: Production dependency audit (verified commit)", "name: 'Storage (Node 26)'"),
       "Storage (Node 26): ci.yml, release.yml",
     ],
     [
