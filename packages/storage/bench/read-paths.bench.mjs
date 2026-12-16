@@ -2414,19 +2414,19 @@ try {
       advance: () => databaseFiles(root).forEach(advanceDataRevision),
       placeholders,
     });
-    const coldPairs = {};
+    const coldPairs = new Map();
     const { measured, uncounted } = await measureWork({
       cases,
       only: benchmarkCaseFilter,
       measure: async (name, run) => {
         if (!verifyCold) return measureCaseWork(caseOptions(name, run));
         const pair = await measureColdPair({ ...caseOptions(name, run), renew: renewStores });
-        coldPairs[name] = pair;
+        coldPairs.set(name, pair);
         return pair.advanced;
       },
     });
     if (verifyCold) {
-      const checked = Object.entries(coldPairs).filter(([name]) => !consumesItsData.has(name));
+      const checked = [...coldPairs].filter(([name]) => !consumesItsData.has(name));
       const differing = checked.flatMap(([name, pair]) => coldDifferences(name, pair));
       for (const line of differing) console.error(`NOT COLD ${line}`);
       console.log(
@@ -2436,7 +2436,7 @@ try {
     }
     const emitPath = valueOf("emit");
     if (emitPath) writeFileSync(emitPath, `${JSON.stringify({ fixture, cases: measured }, null, 2)}\n`);
-    if (benchmarkCaseFilter && !(benchmarkCaseFilter in cases))
+    if (benchmarkCaseFilter && !Object.hasOwn(cases, benchmarkCaseFilter))
       throw new Error(`No work case matched --case=${caseFilter}.`);
     if (uncounted.length > 0) {
       throw new Error(`The work probe could not count ${uncounted.length} statement(s):\n${uncounted.join("\n")}`);

@@ -828,6 +828,34 @@ describe("B is defined for every sequence of every ledger file", () => {
     expect(Object.getOwnPropertyDescriptor(written.ledger, "constructor")?.value).toHaveLength(1);
   });
 
+  // RT7-L5: `next[name] = ...` with the name `__proto__` sets the prototype of the table instead of an entry, so the first
+  // event of a case called `__proto__` was lost and the run still reported no refusal. The write is an own property now.
+  it("a measured case called __proto__ gets its first event as an own entry, and the table keeps its prototype", () => {
+    const measured = JSON.parse('{"__proto__": {"executions": 3, "rows": 1, "bytes": 10}}') as never;
+    expect(Object.keys(measured)).toEqual(["__proto__"]);
+    const written = updateLedger(realLedger, measured, { clock, engine: ledgerEngine, reason: "first", issue });
+    expect(written.refusals).toEqual([]);
+    expect(Object.getPrototypeOf(written.ledger)).toBe(Object.prototype);
+    expect(Object.getOwnPropertyDescriptor(written.ledger, "__proto__")?.value).toHaveLength(1);
+    // The next run finds it again: the ledger written to a file and read back holds the case, and a repeat is no move.
+    const reread = JSON.parse(JSON.stringify(written.ledger)) as Ledger;
+    expect(Object.keys(reread)).toContain("__proto__");
+    expect(updateLedger(reread, measured, { clock, engine: ledgerEngine, reason: "again", issue }).ledger).toEqual(
+      reread,
+    );
+  });
+
+  it("measureWork keeps a case called __proto__ as an own entry of what it measured", async () => {
+    const cases = JSON.parse("{}") as Record<string, () => number>;
+    Object.defineProperty(cases, "__proto__", { value: () => 7, enumerable: true, configurable: true, writable: true });
+    const { measured } = await measureWork({
+      cases,
+      measure: async (_name, caseRun) => ({ rows: Number(caseRun()) }),
+    });
+    expect(Object.keys(measured)).toEqual(["__proto__"]);
+    expect(Object.getOwnPropertyDescriptor(measured, "__proto__")?.value).toEqual({ rows: 7 });
+  });
+
   it("a key of at that is no tier above S and no size is red, where two keys could name one sequence", () => {
     const [, scale, budgets] = LEDGER_FILES;
     for (const key of ["Z", "S", "l", "05", "1e3"])

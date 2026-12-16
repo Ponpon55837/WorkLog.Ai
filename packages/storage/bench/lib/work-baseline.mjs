@@ -19,6 +19,7 @@ import {
   readLedger,
   repositoryTolerance,
   toleranceBand,
+  setOwn,
   updateLedger,
 } from "./work-gates.mjs";
 import { ledgerConflicts } from "./ledger-history.mjs";
@@ -203,7 +204,7 @@ export async function measureWork({ cases, only, measure }) {
   for (const [name, run] of Object.entries(cases)) {
     try {
       const values = await measure(name, run);
-      if (only === undefined || name === only) measured[name] = values;
+      if (only === undefined || name === only) setOwn(measured, name, values);
     } catch (error) {
       if (!isUncounted(error)) throw error;
       uncounted.push(...error.uncounted.map((item) => `${name}: ${item}`));

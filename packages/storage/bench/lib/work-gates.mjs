@@ -150,8 +150,22 @@ const isMeta = (/** @type {string} */ name) => MUST_HOLD.has(name);
  * @param {string} name
  * @returns {T | undefined}
  */
-function own(table, name) {
+export function own(table, name) {
   return Object.hasOwn(table, name) ? table[name] : undefined;
+}
+
+/**
+ * Sets the property `name` of a table keyed by case name, as an own property. `table[name] = value` with the name
+ * `__proto__` replaces the table's prototype instead and the entry is gone, without an error (RT7-L5): a case may be
+ * called `__proto__` as it may be called `constructor`, and `own` reads back what this writes.
+ * @template T
+ * @param {Record<string, T>} table
+ * @param {string} name
+ * @param {T} value
+ * @returns {void}
+ */
+export function setOwn(table, name, value) {
+  Object.defineProperty(table, name, { value, enumerable: true, configurable: true, writable: true });
 }
 
 /**
@@ -526,7 +540,7 @@ export function updateLedger(
     const written = /** @type {LedgerEvent} */ ({ ...event, issue, reason: reason?.trim() });
     if ((own(next, name) ?? []).some((held) => canonical(held) === canonical(written)))
       refusals.push(`${name}: the log has this event already; give this one its own --reason`);
-    else next[name] = [...(own(next, name) ?? []), written];
+    else setOwn(next, name, [...(own(next, name) ?? []), written]);
   };
   const recordedEngine = fold(MEASURED_WITH, ledger[MEASURED_WITH]).values;
   const engineMoves = Object.entries(engine).some(([measure, value]) => recordedEngine[measure] !== value);
