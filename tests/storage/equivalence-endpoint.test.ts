@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   COMPONENTS,
-  deliveredOf,
   deltaOf,
   COUNTED,
   NONZERO,
@@ -414,13 +413,16 @@ describe("judging one cell", () => {
     expect(judge([threw, threw], [run(a), run(a)])).toMatchObject({ reason: "error", red: true });
   });
 
-  it("lists a selector that found nothing and a result that is empty on both sides as missing evidence", () => {
+  it("lists a selector that found nothing as missing evidence, and two empty answers as compared without a hit", () => {
     const skipped = { skipped: true };
     expect(judge([skipped, skipped], [skipped, skipped])).toMatchObject({ state: "pending", reason: "no_data" });
-    expect(judge([run(a, []), run(a, [])], [run(a, []), run(a, [])])).toMatchObject({ reason: "empty" });
-    // Both empty while the truth holds the row: both missed it, and what each spent to miss it is compared.
-    const missed = pair({ both_missed: 1, marker_added: 1 });
-    expect(judge([run(a, []), run(a, [])], [run(a, []), run(a, [])], missed)).toMatchObject({ state: "compared" });
+    // Two empty answers are the same scope: compared, with no hit, so they prove no Down.
+    expect(judge([run(a, []), run(a, [])], [run(a, []), run(a, [])])).toMatchObject({
+      state: "compared",
+      direction: "same",
+      hit: false,
+    });
+    expect(judge([run(a), run(a)], [run(a), run(a)])).toMatchObject({ state: "compared", hit: true });
   });
 
   // The bound on an Up was removed (RT2 M4, the advisor's review): one measurement per build cannot separate the fixed cost
@@ -563,108 +565,49 @@ describe("the grid", () => {
     expect(grid.red).toBe(1);
     expect(grid.rows.find((row) => row.name === "two" && row.tier === "S")?.cell).toMatchObject({ reason: "missing" });
   });
-
-  it("counts a Down as proven only when two tiers deliver it and one of them is the appliesTo window (W)", () => {
-    const down = (tier: string, name: string, delivered = true) => ({
-      name,
-      tier,
-      cell: { ...compared, direction: "down", delivered } as const,
-    });
-    const rows = [
-      down("W", "both"),
-      down("S", "both"),
-      down("W", "one tier"),
-      down("S", "no window"),
-      down("M", "no window"),
-      down("W", "no truth", false),
-      down("S", "no truth"),
-    ];
-    expect(unprovenDowns({ rows }).sort()).toEqual(["no truth", "no window", "one tier"]);
-  });
-
-  it("does not prove a Down from a tier where both builds missed the truth row (RT H1: W both_missed + S equal)", () => {
-    const truth = { ids: ["k"] };
-    const missedBoth = deliveredOf({
-      truth,
-      candidate: { ids: [] },
-      counts: { both_missed: 1, marker_added: 1 },
-      ledgerOk: true,
-    });
-    expect(missedBoth).toBe(false);
-    const rows = [
-      { name: "appliesTo", tier: "W", cell: { ...compared, direction: "down", delivered: missedBoth } as const },
-      { name: "appliesTo", tier: "S", cell: { ...compared, direction: "down", delivered: true } as const },
-    ];
-    expect(unprovenDowns({ rows })).toEqual(["appliesTo"]);
-  });
 });
 
-describe("delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0 ∧ judge.ok (boundary table)", () => {
-  const table: Array<
-    [string, { truth?: string[]; candidate: string[]; counts?: Record<string, number>; ledgerOk?: boolean }, boolean]
-  > = [
-    [
-      "the ledger does not allow what the cell found (RT3 M1: old_dropped where the exact is {})",
-      { truth: ["a"], candidate: ["a"], counts: { old_dropped: 1 }, ledgerOk: false },
-      false,
-    ],
-    ["no truth at all", { truth: undefined, candidate: ["a"] }, false],
-    ["empty truth", { truth: [], candidate: ["a"] }, false],
-    [
-      "both sides missed the only truth row (d = n)",
-      { truth: ["k"], candidate: [], counts: { both_missed: 1 } },
-      false,
-    ],
-    [
-      "the candidate dropped a row the anchor had",
-      { truth: ["a", "b"], candidate: ["a"], counts: { new_dropped: 1 } },
-      false,
-    ],
-    [
-      "the candidate hit one row and both missed another",
-      { truth: ["a", "b"], candidate: ["a"], counts: { both_missed: 1 } },
-      false,
-    ],
-    ["the candidate returned only rows outside the truth", { truth: ["a"], candidate: ["x"] }, false],
-    ["a single row, hit", { truth: ["a"], candidate: ["a"] }, true],
-    [
-      "the anchor had extra rows (old_extra), the candidate hit all of the truth",
-      { truth: ["a"], candidate: ["a"], counts: { old_extra: 99 } },
-      true,
-    ],
-    [
-      "very large work does not matter, only rows",
-      { truth: ["a", "b"], candidate: ["a", "b", "c"], counts: { old_dropped: 1 } },
-      true,
-    ],
-  ];
-  for (const [name, input, expected] of table)
-    it(name, () => {
-      expect(
-        deliveredOf({
-          truth: input.truth === undefined ? undefined : { ids: input.truth },
-          candidate: { ids: input.candidate },
-          counts: input.counts ?? {},
-          ledgerOk: input.ledgerOk ?? true,
-        }),
-      ).toBe(expected);
-    });
-
-  it("is put on a judged cell: W both_missed is compared but not delivered", () => {
-    const v = { executions: 50, rows: 10 };
-    const run = (vector: Record<string, number>) => ({
-      vector,
-      projection: { ids: [] as string[] },
-      leaves: [] as string[],
-      truth: { ids: ["k"] },
-    });
-    const cell = judgeCell({
-      anchor: [run(v), run(v)],
-      candidate: [run({ executions: 5, rows: 1 }), run({ executions: 5, rows: 1 })],
-      classifyPair: () => ({ counts: { both_missed: 1, marker_added: 1 }, problems: [] }),
-    });
-    expect(cell).toMatchObject({ state: "compared", direction: "down", delivered: false });
+describe("Down proven ⇔ |{t : compared_t ∧ hit_t}| ≥ 2 (boundary table)", () => {
+  type Row = Parameters<typeof unprovenDowns>[0]["rows"][number];
+  const row = (tier: string, name: string, extra: Record<string, unknown> = {}): Row => ({
+    name,
+    tier,
+    cell: { state: "compared", reason: "none", red: false, direction: "down", hit: true, ...extra } as Row["cell"],
   });
+  const table: Array<[string, Row[], string[]]> = [
+    ["two tiers hit", [row("W", "c"), row("S", "c")], []],
+    ["one tier only (a run of one tier)", [row("W", "c")], ["c"]],
+    ["the same tier twice is one tier", [row("S", "c"), row("S", "c")], ["c"]],
+    ["S and M prove it without W", [row("S", "c"), row("M", "c")], []],
+    ["one tier has no hit (two empty answers)", [row("W", "c", { hit: false }), row("S", "c")], ["c"]],
+    ["one tier's answers differ", [row("W", "c", { state: "no_equivalent", hit: undefined }), row("S", "c")], ["c"]],
+    [
+      "one tier failed the ledger's judgement (red, not compared)",
+      [row("W", "c", { state: "pending", reason: "result", red: true, hit: undefined }), row("S", "c")],
+      ["c"],
+    ],
+    [
+      "one tier was never measured (pending)",
+      [row("W", "c", { state: "pending", reason: "missing", red: true, hit: undefined }), row("S", "c")],
+      ["c"],
+    ],
+    [
+      "both_missed on W is accepted: the hit stands",
+      [row("W", "c", { counts: { both_missed: 1 } }), row("S", "c")],
+      [],
+    ],
+    ["a mixed counts as a Down", [row("W", "c", { direction: "mixed" }), row("S", "c", { direction: "up" })], []],
+    [
+      "a case with no Down needs no proof",
+      [row("W", "c", { direction: "same" }), row("S", "c", { direction: "up" })],
+      [],
+    ],
+    ["each case on its own", [row("W", "a"), row("S", "a"), row("W", "b")], ["b"]],
+  ];
+  for (const [name, rows, expected] of table)
+    it(name, () => {
+      expect(unprovenDowns({ rows })).toEqual(expected);
+    });
 });
 
 describe("the projection is what the window read (info(projection) ⊆ info(window))", () => {
@@ -902,13 +845,13 @@ describe("the fields of an answer are a report: A \\ H is listed on the cell and
     expect(cellOf(["m id"], ["m id"])).toMatchObject({ state: "compared", direction: "same", lacks: [] });
   });
 
-  it("two empty answers have nothing to lack and stay missing evidence (empty)", () => {
+  it("two empty answers have nothing to lack and are compared without a hit", () => {
     const cell = judgeCell({
       anchor: [{ ...run([], v, []) }, { ...run([], v, []) }],
       candidate: [{ ...run([], v, []) }, { ...run([], v, []) }],
       classifyPair: () => ({ counts: {}, problems: [] }),
     });
-    expect(cell).toMatchObject({ state: "pending", reason: "empty", red: false });
+    expect(cell).toMatchObject({ state: "compared", hit: false, lacks: [], red: false });
   });
 
   it("a field the anchor has as null is listed when the candidate drops it, and not when the candidate keeps it", () => {
@@ -981,16 +924,16 @@ describe("the ledger's judgement is the endpoint's own (RT3 M1)", () => {
     expect(cell.gap).toBe("count:marker_added:0:1");
   });
 
-  it("an old_dropped the ledger does not allow (exact S is {}) is red and does not deliver", () => {
+  it("an old_dropped the ledger does not allow (exact S is {}) is red and has no hit", () => {
     const cell = cellWith({ old_dropped: 1 }, { exact: { S: {} } }, "S");
     expect(cell).toMatchObject({ state: "pending", reason: "result", red: true });
-    expect(cell.delivered).toBeUndefined();
+    expect(cell.hit).toBeUndefined();
   });
 
-  it("the count the ledger lists is passed and delivers; a count that is missing is red too", () => {
+  it("the count the ledger lists is passed and compared; a count that is missing is red too", () => {
     expect(cellWith({ old_dropped: 1 }, { exact: { S: { old_dropped: 1 } } }, "S")).toMatchObject({
       state: "compared",
-      delivered: true,
+      hit: true,
     });
     expect(cellWith({}, { exact: { S: { old_dropped: 1 } } }, "S")).toMatchObject({ reason: "result", red: true });
   });

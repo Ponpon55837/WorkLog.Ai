@@ -601,6 +601,11 @@ function printEndpointTier({ rows, tally }, tier) {
       console.log(
         `  ${name}: the candidate's answer lacks ${cell.lacks.length} field(s) of the anchor's${["down", "mixed"].includes(cell.direction ?? "") ? " (its drop in work may come from the fields it no longer returns)" : ""}: ${cell.lacks.join(", ")}`,
       );
+    // The appliesTo window tail: a row of the truth that both builds missed is accepted as #612's staged behaviour, per cell.
+    if (cell.state === "compared" && (cell.counts?.both_missed ?? 0) > 0)
+      console.log(
+        `  ${name}: ${cell.counts?.both_missed} row(s) of the independent truth were missed by both builds (accepted as #612's staged behaviour, the ruling of 2026-12-16)`,
+      );
     // Two builds that answered different rows: no direction, but what the ledger's classification found is listed.
     if (cell.reason === "answers_differ" && cell.counts)
       console.log(
@@ -663,9 +668,7 @@ async function runEndpoint(baseRoot) {
   }
   const unproven = unprovenDowns({ rows: grids });
   for (const name of unproven)
-    console.log(
-      `  ${name}: a Down that fewer than two tiers deliver against an independent truth, or that the appliesTo window (W) does not`,
-    );
+    console.log(`  ${name}: a Down that fewer than two tiers prove (a compared cell whose answer holds a row)`);
   for (const { need, count } of gapsOf())
     console.log(
       `  evidence to supply, no fixture: ${need} (${count} case${count === 1 ? "" : "s"} of the read-paths baseline)`,

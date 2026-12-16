@@ -48,7 +48,6 @@ export const REASONS = [
   "unstable",
   "error",
   "result",
-  "empty",
   "write_path",
   "missing",
 ];
@@ -320,23 +319,6 @@ export function upReasonOf({ delta }) {
 }
 
 /**
- * Whether a cell delivered: the case has an independent truth that holds a row, the candidate's own window returned at least
- * one of those rows, no row of the truth was missed by both sides or dropped by the candidate, and the cell passed the
- * ledger's judgement:
- * delivered ⇔ |truth| > 0 ∧ |ids_h ∩ truth| > 0 ∧ new_dropped = 0 ∧ both_missed = 0 ∧ judge.ok.
- * The projection is the window's answer and nothing else (child.mjs, `windowed`), so a row that only a read after the window
- * could tell is not a hit.
- * @param {{ truth: { ids: string[] } | undefined, candidate: { ids: string[] }, counts: Record<string, number>, ledgerOk: boolean }} input
- * @returns {boolean}
- */
-export function deliveredOf({ truth, candidate, counts, ledgerOk }) {
-  if (!truth || truth.ids.length === 0 || !ledgerOk) return false;
-  const wanted = new Set(truth.ids);
-  const hits = candidate.ids.filter((id) => wanted.has(id)).length;
-  return hits > 0 && (counts.new_dropped ?? 0) === 0 && (counts.both_missed ?? 0) === 0;
-}
-
-/**
  * @typedef {object} Cell
  * @property {"compared" | "no_equivalent" | "excluded" | "pending"} state
  * @property {string} reason
@@ -351,7 +333,7 @@ export function deliveredOf({ truth, candidate, counts, ledgerOk }) {
  * @property {{ anchor: boolean, candidate: boolean }} [open] a side's last answer still said more follows
  * @property {{ anchor: number, candidate: number }} [wallMs]
  * @property {Record<string, number>} [counts]
- * @property {boolean} [delivered] the candidate returned a row of the independent truth, and neither side missed one
+ * @property {boolean} [hit] the answer holds a row (the same rows on both builds): the layer has a hit
  * @property {string[]} [lacks] the fields the anchor's answer has that the candidate's does not (a report, not a gate)
  */
 
@@ -417,11 +399,6 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
     !sameScope({ ids: a1.projection.ids, open: a1.open === true }, { ids: h1.projection.ids, open: h1.open === true })
   )
     return { ...cell("no_equivalent", "answers_differ"), ...shared };
-  // Two empty answers prove nothing, unless the truth holds the row and both missed it (the appliesTo window tail): then
-  // what each build spent to miss it is the evidence.
-  const missedBoth = (counts.both_missed ?? 0) + (counts.marker_added ?? 0) > 0;
-  if (a1.projection.ids.length === 0 && h1.projection.ids.length === 0 && !missedBoth)
-    return { ...cell("pending", "empty"), counts };
   const delta = deltaOf(anchorVector, candidateVector);
   const values = COMPONENTS.flatMap((name) => delta[name] ?? []);
   const down = values.some((value) => value < 0);
@@ -429,7 +406,7 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
   return {
     ...cell("compared", "none"),
     ...shared,
-    delivered: deliveredOf({ truth: a1.truth, candidate: h1.projection, counts, ledgerOk: true }),
+    hit: h1.projection.ids.length > 0,
     direction: down && up ? "mixed" : down ? "down" : up ? "up" : "same",
     delta,
     upReason: upReasonOf({ delta }),
@@ -457,13 +434,13 @@ export function gridOf({ cases, tiers, cells }) {
   return { rows, red: rows.filter((row) => row.cell.red).length, tally };
 }
 
-/** The tier that holds the appliesTo window tail (`appliesToKnowledge` 2,001), the fixture the ruling names. */
-export const WINDOW_TIER = "W";
-
 /**
- * A Down is proven when at least two fixtures (tiers) delivered it and one of them is the appliesTo window (tier W):
- * |{t : delivered_t}| ≥ 2 ∧ W ∈ {t : delivered_t}. Two empty answers, a row both sides missed and a result the candidate
- * must not give all fail `delivered`, so they never prove a drop in work.
+ * A Down is proven when the cell is compared (the same rows and completeness on both builds), the ledger's judgement passed
+ * (a cell that failed it is red and not compared) and at least two tiers hit:
+ * proven(case) ⇔ |{t : compared_t ∧ hit_t}| ≥ 2, where hit_t ⇔ the answer holds a row. The rows are the anchor's as well,
+ * so 1.7.33 is the reference and no independent truth is asked for (the ruling, question 2). Two empty answers, a read whose
+ * answers differ and a result the candidate must not give have no hit. A row of the truth that both builds missed (the
+ * appliesTo window tail) does not take the hit away: the report notes it on its cell.
  * @param {{ rows: Array<{ name: string, tier: string, cell: Cell }> }} input
  * @returns {string[]} the cases with a Down (or a mixed) that this does not prove
  */
@@ -473,10 +450,8 @@ export function unprovenDowns({ rows }) {
   );
   return [...names].filter((name) => {
     const tiers = new Set(
-      rows
-        .filter((row) => row.name === name && row.cell.state === "compared" && row.cell.delivered)
-        .map((row) => row.tier),
+      rows.filter((row) => row.name === name && row.cell.state === "compared" && row.cell.hit).map((row) => row.tier),
     );
-    return tiers.size < 2 || !tiers.has(WINDOW_TIER);
+    return tiers.size < 2;
   });
 }
