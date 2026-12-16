@@ -290,7 +290,8 @@ const ASSET_EXTENSION = /\.(?:json|css|scss|svg|png|jpe?g|ico|node|wasm|md|txt|h
  * nothing}, every load a→b, wherever in a it stands, satisfies
  *   b ∈ E ⇒ a ∈ E ∨ (a, b) ∈ Launch,
  * the declared set, so `launches` equals Launch. A load whose argument is not a literal (`computed`) is a set that is declared too.
- * Every specifier that is a relative path or a workspace package's name must name a tracked file or an asset (`unresolved`).
+ * Every specifier that is a relative path or a workspace package's name must name a tracked file or an asset (`unresolved`); a
+ * stem that names two source files (`e.mjs` and `e.ts`) names none, so it is unresolved too.
  * The files are the sources and the `package.json` of the workspace packages, which say which file a package name is.
  * Each file's facts are read once (`moduleFacts` is memoized by path).
  * `isScript` says which files can be in E (not tests, type declarations, components).
@@ -303,8 +304,8 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
   const packages = workspacePackages(new Map([...files].filter(([file]) => /(?:^|\/)package\.json$/.test(file))));
   const facts = new Map([...sources].map(([file, text]) => [file, moduleFacts(file, text)] as const));
   const bySuffix = new Map<string, string[]>();
-  for (const file of sources.keys()) {
-    if (!SOURCE_EXTENSION.test(file)) continue;
+  const indexed = new Set([...sources.keys()].filter((file) => SOURCE_EXTENSION.test(file)));
+  for (const file of indexed) {
     const segments = withoutExtension(file).split("/");
     for (let start = 0; start < segments.length; start++) {
       const suffix = segments.slice(start).join("/");
@@ -312,7 +313,7 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
     }
   }
   // The longest tail of the target that names a file: the path itself, else without a layout prefix (`libexec/`, `server/`),
-  // `dist/` read as `src/`. A tail that names several files and none of them exactly is ambiguous and names none.
+  // `dist/` read as `src/`. A tail that names several files and none of them exactly is ambiguous and names none; a path with its extension that is a source file names it first.
   const lookup = (stem: string): string | undefined => {
     const segments = stem.split("/");
     for (let start = 0; start < segments.length; start++) {
@@ -338,7 +339,7 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
         posix.join(entry.directory, file),
       );
     }
-    const found = paths.flatMap((path) => lookup(withoutExtension(path)) ?? []);
+    const found = paths.flatMap((path) => (indexed.has(path) ? [path] : (lookup(withoutExtension(path)) ?? [])));
     return { paths, found };
   };
 
@@ -352,7 +353,7 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
       const targets = targetsOf(from, specifier);
       if (!targets) continue;
       for (const to of new Set(targets.found)) if (to !== from) edges.push({ from, to });
-      const named = targets.paths.some((path) => files.has(path) || ASSET_EXTENSION.test(path));
+      const named = targets.paths.some((path) => (files.has(path) && !indexed.has(path)) || ASSET_EXTENSION.test(path));
       if (targets.found.length === 0 && !named) unresolved.push({ from, specifier });
     }
   return {

@@ -404,6 +404,23 @@ describe("the load graph resolves every load, or says it did not", () => {
     ]);
   });
 
+  // RT12-L2: a stem that names two source files names neither; it is unresolved, not silently no edge. A path with its extension
+  // that names one of them is exact.
+  it("reports a stem that names two source files, and takes the exact path of one of them", () => {
+    const both = {
+      "scripts/e.mjs": `console.log("started");`,
+      "scripts/e.ts": `console.log("started too");`,
+    };
+    const load = (specifier: string) =>
+      graphOf({ ...both, "lib/library.ts": `import "${specifier}";\nexport const x = 1;` });
+    for (const specifier of ["../scripts/e", "../scripts/e.js"]) {
+      expect(load(specifier).unresolved, specifier).toEqual([{ from: "lib/library.ts", specifier }]);
+      expect(load(specifier).edges, specifier).toEqual([]);
+    }
+    expect(load("../scripts/e.mjs").edges).toEqual([{ from: "lib/library.ts", to: "scripts/e.mjs" }]);
+    expect(load("../scripts/e.mjs").unresolved).toEqual([]);
+  });
+
   it("does not report an asset, an external package or a path that is only a directory part", () => {
     const text = `import "./data.json";\nimport "node:fs";\nimport "typescript";\nexport const x = await import(resolve(dir, "../..", name));`;
     expect(graphOf({ ...files, "lib/library.ts": text }).unresolved).toEqual([]);
