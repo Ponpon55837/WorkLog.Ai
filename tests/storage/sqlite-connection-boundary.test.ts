@@ -3,7 +3,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { COMPUTED_LOADS } from "../helpers/load-declarations.js";
+import { COMPUTED_LOADS, isProductSource, loadPointKey } from "../helpers/load-declarations.js";
 import { moduleFacts } from "../helpers/module-loads.js";
 
 /*
@@ -161,20 +161,19 @@ function useViolation(reference: ts.Identifier, binding: Binding, role: Role): s
 
 /*
  * Module loads whose specifier is computed at run time cannot be read by this check, so `import()`, `require()` and a
- * `createRequire(...)` loader must name a literal everywhere but in the files declared in COMPUTED_LOADS (the table shared with
- * tests/scripts/thin-entry-imports.test.ts, which has the rows of the other scope); the files that do compute one equal the
- * declared rows of this scope. Whether a load computes its name is read by one detector, `moduleFacts` of the load graph.
+ * `createRequire(...)` loader must name a literal everywhere but at the load points declared in COMPUTED_LOADS (the table shared
+ * with tests/scripts/thin-entry-imports.test.ts, which has the rows of the other scope); the load points that do compute one,
+ * (file, argument), equal the declared rows of this scope. Whether a load computes its name is read by one detector, `moduleFacts` of the load graph.
  */
-const isProductSource = (file: string): boolean => /^(?:packages|apps)\/[^/]+\/src\//.test(file);
-
 export function boundaryViolations(file: string, text: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
   const role = ROLES.get(file);
   const problems: string[] = [];
   const line = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const bindings: Binding[] = [];
-  if (!COMPUTED_LOADS.has(file) && moduleFacts(file, text).computesLoads)
-    problems.push(`${file} loads a module by a computed name`);
+  for (const argument of moduleFacts(file, text).computed)
+    if (!COMPUTED_LOADS.some((row) => loadPointKey(row) === loadPointKey({ file, argument })))
+      problems.push(`${file} loads a module by a computed name: ${argument}`);
   walk(source, (node) => {
     if (ts.isIdentifier(node) && node.text === "getBuiltinModule")
       problems.push(`${file}:${line(node)} getBuiltinModule`);
@@ -241,8 +240,16 @@ describe("SQLite connection boundary", () => {
   it("computes a module load in exactly the product source files declared for it", () => {
     const computing = productSourceFiles()
       .map((path) => relative(repositoryRoot, path).split(sep).join("/"))
-      .filter((file) => moduleFacts(file, readFileSync(join(repositoryRoot, file), "utf8")).computesLoads);
-    expect(computing.sort()).toEqual([...COMPUTED_LOADS.keys()].filter(isProductSource).sort());
+      .flatMap((file) =>
+        moduleFacts(file, readFileSync(join(repositoryRoot, file), "utf8")).computed.map((argument) =>
+          loadPointKey({ file, argument }),
+        ),
+      );
+    expect(computing.sort()).toEqual(
+      COMPUTED_LOADS.filter((row) => isProductSource(row.file))
+        .map(loadPointKey)
+        .sort(),
+    );
   });
 
   // #659 M-r2 X9: the name lock file is made and opened by SQLite only and never removed, so product source names it
@@ -453,7 +460,16 @@ describe("SQLite connection boundary", () => {
     const file = "packages/storage/src/zz-probe.ts";
     const refused = boundaryViolations(file, text).some((problem) => problem.includes("computed name"));
     expect(refused).toBe(computed);
-    expect(moduleFacts(file, text).computesLoads).toBe(refused);
+    expect(moduleFacts(file, text).computed.length > 0).toBe(refused);
+  });
+
+  // RT12-M1: a row declares one load point; a second computed load in the same file is not covered by it.
+  it("refuses a second computed load in a file that has a declared one", () => {
+    const declared = "packages/desktop-core/src/runtime/launcher-entry.ts";
+    expect(boundaryViolations(declared, `export const a = () => import(url);`)).toEqual([]);
+    expect(
+      boundaryViolations(declared, `export const a = () => import(url);\nexport const b = () => import(other);`),
+    ).toEqual([`${declared} loads a module by a computed name: other`]);
   });
 
   it("accepts type-only imports and the listed shapes", () => {

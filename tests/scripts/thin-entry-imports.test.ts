@@ -2,7 +2,7 @@
 // the importer (RT5-L2/L3, RT6-L2, RT7-L4). Every set here is a formula over the syntax trees and a declared set it must equal:
 //   E = a script ∧ ¬export          the files that run on load. Such a file exports nothing, so nothing can use it but by running it.
 //   {(a, b) : b ∈ E ∧ a ∉ E} = Launch      over every load a→b, wherever in a it stands
-//   {a ∈ scripts ∖ E : a has a load whose argument is not a literal} = Computed
+//   {(a, argument) : a ∈ scripts ∖ E, a has a load whose argument is not a literal} = Computed   (one row per load point)
 //   {a specifier that names no tracked file and no asset} = Unresolved
 // A load is a static import or re-export, import(), require(), createRequire, a package name of the workspace, and a literal path
 // built by new URL(…, import.meta.url) or pathToFileURL(…) inside one of them; dist/X.js is src/X.ts, and a packaged layout
@@ -14,7 +14,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { COMPUTED_LOADS, LAUNCHES, UNRESOLVED_LOADS } from "../helpers/load-declarations.ts";
+import {
+  COMPUTED_LOADS,
+  LAUNCHES,
+  UNRESOLVED_LOADS,
+  isProductSource,
+  loadPointKey,
+} from "../helpers/load-declarations.ts";
 import { codeOf, loadGraph, moduleFacts, type LoadEdge } from "../helpers/module-loads.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -113,10 +119,17 @@ describe("thin entries", () => {
     expect(runOnLoad).not.toContain("apps/server/src/standalone-cli.ts");
   });
 
-  it("have the files with a computed load that were declared: scripts that are not entries, each with its reason", () => {
-    const inScope = [...COMPUTED_LOADS.keys()].filter((file) => isScript(file) && !runOnLoad.includes(file));
-    expect(graph.computed).toEqual(inScope.sort());
-    for (const [file, why] of COMPUTED_LOADS) expect(why.length, file).toBeGreaterThan(20);
+  it("have the computed loads that were declared, each by its place: {(a, argument)} over scripts that are not entries", () => {
+    const inScope = COMPUTED_LOADS.filter((row) => isScript(row.file) && !runOnLoad.includes(row.file));
+    expect(graph.computed.map(loadPointKey).sort()).toEqual(inScope.map(loadPointKey).sort());
+    for (const row of COMPUTED_LOADS) expect(row.why.length, loadPointKey(row)).toBeGreaterThan(20);
+  });
+
+  it("have no declared computed load outside every scope: a row that no test reads could never fail", () => {
+    const unread = COMPUTED_LOADS.filter(
+      (row) => !isProductSource(row.file) && !(isScript(row.file) && !runOnLoad.includes(row.file)),
+    );
+    expect(unread.map(loadPointKey)).toEqual([]);
   });
 
   it("name every relative specifier and workspace package name: the unresolved are the declared ones", () => {
@@ -270,7 +283,34 @@ describe("the load invariant", () => {
 
   it.each(notLiteral)("lists a script that is not an entry and loads %s, wherever it stands", (_name, setup, load) => {
     for (const body of [`export const x = await ${load};`, `export const run = () => ${load};`])
-      expect(graphOf({ ...entry, "lib/library.ts": `${setup}${body}` }).computed, body).toEqual(["lib/library.ts"]);
+      expect(
+        graphOf({ ...entry, "lib/library.ts": `${setup}${body}` }).computed.map((point) => point.file),
+        body,
+      ).toEqual(["lib/library.ts"]);
+  });
+
+  // RT12-M1: the declared unit is the load point (file, argument as written), not the file.
+  it("lists each computed load of a file by its argument, whitespace collapsed", () => {
+    const text = `export const a = () => import(first);\nexport const b = () => import(\n  join(directory,\n    second),\n);\nexport const c = () => require();`;
+    expect(graphOf({ ...entry, "lib/library.ts": text }).computed).toEqual([
+      { file: "lib/library.ts", argument: "first" },
+      { file: "lib/library.ts", argument: "join(directory, second)" },
+      { file: "lib/library.ts", argument: "" },
+    ]);
+  });
+
+  it("goes red when a file that is declared gets one more computed load (the red team's check-work-baseline probe)", () => {
+    const file = "scripts/check-work-baseline.mjs";
+    const declared = COMPUTED_LOADS.filter((row) => row.file === file).map(loadPointKey);
+    expect(declared).toHaveLength(3);
+    const added = `await import(pathToFileURL(resolve(root, "scripts/dashboard.mjs")).href);\n`;
+    const changed = loadGraph(new Map([...repository, [file, `${repository.get(file)}\n${added}`]]), isScript);
+    const computed = changed.computed.filter((point) => point.file === file).map(loadPointKey);
+    expect(computed).toHaveLength(4);
+    expect(computed.sort()).not.toEqual([...declared].sort());
+    expect(computed).toContain(
+      loadPointKey({ file, argument: 'pathToFileURL(resolve(root, "scripts/dashboard.mjs")).href' }),
+    );
   });
 
   it.each(notLiteral)("does not list an entry, a test or a fixture that loads %s", (_name, setup, load) => {
@@ -456,7 +496,7 @@ describe("the facts of a file are read from the syntax tree", () => {
   it("takes a mention of a load or an export in a comment or a string for neither", () => {
     expect(moduleFacts("scripts/a.mjs", `// export const x = 1; import("./b.mjs")\nconsole.log(1);`)).toEqual({
       exportsSomething: false,
-      computesLoads: false,
+      computed: [],
       loads: [],
     });
     expect(

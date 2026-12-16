@@ -7,8 +7,11 @@ import ts from "typescript";
 export interface ModuleFacts {
   /** Any export declaration or exported statement, type-only ones included: a file that exports is a library. */
   exportsSomething: boolean;
-  /** Some `import()`, `require()`, `module.require()` or `createRequire` function load whose argument is not a string literal. */
-  computesLoads: boolean;
+  /**
+   * The argument, as written (whitespace collapsed), of every load whose argument is not a string literal: a load point is
+   * (file, this text). `""` is a load with no argument.
+   */
+  computed: string[];
   /**
    * Every specifier the file loads, by a static import or re-export, `import()`, `require()` or a `createRequire` function: the
    * literal, or the relative literals inside `new URL("<literal>", import.meta.url)`, `pathToFileURL(resolve(dir, "<literal>"))`
@@ -163,7 +166,7 @@ export function moduleFacts(file: string, text: string): ModuleFacts {
 }
 
 function readFacts(file: string, text: string): ModuleFacts {
-  const facts: ModuleFacts = { exportsSomething: false, computesLoads: false, loads: [] };
+  const facts: ModuleFacts = { exportsSomething: false, computed: [], loads: [] };
   for (const source of sourceFilesOf(file, text)) {
     const constants = constantInitializers(source);
     const creators = createRequireNames(source);
@@ -200,7 +203,8 @@ function readFacts(file: string, text: string): ModuleFacts {
           (ts.isPropertyAccessExpression(callee) && LOADER_METHODS.has(callee.name.text)) ||
           isCreateRequireCall(callee, creators);
         const argument = node.arguments[0];
-        if (loads && (!argument || !isStringLike(argument))) facts.computesLoads = true;
+        if (loads && (!argument || !isStringLike(argument)))
+          facts.computed.push(argument ? argument.getText(source).replace(/\s+/g, " ") : "");
         if (loads && argument) facts.loads.push(...literalPaths(argument, constants));
       }
       ts.forEachChild(node, visit);
@@ -217,6 +221,13 @@ export interface LoadEdge {
   to: string;
 }
 
+/** A load whose argument is not a string literal, at one place in one file: the unit a declaration names. */
+export interface ComputedLoad {
+  file: string;
+  /** The argument as written, whitespace collapsed. */
+  argument: string;
+}
+
 export interface UnresolvedLoad {
   from: string;
   specifier: string;
@@ -228,8 +239,8 @@ export interface LoadGraph {
   edges: LoadEdge[];
   /** {(a, b) : b ∈ E ∧ a ∉ E}: the loads that start a program inside a file that is not one. */
   launches: LoadEdge[];
-  /** {a ∈ scripts ∖ E : a has a load whose argument is not a string literal}. */
-  computed: string[];
+  /** {(a, argument) : a ∈ scripts ∖ E, a has a load whose argument is not a string literal, written `argument`}. */
+  computed: ComputedLoad[];
   /** Relative specifiers, and names of workspace packages, that name no tracked file and no asset. */
   unresolved: UnresolvedLoad[];
 }
@@ -293,7 +304,6 @@ const ASSET_EXTENSION = /\.(?:json|css|scss|svg|png|jpe?g|ico|node|wasm|md|txt|h
  * Every specifier that is a relative path or a workspace package's name must name a tracked file or an asset (`unresolved`); a
  * stem that names two source files (`e.mjs` and `e.ts`) names none, so it is unresolved too.
  * The files are the sources and the `package.json` of the workspace packages, which say which file a package name is.
- * Each file's facts are read once (`moduleFacts` is memoized by path).
  * `isScript` says which files can be in E (not tests, type declarations, components).
  * A target is looked up by its path tails in a hash of the tracked files' paths without extension: `dist/X.js` is X's source under
  * `src/`, and a packaged layout (`libexec/`, `server/`) is a prefix the tails drop. Cost: one parse per file and one walk, then
@@ -360,7 +370,9 @@ export function loadGraph(files: ReadonlyMap<string, string>, isScript: (file: s
     runOnLoad,
     edges,
     launches: edges.filter((edge) => running.has(edge.to) && !running.has(edge.from)),
-    computed: scripts.filter((file) => !running.has(file) && facts.get(file)?.computesLoads).sort(),
+    computed: scripts
+      .filter((file) => !running.has(file))
+      .flatMap((file) => (facts.get(file)?.computed ?? []).map((argument) => ({ file, argument }))),
     unresolved,
   };
 }

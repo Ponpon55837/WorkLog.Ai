@@ -12,38 +12,95 @@ export const LAUNCHES: ReadonlyArray<{ from: string; to: string; why: string }> 
 ];
 
 /**
- * Computed: the files with a module load whose argument is not a string literal (`import(name)`, a path joined at run time),
- * which a check that reads literals cannot judge. Each test reads the rows inside its own scope: the product source files
- * (`packages/*\/src`, `apps/*\/src`) for the connection boundary, the scripts that are not entries for the load graph.
+ * Computed: the module loads whose argument is not a string literal (`import(name)`, a path joined at run time), which a check
+ * that reads literals cannot judge. A row is one load point, (file, the argument as written with whitespace collapsed), so a
+ * second computed load in a declared file is a new row, not covered by the first. Each test reads the rows inside its own scope:
+ * the product source files (`isProductSource`) for the connection boundary, the scripts that are not entries for the load graph;
+ * every row must be in one of the two, or it could never fail.
  */
-export const COMPUTED_LOADS: ReadonlyMap<string, string> = new Map([
-  [
-    "packages/desktop-core/src/runtime/launcher-entry.ts",
-    "importModule(url) loads the runtime bundle the launcher resolved inside its own installation",
-  ],
-  [
-    "apps/server/src/standalone-cli.ts",
-    "loads the sibling MCP bundle by a URL relative to import.meta.url (the edge itself is the Launch row)",
-  ],
-  ["apps/desktop/electron-builder.config.mjs", "reads the desktop package.json by a path joined from its directory"],
-  [
-    "packages/storage/bench/equivalence/format-check.mjs",
-    "loads the storage build of the checkout under test, a path given at run time",
-  ],
-  [
-    "packages/storage/bench/lib/synthetic-scale.mjs",
-    "loads the storage build of the checkout under test, a path given at run time",
-  ],
-  [
-    "packages/storage/bench/lib/synthetic-window.mjs",
-    "loads the storage build of the checkout under test, a path given at run time",
-  ],
-  ["scripts/bootstrap-core.mjs", "loads the built user-service from the repository root, a path joined at run time"],
-  ["scripts/build-standalone.mjs", "loads built runtime helpers from a scratch directory it writes"],
-  ["scripts/check-sqlite-version.mjs", "loads the built sqlite-version helper from the repository root"],
-  ["scripts/check-work-baseline.mjs", "loads the bench libraries from the bench directory, paths joined at run time"],
-  ["scripts/runtime-build-finalizer.mjs", "loads the built runtime helpers from the root of the build it finalizes"],
-]);
+export const COMPUTED_LOADS: ReadonlyArray<{ file: string; argument: string; why: string }> = [
+  {
+    file: "packages/desktop-core/src/runtime/launcher-entry.ts",
+    argument: "url",
+    why: "importModule(url) loads the runtime bundle the launcher resolved inside its own installation",
+  },
+  {
+    file: "apps/server/src/standalone-cli.ts",
+    argument: 'new URL("../../mcp/dist/index.js", import.meta.url).href',
+    why: "loads the sibling MCP bundle by a URL relative to import.meta.url (the edge itself is the Launch row)",
+  },
+  {
+    file: "apps/desktop/electron-builder.config.mjs",
+    argument: 'join(desktopDirectory, "package.json")',
+    why: "reads the desktop package.json by a path joined from its directory",
+  },
+  {
+    file: "packages/storage/bench/equivalence/format-check.mjs",
+    argument: 'pathToFileURL(join(option("build"), "packages", "storage", "dist", "index.js")).href',
+    why: "loads the storage build of the checkout under test, a path given at run time",
+  },
+  {
+    file: "packages/storage/bench/lib/synthetic-scale.mjs",
+    argument: 'pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href',
+    why: "loads the storage build of the checkout under test, a path given at run time",
+  },
+  {
+    file: "packages/storage/bench/lib/synthetic-window.mjs",
+    argument: 'pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href',
+    why: "loads the storage build of the checkout under test, a path given at run time",
+  },
+  {
+    file: "scripts/bootstrap-core.mjs",
+    argument: 'pathToFileURL(resolve(repositoryRoot, "apps/server/dist/user-service.js")).href',
+    why: "loads the built user-service from the repository root, a path joined at run time",
+  },
+  {
+    file: "scripts/build-standalone.mjs",
+    argument: 'pathToFileURL(join(scratchDirectory, "build-compatibility.js")).href',
+    why: "loads a built runtime helper from a scratch directory it writes",
+  },
+  {
+    file: "scripts/build-standalone.mjs",
+    argument: 'pathToFileURL(join(scratchDirectory, "mcp-runtime.js")).href',
+    why: "loads a built runtime helper from a scratch directory it writes",
+  },
+  {
+    file: "scripts/check-sqlite-version.mjs",
+    argument: 'pathToFileURL(resolve(repositoryRoot, "packages/shared/dist/sqlite-version.js")).href',
+    why: "loads the built sqlite-version helper from the repository root",
+  },
+  {
+    file: "scripts/check-work-baseline.mjs",
+    argument: 'pathToFileURL(resolve(bench, "ledger-history.mjs")).href',
+    why: "loads a bench library from the bench directory, a path joined at run time",
+  },
+  {
+    file: "scripts/check-work-baseline.mjs",
+    argument: 'pathToFileURL(resolve(bench, "ledger.mjs")).href',
+    why: "loads a bench library from the bench directory, a path joined at run time",
+  },
+  {
+    file: "scripts/check-work-baseline.mjs",
+    argument: 'pathToFileURL(resolve(bench, "work-gates.mjs")).href',
+    why: "loads a bench library from the bench directory, a path joined at run time",
+  },
+  {
+    file: "scripts/runtime-build-finalizer.mjs",
+    argument: 'pathToFileURL(resolve(root, "apps/mcp/dist/build-compatibility.js")).href',
+    why: "loads a built runtime helper from the root of the build it finalizes",
+  },
+  {
+    file: "scripts/runtime-build-finalizer.mjs",
+    argument: 'pathToFileURL(resolve(root, "packages/shared/dist/mcp-runtime.js")).href',
+    why: "loads a built runtime helper from the root of the build it finalizes",
+  },
+];
+
+/** The product source files: the scope of the connection boundary (`packages/*\/src`, `apps/*\/src`). */
+export const isProductSource = (file: string): boolean => /^(?:packages|apps)\/[^/]+\/src\//.test(file);
+
+/** A load point as one comparable string: a set of points is a set of these. */
+export const loadPointKey = (point: { file: string; argument: string }): string => `${point.file} <- ${point.argument}`;
 
 /** Unresolved: a relative specifier, or a workspace package's name, that names no tracked file and no asset. */
 export const UNRESOLVED_LOADS: ReadonlyArray<{ from: string; specifier: string; why: string }> = [
