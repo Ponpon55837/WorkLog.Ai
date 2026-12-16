@@ -41,7 +41,6 @@ export const REASONS = [
   "none",
   "answers_differ",
   "anchor_lacks_method",
-  "stress_fixture",
   "no_data",
   "uncounted",
   "uncalibrated",
@@ -99,25 +98,31 @@ export function vectorOf(totals, appliesToUnits, ftsSegments) {
  * @template T
  * @template {{ units: number }} B the budget records the build's own appliesTo probe fills
  * @param {{ run: () => T | Promise<T>, probe: (run: () => Promise<T>) => Promise<{ value: T, totals: Totals }>, setBudgetProbe: (budgets: B[] | undefined) => void, segmentsOf: (writers: unknown[]) => number | undefined, now: () => number }} options
- * @returns {Promise<{ counted: true, value: T, vector: Vector, wallMs: number } | { counted: false, uncounted: string[] }>}
+ * @returns {Promise<{ counted: true, value: T, vector: Vector, wallMs: number } | { counted: false, uncounted: string[], value: T }>}
  */
 export async function measureWindow({ run, probe, setBudgetProbe, segmentsOf, now }) {
   /** @type {B[]} */
   const budgets = [];
   setBudgetProbe(budgets);
   let wallMs = 0;
+  /** @type {{ answer: T } | undefined} */
+  let answered;
   try {
     const { value, totals } = await probe(async () => {
       const started = now();
       const result = await run();
       wallMs = now() - started;
+      answered = { answer: result };
       return result;
     });
     const units = budgets.reduce((sum, budget) => sum + budget.units, 0);
     return { counted: true, value, vector: vectorOf(totals, units, segmentsOf(totals.writers)), wallMs };
   } catch (error) {
+    // The probe throws when its window ends with work it could not count: the read has finished and its answer stands, so the
+    // answer is returned with the uncounted work, and the ledger's judgement is still given the rows it read.
     const uncounted = /** @type {{ uncounted?: unknown }} */ (error)?.uncounted;
-    if (Array.isArray(uncounted)) return { counted: false, uncounted: uncounted.map(String) };
+    if (Array.isArray(uncounted) && answered)
+      return { counted: false, uncounted: uncounted.map(String), value: answered.answer };
     throw error;
   } finally {
     setBudgetProbe(undefined);
@@ -325,6 +330,7 @@ export function fallsOf(delta) {
 }
 
 /**
+ * @typedef {{ counts: Record<string, number>, problems: string[] }} Verdict what the ledger's judgement (classify.mjs, `judge`) found of the first runs of the two builds
  * @typedef {object} Cell
  * @property {"compared" | "no_equivalent" | "excluded" | "pending"} state
  * @property {string} reason
@@ -349,12 +355,14 @@ const cell = (/** @type {Cell["state"]} */ state, /** @type {string} */ reason, 
 });
 
 /**
- * Decides one case on one tier from the two runs of each build. A cell is exactly one of compared, no_equivalent,
- * excluded or pending, and a missing run is never a quiet pass.
- * @param {{ anchor: Array<Run | undefined>, candidate: Array<Run | undefined>, classifyPair: (anchor: Run, candidate: Run) => { counts: Record<string, number>, problems: string[] }, threw?: boolean }} input
+ * Decides one case on one tier from the two runs of each build and the ledger's judgement of the first two. A cell is exactly
+ * one of compared, no_equivalent, excluded or pending, and a missing run is never a quiet pass. Whatever the cell has an answer
+ * for, the ledger's judgement is given before anything else is looked at (how the work was counted, whether the two builds
+ * read the same rows): a candidate that answers wrongly is red however it was counted or what was asked.
+ * @param {{ anchor: Array<Run | undefined>, candidate: Array<Run | undefined>, verdict?: Verdict }} input
  * @returns {Cell}
  */
-export function judgeCell({ anchor, candidate, classifyPair }) {
+export function judgeCell({ anchor, candidate, verdict }) {
   const runs = [...anchor, ...candidate];
   if (anchor.length !== 2 || candidate.length !== 2 || runs.some((run) => run === undefined))
     return cell("pending", "missing", true);
@@ -367,6 +375,10 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
     return lacks ? cell("no_equivalent", "anchor_lacks_method") : cell("pending", "error", true);
   }
   if (all.some((run) => run.skipped)) return cell("pending", "no_data");
+  // A cell with answers has the ledger's verdict of them; one without is a harness error, never a pass.
+  if (!a1.projection || !h1.projection || !a1.leaves || !h1.leaves || !verdict) return cell("pending", "error", true);
+  const { counts, problems } = verdict;
+  if (problems.length > 0) return { ...cell("pending", "result", true), counts, gap: problems.join(", ") };
   if (all.some((run) => (run.uncounted ?? []).length > 0 || !run.vector))
     return {
       ...cell("pending", "uncounted"),
@@ -377,11 +389,6 @@ export function judgeCell({ anchor, candidate, classifyPair }) {
     [h1, h2],
   ].map(([x, y]) => !sameVector(/** @type {Vector} */ (x.vector), /** @type {Vector} */ (y.vector)));
   if (unstable[0] || unstable[1]) return cell("pending", "unstable", unstable[1]);
-  if (!a1.projection || !h1.projection || !a1.leaves || !h1.leaves) return cell("pending", "error", true);
-  // The ledger's judgement (classify.mjs, `judge`) is the one the Equivalence mode gives: a forbidden class, or a class whose
-  // count is not the ledger's exact (or allowed) count for the tier, is a result the candidate must not give.
-  const { counts, problems } = classifyPair(a1, h1);
-  if (problems.length > 0) return { ...cell("pending", "result", true), counts, gap: problems.join(", ") };
   // The fields the anchor's answer has and the candidate's lacks are a fact of the cell, listed with it; they decide nothing.
   const lacks = lacksOf(a1.leaves, h1.leaves);
   const anchorVector = /** @type {Vector} */ (a1.vector);

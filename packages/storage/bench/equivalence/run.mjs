@@ -208,9 +208,10 @@ function runChild(
 /**
  * Judges every selected case on the sides that ran. A case that a side that ran does not have is an error (`threw`),
  * not a case that is left out.
- * @param {{ base: ChildOutput, branch: ChildOutput, truth?: ChildOutput, ledger: Record<string, LedgerEntry>, tier: string, real: boolean }} runs
+ * `only` names the cases to judge; without it, the cases the command line selected.
+ * @param {{ base: ChildOutput, branch: ChildOutput, truth?: ChildOutput, ledger: Record<string, LedgerEntry>, tier: string, real: boolean, only?: string[] }} runs
  */
-export function compareRuns({ base, branch, truth, ledger, tier, real }) {
+export function compareRuns({ base, branch, truth, ledger, tier, real, only }) {
   // The ledger may only describe cases: an entry of a case that was renamed is a verdict that no longer applies to anything.
   assertKnownCases("expected-differences.json", Object.keys(ledger));
   const rows = [];
@@ -219,7 +220,7 @@ export function compareRuns({ base, branch, truth, ledger, tier, real }) {
   let threw = 0;
   const problems = [];
   const empties = [];
-  for (const entry of selectCases(options.caseFilter)) {
+  for (const entry of selectCases(only ?? options.caseFilter)) {
     const b = base.cases[entry.name];
     const n = branch.cases[entry.name];
     const t = truth?.cases[entry.name];
@@ -249,13 +250,36 @@ export function compareRuns({ base, branch, truth, ledger, tier, real }) {
       forbidden: verdict.forbidden,
       mismatch: verdict.problems.length,
     };
-    rows.push({ name: entry.name, cells: SHOWN.map((column) => cells[column]) });
+    rows.push({ name: entry.name, cells: SHOWN.map((column) => cells[column]), counts });
   }
   // A real copy has no "empty on every tier" check to fall back on: if every selected case came back without a row or was
   // skipped (its selector found nothing), nothing was compared, and that is an error, not a clean run.
   if (real && empties.length === rows.length)
     throw new Error("Every selected case is empty or skipped on this copy: nothing was compared.");
   return { rows, forbidden, mismatched, threw, problems, empties };
+}
+
+/**
+ * The ledger's judgement of one endpoint cell: the Equivalence mode's own `compareRuns` (classify, then `judge` against the
+ * ledger's exact and allowed counts for the tier) on the first run of each build and the anchor's truth. Nothing here decides
+ * a cell by another rule; a case that has a truth query and no truth is a missing side, which `compareRuns` reports.
+ * @param {{ name: string, anchor: import("./endpoint.mjs").Run, candidate: import("./endpoint.mjs").Run, ledger: Record<string, LedgerEntry>, tier: string }} input
+ * @returns {import("./endpoint.mjs").Verdict}
+ */
+export function verdictOf({ name, anchor, candidate, ledger, tier }) {
+  if (!anchor.projection || !candidate.projection)
+    throw new Error("The ledger's judgement is given to cells that have answers.");
+  const only = (/** @type {Projection} */ projection) => ({ cases: { [name]: projection } });
+  const result = compareRuns({
+    base: only(anchor.projection),
+    branch: only(candidate.projection),
+    truth: { cases: anchor.truth ? { [name]: anchor.truth } : {} },
+    ledger,
+    tier,
+    real: false,
+    only: [name],
+  });
+  return { counts: result.rows[0]?.counts ?? {}, problems: result.problems.map(({ problem }) => problem) };
 }
 
 function printProblems(problems) {
@@ -506,14 +530,7 @@ async function runEndpointTier(tier, baseRoot) {
       const sources = sourcesOf(entry);
       if (sources === undefined) {
         const none = { skipped: true };
-        cells.set(
-          key,
-          judgeCell({
-            anchor: [none, none],
-            candidate: [none, none],
-            classifyPair: () => ({ counts: {}, problems: [] }),
-          }),
-        );
+        cells.set(key, judgeCell({ anchor: [none, none], candidate: [none, none] }));
         continue;
       }
       /** @type {Record<"anchor" | "candidate", Array<import("./endpoint.mjs").Run>>} */
@@ -544,19 +561,15 @@ async function runEndpointTier(tier, baseRoot) {
         drift += 1;
       const skipped = runs.anchor[0].skipped || runs.candidate[0].skipped;
       const ended = skipped || runs.anchor[0].error || runs.candidate[0].error;
+      const first = ended ? undefined : { anchor: runs.anchor[0], candidate: runs.candidate[0] };
+      const verdict =
+        first?.anchor.projection && first.candidate.projection
+          ? verdictOf({ name: entry.name, ...first, ledger, tier })
+          : undefined;
       const judged = judgeCell({
         anchor: ended ? [runs.anchor[0], runs.anchor[0]] : runs.anchor,
         candidate: ended ? [runs.candidate[0], runs.candidate[0]] : runs.candidate,
-        classifyPair: (a, h) => {
-          if (!a.projection || !h.projection) throw new Error("A cell that reached the comparison has a projection.");
-          const counts = classify({
-            base: a.projection,
-            branch: h.projection,
-            truth: a.truth,
-            compare: entry.compare,
-          });
-          return { counts, problems: judge({ counts, entry: ledger[entry.name], tier, real: false }).problems };
-        },
+        verdict,
       });
       cells.set(key, judged);
     }
@@ -637,7 +650,10 @@ function printEndpointTier({ rows, tally }, tier) {
   return tally;
 }
 
-/** @param {string} baseRoot */
+/**
+ * @param {string} baseRoot
+ * @returns {Promise<boolean>} whether any cell is red or any data moved: the run failed
+ */
 async function runEndpoint(baseRoot) {
   // The work vector is a function of the data and the code only: ids come from a seeded generator (their order shapes the
   // B-trees) and every timestamp from a logical clock, one millisecond per read, so two runs seed the same bytes.
@@ -645,7 +661,6 @@ async function runEndpoint(baseRoot) {
   pinClock(FIXTURE_NOW, { logical: true });
   const grids = [];
   let failed = false;
-  let uncalibrated = false;
   let processes = 0;
   for (const tier of options.tiers) {
     const result = await runEndpointTier(tier, baseRoot);
@@ -658,7 +673,6 @@ async function runEndpoint(baseRoot) {
       );
     console.log(formatTotals({ ...grid.tally, red: grid.red, dataDrift: result.drift, processes: result.processes }));
     if (grid.red > 0 || result.drift > 0) failed = true;
-    if (result.failures.length > 0) uncalibrated = true;
     grids.push(...grid.rows);
   }
   const unproven = unprovenDowns({ rows: grids });
@@ -671,7 +685,7 @@ async function runEndpoint(baseRoot) {
   for (const { reason, count } of excludedOf())
     console.log(`  excluded by the ruling, ledger only: ${reason} (${count} case${count === 1 ? "" : "s"})`);
   console.log(formatTotals({ unprovenDowns: unproven.length, processes }));
-  return { failed, uncalibrated };
+  return failed;
 }
 
 const TIME_COLUMNS = [
@@ -898,9 +912,9 @@ export async function main(args = process.argv.slice(2)) {
   let failed = false;
   const emptyOn = new Map();
   if (options.endpointMode) {
-    const { failed: red, uncalibrated } = await runEndpoint(baseRoot);
-    // A probe found wrong is no gate to switch off: the exit code does not wait for --check.
-    if (uncalibrated || (red && options.checkMode)) process.exitCode = 1;
+    // A red cell (a result the ledger does not allow, a probe that is wrong, data that moved) is no gate to switch off: the
+    // exit code does not wait for --check.
+    if (await runEndpoint(baseRoot)) process.exitCode = 1;
     return;
   }
   if (realCopy !== undefined) {

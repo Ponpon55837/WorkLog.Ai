@@ -298,17 +298,19 @@ async function endpointMeasure() {
       return { ...output, absent: [...recorder.absent], error: describeError(error) };
     }
     shiftClock(0);
-    if (!measured.counted) return { ...output, uncounted: measured.uncounted };
+    // The truth query and the projection are made in every case, uncounted work included: the ledger's judgement of the rows
+    // the read returned does not wait on how its work was counted.
     const truth = wantsTruth && entry.truth ? sealed(await entry.truth(db, input, context)) : undefined;
-    return {
+    const answer = {
       ...output,
-      vector: measured.vector,
-      wallMs: measured.wallMs,
       open: endedOpen(recorder.trace),
       projection: sealed(windowed(measured.value)),
       leaves: recorder.leaves(),
       ...(truth ? { truth } : {}),
     };
+    return measured.counted
+      ? { ...answer, vector: measured.vector, wallMs: measured.wallMs }
+      : { ...answer, uncounted: measured.uncounted };
   } finally {
     store.close();
   }

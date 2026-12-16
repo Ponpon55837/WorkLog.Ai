@@ -28,6 +28,7 @@ import {
 } from "../../packages/storage/bench/equivalence/endpoint.mjs";
 import { CLASSES, judge as ledgerJudge } from "../../packages/storage/bench/equivalence/classify.mjs";
 import { CASES, settled, windowed } from "../../packages/storage/bench/equivalence/cases.mjs";
+import { verdictOf } from "../../packages/storage/bench/equivalence/run.mjs";
 import {
   coverageDifference,
   gapsOf,
@@ -117,6 +118,12 @@ describe("the endpoint window counts the work of the read, and only that", () =>
     const prebuilt = db.prepare("SELECT id FROM t");
     const measured = await window(db, () => prebuilt.all());
     expect(measured).toMatchObject({ counted: false });
+  });
+
+  it("hands back the answer of an uncounted window, so the ledger's judgement still sees the rows it read", async () => {
+    const db = setup();
+    const measured = await window(db, () => db.exec("SELECT id FROM t") ?? ["a", "b"]);
+    expect(measured).toMatchObject({ counted: false, value: ["a", "b"] });
   });
 
   it("leaves sortedRows out of rows, so a plan estimate cannot read as a returned row", () => {
@@ -347,7 +354,7 @@ describe("judging one cell", () => {
     anchor: Array<ReturnType<typeof run> | Record<string, unknown> | undefined>,
     candidate: Array<ReturnType<typeof run> | Record<string, unknown> | undefined>,
     classified = pair(),
-  ) => judgeCell({ anchor, candidate, classifyPair: () => classified });
+  ) => judgeCell({ anchor, candidate, verdict: classified });
   const a = { executions: 10, rows: 8, vmSteps: 100 };
 
   it("compares two stable, counted, same-scope builds and says which way the work moved", () => {
@@ -512,6 +519,88 @@ describe("judging one cell", () => {
     expect(judge([open, open], [open, open])).toMatchObject({
       state: "compared",
       open: { anchor: true, candidate: true },
+    });
+  });
+});
+
+describe("the ledger's judgement is given first, to every cell that has answers (RT4 H1, the guards)", () => {
+  const ledger = {};
+  const name = "knowledge.list";
+  const v = { executions: 10, rows: 8 };
+  const less = { executions: 1, rows: 1 };
+  type Side = Parameters<typeof verdictOf>[0]["anchor"];
+  const side = (ids: string[], vector: Record<string, number> = v, more: Record<string, unknown> = {}): Side => ({
+    projection: { ids },
+    leaves: ["m id"],
+    vector,
+    wallMs: 1,
+    ...more,
+  });
+  const verdict = (anchor: Side, candidate: Side, caseName = name) =>
+    verdictOf({ name: caseName, anchor, candidate, ledger, tier: "W" });
+  const three = ["a", "b", "c"];
+
+  it("a candidate that returns no row at all is a forbidden new_dropped", () => {
+    expect(verdict(side(three), side([]))).toMatchObject({
+      counts: { new_dropped: 3 },
+      problems: ["forbidden:new_dropped"],
+    });
+  });
+
+  it("a candidate that returns one row fewer is a forbidden new_dropped too", () => {
+    expect(verdict(side(three), side(["a", "b"]))).toMatchObject({
+      counts: { new_dropped: 1 },
+      problems: ["forbidden:new_dropped"],
+    });
+  });
+
+  it("the same rows are equal, and no problem", () => {
+    expect(verdict(side(three), side(three))).toMatchObject({ counts: { equal: 1 }, problems: [] });
+  });
+
+  it("a case with a truth query and no truth is a missing side, not a pass", () => {
+    expect(verdict(side(["a"]), side(["a"]), "knowledgePage.versions")).toEqual({
+      counts: {},
+      problems: ["missing:truth"],
+    });
+    const withTruth = (ids: string[]) => side(ids, v, { truth: { ids: ["a", "b"] } });
+    expect(verdict(withTruth(["a", "b"]), withTruth([]), "knowledgePage.versions").problems).toEqual([
+      "forbidden:new_dropped",
+    ]);
+  });
+
+  // Every condition that used to end a cell before the ledger's judgement is a row here: whatever else is true of the cell,
+  // a candidate that returns no row, or one row fewer, is red, and the reason is the ledger's.
+  const early: Array<[string, (candidate: Side) => Side, (anchor: Side) => Side]> = [
+    ["the answers differ (the fewer rows themselves)", (c) => c, (a) => a],
+    ["the candidate's work was not fully counted", (c) => ({ ...c, uncounted: ["exec: SELECT 1"] }), (a) => a],
+    ["the anchor's work was not fully counted", (c) => c, (a) => ({ ...a, uncounted: ["exec: SELECT 1"] })],
+    ["the candidate's two runs disagree", (c) => ({ ...c, vector: { ...less, rows: 2 } }), (a) => a],
+    ["the anchor's two runs disagree", (c) => c, (a) => ({ ...a, vector: { ...v, rows: 9 } })],
+    ["the candidate ended open", (c) => ({ ...c, open: true }), (a) => a],
+    ["the candidate lacks fields", (c) => ({ ...c, leaves: [] }), (a) => ({ ...a, leaves: ["m id", "m total"] })],
+  ];
+  for (const ids of [[], ["a", "b"]])
+    for (const [label, forCandidate, forAnchor] of early)
+      it(`is red whatever else is true: ${label}, candidate rows ${ids.length}`, () => {
+        const anchor = forAnchor(side(three));
+        const candidate = forCandidate(side(ids, less));
+        const second = label.includes("two runs disagree") ? { ...candidate, vector: less } : candidate;
+        const secondAnchor = label.includes("anchor's two runs") ? { ...anchor, vector: v } : anchor;
+        const cell = judgeCell({
+          anchor: [anchor, secondAnchor],
+          candidate: [candidate, second],
+          verdict: verdict(anchor, candidate),
+        });
+        expect(cell).toMatchObject({ state: "pending", reason: "result", red: true, gap: "forbidden:new_dropped" });
+      });
+
+  it("a cell that has answers and no verdict is a harness error, not a pass", () => {
+    const run = side(three);
+    expect(judgeCell({ anchor: [run, run], candidate: [run, run] })).toMatchObject({
+      state: "pending",
+      reason: "error",
+      red: true,
     });
   });
 });
@@ -783,7 +872,7 @@ describe("the fields of an answer are a report: A \\ H is listed on the cell and
     judgeCell({
       anchor: [run(anchor), run(anchor)],
       candidate: [run(candidate, candidateVector), run(candidate, candidateVector)],
-      classifyPair: () => ({ counts: {}, problems: [] }),
+      verdict: { counts: {}, problems: [] },
     });
 
   it("a candidate with fewer fields is compared, and every missing path is listed on the cell, a Down included", () => {
@@ -815,7 +904,7 @@ describe("the fields of an answer are a report: A \\ H is listed on the cell and
     const cell = judgeCell({
       anchor: [{ ...run([], v, []) }, { ...run([], v, []) }],
       candidate: [{ ...run([], v, []) }, { ...run([], v, []) }],
-      classifyPair: () => ({ counts: {}, problems: [] }),
+      verdict: { counts: {}, problems: [] },
     });
     expect(cell).toMatchObject({ state: "compared", hit: false, lacks: [], red: false });
   });
@@ -839,7 +928,7 @@ describe("the fields of an answer are a report: A \\ H is listed on the cell and
         { ...run(["m id"]), leaves: undefined },
       ],
       candidate: [run(["m id"]), run(["m id"])],
-      classifyPair: () => ({ counts: {}, problems: [] }),
+      verdict: { counts: {}, problems: [] },
     });
     expect(cell).toMatchObject({ state: "pending", reason: "error", red: true });
   });
@@ -880,7 +969,7 @@ describe("the ledger's judgement is the endpoint's own (RT3 M1)", () => {
     return judgeCell({
       anchor: [run(v), run(v)],
       candidate: [run({ executions: 2, rows: 1 }), run({ executions: 2, rows: 1 })],
-      classifyPair: () => ({ counts, problems: ledgerJudge({ counts, entry, tier, real: false } as never).problems }),
+      verdict: { counts, problems: ledgerJudge({ counts, entry, tier, real: false } as never).problems },
     });
   };
 
