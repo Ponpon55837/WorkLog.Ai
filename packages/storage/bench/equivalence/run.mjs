@@ -161,7 +161,19 @@ function checkpointedCopy(source, target) {
   copyFileSync(source, target);
 }
 
+/**
+ * The seed of a tier's ids: a base plus the tier's place in TIERS, so that W keeps the seed it always had (0x5eed).
+ * @param {string} tier
+ */
+const seedOf = (tier) => 0x5eed + TIERS.indexOf(tier);
+
+/**
+ * The data of a tier is a function of its seed alone: ids come from a generator seeded here, once per tier, before anything
+ * is written (their order shapes the B-trees and decides every ORDER BY id), so a tier reads the same bytes whether it
+ * runs alone or after another, in the ordinary mode and in the endpoint mode (docs/testing.md).
+ */
 async function generateSynthetic(tier, directory, baseRoot) {
+  seedRandomUuids(seedOf(tier));
   if (tier === "W") {
     const { generateWindowDatabase } = await import("../lib/synthetic-window.mjs");
     return generateWindowDatabase({ directory, repositoryRoot: baseRoot });
@@ -719,9 +731,8 @@ function printEndpointTier({ rows, tally }, tier) {
  * @returns {Promise<boolean>} whether any cell is red or any data moved: the run failed
  */
 async function runEndpoint(baseRoot) {
-  // The work vector is a function of the data and the code only: ids come from a seeded generator (their order shapes the
-  // B-trees) and every timestamp from a logical clock, one millisecond per read, so two runs seed the same bytes.
-  seedRandomUuids();
+  // The work vector is a function of the data and the code only: ids come from a generator seeded per tier (generateSynthetic;
+  // their order shapes the B-trees) and every timestamp from a logical clock, one millisecond per read, so two runs seed the same bytes.
   pinClock(FIXTURE_NOW, { logical: true });
   const grids = [];
   let failed = false;

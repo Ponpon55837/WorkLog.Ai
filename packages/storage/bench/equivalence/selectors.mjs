@@ -317,7 +317,10 @@ export function mostRevisedReport(db) {
     .get();
 }
 
-/** The first Knowledge page of a tracked project, by slug, with the project root that names it. */
+/**
+ * The Knowledge page with the smallest id among the tracked projects', with the project root that names it. Page ids are
+ * random UUIDs, so which page this is depends on the seed of the ids: a tier's data is a function of its seed alone (run.mjs).
+ */
 export function knowledgePageTarget(db) {
   return db
     .prepare(
