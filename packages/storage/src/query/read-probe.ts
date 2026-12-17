@@ -50,7 +50,10 @@ export interface ReadProbeTotals {
   changes: number;
   /** Reads whose plan has a step no index bounds, with those steps: the rows they return can hide the rows they read. */
   unbounded: Array<{ sql: string; steps: string[] }>;
+  /** Per statement, keyed by its text with runs of whitespace collapsed (`probeSqlKey`). */
   bySql: Map<string, ReadProbeSqlTotals>;
+  /** `bySql`'s entry for `sql` as its author wrote it: looked up by the same key a statement is counted under. */
+  forSql(sql: string): ReadProbeSqlTotals | undefined;
   /**
    * Work the probe ran but could not count: SQL passed to `exec` (no statement, so no counters) other than transaction
    * control, on any connection; a statement this probe did not prepare (prepared before it began, in an earlier probe,
@@ -93,7 +96,7 @@ interface Probe {
 }
 
 function excerpt(sql: string): string {
-  const flat = sql.replace(/\s+/g, " ").trim();
+  const flat = probeSqlKey(sql);
   return flat.length > 160 ? `${flat.slice(0, 157)}...` : flat;
 }
 
@@ -345,6 +348,11 @@ export function vmStepsAvailable(): boolean {
   return typeof (sqlitePrototypes().statement as Partial<CountedStatement>).stat === "function";
 }
 
+/** The key a statement is counted under (`ReadProbeTotals.bySql`): its text with runs of whitespace collapsed. */
+function probeSqlKey(sql: string): string {
+  return sql.replace(/\s+/g, " ").trim();
+}
+
 function wrapStatement(
   probe: Probe,
   statement: StatementSync,
@@ -353,7 +361,7 @@ function wrapStatement(
 ): StatementSync {
   own(probe, statement);
   const { totals } = probe;
-  const key = sql.replace(/\s+/g, " ").trim();
+  const key = probeSqlKey(sql);
   const counted = vmStepsAvailable() ? (statement as CountedStatement) : undefined;
   let sorted: ReturnType<typeof sortedPageCounter> | null = null;
   let countColumn: { position: number; name: string | undefined } | null | undefined = null;
@@ -521,6 +529,7 @@ function wrapStatement(
 }
 
 function emptyTotals(): ReadProbeTotals {
+  const bySql = new Map<string, ReadProbeSqlTotals>();
   const totals: ReadProbeTotals = {
     statements: 0,
     executions: 0,
@@ -530,7 +539,8 @@ function emptyTotals(): ReadProbeTotals {
     bytes: 0,
     changes: 0,
     unbounded: [],
-    bySql: new Map(),
+    bySql,
+    forSql: (sql) => bySql.get(probeSqlKey(sql)),
     uncounted: [],
     writers: [],
   };

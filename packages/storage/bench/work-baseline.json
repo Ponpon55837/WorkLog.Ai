@@ -181,6 +181,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 11,
+        "rows": 54,
+        "bytes": 98903
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "report Agent context budget": [
@@ -239,6 +248,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 35,
+        "rows": 3135,
+        "bytes": 395339
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "report Agent context later page": [
@@ -304,6 +322,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 11,
+        "rows": 54,
+        "bytes": 98899
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "getAttention (suppressed preferences)": [
@@ -2543,6 +2570,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 5,
+        "rows": 56,
+        "bytes": 41107
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "getGraph": [
@@ -2595,6 +2631,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 48,
+        "rows": 109,
+        "bytes": 13084
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "getGraph (with derived)": [
@@ -2647,6 +2692,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 48,
+        "rows": 109,
+        "bytes": 13084
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "getGraphPath (500 nodes)": [
@@ -2740,6 +2794,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 21,
+        "rows": 873,
+        "bytes": 93722
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "getActivity (year)": [
@@ -2835,6 +2898,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 11,
+        "rows": 400,
+        "bytes": 36830
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "appliesTo glob (star-heavy pattern, 500-char paths)": [
@@ -2977,6 +3049,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 575,
+        "rows": 907,
+        "bytes": 154337
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "agentReview (200 possibly stale Knowledge: snapshot, first context page)": [
@@ -3060,6 +3141,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 298,
+        "rows": 3174,
+        "bytes": 388845
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": [
@@ -3112,6 +3202,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 10,
+        "rows": 805,
+        "bytes": 136760
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)": [
@@ -3170,6 +3269,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 4,
+        "rows": 104,
+        "bytes": 15465
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "knowledgeToReview (200 candidates, 5,000 later Sessions)": [
@@ -3405,6 +3513,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 48,
+        "rows": 109,
+        "bytes": 13084
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "getGraph (10-Knowledge project beside 30,000 Knowledge, first page)": [
@@ -3462,6 +3579,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 616,
+        "rows": 705,
+        "bytes": 108443
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "getGraph (200 tracked projects, 600 Knowledge citing no Session, next page)": [
@@ -3477,6 +3603,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 201,
+        "rows": 503,
+        "bytes": 85048
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "getKnowledgePageContext (review, cursor near newest)": [
@@ -3585,6 +3720,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 6,
+        "rows": 92,
+        "bytes": 79218
+      },
+      "issue": "#659",
+      "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
     }
   ],
   "getGraph (default 180 nodes)": [

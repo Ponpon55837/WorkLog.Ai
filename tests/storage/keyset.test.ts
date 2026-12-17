@@ -373,8 +373,8 @@ describe("keyset helper", () => {
     expect(page.items).toHaveLength(5);
   });
 
-  // The identity binds a cursor, so it is read exactly when a cursor is checked or written: a first page that ends the
-  // list reads it never, and a call that both checks and writes one reads it once.
+  // The identity binds a cursor, so it is read when a cursor is first checked or written: a first page that ends the
+  // list reads it never, and a connection reads it at most once (I_id), however many pages follow.
   it.each(["runKeyset", "runKeysetMerged"] as const)(
     "%s reads the database identity only to check or write a cursor",
     (reader) => {
@@ -407,10 +407,10 @@ describe("keyset helper", () => {
       expect(first.reads).toBe(1);
       if (!("nextCursor" in first.completeness)) throw new Error("partial without cursor");
       const middle = page({ cursor: first.completeness.nextCursor, limit: 10 });
-      expect(middle.reads).toBe(1);
+      expect(middle.reads).toBe(0);
       if (!("nextCursor" in middle.completeness)) throw new Error("partial without cursor");
       expect(page({ cursor: middle.completeness.nextCursor, limit: 10 })).toEqual({
-        reads: 1,
+        reads: 0,
         completeness: { state: "complete" },
       });
     },

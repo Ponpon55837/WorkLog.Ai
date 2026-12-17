@@ -39,6 +39,7 @@ import {
 } from "@work-intelligence/core";
 import { CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT, CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { createPageInfo } from "./pagination.js";
 import { throughIndex } from "./database-schema.js";
 import {
@@ -53,14 +54,7 @@ import {
   type RequestRow,
 } from "./outstanding-cleanup-requests.js";
 import { byIdList, idListJson, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
-import {
-  readDatabaseId,
-  readKeysetCursor,
-  resumeCursor,
-  runKeyset,
-  type KeysetRefusal,
-  type KeysetSpec,
-} from "./query/keyset.js";
+import { readKeysetCursor, resumeCursor, runKeyset, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
 import type { SessionRow } from "./session-repository.js";
@@ -435,7 +429,7 @@ export class OutstandingCleanupService {
     const request = resolved;
     const denied = this.denied(request.project_id);
     if (denied) return denied;
-    const scope = { databaseId: readDatabaseId(this.db) };
+    const scope = { databaseId: readConnectionDatabaseId(this.db) };
     const itemQuery = { filter: { requestId: request.id } };
     let from: readonly CursorValue[] | undefined;
     let sessionsCursor: string | undefined;

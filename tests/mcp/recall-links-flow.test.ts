@@ -9,7 +9,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { cursorForRow, readDatabaseId } from "../../packages/storage/src/query/keyset.js";
+import { readConnectionDatabaseId } from "../../packages/storage/src/data-revision-cache.js";
+import { cursorForRow } from "../../packages/storage/src/query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "../../packages/storage/src/query/keyset-specs.js";
 import { LINK_READS } from "../../packages/storage/src/query/link-candidates.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
@@ -191,7 +192,7 @@ describe("recall without links, links read from the Session (A2.4)", () => {
       SESSION_LINKS_BY_WALK,
       { walk_seq: 1 },
       { filter: { sessionId: hub, mode: "supplement" } },
-      { databaseId: readDatabaseId(f.db) },
+      { databaseId: readConnectionDatabaseId(f.db) },
     );
     const refused = await f.read("work_get_session", { sessionId: hub, linksCursor: otherMode });
     expect(refused.value).toMatchObject({ outcome: "invalid_cursor", reason: "other_query" });

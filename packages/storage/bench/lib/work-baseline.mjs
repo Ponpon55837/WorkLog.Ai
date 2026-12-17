@@ -31,15 +31,17 @@ import { resultHash } from "./work-result.mjs";
  * @typedef {import("./work-gates.mjs").WorkClock} WorkClock
  * @typedef {import("./work-gates.mjs").Fixture} Fixture
  * @typedef {import("./work-gates.mjs").Tolerance} Tolerance
- * @typedef {WorkValues & { result: string }} CaseWork one case's measured work, with the hash of what it returned
+ * @typedef {{ executions: number, rows: number, bytes: number, vmSteps?: number }} IdentityWork the work of the statement that reads a connection's identity
+ * @typedef {WorkValues & { result: string, identity?: IdentityWork }} CaseWork one case's measured work, with the hash of what it returned, and, where `identitySql` was given and the run executed it, the work of that statement (already inside the values)
  * @typedef {{
  *   run: () => unknown,
  *   before?: () => void,
- *   probe: (run: () => unknown) => Promise<{ value: unknown, totals: { executions: number, rows: number, bytes: number, vmSteps?: number, changes: number, writers: any[] } }>,
+ *   probe: (run: () => unknown) => Promise<{ value: unknown, totals: { executions: number, rows: number, bytes: number, vmSteps?: number, changes: number, writers: any[], forSql(sql: string): IdentityWork | undefined } }>,
  *   setAppliesToBudgetProbe(budgets: Array<{ units: number }> | undefined): void,
  *   clearAppliesToCaches: () => void,
  *   advance: () => void,
  *   placeholders?: Array<[string, string]>,
+ *   identitySql?: string,
  * }} CaseWorkOptions the store's `setAppliesToBudgetProbe` takes its own budget type, which has `units` (method syntax keeps it assignable)
  */
 
@@ -269,8 +271,12 @@ export async function measureCaseWork(options, renew) {
 /**
  * `--verify-cold`: the equality that makes the value above a cold value. `advanced` is `measureCaseWork`'s; `renewed` is
  * the same steps with the service instance replaced after the advance, so the data, the revision and what the database
- * itself keeps by revision are the same, and only what the old instance remembered is gone. Equal means no cache of the
- * instance outlives the advance; one that is not keyed by the data revision shows as `advanced` below `renewed`.
+ * itself keeps by revision are the same, and only what the old instance remembered is gone. A cache whose answer follows
+ * the data is keyed by the data revision, and the advance emptied it: equal means no such cache of the instance
+ * outlives the advance; one that is not keyed by it shows as `advanced` below `renewed`. What does not follow the data
+ * is a constant of the connection (the identity a cursor binds, `readConnectionDatabaseId`): the instance keeps it
+ * across the advance and the new one reads it once, a cost of the connection, not of the data. Pass `identitySql` and
+ * each side reports that statement's work apart (`CaseWork.identity`), for `coldDifferences` to take out of both.
  * @param {CaseWorkOptions & { renew: () => void }} options
  * @returns {Promise<{ advanced: CaseWork, renewed: CaseWork }>}
  */
@@ -285,6 +291,15 @@ export async function measureColdPair(options) {
  * of a paged read sit in a temp table that the next read deletes and fills again, 426 rows more on a connection that
  * has read before than on one that has not), so a new connection counts fewer without any cache surviving. A cache
  * that does survive shows in the reads it saves: executions, rows, bytes, appliesTo units.
+ *
+ * The work of the statement that reads the connection's identity (`K`, `CaseWork.identity`) is taken out of both sides
+ * first: `W_new - K_new = W_adv - K_adv`. Taking it from both keeps a data cache that saves a read and rereads the
+ * identity in its place visible in the data's own work. Two more rules keep the constant a constant: the advanced
+ * instance must not read it at all (it kept it across the advance: `K_adv = 0`), and the new one reads it at most once
+ * per case (`K_new.executions <= 1`; a case that binds cursors on two stores would have to declare its bound).
+ * What the judgment cannot see: a process-level cache keyed by something that is the same before and after the swap of
+ * instances (the same file, the same identity). Both sides read it from the same place, so the two values are equal with
+ * or without it.
  * @param {string} name
  * @param {{ advanced: CaseWork, renewed: CaseWork }} pair
  * @param {Tolerance} [tolerance]
@@ -293,7 +308,7 @@ export async function measureColdPair(options) {
 export function coldDifferences(name, { advanced, renewed }, tolerance = repositoryTolerance()) {
   const lines = [];
   for (const measure of BASELINE_MEASURES.filter((measure) => measure !== "changes")) {
-    const [was, now] = [advanced[measure], renewed[measure]];
+    const [was, now] = [withoutIdentity(advanced, measure), withoutIdentity(renewed, measure)];
     if (was === undefined && now === undefined) continue;
     if (was === undefined || now === undefined) {
       lines.push(
@@ -305,22 +320,55 @@ export function coldDifferences(name, { advanced, renewed }, tolerance = reposit
     if (now < low || now > high)
       lines.push(`${name}: ${measure} ${now} against the baseline ${was} (allowed ${low}..${high})`);
   }
+  if (advanced.identity !== undefined)
+    lines.push(
+      `${name}: the advanced instance read its connection's identity again (${advanced.identity.executions} execution(s)); a connection reads it once`,
+    );
+  if (renewed.identity !== undefined && renewed.identity.executions > 1)
+    lines.push(
+      `${name}: the new instance read its connection's identity ${renewed.identity.executions} times; a connection reads it once`,
+    );
   if (advanced.result !== renewed.result) lines.push(`${name}: result ${advanced.result} against ${renewed.result}`);
   return lines;
+}
+
+/**
+ * One measure of `work` without the identity statement's share of it.
+ * @param {CaseWork} work
+ * @param {string} measure
+ * @returns {number | undefined}
+ */
+function withoutIdentity(work, measure) {
+  const value = /** @type {number | undefined} */ (
+    /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (work))[measure]
+  );
+  const share = /** @type {Record<string, number | undefined> | undefined} */ (work.identity)?.[measure];
+  return value === undefined || share === undefined ? value : value - share;
 }
 
 /**
  * @param {CaseWorkOptions} options
  * @returns {Promise<CaseWork>}
  */
-async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders = [] }) {
+async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders = [], identitySql }) {
   /** @type {Array<{ units: number }>} */
   const budgets = [];
   setAppliesToBudgetProbe(budgets);
   try {
     const { totals, value } = await probe(run);
     const segments = ftsSegments(totals.writers);
+    const identity = identitySql === undefined ? undefined : totals.forSql(identitySql);
     return {
+      ...(identity === undefined
+        ? {}
+        : {
+            identity: {
+              executions: identity.executions,
+              rows: identity.rows,
+              bytes: identity.bytes,
+              ...(identity.vmSteps === undefined ? {} : { vmSteps: identity.vmSteps }),
+            },
+          }),
       executions: totals.executions,
       rows: totals.rows,
       bytes: totals.bytes,

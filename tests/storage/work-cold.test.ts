@@ -20,7 +20,11 @@ import {
   seedDatabaseId,
 } from "../../packages/storage/bench/lib/work-result.mjs";
 import { clearAppliesToCaches, setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
-import { DataRevisionCache } from "../../packages/storage/src/data-revision-cache.js";
+import {
+  CONNECTION_IDENTITY_SQL,
+  DataRevisionCache,
+  readConnectionDatabaseId,
+} from "../../packages/storage/src/data-revision-cache.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -416,5 +420,142 @@ describe("result and (fixture) say the same thing on every run", () => {
     more.addProject("beta", "/tmp/wi-fixture-beta");
     more.close();
     expect(hashOf(second)).not.toBe(hashOf(first));
+  });
+});
+
+// What a connection keeps for its whole life, the identity a cursor binds (`readConnectionDatabaseId`), is not a cache of
+// the data: the advanced instance keeps it across the advance and a new one reads it once. `coldDifferences` takes that
+// statement's work out of both sides (`identitySql`); each row below plants one bug and the judgment must name it.
+describe("the cold check knows the connection's identity from the data", () => {
+  async function pairWith(
+    plant: (store: WorkIntelligenceStore, root: string) => unknown,
+    reset: () => void = () => undefined,
+    identitySql: string = CONNECTION_IDENTITY_SQL,
+  ) {
+    const { path, root, open } = seeded();
+    let store = open();
+    const pair = await measureColdPair({
+      run: () => plant(store, root),
+      probe: withProcessReadProbe,
+      setAppliesToBudgetProbe,
+      clearAppliesToCaches,
+      advance: () => advanceDataRevision(path),
+      identitySql,
+      renew: () => {
+        store.close();
+        store = open();
+        reset();
+      },
+    });
+    return { pair, lines: coldDifferences("planted", pair) };
+  }
+
+  it("passes a case that binds a cursor: the advanced instance kept the identity, the new one read it once", async () => {
+    const { pair, lines } = await pairWith((store) => readConnectionDatabaseId(store.databaseHandle));
+    expect(pair.advanced.identity).toBeUndefined();
+    expect(pair.renewed.identity).toMatchObject({ executions: 1, rows: 1 });
+    expect(pair.advanced.executions).toBe(0);
+    expect(pair.renewed.executions).toBe(1);
+    expect(lines).toEqual([]);
+  });
+
+  it("finds the data memo of the test above with the identity statement passed", async () => {
+    let remembered: unknown;
+    const { lines } = await pairWith(
+      (store, root) => (remembered ??= store.searchKnowledge({ projectRoot: root, limit: 20 })),
+      () => (remembered = undefined),
+    );
+    expect(lines).toContainEqual(expect.stringMatching(/^planted: executions \d+ against the baseline 0/));
+  });
+
+  it("finds a data memo that saves one statement of one row, though the new instance also reads the identity", async () => {
+    let remembered: unknown;
+    const { lines } = await pairWith(
+      (store) =>
+        (remembered ??= store.databaseHandle.prepare("SELECT title FROM knowledge ORDER BY rowid LIMIT 1").get()),
+      () => (remembered = undefined),
+    );
+    expect(lines).toContainEqual(expect.stringMatching(/^planted: executions 1 against the baseline 0/));
+  });
+
+  it("finds a data memo kept by the identity statement's own text: its saved read is not the identity's", async () => {
+    const memo = new WeakMap<object, unknown>();
+    const { lines } = await pairWith((store) => {
+      const db = store.databaseHandle;
+      if (!memo.has(db)) {
+        db.prepare(CONNECTION_IDENTITY_SQL).get();
+        memo.set(db, db.prepare("SELECT COUNT(*) AS n FROM knowledge").get());
+      }
+      return memo.get(db);
+    });
+    expect(lines).toContainEqual(expect.stringMatching(/^planted: executions 1 against the baseline 0/));
+  });
+
+  it("(a) finds the advanced instance reading the identity again: its constant is not kept", async () => {
+    const { lines } = await pairWith((store) => store.databaseHandle.prepare(CONNECTION_IDENTITY_SQL).get());
+    expect(lines).toContainEqual(expect.stringContaining("the advanced instance read its connection's identity again"));
+  });
+
+  it("(b) finds the new instance reading the identity twice: two keepers of one constant", async () => {
+    const first = new WeakMap<object, unknown>();
+    const second = new WeakMap<object, unknown>();
+    const { lines } = await pairWith((store) => {
+      const db = store.databaseHandle;
+      if (!first.has(db)) first.set(db, db.prepare(CONNECTION_IDENTITY_SQL).get());
+      if (!second.has(db)) second.set(db, db.prepare(CONNECTION_IDENTITY_SQL).get());
+      return first.get(db);
+    });
+    expect(lines).toContainEqual(expect.stringContaining("the new instance read its connection's identity 2 times"));
+  });
+
+  it("(c) finds another statement that reads the connection's constant: it is not the one taken out", async () => {
+    const memo = new WeakMap<object, unknown>();
+    const { lines } = await pairWith((store) => {
+      const db = store.databaseHandle;
+      if (!memo.has(db)) memo.set(db, db.prepare("SELECT database_id FROM change_revisions LIMIT 1").get());
+      return memo.get(db);
+    });
+    expect(lines).toContainEqual(expect.stringMatching(/^planted: executions 1 against the baseline 0/));
+  });
+
+  // The old instance's data cache saves the data read and reads the identity in its place; the data it saves is exactly
+  // one row of 32 bytes, so with the identity taken from one side only the three measures would be equal (red team g17, G2).
+  it("(G2) finds a data cache that saves a one-row 32-byte read and reads the identity in its place, in the data's own work", async () => {
+    const memo = new Map<unknown, unknown>();
+    const { pair, lines } = await pairWith(
+      (store) => {
+        const db = store.databaseHandle;
+        const { databaseId } = db.prepare(CONNECTION_IDENTITY_SQL).get() as { databaseId: string };
+        if (!memo.has(databaseId))
+          memo.set(
+            databaseId,
+            db
+              .prepare(
+                "SELECT substr(title || '................................', 1, 32) AS t FROM knowledge ORDER BY rowid LIMIT 1",
+              )
+              .get(),
+          );
+        return memo.get(databaseId);
+      },
+      () => memo.clear(),
+    );
+    // Taken out of both sides, the advanced instance read nothing and the new one read one row of 32 bytes.
+    expect(pair.advanced.identity).toMatchObject({ executions: 1, rows: 1, bytes: 32 });
+    expect(pair.renewed.identity).toMatchObject({ executions: 1, rows: 1, bytes: 32 });
+    expect(lines).toContainEqual(expect.stringMatching(/^planted: executions 1 against the baseline 0/));
+    expect(lines).toContainEqual(expect.stringMatching(/^planted: rows 1 against the baseline 0/));
+    expect(lines).toContainEqual(expect.stringMatching(/^planted: bytes 32 against the baseline 0/));
+  });
+
+  it("finds the identity statement by the key the probe counts it under, whatever its spelling", async () => {
+    const respelled = CONNECTION_IDENTITY_SQL.replace(/ /g, "\n   ");
+    expect(respelled).not.toBe(CONNECTION_IDENTITY_SQL);
+    const { pair, lines } = await pairWith(
+      (store) => store.databaseHandle.prepare(CONNECTION_IDENTITY_SQL).get(),
+      () => undefined,
+      respelled,
+    );
+    expect(pair.advanced.identity).toMatchObject({ executions: 1 });
+    expect(lines).toContainEqual(expect.stringContaining("the advanced instance read its connection's identity again"));
   });
 });

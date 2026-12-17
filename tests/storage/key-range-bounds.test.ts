@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Completeness, TimelineResult } from "../../packages/core/src/index.js";
-import { cursorForRow, planKeyset, readDatabaseId, type KeysetSpec } from "../../packages/storage/src/query/keyset.js";
+import { readConnectionDatabaseId } from "../../packages/storage/src/data-revision-cache.js";
+import { cursorForRow, planKeyset, type KeysetSpec } from "../../packages/storage/src/query/keyset.js";
 import {
   KNOWLEDGE_BY_WALK,
   SESSION_LINKS_BY_WALK,
@@ -221,7 +222,7 @@ describe("a walk list's one-column cursor condition plans as the one-value row i
     partition: string,
     partitionValue: string,
   ): Captured {
-    const scope = { databaseId: readDatabaseId(f.db) };
+    const scope = { databaseId: readConnectionDatabaseId(f.db) };
     const middle = f.db
       .prepare(`SELECT walk_seq FROM ${from} ORDER BY walk_seq LIMIT 1 OFFSET 10`)
       .get() as unknown as WalkKeyRow;

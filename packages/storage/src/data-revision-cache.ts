@@ -2,6 +2,37 @@ import type { DatabaseSync } from "node:sqlite";
 
 const MAX_CACHED_KEYS = 64;
 
+const databaseIds = new WeakMap<DatabaseSync, string>();
+
+/**
+ * @internal test-only. The statement that reads the identity. One source: `readConnectionDatabaseId` runs it, and the
+ * cold check of the work baseline (`bench/lib/work-baseline.mjs`, `coldDifferences`; the bench imports it from the
+ * build) and its tests look for it in the probe's totals by this text.
+ */
+export const CONNECTION_IDENTITY_SQL = "SELECT database_id AS databaseId FROM change_revisions LIMIT 1";
+
+/**
+ * The identity a cursor binds (`change_revisions.database_id`): a constant of the open connection (invariant I_id),
+ * read at most once and kept by connection, in a transaction or not. A restore swaps the file only under the exclusive
+ * name lock, which no connection holds against: every product connection keeps its shared name lock from before its
+ * first read until it closes, so while a connection is open its identity cannot change, and the cache dies with the
+ * connection object. Nothing a connection does after it is open writes `database_id` (the migrations write it before
+ * the services exist, a restore writes it in its staging file, the measuring script's `seedDatabaseId` on a connection
+ * of its own), so a value read inside a transaction is the committed one and a rollback cannot take it back. Call it
+ * only on a connection whose database is initialized. The connection must never be reopened or have its database replaced
+ * (`DatabaseSync.open()` after `close()`, or `deserialize()` at any time): the cached identity would then belong to the
+ * previous file. It is filled only here, by the first read that binds a cursor, so a store that only reads revisions (`readRevisionKey`, `getChangeToken`, which need
+ * `data_revision` fresh anyway) never fills it, and opening a store reads it 0 times.
+ */
+export function readConnectionDatabaseId(db: DatabaseSync): string {
+  const cached = databaseIds.get(db);
+  if (cached !== undefined) return cached;
+  const row = db.prepare(CONNECTION_IDENTITY_SQL).get() as { databaseId?: string } | undefined;
+  if (!row?.databaseId) throw new Error("The database has no identity.");
+  databaseIds.set(db, row.databaseId);
+  return row.databaseId;
+}
+
 /*
  * A cached value is never stale because the key joins `change_revisions.data_revision` (bumped by triggers in the
  * write's own transaction, shared by all processes), `database_id` and SQLite's `schema_version`, read in one

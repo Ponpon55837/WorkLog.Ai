@@ -242,6 +242,9 @@ describe("a graph walk", () => {
   it("derives co-change edges from the page's own Sessions without another read", () => {
     const { f, owner } = rich(6);
     const options = { projectId: owner.id, limit: 4, coChangeMinSessions: 2 };
+    // A connection reads its database identity once, in the first call that binds a cursor (I_id): one call on this
+    // connection first, so what is compared is the two calls' own reads and not which of them came first.
+    f.store.getGraph(options);
     const plain = withReadProbe(f.db, () => f.store.getGraph(options));
     const derived = withReadProbe(f.db, () => f.store.getGraph({ ...options, includeDerived: true }));
     expect(derived.totals.executions).toBe(plain.totals.executions);

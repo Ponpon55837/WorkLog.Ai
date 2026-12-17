@@ -128,6 +128,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 29
+            },
+            "issue": "#659",
+            "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
           }
         ],
         "L": [
@@ -332,6 +339,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 8
+            },
+            "issue": "#659",
+            "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
           }
         ],
         "L": [
@@ -372,6 +386,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 2727
+            },
+            "issue": "#659",
+            "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
           }
         ],
         "L": [
@@ -685,6 +706,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 93
+            },
+            "issue": "#659",
+            "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
           }
         ],
         "L": [
@@ -724,6 +752,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 556
+            },
+            "issue": "#659",
+            "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
           }
         ],
         "L": [
@@ -2372,6 +2407,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 93
+            },
+            "issue": "#659",
+            "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
           }
         ],
         "L": [

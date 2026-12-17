@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { PROJECT_DATA_EXPORT_COLUMNS, type AgentReviewItemKind } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { hashDatabase } from "./query/cursor-codec.js";
-import { readDatabaseId } from "./query/keyset.js";
+import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { compareSqlText } from "./sql-text-order.js";
 
 /**
@@ -90,5 +90,5 @@ export function knowledgeRevision(databaseId: string, changeSeq: number): string
 export function readKnowledgeRevision(db: DatabaseSync, knowledgeId: string): string | undefined {
   const row = db.prepare("SELECT change_seq FROM knowledge WHERE id = ?").get(knowledgeId) as
     { change_seq: number } | undefined;
-  return row ? knowledgeRevision(readDatabaseId(db), row.change_seq) : undefined;
+  return row ? knowledgeRevision(readConnectionDatabaseId(db), row.change_seq) : undefined;
 }

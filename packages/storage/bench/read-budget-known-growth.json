@@ -196,6 +196,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 6
+            },
+            "issue": "#659",
+            "reason": "G17 (#659 U1): a connection reads its database identity at most once, so the cursor reads of one history page no longer read it per statement. Measured executions 7 -> 6 at 400 on Node 24.22.3 (read-budgets.test.ts, the known-growth ceiling gate)."
           }
         ]
       }

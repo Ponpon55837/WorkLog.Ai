@@ -1,5 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { COMPLETE, type Completeness } from "@work-intelligence/core";
+import { readConnectionDatabaseId } from "../data-revision-cache.js";
 import {
   assertKeyValue,
   decodeCursor,
@@ -284,23 +285,16 @@ function encodeFor<Row>(spec: KeysetSpec<Row>, row: Row, query: KeysetQuery, sco
   );
 }
 
-export function readDatabaseId(db: DatabaseSync): string {
-  const row = db.prepare("SELECT database_id AS databaseId FROM change_revisions LIMIT 1").get() as
-    { databaseId?: string } | undefined;
-  if (!row?.databaseId) throw new Error("The database has no identity.");
-  return row.databaseId;
-}
-
 /**
- * The scope of `db`'s lists with the database identity read on first use and kept (call by need). A cursor binds the
- * identity, so it is read exactly when a cursor is checked (a request that sent one) or written (a page that ended
- * before its list); a first page that ends the list reads it never.
+ * The scope of `db`'s lists, the database identity read by need. A cursor binds the identity, so it is read when a
+ * cursor is first checked (a request that sent one) or written (a page that ended before its list), and a first page
+ * that ends the list reads it never. The getter keeps nothing: `readConnectionDatabaseId` reads it at most once per
+ * connection (I_id), so a second look in the same call, or in the next one, costs a lookup.
  */
 export function keysetScope(db: DatabaseSync): KeysetScope {
-  let databaseId: string | undefined;
   return {
     get databaseId() {
-      return (databaseId ??= readDatabaseId(db));
+      return readConnectionDatabaseId(db);
     },
   };
 }

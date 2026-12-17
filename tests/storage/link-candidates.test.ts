@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cursorForRow, readDatabaseId, resumeCursor } from "../../packages/storage/src/query/keyset.js";
+import { readConnectionDatabaseId } from "../../packages/storage/src/data-revision-cache.js";
+import { cursorForRow, resumeCursor } from "../../packages/storage/src/query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "../../packages/storage/src/query/keyset-specs.js";
 import {
   LINK_READS,
@@ -197,7 +198,7 @@ describe("what a walk returns", () => {
 
   it("refuses a cursor of another read mode as other_query", () => {
     const f = seeded(["live", "live"]);
-    const scope = { databaseId: readDatabaseId(f.db) };
+    const scope = { databaseId: readConnectionDatabaseId(f.db) };
     const cursor = cursorForRow(
       SESSION_LINKS_BY_WALK,
       { walk_seq: 1 },
@@ -359,7 +360,7 @@ describe("readBounded", () => {
 describe("a resumed page", () => {
   it("must move past the position it was asked to resume from", () => {
     const f = seeded(["live"]);
-    const scope = { databaseId: readDatabaseId(f.db) };
+    const scope = { databaseId: readConnectionDatabaseId(f.db) };
     const query = { filter: { sessionId: f.hub, mode: "detail" } };
     expect(() => resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 7 }, [7], query, scope)).toThrow(/did not move/);
     expect(() => resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: 6 }, [7], query, scope)).toThrow(/did not move/);

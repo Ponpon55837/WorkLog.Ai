@@ -2394,6 +2394,9 @@ try {
     const { withProcessReadProbe } = await import(
       pathToFileURL(join(benchRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
     );
+    const { CONNECTION_IDENTITY_SQL } = await import(
+      pathToFileURL(join(benchRoot, "packages", "storage", "dist", "data-revision-cache.js")).href
+    );
     // Work the probe could not count fails the run, every case listed, before any baseline is read or written. Every
     // case runs under --case too, so the selected one measures what the full run measures (measureWork).
     // What a result or the seed must not see: the fixture's root, whose name is random and whose padding follows the
@@ -2420,7 +2423,11 @@ try {
       only: benchmarkCaseFilter,
       measure: async (name, run) => {
         if (!verifyCold) return measureCaseWork(caseOptions(name, run));
-        const pair = await measureColdPair({ ...caseOptions(name, run), renew: renewStores });
+        const pair = await measureColdPair({
+          ...caseOptions(name, run),
+          identitySql: CONNECTION_IDENTITY_SQL,
+          renew: renewStores,
+        });
         coldPairs.set(name, pair);
         return pair.advanced;
       },
@@ -2432,6 +2439,15 @@ try {
       console.log(
         `Cold check: ${checked.length} cases measure the same after advancing data_revision as from a new instance (${trackedStores.length} stores renewed), ${differing.length} differences; ${consumesItsData.size} cases that change the data they read are not compared.`,
       );
+      // The identity a cursor binds is a constant of the connection, read once by the new instance: a cost of the
+      // connection, not of the data, so it is taken out of both sides above and listed here.
+      const identityReads = checked.flatMap(([name, pair]) =>
+        pair.renewed.identity === undefined ? [] : [[name, pair.renewed.identity.executions]],
+      );
+      console.log(
+        `Connection identity (one-time, taken out of both sides): ${identityReads.length} cases read it once on the new instance, at most ${Math.max(0, ...identityReads.map(([, executions]) => executions))} time(s) per case.`,
+      );
+      for (const [name, executions] of identityReads) console.log(`  identity ${executions}: ${name}`);
       if (differing.length > 0) process.exitCode = 1;
     }
     const emitPath = valueOf("emit");
