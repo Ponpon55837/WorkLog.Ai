@@ -323,8 +323,14 @@ export class SessionRepository {
     request: {
       cursor?: string;
       limit?: number;
-      /** The Agent's answer budget: the page is the longest prefix that fits it (`takePage`). */
-      budget?: AnswerBudget<WorkSessionRecord, Omit<SessionListFrame, "project">>;
+      /**
+       * The Agent's answer budget: the page is the longest prefix that fits it (`takePage`). `weigh` takes the Session as
+       * the list statement read it, without its project's name, and `projectName` to ask for the name: a weight that
+       * holds the name calls it, and the project is read then.
+       */
+      budget?: Omit<AnswerBudget<WorkSessionRecord, Omit<SessionListFrame, "project">>, "weigh"> & {
+        weigh(session: Omit<WorkSessionRecord, "projectName">, projectName: () => string | undefined): number;
+      };
     } = {},
   ): SessionCursorListResult | { outcome: "invalid_cursor"; reason: string } {
     // The completion bounds go to the keyset plan, which writes them and the cursor as one bound per side and binds
@@ -334,14 +340,32 @@ export class SessionRepository {
     });
     const where = clauses.length > 0 ? clauses.join(" AND ") : "1 = 1";
     const filter = sessionListFilter(options, COMPLETION_FILTERS);
-    // Each row is mapped once, whether a weight or the page reads it first.
-    const records = new WeakMap<ListedSessionRow, WorkSessionRecord>();
-    const toRecord = (row: ListedSessionRow): WorkSessionRecord => {
-      const known = records.get(row);
+    // Each row is mapped once, without its project's name: the list statement does not read it. A name is read by need.
+    // `weigh` takes the row's record and `projectName` to ask for the name. A weight that holds the name asks
+    // (work_list_sessions: a digest has it), and the project is read then, once per project and call (call by need, kept
+    // in `names`): d' = |proj(W)| statements a page, W the rows `takePage` weighed (|W| <= L), about 19 VM steps each. The
+    // names and the rows of an answer are one snapshot because the caller reads the answer in one read transaction
+    // (`Store.listSessionsForAgent`, `getReportSources`, `listSessionsByCursor`, `listSessions`, `listSessionsPage`), not
+    // because of the order of the statements. The user chose this for that list over
+    // filter and refine (2026-12-17; #659 U1, docs/releases/1.8.0-notes.md). A weight that holds no name does not ask
+    // (work_get_report: a source's preview): the names of the page by the lower bounds are read in one statement before
+    // `exact` takes its records, 11 + 8d VM steps; with no `exact`, once for the page returned.
+    const unnamed = new WeakMap<ListedSessionRow, WorkSessionRecord>();
+    const toUnnamed = (row: ListedSessionRow): WorkSessionRecord => {
+      const known = unnamed.get(row);
       if (known) return known;
-      const record = this.mapSession(this.withProjectNames([row], names)[0]!);
-      records.set(row, record);
+      const record = this.mapSession(row);
+      unnamed.set(row, record);
       return record;
+    };
+    const nameOf = (row: ListedSessionRow): string | undefined => {
+      this.readProjectNames([row], names);
+      return names.get(row.project_id) ?? undefined;
+    };
+    /** The records of `rows` with their names: one statement for the names the call does not hold yet. */
+    const toRecords = (rows: readonly ListedSessionRow[]): WorkSessionRecord[] => {
+      this.readProjectNames(rows, names);
+      return rows.map((row) => ({ ...toUnnamed(row), projectName: names.get(row.project_id) ?? undefined }));
     };
     const { budget } = request;
     // F before the rows are read: a search may still add its skipped-records warning and window, so both are reserved.
@@ -352,8 +376,8 @@ export class SessionRepository {
           warnings: [...warnings, ...(terms.length > 0 ? [widestOverBoundWarning(SESSION_SEARCH_ROW_BYTES)] : [])],
           windows: terms.length > 0 ? [SESSION_SEARCH_ROW_BYTES_ID] : [],
         }),
-      weigh: (row: ListedSessionRow) => budget.weigh(toRecord(row)),
-      ...(budget.exact ? { exact: (rows: readonly ListedSessionRow[]) => budget.exact!(rows.map(toRecord)) } : {}),
+      weigh: (row: ListedSessionRow) => budget.weigh(toUnnamed(row), () => nameOf(row)),
+      ...(budget.exact ? { exact: (rows: readonly ListedSessionRow[]) => budget.exact!(toRecords(rows)) } : {}),
     };
     const keysetRequest = {
       cursor: request.cursor,
@@ -379,7 +403,7 @@ export class SessionRepository {
     const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
     return {
       outcome: "sessions",
-      items: page.items.map(toRecord),
+      items: toRecords(page.items),
       // A record skipped by the text search's row cap is a match the page cannot show; the cursor still continues.
       completeness:
         scan && scan.overBound > 0
@@ -613,7 +637,7 @@ export class SessionRepository {
     where: string,
     parameters: Array<string | number | null>,
     options: SessionListOptions,
-    names: ReadonlyMap<string, string | null>,
+    names: Map<string, string | null>,
   ): SessionListResult {
     const ids = (
       this.db
@@ -643,19 +667,27 @@ export class SessionRepository {
   }
 
   /**
-   * The project names of a page, each project read once by its key, all in one statement that drives the projects'
-   * primary key from the page's project ids (`known` holds those the filter already read). A `projects` join in a list statement is a loop whose place and index the planner chooses
-   * (docs/architecture.md, "資料庫沒有規劃器統計").
+   * The names of the projects `rows` belong to that `names` does not hold yet, in one statement that drives the
+   * projects' primary key from those ids (d projects: one execution, d rows), and kept in `names`, so a project is read
+   * once for the whole call whichever of its rows asks first. `names` is the call's: the filter's one tracked project,
+   * then what each page or row asked for. A page reads them in one statement (the page returned, or with `exact` the page by
+   * the lower bounds); a weight that asks for a name reads that project then (`listByCursor`). A `projects` join in a
+   * list statement is a loop whose place and index the planner chooses (docs/architecture.md, "資料庫沒有規劃器統計").
+   * A project that is gone has no name (null).
    */
-  private withProjectNames(rows: SessionRow[], known: ReadonlyMap<string, string | null>): SessionRow[] {
-    const names = new Map(known);
+  private readProjectNames(rows: readonly SessionRow[], names: Map<string, string | null>): void {
     const unknown = [...new Set(rows.map((row) => row.project_id))].filter((id) => !names.has(id));
-    if (unknown.length > 0) {
-      const found = this.db
-        .prepare(`SELECT p.id, p.name FROM ${byIdList("sqlite_autoindex_projects_1", "p")} ON p.id = ids.value`)
-        .all(idListJson(unknown)) as Array<{ id: string; name: string }>;
-      for (const project of found) names.set(project.id, project.name);
-    }
+    if (unknown.length === 0) return;
+    const found = this.db
+      .prepare(`SELECT p.id, p.name FROM ${byIdList("sqlite_autoindex_projects_1", "p")} ON p.id = ids.value`)
+      .all(idListJson(unknown)) as Array<{ id: string; name: string }>;
+    for (const id of unknown) names.set(id, null);
+    for (const project of found) names.set(project.id, project.name);
+  }
+
+  /** `rows` with their project names: the one function every list across projects reads them through. */
+  private withProjectNames(rows: SessionRow[], names: Map<string, string | null>): SessionRow[] {
+    this.readProjectNames(rows, names);
     return rows.map((row) => ({ ...row, project_name: names.get(row.project_id) ?? null }));
   }
 
@@ -673,7 +705,7 @@ export class SessionRepository {
     terms: string[];
     warnings: string[];
     completed: { from?: string; before?: string };
-    names: ReadonlyMap<string, string | null>;
+    names: Map<string, string | null>;
   } {
     const { tracked = "row", completedAs = "clauses" } = shape;
     const clauses: string[] = [];
@@ -689,13 +721,14 @@ export class SessionRepository {
       parameters.push(options.agentClient);
     }
 
-    // One project is checked once, so its rows need no project join to be read in its index order; the same read gives
-    // the name its rows show (`withProjectNames`).
+    // A list of tracked projects reads its one project here, once: the check is a clause (`0` when the project is not
+    // tracked), and the name is a constant of the list. Any other list reads no project here: a name is read by need,
+    // when a row or a weight asks for it (`readProjectNames`), so a walk of ids or an empty page reads none.
     const names = new Map<string, string | null>();
-    if (options.trackedOnly && options.projectId) {
+    if (options.projectId && options.trackedOnly) {
       const project = this.db.prepare("SELECT name, status FROM projects WHERE id = ?").get(options.projectId) as
         { name: string; status: string } | undefined;
-      if (project) names.set(options.projectId, project.name);
+      names.set(options.projectId, project?.name ?? null);
       if (project?.status !== "tracked") clauses.push("0");
     }
 

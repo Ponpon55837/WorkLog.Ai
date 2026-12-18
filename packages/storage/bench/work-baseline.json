@@ -4937,5 +4937,20 @@
       "issue": "#699",
       "reason": "#699 card 3a: the cleanup context no longer has fixed pages of 5 items and 10 Sessions; it is read by cursor and filled to the answer budget, so the case measures the first page under its new name."
     }
+  ],
+  "listSessionsForAgent (all projects, Agent budget)": [
+    {
+      "to": {
+        "executions": 4,
+        "rows": 74,
+        "bytes": 40168,
+        "vmSteps": 3303,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "f9782112e55ce24b5754df7d192803dd"
+      },
+      "issue": "#659",
+      "reason": "The first page of work_list_sessions across projects, as the MCP reads it: the limit L (131), a Session weighed as its digest without open items, exact with the page's open items read once, frame 0; the weight holds the project's name, so each project of the rows weighed is read once (#659 U1, G1 and G2); measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    }
   ]
 }

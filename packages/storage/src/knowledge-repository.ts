@@ -173,8 +173,9 @@ export class KnowledgeRepository {
   /**
    * The Agent's list: the same rows and order as `search`, read by keyset (`KNOWLEDGE_BY_UPDATED`). Each project is a
    * seek of its (project, status, updated_at, walk_seq) index and the projects of a read across them are merged lazily,
-   * so a page reads its rows, its look-ahead row and one head row per project: O(log N + k) per page, O(N + pages) for
-   * the whole list. A query's words are tested on the rows the walk passes, so a page stops as soon as it is full
+   * so a page reads the rows `takePage` takes from the merge (`runKeysetMerged`: the page by the lower bounds and its
+   * look-ahead row, W of `takePage`; the Agent's list has `exact`, which cuts the page returned to a prefix of them) and
+   * one head row per project: O(log N + |W|) per page, |W| <= the limit, O(N + pages) for the whole list. A query's words are tested on the rows the walk passes, so a page stops as soon as it is full
    * instead of first collecting every match. The cursor is bound to the scope, kind, status and words as resolved here.
    */
   public searchByCursor(options: KnowledgeCursorQuery<KnowledgeRecord>): KnowledgeCursorQueryResult<KnowledgeRecord> {

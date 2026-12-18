@@ -347,9 +347,14 @@ interface TakenPage<Row> {
  * Next-fit on a prefix: pulls rows in key order while the page holds fewer than `limit` and, with a budget, while their
  * weights sum to at most its capacity (the first row always goes in, so a page always moves). The row that does not go
  * in is the look-ahead row: it shows that the list goes on. A source that ends leaves no look-ahead row, and the page is
- * the list's last. Reads k + 1 rows for a page of k (k when the list ends), one pass, O(k) space; the source is closed
- * before it returns, which resets its statement. With `exact`, the page by lower bounds is weighed once more, after the
- * source is closed, and cut to its longest prefix by exact sizes; the rows cut off are the next page's first.
+ * the list's last. One pass, O(k) space; the source is closed before it returns, which resets its statement.
+ *
+ * The rows weighed are W = r_1..r_m, m = min(k_L + 1, L, N): k_L the page by the weights (`weigh`), L the limit, N the
+ * rows left. A page the budget cut weighs its look-ahead row (k_L <= L - 1); a page the limit cut reads its look-ahead
+ * row and does not weigh it; a list that ends has none. With `exact`, the page by the lower bounds is weighed once more,
+ * after the source is closed, and cut to its longest prefix by exact sizes; the rows cut off are the next page's first.
+ * The page returned is then a prefix of the k_L, so it can be far shorter than W: what a reader does for each weighed
+ * row costs |W| <= L, not the page's k.
  */
 function takePage<Row>(source: Iterator<Row>, limit: number, budget?: KeysetBudget<Row>): TakenPage<Row> {
   const page = takeByWeight(source, limit, budget?.capacity ?? Infinity, (row) => budget?.weigh(row) ?? 0);
@@ -414,8 +419,11 @@ export function finishKeyset<Row>(
 }
 
 /**
- * One page of a list read through one statement, pulled row by row (`takePage`): a page cut by its budget reads its
- * rows and one more, never `limit` rows to trim afterwards.
+ * One page of a list read through one statement, pulled row by row (`takePage`): a page cut by its budget reads the
+ * rows it weighed, never `limit` rows to trim afterwards. When the statement reads in key order it returns
+ * m + [k_L = L < N] rows (m, k_L, L and N as `takePage` defines them: the rows weighed, and one more when the limit cut
+ * the page); a statement that sorts its matches first (the Sessions list by commit) reads the matches left after the
+ * cursor, N_i for page i, whatever the page's size: a walk of M matches at k a page sums Σ N_i ≈ M²/(2k).
  */
 export function runKeyset<Row>(
   db: DatabaseSync,
@@ -560,8 +568,8 @@ export function mergeInKeyOrder<Row>(
 /**
  * One keyset list read from several partitions (for example one per tracked project), each through its own index in key
  * order and its own statement. The partitions are merged lazily (`mergedInKeyOrder`) and the page is taken from the
- * merge row by row (`takePage`), so a page reads the page, its look-ahead row and one head row per partition, not the
- * history and not a page per partition.
+ * merge row by row (`takePage`), so a page reads the rows `takePage` takes from the merge (m + [k_L = L < N], as
+ * `runKeyset`) and one head row per partition, not the history and not a page per partition.
  */
 export function runKeysetMerged<Row, Partition>(
   db: DatabaseSync,

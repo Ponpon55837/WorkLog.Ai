@@ -142,6 +142,7 @@ import type {
   ReportEvidenceKind,
   ReportInsight,
   ReportQueryResult,
+  WorkReport,
   ReportPageFrame,
   ReportSource,
   ReportSourcesQueryResult,
@@ -305,7 +306,7 @@ import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { KnowledgeCandidateService } from "./knowledge-candidates.js";
 import { DiagramService } from "./diagram-service.js";
 import { ActivityRepository } from "./activity-repository.js";
-import { HotspotRepository } from "./hotspot-repository.js";
+import { HotspotRepository, type HotspotOptions } from "./hotspot-repository.js";
 import { TimelineRepository } from "./timeline-repository.js";
 import { SearchRepository } from "./search-repository.js";
 import { ContextRecallService, type ContextFocus } from "./context-recall-service.js";
@@ -1300,6 +1301,16 @@ export class WorkIntelligenceStore {
       return report;
     }
     this.searchIndex.syncIndexForRead();
+    return this.withHotspotRisks(report, range);
+  }
+
+  /**
+   * `report` with the period's hotspots among its risks, read from the search index as it is: the caller syncs it first
+   * (`getReport`, `getReportSources`). The sync opens an immediate transaction of its own, which cannot be opened inside
+   * a read transaction, so a read transaction cannot sync. Hotspots are therefore as fresh as the sync before the read:
+   * a write that lands after it and before the snapshot begins is in the rows, and in the hotspots at the next read.
+   */
+  private withHotspotRisks(report: WorkReport, range: HotspotOptions["range"]): WorkReport {
     const hotspotRisks = this.hotspots
       .hotspots({
         projectId: report.project?.id,
@@ -1334,10 +1345,29 @@ export class WorkIntelligenceStore {
       budget?: AnswerBudget<ReportSource, ReportPageFrame>;
     },
   ): ReportSourcesQueryResult {
+    // One answer is one snapshot: the scope, the period's report, the page and every name read in one read transaction.
+    // The search index is brought up to date first: the sync opens an immediate transaction of its own, which cannot be
+    // opened inside a read transaction (the first page's report reads the index's hotspots). A write that lands between
+    // the sync and the snapshot is in the rows; its hotspot shows at the next read.
+    if (options.cursor === undefined) this.searchIndex.syncIndexForRead();
+    return runReadTransaction(this.db, () => this.readReportSources(options));
+  }
+
+  private readReportSources(
+    options: ReportReadOptions & {
+      cursor?: string;
+      limit?: number;
+      budget?: AnswerBudget<ReportSource, ReportPageFrame>;
+    },
+  ): ReportSourcesQueryResult {
     const scope = this.reportReader.reportScope(options);
     if ("outcome" in scope) return scope;
-    const report = options.cursor === undefined ? this.getReport(options) : undefined;
-    if (report && report.outcome !== "report") return report;
+    let report: WorkReport | undefined;
+    if (options.cursor === undefined) {
+      const period = this.reportReader.readReport(options);
+      if (period.report.outcome !== "report") return period.report;
+      report = this.withHotspotRisks(period.report, period.range);
+    }
     const filter = { evidenceKind: options.evidenceKind, evidenceQuery: options.evidenceQuery };
     // Each Session's sources are read once, whether a weight or the page reads them first.
     const sources = new Map<string, ReportSource>();
@@ -1357,8 +1387,10 @@ export class WorkIntelligenceStore {
               budget: {
                 capacity: budget.capacity,
                 frame: () => budget.frame(report ? { report } : {}),
-                // A Session's own size is a lower bound of its source's: its evidence is read for the page only.
-                weigh: (session: WorkSessionRecord) => budget.weigh({ session, evidence: [] }),
+                // A Session's own size is a lower bound of its source's: its evidence is read for the page only. A source's
+                // preview holds no project name, so this weight does not ask for it (listByCursor reads the page's names in
+                // one statement before `exact`).
+                weigh: (session: Omit<WorkSessionRecord, "projectName">) => budget.weigh({ session, evidence: [] }),
                 exact: (sessions: readonly WorkSessionRecord[]) =>
                   sourcesOf(sessions).map((source) => budget.weigh(source)),
               },
@@ -1447,7 +1479,8 @@ export class WorkIntelligenceStore {
   }
 
   public listSessions(options: SessionListOptions = {}): WorkSessionRecord[] {
-    return this.sessions.list(options);
+    // The rows and the names of the list are one snapshot (see `listSessionsForAgent`).
+    return runReadTransaction(this.db, () => this.sessions.list(options));
   }
 
   /** A list without dates has no range to refuse. */
@@ -1455,7 +1488,8 @@ export class WorkIntelligenceStore {
   public listSessionsPage(query: SessionListQuery): SessionListResult | CalendarRangeIssue;
   public listSessionsPage(query: SessionListQuery = {}): SessionListResult | CalendarRangeIssue {
     const options = sessionListOptions(query);
-    return isCalendarRangeIssue(options) ? options : this.sessions.listPage(options);
+    // The total, the rows and the names of the page are one snapshot (see `listSessionsForAgent`).
+    return isCalendarRangeIssue(options) ? options : runReadTransaction(this.db, () => this.sessions.listPage(options));
   }
 
   /** The same rows and order as `listSessionsPage` by cursor: `completeness.nextCursor` continues it, and there is no total. */
@@ -1472,7 +1506,10 @@ export class WorkIntelligenceStore {
     request: { cursor?: string; limit?: number } = {},
   ): SessionCursorListResult | InvalidCursorResult | CalendarRangeIssue {
     const options = sessionListOptions(query);
-    return isCalendarRangeIssue(options) ? options : this.sessions.listByCursor(options, request);
+    // The rows and the names of the page are one snapshot (see `listSessionsForAgent`).
+    return isCalendarRangeIssue(options)
+      ? options
+      : runReadTransaction(this.db, () => this.sessions.listByCursor(options, request));
   }
 
   /** Session IDs for an exhaustive walk (creation order, which no write changes); `completeness.nextCursor` continues it. */
@@ -2718,6 +2755,20 @@ export class WorkIntelligenceStore {
       budget?: AnswerBudget<WorkSessionRecord, SessionListFrame>;
     },
   ): SessionCursorListQueryResult {
+    // One answer is one snapshot: the scope, the page's rows and every name it holds are read in one read transaction, so
+    // no name is newer than its row. `listByCursor` is not wrapped itself: this, `getReportSources` and
+    // `listSessionsByCursor` are its only callers outside tests (a transaction already open on the connection is joined,
+    // at no cost). `listSessions` and `listSessionsPage` are the other lists that read names apart from their rows.
+    return runReadTransaction(this.db, () => this.readSessionsForAgent(input));
+  }
+
+  private readSessionsForAgent(
+    input: AgentSessionListInput & {
+      cursor?: string;
+      limit?: number;
+      budget?: AnswerBudget<WorkSessionRecord, SessionListFrame>;
+    },
+  ): SessionCursorListQueryResult {
     const prepared = this.prepareAgentSessionList(input);
     if ("outcome" in prepared) return prepared;
     const { options, project } = prepared;
@@ -2726,7 +2777,14 @@ export class WorkIntelligenceStore {
       cursor: input.cursor,
       limit: input.limit,
       ...(budget
-        ? { budget: { ...budget, frame: (frame) => budget.frame({ ...frame, ...(project ? { project } : {}) }) } }
+        ? {
+            budget: {
+              ...budget,
+              frame: (frame) => budget.frame({ ...frame, ...(project ? { project } : {}) }),
+              // A digest holds its project's name, so its weight asks for it (the user's choice, 2026-12-17).
+              weigh: (session, projectName) => budget.weigh({ ...session, projectName: projectName() }),
+            },
+          }
         : {}),
     });
     return result.outcome === "sessions" && project ? { ...result, project } : result;

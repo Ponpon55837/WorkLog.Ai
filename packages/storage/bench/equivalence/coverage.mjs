@@ -58,6 +58,9 @@ export const READ_PATHS_COVERAGE = {
   "listSessionsPage (query, no match)": { gap: "a query with no match (an empty answer on both sides proves nothing)" },
   "listSessionDigests (page 100 + pending items)": { case: "sessions.digests (page 100 + pending items)" },
   "listSessionsForAgent (commitSha prefix)": { gap: "a commitSha prefix filter" },
+  "listSessionsForAgent (all projects, Agent budget)": {
+    gap: "the Agent answer's budget (work_list_sessions): no endpoint case passes a budget, they page by cursor with a limit",
+  },
   getDashboardSummary: { case: "dashboard.summary" },
   "getReport week": {
     gap: 'the values the baseline passes (;date="2026-03-11",period="week") are not literals in the case "report (week)", the fixture decides them',

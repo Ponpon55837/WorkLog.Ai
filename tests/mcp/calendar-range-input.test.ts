@@ -45,18 +45,24 @@ describe("MCP calendar ranges", () => {
     });
   });
 
-  it("reports a range the store refuses like a schema refusal, naming the field", async () => {
-    const { store, client } = await connect();
-    vi.spyOn(store, "getReport").mockReturnValue(
-      calendarRangeIssue("too_long", "from", "This range covers at most 366 days."),
-    );
-    const result = await getReport(client, { from: "2026-01-01", to: "2026-01-31" });
-    expect(result).toEqual({
-      isError: true,
-      body: {
-        error: "Invalid report query.",
-        details: { formErrors: [], fieldErrors: { from: ["This range covers at most 366 days."] } },
-      },
+  // The tool reads the store through getReportSources (the default, agent view) or getReport (view=full).
+  for (const [view, method] of [
+    ["agent", "getReportSources"],
+    ["full", "getReport"],
+  ] as const) {
+    it(`reports a range the store refuses like a schema refusal, naming the field (view=${view})`, async () => {
+      const { store, client } = await connect();
+      vi.spyOn(store, method).mockReturnValue(
+        calendarRangeIssue("too_long", "from", "This range covers at most 366 days."),
+      );
+      const result = await getReport(client, { from: "2026-01-01", to: "2026-01-31", view });
+      expect(result).toEqual({
+        isError: true,
+        body: {
+          error: "Invalid report query.",
+          details: { formErrors: [], fieldErrors: { from: ["This range covers at most 366 days."] } },
+        },
+      });
     });
-  });
+  }
 });

@@ -85,6 +85,7 @@ const [
     agentSourceWeight,
     LATEST_SCHEMA_VERSION,
     toAgentReportContext,
+    toSessionDigest,
     toSessionDigests,
     WorkIntelligenceStore,
   },
@@ -112,6 +113,12 @@ const [
   import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "knowledge-breadth.js")).href),
   import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "unreported-knowledge.js")).href),
 ]);
+const { AGENT_ANSWER_CHARACTERS, itemWeight } = await import(
+  pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
+);
+const { SESSION_DIGESTS_PAGE_LIMIT } = await import(
+  pathToFileURL(join(repositoryRoot, "packages", "schema", "dist", "index.js")).href
+);
 const { evaluateRecallQuestions, parseRecallEvaluationQuestions } = recallEvaluation;
 const { getMcpRuntimeDirectory, getMcpRuntimeStatus, readMcpBuildIdentity, registerMcpProcess } = mcpRuntime;
 const runs = 15;
@@ -1073,6 +1080,37 @@ function seedAttentionKnowledge(baseRoot) {
   return { store: openStore(path), path, projectId: project.id };
 }
 
+/**
+ * The first page of `work_list_sessions` across projects, with the budget the MCP passes for it: the limit L, a Session
+ * weighed as its digest without open items (`itemWeight`), `exact` with the page's open items read once; frame 0 (the
+ * MCP's is its answer's envelope, about 240 characters). This case pins four numbers of one input; that exact weights cut
+ * a page is held by tests/storage/session-list-names.test.ts. Its weight holds the project's name, so each project of the
+ * rows weighed is read once (#659 U1).
+ */
+function listSessionsAgentBudgetPage(targetStore) {
+  let openItemRows = 0;
+  const result = targetStore.listSessionsForAgent({
+    limit: SESSION_DIGESTS_PAGE_LIMIT,
+    budget: {
+      capacity: AGENT_ANSWER_CHARACTERS,
+      frame: () => 0,
+      weigh: (session) => itemWeight(toSessionDigest(session, [])),
+      exact: (sessions) => {
+        const pending = targetStore.pendingOutstandingItemsForSessions(sessions.map(({ id }) => id));
+        openItemRows = pending.length;
+        return toSessionDigests(sessions, pending).map((digest) => itemWeight(digest));
+      },
+    },
+  });
+  // The case measures what it says: the budget cut the page, its Sessions have open items, and two projects are on it.
+  if (result.outcome !== "sessions" || result.completeness.reason !== "response_budget")
+    throw new Error("The Agent budget page was not cut by the answer's size.");
+  if (openItemRows === 0) throw new Error("The Agent budget page read no open item.");
+  if (new Set(result.items.map((session) => session.projectId)).size < 2)
+    throw new Error("The Agent budget page holds one project, so it shows no name statement for each.");
+  return result;
+}
+
 function listSessionDigestPage(targetStore, projectId) {
   const result = targetStore.listSessionsPage({ projectId, trackedOnly: true, page: 1, pageSize: 100 });
   const pendingItems = targetStore.pendingOutstandingItemsForSessions(result.items.map(({ id }) => id));
@@ -1716,6 +1754,7 @@ try {
     "listSessionsPage (query, no match)": () =>
       benchStore.listSessionsPage({ query: "zzqxnomatchterm", page: 1, pageSize: 20 }),
     "listSessionDigests (page 100 + pending items)": () => listSessionDigestPage(benchStore, alpha.id),
+    "listSessionsForAgent (all projects, Agent budget)": () => listSessionsAgentBudgetPage(benchStore),
     "listSessionsForAgent (commitSha prefix)": () =>
       benchStore.listSessionsForAgent({ commitSha: "abc1234", limit: 20 }),
     getDashboardSummary: () => benchStore.getDashboardSummary(),
