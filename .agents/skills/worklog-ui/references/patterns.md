@@ -2,11 +2,7 @@
 
 ## Shell and routes
 
-```
-WORK       總覽 /dashboard · 工作歷程 /sessions (/worklog → redirect) · 工作報告 /reports/:tab?
-KNOWLEDGE  工作知識 /knowledge/:tab? (decisions | candidates | list | pages) · 工作圖譜 /graph
-MANAGE     專案 /projects/:tab?   (registry | backfill | import)
-```
+The routes are in `apps/web/src/router.ts` and the sidebar entries in `components/layout/navigation.ts`.
 
 Route meta: `{ title, navLabel, group, icon }`. The sidebar, breadcrumb and `PageHeader` read from it — never hard-code page titles in App.vue.
 
@@ -29,7 +25,8 @@ Do not add hero banners, decorative illustrations or slogan-sized headings. The 
 - `<main>` is the scroll container. Page-level controls that must stay reachable (search box, `UiUnderlineNav` tabs, a tab-specific search) go inside `PageToolbar`, which is sticky at the top of the content. The `PageHeader` above it scrolls away.
 - Every list `UiBox` under a toolbar uses `sticky-header`, so its filters/count stay pinned directly below the toolbar (offset `--page-toolbar-height`).
 - Path changes (new page or tab) reset scroll to the top (AppShell). Query-only changes (filters, pagination, `?session`) keep position; pagination scrolls the list top back into view.
-- Never hand-roll a scrolling wrapper around a list. A list that can grow long without pagination (e.g. the backup list) scrolls inside its Box through `VirtualList` (`enabled` once it passes a handful of rows, a smaller `maxHeight`, a `label`), so the page does not stretch; paginated lists use `VirtualList` only in "All" mode. When such a list is the last thing in its column (dashboard 最近完成的工作／專案狀態), add `grow-to-viewport` so it reaches the viewport bottom instead of stopping at a fixed `maxHeight` and leaving empty space; short lists still shrink to their content, and `maxHeight` remains the fallback when the list starts below the fold. The Graph canvas is the other scroll area.
+- Never hand-roll a scrolling wrapper around a list. A list that can grow long without pagination (e.g. the backup list) scrolls inside its Box through `VirtualList` (`enabled` once it passes a handful of rows, a smaller `maxHeight`, a `label`), so the page does not stretch; paginated lists use `VirtualList` only in "All" mode. The Graph canvas is the other scroll area.
+- When such a list is the last thing in its column (dashboard 最近完成的工作／專案狀態), add `grow-to-viewport` so it reaches the viewport bottom instead of stopping at a fixed `maxHeight` and leaving empty space; short lists still shrink to their content, and `maxHeight` remains the fallback when the list starts below the fold.
 
 ## Lists (the GitHub issue-list pattern)
 
@@ -56,9 +53,12 @@ Open records are addressable: `?session=<id>` (and equivalents) so a refresh or 
 
 ## Dashboard priority
 
-StatCards: 記錄中專案 · 本週完成 Sessions (foot: 不等同 Git commit) · Verification (`VerificationBreakdown`: "21 / 24 通過" + four-state meter — no bare percentage, so missing verification is never folded into pass/fail) · 待處理.
+The section order of the dashboard is set in `views/DashboardView.vue`; change it there. Product decisions the code does not state:
 
-Order is fixed: full-width **ACTIVITY** heatmap (directly after PageHeader / first-run guidance) → **需要處理** when attention items exist (it moves up so it is seen before the numbers; otherwise it keeps its place below) → StatCards → weekly insights → **ACTION REQUIRED** (pending/failed report synthesis, active metadata backfill request, metadata gaps; each with one direct action) → 最近完成的工作 → right column 專案狀態. Keep healthy empty and all-suppressed reminder states distinct. When no unresolved source exists, show the healthy empty state with a success check. Dashboard only reads existing request state; it must not trigger a metadata scan. The 待處理 StatCard is a button (`action-title` + `@select`) that scrolls to and focuses 需要處理. 需要處理 never scrolls inside itself: server pagination (10 per page) limits the rows; same-type items of one project collapse into an expandable row that shows the first 3, but only when the box is not filtered by both project and kind, and the row states a count only when the whole filtered result fits on the page (a note says how many rows a page was merged into); it is placed once when the first count arrives and never remounts; pending decisions carry inline 確認／拒絕; the cap warning is one line with a link to 工作知識.
+- The Verification StatCard uses `VerificationBreakdown` ("21 / 24 通過" and a four-state meter), never a bare percentage, so missing verification is never folded into pass/fail. The completed-Sessions card carries the foot 不等同 Git commit.
+- 需要處理 moves above the numbers when attention items exist, so it is seen first. Keep the healthy empty state (with a success check) and the all-suppressed reminder state distinct.
+- The dashboard only reads existing request state; it must not trigger a metadata scan.
+- 需要處理 never scrolls inside itself; server pagination (10 per page) limits the rows. The 待處理 StatCard is a button (`action-title` + `@select`) that scrolls to and focuses it.
 
 ## Filters and URL
 
@@ -79,7 +79,7 @@ Order is fixed: full-width **ACTIVITY** heatmap (directly after PageHeader / fir
 
 ## Keyboard
 
-- Global: `Ctrl K`/`⌘K` palette, `/` focuses page search, `g d` / `g s` / `g r` / `g k` / `g g` / `g p` page jumps (P4).
+- Global: `Ctrl K`/`⌘K` palette, `/` focuses page search, and `g` + a letter page jumps (the letters are in `components/layout/navigation.ts`).
 - SidePanel open: `J` / `K` next / previous, `Esc` close.
 - Shortcuts are ignored while focus is in an input, textarea, select or contenteditable.
 
@@ -95,7 +95,3 @@ Order is fixed: full-width **ACTIVITY** heatmap (directly after PageHeader / fir
 - ≥ 960: full sidebar, 4-column stats, right column visible.
 - 640–959: 56px icon-rail sidebar with tooltips, 2-column stats, single content column.
 - < 640: sidebar becomes a drawer behind a menu button, search trigger becomes an icon, 16px page gutter, filter menu triggers show icon + chevron only, SidePanel full screen.
-
-## Timeline viewport
-
-Measure the mounted chart viewport before fitting the period. Fit on first load, period/project changes and returning from list view; while fitted, resize with the container. Preserve manual zoom on resize. Hidden/list views have zero width and must not set the fit scale. Full-year ranges fit tablet widths.
