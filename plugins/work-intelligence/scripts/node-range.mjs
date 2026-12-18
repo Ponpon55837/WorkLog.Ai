@@ -76,30 +76,32 @@ function upgradeTargets(range) {
     .join("，或 ");
 }
 
-/** Undefined when `version` is supported; otherwise the refusal: the version found, the range and what to upgrade to. */
+/**
+ * Undefined when `version` is supported; otherwise the refusal: the version found, the range and what to upgrade to.
+ * Every caller decides with this one function. A range that is missing, blank or unreadable is a refusal too (fail
+ * closed): the check cannot say yes, and a throw would leave each caller to decide again.
+ */
 export function unsupportedNodeMessage(range, version) {
-  if (satisfiesNodeRange(range, version)) return undefined;
-  return `Work Intelligence 需要 Node.js ${range}，目前是 ${String(version).trim() || "讀不到版本"}。請升級到 Node.js ${upgradeTargets(range)}，再重新啟動。`;
+  const found = String(version ?? "").trim() || "讀不到版本";
+  let supported;
+  try {
+    supported = typeof range === "string" && range.trim() !== "" && satisfiesNodeRange(range, version);
+  } catch {
+    supported = undefined;
+  }
+  if (supported) return undefined;
+  if (supported === false && typeof range === "string" && range.trim() !== "") {
+    return `Work Intelligence 需要 Node.js ${range}，目前是 ${found}。請升級到 Node.js ${upgradeTargets(range)}，再重新啟動。`;
+  }
+  return `Work Intelligence 讀不到這個安裝要求的 Node.js 範圍（package.json 的 engines.node），無法確認 Node.js ${found} 可用。請重新安裝或重新建置。`;
 }
 
-/**
- * The gate for a program entry: a refusal goes to stderr and the process ends with UNSUPPORTED_NODE_EXIT_CODE, before
- * any database or port opens. A range that is missing or unreadable refuses too (fail closed): the check cannot say yes.
- */
+/** The gate for a program entry: a refusal goes to stderr and the process ends with UNSUPPORTED_NODE_EXIT_CODE, before any database or port opens. */
 export function exitUnlessSupportedNode(
   range,
   { version = process.versions.node, write = (text) => writeSync(2, text), exit = (code) => process.exit(code) } = {},
 ) {
-  let message;
-  try {
-    if (typeof range !== "string" || range.trim() === "") {
-      message = `Work Intelligence 讀不到這個安裝要求的 Node.js 範圍（package.json 的 engines.node），無法確認 Node.js ${version} 可用，已拒絕啟動。請重新安裝或重新建置。`;
-    } else {
-      message = unsupportedNodeMessage(range, version);
-    }
-  } catch (error) {
-    message = `Work Intelligence 無法判讀要求的 Node.js 範圍：${error instanceof Error ? error.message : String(error)}已拒絕啟動。`;
-  }
+  const message = unsupportedNodeMessage(range, version);
   if (message === undefined) return;
   write(`${message}\n`);
   exit(UNSUPPORTED_NODE_EXIT_CODE);
@@ -127,16 +129,8 @@ export function gateEntry(entryUrl, options) {
  * turn; blocking Stop too would force one more turn every time). The events that fire on every tool call stay quiet.
  */
 export function hookResponseForUnsupportedNode(range, raw, version = process.versions.node) {
-  let message;
-  try {
-    message = typeof range === "string" && range.trim() ? unsupportedNodeMessage(range, version) : "unreadable";
-  } catch {
-    message = "unreadable";
-  }
+  const message = unsupportedNodeMessage(range, version);
   if (message === undefined) return { supported: true };
-  if (message === "unreadable") {
-    message = `Work Intelligence 讀不到這個安裝要求的 Node.js 範圍，無法確認 Node.js ${version} 可用。`;
-  }
   const text = `${message}Work Intelligence 的保存提醒與記錄在這個 Node.js 上不會執行。`;
   let input = {};
   try {
@@ -168,11 +162,7 @@ export function hookResponseForUnsupportedNode(range, raw, version = process.ver
  */
 export function gateHookEntry(entryUrl, { version = process.versions.node, readInput, write, exit } = {}) {
   const range = readEnginesNode(new URL(ENTRY_PACKAGE_JSON, entryUrl));
-  try {
-    if (typeof range === "string" && satisfiesNodeRange(range, version)) return;
-  } catch {
-    // A range that cannot be read is refused below, like a missing one.
-  }
+  if (unsupportedNodeMessage(range, version) === undefined) return;
   let raw = "";
   try {
     raw = (readInput ?? (() => readFileSync(0, "utf8")))();

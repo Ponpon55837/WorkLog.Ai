@@ -99,6 +99,14 @@ describe("the refusal", () => {
     expect(unsupportedNodeMessage(ENGINES_NODE, "24.24.0")).toBeUndefined();
   });
 
+  it("refuses every version when the range is missing, blank or unreadable, without throwing", () => {
+    for (const range of [undefined, "", "  ", "^24.24.0"]) {
+      const message = unsupportedNodeMessage(range, "24.24.0") ?? "";
+      expect(message, String(range)).toContain("讀不到這個安裝要求的 Node.js 範圍");
+      expect(message, String(range)).toContain("24.24.0");
+    }
+  });
+
   it("ends an entry point with the refusal code and writes to stderr only when the version is out of range", () => {
     const calls: string[] = [];
     const options = {
@@ -122,7 +130,8 @@ describe("the gate sites use the one evaluator", () => {
     ["scripts/bootstrap.mjs", "unsupportedNodeMessage(dependencies.requiredNode"],
     ["scripts/standalone/work-intelligence.mjs", "gateScriptEntry("],
     ["scripts/dashboard.mjs", "unsupportedNodeMessage(range"],
-    ["apps/server/src/doctor.ts", "satisfiesNodeRange(SUPPORTED_NODE_RANGE"],
+    ["apps/server/src/doctor.ts", "unsupportedNodeMessage(SUPPORTED_NODE_RANGE"],
+    ["apps/server/src/user-service.ts", "unsupportedNodeMessage(SUPPORTED_NODE_RANGE"],
   ])("%s evaluates the range with the one evaluator", (file, call) => {
     expect(read(file)).toContain(call);
   });

@@ -7,7 +7,7 @@ export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";
 /**
  * The supported Node.js range, read from the package.json three levels above this file: the root package.json in a
  * checkout, and the one the builds write beside a bundle (with `engines.node` copied from the root). It is written in one
- * place, the root `engines.node`. Empty when unreadable, which no version satisfies. The entry points check the same
+ * place, the root `engines.node`. Empty when unreadable, which unsupportedNodeMessage refuses for every version. The entry points check the same
  * value in their shells (plugins/work-intelligence/scripts/node-range.mjs) before this module loads.
  */
 export const SUPPORTED_NODE_RANGE: string = readEnginesNode(new URL("../../../package.json", import.meta.url)) ?? "";

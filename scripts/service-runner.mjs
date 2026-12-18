@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import process from "node:process";
+import { clearInterval, setInterval } from "node:timers";
+import { UNSUPPORTED_NODE_EXIT_CODE } from "../plugins/work-intelligence/scripts/node-range.mjs";
 
 // The fourth argument is the pnpm path. It is still accepted so service configs written by 1.7.31 and earlier keep
 // starting, and the desktop App still recognises them, but it is no longer run: `pnpm start` is only
@@ -39,8 +41,16 @@ if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, l
       stdio: ["ignore", logDescriptor, logDescriptor],
     });
 
+    let idle;
     for (const signal of ["SIGINT", "SIGTERM"]) {
-      process.once(signal, () => child.kill(signal));
+      process.once(signal, () => {
+        if (idle === undefined) {
+          child.kill(signal);
+          return;
+        }
+        clearInterval(idle);
+        process.exitCode = 0;
+      });
     }
 
     child.once("error", (error) => {
@@ -51,6 +61,18 @@ if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, l
         logDescriptor,
         `[${new Date().toISOString()}] The server stopped (code=${code ?? "null"}, signal=${signal ?? "none"}).\n`,
       );
+      if (code === UNSUPPORTED_NODE_EXIT_CODE) {
+        // The server refused this Node.js (the reason is in the log above). Exiting would have launchd, and systemd
+        // units written before 1.7.34, start it again every few seconds and grow the log with the same refusal, so the
+        // runner says why once and waits until the service manager stops it.
+        writeSync(
+          logDescriptor,
+          `[${new Date().toISOString()}] Not restarting: this Node.js is not supported. Upgrade Node.js, then run pnpm service:install.\n`,
+        );
+        closeSync(logDescriptor);
+        idle = setInterval(() => {}, 2 ** 31 - 1);
+        return;
+      }
       closeSync(logDescriptor);
       process.exitCode = code ?? 1;
     });

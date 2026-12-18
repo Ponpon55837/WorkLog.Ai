@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
 import { commandName, SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
-import { satisfiesNodeRange } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
+import { unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { configDirectory, databasePathFor, STANDALONE } from "@work-intelligence/shared/database-location";
 import { isDriveRelativePath } from "@work-intelligence/shared/database-path";
@@ -789,7 +789,8 @@ export async function collectDoctorFindings(
 
   const sqlite = await probeSqlite();
   const nodeVersion = process.versions.node;
-  const nodeSupported = satisfiesNodeRange(SUPPORTED_NODE_RANGE, nodeVersion) && sqlite.sqlite && sqlite.fts5;
+  const nodeSupported =
+    unsupportedNodeMessage(SUPPORTED_NODE_RANGE, nodeVersion) === undefined && sqlite.sqlite && sqlite.fts5;
   addFinding(
     findings,
     nodeSupported ? "ok" : "error",

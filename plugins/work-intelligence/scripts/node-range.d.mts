@@ -1,6 +1,6 @@
 export declare const UNSUPPORTED_NODE_EXIT_CODE: 78;
 export declare function satisfiesNodeRange(range: string, version: string): boolean;
-export declare function unsupportedNodeMessage(range: string, version: string): string | undefined;
+export declare function unsupportedNodeMessage(range: string | undefined, version: string): string | undefined;
 interface GateOptions {
   version?: string;
   write?: (text: string) => void;

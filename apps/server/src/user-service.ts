@@ -14,7 +14,7 @@ import {
 } from "@work-intelligence/shared/windows-system-tool";
 import type { UserServiceManager, UserServiceState, UserServiceStatus } from "@work-intelligence/core";
 import {
-  satisfiesNodeRange,
+  unsupportedNodeMessage,
   UNSUPPORTED_NODE_EXIT_CODE,
 } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 
@@ -553,7 +553,11 @@ export function readUserServiceNode(options: UserServiceOptions = {}): UserServi
     // A moved or removed executable reports no version.
   }
   const version = /^v?(\d+\.\d+\.\d+\S*)/.exec(output.trim())?.[1] ?? null;
-  return { executable, version, supported: version !== null && satisfiesNodeRange(SUPPORTED_NODE_RANGE, version) };
+  return {
+    executable,
+    version,
+    supported: version !== null && unsupportedNodeMessage(SUPPORTED_NODE_RANGE, version) === undefined,
+  };
 }
 
 /** What to tell the user about the Node.js a service runs on, or undefined when it is in range. */
