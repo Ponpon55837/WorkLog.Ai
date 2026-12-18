@@ -57,7 +57,7 @@ export const bundleOptions = {
   splitting: true,
   platform: "node",
   format: "esm",
-  target: "node22",
+  target: "node24",
   logLevel: "warning",
   legalComments: "none",
   define: { __WORK_INTELLIGENCE_STANDALONE__: "true" },

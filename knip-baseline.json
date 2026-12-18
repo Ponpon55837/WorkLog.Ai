@@ -74,7 +74,6 @@
   "apps/mcp/src/recall-evaluation.ts#RecallEvaluationOptions",
   "apps/mcp/src/recall-evaluation.ts#RecallEvaluationQuestion",
   "apps/mcp/src/recall-evaluation.ts#RecallEvaluationReport",
-  "apps/mcp/src/recall-evaluation.ts#RecallEvaluationSnapshotOptions",
   "apps/mcp/src/server.ts#McpStartupFailure",
   "apps/mcp/src/session-update-receipt.ts#SessionUpdateReceiptSession",
   "apps/mcp/src/store-access.ts#McpStoreAccessOptions",
