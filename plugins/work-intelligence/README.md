@@ -11,7 +11,7 @@ Work Intelligence keeps a local, searchable record of the work your coding agent
 
 ## Requirements
 
-- Node.js 22.16 or later on the 22 line, or 24 and later (`node:sqlite` with FTS5; 23.x is not supported).
+- Node.js 24.24.0 or later on the 24 line, or 26.15.1 and later (`node:sqlite` with FTS5 and the December 2026 security fixes; 22, 23 and 25 are not supported). The server and hooks refuse to run on an older Node.js and say why.
 - A local checkout of [WorkLog.Ai](https://github.com/Ponpon55837/WorkLog.Ai), built once:
 
 ```bash

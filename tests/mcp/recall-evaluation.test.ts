@@ -225,7 +225,7 @@ describe("recall evaluator", () => {
     expect(report.metrics.recall).toMatchObject({ expectedNoHitQuestions: 0, skippedQuestions: 1 });
   });
 
-  it("uses a read-only VACUUM INTO fallback without changing the source or omitting WAL records", async () => {
+  it("snapshots with backup() without changing the source or omitting WAL records", async () => {
     const { databasePath, projectRoot, store, temporaryRoot } = setupFileStore();
     const { knowledgeId, sessionId } = createRecallFixtures(store, projectRoot);
     const scratchPath = join(temporaryRoot, "fallback-snapshot.sqlite");
@@ -234,7 +234,7 @@ describe("recall evaluator", () => {
     const walPath = `${databasePath}-wal`;
     const beforeWal = readFileSync(walPath);
 
-    await createReadOnlySnapshot(databasePath, scratchPath, { forceVacuumInto: true });
+    await createReadOnlySnapshot(databasePath, scratchPath);
 
     expect(readDatabaseState(databasePath)).toEqual(beforeState);
     expect(readFileSync(databasePath)).toEqual(beforeDatabase);

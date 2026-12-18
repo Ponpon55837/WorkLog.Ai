@@ -1,29 +1,15 @@
 #!/usr/bin/env node
 // Runs the bundled CLI in this process, not a child, so signals and stdio behave as for `node apps/.../index.js`, including
 // on Windows. The exception is `mcp` with the desktop App installed, which goes through the App's fixed launcher.
-import { readFileSync } from "node:fs";
 import console from "node:console";
 import process from "node:process";
-import { fileURLToPath, URL } from "node:url";
+import { URL } from "node:url";
 import { resolveDesktopLauncher, runDesktopLauncher } from "./desktop-integration.mjs";
-import { satisfiesNodeRange } from "./node-range.mjs";
-
-function requiredNodeRange() {
-  try {
-    const packagePath = fileURLToPath(new URL("../package.json", import.meta.url));
-    const range = JSON.parse(readFileSync(packagePath, "utf8")).engines?.node;
-    return typeof range === "string" && range.trim() ? range.trim() : undefined;
-  } catch {
-    return undefined;
-  }
-}
+import { gateScriptEntry } from "./node-range.mjs";
 
 async function runBundledCli() {
-  const requiredRange = requiredNodeRange();
-  if (requiredRange && !satisfiesNodeRange(requiredRange, process.versions.node)) {
-    console.error(`Work Intelligence 需要 Node.js ${requiredRange}（目前是 ${process.versions.node}）。`);
-    process.exit(1);
-  }
+  // Fails closed: a package.json without engines.node is refused too, so no command (`start` included) runs unchecked.
+  gateScriptEntry(import.meta.url);
 
   const { runStandaloneCli } = await import(
     new URL("../libexec/apps/server/dist/standalone-cli.js", import.meta.url).href

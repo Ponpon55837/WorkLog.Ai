@@ -32,7 +32,7 @@ function parseArguments(argv) {
 
 const { production, bundledRuntimeSha256 } = parseArguments(process.argv.slice(2));
 
-const common = { bundle: true, sourcemap: !production, minify: production, logLevel: "info", target: "node22" };
+const common = { bundle: true, sourcemap: !production, minify: production, logLevel: "info", target: "node24" };
 const define = {
   __WI_TEST_BUILD__: String(!production),
   __WI_BUNDLED_RUNTIME_SHA256__: JSON.stringify(bundledRuntimeSha256),

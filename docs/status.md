@@ -4,7 +4,11 @@
 
 > 回到 [README](../README.zh-TW.md)（[English](../README.md)）
 
-- 最後更新：2026-12-15
+- 最後更新：2026-12-18
+
+## 1.7.34（Node.js 安全下限）
+
+- `engines.node` 改成 `>=24.24.0 <25 || >=26.15.1`，不再支援 Node.js 22 與 25；低於下限時 HTTP server、MCP、hook、bootstrap、獨立套件與登入服務啟動即拒絕，沒有略過的開關。桌面 App 內建 runtime 為 Node.js 24.24.0；Electron 維持 45.6.0（內嵌 Node.js 24.23.0），升到 45.8.2 在 1.7.35。升級 Node.js 後要重新執行 `pnpm service:install`。細節見 [1.7.34 更新說明](releases/1.7.34.md)。
 
 ## 1.7.33（Vite 安全更新）
 

@@ -15,7 +15,7 @@ import {
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.js";
-import { runDatabaseCli } from "../../apps/server/src/cli.js";
+import { runDatabaseCli } from "../../apps/server/src/cli-main.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 
 type InvalidCase = {

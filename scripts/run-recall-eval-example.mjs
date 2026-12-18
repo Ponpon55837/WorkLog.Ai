@@ -33,7 +33,7 @@ const protectedOutputPaths = [
   `${databasePath}-journal`,
 ];
 const runEvaluator = (args) =>
-  spawnSync(process.execPath, ["--experimental-sqlite", evaluatorPath, ...args], {
+  spawnSync(process.execPath, [evaluatorPath, ...args], {
     cwd: repositoryRoot,
     encoding: "utf8",
     env: process.env,

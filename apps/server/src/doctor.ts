@@ -5,7 +5,8 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
-import { commandName, isSupportedNodeVersion, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { commandName, SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
+import { unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { configDirectory, databasePathFor, STANDALONE } from "@work-intelligence/shared/database-location";
 import { isDriveRelativePath } from "@work-intelligence/shared/database-path";
@@ -20,7 +21,12 @@ import type {
 import { sqliteRuntimeStatusFromVersion } from "./sqlite-runtime.js";
 import { DEFAULT_SERVER_PORT } from "./server-port.js";
 import { claudePluginEnabled, codexPluginEnabled } from "./agent-plugins.js";
-import { getUserServiceStatus } from "./user-service.js";
+import {
+  getUserServiceStatus,
+  readUserServiceNode,
+  userServiceNodeProblem,
+  type UserServiceNode,
+} from "./user-service.js";
 
 export { claudePluginEnabled, codexPluginEnabled };
 import {
@@ -766,6 +772,8 @@ export async function collectDoctorFindings(
     repositoryRoot?: string;
     environment?: NodeJS.ProcessEnv;
     userServiceStatus?: UserServiceStatus;
+    /** The Node.js the installed service runs on; null when none is installed. */
+    userServiceNode?: UserServiceNode | null;
     standalone?: boolean;
     packageRoot?: string;
     appVersion?: string;
@@ -781,7 +789,8 @@ export async function collectDoctorFindings(
 
   const sqlite = await probeSqlite();
   const nodeVersion = process.versions.node;
-  const nodeSupported = isSupportedNodeVersion(nodeVersion) && sqlite.sqlite && sqlite.fts5;
+  const nodeSupported =
+    unsupportedNodeMessage(SUPPORTED_NODE_RANGE, nodeVersion) === undefined && sqlite.sqlite && sqlite.fts5;
   addFinding(
     findings,
     nodeSupported ? "ok" : "error",
@@ -792,10 +801,10 @@ export async function collectDoctorFindings(
       (sqlite.sqlite ? "可用" : "無法使用") +
       "，FTS5 " +
       (sqlite.fts5 ? "可用" : "無法使用") +
-      `；需要 Node.js ${MINIMUM_NODE_VERSION} 以上的 22.x，或 24 以上（23.x 沒有 FTS5）。`,
+      `；需要 Node.js ${SUPPORTED_NODE_RANGE}。`,
     nodeSupported
       ? undefined
-      : `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上的 22.x，或 Node.js 24 以上；搜尋索引需要內建 SQLite 的 FTS5。`,
+      : `請改用符合 ${SUPPORTED_NODE_RANGE} 的 Node.js；搜尋索引需要內建 SQLite 的 FTS5，安全修補也只在這個範圍內。`,
   );
 
   if (sqlite.sqlite && sqlite.version) {
@@ -879,13 +888,18 @@ export async function collectDoctorFindings(
     );
 
     // A drive-relative database path is reported as its own error below; keep the service probe from throwing on it.
-    const userService =
-      options.userServiceStatus ??
-      getUserServiceStatus({
-        homeDirectory,
-        repositoryRoot,
-        environment: databaseDriveRelative ? { ...environment, WORK_INTELLIGENCE_DB: undefined } : environment,
-      });
+    const serviceOptions = {
+      homeDirectory,
+      repositoryRoot,
+      environment: databaseDriveRelative ? { ...environment, WORK_INTELLIGENCE_DB: undefined } : environment,
+    };
+    const userService = options.userServiceStatus ?? getUserServiceStatus(serviceOptions);
+    // The service runs on the Node.js it was installed with, which can be out of range after an upgrade.
+    const userServiceNode =
+      options.userServiceNode === undefined
+        ? readUserServiceNode(serviceOptions)
+        : (options.userServiceNode ?? undefined);
+    const userServiceNodeIssue = userServiceNodeProblem(userServiceNode, cmd("service:install"));
     const userServiceLabel = {
       running: "正在執行",
       stopped: "已安裝但目前未執行",
@@ -900,16 +914,19 @@ export async function collectDoctorFindings(
       userService.state === "unsupported";
     addFinding(
       findings,
-      userServiceHealthy ? "ok" : "warning",
+      userServiceNodeIssue ? "error" : userServiceHealthy ? "ok" : "warning",
       "登入自動啟動服務",
-      `${userService.manager ?? "服務管理器未提供"}；${userServiceLabel}。資料庫：${userService.databasePath}；備份：${userService.backupDirectory}；日誌：${userService.logPath}。`,
-      userService.state === "not_installed"
-        ? `如需在登入時自動啟動，請先執行 pnpm build，再執行 ${cmd("service:install")}。`
-        : userService.state === "invalid"
-          ? `執行 ${cmd("service:install")} 重新寫入服務設定；${cmd("service:restart")} 不會改寫設定，修不好這個狀態。`
-          : userServiceHealthy
-            ? undefined
-            : `執行 ${cmd("service:status")} 查看狀態；若服務已停止，可重新執行 ${cmd("service:install")}。`,
+      `${userService.manager ?? "服務管理器未提供"}；${userServiceLabel}。資料庫：${userService.databasePath}；備份：${userService.backupDirectory}；日誌：${userService.logPath}` +
+        `${userServiceNode ? `；Node.js：${userServiceNode.executable}（${userServiceNode.version ?? "無法執行"}）` : ""}。`,
+      userServiceNodeIssue
+        ? userServiceNodeIssue
+        : userService.state === "not_installed"
+          ? `如需在登入時自動啟動，請先執行 pnpm build，再執行 ${cmd("service:install")}。`
+          : userService.state === "invalid"
+            ? `執行 ${cmd("service:install")} 重新寫入服務設定；${cmd("service:restart")} 不會改寫設定，修不好這個狀態。`
+            : userServiceHealthy
+              ? undefined
+              : `執行 ${cmd("service:status")} 查看狀態；若服務已停止，可重新執行 ${cmd("service:install")}。`,
     );
   }
 

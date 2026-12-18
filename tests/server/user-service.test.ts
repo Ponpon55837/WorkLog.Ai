@@ -11,6 +11,9 @@ import {
   getUserServiceStatus,
   getUserServiceStatusAsync,
   installUserServiceWithConfirmation,
+  configuredNodeExecutable,
+  readUserServiceNode,
+  userServiceNodeProblem,
   resolveUserServiceTarget,
   restartUserService,
   uninstallUserService,
@@ -121,6 +124,8 @@ describe("user-level login service definitions", () => {
     } else if (platform === "linux") {
       expect(contents).toContain("WantedBy=default.target");
       expect(contents).toContain("Restart=on-failure");
+      // 78: the Node.js gate's refusal is permanent, so systemd must not retry it every 5 seconds.
+      expect(contents).toContain("RestartPreventExitStatus=78");
       expect(contents).toContain("ExecStart=");
     } else {
       expect(contents).toContain("<LogonTrigger>");
@@ -620,5 +625,97 @@ describe("read-only login service status", () => {
       configPath: null,
       logPath: "/tmp/work-intelligence-unsupported/.work-intelligence/logs/server.log",
     });
+  });
+});
+
+describe("the Node.js a login service runs on", () => {
+  it.each([
+    ["darwin", "/opt/R&D <node>/bin/node"],
+    ["linux", "/opt/node 24 $HOME $$ 100%/bin/node"],
+    ["win32", "C:\\Program Files\\node js\\node.exe"],
+    ["win32", "C:\\nodejs\\node.exe"],
+  ] as const)(
+    "reads back from a %s configuration the executable it was written with: %s",
+    (platform, nodeExecutable) => {
+      const root = temporaryDirectory();
+      const plan = createUserServicePlan({
+        platform,
+        homeDirectory: platform === "win32" ? "C:\\fixture\\home" : posix.join(root, "home"),
+        repositoryRoot: platform === "win32" ? "C:\\fixture\\repo with spaces" : posix.join(root, "repo with spaces"),
+        environment: {
+          WORK_INTELLIGENCE_DB: platform === "win32" ? "C:\\fixture\\db.sqlite" : posix.join(root, "db.sqlite"),
+        },
+        nodeExecutable,
+        packageManagerExecutable: platform === "win32" ? "C:\\pnpm\\pnpm.cmd" : "/usr/bin/pnpm",
+        userId: "S-1-5-21-1000",
+        uid: 501,
+      });
+      expect(configuredNodeExecutable(plan.platform, plan.files[0]?.contents ?? "")).toBe(nodeExecutable);
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "asks the Node.js the installed configuration names and judges it with the one range",
+    () => {
+      const root = temporaryDirectory();
+      const options = {
+        platform: "linux" as const,
+        homeDirectory: posix.join(root, "home"),
+        repositoryRoot: posix.join(root, "repo"),
+        environment: { HOME: posix.join(root, "home"), WORK_INTELLIGENCE_DB: posix.join(root, "db.sqlite") },
+      };
+      expect(readUserServiceNode(options)).toBeUndefined();
+      const plan = createUserServicePlan({
+        ...options,
+        nodeExecutable: "/opt/node-24.22.3/bin/node",
+        packageManagerExecutable: "/usr/bin/pnpm",
+      });
+      mkdirSync(dirname(plan.configPath), { recursive: true });
+      writeFileSync(plan.configPath, plan.files[0]?.contents ?? "");
+      const asked: string[][] = [];
+      const old = readUserServiceNode({
+        ...options,
+        runCommand: (command, args) => {
+          asked.push([command, ...args]);
+          return "v24.22.3\n";
+        },
+      });
+      expect(asked).toEqual([["/opt/node-24.22.3/bin/node", "--version"]]);
+      expect(old).toEqual({ executable: "/opt/node-24.22.3/bin/node", version: "24.22.3", supported: false });
+      expect(userServiceNodeProblem(old, "pnpm service:install")).toContain(">=24.24.0 <25 || >=26.15.1");
+      const gone = readUserServiceNode({
+        ...options,
+        runCommand: () => {
+          throw new Error("ENOENT");
+        },
+      });
+      expect(gone).toMatchObject({ version: null, supported: false });
+      expect(userServiceNodeProblem(gone, "pnpm service:install")).toContain("無法執行");
+      for (const version of ["26.14.0", "25.9.0", "22.23.5", "26.15.1-pre"]) {
+        expect(readUserServiceNode({ ...options, runCommand: () => `v${version}\n` })?.supported, version).toBe(false);
+      }
+      for (const version of ["24.24.0", "26.15.1"]) {
+        const current = readUserServiceNode({ ...options, runCommand: () => `v${version}\n` });
+        expect(current?.supported, version).toBe(true);
+        expect(userServiceNodeProblem(current, "pnpm service:install")).toBeUndefined();
+      }
+    },
+  );
+
+  it("adds the Node.js and the problem to the status text", () => {
+    const status = getUserServiceStatus({
+      platform: "unsupported",
+      homeDirectory: "/tmp/work-intelligence-unsupported",
+      repositoryRoot: "/workspace/WorkLog.Ai",
+      environment: { HOME: "/tmp/work-intelligence-unsupported" },
+    });
+    const text = formatUserServiceStatus(status, {
+      executable: "/opt/n/bin/node",
+      version: "26.14.0",
+      supported: false,
+    });
+    expect(text).toContain("Node.js：/opt/n/bin/node（26.14.0）");
+    expect(text).toContain("注意：");
+    expect(formatUserServiceStatus(status)).not.toContain("注意：");
   });
 });

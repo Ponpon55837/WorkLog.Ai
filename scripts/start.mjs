@@ -3,8 +3,11 @@ import { error, warn } from "node:console";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
+import { gateScriptEntry } from "../plugins/work-intelligence/scripts/node-range.mjs";
 
 const repositoryDirectory = dirname(fileURLToPath(import.meta.url));
+// Before anything is read or opened: this is the entry of `pnpm start` and of the login service.
+gateScriptEntry(import.meta.url);
 const webDirectory = resolve(repositoryDirectory, "../apps/web/dist");
 const serverEntry = resolve(repositoryDirectory, "../apps/server/dist/index.js");
 
