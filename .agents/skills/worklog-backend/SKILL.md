@@ -12,7 +12,7 @@ Web code has its own skills (`worklog-ui`, `worklog-web-code-style`); how Agents
 The folder layout is in the source (`ls packages apps`, `ls apps/server/src`). What the source does not say:
 
 - `packages/core` holds domain types and const enums and does no I/O; every external input (REST bodies, MCP args, import bundles) is parsed by a schema in `packages/schema` first.
-- New domain logic goes in its own `*-service.ts` (SQL stays in `*-repository.ts`, with no policy decisions). `packages/storage/src/store.ts` is already large (about 2,600 lines), so add only the wiring there; growing it makes every change conflict with every other.
+- New domain logic goes in its own `*-service.ts` (SQL stays in `*-repository.ts`, with no policy decisions). `packages/storage/src/store.ts` is already the largest file, so add only the wiring there; growing it makes every change conflict with every other.
 - Route tables live in `apps/server/src/routes/` and `routes/index.ts` collects them; `server.ts` holds only the shared request flow (Host/Origin checks, CORS, SSE, error to status/code mapping).
 - Tests live in `tests/<package>/`, never beside `src`.
 - Order inside every module and class follows the [`worklog-code-layout`](../worklog-code-layout/SKILL.md) skill §5.
@@ -62,7 +62,7 @@ The folder layout is in the source (`ls packages apps`, `ls apps/server/src`). W
 
 The API runs on one thread and `node:sqlite` is synchronous, so anything slow in a request freezes every other request and the SSE stream.
 
-- **Do not spawn synchronously on a request path**, because the API runs on one thread. `execFileSync` is used today by the CLI and doctor and also by `user-service.ts`, `packages/agent-setup/src/plan.ts` and `packages/storage/src/git-change-observation.ts`; trace the callers before using it anywhere a request can reach. One `execFileSync` of PowerShell blocked `/api/system/status` and `/api/health` for 6 seconds. Host probes in the API use async `execFile` with a timeout and `windowsHide: true`, a short TTL cache, one query in flight, and no caching of failures. Keep the runner injectable so tests never query the real service manager.
+- **Do not spawn synchronously on a request path**, because the API runs on one thread. `execFileSync` is for code no request reaches (CLI, doctor); before adding or keeping one elsewhere, trace its callers (`git grep -n "execFileSync" -- apps packages`). One `execFileSync` of PowerShell blocked `/api/system/status` and `/api/health` for 6 seconds. Host probes in the API use async `execFile` with a timeout and `windowsHide: true`, a short TTL cache, one query in flight, and no caching of failures. Keep the runner injectable so tests never query the real service manager.
 - **Do not parse localized command output.** `schtasks` and `tasklist` output changes with the system language; use a structured form such as `ConvertTo-Json`.
 - **Treat long synchronous work as blocking.** Backup (`VACUUM INTO` plus `quick_check`), export, and import preview take seconds. Do not start them on a timer right after the server starts listening, and do not add more of them to the main thread.
 - **Keep write transactions short.** MCP writes run inside `withCompatibleSchema`, which holds the `IMMEDIATE` lock for the whole operation. Read-only work such as reminders and hints belongs after the commit: other processes wait on this lock, and audit writes are dropped while it is held.
@@ -87,7 +87,7 @@ The single-row `change_revisions` table holds `database_id`, `data_revision` and
 
 - JSON bodies only for writes (`readJsonBody` requires `application/json`, which keeps cross-site forms out); destructive requests also require a JSON confirmation body.
 - Host allowlist and Origin checks apply to every request; do not add routes that bypass `createApiHandler`.
-- Add a route to the table of its domain in `apps/server/src/routes/` (`pattern` segments: literal, `:name`, or a final `:name*`), not to `server.ts`. Use `validatedRoute(schema, message, input, run)` for the usual "validate → 400 or call the store" shape. Split a domain's route file when it grows; `routes/system.ts` (about 390 lines) and `server.ts` (about 450) are already the largest, so do not add to them without a reason.
+- Add a route to the table of its domain in `apps/server/src/routes/` (`pattern` segments: literal, `:name`, or a final `:name*`), not to `server.ts`. Use `validatedRoute(schema, message, input, run)` for the usual "validate → 400 or call the store" shape. Split a domain's route file when it grows, and keep `server.ts` to the shared request flow.
 - Add the new `METHOD /path` to `EXPECTED_ROUTES` in `tests/server/routes.test.ts`; it fails on missing, extra, or duplicate routes. Path parameters arrive un-decoded, as they always have.
 - Add server tests for success, validation failure, policy skip, and internal-error masking. `tests/server/rest-docs-parity.test.ts` compares routes with `docs/rest-api.md`.
 

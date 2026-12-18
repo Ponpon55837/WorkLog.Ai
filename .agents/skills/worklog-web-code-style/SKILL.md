@@ -98,7 +98,7 @@ The UI ships in 繁體中文 and English. Every interface string lives in one JS
 - `<style scoped>` only; global CSS is limited to `packages/ui-tokens/tokens.css` and `styles/base.css`.
 - Only design tokens (`var(--…)`); raw hex/rgba are allowed only in `tokens.css`.
 - Minimum font size 12px.
-- Breakpoints: `@media (max-width: 1279px)`, `(max-width: 959px)`, `(max-width: 639px)`. Mobile rules go last.
+- Viewport breakpoints: `@media (max-width: 1279px)`, `(max-width: 959px)`, `(max-width: 639px)`; a component that adapts to its own width uses `@container`. Mobile rules go last.
 - Style a child component's root through its class from the parent's scoped style; reach inside with `:deep()` only for lucide icons or documented slots.
 - Respect `prefers-reduced-motion` for any animation longer than 150 ms.
 

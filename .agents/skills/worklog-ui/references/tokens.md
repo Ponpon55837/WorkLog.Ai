@@ -57,7 +57,7 @@ Page sections already enter once through the shared page fade and the stat cards
 
 ## Breakpoints
 
-Three breakpoints: 1279, 959 and 639 px (`@media (max-width: …)`); do not introduce others. All routes use the full available main width with the same responsive gutters; do not add route-specific width limits. Reserve stable scrollbar space on the main scroll container.
+Viewport breakpoints are 1279, 959 and 639 px (`@media (max-width: …)`, with `min-width: 640px` as the complement); do not add other viewport breakpoints, so every page changes layout at the same widths. A component that adapts to its own width uses `@container` with its own thresholds. All routes use the full available main width with the same responsive gutters; do not add route-specific width limits. Reserve stable scrollbar space on the main scroll container.
 
 ## Keycap
 

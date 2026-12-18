@@ -36,7 +36,7 @@ The web UI (`apps/web`, Vue 3 + vue-router + Vite) is a **GitHub (Primer-like)**
 - **Data semantics are not styling choices.** Labels, status tones and which actions appear follow [references/domain-semantics.md](references/domain-semantics.md), not taste.
 - **Motion** uses the tokens and keyframes in tokens.md → Motion: entrances fade (and move a few pixels at most), exits are faster, and reduced motion turns it all off.
 - **Both themes, both languages**: a new color must exist in both token sets and reach WCAG AA (4.5:1 for 12–14px text, including Label text on its 8–10% tinted background). English copy runs about 1.5× longer than Chinese, so controls must wrap, truncate with a `title`, or scroll inside their own track — never widen the page.
-- **Test hooks**: prefer role, label or `data-testid` in e2e specs (`tests/e2e/`). About 20 locators in them still use styling classes (`git grep -nE "locator\(['\"]\.[a-z]" -- tests/e2e`), so before renaming or removing a class, search `tests/e2e/` for it.
+- **Test hooks**: prefer role, label or `data-testid` in e2e specs (`tests/e2e/`). Some locators in them still use styling classes (`git grep -nE "locator\(['\"]\.[a-z]" -- tests/e2e`), so before renaming or removing a class, search `tests/e2e/` for it.
 
 ## Verification
 
@@ -51,4 +51,4 @@ In a browser, check at **1440 / 960 / 375** px widths:
 - [ ] All interactive elements reachable by keyboard with visible focus.
 - [ ] Status colors follow the mapping in [references/tokens.md](references/tokens.md#status-mapping).
 - [ ] Domain distinctions in [references/domain-semantics.md](references/domain-semantics.md) are visible (狀態／未結項 label, five verification states, Git separate from changed files, synthesis blocks cite sources).
-- [ ] Checked in both themes (header sun/moon button) and both languages (header language menu);.
+- [ ] Checked in both themes (header sun/moon button) and both languages (header language menu).
