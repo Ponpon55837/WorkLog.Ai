@@ -237,4 +237,27 @@ describe("release.yml uses the gate and never swallows its exit code", () => {
     expect(verify).toContain("sparse-checkout: scripts/release-gate.mjs");
     expect(verify).toContain("persist-credentials: false");
   });
+
+  it("both jobs reject an unexpected gate answer (state not one of the five, or no run id) with exit 1 before using it", () => {
+    const guard =
+      /case "\$state" in\n\s+green\|pending\|not-green\|no-run\|query-failed\) ;;\n\s+\*\) echo [^\n]+ >&2; exit 1 ;;\n\s+esac\n\s+if \[ -z "\$run_id" \]; then\n\s+echo [^\n]+ >&2\n\s+exit 1\n\s+fi\n/;
+    const reads = RELEASE_WORKFLOW.split('read -r state run_id <<< "$gate"\n').slice(1);
+    expect(reads).toHaveLength(2);
+    for (const rest of reads) {
+      expect(rest.replace(/^\s*#[^\n]*\n/, "")).toMatch(new RegExp(`^\\s*${guard.source}`));
+    }
+  });
+
+  it("verify reaches the job-set check only when the state is green", () => {
+    const verify = RELEASE_WORKFLOW.slice(
+      RELEASE_WORKFLOW.indexOf("  verify:\n"),
+      RELEASE_WORKFLOW.indexOf("  audit:\n"),
+    );
+    const notGreen = verify.indexOf('if [ "$state" != "green" ]; then');
+    const jobs = verify.indexOf("runs/$run_id/jobs");
+    expect(notGreen).toBeGreaterThan(-1);
+    expect(jobs).toBeGreaterThan(notGreen);
+    expect(verify).toMatch(/if \[ "\$state" != "green" \]; then\n[^\n]*\n\s+exit 0\n\s+fi\n/);
+    expect(verify).not.toMatch(/\$state" != "(pending|not-green|no-run|query-failed)"/);
+  });
 });
