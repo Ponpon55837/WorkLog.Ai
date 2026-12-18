@@ -1,0 +1,240 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { GATE_STATES, selectCiRun, selectCiRunFromText } from "../../scripts/release-gate.mjs";
+
+const SHA = "abc";
+const REPO = "o/r";
+const GATE = join(__dirname, "..", "..", "scripts", "release-gate.mjs");
+const RELEASE_WORKFLOW = readFileSync(join(__dirname, "..", "..", ".github", "workflows", "release.yml"), "utf8");
+const target = { sha: SHA, repo: REPO };
+
+interface RunOverrides {
+  id: number;
+  run_number: number;
+  run_attempt?: number;
+  status?: string;
+  conclusion?: string | null;
+  head_sha?: string;
+  head_branch?: string;
+  event?: string;
+  repo?: string;
+}
+
+function run(overrides: RunOverrides) {
+  return {
+    run_attempt: 1,
+    head_sha: SHA,
+    head_branch: "main",
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+    ...overrides,
+    head_repository: { full_name: overrides.repo ?? REPO },
+  };
+}
+
+function answer(runs: unknown[], totalCount = runs.length) {
+  return { total_count: totalCount, workflow_runs: runs };
+}
+
+function gate(runs: unknown[], totalCount?: number) {
+  return selectCiRun(answer(runs, totalCount), target);
+}
+
+describe("release gate: newest CI push run on main for one commit", () => {
+  it("A: an older green run does not hide a newer failed run", () => {
+    const older = run({ id: 1001, run_number: 10 });
+    const newer = run({ id: 1002, run_number: 11, conclusion: "failure" });
+    expect(gate([older, newer])).toEqual({ state: GATE_STATES.notGreen, runId: 1002 });
+    // A2: the answer's row order carries no meaning.
+    expect(gate([newer, older])).toEqual({ state: GATE_STATES.notGreen, runId: 1002 });
+  });
+
+  it("A3: picks by run_number, not by id or row position", () => {
+    const newerButLowerId = run({ id: 900, run_number: 11, conclusion: "failure" });
+    const olderButHigherId = run({ id: 1001, run_number: 10 });
+    expect(gate([olderButHigherId, newerButLowerId])).toEqual({ state: GATE_STATES.notGreen, runId: 900 });
+  });
+
+  it("B: a newer run that is still going is pending, not the older green", () => {
+    const result = gate([
+      run({ id: 1001, run_number: 10 }),
+      run({ id: 1002, run_number: 11, status: "in_progress", conclusion: null }),
+    ]);
+    expect(result).toEqual({ state: GATE_STATES.pending, runId: 1002 });
+  });
+
+  it("K: a newer queued run is pending", () => {
+    const result = gate([
+      run({ id: 1002, run_number: 11, status: "queued", conclusion: null }),
+      run({ id: 1001, run_number: 10 }),
+    ]);
+    expect(result).toEqual({ state: GATE_STATES.pending, runId: 1002 });
+  });
+
+  it("C: a re-run that failed shows as one row with its newest attempt and is not green", () => {
+    expect(gate([run({ id: 1001, run_number: 10, run_attempt: 2, conclusion: "failure" })])).toEqual({
+      state: GATE_STATES.notGreen,
+      runId: 1001,
+    });
+  });
+
+  it("C2: a re-run in progress is pending", () => {
+    const result = gate([run({ id: 1001, run_number: 10, run_attempt: 2, status: "in_progress", conclusion: null })]);
+    expect(result).toEqual({ state: GATE_STATES.pending, runId: 1001 });
+  });
+
+  it("C3: status wins over a stale conclusion of success", () => {
+    const result = gate([
+      run({ id: 1001, run_number: 10, run_attempt: 2, status: "in_progress", conclusion: "success" }),
+    ]);
+    expect(result).toEqual({ state: GATE_STATES.pending, runId: 1001 });
+  });
+
+  it("D: text that is not JSON, or an empty answer after a failed gh call, is a failed query", () => {
+    expect(selectCiRunFromText("not json", target)).toEqual({ state: GATE_STATES.queryFailed, runId: null });
+    expect(selectCiRunFromText("", target)).toEqual({ state: GATE_STATES.queryFailed, runId: null });
+  });
+
+  it("D2: JSON of the wrong shape is a failed query", () => {
+    for (const body of [null, 7, {}, { workflow_runs: {} }, { total_count: 1, workflow_runs: [null] }]) {
+      expect(selectCiRun(body, target)).toEqual({ state: GATE_STATES.queryFailed, runId: null });
+    }
+    expect(gate([run({ id: 1001, run_number: Number.NaN })])).toEqual({ state: GATE_STATES.queryFailed, runId: null });
+  });
+
+  it("E: no run at all", () => {
+    expect(gate([])).toEqual({ state: GATE_STATES.noRun, runId: null });
+  });
+
+  it("F: a newer cancelled run is not green", () => {
+    const result = gate([
+      run({ id: 1001, run_number: 10 }),
+      run({ id: 1002, run_number: 11, conclusion: "cancelled" }),
+    ]);
+    expect(result).toEqual({ state: GATE_STATES.notGreen, runId: 1002 });
+  });
+
+  it("F2: every conclusion other than success is not green", () => {
+    for (const conclusion of [
+      "failure",
+      "cancelled",
+      "skipped",
+      "timed_out",
+      "neutral",
+      "action_required",
+      "stale",
+      null,
+    ]) {
+      expect(gate([run({ id: 1001, run_number: 10, conclusion })]).state).toBe(GATE_STATES.notGreen);
+    }
+  });
+
+  it("G: one green run", () => {
+    expect(gate([run({ id: 1001, run_number: 10 })])).toEqual({ state: GATE_STATES.green, runId: 1001 });
+  });
+
+  it("H: runs of another commit, branch, event or repository never count, green or not", () => {
+    const foreign = [
+      run({ id: 1005, run_number: 14, head_sha: "other" }),
+      run({ id: 1006, run_number: 15, head_branch: "feature" }),
+      run({ id: 1007, run_number: 16, event: "pull_request" }),
+      run({ id: 1008, run_number: 17, repo: "fork/r" }),
+    ];
+    expect(gate([...foreign, run({ id: 1002, run_number: 11, conclusion: "failure" })])).toEqual({
+      state: GATE_STATES.notGreen,
+      runId: 1002,
+    });
+    expect(gate(foreign)).toEqual({ state: GATE_STATES.noRun, runId: null });
+    expect(gate([...foreign, run({ id: 1001, run_number: 10 })])).toEqual({ state: GATE_STATES.green, runId: 1001 });
+  });
+
+  it("I: an answer cut short (total_count above the row count) is a failed query, even if the rows look green", () => {
+    expect(gate([run({ id: 1001, run_number: 10 })], 101)).toEqual({ state: GATE_STATES.queryFailed, runId: null });
+  });
+
+  it("J: an older run re-run to green does not outrank a newer failed run", () => {
+    const olderRerunGreen = run({ id: 1001, run_number: 10, run_attempt: 2 });
+    const newerFailed = run({ id: 1002, run_number: 11, conclusion: "failure" });
+    expect(gate([olderRerunGreen, newerFailed])).toEqual({ state: GATE_STATES.notGreen, runId: 1002 });
+  });
+
+  it("J2: an older run being re-run does not block a newer green run", () => {
+    const result = gate([
+      run({ id: 1002, run_number: 11 }),
+      run({ id: 1001, run_number: 10, run_attempt: 2, status: "in_progress", conclusion: null }),
+    ]);
+    expect(result).toEqual({ state: GATE_STATES.green, runId: 1002 });
+  });
+});
+
+describe("release gate command line", () => {
+  function cli(input: string) {
+    const result = spawnSync(process.execPath, [GATE], {
+      input,
+      encoding: "utf8",
+      env: { ...process.env, SHA, REPO },
+    });
+    return { status: result.status, stdout: result.stdout.trim() };
+  }
+
+  it("reports a failed query on stdout and exits 0 for empty, non-JSON and truncated input", () => {
+    expect(cli("")).toEqual({ status: 0, stdout: "query-failed -" });
+    expect(cli("not json")).toEqual({ status: 0, stdout: "query-failed -" });
+    expect(cli(JSON.stringify(answer([run({ id: 1001, run_number: 10 })], 101)))).toEqual({
+      status: 0,
+      stdout: "query-failed -",
+    });
+  });
+
+  it("prints state and run id for each answer, always with exit code 0", () => {
+    expect(cli(JSON.stringify(answer([run({ id: 1001, run_number: 10 })])))).toEqual({
+      status: 0,
+      stdout: "green 1001",
+    });
+    expect(cli(JSON.stringify(answer([run({ id: 1001, run_number: 10, conclusion: "failure" })])))).toEqual({
+      status: 0,
+      stdout: "not-green 1001",
+    });
+    expect(cli(JSON.stringify(answer([])))).toEqual({ status: 0, stdout: "no-run -" });
+  });
+});
+
+describe("release.yml uses the gate and never swallows its exit code", () => {
+  const invocations = RELEASE_WORKFLOW.split("\n").filter((line) => line.includes("node scripts/release-gate.mjs"));
+
+  it("calls the gate exactly twice (create-tag and verify) and no call is followed by a fallback", () => {
+    expect(invocations).toHaveLength(2);
+    for (const line of invocations) {
+      expect(line).not.toContain("||");
+    }
+    // verify tests the exit code explicitly and fails the job.
+    expect(RELEASE_WORKFLOW).toMatch(
+      /if ! gate=\$\(printf '%s' "\$body" \| node scripts\/release-gate\.mjs\); then\n\s+echo [^\n]+\n\s+exit 1\n\s+fi/,
+    );
+  });
+
+  it("no longer filters CI runs by status=completed or by a successful conclusion in jq", () => {
+    expect(RELEASE_WORKFLOW).not.toContain("status=completed");
+    expect(RELEASE_WORKFLOW).not.toMatch(/workflow_runs\[\][^\n]*conclusion == "success"/);
+  });
+
+  it("only a green state proceeds in both jobs", () => {
+    expect(RELEASE_WORKFLOW.match(/\[ "\$state" != "green" \]/g)).toHaveLength(2);
+  });
+
+  it("each job that runs the gate has a pinned Node set up before it, and verify checks out only the gate file", () => {
+    const verifyStart = RELEASE_WORKFLOW.indexOf("  verify:\n");
+    const verify = RELEASE_WORKFLOW.slice(verifyStart, RELEASE_WORKFLOW.indexOf("  audit:\n"));
+    const createTag = RELEASE_WORKFLOW.slice(RELEASE_WORKFLOW.indexOf("  create-tag:\n"), verifyStart);
+    for (const job of [createTag, verify]) {
+      expect(job.indexOf("actions/setup-node@")).toBeGreaterThan(-1);
+      expect(job.indexOf("actions/setup-node@")).toBeLessThan(job.indexOf("node scripts/release-gate.mjs"));
+      expect(job).toMatch(/node-version: 24\n/);
+    }
+    expect(verify).toContain("sparse-checkout: scripts/release-gate.mjs");
+    expect(verify).toContain("persist-credentials: false");
+  });
+});
