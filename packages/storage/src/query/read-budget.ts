@@ -18,11 +18,21 @@ export interface ReadBudget {
 
 /** Page-linear read limits. A key is the path name used by tests, benches and docs/testing.md; limits are the S-tier scale bench measurement (packages/storage/bench/scale.bench.mjs) times 1.5, rounded up. */
 export const READ_BUDGETS = {
-  // Sessions list pages read each project on the page's name once, in a statement of its own (a projects join no
-  // longer folds it into the row; docs/architecture.md, "資料庫沒有規劃器統計"). One project's page: per item its Session
-  // row, and one name read for the page (its one partition). A page across projects: per item the Session row and at
-  // most one name read, since each project on the page is read once (at L a voided-only page read 33 rows for 20 items).
-  // The page-number lists (this one, outstanding.list, agentReads.list) name their exact total's statement.
+  // Sessions list pages without a budget read the name of each project they show in one statement a page, d rows (d <=
+  // its items): a Session row and a name row for each item at most, the 2 of `rowsPerItem`. For one project it is its
+  // name row (the project read of a tracked scope, or the page's name statement), one partition. The budgeted lists (work_list_sessions,
+  // work_get_report) are not among these paths: their rows follow the rows weighed, not the items returned (at most
+  // 2L + 1 a page for a list read in key order, `takePage`), which session-list-names.test.ts holds and no per-item
+  // budget can. Measured at 40 and 400 Sessions of history: one project's page reads 12 rows for ten items (the project,
+  // the look-ahead row), so its fixed part and its partition are an upper bound the fixture does not reach; the three
+  // cross-project cursor paths read 0 rows there (no Session of the fixture matches their filter). The voided and
+  // one-Agent paths read in key order, so their per-item 2 is the statement's shape; the commit path sorts the matches
+  // left after the cursor before its page (N_i, the rows of its list statement, for page i: 600 for the first page of ten
+  // at 600 matches, then 590, 580, ...; a walk sums Σ N_i ≈ M²/(2k); the name statement adds d rows a page (d the
+  // projects of the page) and the one identity read of a walk 1: 600 + d + 1 rows in all for that first page, 602 for
+  // one project), so this budget does not hold for it and the
+  // fixture, with no match, cannot show that (card G-commit). The page-number lists (this one, outstanding.list,
+  // agentReads.list) name their exact total's statement.
   "sessions.list": {
     rowsPerItem: 1,
     rowsPerPartition: 1,
