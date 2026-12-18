@@ -4,7 +4,7 @@
 //
 // Input (stdin): the JSON answer of `GET /repos/{repo}/actions/workflows/ci.yml/runs?head_sha=..&event=push&branch=main&per_page=100`
 // (no `status=` filter: a newer run that is still going must stay visible). Env: SHA, REPO.
-// Output (stdout): "<state> <run id>" (run id is "-" when there is none). Exit code 0 for every state.
+// Output (stdout), exactly one of: "green|pending|not-green <integer run id>" or "no-run|query-failed -". Exit code 0 for every state.
 // A non-zero exit code only means this script itself is broken; the workflow must fail on it and never swallow it.
 //
 // Rule: candidates = runs with this head_sha, head_branch main, event push, head repository REPO.
@@ -48,7 +48,8 @@ export function selectCiRun(response, { sha, repo }) {
     if (!applicable) {
       continue;
     }
-    if (!Number.isInteger(run.run_number)) {
+    // Both numbers are integers on GitHub; anything else is not an answer this gate understands.
+    if (!Number.isInteger(run.run_number) || !Number.isInteger(run.id)) {
       return failed;
     }
     if (selected === null || run.run_number > selected.run_number) {

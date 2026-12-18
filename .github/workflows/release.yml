@@ -114,16 +114,13 @@ jobs:
           body=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=100") || body=""
           # No `||` here: a non-zero exit means the gate script itself is broken and must fail this job.
           gate=$(printf '%s' "$body" | node scripts/release-gate.mjs)
-          read -r state run_id <<< "$gate"
-          # The script prints "<state> <run id>"; anything else (empty, one column, swapped columns) means it is broken.
-          case "$state" in
-            green|pending|not-green|no-run|query-failed) ;;
-            *) echo "scripts/release-gate.mjs printed an unexpected answer: '$gate'" >&2; exit 1 ;;
-          esac
-          if [ -z "$run_id" ]; then
+          # The answer's whole grammar: a run state with an integer run id, or no-run/query-failed with "-". Anything else
+          # means the gate script is broken, so the job fails instead of guessing.
+          if ! [[ "$gate" =~ ^((green|pending|not-green)\ [0-9]+|(no-run|query-failed)\ -)$ ]]; then
             echo "scripts/release-gate.mjs printed an unexpected answer: '$gate'" >&2
             exit 1
           fi
+          read -r state run_id <<< "$gate"
           if [ "$state" != "green" ]; then
             echo "The newest CI push run on main for $SHA is not green (state: $state); refusing to create $TAG." >&2
             echo "Recover: wait for or re-run the newest CI run of this commit (the one with the largest run number) until it succeeds, then run this workflow again; or push the $TAG tag yourself." >&2
@@ -194,16 +191,13 @@ jobs:
             echo "scripts/release-gate.mjs failed; stopping the release." >&2
             exit 1
           fi
-          read -r state run_id <<< "$gate"
-          # The script prints "<state> <run id>"; anything else (empty, one column, swapped columns) means it is broken.
-          case "$state" in
-            green|pending|not-green|no-run|query-failed) ;;
-            *) echo "scripts/release-gate.mjs printed an unexpected answer: '$gate'" >&2; exit 1 ;;
-          esac
-          if [ -z "$run_id" ]; then
+          # The answer's whole grammar: a run state with an integer run id, or no-run/query-failed with "-". Anything else
+          # means the gate script is broken, so the job fails instead of guessing.
+          if ! [[ "$gate" =~ ^((green|pending|not-green)\ [0-9]+|(no-run|query-failed)\ -)$ ]]; then
             echo "scripts/release-gate.mjs printed an unexpected answer: '$gate'" >&2
             exit 1
           fi
+          read -r state run_id <<< "$gate"
           if [ "$state" != "green" ]; then
             echo "Newest CI push run on main for $SHA is not green (state: $state); running the full checks."
             exit 0

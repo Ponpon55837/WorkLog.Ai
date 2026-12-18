@@ -103,6 +103,13 @@ describe("release gate: newest CI push run on main for one commit", () => {
       expect(selectCiRun(body, target)).toEqual({ state: GATE_STATES.queryFailed, runId: null });
     }
     expect(gate([run({ id: 1001, run_number: Number.NaN })])).toEqual({ state: GATE_STATES.queryFailed, runId: null });
+    // An applicable run without an integer id cannot be named in the answer, so the gate does not guess.
+    for (const id of [undefined, null, "1001", 1.5]) {
+      expect(gate([run({ id: id as number, run_number: 10 })])).toEqual({
+        state: GATE_STATES.queryFailed,
+        runId: null,
+      });
+    }
   });
 
   it("E: no run at all", () => {
@@ -202,6 +209,8 @@ describe("release gate command line", () => {
   });
 });
 
+// These read release.yml as text, so they pin the shape of the glue around the gate, not its run-time behavior; the gate's
+// behavior is pinned by the tests above, and the glue runs for real on each release.
 describe("release.yml uses the gate and never swallows its exit code", () => {
   const invocations = RELEASE_WORKFLOW.split("\n").filter((line) => line.includes("node scripts/release-gate.mjs"));
 
@@ -238,13 +247,12 @@ describe("release.yml uses the gate and never swallows its exit code", () => {
     expect(verify).toContain("persist-credentials: false");
   });
 
-  it("both jobs reject an unexpected gate answer (state not one of the five, or no run id) with exit 1 before using it", () => {
-    const guard =
-      /case "\$state" in\n\s+green\|pending\|not-green\|no-run\|query-failed\) ;;\n\s+\*\) echo [^\n]+ >&2; exit 1 ;;\n\s+esac\n\s+if \[ -z "\$run_id" \]; then\n\s+echo [^\n]+ >&2\n\s+exit 1\n\s+fi\n/;
-    const reads = RELEASE_WORKFLOW.split('read -r state run_id <<< "$gate"\n').slice(1);
-    expect(reads).toHaveLength(2);
-    for (const rest of reads) {
-      expect(rest.replace(/^\s*#[^\n]*\n/, "")).toMatch(new RegExp(`^\\s*${guard.source}`));
+  it("both jobs check the whole answer against its grammar with exit 1 before reading it", () => {
+    const guard = 'if ! [[ "$gate" =~ ^((green|pending|not-green)\\ [0-9]+|(no-run|query-failed)\\ -)$ ]]; then';
+    const guards = RELEASE_WORKFLOW.split(guard).slice(1);
+    expect(guards).toHaveLength(2);
+    for (const rest of guards) {
+      expect(rest).toMatch(/^\n\s+echo [^\n]+ >&2\n\s+exit 1\n\s+fi\n\s+read -r state run_id <<< "\$gate"\n/);
     }
   });
 
