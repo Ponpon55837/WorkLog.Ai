@@ -9,7 +9,7 @@ export const spikeDirectory = join(repositoryRoot, "dist", "desktop-runtime-spik
 export const RUNTIME_CHOICES = ["node", "electron"];
 /** Pinned to an exact release so every run measures the same binary; its archives' SHA-256 are pinned in node-checksums.mjs. */
 export const DEFAULT_NODE_VERSION = "v24.24.0";
-export const DEFAULT_ELECTRON_VERSION = "45.3.3";
+export const DEFAULT_ELECTRON_VERSION = "45.8.2";
 
 export const platformTag = `${process.platform}-${process.arch}`;
 
