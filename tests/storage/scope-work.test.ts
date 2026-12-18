@@ -601,11 +601,15 @@ const normalized = (sql: string) => sql.replace(/\s+/g, " ").trim();
 /** The ledger key of one statement of one read. */
 const statementKey = (read: string, sql: string) => `${read} | ${sql}`;
 
+/** The columns a Session row maps, as every read of Sessions names them (#659 U1, projection). */
+const SESSION_COLUMNS_SQL =
+  "s.id, s.project_id, s.external_session_id, s.idempotency_key, s.title, s.summary, s.work_summary_json, s.status, s.execution_status, s.completed_at, s.created_at, s.commit_sha, s.git_branch, s.changed_files_json, s.changed_files_provenance_json, s.changed_file_changes_json, s.verification_json, s.voided_at, s.void_reason, s.started_at, s.updated_at, s.changed_files_confirmed, s.redaction_count, s.agent_client, s.agent_model";
+
 /** The cross-project Session walks, by normalized text. */
 const WALK = {
   /** The Session list's page: a limit and an offset. */
   LIST_PAGE: normalized(
-    `SELECT s.* FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND s.project_id IN
+    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND s.project_id IN
     (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY
     s.completed_at DESC, s.walk_seq DESC LIMIT ? OFFSET ?`,
   ),
@@ -621,7 +625,7 @@ const WALK = {
   ),
   /** The newest Sessions (the dashboard, a context without a project root). */
   RECENT_SESSIONS: normalized(
-    `SELECT s.* FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND s.project_id IN
+    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND s.project_id IN
     (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY
     s.completed_at DESC, s.walk_seq DESC LIMIT ?`,
   ),
@@ -636,7 +640,7 @@ const WALK = {
   ),
   /** A report's Sessions started in its period. */
   REPORT_STARTED: normalized(
-    `SELECT s.* FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND COALESCE(CASE
+    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND COALESCE(CASE
     WHEN json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.status') END, '') <>
     'in_progress' AND s.completed_at >= ? AND s.started_at >= ? AND s.started_at < ? AND s.project_id IN (SELECT
     p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY s.completed_at
@@ -644,7 +648,7 @@ const WALK = {
   ),
   /** A report's evidence page: Sessions completed in its period. */
   REPORT_COMPLETED: normalized(
-    `SELECT s.* FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND COALESCE(CASE
+    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND COALESCE(CASE
     WHEN json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.status') END, '') <>
     'in_progress' AND s.completed_at >= ? AND s.completed_at < ? AND s.project_id IN (SELECT p.id FROM projects
     p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY s.completed_at DESC, s.walk_seq

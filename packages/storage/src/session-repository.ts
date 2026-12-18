@@ -85,36 +85,46 @@ export type SessionRow = {
   agent_model?: string | null;
 };
 
-/** The Session columns a list row maps (named, so a column added later does not widen every page). */
-const SESSION_LIST_COLUMNS = [
-  "s.id",
-  "s.project_id",
-  "s.external_session_id",
-  "s.idempotency_key",
-  "s.title",
-  "s.summary",
-  "s.work_summary_json",
-  "s.status",
-  "s.execution_status",
-  "s.completed_at",
-  "s.created_at",
-  "s.commit_sha",
-  "s.git_branch",
-  "s.changed_files_json",
-  "s.changed_files_provenance_json",
-  "s.changed_file_changes_json",
-  "s.verification_json",
-  "s.voided_at",
-  "s.void_reason",
-  "s.started_at",
-  "s.updated_at",
-  "s.changed_files_confirmed",
-  "s.redaction_count",
-  "s.agent_client",
-  "s.agent_model",
-  // The unique tail of the list key.
-  "s.walk_seq",
-].join(", ");
+/** The Session columns a row maps (`SessionRow`), named so that a column added later does not widen any read of a Session. */
+const SESSION_COLUMNS = [
+  "id",
+  "project_id",
+  "external_session_id",
+  "idempotency_key",
+  "title",
+  "summary",
+  "work_summary_json",
+  "status",
+  "execution_status",
+  "completed_at",
+  "created_at",
+  "commit_sha",
+  "git_branch",
+  "changed_files_json",
+  "changed_files_provenance_json",
+  "changed_file_changes_json",
+  "verification_json",
+  "voided_at",
+  "void_reason",
+  "started_at",
+  "updated_at",
+  "changed_files_confirmed",
+  "redaction_count",
+  "agent_client",
+  "agent_model",
+] as const satisfies readonly (keyof SessionRow)[];
+
+/**
+ * The select list of a Session read (`SessionRow` less the project's name): the columns the mapper uses, plus the
+ * reader's own key where it pages by one (`sessionColumns("s", ["walk_seq"])`). Every read of Sessions names its
+ * columns, so none of them carries a column it does not use.
+ */
+export function sessionColumns(alias: string, key: readonly string[] = []): string {
+  return [...SESSION_COLUMNS, ...key].map((column) => `${alias}.${column}`).join(", ");
+}
+
+/** The columns of a list row by cursor: the mapper's and the unique tail of the list key. */
+const SESSION_LIST_COLUMNS = sessionColumns("s", ["walk_seq"]);
 
 export type SessionListOptions = {
   projectId?: string;
@@ -282,7 +292,7 @@ export class SessionRepository {
       () =>
         this.db
           .prepare(
-            `SELECT s.*
+            `SELECT ${sessionColumns("s")}
              FROM ${displaySource(options)}
              ${where}
              ORDER BY s.completed_at DESC, s.walk_seq DESC
@@ -416,7 +426,7 @@ export class SessionRepository {
     // No project join, so the index order serves the ORDER BY and LIMIT stops the scan.
     const rows = this.db
       .prepare(
-        `SELECT s.*
+        `SELECT ${sessionColumns("s")}
          FROM ${displaySource(options)}
          ${where}
          ORDER BY s.completed_at DESC, s.walk_seq DESC
@@ -505,7 +515,7 @@ export class SessionRepository {
         // No ORDER BY: the loop runs over json_each first (CROSS JOIN), which yields the list in order; sorting by the
         // position would read every remaining source before the first row comes out.
         return {
-          sql: `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name, ids.key + ? AS position
+          sql: `SELECT ${sessionColumns("s")}, ${PROJECT_NAME_SQL("s")} AS project_name, ids.key + ? AS position
             FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
             WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND (? IS NULL OR s.project_id = ?)
               AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (? IS NULL OR s.completed_at <= ? OR s.updated_at <= ?)
@@ -571,7 +581,7 @@ export class SessionRepository {
   public getByIdempotencyKey(idempotencyKey: string, projectId?: string): WorkSessionRecord | undefined {
     const row = this.db
       .prepare(
-        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+        `SELECT ${sessionColumns("s")}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ?${projectId === undefined ? "" : " AND s.project_id = ?"}`,
       )
@@ -591,7 +601,7 @@ export class SessionRepository {
   public getById(sessionId: string): WorkSessionRecord | undefined {
     const row = this.db
       .prepare(
-        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+        `SELECT ${sessionColumns("s")}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
@@ -624,7 +634,7 @@ export class SessionRepository {
         ? []
         : (this.db
             .prepare(
-              `SELECT s.*
+              `SELECT ${sessionColumns("s")}
                FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
                ORDER BY ids.key`,
             )

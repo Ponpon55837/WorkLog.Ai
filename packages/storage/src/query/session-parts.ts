@@ -1,4 +1,5 @@
 import { throughIndex } from "../database-schema.js";
+import { knowledgeColumns } from "../session-record-codecs.js";
 import { PROJECT_NAME_SQL } from "./single-candidate.js";
 
 /**
@@ -12,7 +13,7 @@ export const SESSION_PART_SQL = {
     WHERE r.session_id = ? ORDER BY r.captured_at ASC`,
   evidence: `SELECT e.* FROM ${throughIndex("idx_evidence_session_captured", "e")}
     WHERE e.session_id = ? ORDER BY e.captured_at ASC, e.rowid ASC`,
-  knowledge: `SELECT k.*, ${PROJECT_NAME_SQL("k")} AS project_name FROM ${throughIndex("idx_knowledge_session_updated", "k")}
+  knowledge: `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name FROM ${throughIndex("idx_knowledge_session_updated", "k")}
     WHERE k.session_id = ? ORDER BY k.updated_at DESC, k.id ASC`,
   decisions: `SELECT d.* FROM ${throughIndex("idx_session_decisions_session_position", "d")}
     WHERE d.session_id = ? ORDER BY d.position ASC, d.id ASC`,

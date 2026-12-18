@@ -57,7 +57,7 @@ import { byIdList, idListJson, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } fr
 import { readKeysetCursor, resumeCursor, runKeyset, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
-import type { SessionRow } from "./session-repository.js";
+import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 interface CleanupDependencies {
@@ -273,7 +273,7 @@ function sessionFingerprint(row: SessionRow): string {
 export function openSnapshotFingerprints(db: DatabaseSync): Map<string, { stored: string; current: string }> {
   const rows = db
     .prepare(
-      `SELECT ci.id AS snapshot_id, ci.source_fingerprint AS stored, s.*
+      `SELECT ci.id AS snapshot_id, ci.source_fingerprint AS stored, ${sessionColumns("s")}
        FROM ${OPEN_CLEANUP_SNAPSHOTS}
        JOIN sessions s ON s.id = ci.source_session_id
        WHERE ${OPEN_CLEANUP_REQUEST}`,
@@ -562,7 +562,7 @@ export class OutstandingCleanupService {
         },
       },
       (plan) => ({
-        sql: `SELECT s.* FROM ${PROJECT_LIVE_SESSIONS}
+        sql: `SELECT ${sessionColumns("s", ["walk_seq"])} FROM ${PROJECT_LIVE_SESSIONS}
               WHERE s.project_id = ? AND s.voided_at IS NULL AND s.status = 'finalized'
                 AND s.execution_status = 'completed' AND s.created_at <= ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
         parameters: [request.project_id, request.requested_at, ...plan.whereParameters],
@@ -947,7 +947,9 @@ export class OutstandingCleanupService {
   private sessions(ids: readonly string[], projectId: string): Map<string, SessionRow> {
     if (!ids.length) return new Map();
     const rows = this.db
-      .prepare("SELECT * FROM sessions WHERE project_id = ? AND id IN (SELECT value FROM json_each(?))")
+      .prepare(
+        `SELECT ${sessionColumns("s")} FROM sessions s WHERE s.project_id = ? AND s.id IN (SELECT value FROM json_each(?))`,
+      )
       .all(projectId, JSON.stringify([...new Set(ids)])) as SessionRow[];
     return new Map(rows.map((row) => [row.id, row]));
   }

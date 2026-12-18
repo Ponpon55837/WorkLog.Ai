@@ -88,9 +88,37 @@ export type KnowledgeRow = {
   review_json?: string | null;
   convention_confirmed_at?: string | null;
   convention_withdrawal_json?: string | null;
-  /** The local write stamp (migration 53); present where the row was read with `k.*`. */
+  /** The local write stamp (migration 53); present where the reader names it (`knowledgeColumns`). */
   change_seq?: number;
 };
+
+/** The Knowledge columns a row maps (`KnowledgeRow` less its project's name and its stamps), named so that a column added later does not widen any read. */
+const KNOWLEDGE_COLUMNS = [
+  "id",
+  "project_id",
+  "session_id",
+  "idempotency_key",
+  "kind",
+  "title",
+  "body",
+  "tags_json",
+  "references_json",
+  "status",
+  "created_at",
+  "updated_at",
+  "applies_to_json",
+  "last_confirmed_at",
+  "last_confirmed_session_id",
+  "supersedes_id",
+  "review_json",
+  "convention_confirmed_at",
+  "convention_withdrawal_json",
+] as const satisfies readonly (keyof KnowledgeRow)[];
+
+/** The select list of a Knowledge read: the columns the mapper uses, plus the reader's own stamps (`knowledgeColumns("k", ["walk_seq"])`). */
+export function knowledgeColumns(alias: string, stamps: readonly ("change_seq" | "walk_seq")[] = []): string {
+  return [...KNOWLEDGE_COLUMNS, ...stamps].map((column) => `${alias}.${column}`).join(", ");
+}
 
 export type KnowledgeAuditRow = {
   id: string;

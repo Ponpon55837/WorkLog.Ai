@@ -34,7 +34,7 @@ import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
-import type { SessionRow } from "./session-repository.js";
+import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex } from "./database-schema.js";
 import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
 import { keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
@@ -157,7 +157,7 @@ function metadataBackfillCandidateSql(alias: string): string {
  * its project's name and root and its raw snapshot count, each by key. The preview walk and a request's context read it.
  */
 function backfillRowsSql(from: string): string {
-  return `SELECT s.*, ${PROJECT_COLUMN_SQL("s", "name")} AS project_name,
+  return `SELECT ${sessionColumns("s", ["walk_seq"])}, ${PROJECT_COLUMN_SQL("s", "name")} AS project_name,
       ${PROJECT_COLUMN_SQL("s", "root_path")} AS project_root,
       (SELECT COUNT(*) FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)
         AS raw_snapshot_count

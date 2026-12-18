@@ -75,7 +75,7 @@ import type {
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-timestamps.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
-import type { SessionRow } from "./session-repository.js";
+import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
@@ -132,7 +132,8 @@ export class SessionRecordService {
     verification: VerificationSummary,
     source: VerificationUpdateSource = "agent",
   ): UpdateSessionVerificationResult {
-    const row = this.db.prepare("SELECT * FROM sessions WHERE id = ?").get(sessionId) as SessionRow | undefined;
+    const row = this.db.prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`).get(sessionId) as
+      SessionRow | undefined;
     if (!row) {
       return { outcome: "not_found", sessionId };
     }
@@ -352,7 +353,8 @@ export class SessionRecordService {
   }
 
   public updateSessionMetadata(input: UpdateSessionMetadataInput): UpdateSessionMetadataResult {
-    const row = this.db.prepare("SELECT * FROM sessions WHERE id = ?").get(input.sessionId) as SessionRow | undefined;
+    const row = this.db.prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`).get(input.sessionId) as
+      SessionRow | undefined;
     if (!row) {
       return { outcome: "not_found", sessionId: input.sessionId };
     }
@@ -550,7 +552,7 @@ export class SessionRecordService {
   public updateSessionSummary(input: UpdateSessionSummaryInput): UpdateSessionSummaryResult {
     const row = this.db
       .prepare(
-        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+        `SELECT ${sessionColumns("s")}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
@@ -752,7 +754,7 @@ export class SessionRecordService {
   ): UpdateSessionWorkSummaryResult {
     const row = this.db
       .prepare(
-        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+        `SELECT ${sessionColumns("s")}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
@@ -967,7 +969,7 @@ export class SessionRecordService {
   public getSessionDetail(sessionId: string): SessionDetail | undefined {
     const row = this.db
       .prepare(
-        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+        `SELECT ${sessionColumns("s")}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
@@ -1005,7 +1007,8 @@ export class SessionRecordService {
   }
 
   public setSessionVoid(input: SetSessionVoidInput): SetSessionVoidResult {
-    const row = this.db.prepare("SELECT * FROM sessions WHERE id = ?").get(input.sessionId) as SessionRow | undefined;
+    const row = this.db.prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`).get(input.sessionId) as
+      SessionRow | undefined;
     if (!row) {
       return { outcome: "not_found", sessionId: input.sessionId };
     }

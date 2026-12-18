@@ -279,6 +279,7 @@ import { ReportSynthesisService } from "./report-synthesis-service.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import {
   SessionRepository,
+  sessionColumns,
   type SessionListOptions,
   type SessionListQuery,
   type SessionRow,
@@ -372,6 +373,7 @@ import {
   toKnowledge,
   getVerificationFollowUp,
   getChangedFilesFollowUp,
+  knowledgeColumns,
   getChangedFileChangesFollowUp,
   getWorkSummaryFollowUp,
   normalizeCommitSha,
@@ -806,7 +808,7 @@ export class WorkIntelligenceStore {
         if (knowledgeIds.length === 0) return new Map();
         const rows = this.db
           .prepare(
-            `SELECT k.*, NULL AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
+            `SELECT ${knowledgeColumns("k")}, NULL AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
           )
           .all(idListJson(knowledgeIds)) as unknown as KnowledgeRow[];
         const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge));
@@ -1804,7 +1806,7 @@ export class WorkIntelligenceStore {
     if (knowledgeIds.length === 0) return new Map();
     const rows = this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+        `SELECT ${knowledgeColumns("k")}, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
          WHERE p.status = 'tracked'`,
       )
@@ -1957,7 +1959,7 @@ export class WorkIntelligenceStore {
   public attachEvidence(input: AttachEvidenceInput): AttachEvidenceResult {
     const row = this.db
       .prepare(
-        `SELECT s.*, ${PROJECT_NAME_SQL("s")} AS project_name
+        `SELECT ${sessionColumns("s")}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )

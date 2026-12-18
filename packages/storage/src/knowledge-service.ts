@@ -62,7 +62,7 @@ import {
 } from "./sqlite-transaction.js";
 import { readAuditPage, readFeedbackPage, readHistoryCursorPage } from "./knowledge-history-pages.js";
 import { keysetScope } from "./query/keyset.js";
-import { cleanList, parseJson, toKnowledge } from "./session-record-codecs.js";
+import { cleanList, knowledgeColumns, parseJson, toKnowledge } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
@@ -173,7 +173,7 @@ const IN_DOUBT_COLUMNS = inDoubtColumns(PROJECT_NAME_SQL("k"));
 /** The active Knowledge of every tracked project, one seek of the project-and-status index per project. */
 const ACTIVE_TRACKED_FROM = `${perTrackedProject("idx_knowledge_project_status_updated_walk", "k")} AND k.status = 'active'`;
 /** One Knowledge item by its key, with its project's name; the project is checked by the caller. */
-const KNOWLEDGE_IN_PROJECT_SQL = `SELECT k.*, ${PROJECT_NAME_SQL("k")} AS project_name
+const KNOWLEDGE_IN_PROJECT_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.project_id = ?`;
 /** An active Knowledge item replacing `k`, found through the index of replacements by what they replace. */
 const ACTIVE_SUCCESSOR_SQL = (alias: string) => `SELECT 1 FROM ${throughIndex("idx_knowledge_supersedes", "successor")}
@@ -448,7 +448,7 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
 function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow | undefined {
   return db
     .prepare(
-      `SELECT k.*, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
+      `SELECT ${knowledgeColumns("k")}, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
        WHERE k.id = ?`,
     )
     .get(knowledgeId) as KnowledgeRow | undefined;
@@ -578,7 +578,7 @@ export class KnowledgeService {
 
     const rows = this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name,
+        `SELECT ${knowledgeColumns("k")}, p.name AS project_name,
            EXISTS (SELECT 1 FROM knowledge_feedback f
                    WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'applied'
                      AND ${LIVE_FEEDBACK_SQL("f")}) AS reported_applied,
@@ -1043,7 +1043,7 @@ export class KnowledgeService {
 
       const existing = this.db
         .prepare(
-          `SELECT k.*, ${PROJECT_NAME_SQL("k")} AS project_name
+          `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
            FROM ${throughIndex("sqlite_autoindex_knowledge_2", "k")}
            WHERE k.project_id = ? AND k.idempotency_key = ?`,
         )

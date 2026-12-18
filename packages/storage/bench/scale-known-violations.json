@@ -1759,6 +1759,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "vmSteps": 216658
+            },
+            "issue": "#659",
+            "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes and VM steps per row (measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1)"
           }
         ],
         "L": [
@@ -2300,6 +2307,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 4041
+            },
+            "issue": "#659",
+            "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes and VM steps per row (measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1)"
           }
         ],
         "L": [
@@ -2577,6 +2591,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "bytes": 16880
+            },
+            "issue": "#659",
+            "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes and VM steps per row (measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1)"
           }
         ],
         "L": [
@@ -2998,6 +3019,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 99549
+            },
+            "issue": "#659",
+            "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes and VM steps per row (measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1)"
           }
         ],
         "L": [

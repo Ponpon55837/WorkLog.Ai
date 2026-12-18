@@ -74,7 +74,7 @@ import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { toDecision, type SessionDecisionRow } from "./session-decision-service.js";
-import { toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
+import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
 import {
   knowledgeRevision,
@@ -901,7 +901,7 @@ export class AgentReviewService {
     const sessionCounts = new Map(items.map((item) => [item.id, item.possiblyStale?.sessionCount ?? 0]));
     const rows = this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+        `SELECT ${knowledgeColumns("k")}, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
          WHERE TRUE ${notOverturned("knowledge", "k")}
          ORDER BY k.created_at ASC, k.id ASC`,
@@ -1605,7 +1605,7 @@ export class AgentReviewService {
     if (ids.length === 0) return [];
     return this.db
       .prepare(
-        `SELECT k.*, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+        `SELECT ${knowledgeColumns("k", ["change_seq"])}, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
          ${projectId ? "WHERE k.project_id = ?" : ""}`,
       )

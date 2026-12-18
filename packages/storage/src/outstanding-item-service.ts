@@ -207,8 +207,24 @@ function toOutstandingItem(row: OutstandingItemRow): OutstandingItem {
   };
 }
 
+/** The item columns a row maps (`OutstandingItemRow` less what a statement adds), named so that a column added later does not widen any read. */
+const ITEM_ROW_COLUMNS = [
+  "id",
+  "source_session_id",
+  "project_id",
+  "position",
+  "text",
+  "status",
+  "created_at",
+  "updated_at",
+] as const satisfies readonly (keyof OutstandingItemRow)[];
+
+function itemRowColumns(): string {
+  return ITEM_ROW_COLUMNS.map((column) => `i.${column}`).join(", ");
+}
+
 function itemColumns(projectName: string, sessionColumn: (column: string) => string): string {
-  return `i.*, ${projectName} AS project_name, ${sessionColumn("title")} AS source_session_title,
+  return `${itemRowColumns()}, ${projectName} AS project_name, ${sessionColumn("title")} AS source_session_title,
                  ${sessionColumn("completed_at")} AS source_session_completed_at, ${CLOSED_BY_SQL} AS closed_by`;
 }
 
@@ -429,18 +445,13 @@ export class OutstandingItemService {
     const rows = this.db
       .prepare(
         `${
-          scope.projectId
-            ? baseSelect(
-                scope.itemWhere,
-                itemColumns(PROJECT_NAME_SQL("i"), WALKED_SESSION_SQL),
-                "sessions",
-                scope.sessionWhere,
-              )
+          scope.project
+            ? baseSelect(scope.itemWhere, itemColumns("?", WALKED_SESSION_SQL), "sessions", scope.sessionWhere)
             : baseSelect(scope.itemWhere, ITEM_COLUMNS, "tracked", scope.sessionWhere)
         } ${ITEM_ORDER_SQL} LIMIT ? OFFSET ?`,
       )
       .all(
-        ...(scope.projectId ? sessionsParams : params),
+        ...(scope.project ? [scope.project.name, ...sessionsParams] : params),
         pageInfo.pageSize,
         (pageInfo.page - 1) * pageInfo.pageSize,
       ) as OutstandingItemRow[];
@@ -485,8 +496,12 @@ export class OutstandingItemService {
       capacity: answer.capacity - answer.frame(frame),
       weigh: (row: WalkedItemRow) => answer.weigh(toOutstandingItem(row)),
     };
+    // One project's name is a constant of the statement, a parameter that binds before the others.
+    const name = scope.project
+      ? { sql: "?", parameters: [scope.project.name] }
+      : { sql: PROJECT_NAME_SQL("i"), parameters: [] };
     const columns = items
-      ? `${itemColumns(PROJECT_NAME_SQL("i"), (column) => SESSION_COLUMN_SQL("i", column, "source_session_id"))}, i.walk_seq AS walk_seq`
+      ? `${itemColumns(name.sql, (column) => SESSION_COLUMN_SQL("i", column, "source_session_id"))}, i.walk_seq AS walk_seq`
       : "i.id AS id, i.walk_seq AS walk_seq";
     const projects = scope.projectId
       ? [scope.projectId]
@@ -503,7 +518,13 @@ export class OutstandingItemService {
           "idx_outstanding_items_project_status_walk",
           scope.sessionWhere,
         )} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-        parameters: [projectId, ...scope.statusParams, ...scope.sessionParams, ...plan.whereParameters],
+        parameters: [
+          ...(items ? name.parameters : []),
+          projectId,
+          ...scope.statusParams,
+          ...scope.sessionParams,
+          ...plan.whereParameters,
+        ],
       }),
     );
     if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
@@ -581,7 +602,7 @@ export class OutstandingItemService {
         `${baseSelect(
           `AND i.status = 'pending' AND i.source_session_id <> ?
            ${excludedIds.length ? "AND i.id NOT IN (SELECT value FROM json_each(?))" : ""}`,
-          `i.*, tracked_project.name AS project_name, s.title AS source_session_title,
+          `${itemRowColumns()}, tracked_project.name AS project_name, s.title AS source_session_title,
            s.completed_at AS source_session_completed_at,
            ${terms.length ? "lower(i.text)" : "''"} AS text_key,
            ${terms.length ? "lower(s.title)" : "''"} AS title_key,
@@ -738,7 +759,7 @@ export class OutstandingItemService {
     return runImmediateTransaction(this.db, () => {
       const row = this.db
         .prepare(
-          `SELECT i.* FROM outstanding_items i
+          `SELECT ${itemRowColumns()} FROM outstanding_items i
            JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id
            WHERE i.id = ? AND i.project_id = ? AND s.voided_at IS NULL`,
         )

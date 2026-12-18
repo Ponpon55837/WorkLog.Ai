@@ -22,6 +22,7 @@ import {
   widestOverBoundWarning,
 } from "./list-search-scan.js";
 import { createPageInfo } from "./pagination.js";
+import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
 import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
@@ -90,7 +91,7 @@ const SEARCHED_COLUMNS = ["title", "body", "tags_json", "references_json", "appl
 /** octet_length reads the record header, so the text is measured without being loaded. */
 const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k.${column}), 0)`).join(" + ");
 
-const RECORD_COLUMNS = "k.*, tracked_project.name AS project_name";
+const RECORD_COLUMNS = `${knowledgeColumns("k")}, tracked_project.name AS project_name`;
 const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_name, k.kind, k.status, k.title, k.updated_at,
   CASE WHEN json_valid(k.applies_to_json) THEN json_array_length(k.applies_to_json) ELSE 0 END AS applies_to_count,
   COALESCE(k.review_json, '') <> '' AS needs_review`;
@@ -177,7 +178,7 @@ export class KnowledgeRepository {
    * instead of first collecting every match. The cursor is bound to the scope, kind, status and words as resolved here.
    */
   public searchByCursor(options: KnowledgeCursorQuery<KnowledgeRecord>): KnowledgeCursorQueryResult<KnowledgeRecord> {
-    return this.cursorRows(options, RECORD_COLUMNS, this.mapKnowledge);
+    return this.cursorRows(options, `${RECORD_COLUMNS}, k.walk_seq`, this.mapKnowledge);
   }
 
   public searchCompactByCursor(

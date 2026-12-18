@@ -184,9 +184,35 @@ function summaryJoin(walk: string): string {
   LEFT JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = s.project_id`;
 }
 
+/** The summary columns a row maps (`ReportSummaryRow` less its project's name and its calendar's zone), named so that a column added later does not widen a read. */
+const SUMMARY_COLUMNS = [
+  "id",
+  "request_id",
+  "period",
+  "range_from",
+  "range_to",
+  "project_id",
+  "title",
+  "executive_summary",
+  "themes_json",
+  "highlights_json",
+  "verification_json",
+  "comparison_json",
+  "risks_json",
+  "decisions_json",
+  "next_steps_json",
+  "source_session_ids_json",
+  "generated_by_agent",
+  "generated_by_model",
+  "prompt_version",
+  "created_at",
+  "calendar_key",
+] as const satisfies readonly (keyof ReportSummaryRow)[];
+
 /** Every summary read: the summary, its project's name and the zone label of its request's calendar. */
 function summarySelect(walk: string): string {
-  return `SELECT s.*, p.name AS project_name, r.time_zone AS time_zone FROM ${summaryJoin(walk)}`;
+  const columns = SUMMARY_COLUMNS.map((column) => `s.${column}`).join(", ");
+  return `SELECT ${columns}, p.name AS project_name, r.time_zone AS time_zone FROM ${summaryJoin(walk)}`;
 }
 
 /** One summary by its key. */

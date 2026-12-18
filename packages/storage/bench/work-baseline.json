@@ -116,6 +116,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 932675
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "report fixed-source context page": [
@@ -190,6 +197,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "bytes": 97903
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "report Agent context budget": [
@@ -257,6 +271,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "bytes": 386299
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "report Agent context later page": [
@@ -331,6 +352,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "bytes": 97899
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getAttention (suppressed preferences)": [
@@ -569,6 +597,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 24212
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getSessionDetailForAgent (full + revision, 200 nodes)": [
@@ -600,6 +635,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 24946
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": [
@@ -631,6 +673,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 24946
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getSessionProjection (completion, 200 nodes omitted)": [
@@ -662,6 +711,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 24911
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getSessionProjection (handoff, 200 nodes omitted)": [
@@ -693,6 +749,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 24925
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getSessionProjection (selected native source)": [
@@ -724,6 +787,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 48373
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listSessionsPage (default)": [
@@ -747,6 +817,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 11424
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listSessionsPage (page 50)": [
@@ -770,6 +847,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 11848
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listSessionsPage (date range)": [
@@ -793,6 +877,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 11842
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listSessionsPage (project + range)": [
@@ -816,6 +907,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 11754
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listSessionsPage (query)": [
@@ -839,6 +937,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 37571
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listSessionsPage (query, no match)": [
@@ -877,6 +982,14 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 58709,
+        "vmSteps": 11192
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listSessionsForAgent (commitSha prefix)": [
@@ -932,6 +1045,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 3204
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getReport week": [
@@ -962,6 +1082,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 114144
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getReport (in-progress verification)": [
@@ -992,6 +1119,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 60239
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getReport month": [
@@ -1022,6 +1156,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 243460
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getReport year": [
@@ -1052,6 +1193,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 348493
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getContext": [
@@ -1104,6 +1252,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 593285
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "metadata follow-up counts": [
@@ -1253,6 +1408,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 932675
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getContext with knowledge backlog (warm token)": [
@@ -1311,6 +1473,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 932675
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getContext (project with pages)": [
@@ -1362,6 +1531,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 932675
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getContext (related pending items)": [
@@ -1428,6 +1604,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 2319782
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -1486,6 +1669,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 2199938
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -1595,6 +1785,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 1966895
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -1661,6 +1858,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 2311119
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -1706,6 +1910,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 305725
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -1736,6 +1947,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 606115
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -1783,6 +2001,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 305276
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -1806,6 +2031,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 305396
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -1977,6 +2209,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 5565
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listOutstandingItems (source date range)": [
@@ -2006,6 +2245,14 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 5567,
+        "vmSteps": 6799
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listOutstandingCleanupRequests (page 5)": [
@@ -2072,6 +2319,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 114420
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "recall (month range)": [
@@ -2145,6 +2399,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 834693
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "recall (paths, appliesTo)": [
@@ -2174,6 +2435,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 683207
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "recall (paths, appliesTo, after a write)": [
@@ -2431,6 +2699,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 2362527
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -2460,6 +2735,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 345575
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "searchKnowledgeForAgent (relaxed fallback)": [
@@ -2498,6 +2780,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 636336
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "matchingProjects (unregistered subfolder)": [
@@ -2579,6 +2868,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "bytes": 39443
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "getGraph": [
@@ -3150,6 +3446,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "bytes": 385397
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": [
@@ -3180,6 +3483,14 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 135932,
+        "vmSteps": 29070
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "listAgentReviewedKnowledge (200 standing verdicts)": [
@@ -3211,6 +3522,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "bytes": 135160
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)": [
@@ -3240,6 +3558,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 1517182
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)": [
@@ -3366,6 +3691,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 10688989
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth)": [
@@ -3388,6 +3720,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 426332
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write)": [
@@ -3431,6 +3770,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 10347138
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)": [
@@ -3453,6 +3799,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 2003818
+      },
+      "issue": "#659",
+      "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
     }
   ],
   "summarizeAgentReads (5,000 rows)": [
