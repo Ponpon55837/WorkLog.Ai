@@ -8,7 +8,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 import { finalizeRuntimeBuild } from "./runtime-build-finalizer.mjs";
-import { AGENT_RESOURCES, DESKTOP_INTEGRATION_SCRIPT, bundleOptions, filesUnder } from "./build-plugin.mjs";
+import {
+  AGENT_RESOURCES,
+  DESKTOP_INTEGRATION_SCRIPT,
+  NODE_RANGE_SCRIPT,
+  bundleOptions,
+  filesUnder,
+} from "./build-plugin.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** The desktop child is not an entry: standalone-cli imports it dynamically and esbuild inlines it. */
@@ -177,7 +183,7 @@ export async function buildStandalone(
   await bundle("mcp", MCP_ENTRIES, join(libexec, "apps/mcp/dist"));
   writeFileSync(
     join(libexec, "package.json"),
-    `${JSON.stringify({ name: "work-intelligence-libexec", version, private: true, type: "module" }, null, 2)}\n`,
+    `${JSON.stringify({ name: "work-intelligence-libexec", version, private: true, type: "module", engines: { node: rootPackage.engines.node } }, null, 2)}\n`,
   );
   for (const file of AGENT_RESOURCES) {
     mkdirSync(dirname(join(libexec, file)), { recursive: true });
@@ -188,9 +194,11 @@ export async function buildStandalone(
   cpSync(webSource, join(packageDirectory, "web"), { recursive: true });
 
   mkdirSync(join(packageDirectory, "bin"), { recursive: true });
-  for (const file of ["work-intelligence.mjs", "node-range.mjs"]) {
-    cpSync(join(repositoryRoot, "scripts/standalone", file), join(packageDirectory, "bin", file));
-  }
+  cpSync(
+    join(repositoryRoot, "scripts/standalone/work-intelligence.mjs"),
+    join(packageDirectory, "bin/work-intelligence.mjs"),
+  );
+  cpSync(NODE_RANGE_SCRIPT, join(packageDirectory, "bin/node-range.mjs"));
   cpSync(DESKTOP_INTEGRATION_SCRIPT, join(packageDirectory, "bin/desktop-integration.mjs"));
   writeFileSync(
     join(packageDirectory, "package.json"),

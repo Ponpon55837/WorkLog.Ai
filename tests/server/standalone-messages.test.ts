@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SystemAgentConnections } from "../../packages/core/src/index.js";
-import { databaseUsage, runDatabaseCli } from "../../apps/server/src/cli.js";
+import { databaseUsage, runDatabaseCli } from "../../apps/server/src/cli-main.js";
 import { diagnoseDatabaseInUse } from "../../apps/server/src/database-busy-diagnosis.js";
 import {
   collectDoctorFindings,

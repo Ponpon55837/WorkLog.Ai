@@ -59,6 +59,18 @@ async function openInBrowser(url) {
   }
 }
 
+/** The refusal start.mjs would give this Node.js, or undefined. Optional like the desktop hand-off: a copy of this script without the plugin scripts beside it skips it. */
+async function unsupportedNodeRefusal(root) {
+  try {
+    const { readEnginesNode, unsupportedNodeMessage } =
+      await import("../plugins/work-intelligence/scripts/node-range.mjs");
+    const range = readEnginesNode(join(root, "package.json"));
+    return range ? unsupportedNodeMessage(range, process.versions.node) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function ensureDashboard({ root = repositoryRoot, environment = process.env, timeoutMs = 20_000 } = {}) {
   const port = dashboardPort(environment);
   const url = `http://127.0.0.1:${port}`;
@@ -68,6 +80,9 @@ export async function ensureDashboard({ root = repositoryRoot, environment = pro
       error: `Port ${port} is in use by something that is not Work Intelligence. Stop it, or set WORK_INTELLIGENCE_PORT.`,
     };
   }
+  // The server below starts with this same Node.js and its refusal would go to stdio "ignore"; say it here instead of timing out.
+  const refusal = await unsupportedNodeRefusal(root);
+  if (refusal) return { error: refusal };
   const start = join(root, "scripts/start.mjs");
   if (!existsSync(join(root, "apps/server/dist/index.js")) || !existsSync(join(root, "apps/web/dist/index.html"))) {
     return { error: `The Web UI is not built in ${root}. Run pnpm install && pnpm build there first.` };

@@ -234,14 +234,15 @@ describe("release.yml uses the gate and never swallows its exit code", () => {
     expect(RELEASE_WORKFLOW.match(/\[ "\$state" != "green" \]/g)).toHaveLength(2);
   });
 
-  it("each job that runs the gate has a pinned Node set up before it, and verify checks out only the gate file", () => {
+  it("each job that runs the gate has a Node.js pinned to a full version set up before it, and verify checks out only the gate file", () => {
     const verifyStart = RELEASE_WORKFLOW.indexOf("  verify:\n");
     const verify = RELEASE_WORKFLOW.slice(verifyStart, RELEASE_WORKFLOW.indexOf("  audit:\n"));
     const createTag = RELEASE_WORKFLOW.slice(RELEASE_WORKFLOW.indexOf("  create-tag:\n"), verifyStart);
     for (const job of [createTag, verify]) {
       expect(job.indexOf("actions/setup-node@")).toBeGreaterThan(-1);
       expect(job.indexOf("actions/setup-node@")).toBeLessThan(job.indexOf("node scripts/release-gate.mjs"));
-      expect(job).toMatch(/node-version: 24\n/);
+      // A full X.Y.Z, never a bare major that resolves to whatever the runner cached; that it is the range's lower bound is tests/server/node-range.test.ts's check.
+      expect(job).toMatch(/node-version: \d+\.\d+\.\d+\n/);
     }
     expect(verify).toContain("sparse-checkout: scripts/release-gate.mjs");
     expect(verify).toContain("persist-credentials: false");

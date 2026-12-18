@@ -1,19 +1,17 @@
+import { readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 export * from "./backup-name.js";
 export { boundedEditDistance } from "./edit-distance.js";
 export { portFailureCode, type PortFailureCode } from "./port-failure.js";
 export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";
 
-/** 22.13-22.15 and every 23.x ship SQLite without FTS5, so migrations cannot create the search index. */
-export const MINIMUM_NODE_VERSION = "22.16.0";
-export const SUPPORTED_NODE_RANGE = ">=22.16.0 <23 || >=24.0.0";
+/**
+ * The supported Node.js range, read from the package.json three levels above this file: the root package.json in a
+ * checkout, and the one the builds write beside a bundle (with `engines.node` copied from the root). It is written in one
+ * place, the root `engines.node`. Empty when unreadable, which no version satisfies. The entry points check the same
+ * value in their shells (plugins/work-intelligence/scripts/node-range.mjs) before this module loads.
+ */
+export const SUPPORTED_NODE_RANGE: string = readEnginesNode(new URL("../../../package.json", import.meta.url)) ?? "";
 
-export function isSupportedNodeVersion(version: string): boolean {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
-  if (!match) return false;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  return major >= 24 || (major === 22 && minor >= 16);
-}
 export function nowIso(): string {
   return new Date().toISOString();
 }

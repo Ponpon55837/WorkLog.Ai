@@ -62,6 +62,8 @@ function collectDoctorFindings(options: Parameters<typeof collectDoctorFindingsF
     ...options,
     environment: { WORK_INTELLIGENCE_PORT: UNUSED_PORT, ...(options.environment ?? process.env) },
     userServiceStatus: options.userServiceStatus ?? isolatedUserServiceStatus(directory),
+    // Never read the real login service's configuration.
+    userServiceNode: options.userServiceNode ?? null,
   });
 }
 
@@ -192,6 +194,34 @@ describe("pnpm doctor read-only checks", () => {
       severity: "warning",
       detail: expect.stringContaining("正在執行"),
       recommendation: expect.stringContaining("pnpm service:status"),
+    });
+  });
+
+  it.each([
+    [{ executable: "/opt/node-24.22.3/bin/node", version: "24.22.3", supported: false }, "是 24.22.3"],
+    [{ executable: "/opt/removed/bin/node", version: null, supported: false }, "無法執行"],
+  ])("reports a login service pinned to a Node.js it cannot run on (%o)", async (userServiceNode, found) => {
+    const directory = temporaryDirectory();
+    const status = isolatedUserServiceStatus(directory);
+    status.state = "stopped";
+    status.enabled = true;
+
+    const findings = await collectDoctorFindings({
+      homeDirectory: join(directory, "home"),
+      repositoryRoot: join(directory, "repository"),
+      environment: {
+        HOME: join(directory, "home"),
+        WORK_INTELLIGENCE_DB: join(directory, "synthetic.sqlite"),
+        WORK_INTELLIGENCE_PORT: "65533",
+      },
+      userServiceStatus: status,
+      userServiceNode,
+    });
+
+    expect(findings.find((finding) => finding.title === "登入自動啟動服務")).toMatchObject({
+      severity: "error",
+      detail: expect.stringContaining(`Node.js：${userServiceNode.executable}`),
+      recommendation: expect.stringMatching(new RegExp(`${found}.*pnpm service:install`)),
     });
   });
 

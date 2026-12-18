@@ -4,19 +4,10 @@ import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { unsupportedNodeMessage } from "../plugins/work-intelligence/scripts/node-range.mjs";
 import { runPnpm } from "./run-pnpm.mjs";
 
 // `pnpm bootstrap`. Node built-ins only: it can run before `pnpm install`.
-
-export const MINIMUM_NODE = "22.16.0";
-
-/** Mirrors isSupportedNodeVersion in packages/shared (this script runs before pnpm install): 23.x has no FTS5. */
-export function isSupportedNode(version) {
-  const parts = versionParts(version);
-  if (!parts) return false;
-  const [major, minor] = parts;
-  return major >= 24 || (major === 22 && minor >= 16);
-}
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -61,6 +52,11 @@ function atLeast(installed, minimum) {
   return true;
 }
 
+/** The one Node.js range, engines.node in package.json. Unreadable means the checkout is broken, so it throws. */
+function readRequiredNode() {
+  return JSON.parse(readFileSync(resolve(repositoryRoot, "package.json"), "utf8")).engines.node;
+}
+
 function readRequiredPnpm() {
   try {
     const manifest = JSON.parse(readFileSync(resolve(repositoryRoot, "package.json"), "utf8"));
@@ -100,6 +96,7 @@ export function defaultBootstrapDependencies() {
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   return {
     nodeVersion: process.versions.node,
+    requiredNode: readRequiredNode(),
     pnpmVersion: readPnpmVersion,
     requiredPnpm: readRequiredPnpm(),
     interactive,
@@ -135,11 +132,10 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
     return 0;
   }
 
-  if (!isSupportedNode(dependencies.nodeVersion)) {
-    error(
-      `Node.js 版本不支援：目前 ${dependencies.nodeVersion}，需要 ${MINIMUM_NODE} 以上的 22.x，或 24 以上（23.x 內建的 SQLite 沒有 FTS5）。`,
-    );
-    error("請升級 Node.js（建議 24），再重新執行 pnpm bootstrap。");
+  const nodeRefusal = unsupportedNodeMessage(dependencies.requiredNode, dependencies.nodeVersion);
+  if (nodeRefusal) {
+    error(`Node.js 版本不支援。${nodeRefusal}`);
+    error("升級 Node.js 後，再重新執行 pnpm bootstrap。");
     return 1;
   }
   const requiredPnpm = dependencies.requiredPnpm;

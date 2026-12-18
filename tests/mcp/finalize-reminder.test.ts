@@ -11,7 +11,7 @@ import {
   responseForClaudeHook,
   summarizeTranscript,
   type ReminderDeps,
-} from "../../apps/mcp/src/finalize-reminder.js";
+} from "../../apps/mcp/src/finalize-reminder-main.js";
 
 const tool = (name: string) =>
   JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name }] } });
