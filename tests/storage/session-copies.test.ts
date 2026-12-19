@@ -377,6 +377,23 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     w.store.close();
   });
 
+  it("a decision the field holds keeps its text, and a copy in its review_reason is hidden", () => {
+    const w = world();
+    let s = w.complete("rr", {
+      summary: `Sum ${P("RR")}.`,
+      workSummary: { decisions: [{ text: `use ${P("RR")}`, origin: "agent_autonomous" }] },
+    });
+    // An Agent review writes its reason to the row; it is the reviewer's words, not the field's text.
+    const db = new DatabaseSync(w.dbPath);
+    db.prepare("UPDATE session_decisions SET review_reason = ?").run(`because ${P("RR")}`);
+    db.close();
+    s = hideSummaryBlock(w, s.id);
+    const found = rows(w.dbPath, "SELECT text, review_reason FROM session_decisions");
+    expect(found).toEqual([{ text: `use ${P("RR")}`, review_reason: `because ${MARK}` }]);
+    expect(s.workSummary.decisions).toEqual([`use ${P("RR")}`]);
+    w.store.close();
+  });
+
   it("two items of the same words in the field and one more of them in history: only the history row is hidden", () => {
     const w = world();
     const twin = `x ${P("TWIN")}`;

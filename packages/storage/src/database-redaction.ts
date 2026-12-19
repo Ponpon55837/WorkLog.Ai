@@ -425,14 +425,16 @@ export function hideSessionCopies(
         else lists.push([row]);
       }
     }
-    // The rows that are the Session's own list are what the writer saw and did not select; the others are copies.
+    // The rows that are the Session's own list are what the writer saw and did not select, as to their `text` (r, text):
+    // that is the cell the field projects. Any other cell of such a row (a decision's review_reason) is a copy like the rest.
     const projected =
       table in PROJECTED_FROM
         ? projectedRows(database, sessionId, own, table as keyof typeof PROJECTED_FROM, rows)
         : new Set();
     const masked = new Map<Record<string, unknown>, Map<string, string>>();
     const mask = (row: Record<string, unknown>, field: string, value: string): void => {
-      if (projected.has(row) || value === row[field] || !value.includes(HIDDEN_BLOCK_MARKER)) return;
+      if ((field === "text" && projected.has(row)) || value === row[field] || !value.includes(HIDDEN_BLOCK_MARKER))
+        return;
       const cells = masked.get(row) ?? new Map<string, string>();
       cells.set(field, value);
       masked.set(row, cells);
