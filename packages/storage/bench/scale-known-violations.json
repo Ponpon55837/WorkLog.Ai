@@ -2598,6 +2598,13 @@
             },
             "issue": "#659",
             "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes and VM steps per row (measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1)"
+          },
+          {
+            "to": {
+              "bytes": 16888
+            },
+            "issue": "#675",
+            "reason": "session.detail: the Session carries writeRevision, the version a private-block selection is checked against (#675); one integer field in the detail's JSON (+8 bytes at M)"
           }
         ],
         "L": [

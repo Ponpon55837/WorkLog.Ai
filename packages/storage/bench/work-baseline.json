@@ -626,6 +626,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 24220,
+        "result": "dda2eb5d1f188a66126ede50e605ff1d"
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "getSessionDetailForAgent (full + revision, 200 nodes)": [
@@ -671,6 +679,14 @@
       },
       "issue": "#659",
       "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
+    },
+    {
+      "to": {
+        "bytes": 24962,
+        "result": "c7fe2045f59a3c945a50efcaa2a083ae"
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": [
@@ -716,6 +732,14 @@
       },
       "issue": "#659",
       "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
+    },
+    {
+      "to": {
+        "bytes": 24962,
+        "result": "c6992dc1812adb505e5495abffc48434"
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "getSessionProjection (completion, 200 nodes omitted)": [
@@ -761,6 +785,14 @@
       },
       "issue": "#659",
       "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
+    },
+    {
+      "to": {
+        "bytes": 24919,
+        "result": "c6be3715a5f14c47275afeb586bf08bd"
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "getSessionProjection (handoff, 200 nodes omitted)": [
@@ -806,6 +838,14 @@
       },
       "issue": "#659",
       "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
+    },
+    {
+      "to": {
+        "bytes": 24933,
+        "result": "449ff8c33b5a4592eb8e075ae24986a4"
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "getSessionProjection (selected native source)": [
@@ -851,6 +891,14 @@
       },
       "issue": "#659",
       "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
+    },
+    {
+      "to": {
+        "bytes": 48381,
+        "result": "6b32239acbbdbbe9cb21578dfc8e28bc"
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "listSessionsPage (default)": [
@@ -1668,6 +1716,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 2319846
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -1849,6 +1904,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 1966959
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -1922,6 +1984,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 2311183
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -1974,6 +2043,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 305733,
+        "result": "57bd1e2322421de10011f2e894f644d4"
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -2011,6 +2088,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 606123,
+        "result": "3af1c18f2bdba406913d4a4b29f6017d"
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -2065,6 +2150,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 305284,
+        "result": "536ac58332231324db27bd745a359bcf"
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -2095,6 +2188,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 305404,
+        "result": "876669f5c626d24466f3723501b52f30"
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -2383,6 +2484,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 114580
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "recall (month range)": [
@@ -2772,6 +2880,15 @@
       },
       "issue": "#659",
       "reason": "migration 67 adds sessions.change_seq, measured per statement (Node 26.14.0): SELECT version FROM schema_migrations, 3 reads of one more row (rows +3, bytes +24); PRAGMA table_info(sessions), 1 read of one more column (rows +1, bytes +42); PRAGMA quick_check over 5,000 Sessions of one more column (vmSteps +10038, about 2 per Session)"
+    },
+    {
+      "to": {
+        "executions": 293,
+        "rows": 32764,
+        "bytes": 2362689
+      },
+      "issue": "#675",
+      "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
     }
   ],
   "searchKnowledge (staleness)": [
