@@ -4,6 +4,10 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+### Changed
+
+- The `work_finalize_session` MCP response is now a receipt with a proven upper bound: the text block and `structuredContent` are each at most 2,000 characters for every value the tool can return. It carries codes, counts and ids only (`next`, `counts`, and the lists `unresolved`, `continued`, `related`, `knowledgeToReview`, `unreportedKnowledge`, `nextStepsFlags`), never text echoed from the request or the record. Each code maps to one tool call in a table in the tool description. Ids longer than 64 characters are not shown (`idOmitted: "too_wide"`), and `commitSha` is shown only when it is a full object id. The storage result is unchanged. The tool description grows by about 3,900 characters because of that table.
+
 ### Fixed
 
 - `pnpm doctor`, the database commands (`pnpm db:*`), the service commands and `pnpm eval:recall` did nothing and exited 0 when the checkout was started through a symlinked path. The check for "started from the command line" now compares real paths.

@@ -170,6 +170,21 @@ describe("receipt pointers lead to the record, through the tools the contract na
     expect(JSON.stringify(session.session.files)).toContain("src/b.ts");
   });
 
+  it("a link or a Knowledge id the store did not write is counted: work_get_session shows what the record holds", async () => {
+    const { call, finalize, payload } = await connect();
+    const receipt = await finalize(
+      payload("flow-warnings", {
+        parentSessionId: "no-such-session",
+        appliedKnowledgeIds: ["no-such-knowledge"],
+      }),
+    );
+    expect(receipt.counts).toMatchObject({ linkWarnings: 1, knowledgeWarnings: 1 });
+    expect(JSON.stringify(receipt)).not.toContain("no-such-");
+    const session = await call("work_read", "work_get_session", { sessionId: receipt.session.id });
+    expect(session.links.items).toEqual([]);
+    expect(JSON.stringify(session)).not.toContain("no-such-knowledge");
+  });
+
   it("an externalSessionId of 91 characters never reaches the receipt", async () => {
     const { finalize, payload } = await connect();
     const external = `session:${"0123456789abcdef".repeat(5)}`.padEnd(91, "-");

@@ -2941,6 +2941,15 @@ describe("Work Intelligence MCP server", () => {
       }
     }
 
+    // The receipt carries the code only; the call the work_finalize_session table names shows what needs review.
+    const maintenance = await callJson<{ review: string }>(client, "work_get_knowledge_page_context", {
+      projectRoot: root,
+      slug: "pitfalls",
+      reviewOnly: true,
+    });
+    expect(maintenance).toMatchObject({ outcome: "knowledge_page_context" });
+    expect(maintenance.review).not.toBe("none");
+
     expect(await operationAnnotations(client, "work_get_knowledge_page_context")).toMatchObject({ readOnlyHint: true });
     expect(await operationAnnotations(client, "work_save_knowledge_page")).toMatchObject({
       destructiveHint: false,
