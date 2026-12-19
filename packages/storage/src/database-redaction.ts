@@ -5,9 +5,7 @@ import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
 import { acquireMaintenanceLock } from "./database-initialization.js";
-import { openFirst, pairSameWords } from "./outstanding-item-matching.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
-import { projectedDecisionIds } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
 import { redactJsonText, redactStoredList, redactStoredText, type CopiedBlocks } from "./secret-redaction.js";
@@ -226,11 +224,8 @@ export const LIST_ROW_KEYS = {
   outstanding_cleanup_request_items: ["request_id", "source_session_id"],
 } as const satisfies { readonly [Table in DataTable]?: readonly string[] };
 
-/**
- * The list of the Session's own work summary each row table is the projection of: a write pairs the rows with it
- * (`pairSameWords`), so the rows it pairs are that field's own text, not copies of it.
- */
-const PROJECTED_FROM = { outstanding_items: "nextSteps", session_decisions: "decisions" } as const;
+/** The tables whose rows each carry one item of a list of the Session's own work summary (nextSteps, decisions) in `text`. */
+const PROJECTION_TABLES: ReadonlySet<DataTable> = new Set(["outstanding_items", "session_decisions"]);
 
 interface SessionCopyRead {
   table: DataTable;
@@ -261,7 +256,7 @@ function sessionCopyReads(database: DatabaseSync): SessionCopyRead[] {
       fields,
       ...(list ? { list } : {}),
       select: database.prepare(
-        `SELECT rowid AS __rowid__${kind}${list ? `, ${list.join(", ")}` : ""}${table === "outstanding_items" ? ", id, position, status" : table in PROJECTED_FROM ? ", id, position" : ""}, ${fields.join(", ")} FROM ${table} WHERE ${condition}${order}`,
+        `SELECT rowid AS __rowid__${kind}${list ? `, ${list.join(", ")}` : ""}, ${fields.join(", ")} FROM ${table} WHERE ${condition}${order}`,
       ),
       update: new Map(),
     });
@@ -358,34 +353,6 @@ function liveTexts(own: OwnFields | undefined): Set<string> {
   return live;
 }
 
-/** The rows of `table` that are the Session's own list `PROJECTED_FROM[table]` (`pairSameWords`, as the write that stores it). */
-function projectedRows(
-  database: DatabaseSync,
-  sessionId: string,
-  own: OwnFields | undefined,
-  table: keyof typeof PROJECTED_FROM,
-  rows: ReadonlyArray<Record<string, unknown>>,
-): Set<unknown> {
-  const field = (parsedJson(own?.work_summary_json) as Record<string, unknown> | null)?.[PROJECTED_FROM[table]];
-  const texts = Array.isArray(field) ? field.filter((item): item is string => typeof item === "string") : [];
-  const ids =
-    table === "session_decisions"
-      ? projectedDecisionIds(database, sessionId, texts)
-      : new Set(
-          pairSameWords(
-            texts,
-            rows.map((row) => ({
-              id: String(row.id),
-              position: Number(row.position),
-              text: String(row.text),
-              status: String(row.status),
-            })),
-            openFirst,
-          ).flatMap((row) => (row ? [row.id] : [])),
-        );
-  return new Set(rows.filter((row) => ids.has(row.id as string)));
-}
-
 /**
  * Inside the transaction of a write that hid blocks of Session s, after the write stored its fields: hides every copy
  * of those blocks in C(s), by the same masking as the write. With `literals` the blocks as the written field held
@@ -405,8 +372,8 @@ export function hideSessionCopies(
   if (literals.length === 0) return changed;
   // What a cell must hold to hold a copy: the opening tag a block starts with, as the write spelled it.
   const signs = [...new Set(literals.map((literal) => /^<private>/i.exec(literal)?.[0] ?? literal.split("\n")[0]!))];
-  const own = ownFieldsOf(database, sessionId);
-  const copied = copiedBlocksOf(literals, liveTexts(own));
+  const live = liveTexts(ownFieldsOf(database, sessionId));
+  const copied = copiedBlocksOf(literals, live);
   const hide = (read: SessionCopyRead, rowid: number, field: string, value: string): void => {
     let statement = read.update.get(field);
     if (!statement) {
@@ -432,16 +399,13 @@ export function hideSessionCopies(
         else lists.push([row]);
       }
     }
-    // The rows that are the Session's own list are what the writer saw and did not select, as to their `text` (r, text):
-    // that is the cell the field projects. Any other cell of such a row (a decision's review_reason) is a copy like the rest.
-    const projected =
-      table in PROJECTED_FROM
-        ? projectedRows(database, sessionId, own, table as keyof typeof PROJECTED_FROM, rows)
-        : new Set();
+    // (r, text) of a projection table whose text is one the Session's own fields hold now is that field's own text: the
+    // writer saw it and did not select it, so it is no copy. Any other cell (a decision's review_reason) is a copy.
+    const isFieldText = (row: Record<string, unknown>, field: string): boolean =>
+      field === "text" && PROJECTION_TABLES.has(table) && live.has(row.text as string);
     const masked = new Map<Record<string, unknown>, Map<string, string>>();
     const mask = (row: Record<string, unknown>, field: string, value: string): void => {
-      if ((field === "text" && projected.has(row)) || value === row[field] || !value.includes(HIDDEN_BLOCK_MARKER))
-        return;
+      if (isFieldText(row, field) || value === row[field] || !value.includes(HIDDEN_BLOCK_MARKER)) return;
       const cells = masked.get(row) ?? new Map<string, string>();
       cells.set(field, value);
       masked.set(row, cells);

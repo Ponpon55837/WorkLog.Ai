@@ -12,6 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { listTextOf, privateBlocksOf } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 
 type Any = Record<string, any>;
 const S = (f: string) => `RTSECRET${f}xyz`;
@@ -412,29 +413,28 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     w.store.close();
   });
 
-  it("ATK-1: the row of the field's item keeps its text, the closed row of the same words is the copy, and a re-send keeps it pending", () => {
+  it("ATK-1: the row of the field's item and the closed row of the same words keep their text (the field shows it), and a re-send keeps the item pending", () => {
     const w = world();
     const X = `rotate ${P("OF")}`;
     const { s, open, closed } = closedBeforeOpen(w, "oa", X, `Sum ${P("OF")}.`);
     const hidden = hideSummaryBlock(w, s.id);
     const after = items(w);
     expect(after.find((row) => row.id === open.id)!.text).toBe(X);
-    expect(after.find((row) => row.id === closed.id)!.text).toBe(`rotate ${MARK}`);
+    expect(after.find((row) => row.id === closed.id)!.text).toBe(X);
     const again = resend(w, hidden, "oa-u2", "replace", { ...hidden.workSummary, decisions: [] });
     expect(again.outcome).toBe("work_summary_updated");
     expect(
       items(w)
         .filter((row) => row.text === X)
         .map((row) => [row.id, row.status]),
-    ).toEqual([[open.id, "pending"]]);
-    expect(items(w).find((row) => row.id === closed.id)).toMatchObject({
-      text: `rotate ${MARK}`,
-      status: "not_needed",
-    });
+    ).toEqual([
+      [closed.id, "not_needed"],
+      [open.id, "pending"],
+    ]);
     w.store.close();
   });
 
-  it("a retired decision of the same words as a live one is the copy: only it is hidden", () => {
+  it("a retired decision of the same words as a live one keeps its text, as the field shows it", () => {
     const w = world();
     const X = `use ${P("RD")}`;
     let s = w.complete("rd", {
@@ -469,7 +469,7 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     const after = decisions(w).filter((row) => row.id === before[0]!.id || row.id === before[1]!.id);
     expect(after.map((row) => [row.id, row.text])).toEqual([
       [before[0]!.id, X],
-      [before[1]!.id, `use ${MARK}`],
+      [before[1]!.id, X],
     ]);
     w.store.close();
   });
@@ -491,7 +491,98 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     w.store.close();
   });
 
-  it("two items of the same words in the field and one more of them in history: only the history row is hidden", () => {
+  // #675 round 5 (ruling-675-r5): a text of a projection table that the Session's own fields hold now is no copy,
+  // whatever the row's status or position; no row of the words is rewritten, so the identity of a row never depends on it.
+  it("A2: a completed row and a pending row of the same words both keep the text the field shows", () => {
+    const w = world();
+    const X = `rotate ${P("CP")}`;
+    const s = w.complete("cp", { summary: `Sum ${P("CP")}.`, workSummary: { nextSteps: [X, "zeta", X] } });
+    const [first, , third] = items(w);
+    expect(w.store.updateOutstandingItemStatus(third!.id, "completed").outcome).toBe("outstanding_item_updated");
+    const moved = resend(w, s, "cp-u1", "replace", {
+      ...s.workSummary,
+      decisions: [],
+      nextSteps: ["y0", "y1", "y2", X],
+    });
+    expect(moved.outcome).toBe("work_summary_updated");
+    expect(
+      items(w)
+        .filter((row) => row.text === X)
+        .map((row) => [row.id, row.position, row.status]),
+    ).toEqual([
+      [third!.id, 2, "completed"],
+      [first!.id, 3, "pending"],
+    ]);
+    hideSummaryBlock(w, s.id);
+    expect(
+      items(w)
+        .filter((row) => row.text.startsWith("rotate"))
+        .map((row) => [row.id, row.text, row.status]),
+    ).toEqual([
+      [third!.id, X, "completed"],
+      [first!.id, X, "pending"],
+    ]);
+    w.store.close();
+  });
+
+  it("B1: an item the user marked not needed in the Web, listed by the field, keeps its text with its twin", () => {
+    const w = world();
+    const X = `rotate ${P("WN")}`;
+    const { s, open, closed } = closedBeforeOpen(w, "wn", X, `Sum ${P("WN")}.`);
+    expect(w.store.updateOutstandingItemStatus(open.id, "not_needed").outcome).toBe("outstanding_item_updated");
+    hideSummaryBlock(w, s.id);
+    expect(
+      items(w)
+        .filter((row) => row.text.startsWith("rotate"))
+        .map((row) => [row.id, row.text, row.status]),
+    ).toEqual([
+      [closed.id, X, "not_needed"],
+      [open.id, X, "not_needed"],
+    ]);
+    w.store.close();
+  });
+
+  it("X4: after an Agent verdict is overturned on the live one of two same-word decisions, hiding leaves both rows as they are", () => {
+    const w = world();
+    const X = `use ${P("X4")}`;
+    let s = w.complete("x4", {
+      summary: `Sum ${P("X4")}.`,
+      workSummary: { decisions: [X, X].map((text) => ({ text, origin: "agent_autonomous" })) },
+    });
+    const [d0, d1] = decisions(w);
+    const request = w.store.requestAgentReview({ projectRoot: w.root, idempotencyKey: "rv" }) as Any;
+    expect(request.outcome).toBe("agent_review_request");
+    const submitted = w.store.submitAgentReviewVerdicts({
+      requestId: request.request.id,
+      idempotencyKey: "rv-s",
+      complete: true,
+      verdicts: [d0!, d1!].map((d) => ({
+        itemKind: "decision",
+        itemId: d.id,
+        verdict: "confirm",
+        reason: "Fictional.",
+      })),
+    } as never) as Any;
+    expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
+    s = w.store.getSessionById(s.id) as Any;
+    expect(resend(w, s, "x4-u1", "patch", { decisions: [{ text: X, origin: "agent_autonomous" }] }).outcome).toBe(
+      "work_summary_updated",
+    );
+    const overturned = overturnAsListed(w.store, (w.store as Any).db, {
+      projectRoot: w.root,
+      itemKind: "decision",
+      itemId: d0!.id,
+    }) as Any;
+    expect(overturned.outcome).toBe("agent_review_overturned");
+    const before = decisions(w).map((row) => [row.id, row.review_status, row.retired_at === null]);
+    hideSummaryBlock(w, s.id);
+    expect(decisions(w).map((row) => [row.id, row.text, row.review_status, row.retired_at === null])).toEqual(
+      before.map(([id, status, live]) => [id, X, status, live]),
+    );
+    w.store.close();
+  });
+
+  it("two items of the same words in the field and one more of them in history: all three keep their text", () => {
     const w = world();
     const twin = `x ${P("TWIN")}`;
     let s = w.complete("tw", { summary: `Sum ${P("TWIN")}.`, workSummary: { nextSteps: [twin, twin, twin] } });
@@ -503,11 +594,11 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     expect(before.map((row) => row.status)).toEqual(["pending", "pending", "not_needed"]);
     s = hideSummaryBlock(w, s.id);
     const after = items(w);
-    // The k-th text of the words is the k-th row (position, id): the two the field holds keep their text and their ids.
+    // The field shows the text of the words, so no row of them is a copy: none is rewritten, whatever its status.
     expect(after.map((row) => [row.id, row.text, row.status])).toEqual([
       [before[0]!.id, twin, "pending"],
       [before[1]!.id, twin, "pending"],
-      [before[2]!.id, `x ${MARK}`, "not_needed"],
+      [before[2]!.id, twin, "not_needed"],
     ]);
     expect(resend(w, s, "tw-u2", "replace", { ...s.workSummary, decisions: [] }).outcome).toBe("work_summary_updated");
     expect(items(w).map((row) => [row.id, row.status])).toEqual([

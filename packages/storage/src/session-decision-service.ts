@@ -140,15 +140,6 @@ function readDecisionRows(db: DatabaseSync, sessionId: string): DecisionRow[] {
 const verdictFirst = (left: DecisionRow, right: DecisionRow) =>
   right.verdict - left.verdict || Number(left.retired_at !== null) - Number(right.retired_at !== null);
 
-/**
- * The rows of a Session that the decisions the Session's own work summary holds are, by the same pairing a rewrite uses
- * (`pairSameWords` over every row, retired ones too): the field's own projection, whatever else the table keeps.
- */
-export function projectedDecisionIds(db: DatabaseSync, sessionId: string, fieldTexts: readonly string[]): Set<string> {
-  const paired = pairSameWords(fieldTexts, readDecisionRows(db, sessionId), verdictFirst);
-  return new Set(paired.flatMap((row) => (row ? [row.id] : [])));
-}
-
 export function replaceSessionDecisions(
   db: DatabaseSync,
   sessionId: string,
