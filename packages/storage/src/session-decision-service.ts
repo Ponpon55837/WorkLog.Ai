@@ -204,6 +204,17 @@ export function replaceSessionDecisions(
 }
 
 /**
+ * A decision row's text is the entry of the stored work summary at its position: masking the document can change an
+ * entry a write did not send, and the row must not keep what the document no longer holds.
+ */
+export function alignSessionDecisionTexts(db: DatabaseSync, sessionId: string, decisions: readonly string[]): void {
+  const align = db.prepare(
+    "UPDATE session_decisions SET text = ? WHERE session_id = ? AND position = ? AND retired_at IS NULL AND text <> ?",
+  );
+  decisions.forEach((text, position) => align.run(text, sessionId, position, text));
+}
+
+/**
  * The decisions a list of one status reads (alias `d`, its Session `s`), the tracked project ids driving
  * (`perTrackedProject`; `given` binds one project's id first): pending and Agent-reviewed ones through their
  * partial indexes on (project, status), each one's Session by its key; every decision through each project's live

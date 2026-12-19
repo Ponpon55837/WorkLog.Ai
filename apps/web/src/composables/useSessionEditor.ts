@@ -1,23 +1,31 @@
 import { storeToRefs } from "pinia";
+import { computed } from "vue";
 import {
+  listItemsOfText,
+  listTextOf,
+  privateBlocksOf,
+  type PrivateBlockSelection,
+  type PrivateSelectionField,
   VERIFICATION_GAP_MAX_LENGTH,
   VERIFICATION_GAPS_MAX_ITEMS,
   type WorkSessionRecord,
   type WorkSummarySections,
 } from "@work-intelligence/core";
-import { toForm, useSessionEditorStore, type SessionEditorForm } from "../stores/session-editor";
+import { ApiError } from "../api/client";
+import { useToast } from "./useToast";
+import {
+  toForm,
+  useSessionEditorStore,
+  type SessionEditorForm,
+  type SessionEditorSetAside,
+} from "../stores/session-editor";
+import { useSessionsStore, type SessionEditorSaveInput } from "../stores/sessions";
 import { errorMessage } from "../utils/format";
 import { workSummarySectionLabels } from "../utils/labels";
-import { useSessionsStore, type SessionEditorSaveInput } from "../stores/sessions";
-import { useToast } from "./useToast";
 import { t } from "../i18n";
 
-function sectionItems(text: string): string[] {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-}
+// The same split the server counts a selected block in (core/private-selection).
+const sectionItems = listItemsOfText;
 
 /** An emptied list stays [] (no gaps) when the Session already declared one, otherwise it stays undeclared. */
 function nextVerificationGaps(form: SessionEditorForm, session: WorkSessionRecord): string[] | undefined {
@@ -31,10 +39,148 @@ function sameGaps(left: readonly string[] | undefined, right: readonly string[] 
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+/** A private block the form holds, as the save would name it. */
+export type PrivateBlockChoice = PrivateBlockSelection & {
+  field: PrivateSelectionField;
+  key: string;
+  label: string;
+  text: string;
+};
+
+/** The text each field of the form will hold once saved, by the field's name: the text a selected block counts in. */
+function fieldTexts(form: SessionEditorForm): Array<{ field: PrivateSelectionField; label: string; text: string }> {
+  const gapsShown = form.verificationStatus === "passed" || form.verificationStatus === "failed";
+  return [
+    { field: "title", label: t("session.title"), text: form.title.trim() },
+    { field: "summary", label: t("session.summary"), text: form.summary.trim() },
+    ...workSummarySectionLabels.map(({ key, label }) => ({
+      field: `workSummary.${key}` as PrivateSelectionField,
+      label,
+      text: listTextOf(sectionItems(form.sections[key])),
+    })),
+    { field: "verification.summary", label: t("session.verificationNotes"), text: form.verificationSummary.trim() },
+    ...(gapsShown
+      ? [
+          {
+            field: "verification.gaps" as const,
+            label: t("session.verificationGaps"),
+            text: listTextOf(sectionItems(form.verificationGaps)),
+          },
+        ]
+      : []),
+  ];
+}
+
+/** Every whole private block in the form (core/private-selection finds them, as the server checks them). */
+function privateBlockChoices(form: SessionEditorForm): PrivateBlockChoice[] {
+  return fieldTexts(form).flatMap(({ field, label, text }) =>
+    privateBlocksOf(text).map(({ start, end }) => ({
+      field,
+      start,
+      end,
+      key: `${field}:${start}:${end}`,
+      label,
+      text: text.slice(start, end),
+    })),
+  );
+}
+
+/** Every text of the form, by where it is kept and the label its field shows. */
+function formTexts(): Array<{
+  label: string;
+  read: (form: SessionEditorForm) => string;
+  write: (form: SessionEditorForm, text: string) => void;
+}> {
+  return [
+    {
+      label: t("session.title"),
+      read: (form) => form.title,
+      write: (form, text) => {
+        form.title = text;
+      },
+    },
+    {
+      label: t("session.summary"),
+      read: (form) => form.summary,
+      write: (form, text) => {
+        form.summary = text;
+      },
+    },
+    ...workSummarySectionLabels.map(({ key, label }) => ({
+      label,
+      read: (form: SessionEditorForm) => form.sections[key],
+      write: (form: SessionEditorForm, text: string) => {
+        form.sections[key] = text;
+      },
+    })),
+    {
+      label: t("session.verificationNotes"),
+      read: (form) => form.verificationSummary,
+      write: (form, text) => {
+        form.verificationSummary = text;
+      },
+    },
+    {
+      label: t("session.verificationGaps"),
+      read: (form) => form.verificationGaps,
+      write: (form, text) => {
+        form.verificationGaps = text;
+      },
+    },
+  ];
+}
+
+/**
+ * The form of an editor that read `base`, moved onto `latest`. With b, f and n a field as `base` held it, as the
+ * form holds it and as `latest` holds it:
+ *
+ *   the field becomes f when f ≠ b and n = b (only this editor changed it), and n otherwise;
+ *   f is set aside when f ≠ b, n ≠ b and f ≠ n (both changed it): shown beside the form, and not in it.
+ *
+ * So a save made from the new form sends, against `latest`, only what its user typed or put back by hand: text this
+ * editor merely showed and another writer has since replaced or hidden is in no field.
+ */
+function rebaseSessionEditor(latest: WorkSessionRecord): void {
+  const store = useSessionEditorStore();
+  const base = toForm(store.sessionEditor ?? undefined);
+  const form = store.sessionEditorForm;
+  const next = toForm(latest);
+  const before = new Map(fieldTexts(form).map(({ field, text }) => [field, text]));
+  const setAside: SessionEditorSetAside[] = [];
+  for (const { label, read, write } of formTexts()) {
+    const [b, f, n] = [read(base), read(form), read(next)];
+    if (f !== b && n === b) write(next, f);
+    else if (f !== b && f !== n) setAside.push({ label, text: f });
+  }
+  if (form.verificationStatus !== base.verificationStatus && next.verificationStatus === base.verificationStatus) {
+    next.verificationStatus = form.verificationStatus;
+  }
+  // A chosen block stays chosen where its field holds the same text as before: its place is counted in that text.
+  const same = new Set(fieldTexts(next).flatMap(({ field, text }) => (before.get(field) === text ? [field] : [])));
+  const chosen = new Set(store.sessionEditorPrivateChoices);
+  store.sessionEditorPrivateChoices = privateBlockChoices(next)
+    .filter((choice) => chosen.has(choice.key) && same.has(choice.field))
+    .map((choice) => choice.key);
+  store.sessionEditor = latest;
+  store.sessionEditorForm = next;
+  store.sessionEditorSetAside = setAside;
+}
+
+/** After a save refused as stale: moves the form onto the Session as it was read again; says what happened. */
+function afterStaleSave(latest: WorkSessionRecord | undefined): string {
+  if (!latest) return t("session.editedElsewhereNotRead");
+  rebaseSessionEditor(latest);
+  return useSessionEditorStore().sessionEditorSetAside.length > 0
+    ? t("session.editedElsewhereSetAside")
+    : t("session.editedElsewhere");
+}
+
 function openSessionEditor(session: WorkSessionRecord): void {
   useSessionEditorStore().sessionEditor = session;
   useSessionEditorStore().sessionEditorForm = toForm(session);
   useSessionEditorStore().sessionEditorError = "";
+  useSessionEditorStore().sessionEditorPrivateChoices = [];
+  useSessionEditorStore().sessionEditorSetAside = [];
 }
 
 function closeSessionEditor(): void {
@@ -71,11 +217,15 @@ async function saveSessionEditor(): Promise<void> {
     return;
   }
   const original = toForm(session);
+  // A block chosen in a field makes the save send that field, changed or not: only a field sent can hide a block.
+  const chosenKeys = new Set(useSessionEditorStore().sessionEditorPrivateChoices);
+  const chosen = privateBlockChoices(form).filter((choice) => chosenKeys.has(choice.key));
+  const chosenIn = (field: PrivateSelectionField) => chosen.some((choice) => choice.field === field);
   const changedSections = workSummarySectionLabels
     .map(({ key }) => key)
-    .filter((key) => form.sections[key] !== original.sections[key]);
-  const titleChanged = title !== session.title.trim();
-  const summaryChanged = summary !== session.summary.trim();
+    .filter((key) => form.sections[key] !== original.sections[key] || chosenIn(`workSummary.${key}`));
+  const titleChanged = title !== session.title.trim() || chosenIn("title");
+  const summaryChanged = summary !== session.summary.trim() || chosenIn("summary");
   const verificationStatus = form.verificationStatus;
   const gaps = nextVerificationGaps(form, session);
   if (
@@ -91,7 +241,9 @@ async function saveSessionEditor(): Promise<void> {
   const verificationChanged =
     verificationStatus !== original.verificationStatus ||
     form.verificationSummary.trim() !== original.verificationSummary.trim() ||
-    !sameGaps(gaps, session.verification?.gaps);
+    !sameGaps(gaps, session.verification?.gaps) ||
+    chosenIn("verification.summary") ||
+    chosenIn("verification.gaps");
   if (verificationChanged && verificationStatus === "not_supplied") {
     useSessionEditorStore().sessionEditorError = t("session.chooseAVerificationStatusPassed");
     return;
@@ -101,23 +253,31 @@ async function saveSessionEditor(): Promise<void> {
     return;
   }
 
+  // Every save is made against the Session as this editor read it; one read without its revision cannot be saved.
+  if (!session.writeRevision) {
+    useSessionEditorStore().sessionEditorError = t("session.noVersionToSaveAgainst");
+    return;
+  }
   useSessionEditorStore().sessionEditorSaving = true;
   useSessionEditorStore().sessionEditorError = "";
+  let storedAsText: number;
   try {
-    const edits: SessionEditorSaveInput = { sessionId: session.id };
+    const edits: SessionEditorSaveInput = {
+      sessionId: session.id,
+      idempotencyKey: newIdempotencyKey("save", session.id),
+      baseVersion: session.writeRevision,
+      ...(chosen.length > 0 ? { privateBlocks: chosen.map(({ field, start, end }) => ({ field, start, end })) } : {}),
+    };
     if (titleChanged) {
       edits.title = title;
     }
     if (summaryChanged) {
-      edits.summary = { idempotencyKey: newIdempotencyKey("summary", session.id), value: summary };
+      edits.summary = summary;
     }
     if (changedSections.length > 0) {
-      edits.workSummary = {
-        idempotencyKey: newIdempotencyKey("work-summary", session.id),
-        sections: Object.fromEntries(
-          changedSections.map((key) => [key, sectionItems(form.sections[key])]),
-        ) as Partial<WorkSummarySections>,
-      };
+      edits.workSummary = Object.fromEntries(
+        changedSections.map((key) => [key, sectionItems(form.sections[key])]),
+      ) as Partial<WorkSummarySections>;
     }
     if (verificationChanged && verificationStatus !== "not_supplied") {
       const summaryText = form.verificationSummary.trim();
@@ -127,26 +287,52 @@ async function saveSessionEditor(): Promise<void> {
         ...(gaps ? { gaps } : {}),
       };
     }
-    await useSessionsStore().saveSessionEdits(edits);
+    const saved = await useSessionsStore().saveSessionEdits(edits);
+    const warnings = saved.privateTagWarnings;
+    storedAsText = warnings ? warnings.unclosed + (warnings.stray ?? 0) : 0;
   } catch (error) {
-    useSessionEditorStore().sessionEditorError = errorMessage(error, t("session.couldNotUpdateTheSession"));
+    const refusal =
+      error instanceof ApiError ? (error.details as { outcome?: string } | undefined)?.outcome : undefined;
+    // A refused save leaves the Session as another writer made it: it is read again, once, for everything shown.
+    const latest = await useSessionsStore()
+      .reloadSession(session.id)
+      .catch(() => undefined);
+    useSessionEditorStore().sessionEditorError =
+      refusal === "session_edits_stale"
+        ? afterStaleSave(latest)
+        : refusal === "private_selection_rejected"
+          ? t("session.privateSelectionRefused")
+          : errorMessage(error, t("session.couldNotUpdateTheSession"));
     useSessionEditorStore().sessionEditorSaving = false;
     return;
   }
 
   useSessionEditorStore().sessionEditorSaving = false;
   closeSessionEditor();
-  useToast().showToast(t("session.sessionUpdated"));
+  // Tags the save stored as text hide nothing: say so, where "saved" alone would read as hidden.
+  useToast().showToast(
+    storedAsText > 0 ? t("session.privateTagsStoredAsText", { count: storedAsText }) : t("session.sessionUpdated"),
+  );
 }
 
 export function useSessionEditor() {
-  const { sessionEditor, sessionEditorForm, sessionEditorSaving, sessionEditorError } =
-    storeToRefs(useSessionEditorStore());
-  return {
+  const {
     sessionEditor,
     sessionEditorForm,
     sessionEditorSaving,
     sessionEditorError,
+    sessionEditorPrivateChoices,
+    sessionEditorSetAside,
+  } = storeToRefs(useSessionEditorStore());
+  const sessionEditorPrivateBlocks = computed(() => privateBlockChoices(sessionEditorForm.value));
+  return {
+    sessionEditorPrivateBlocks,
+    sessionEditorPrivateChoices,
+    sessionEditor,
+    sessionEditorForm,
+    sessionEditorSaving,
+    sessionEditorError,
+    sessionEditorSetAside,
     openSessionEditor,
     closeSessionEditor,
     saveSessionEditor,

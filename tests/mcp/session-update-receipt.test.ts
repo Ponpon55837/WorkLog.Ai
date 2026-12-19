@@ -111,7 +111,7 @@ describe("Session update receipts", () => {
     });
   });
 
-  it("returns the stored summary only when it is not what was sent", () => {
+  it("returns the summary as masked only when that is not what was sent, on a first answer and a replay alike", () => {
     const updated = {
       outcome: "summary_updated" as const,
       duplicate: false,
@@ -120,21 +120,36 @@ describe("Session update receipts", () => {
       mode: "replace" as const,
       previousSummary: "Fictional earlier summary.",
       appliedSummary: "Fictional stored summary.",
+      maskedRequest: "Fictional stored summary.",
     };
     const plain = { outcome: "summary_updated", duplicate: false, mode: "replace", session: RECEIPT_SESSION };
     expect(toSessionSummaryReceipt({ summary: "Fictional stored summary." }, updated)).toEqual(plain);
     expect(
       toSessionSummaryReceipt(
         { summary: "Fictional follow-up." },
-        { ...updated, mode: "append", appliedSummary: "Fictional earlier summary.\n\nFictional follow-up." },
+        {
+          ...updated,
+          mode: "append",
+          appliedSummary: "Fictional earlier summary.\n\nFictional follow-up.",
+          maskedRequest: "Fictional follow-up.",
+        },
       ),
     ).toEqual({ ...plain, mode: "append" });
-    expect(
-      toSessionSummaryReceipt(
-        { summary: "Fictional summary with sk-secret." },
-        { ...updated, appliedSummary: "Fictional summary with [REDACTED].", redactions: ONE_REDACTION },
-      ),
-    ).toEqual({ ...plain, summary: "Fictional summary with [REDACTED].", redactions: ONE_REDACTION });
+    const masked = {
+      ...updated,
+      appliedSummary: "Fictional summary with [REDACTED].",
+      maskedRequest: "Fictional summary with [REDACTED].",
+      redactions: ONE_REDACTION,
+    };
+    const first = toSessionSummaryReceipt({ summary: "Fictional summary with sk-secret." }, masked);
+    expect(first).toEqual({ ...plain, summary: "Fictional summary with [REDACTED].", redactions: ONE_REDACTION });
+    // A replay after a later write: the field holds another text, and the receipt says the same of this request.
+    const replay = toSessionSummaryReceipt(
+      { summary: "Fictional summary with sk-secret." },
+      { ...masked, duplicate: true, appliedSummary: "Fictional later text." },
+    );
+    expect(replay).toEqual({ ...(first as object), duplicate: true });
+    // An append answers with the text appended as masked, not with the whole field.
     expect(
       toSessionSummaryReceipt(
         { summary: "Fictional follow-up with sk-secret." },
@@ -142,9 +157,10 @@ describe("Session update receipts", () => {
           ...updated,
           mode: "append",
           appliedSummary: "Fictional earlier summary.\n\nFictional follow-up with [REDACTED].",
+          maskedRequest: "Fictional follow-up with [REDACTED].",
         },
       ),
-    ).toMatchObject({ summary: "Fictional earlier summary.\n\nFictional follow-up with [REDACTED]." });
+    ).toMatchObject({ summary: "Fictional follow-up with [REDACTED]." });
   });
 
   it("keeps the previous title and returns the stored title only when it differs", () => {
@@ -174,6 +190,7 @@ describe("Session update receipts", () => {
       mode: "patch" as const,
       previousWorkSummary: { ...WORK_SUMMARY, outcomes: [] },
       appliedWorkSummary: WORK_SUMMARY,
+      maskedRequest: { outcomes: ["Fictional outcome."], decisions: ["Fictional decision."] },
     };
     expect(
       toSessionWorkSummaryReceipt(
@@ -186,19 +203,40 @@ describe("Session update receipts", () => {
         updated,
       ),
     ).toEqual({ outcome: "work_summary_updated", duplicate: false, mode: "patch", session: RECEIPT_SESSION });
+    // Nothing of this request was masked, so its replay echoes nothing either, though a later write changed a section.
     expect(
       toSessionWorkSummaryReceipt(
-        { workSummary: { outcomes: ["Fictional outcome with sk-secret."], scope: ["Fictional scope."] } },
-        { ...updated, redactions: ONE_REDACTION },
+        { workSummary: { outcomes: ["Fictional outcome."] } },
+        {
+          ...updated,
+          duplicate: true,
+          appliedWorkSummary: { ...WORK_SUMMARY, outcomes: ["Fictional later outcome."] },
+        },
       ),
-    ).toEqual({
+    ).toEqual({ outcome: "work_summary_updated", duplicate: true, mode: "patch", session: RECEIPT_SESSION });
+    const request = { workSummary: { outcomes: ["Fictional outcome with sk-secret."], scope: ["Fictional scope."] } };
+    const masked = {
+      ...updated,
+      maskedRequest: { outcomes: ["Fictional outcome."], scope: ["Fictional scope."] },
+      redactions: ONE_REDACTION,
+    };
+    const first = {
       outcome: "work_summary_updated",
       duplicate: false,
       mode: "patch",
       session: RECEIPT_SESSION,
       workSummary: { outcomes: ["Fictional outcome."] },
       redactions: ONE_REDACTION,
-    });
+    };
+    expect(toSessionWorkSummaryReceipt(request, masked)).toEqual(first);
+    // A replay after a later write says the same of this request, whatever the sections hold now.
+    expect(
+      toSessionWorkSummaryReceipt(request, {
+        ...masked,
+        duplicate: true,
+        appliedWorkSummary: { ...WORK_SUMMARY, outcomes: ["Fictional later outcome."] },
+      }),
+    ).toEqual({ ...first, duplicate: true });
   });
 
   it("passes the transient nextSteps warning through a workSummary receipt", () => {
@@ -215,6 +253,7 @@ describe("Session update receipts", () => {
         idempotencyKey: "work-summary-warning-key",
         mode: "patch",
         appliedWorkSummary: { ...WORK_SUMMARY, nextSteps: ["CI 執行中"] },
+        maskedRequest: { nextSteps: ["CI 執行中"] },
         nextStepsWarnings,
       },
     );

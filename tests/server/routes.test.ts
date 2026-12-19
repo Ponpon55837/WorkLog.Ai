@@ -108,6 +108,7 @@ const EXPECTED_ROUTES = [
   "GET /api/sessions/:sessionId/links",
   "POST /api/sessions/:sessionId/links",
   "DELETE /api/sessions/:sessionId/links/:relatedSessionId",
+  "PUT /api/sessions/:sessionId/edits",
   "PATCH /api/sessions/:sessionId/metadata",
   "PATCH /api/sessions/:sessionId/summary",
   "PATCH /api/sessions/:sessionId/title",

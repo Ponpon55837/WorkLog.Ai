@@ -949,6 +949,7 @@ describe("Work Intelligence MCP server", () => {
       "work-intelligence://agent/work-intelligence/references/diagrams.md",
       "work-intelligence://agent/work-intelligence/references/knowledge.md",
       "work-intelligence://agent/work-intelligence/references/outstanding-cleanup.md",
+      "work-intelligence://agent/work-intelligence/references/private-content.md",
       "work-intelligence://agent/work-intelligence/references/reading-records.md",
       "work-intelligence://agent/work-intelligence/references/repair-and-backfill.md",
       "work-intelligence://agent/work-intelligence/references/synthesis.md",

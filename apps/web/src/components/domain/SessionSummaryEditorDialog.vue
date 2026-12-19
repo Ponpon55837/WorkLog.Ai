@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { VERIFICATION_STATUSES } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
+import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
 import UiFlash from "../ui/UiFlash.vue";
@@ -18,6 +19,9 @@ const {
   sessionEditorForm,
   sessionEditorSaving,
   sessionEditorError,
+  sessionEditorPrivateBlocks,
+  sessionEditorPrivateChoices,
+  sessionEditorSetAside,
   closeSessionEditor,
   saveSessionEditor,
 } = useSessionEditor();
@@ -39,6 +43,11 @@ const gapsEditable = computed(
   () =>
     sessionEditorForm.value.verificationStatus === "passed" || sessionEditorForm.value.verificationStatus === "failed",
 );
+
+function choosePrivateBlock(key: string, chosen: boolean): void {
+  const rest = sessionEditorPrivateChoices.value.filter((item) => item !== key);
+  sessionEditorPrivateChoices.value = chosen ? [...rest, key] : rest;
+}
 </script>
 
 <template>
@@ -52,6 +61,17 @@ const gapsEditable = computed(
   >
     <form id="session-editor-form" class="session-editor" @submit.prevent="saveSessionEditor">
       <UiFlash v-if="sessionEditorError" tone="danger">{{ sessionEditorError }}</UiFlash>
+      <UiFlash
+        v-if="sessionEditorSetAside.length > 0"
+        tone="attention"
+        :title="t('session.setAsideTitle')"
+        data-testid="session-editor-set-aside"
+      >
+        <div v-for="item in sessionEditorSetAside" :key="item.label" class="session-editor__set-aside">
+          <span>{{ item.label }}</span>
+          <p>{{ item.text }}</p>
+        </div>
+      </UiFlash>
       <UiField :label="t('session.title')" :hint="t('session.titleEditHint')"
         ><UiTextInput v-model="sessionEditorForm.title" :label="t('session.title')" :maxlength="300" required autofocus
       /></UiField>
@@ -79,6 +99,23 @@ const gapsEditable = computed(
           ><UiTextarea v-model="sessionEditorForm.verificationGaps" :rows="3"
         /></UiField>
       </div>
+      <UiFlash
+        v-if="sessionEditorPrivateBlocks.length > 0"
+        tone="attention"
+        :title="t('session.privateBlocksTitle')"
+        data-testid="session-editor-private-blocks"
+      >
+        <p>{{ t("session.privateBlocksHint") }}</p>
+        <label v-for="block in sessionEditorPrivateBlocks" :key="block.key" class="session-editor__private-choice">
+          <UiCheckbox
+            :model-value="sessionEditorPrivateChoices.includes(block.key)"
+            :label="t('session.hidePrivateBlock', { field: block.label, text: block.text })"
+            @update:model-value="choosePrivateBlock(block.key, $event)"
+          />
+          <span>{{ block.label }}</span>
+          <code :title="block.text">{{ block.text }}</code>
+        </label>
+      </UiFlash>
     </form>
     <template #footer>
       <UiButton :disabled="sessionEditorSaving" @click="closeSessionEditor">{{ t("common.cancel") }}</UiButton>
@@ -93,6 +130,27 @@ const gapsEditable = computed(
 .session-editor {
   display: grid;
   gap: var(--space-4);
+}
+
+.session-editor__private-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.session-editor__private-choice code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-editor__set-aside p {
+  max-height: 12rem;
+  margin: var(--space-1) 0 0;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .session-editor__verification {

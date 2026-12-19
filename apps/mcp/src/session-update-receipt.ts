@@ -35,6 +35,7 @@ export interface SessionUpdateReceiptSession {
   startedAt?: string;
   completedAt: string;
   updatedAt: string;
+  writeRevision?: string;
   verificationStatus?: NonNullable<WorkSessionRecord["verification"]>["status"];
   changedFilesCount: number;
   voided?: WorkSessionRecord["voided"];
@@ -55,6 +56,8 @@ function receiptSession(session: WorkSessionRecord): SessionUpdateReceiptSession
     ...(session.startedAt ? { startedAt: session.startedAt } : {}),
     completedAt: session.completedAt,
     updatedAt: session.updatedAt,
+    // What the next private selection of this Session is made against.
+    ...(session.writeRevision ? { writeRevision: session.writeRevision } : {}),
     ...(session.verification ? { verificationStatus: session.verification.status } : {}),
     changedFilesCount: session.changedFiles.length,
     ...(session.voided ? { voided: session.voided } : {}),
@@ -65,8 +68,13 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
-function redactionsIfAny<T extends { redactions?: { total: number } }>(result: T): Pick<T, "redactions"> | object {
-  return result.redactions && result.redactions.total > 0 ? { redactions: result.redactions } : {};
+function redactionsIfAny<T extends { redactions?: { total: number }; privateTagWarnings?: unknown }>(
+  result: T,
+): Pick<T, "redactions" | "privateTagWarnings"> | object {
+  return {
+    ...(result.redactions && result.redactions.total > 0 ? { redactions: result.redactions } : {}),
+    ...(result.privateTagWarnings ? { privateTagWarnings: result.privateTagWarnings } : {}),
+  };
 }
 
 export function toSessionMetadataReceipt(input: MetadataReceiptRequest, result: MetadataResult): unknown {
@@ -89,15 +97,17 @@ export function toSessionMetadataReceipt(input: MetadataReceiptRequest, result: 
 
 export function toSessionSummaryReceipt(input: SummaryReceiptRequest, result: SummaryResult): unknown {
   if (result.outcome !== "summary_updated") return result;
-  const storedAsSent =
-    result.mode === "append" ? result.appliedSummary.endsWith(input.summary) : result.appliedSummary === input.summary;
+  // One meaning, first answer and replay alike: `summary` is the text sent as the operation masks it on its own, and
+  // is present only when that differs from the text sent. Masking is a function of the request, so a replay computes
+  // it again; what the field holds now (later writes included) is read from the Session, not from this receipt.
+  const masked = result.maskedRequest === input.summary ? undefined : result.maskedRequest;
   return {
     outcome: result.outcome,
     duplicate: result.duplicate,
     mode: result.mode,
     session: receiptSession(result.session),
     ...inProgressHint(result.session),
-    ...(storedAsSent ? {} : { summary: result.appliedSummary }),
+    ...(masked === undefined ? {} : { summary: masked }),
     ...redactionsIfAny(result),
   };
 }
@@ -117,10 +127,11 @@ export function toSessionTitleReceipt(input: TitleReceiptRequest, result: TitleR
 
 export function toSessionWorkSummaryReceipt(input: WorkSummaryReceiptRequest, result: WorkSummaryResult): unknown {
   if (result.outcome !== "work_summary_updated") return result;
+  // As for a summary: the sections sent, as masked on their own, where they differ from what was sent.
   const differing = Object.entries(input.workSummary).filter(([name, submitted]) => {
-    const stored = result.appliedWorkSummary[name as WorkSummarySectionName];
+    const masked = result.maskedRequest[name as WorkSummarySectionName] ?? [];
     const sent = (submitted ?? []).map((item) => (typeof item === "string" ? item : item.text));
-    return !sameList(sent, stored);
+    return !sameList(sent, masked);
   });
   return {
     outcome: result.outcome,
@@ -131,7 +142,7 @@ export function toSessionWorkSummaryReceipt(input: WorkSummaryReceiptRequest, re
     ...(differing.length > 0
       ? {
           workSummary: Object.fromEntries(
-            differing.map(([name]) => [name, result.appliedWorkSummary[name as WorkSummarySectionName]]),
+            differing.map(([name]) => [name, result.maskedRequest[name as WorkSummarySectionName] ?? []]),
           ),
         }
       : {}),

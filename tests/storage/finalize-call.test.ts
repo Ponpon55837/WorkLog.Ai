@@ -93,21 +93,88 @@ const REFERENCES = {
 const directory = mkdtempSync(join(tmpdir(), "work-intelligence-finalize-call-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
+/** A path no case fills: a field the call's schema has is covered when some call of the benchmark gives it a value. */
+function uncoveredByAll(cases: readonly unknown[]): string[] {
+  const sets = cases.map((value) => uncovered(FINALIZE_SCHEMA, value, "$"));
+  return [...sets[0]!].filter((path) => sets.every((set) => set.has(path))).sort();
+}
+
+const BLOCK = "<private>FICTIONAL-VALUE</private>";
+
+/**
+ * The call that completes a start record in place (#675): the benchmark's input, with a summary that holds one private
+ * block and the selection of it against the revision the start record's receipt gave. A new record cannot carry a
+ * selection (it has no revision to name), so this call is the only one that fills `privateSelection`.
+ */
+function completionInput(root: string, references: typeof REFERENCES, revision: string) {
+  const input = finalizeInput(root, 0, references);
+  const summary = `${input.summary} ${BLOCK}`;
+  const start = summary.indexOf(BLOCK);
+  return {
+    ...input,
+    summary,
+    privateSelection: { baseVersion: revision, blocks: [{ field: "summary", start, end: start + BLOCK.length }] },
+  };
+}
+
 describe("the write benchmark's finalize input", () => {
-  it("fills every field of finalizeSessionInputSchema, optional and inner ones included", () => {
-    const input = finalizeInput("/synthetic/root", 0, REFERENCES);
-    expect(finalizeSessionInputSchema.safeParse(input).success).toBe(true);
-    expect([...uncovered(FINALIZE_SCHEMA, input, "$")]).toEqual([]);
+  it("fills every field of finalizeSessionInputSchema, optional and inner ones included, between its two calls", () => {
+    const newRecord = finalizeInput("/synthetic/root", 0, REFERENCES);
+    const completion = completionInput("/synthetic/root", REFERENCES, "revision");
+    expect(finalizeSessionInputSchema.safeParse(newRecord).success).toBe(true);
+    expect(finalizeSessionInputSchema.safeParse(completion).success).toBe(true);
+    expect(uncoveredByAll([newRecord, completion])).toEqual([]);
+    // The selection is what the new record leaves out, and the completion fills the whole schema alone.
+    expect([...uncovered(FINALIZE_SCHEMA, newRecord, "$")]).toEqual(["$.privateSelection"]);
+    expect([...uncovered(FINALIZE_SCHEMA, completion, "$")]).toEqual([]);
   });
 
   it("reports a field the input leaves out (the check finds what it is for)", () => {
-    const { resolvedOutstandingItemIds: _resolved, ...input } = finalizeInput("/synthetic/root", 0, REFERENCES);
-    const withEmpty = { ...finalizeInput("/synthetic/root", 0, REFERENCES), git: { branch: "b", commitSha: "c" } };
-    const decisions = finalizeInput("/synthetic/root", 0, REFERENCES);
+    const whole = () => completionInput("/synthetic/root", REFERENCES, "revision");
+    const { resolvedOutstandingItemIds: _resolved, ...input } = whole();
+    const withEmpty = { ...whole(), git: { branch: "b", commitSha: "c" } };
+    const decisions = whole();
     decisions.workSummary.decisions = ["only a string"];
-    expect([...uncovered(FINALIZE_SCHEMA, input, "$")]).toEqual(["$.resolvedOutstandingItemIds"]);
-    expect([...uncovered(FINALIZE_SCHEMA, withEmpty, "$")]).toEqual(["$.git.dirty"]);
-    expect([...uncovered(FINALIZE_SCHEMA, decisions, "$")]).toEqual(["$.workSummary.decisions[]|1"]);
+    const { privateSelection: _selection, ...withoutSelection } = whole();
+    expect(uncoveredByAll([input])).toEqual(["$.resolvedOutstandingItemIds"]);
+    expect(uncoveredByAll([withEmpty])).toEqual(["$.git.dirty"]);
+    expect(uncoveredByAll([decisions])).toEqual(["$.workSummary.decisions[]|1"]);
+    // Without the completion call, the selection is left out: the two calls are what covers it.
+    expect(uncoveredByAll([withoutSelection, finalizeInput("/synthetic/root", 0, REFERENCES)])).toEqual([
+      "$.privateSelection",
+    ]);
+  });
+
+  it("completes a start record in place with the selection, taken against the start record's revision", () => {
+    const root = join(directory, "in-place");
+    mkdirSync(root, { recursive: true });
+    const store = new WorkIntelligenceStore(join(directory, "in-place.sqlite"));
+    try {
+      store.updateProject(store.addProject("Synthetic", root).id, { status: "tracked" });
+      const references = prepareFinalizeReferences(store, root, 0);
+      const full = finalizeInput(root, 0, references);
+      const started = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: full.idempotencyKey,
+        title: full.title,
+        summary: full.summary,
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+        changedFiles: [],
+        verification: { status: "in_progress" },
+      });
+      if (started.outcome !== "finalized") throw new Error(`Expected a start record, got ${started.outcome}.`);
+      const revision = started.session.writeRevision;
+      expect(revision).toMatch(/^[0-9a-f]{8}\.\d+$/);
+      const result = store.finalizeSession(completionInput(root, references, revision!));
+      if (result.outcome !== "finalized") throw new Error(`Expected a finalized Session, got ${result.outcome}.`);
+      // The block was hidden: the selection took effect, not only parsed.
+      expect(result.session.id).toBe(started.session.id);
+      expect(result.session.summary).not.toContain("FICTIONAL-VALUE");
+      expect(result.session.summary).toContain("[REDACTED:private_block]");
+      expect(result.privateTagWarnings).toBeUndefined();
+    } finally {
+      store.close();
+    }
   });
 
   it("finalizes with every reference it names taken: items resolved, superseded and continued, Knowledge in doubt", () => {

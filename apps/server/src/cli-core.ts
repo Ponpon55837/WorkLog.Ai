@@ -31,6 +31,7 @@ import {
   type BackupRetentionOptions,
   type DatabaseMaintenanceResult,
   type DatabaseRedactionResult,
+  type PrivateBlockCleanupScope,
   type StoredTimeReadingInput,
   type StoredTimeReadingWarning,
   type StoredTimeRepairResult,
@@ -78,6 +79,10 @@ const COMMAND_SUMMARIES: readonly (readonly [script: string, summary: string])[]
   ],
   ["db:redact [--dry-run]", "唯讀預覽既有資料的敏感資訊遮蔽數量"],
   ["db:redact --apply", "先備份，再遮蔽資料並標記搜尋索引待更新"],
+  [
+    "db:redact --private-blocks <範圍> [--apply]",
+    "預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>",
+  ],
   ["db:backup", "立即備份（存到資料庫旁的 backups/）"],
   ["db:backups", "列出備份與總大小"],
   ["db:backups --delete <檔名>", "確認後刪除一份備份"],
@@ -115,7 +120,10 @@ const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
   "repair-instants": { valued: ["--read", "--read-hex", "--as"], emptyAllowed: ["--read"] },
   backup: {},
   backups: { valued: ["--delete"] },
-  redact: { flags: ["--apply", "--dry-run"] },
+  redact: {
+    flags: ["--apply", "--dry-run", "--private-blocks", "--all"],
+    valued: ["--project", "--session", "--before", "--field"],
+  },
   export: { flags: ["--all"], valued: ["--project", "--out"] },
   import: { flags: ["--dry-run"], valued: ["--project", "--remap-root", "--strategy"] },
   restore: { valued: ["--remap-root"] },
@@ -401,7 +409,7 @@ export interface DatabaseCliDependencies {
   /** Where `db:backups` looks: the backup folder alone, without opening the database (#677). */
   backupLocation?: { databasePath: string; backup?: BackupRetentionOptions };
   runMaintenance?: () => DatabaseMaintenanceResult;
-  runRedaction?: (apply: boolean) => DatabaseRedactionResult;
+  runRedaction?: (apply: boolean, privateBlocks?: PrivateBlockCleanupScope) => DatabaseRedactionResult;
   runStoredTimeRepair?: (readings: readonly StoredTimeReadingInput[]) => StoredTimeRepairResult;
   invocationDirectory?: string;
   log?: (message: string) => void;
@@ -434,7 +442,13 @@ export async function runDatabaseCli(
     dependencies.runMaintenance ?? (() => maintainDatabase({ databasePath, backup: storeOptions.backup }));
   const runRedaction =
     dependencies.runRedaction ??
-    ((apply: boolean) => redactDatabase({ databasePath, apply, backup: storeOptions.backup }));
+    ((apply: boolean, privateBlocks?: PrivateBlockCleanupScope) =>
+      redactDatabase({
+        databasePath,
+        apply,
+        backup: storeOptions.backup,
+        ...(privateBlocks ? { privateBlocks } : {}),
+      }));
   const runStoredTimeRepair =
     dependencies.runStoredTimeRepair ??
     ((readings: readonly StoredTimeReadingInput[]) =>
@@ -536,7 +550,46 @@ export async function runDatabaseCli(
         );
       }
       const apply = parsed.flags.has("--apply");
-      const result = runRedaction(apply);
+      const one = (name: string): string | undefined => {
+        const given = parsed.values.get(name) ?? [];
+        if (given.length > 1) fail(`${name} 只能指定一次。`);
+        return given[0];
+      };
+      const [projectId, sessionId, completedBefore] = [one("--project"), one("--session"), one("--before")];
+      const fields = parsed.values.get("--field") ?? [];
+      const all = parsed.flags.has("--all");
+      const scoped =
+        all || [projectId, sessionId, completedBefore].some((value) => value !== undefined) || fields.length > 0;
+      const cleanup = parsed.flags.has("--private-blocks");
+      if (scoped && !cleanup) fail("範圍參數只用於私密區塊整理，請加上 --private-blocks。");
+      // The scope is the authorisation: without one the command reads no block.
+      if (cleanup && !scoped) {
+        fail("私密區塊整理需要範圍：--all、--project、--session、--before 或 --field 至少一項。");
+      }
+      const scope: PrivateBlockCleanupScope | undefined = cleanup
+        ? {
+            ...(all ? { all } : {}),
+            ...(projectId !== undefined ? { projectId } : {}),
+            ...(sessionId !== undefined ? { sessionId } : {}),
+            ...(completedBefore !== undefined ? { completedBefore } : {}),
+            ...(fields.length > 0 ? { fields } : {}),
+          }
+        : undefined;
+      const result = runRedaction(apply, scope);
+      if (scope) {
+        // Where the blocks are and how many, never what they hold.
+        for (const entry of result.privateBlocks ?? []) {
+          print(
+            `  ${entry.sessionId ?? `（不屬於 Session）${entry.recordId ?? ""}`} ${entry.field}：${entry.blocks} 個區塊、${entry.rows} 列`,
+          );
+        }
+        const total = (result.privateBlocks ?? []).reduce((sum, entry) => sum + entry.blocks, 0);
+        print(
+          apply
+            ? `私密區塊整理完成：遮蔽 ${total} 個區塊。已遮蔽的內容無法復原，只能從整理前備份取回。`
+            : `唯讀預覽：範圍內有 ${total} 個以文字保存的 <private> 區塊；加上 --apply 才會遮蔽，遮蔽後無法復原。`,
+        );
+      }
       const counts = Object.entries(result.redactions.byKind)
         .filter((entry): entry is [string, number] => typeof entry[1] === "number")
         .map(([kind, count]) => `${kind} ${count}`)

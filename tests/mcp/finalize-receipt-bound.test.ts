@@ -32,6 +32,8 @@ afterEach(async () => {
 /** Every string as wide as a stored or imported value can be, each character the widest JSON escape. */
 const WIDE = "\u0001".repeat(2_000_000);
 const UUID = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+/** The widest write revision: the database hash (8 hexadecimal digits), a dot and the largest safe integer. */
+const WIDEST_REVISION = `ffffffff.${Number.MAX_SAFE_INTEGER}`;
 /** An external session id as long as the longest one in real data (91 characters), also what an import can store as an id. */
 const EXTERNAL_SESSION_ID = `session:${"0123456789abcdef".repeat(5)}`.padEnd(91, "-");
 /** The unknown id of a request (a query input): nothing of it may come back. */
@@ -77,6 +79,7 @@ function session(overrides: Record<string, unknown> = {}) {
     gitBranch: WIDE,
     voided: { at: "2026-09-01T00:02:00.000Z", reason: WIDE },
     executionStatus: "completed",
+    writeRevision: WIDEST_REVISION,
     ...overrides,
   };
 }
@@ -151,7 +154,7 @@ function everything(overrides: Record<string, unknown> = {}): Result {
       hint: WIDE,
     },
     nextStepsRewrite: { notNeededIds: Array(200).fill(WIDE), message: WIDE },
-    privateTagWarnings: { fields: Array(50).fill(WIDE), unclosed: 1e12, message: WIDE },
+    privateTagWarnings: { fields: Array(50).fill(WIDE), unclosed: 1e12, stray: 1e12, message: WIDE },
     nextStepsWarnings: {
       items: Array.from({ length: 50 }, (_, index) => ({ index, category: "unverified_platform" })),
       message: WIDE,
@@ -175,8 +178,9 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect({ fixed, structuredExtra, item }).toMatchInlineSnapshot(`
       {
         "fixed": {
-          "finalized": 1503,
+          "finalized": 1574,
           "idempotency_conflict": 360,
+          "private_selection_rejected": 365,
           "rejected": 261,
           "skipped": 221,
         },
@@ -211,7 +215,14 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect(text).toMatchObject({
       outcome: "finalized",
       duplicate: true,
-      session: { id: UUID(1), changedFilesCount: 2, changedFilesDiffer: true, commitSha: "a".repeat(64) },
+      session: {
+        id: UUID(1),
+        changedFilesCount: 2,
+        changedFilesDiffer: true,
+        commitSha: "a".repeat(64),
+        writeRevision: WIDEST_REVISION,
+      },
+      counts: { privateTagsUnclosed: 9_999_999, privateTagsStray: 9_999_999 },
     });
     // The lists say how many they hold even when no pointer fits.
     const total = (list: unknown) => {
@@ -284,7 +295,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
 
   it("(2) values that fit nowhere are left out and said so, never cut", () => {
     const hostile = everything({
-      session: session({ id: WIDE, projectId: WIDE, commitSha: WIDE, completedAt: WIDE }),
+      session: session({ id: WIDE, projectId: WIDE, commitSha: WIDE, completedAt: WIDE, writeRevision: WIDE }),
     });
     const { text } = holds(
       "finalized, ids and instants too wide",
@@ -294,6 +305,50 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect(text.session).not.toHaveProperty("id");
     expect(text.session).not.toHaveProperty("commitSha");
     expect(text.session).not.toHaveProperty("changedFilesDiffer");
+    // A revision wider than the widest a database can give is left out, not cut: a cut one would name another version.
+    expect(text.session).not.toHaveProperty("writeRevision");
+  });
+
+  it("(2) the write revision is shown where the next write needs it: a start record and a block stored as text", () => {
+    const revision = (overrides: Record<string, unknown>) =>
+      (
+        toFinalizeReceipt(
+          { changedFiles: ["a.ts", "b.ts"] },
+          everything({ privateTagWarnings: undefined, ...overrides }),
+        ).session as Record<string, unknown>
+      ).writeRevision;
+    const passed = { verification: { status: "passed" } };
+    expect(revision({ session: session(passed) })).toBeUndefined();
+    expect(revision({ session: session({ verification: { status: "in_progress" } }) })).toBe(WIDEST_REVISION);
+    expect(
+      revision({ session: session(passed), privateTagWarnings: { fields: ["summary"], unclosed: 1, stray: 0 } }),
+    ).toBe(WIDEST_REVISION);
+  });
+
+  it("(2) a refused private selection: the Session and the revision to select against, or the fact that they are too wide", () => {
+    const refused = (overrides: Record<string, unknown>) =>
+      toFinalizeReceipt({}, {
+        outcome: "private_selection_rejected",
+        sessionId: UUID(1),
+        idempotencyKey: WIDE,
+        reason: "stale_version",
+        currentVersion: WIDEST_REVISION,
+        message: WIDE,
+        ...overrides,
+      } as unknown as Result);
+    const { text } = holds("private_selection_rejected, widest values", refused({}));
+    expect(text).toEqual({
+      outcome: "private_selection_rejected",
+      sessionId: UUID(1),
+      reason: "stale_version",
+      currentVersion: WIDEST_REVISION,
+    });
+    const wide = holds("private_selection_rejected, ids too wide", refused({ sessionId: WIDE, currentVersion: WIDE }));
+    expect(wide.text).toEqual({
+      outcome: "private_selection_rejected",
+      sessionIdOmitted: "too_wide",
+      reason: "stale_version",
+    });
   });
 
   it("(2) an id longer than 64 characters (a 91-character externalSessionId) is not shown, and never shortened", () => {

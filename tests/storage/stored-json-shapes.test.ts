@@ -4,6 +4,7 @@ import {
   databaseBackupFileNameSchema,
   insightQuestionsSchema,
   reportPresentationStateSchema,
+  storedAgentReviewPagesSchema,
   storedKnowledgePageSectionsSchema,
   storedKnowledgeReviewSchema,
   storedKnowledgeSnapshotSchema,
@@ -15,7 +16,12 @@ import {
 import { REDACTED_TEXT_FIELDS } from "../../packages/storage/src/database-redaction.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactRow } from "../../packages/storage/src/project-data-export.js";
-import { redactJsonText, redactValue, type StoredShape } from "../../packages/storage/src/secret-redaction.js";
+import {
+  redactJsonText,
+  redactStoredValue,
+  redactValue,
+  type StoredShape,
+} from "../../packages/storage/src/secret-redaction.js";
 import { STORED_JSON_SHAPES, storedShape } from "../../packages/storage/src/stored-json-shapes.js";
 import { SECRET_FAMILIES, xorshift, type Random } from "./fixtures/redaction-differential.js";
 import { STORED_DOCUMENTS, textSlots } from "./fixtures/stored-documents.js";
@@ -47,6 +53,7 @@ const COLUMN_SCHEMAS: Readonly<Record<string, Parameters<typeof storedShapeOf>[0
   "knowledge_candidates.tags_json": null,
   "knowledge_candidates.references_json": null,
   "knowledge_candidates.applies_to_json": null,
+  "agent_review_requests.completion_pages_json": storedAgentReviewPagesSchema,
   "report_presentations.state_json": reportPresentationStateSchema,
   ...Object.fromEntries(
     ["themes", "highlights", "verification", "comparison", "risks", "decisions", "next_steps"].map((section) => [
@@ -60,6 +67,7 @@ const COLUMN_SCHEMAS: Readonly<Record<string, Parameters<typeof storedShapeOf>[0
 const NAME_COUNTS = new Map<unknown, number>([
   [verificationSchema, 1],
   [storedReportBlocksSchema, 1],
+  [storedAgentReviewPagesSchema, 1],
   [reportPresentationStateSchema, 3],
   [storedKnowledgePageSectionsSchema, 3],
   [storedKnowledgeReviewSchema, 3],
@@ -283,7 +291,13 @@ describe("structural round trip of every column with names", () => {
             expect(issues, label).toEqual([]);
           }
           const exported = redactJsonText(json, shape);
-          expect(exported.value, label).toBe(JSON.stringify(written.value));
+          // Export re-reads stored text, where a private tag is text (#675): it makes what the re-read of the value
+          // makes, which is what the write makes of every value without a tag. What was written, export leaves as it is.
+          const reread = redactStoredValue(value, shape);
+          expect(exported.value, label).toBe(JSON.stringify(reread.value));
+          if (!/<private>/i.test(json)) expect(JSON.stringify(written.value), label).toBe(exported.value);
+          const writtenJson = JSON.stringify(written.value);
+          expect(redactJsonText(writtenJson, shape).value, label).toBe(writtenJson);
           expect(redactJsonText(exported.value, shape).value, label).toBe(exported.value);
           const row = redactRow(document.table, { id: "x", [document.column]: json }, redactArchitectureDiagramSource);
           expect(row.row[document.column], label).toBe(exported.value);

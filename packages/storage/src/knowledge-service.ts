@@ -65,7 +65,7 @@ import { keysetScope } from "./query/keyset.js";
 import { cleanList, knowledgeColumns, parseJson, toKnowledge } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
-import { redactStored } from "./stored-json-shapes.js";
+import { redactStoredCopy } from "./stored-json-shapes.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import {
@@ -437,8 +437,10 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
     action: audit.action,
     // Each snapshot of the record is one stored field, so it is masked as one document, as export reads it; its parts
     // were masked field by field already.
-    before: audit.before ? JSON.stringify(redactStored("knowledge_audit", "before_json", audit.before).value) : null,
-    after: JSON.stringify(redactStored("knowledge_audit", "after_json", audit.after).value),
+    before: audit.before
+      ? JSON.stringify(redactStoredCopy("knowledge_audit", "before_json", audit.before).value)
+      : null,
+    after: JSON.stringify(redactStoredCopy("knowledge_audit", "after_json", audit.after).value),
     changedFields: JSON.stringify(audit.changedFields),
     occurredAt: audit.occurredAt,
   });

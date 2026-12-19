@@ -11,8 +11,12 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copySample } from "../helpers/sample-copy.js";
 
 // Invariant I_id: a connection reads `change_revisions.database_id` at most once while it is open, because a restore
-// swaps the file only under the exclusive name lock, which no open product connection leaves free. The nine rows of the
-// advisor's boundary table are one test each; raw connections that rewrite the id stand in for a replaced file.
+// swaps the file only under the exclusive name lock, which no open product connection leaves free. For every product
+// connection c, reads(c) = [some read of c needs the identity] ≤ 1: whichever read needs it first fills it, a cursor, a
+// Session's write revision or a decision order alike, and the others find it. So a test that counts them counts from the
+// connection's open, not from the start of a window: the total is 1 on a connection that needed it and 0 on one that
+// did not, and a window after the filling read sees 0. The nine rows of the advisor's boundary table are one test each;
+// raw connections that rewrite the id stand in for a replaced file.
 
 const stores: WorkIntelligenceStore[] = [];
 const connections: DatabaseSync[] = [];
@@ -161,7 +165,7 @@ describe("a connection reads its database identity at most once (I_id)", () => {
   });
 
   // 6
-  it("is filled by the first read that binds a cursor, not by building a store or reading a revision", () => {
+  it("is filled by the first read that needs the identity, not by building a store or reading the change token", () => {
     const directory = directoryOf();
     const path = join(directory, "work-intelligence.sqlite");
     const store = openStore(path);
@@ -215,14 +219,75 @@ describe("a connection reads its database identity at most once (I_id)", () => {
     expect(readConnectionDatabaseId(right)).toBe("id-right");
   });
 
+  /** Sessions in one project, written through a store that is then closed (its identity is not this test's). */
+  function seeded(sessions: number, changedFiles: (index: number) => string[]) {
+    const directory = directoryOf();
+    const root = join(directory, "workspace");
+    mkdirSync(root);
+    const path = join(directory, "work-intelligence.sqlite");
+    const writer = openStore(path);
+    const project = writer.addProject("Pages", root);
+    writer.updateProject(project.id, { status: "tracked" });
+    for (let index = 0; index < sessions; index += 1) {
+      const result = writer.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: `k-${index}`,
+        title: `Session ${index}`,
+        summary: `Fictional summary ${index}.`,
+        changedFiles: changedFiles(index),
+        verification: { status: "passed" },
+      });
+      if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    }
+    return { writer, path, project };
+  }
+
+  /** The identity statements `store`'s connection prepares from now on: with the cache, its reads of the identity. */
+  function identityReadsOf(store: WorkIntelligenceStore): () => number {
+    const db = store.databaseHandle;
+    const prepare = db.prepare.bind(db);
+    let reads = 0;
+    db.prepare = (sql: string) => {
+      if (sql === CONNECTION_IDENTITY_SQL) reads += 1;
+      return prepare(sql);
+    };
+    return () => reads;
+  }
+
+  function walkPages(store: WorkIntelligenceStore, projectId: string): number {
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = store.listSessionsByCursor({ projectId }, { limit: 1, cursor });
+      if (page.outcome !== "sessions") throw new Error("unexpected refusal");
+      cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
+      pages += 1;
+    } while (cursor !== undefined && pages < 20);
+    return pages;
+  }
+
   // The first-page rule survives: a list that ends on its first page never reads the identity, and a walk reads it once.
-  it("a walk of cursor pages through a store reads the identity once", () => {
+  // The total is 1 whoever needs it first: here the walk on a new connection, there the writes of the connection that
+  // made the Sessions (each returns the Session's write revision, which binds the identity), and the walk reads 0.
+  it("a walk of cursor pages through a store reads the identity once, on a new connection in the walk", () => {
+    const { writer, path, project } = seeded(5, () => []);
+    writer.close();
+    stores.splice(stores.indexOf(writer), 1);
+    const store = openStore(path);
+    const sinceOpen = identityReadsOf(store);
+    expect(walkPages(store, project.id)).toBe(5);
+    expect(sinceOpen()).toBe(1);
+  });
+
+  it("a walk of cursor pages through the store that wrote the Sessions reads 0 times in the walk and once from the open", () => {
     const directory = directoryOf();
     const root = join(directory, "workspace");
     mkdirSync(root);
     const store = openStore(join(directory, "work-intelligence.sqlite"));
-    const project = store.addProject("Walk", root);
+    const sinceOpen = identityReadsOf(store);
+    const project = store.addProject("Pages", root);
     store.updateProject(project.id, { status: "tracked" });
+    expect(sinceOpen()).toBe(0);
     for (let index = 0; index < 5; index += 1) {
       const result = store.finalizeSession({
         projectRoot: root,
@@ -234,23 +299,11 @@ describe("a connection reads its database identity at most once (I_id)", () => {
       });
       if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
     }
-    const db = store.databaseHandle;
-    const prepare = db.prepare.bind(db);
-    let reads = 0;
-    db.prepare = (sql: string) => {
-      if (sql.includes("database_id")) reads += 1;
-      return prepare(sql);
-    };
-    let cursor: string | undefined;
-    let pages = 0;
-    do {
-      const page = store.listSessionsByCursor({ projectId: project.id }, { limit: 1, cursor });
-      if (page.outcome !== "sessions") throw new Error("unexpected refusal");
-      cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
-      pages += 1;
-    } while (cursor !== undefined && pages < 20);
-    expect(pages).toBe(5);
-    expect(reads).toBe(1);
+    const afterWrites = sinceOpen();
+    expect(afterWrites).toBe(1);
+    expect(walkPages(store, project.id)).toBe(5);
+    expect(sinceOpen() - afterWrites).toBe(0);
+    expect(sinceOpen()).toBe(1);
   });
 
   // A scope keeps nothing of its own: a call that checks and writes a cursor, in a transaction or not, reads the
@@ -272,40 +325,30 @@ describe("a connection reads its database identity at most once (I_id)", () => {
   });
 
   // The calls that page inside a read transaction (the graph, the timeline) read it once on a connection that has not
-  // yet bound a cursor, then never: before the rule ignored transactions each call read it again.
-  it("calls that page inside a read transaction read the identity once for the connection", () => {
-    const directory = directoryOf();
-    const root = join(directory, "workspace");
-    mkdirSync(root);
-    const store = openStore(join(directory, "work-intelligence.sqlite"));
-    const project = store.addProject("Pages", root);
-    store.updateProject(project.id, { status: "tracked" });
-    for (let index = 0; index < 4; index += 1) {
-      const result = store.finalizeSession({
-        projectRoot: root,
-        idempotencyKey: `k-${index}`,
-        title: `Session ${index}`,
-        summary: `Fictional summary ${index}.`,
-        changedFiles: [`src/f-${index}.ts`],
-        verification: { status: "passed" },
-      });
-      if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-    }
-    const db = store.databaseHandle;
-    const prepare = db.prepare.bind(db);
-    let reads = 0;
-    db.prepare = (sql: string) => {
-      if (sql === CONNECTION_IDENTITY_SQL) reads += 1;
-      return prepare(sql);
-    };
+  // yet needed it, then never: before the rule ignored transactions each call read it again.
+  function graphReadsPerCall(store: WorkIntelligenceStore, projectId: string): number[] {
+    const reads = identityReadsOf(store);
     const perCall: number[] = [];
     for (const call of [1, 2, 3]) {
-      reads = 0;
-      const page = store.getGraph({ projectId: project.id, limit: 1 });
+      const before = reads();
+      const page = store.getGraph({ projectId, limit: 1 });
       if (page.outcome !== "graph" || !page.nextCursor) throw new Error(`Expected a cut graph page in call ${call}.`);
-      perCall.push(reads);
+      perCall.push(reads() - before);
     }
-    expect(perCall).toEqual([1, 0, 0]);
+    return perCall;
+  }
+
+  it("calls that page inside a read transaction read the identity once for the connection", () => {
+    const { writer, path, project } = seeded(4, (index) => [`src/f-${index}.ts`]);
+    writer.close();
+    stores.splice(stores.indexOf(writer), 1);
+    expect(graphReadsPerCall(openStore(path), project.id)).toEqual([1, 0, 0]);
+  });
+
+  it("calls that page inside a read transaction on the connection that wrote the Sessions read it 0 times", () => {
+    const { writer, project } = seeded(4, (index) => [`src/f-${index}.ts`]);
+    // Its writes returned the Sessions' write revisions, which bound the identity: the calls find it.
+    expect(graphReadsPerCall(writer, project.id)).toEqual([0, 0, 0]);
   });
 
   // The rule rests on nothing writing the identity after a connection is open and used. Opening a store runs the

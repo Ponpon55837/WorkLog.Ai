@@ -3,7 +3,12 @@ import { parseArchitectureDiagram, reportPresentationStateSchema } from "../../p
 import type { ProjectDataRow, ProjectDataTable } from "../../packages/core/src/index.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactRow } from "../../packages/storage/src/project-data-export.js";
-import { redactJsonText, redactText, redactValue } from "../../packages/storage/src/secret-redaction.js";
+import {
+  redactJsonText,
+  redactStoredValue,
+  redactText,
+  redactValue,
+} from "../../packages/storage/src/secret-redaction.js";
 import { doublingGrowth } from "../helpers/timing.js";
 import { REDACTION_JSON_KEYS, glueFragments, randomJsonValue, seededRandom } from "./fixtures/redaction-fragments.js";
 
@@ -31,6 +36,20 @@ function eachCase(run: (random: () => number, seed: number) => void): void {
     const random = seededRandom(seed);
     for (let index = 0; index < CASES_PER_SEED; index += 1) run(random, seed);
   }
+}
+
+// #675: export re-reads stored text, where a private tag is text; a write of new text hides its blocks. The two make
+// the same of every value without a tag. Of a value with one, export makes what the re-read of the value makes, and
+// never a block marker.
+const TAGGED = /<private>/i;
+const BLOCK_MARKER = "[REDACTED:private_block]";
+function writtenAsExportReads<T>(value: T, json: string) {
+  if (!TAGGED.test(json)) return redactValue(value);
+  const reread = redactStoredValue(value);
+  // No block marker is made: the result holds at most those the value came with.
+  const markers = (text: string) => text.split(BLOCK_MARKER).length - 1;
+  expect(markers(JSON.stringify(reread.value)), json).toBeLessThanOrEqual(markers(json));
+  return reread;
 }
 
 describe("redaction properties", () => {
@@ -295,7 +314,7 @@ describe("redaction across values and under credential keys", () => {
       };
       const value = node(0);
       const text = JSON.stringify(value);
-      const written = redactValue(value);
+      const written = writtenAsExportReads(value, text);
       const exported = redactJsonText(text);
       expect(exported.value, `seed ${seed}: ${text}`).toBe(
         written.redactions.total === 0 ? text : JSON.stringify(written.value),
@@ -324,8 +343,9 @@ describe("redaction across values and under credential keys", () => {
     });
     const notes = `rotated sk-${"a1B2c3D4e5".repeat(3)} then ${"AIza-".repeat(80)} finished OK`;
     const { value, redactions } = redactText(notes);
-    expect(redactions).toEqual({ total: 2, byKind: { openai_token: 1, google_api_key: 1 } });
-    expect(value).toContain("finished OK");
+    expect(redactions).toEqual({ total: 5, byKind: { openai_token: 1, google_api_key: 4 } });
+    expect(redactions.total).toBe((value.match(MARKERS) ?? []).length);
+    expect(value).toBe(`rotated [REDACTED:openai_token] then ${"[REDACTED:google_api_key]".repeat(4)} finished OK`);
   });
 
   it("gives a value under a credential key the content rule's kind, and counts it once", () => {
@@ -477,7 +497,7 @@ describe("redaction of one stored field as one document", () => {
       const json = JSON.stringify(value);
       const label = `seed ${seed}: ${json}`;
       const exported = redactJsonText(json);
-      const written = redactValue(value);
+      const written = writtenAsExportReads(value, json);
       const text = glueFragments(random, 8);
       const masked = redactText(text);
       // A written object keeps one of two keys masked to the same marker, so its count is checked against export's.
@@ -507,21 +527,19 @@ describe("redaction of one stored field as one document", () => {
     expect(JSON.parse(exported.value)).toEqual(written.value);
   });
 
-  it("past the round cap masks each run of non-space characters that still grows, keeping the other words", () => {
+  it("hides exactly the hits of a text that needs many passes to settle, keeping every other word", () => {
     const openai = `sk-${"a1B2c3D4e5".repeat(3)}`;
     const text = `部署紀錄：輪替了金鑰 ${openai} 之後 ${"AIza-".repeat(80)}完成，沒有其他問題。\n第二行 keep`;
     const once = redactText(text);
     expect(once).toEqual({
-      value: "部署紀錄：輪替了金鑰 [REDACTED:openai_token] 之後 [REDACTED:google_api_key]\n第二行 keep",
-      redactions: { total: 2, byKind: { openai_token: 1, google_api_key: 1 } },
+      value: `部署紀錄：輪替了金鑰 [REDACTED:openai_token] 之後 ${"[REDACTED:google_api_key]".repeat(4)}完成，沒有其他問題。\n第二行 keep`,
+      redactions: { total: 5, byKind: { openai_token: 1, google_api_key: 4 } },
     });
     expect(redactText(once.value).value).toBe(once.value);
-    // A JSON document is swept twice a round, so the same text may settle before the cap, with more markers.
+    // In a JSON document the text settles on the same hits.
     const written = redactValue({ notes: [text, "second entry"] }).value;
     expect(written.notes[0]).not.toContain("AIza");
-    expect(written.notes[0]).toMatch(
-      /^部署紀錄：輪替了金鑰 \[REDACTED:openai_token\] 之後 \[REDACTED:google_api_key\].*\n第二行 keep$/,
-    );
+    expect(written.notes[0]).toBe(once.value);
     expect(written.notes[1]).toBe("second entry");
     expect(redactJsonText(JSON.stringify({ notes: [text, "second entry"] })).value).toBe(
       JSON.stringify({ notes: written.notes }),
@@ -532,7 +550,7 @@ describe("redaction of one stored field as one document", () => {
     eachCase((random, seed) => {
       const value = randomJsonValue(random);
       const json = JSON.stringify(value);
-      const written = redactValue(value);
+      const written = writtenAsExportReads(value, json);
       const exported = redactJsonText(json);
       expect(JSON.parse(exported.value), `seed ${seed}: ${json}`).toEqual(written.value);
       expect(keyedSorted(exported.redactions), `seed ${seed}: ${json}`).toBe(keyedSorted(written.redactions));

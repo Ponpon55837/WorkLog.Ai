@@ -131,12 +131,6 @@ function storedTimesForm(
   return { row: stored, rewritten, respelled };
 }
 
-/**
- * Redaction is not idempotent (a marker inside a URL is masked again), but it settles in at most three rounds as
- * measured (about 490,000 fuzzed rows and diagrams, red team round 6), so 8 only guards against a loop that never ends.
- */
-const IMPORTED_FORM_ROUNDS = 8;
-
 function parsedList(value: ProjectDataRow[string] | undefined): unknown[] | undefined {
   if (typeof value !== "string") return undefined;
   try {
@@ -168,56 +162,43 @@ function compactStoredLists(table: ProjectDataTable, row: ProjectDataRow): Proje
 }
 
 /**
- * The row an import stores: `redacted` (the file's row after one redaction, which the caller counts) compacted, then
- * redacted and compacted again until redaction changes nothing. The result `y` is a fixed point: an export (which
- * redacts every row) writes `y` itself, so a row an import stored imports again as the same row. Undefined when it
- * has not settled within IMPORTED_FORM_ROUNDS; the import refuses that row. A row the first round left alone is
- * already a fixed point and costs nothing more.
- *
- * The loop exists only because redaction is not idempotent (#675). Delete it when 1.7.29 is merged into the integration
- * branch and #675's test is green there: `redactRow` returns the same row object, with a count of 0, the second time,
- * for every table (architecture diagrams included). Then this function becomes `compactStoredLists(table, redacted)`:
- * the loop, IMPORTED_FORM_ROUNDS and the unsettled refusal in storedRowIssue go.
+ * The row an import stores, and what masking it hid: the file's row with its list in its one spelling, masked once.
+ * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and never changes what
+ * stands between a list's entries, so the result `y` is compact and `redactRow(y)` is `y` itself: an export, which
+ * masks every row, writes `y`, and a row an import stored imports again as the same row. Masking reads a
+ * document by its value, not by how it is spelled, so compacting before or after it stores the same row
+ * (`tests/adv675/p10-written-form.test.ts`). A row neither step changes is returned as it is.
  */
 export function importedForm(
   table: ProjectDataTable,
   input: ProjectDataRow,
-  redacted: ProjectDataRow,
-): ProjectDataRow | undefined {
-  let current = compactStoredLists(table, redacted);
-  if (redacted === input && current === input) return input;
-  for (let round = 1; round < IMPORTED_FORM_ROUNDS; round += 1) {
-    const again = redactRow(table, current, redactArchitectureDiagramSource).row;
-    if (again === current) return current;
-    current = compactStoredLists(table, again);
-  }
-  return undefined;
+): { row: ProjectDataRow; redactions: ReturnType<typeof redactRow>["redactions"] } {
+  return redactRow(table, compactStoredLists(table, input), redactArchitectureDiagramSource);
 }
 
 /**
  * The one row pipeline of both import paths (the whole file and the stream), run on each row of the file as read, before
- * the stream sets any long value aside: stored times in their stored value (`storedTimesForm`), then redaction to its
- * fixed point (`importedForm`), then `storedRowIssue` on exactly the row that will be stored. `redactions` counts the
- * first redaction, as an export of the file's row would. The respelling runs first so that the refusal bounds see the
+ * the stream sets any long value aside: stored times in their stored value (`storedTimesForm`), then the list in its
+ * one spelling and masking (`importedForm`), then `storedRowIssue` on exactly the row that will be stored. `redactions`
+ * counts what that masking hid. The respelling runs first so that the refusal bounds see the
  * stored text: a respelled baseline lengthens a page's sections by seven characters each. `respelled` keeps the file's
  * spelling of each time respelled to a text (`spelledBack`).
  */
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
   const timed = storedTimesForm(table, input);
-  const redacted = redactRow(table, timed.row, redactArchitectureDiagramSource);
-  const stored = importedForm(table, timed.row, redacted.row);
-  const issue = storedRowIssue(table, stored, index);
+  const stored = importedForm(table, timed.row);
+  const issue = storedRowIssue(table, stored.row, index);
   if (issue) return { issue };
   return {
-    row: stored!,
-    redactions: redacted.redactions,
+    row: stored.row,
+    redactions: stored.redactions,
     instantsRewritten: timed.rewritten,
     respelled: timed.respelled,
   };
 }
 
 /**
- * Why an import refuses the row it would store (`importedForm`'s result), or undefined. Three checks, all on the stored
+ * Why an import refuses the row it would store (`importedForm`'s row), or undefined. Three checks, all on the stored
  * value and none on the file's: a stored value is at most 2,000,000 characters and a report presentation's state is
  * valid (redaction lengthens a value, so the file's own check does not bound what is stored); appliesTo is at most 100
  * strings of at most 4,096 characters. A row that fails would fail the same check when its export is imported, so this
@@ -234,14 +215,9 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
  */
 export function storedRowIssue(
   table: ProjectDataTable,
-  row: ProjectDataRow | undefined,
+  row: ProjectDataRow,
   index: number,
 ): StoredListIssue | undefined {
-  if (row === undefined)
-    return {
-      path: ["tables", table, index],
-      message: `tables.${table}[${index}] 遮蔽憑證後在 ${IMPORTED_FORM_ROUNDS} 輪內沒有穩定。`,
-    };
   for (const [column, value] of Object.entries(row))
     if (typeof value === "string" && value.length > MAX_PROJECT_DATA_VALUE_LENGTH)
       return {

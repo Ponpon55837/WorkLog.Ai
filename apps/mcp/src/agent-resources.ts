@@ -49,6 +49,14 @@ const AGENT_RESOURCES = [
     path: ".agents/skills/work-intelligence/references/diagrams.md",
   },
   {
+    name: "work-intelligence-private-content",
+    uri: "work-intelligence://agent/work-intelligence/references/private-content.md",
+    title: "Private content in an existing Session",
+    description:
+      "Which writes hide a <private> block, how to select one against writeRevision, and what a refusal means.",
+    path: ".agents/skills/work-intelligence/references/private-content.md",
+  },
+  {
     name: "work-intelligence-repair-and-backfill",
     uri: "work-intelligence://agent/work-intelligence/references/repair-and-backfill.md",
     title: "Repair and backfill Sessions",
@@ -132,7 +140,7 @@ function requiredInputKeys(schema: z.ZodType): string[] {
 }
 
 /** The one statement of the completeness rule an Agent reads; per-window actions are in the completeness resource. */
-const COMPLETENESS_RULE = `Completeness: a result, or a list { items, completeness } inside it, with no completeness field is complete. partial with nextCursor: pass nextCursor as cursor and read again (that list's next page alone) until completeness.state is complete; a page may be short or empty, so read until there is no cursor. partial with unresumable: records were left unread, so an empty or negative answer is not proof. pending: read again later. What to do per window: ${COMPLETENESS_RESOURCE_URI}.`;
+const COMPLETENESS_RULE = `Completeness: a non-skipped result, or a list { items, completeness } inside it, with no completeness field is complete. partial with nextCursor: pass nextCursor as cursor and read again (that list's next page alone) until completeness.state is complete; a page may be short or empty, so read until there is no cursor. partial with unresumable: records were left unread, so an empty or negative answer is not proof. pending: read again later. What to do per window: ${COMPLETENESS_RESOURCE_URI}.`;
 
 function buildToolContractIndex(operations: readonly AgentToolContractOperation[]): string {
   const dispatchers = [...new Set(operations.map((operation) => operation.dispatcherName))];

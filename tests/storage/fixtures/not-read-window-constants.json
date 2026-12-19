@@ -101,6 +101,9 @@
     "packages/storage/src/search-text.ts": {
       "LOWERED_ROOT_LIMIT": "text"
     },
+    "packages/storage/src/secret-redaction.ts": {
+      "CALLER_NAME_LIMIT": "text"
+    },
     "packages/storage/src/store.ts": {
       "REPORT_HOTSPOT_LIMIT": "ranked-top-n"
     }

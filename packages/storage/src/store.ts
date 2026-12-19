@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  listTextOf,
   CALENDAR_RANGE_RULES,
   isCalendarRangeIssue,
   NoopInsightProvider,
@@ -217,6 +218,10 @@ import type {
   UpdateKnowledgeResult,
   VerificationSummary,
   WorkSessionRecord,
+  WorkSummarySections,
+  PrivateSelectionField,
+  SaveSessionEditsInput,
+  SaveSessionEditsResult,
   DatabaseBackupDeleteResult,
   DatabaseBackupCreated,
   DatabaseBackupList,
@@ -348,12 +353,23 @@ import { ProjectDeletionService } from "./project-deletion-service.js";
 import { SessionDeletionService } from "./session-deletion-service.js";
 import {
   combineRedactionSummaries,
+  redactCallerName,
   redactFields,
-  redactPrivateBlocksText,
+  redactNewText,
+  redactNewValue,
   redactText,
+  redactUpdatedText,
+  redactUpdatedValue,
   redactValue,
+  type UnpairedTags,
 } from "./secret-redaction.js";
-import { redactStored } from "./stored-json-shapes.js";
+import { storedShape } from "./stored-json-shapes.js";
+import {
+  privateSelectionRejected,
+  selectedBlocks,
+  selectedUnder,
+  type SelectedByField,
+} from "./session-text-writes.js";
 import type { EvidenceRow, KnowledgeRow } from "./session-record-codecs.js";
 import {
   normalizeWorkSummarySections,
@@ -392,7 +408,7 @@ import { replaceSessionDecisions, type SessionDecisionDraft } from "./session-de
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import { findVerificationGapsHint } from "./verification-gaps-hint.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
-import { findUnclosedPrivateTags } from "./private-tag-warnings.js";
+import { privateTagWarningsOf, unclosedPrivateTags } from "./private-tag-warnings.js";
 import type { BaselineFingerprint, BaselineFingerprintPlan } from "./baseline-fingerprint.js";
 import {
   baselineFingerprintNote,
@@ -1655,6 +1671,14 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.updateSessionTitle(input);
   }
 
+  /** One save of a Session's text from an editor: every part given is stored, or none is. */
+  public saveSessionEdits(
+    input: SaveSessionEditsInput,
+    source: Exclude<OutstandingItemEventSource, "migration"> = "web",
+  ): SaveSessionEditsResult {
+    return this.sessionRecords.saveSessionEdits(input, source);
+  }
+
   public updateSessionWorkSummary(
     input: UpdateSessionWorkSummaryInput,
     source: Exclude<OutstandingItemEventSource, "migration"> = "web",
@@ -2172,12 +2196,68 @@ export class WorkIntelligenceStore {
     const completingInput = !input.completedAt && !startRecordInput;
     const normalizedDecisionInputs = normalizeWorkSummaryDecisions(input.workSummary?.decisions);
     const normalizedWorkSummary = normalizeWorkSummarySections(input.workSummary);
-    const sanitizedTitle = redactText(input.title);
-    const sanitizedSummary = redactText(input.summary);
-    const sanitizedWorkSummary = redactValue(normalizedWorkSummary ?? {});
-    const sanitizedVerification = input.verification
-      ? redactStored("sessions", "verification_json", input.verification)
-      : undefined;
+    // The text each field the call sends will hold is the text sent, so whether each selected range is one whole
+    // block is read off the request alone; the revision it was made against is read inside the transaction.
+    const selection = selectedBlocks(
+      input.privateSelection,
+      new Map<PrivateSelectionField, string>([
+        ["title", input.title],
+        ["summary", input.summary],
+        ...(normalizedWorkSummary
+          ? (Object.entries(normalizedWorkSummary) as Array<[keyof WorkSummarySections, string[]]>).map(
+              ([key, items]) => [`workSummary.${key}`, listTextOf(items)] as [PrivateSelectionField, string],
+            )
+          : []),
+        ...(input.verification?.summary !== undefined
+          ? ([["verification.summary", input.verification.summary]] as Array<[PrivateSelectionField, string]>)
+          : []),
+        ...(input.verification?.gaps !== undefined
+          ? ([["verification.gaps", listTextOf(input.verification.gaps)]] as Array<[PrivateSelectionField, string]>)
+          : []),
+      ]),
+    );
+    if ("reason" in selection) {
+      return privateSelectionRejected("", input.idempotencyKey, selection.reason, "");
+    }
+    const verificationShape = storedShape("sessions", "verification_json");
+    /**
+     * The Session's own text as this call stores it. A record the call makes is new text: every field, and every list
+     * as one text, is authorised whole. A start record the call completes in place is sent whole in place of what it
+     * held: nothing is authorised but the blocks selected. Which of the two the call is, the transaction below reads.
+     */
+    const maskSessionText = (write: "new" | { selected: SelectedByField }) => {
+      if (write === "new") {
+        return {
+          title: redactNewText(input.title),
+          summary: redactNewText(input.summary),
+          workSummary: redactNewValue(normalizedWorkSummary ?? {}),
+          verification: input.verification ? redactNewValue(input.verification, verificationShape) : undefined,
+          tags: undefined,
+        };
+      }
+      const { selected } = write;
+      const title = redactUpdatedText(input.title, selected.get("title"));
+      const summary = redactUpdatedText(input.summary, selected.get("summary"));
+      const workSummary = redactUpdatedValue(
+        normalizedWorkSummary ?? {},
+        undefined,
+        selectedUnder(selected, "workSummary."),
+      );
+      const verification = input.verification
+        ? redactUpdatedValue(input.verification, verificationShape, selectedUnder(selected, "verification."))
+        : undefined;
+      const tags: UnpairedTags[] = [
+        { path: "title", unclosed: title.unclosed, stray: title.stray },
+        { path: "summary", unclosed: summary.unclosed, stray: summary.stray },
+        ...workSummary.tags.map((tag) => ({ ...tag, path: `workSummary.${tag.path}` })),
+        ...(verification?.tags ?? []).map((tag) => ({ ...tag, path: `verification.${tag.path}` })),
+      ];
+      return { title, summary, workSummary, verification, tags };
+    };
+    let sanitizedTitle!: ReturnType<typeof maskSessionText>["title"];
+    let sanitizedSummary!: ReturnType<typeof maskSessionText>["summary"];
+    let sanitizedWorkSummary!: ReturnType<typeof maskSessionText>["workSummary"];
+    let sanitizedVerification: ReturnType<typeof maskSessionText>["verification"];
     // Each event's summary and details are stored apart, so each is masked apart.
     const eventResults = (input.events ?? []).map((event) => redactFields(event));
     const sanitizedEvents = {
@@ -2186,20 +2266,52 @@ export class WorkIntelligenceStore {
     };
     const capturedHandoff = this.captureHandoff(project.rootPath, input);
     const sanitizedHandoff = capturedHandoff ? redactText(capturedHandoff.content) : undefined;
-    const redactions = combineRedactionSummaries(
-      sanitizedTitle.redactions,
-      sanitizedSummary.redactions,
-      sanitizedWorkSummary.redactions,
-      sanitizedVerification?.redactions ?? { total: 0, byKind: {} },
-      sanitizedEvents.redactions,
-      sanitizedHandoff?.redactions ?? { total: 0, byKind: {} },
-      capturedHandoff?.redactions ?? { total: 0, byKind: {} },
-    );
+    const agentClient = redactCallerName(context.agentClient);
+    const agentModel = redactCallerName(input.agentModel);
+    let redactions!: ReturnType<typeof combineRedactionSummaries>;
+    let privateTagWarnings: ReturnType<typeof privateTagWarningsOf>;
+    const useSessionText = (masked: ReturnType<typeof maskSessionText>) => {
+      sanitizedTitle = masked.title;
+      sanitizedSummary = masked.summary;
+      sanitizedWorkSummary = masked.workSummary;
+      sanitizedVerification = masked.verification;
+      redactions = combineRedactionSummaries(
+        masked.title.redactions,
+        masked.summary.redactions,
+        masked.workSummary.redactions,
+        masked.verification?.redactions ?? { total: 0, byKind: {} },
+        sanitizedEvents.redactions,
+        sanitizedHandoff?.redactions ?? { total: 0, byKind: {} },
+        capturedHandoff?.redactions ?? { total: 0, byKind: {} },
+        agentClient?.redactions ?? { total: 0, byKind: {} },
+        agentModel?.redactions ?? { total: 0, byKind: {} },
+      );
+      // The events, the handoff and the diagrams are new text in either case; the Session's own fields are new text or
+      // fields sent whole.
+      const made = {
+        events: sanitizedEvents.value,
+        handoffContent: sanitizedHandoff?.value,
+        diagrams: input.diagrams ? redactValue(input.diagrams).value : undefined,
+      };
+      privateTagWarnings = masked.tags
+        ? privateTagWarningsOf(
+            [...masked.tags, ...unclosedPrivateTags(made)],
+            masked.tags.some((tag) => tag.unclosed + tag.stray > 0) ? "update" : "new",
+          )
+        : privateTagWarningsOf(
+            unclosedPrivateTags({
+              title: masked.title.value,
+              summary: masked.summary.value,
+              workSummary: masked.workSummary.value,
+              verification: masked.verification?.value,
+              ...made,
+            }),
+          );
+    };
     const git = input.git ?? this.readGitMetadata(project.rootPath);
     let sessionId: string = randomUUID();
     const createdAt = nowIso();
     const completedAt = input.completedAt ?? createdAt;
-    const privateTagWarnings = findUnclosedPrivateTags(input);
     const events = [
       ...sanitizedEvents.value,
       {
@@ -2219,13 +2331,24 @@ export class WorkIntelligenceStore {
           reason: "這個 idempotencyKey 已被其他紀錄使用，這次沒有寫入任何內容；請改用新的 idempotencyKey 再結案。",
         };
       }
-      const incomingSummary = sanitizedSummary.value.trim();
+      // The call is one of three operations, told apart here before anything is masked for storing: it makes a new
+      // record, it completes a start record in place, or it repeats a call already made. A stored summary is that of
+      // this call when it is what one of the two writes would have stored of it.
+      const asNew = maskSessionText("new");
+      const asUpdate = existing ? maskSessionText({ selected: selection.blocks }) : undefined;
+      const storedAs = !existing
+        ? undefined
+        : existing.summary === asNew.summary.value.trim()
+          ? asNew
+          : existing.summary === asUpdate!.summary.value.trim()
+            ? asUpdate
+            : undefined;
       // Only a start record is rewritten in place; a completed Session is never downgraded by a late retry.
       const rewritten =
-        existing?.verification?.status === "in_progress" &&
-        (input.verification?.status !== "in_progress" || existing.summary !== incomingSummary)
+        existing?.verification?.status === "in_progress" && (input.verification?.status !== "in_progress" || !storedAs)
           ? existing
           : undefined;
+      useSessionText(rewritten ? asUpdate! : (storedAs ?? asNew));
       const startRecordStart =
         rewritten && rewritten.startedAt === undefined && !input.completedAt && !input.startedAt
           ? {
@@ -2239,7 +2362,7 @@ export class WorkIntelligenceStore {
           : earliestObservedStart(completedAt, context.observedStartedAt, startRecordStart);
       const resolvedStart = resolveStartedAtWithSource(input.startedAt, input.events, completedAt, observedCandidate);
       if (existing && !rewritten) {
-        if (existing.summary !== incomingSummary) {
+        if (!storedAs) {
           return {
             outcome: "idempotency_conflict",
             idempotencyKey: input.idempotencyKey,
@@ -2270,6 +2393,13 @@ export class WorkIntelligenceStore {
 
       const contradiction = findFinalizeRequestContradiction(input, (normalizedWorkSummary?.nextSteps.length ?? 0) > 0);
       if (contradiction) return contradiction;
+      // A selection is made against a revision of the start record it completes. A new record has none to match.
+      if (input.privateSelection) {
+        const revision = rewritten?.writeRevision ?? "";
+        if (input.privateSelection.baseVersion !== revision) {
+          return privateSelectionRejected(rewritten?.id ?? "", input.idempotencyKey, "stale_version", revision);
+        }
+      }
 
       const storedStartFingerprint = rewritten ? readBaselineFingerprint(this.db, rewritten.id) : undefined;
       const baselineReattribution: BaselineReattribution = completingInput
@@ -2370,8 +2500,8 @@ export class WorkIntelligenceStore {
         verification: sanitizedVerification ? JSON.stringify(sanitizedVerification.value) : null,
         startedAt: startedAtStored ?? null,
         redactionCount: redactions.total,
-        agentClient: context.agentClient?.trim().slice(0, 100) || null,
-        agentModel: input.agentModel ?? null,
+        agentClient: agentClient?.value ?? null,
+        agentModel: agentModel?.value ?? null,
         externalSessionId: input.externalSessionId ?? null,
       };
       if (rewritten) {
@@ -2942,16 +3072,16 @@ export class WorkIntelligenceStore {
     }
 
     try {
-      // Remove private blocks before the length cut so a block straddling it cannot lose its closing tag.
+      // Masked before the length cut: a secret or a private block straddling the cut would lose its end.
       const file = readRegularFileUtf8(handoffPath, MAX_HANDOFF_FILE_BYTES);
       if (file.kind === "skipped") {
         return undefined;
       }
-      const withoutPrivate = redactPrivateBlocksText(file.text);
+      const masked = redactText(file.text);
       return {
-        content: withoutPrivate.value.slice(0, 200_000),
+        content: masked.value.slice(0, 200_000),
         sourcePath: input.handoffPath,
-        redactions: withoutPrivate.redactions,
+        redactions: masked.redactions,
       };
     } catch {
       return undefined;

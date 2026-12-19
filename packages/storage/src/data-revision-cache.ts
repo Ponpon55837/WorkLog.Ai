@@ -21,8 +21,10 @@ export const CONNECTION_IDENTITY_SQL = "SELECT database_id AS databaseId FROM ch
  * of its own), so a value read inside a transaction is the committed one and a rollback cannot take it back. Call it
  * only on a connection whose database is initialized. The connection must never be reopened or have its database replaced
  * (`DatabaseSync.open()` after `close()`, or `deserialize()` at any time): the cached identity would then belong to the
- * previous file. It is filled only here, by the first read that binds a cursor, so a store that only reads revisions (`readRevisionKey`, `getChangeToken`, which need
- * `data_revision` fresh anyway) never fills it, and opening a store reads it 0 times.
+ * previous file. It is filled only here, by the first read of the connection that needs the identity, whichever it is:
+ * the check of a cursor, the write revision a Session carries (`sessionRevision`), a decision order. So a store that
+ * only reads revisions (`readRevisionKey`, `getChangeToken`, which need `data_revision` fresh anyway) never fills it,
+ * and opening a store reads it 0 times. For every product connection c, reads(c) = [some read of c needs it] ≤ 1.
  */
 export function readConnectionDatabaseId(db: DatabaseSync): string {
   const cached = databaseIds.get(db);

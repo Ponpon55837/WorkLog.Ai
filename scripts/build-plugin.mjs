@@ -21,6 +21,7 @@ export const AGENT_RESOURCES = [
   ".agents/skills/work-intelligence/SKILL.md",
   ".agents/skills/work-intelligence/references/reading-records.md",
   ".agents/skills/work-intelligence/references/diagrams.md",
+  ".agents/skills/work-intelligence/references/private-content.md",
   ".agents/skills/work-intelligence/references/repair-and-backfill.md",
   ".agents/skills/work-intelligence/references/outstanding-cleanup.md",
   ".agents/skills/work-intelligence/references/agent-review.md",

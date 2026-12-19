@@ -14,7 +14,7 @@ import type {
 import { diagramContentInputSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
-import { redactDiagramSource } from "./diagram-source-redaction.js";
+import { redactNewDiagramSource } from "./diagram-source-redaction.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 
@@ -168,7 +168,7 @@ export class DiagramService {
     // Validates direct storage callers too; portable imports use the separate historical schema.
     const { kind, formatVersion } = diagramContentInputSchema.parse(input);
     const title = redactText(input.title.trim());
-    const source = redactDiagramSource(input.source, kind);
+    const source = redactNewDiagramSource(input.source, kind);
     const masked = {
       value: { title: title.value, source: source.value },
       redactions: combineRedactionSummaries(title.redactions, source.redactions),

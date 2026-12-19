@@ -12,7 +12,7 @@ import {
 import { nowIso } from "@work-intelligence/shared";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { sameReportGroupSql } from "./report-versions.js";
-import { combineRedactionSummaries, redactJsonText, redactText } from "./secret-redaction.js";
+import { combineRedactionSummaries, redactJsonText, redactStoredText, redactText } from "./secret-redaction.js";
 import { storedShape } from "./stored-json-shapes.js";
 
 // Nothing here may import `@work-intelligence/schema` (zod): the backup worker loads this module on its own.
@@ -38,7 +38,15 @@ export class ProjectDataTransferError extends Error {
 }
 
 export const REDACTABLE_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  sessions: ["title", "summary", "work_summary_json", "verification_json", "void_reason"],
+  sessions: [
+    "title",
+    "summary",
+    "work_summary_json",
+    "verification_json",
+    "void_reason",
+    "agent_client",
+    "agent_model",
+  ],
   session_decisions: ["text", "review_reason"],
   knowledge_pages: ["title", "question", "sections_json"],
   knowledge_page_versions: ["title", "question", "sections_json"],
@@ -53,6 +61,7 @@ export const REDACTABLE_FIELDS: Partial<Record<ProjectDataTable, readonly string
   outstanding_items: ["text"],
   outstanding_cleanup_request_items: ["text"],
   outstanding_cleanup_proposals: ["reason"],
+  agent_review_requests: ["completion_pages_json"],
   agent_review_request_items: ["reason"],
   knowledge: ["title", "body", "tags_json", "references_json", "applies_to_json", "review_json"],
   knowledge_audit: ["before_json", "after_json", "changed_fields_json"],
@@ -80,6 +89,7 @@ export const REDACTABLE_FIELDS: Partial<Record<ProjectDataTable, readonly string
     "next_steps_json",
     "generated_by_agent",
     "generated_by_model",
+    "prompt_version",
   ],
   metadata_backfill_requests: ["failure_reason"],
 };
@@ -103,10 +113,10 @@ export function redactRow(
       table === "session_diagrams" && field === "source"
         ? row.kind === "architecture"
           ? redactArchitectureDiagram(value)
-          : redactText(value)
+          : redactStoredText(value)
         : field.endsWith("_json")
           ? redactJsonText(value, storedShape(table, field))
-          : redactText(value);
+          : redactStoredText(value);
     if (result.value !== value) {
       output ??= { ...row } as Record<string, ProjectDataValue>;
       output[field] = result.value;

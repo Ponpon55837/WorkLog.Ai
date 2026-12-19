@@ -44,6 +44,7 @@ import {
   OUTSTANDING_ITEM_STATUSES,
   OUTSTANDING_ITEMS_PAGE_LIMIT,
   OUTSTANDING_ITEM_CLOSED_BY,
+  AGENT_REVIEW_PAGE_REASONS,
   AGENT_REVIEW_REQUEST_STATUSES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
   OUTSTANDING_CLEANUP_PROPOSAL_KINDS,
@@ -423,12 +424,31 @@ const contradictedKnowledgeIdsSchema = knowledgeIdListSchema
   .optional()
   .describe("Knowledge found no longer true; flagged for review.");
 
+/** One private block the writer selected. The shape is stated here and nowhere else: contracts and guides refer to it. */
+const privateBlockSchema = z
+  .object({
+    field: z.string().trim().min(1).max(40).optional(),
+    start: z.number().int().min(0),
+    end: z.number().int().min(1),
+  })
+  .describe(
+    "One whole <private>…</private> block: [start, end) in UTF-16 units of the field's text (list: items joined by \\n); field e.g. workSummary.outcomes.",
+  );
+const privateBlocksSchema = z.array(privateBlockSchema).min(1).max(50);
+
+/** Blocks the writer selected in the text the fields will hold, against the revision of the Session the writer read. */
+export const privateSelectionSchema = z.object({
+  baseVersion: z.string().trim().min(1).max(100).describe("writeRevision as last read"),
+  blocks: privateBlocksSchema,
+});
+
 export const finalizeSessionInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
   idempotencyKey: z.string().trim().min(1).max(300),
   title: z.string().trim().min(1).max(300),
   summary: z.string().trim().min(1).max(20_000).describe("One outcome-first sentence; details go in workSummary."),
   workSummary: workSummaryInputSectionsSchema.optional(),
+  privateSelection: privateSelectionSchema.optional(),
   externalSessionId: z.string().trim().max(300).optional(),
   agentModel: z.string().trim().min(1).max(100).optional().describe("Your exact model id if stated; else omit."),
   handoffPath: z.string().max(1_000).optional(),
@@ -493,6 +513,7 @@ export const updateSessionSummaryInputSchema = z.object({
   idempotencyKey: z.string().trim().min(1).max(300),
   mode: sessionSummaryUpdateModeSchema.default("replace"),
   summary: z.string().trim().min(1).max(20_000),
+  privateSelection: privateSelectionSchema.optional(),
 });
 
 const workSummaryPatchSchema = workSummaryInputSectionsSchema
@@ -504,6 +525,7 @@ export const updateSessionWorkSummaryInputSchemaBase = z.object({
   idempotencyKey: z.string().trim().min(1).max(300),
   mode: workSummaryUpdateModeSchema.default("replace"),
   workSummary: z.union([workSummaryInputSectionsSchema, workSummaryPatchSchema]),
+  privateSelection: privateSelectionSchema.optional(),
 });
 
 export const updateSessionWorkSummaryInputSchema = updateSessionWorkSummaryInputSchemaBase.superRefine(
@@ -1143,6 +1165,27 @@ function requireReasonWhenVoiding(value: { voided: boolean; reason?: string }, c
   }
 }
 
+/** One save of a Session's text from an editor; at least one part. */
+export const saveSessionEditsInputSchema = z
+  .object({
+    sessionId: z.string().trim().min(1).max(200),
+    idempotencyKey: z.string().trim().min(1).max(300),
+    title: z.string().trim().min(1).max(300).optional(),
+    summary: z.string().trim().min(1).max(20_000).optional(),
+    workSummary: workSummaryPatchSchema.optional(),
+    verification: verificationSchema.optional(),
+    baseVersion: z.string().trim().min(1).max(100),
+    privateBlocks: privateBlocksSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.title !== undefined ||
+      value.summary !== undefined ||
+      value.workSummary !== undefined ||
+      value.verification !== undefined,
+    { message: "A save names at least one of title, summary, workSummary and verification." },
+  );
+
 export const updateSessionTitleInputSchema = z.object({
   sessionId: z.string().trim().min(1).max(200),
   title: z
@@ -1277,6 +1320,14 @@ export const storedKnowledgeReviewSchema = z.object({
   sessionId: sessionReferenceSchema.optional(),
   at: storedTimeSchema,
 });
+/** `agent_review_requests.completion_pages_json` as stored: each page's title is a copy of the page's own. */
+export const storedAgentReviewPagesSchema = z.array(
+  z.object({
+    slug: z.string(),
+    title: z.string(),
+    reasons: z.array(z.enum(AGENT_REVIEW_PAGE_REASONS)),
+  }),
+);
 /** A Knowledge record as `knowledge_audit` stores it before and after a change. */
 export const storedKnowledgeSnapshotSchema = z.object({
   id: storedRecordIdSchema,
@@ -1825,6 +1876,7 @@ export type DeleteProjectInput = z.infer<typeof deleteProjectInputSchema>;
 export type DeleteSessionInput = z.infer<typeof deleteSessionInputSchema>;
 export type ResolveOutstandingItemsInput = z.infer<typeof resolveOutstandingItemsInputSchema>;
 export type UpdateSessionTitleInput = z.infer<typeof updateSessionTitleInputSchema>;
+export type SaveSessionEditsInput = z.infer<typeof saveSessionEditsInputSchema>;
 export type FinalizeSessionInput = z.infer<typeof finalizeSessionInputSchema>;
 export type McpFinalizeSessionInput = z.infer<typeof mcpFinalizeSessionInputSchema>;
 export type UpdateSessionSummaryInput = z.infer<typeof updateSessionSummaryInputSchema>;

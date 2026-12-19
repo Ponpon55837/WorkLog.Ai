@@ -655,10 +655,10 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     }
   });
 
-  it("stores a fixed point of redaction, which since #675 is one round of redaction (round 6)", () => {
-    // Seeded lists of secret-like fragments (the round 6 invariants advice's generator): redaction before #675
-    // sometimes changed its own output again, so the import redacts until nothing changes and stores that, and
-    // redacting it once more (as every export does) gives the same row.
+  it("stores a fixed point of redaction: the compact row masked once (round 6, #675)", () => {
+    // Seeded lists of secret-like fragments (the round 6 invariants advice's generator). Before #675 redaction
+    // sometimes changed its own output again and the import redacted until nothing changed; masking is now a fixed
+    // point, so the import masks once, and masking what it stores once more (as every export does) gives the same row.
     const generate = fragments(659);
     const lists = [
       ...UNSETTLED,
@@ -666,19 +666,14 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
         Array.from({ length: 1 + Math.floor(generate.random() * 3) }, () => generate.text(5)),
       ),
     ];
-    let settledLater = 0;
     for (const list of lists) {
       for (const table of ["knowledge", "knowledge_candidates"] as const) {
-        const input = { applies_to_json: JSON.stringify(list) };
-        const once = redactRow(table, input, redactArchitectureDiagramSource).row;
-        const stored = importedForm(table, input, once);
-        expect(stored, JSON.stringify(list)).toBeDefined();
-        expect(redactRow(table, stored!, redactArchitectureDiagramSource).row, JSON.stringify(list)).toBe(stored);
-        if (redactRow(table, once, redactArchitectureDiagramSource).row !== once) settledLater += 1;
+        const stored = importedForm(table, { applies_to_json: JSON.stringify(list) }).row;
+        const again = redactRow(table, stored, redactArchitectureDiagramSource);
+        expect(again.row, JSON.stringify(list)).toBe(stored);
+        expect(again.redactions.total, JSON.stringify(list)).toBe(0);
       }
     }
-    // Since #675 no list needs a second round; the loop stays until importedForm's own deletion condition is met.
-    expect(settledLater).toBe(0);
   });
 
   it("round trip: seeded secret-like appliesTo lists that import export and import again to the same data", () => {

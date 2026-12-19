@@ -80,7 +80,14 @@ describe("work_get_session knownRevision", () => {
     expect(known).toMatch(/^[A-Za-z0-9_-]{16}$/);
     expect(store.getSessionDetailForAgent({ sessionId: session.id, knownRevision: known })).toEqual({
       outcome: "session_unchanged",
-      session: { id: session.id, projectId: session.projectId, title: session.title, revision: known },
+      // writeRevision: what a write to the Session is made against; every read carries it (#675).
+      session: {
+        id: session.id,
+        projectId: session.projectId,
+        title: session.title,
+        revision: known,
+        writeRevision: expect.stringMatching(/^[0-9a-f]+\.\d+$/),
+      },
     });
     expect(store.getSessionDetailForAgent({ sessionId: session.id, knownRevision: "A".repeat(16) })).toMatchObject({
       outcome: "session_detail",

@@ -152,9 +152,17 @@ function mergeSessionFiles(
   return [...entries.values()];
 }
 
-/** Our builders emit keys in a fixed order; the project record is left out because it changes with every write. */
+/**
+ * Our builders emit keys in a fixed order; the project record is left out because it changes with every write, and so
+ * is the Session's write revision: it tells whether the row was written, this tells whether what is read changed.
+ */
 export function sessionDetailRevision(detail: object): string {
   const { project: _project, outcome: _outcome, ...content } = detail as Record<string, unknown>;
+  const session = content.session as Record<string, unknown> | undefined;
+  if (session && "writeRevision" in session) {
+    const { writeRevision: _writeRevision, ...read } = session;
+    content.session = read;
+  }
   return createHash("sha256").update(JSON.stringify(content)).digest("base64url").slice(0, SESSION_REVISION_LENGTH);
 }
 
@@ -178,7 +186,7 @@ export function toAgentSessionDetail(detail: SessionDetail): SessionDetailResult
 }
 
 export function sessionUnchanged(
-  session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "voided">,
+  session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "voided" | "writeRevision">,
   revision: string,
 ): SessionUnchangedResult {
   return {
@@ -188,6 +196,8 @@ export function sessionUnchanged(
       projectId: session.projectId,
       title: session.title,
       revision,
+      // What a write is made against; every read of a Session carries it, whatever else it leaves out.
+      ...(session.writeRevision ? { writeRevision: session.writeRevision } : {}),
       ...(session.voided ? { voided: session.voided } : {}),
     },
   };
@@ -266,6 +276,7 @@ export class SessionAgentReadService {
         ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
         ...(row.voided_at ? { voided: { at: row.voided_at, reason: row.void_reason ?? "" } } : {}),
         revision,
+        ...(full.session.writeRevision ? { writeRevision: full.session.writeRevision } : {}),
       },
     };
     const unavailable = new Set<SessionReadField>();

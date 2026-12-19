@@ -388,6 +388,16 @@
         "S": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c",
         "M": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c"
       }
+    },
+    "[].session.writeRevision": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#675",
+      "why": "This build's Session carries writeRevision, the version a private-block selection is checked against (#675); the base build has no such field.",
+      "digests": {
+        "W": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
+        "S": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
+        "M": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a"
+      }
     }
   },
   "getSessionDetailForAgent (completion)": {
@@ -409,6 +419,16 @@
         "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
         "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
         "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
+      }
+    },
+    "[].session.writeRevision": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#675",
+      "why": "This build's Session carries writeRevision, the version a private-block selection is checked against (#675); the base build has no such field.",
+      "digests": {
+        "W": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
+        "S": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
+        "M": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a"
       }
     }
   },
@@ -432,6 +452,16 @@
         "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
         "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
       }
+    },
+    "[].session.writeRevision": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#675",
+      "why": "This build's Session carries writeRevision, the version a private-block selection is checked against (#675); the base build has no such field.",
+      "digests": {
+        "W": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
+        "S": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
+        "M": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a"
+      }
     }
   },
   "getSessionDetailForAgent (handoff)": {
@@ -454,6 +484,16 @@
         "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
         "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
       }
+    },
+    "[].session.writeRevision": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#675",
+      "why": "This build's Session carries writeRevision, the version a private-block selection is checked against (#675); the base build has no such field.",
+      "digests": {
+        "W": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
+        "S": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
+        "M": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a"
+      }
     }
   },
   "getSessionDetailForAgent (unchanged revision)": {
@@ -465,6 +505,16 @@
         "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
         "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
         "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
+      }
+    },
+    "[].session.writeRevision": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#675",
+      "why": "This build's Session carries writeRevision, the version a private-block selection is checked against (#675); the base build has no such field.",
+      "digests": {
+        "W": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
+        "S": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
+        "M": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a"
       }
     }
   },

@@ -51,11 +51,11 @@ function workResponder({ url, method, body }: StoreRequest): unknown {
       },
     };
   }
-  if (url.pathname === "/api/sessions/session-1/work-summary" && method === "PATCH") {
+  if (url.pathname === "/api/sessions/session-1/edits" && method === "PUT") {
     const updatedNextSteps = (body as { workSummary?: { nextSteps?: string[] } }).workSummary?.nextSteps;
     if (updatedNextSteps) nextSteps = updatedNextSteps;
     return {
-      outcome: "work_summary_updated",
+      outcome: "session_edits_saved",
       duplicate: false,
       session: { id: "session-1" },
       idempotencyKey: "edit-next-steps",
@@ -98,10 +98,9 @@ describe("Session mutations and outstanding items cache", () => {
     const sessionsStore = useSessionsStore();
     await sessionsStore.saveSessionEdits({
       sessionId: "session-1",
-      workSummary: {
-        idempotencyKey: "edit-next-steps",
-        sections: { nextSteps: ["Draft release notes", "Publish release notes"] },
-      },
+      baseVersion: "db.1",
+      idempotencyKey: "edit-next-steps",
+      workSummary: { nextSteps: ["Draft release notes", "Publish release notes"] },
     });
 
     await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));

@@ -1,0 +1,115 @@
+/**
+ * The one set of rules for where a private block lies in a Session's text, shared by the server that checks a
+ * selection and the editor that makes one, so both count in the same text.
+ */
+
+/** A Session text field a write can select a private block in. */
+export const PRIVATE_SELECTION_FIELDS = [
+  "title",
+  "summary",
+  "workSummary.outcomes",
+  "workSummary.scope",
+  "workSummary.decisions",
+  "workSummary.verification",
+  "workSummary.nextSteps",
+  "verification.summary",
+  "verification.gaps",
+] as const;
+export type PrivateSelectionField = (typeof PRIVATE_SELECTION_FIELDS)[number];
+
+/**
+ * The field a selected block names: one name per field. A request for one field may leave the name out (`fallback`).
+ * Undefined for a name that is no field.
+ */
+export function privateSelectionFieldOf(
+  field: string | undefined,
+  fallback?: PrivateSelectionField,
+): PrivateSelectionField | undefined {
+  if (field === undefined) return fallback;
+  return (PRIVATE_SELECTION_FIELDS as readonly string[]).includes(field) ? (field as PrivateSelectionField) : undefined;
+}
+
+/** A list field's items as they are stored, from the text of its editor: one per line, trimmed, empty lines dropped. */
+export function listItemsOfText(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+/** The text of a list field: its items joined by a line break. A selected block's offsets count in it. */
+export function listTextOf(items: readonly string[]): string {
+  return items.join("\n");
+}
+
+/**
+ * A stretch `[start, end)` of an editor's text, as offsets in the text of the list the editor makes
+ * (`listTextOf(listItemsOfText(text))`). An edge in characters the list drops (the space around a line, an empty line)
+ * moves inward to the nearest character kept. Undefined when the stretch holds no character the list keeps.
+ */
+export function listTextRange(text: string, start: number, end: number): { start: number; end: number } | undefined {
+  let offset = 0;
+  let listed = 0;
+  let from: number | undefined;
+  let to: number | undefined;
+  for (const line of text.split("\n")) {
+    const kept = line.trim();
+    if (kept.length > 0) {
+      const keptStart = offset + line.indexOf(kept);
+      const keptEnd = keptStart + kept.length;
+      if (listed > 0) listed += 1;
+      const lo = Math.max(start, keptStart);
+      const hi = Math.min(end, keptEnd);
+      if (lo < hi) {
+        from ??= listed + (lo - keptStart);
+        to = listed + (hi - keptStart);
+      }
+      listed += kept.length;
+    }
+    offset += line.length + 1;
+  }
+  return from === undefined || to === undefined ? undefined : { start: from, end: to };
+}
+
+const TAG = /<(\/?)private>/gi;
+
+/**
+ * Whether `[start, end)` of `text` is one whole private block: it begins with an opening tag, ends with the closing
+ * tag that pairs with it as brackets pair, and no tag lies across either edge. Tags are units, in any letter case.
+ */
+export function isPrivateBlock(text: string, start: number, end: number): boolean {
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end > text.length || start >= end)
+    return false;
+  let depth = 0;
+  TAG.lastIndex = start;
+  for (let match = TAG.exec(text); match; match = TAG.exec(text)) {
+    const tagEnd = match.index + match[0].length;
+    if (depth === 0 && (match.index !== start || match[1] === "/")) return false;
+    if (tagEnd > end) return false;
+    depth += match[1] === "/" ? -1 : 1;
+    if (depth === 0) return tagEnd === end;
+  }
+  return false;
+}
+
+/**
+ * Every whole private block of `text`, outermost only and in order: what an editor offers to hide. Tags pair as
+ * brackets; a tag that pairs with nothing is no block. Each range passes `isPrivateBlock`.
+ */
+export function privateBlocksOf(text: string): Array<{ start: number; end: number }> {
+  const blocks: Array<{ start: number; end: number }> = [];
+  const opens: number[] = [];
+  TAG.lastIndex = 0;
+  for (let match = TAG.exec(text); match; match = TAG.exec(text)) {
+    if (match[1] !== "/") {
+      opens.push(match.index);
+      continue;
+    }
+    const start = opens.pop();
+    if (start === undefined) continue;
+    // A pair around earlier pairs takes their place: only the outermost block is offered.
+    while (blocks.length > 0 && blocks[blocks.length - 1]!.start > start) blocks.pop();
+    if (opens.length === 0) blocks.push({ start, end: match.index + match[0].length });
+  }
+  return blocks;
+}

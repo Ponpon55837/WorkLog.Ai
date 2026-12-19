@@ -1,9 +1,11 @@
 import {
+  CURSOR_DATABASE_HASH_LENGTH,
   VERIFICATION_STATUSES,
   type ExecutionStatus,
   type FinalizeRejectionCode,
   type FinalizeSessionInput,
   type OutstandingItemRejectionCode,
+  type PrivateSelectionRejectedResult,
   type TransientNextStepCategory,
 } from "@work-intelligence/core";
 import { isCommitSha, type WorkIntelligenceStore } from "@work-intelligence/storage";
@@ -81,6 +83,8 @@ const ID: Leaf = { width: 66 };
 /** A full object id: 40 or 64 hexadecimal digits. */
 const OID: Leaf = { width: 66 };
 const INSTANT: Leaf = { width: 26 };
+/** A Session's `writeRevision`: the database hash, a dot and a safe integer (`sessionRevision`), in quotes. */
+const REVISION: Leaf = { width: CURSOR_DATABASE_HASH_LENGTH + 1 + String(Number.MAX_SAFE_INTEGER).length + 2 };
 
 /**
  * What the Agent does for each `next` code, with the tool to call: the table the tool description prints, so a code
@@ -117,8 +121,8 @@ const COUNT_MEANINGS = {
   serverObservedChanges: "statuses the server added from Git",
   baselineExcluded: "baseline paths left out",
   baselineReattributed: "baseline paths kept because you edited them again",
-  privateTagsUnclosed:
-    "opening <private> tags with no closing tag, saved as written; resend closed with work_update_session_summary",
+  privateTagsUnclosed: "opening <private> tags saved as text (private-content guide)",
+  privateTagsStray: "closing <private> tags as text",
 } as const;
 type CountKey = keyof typeof COUNT_MEANINGS;
 const COUNT_KEYS = Object.keys(COUNT_MEANINGS) as CountKey[];
@@ -133,6 +137,12 @@ const REJECTION_ACTIONS = {
   started_after_completed: "startedAt is after completedAt: send an earlier startedAt or omit it",
 } as const satisfies Record<FinalizeRejectionCode, string>;
 const REJECTION_CODES = Object.keys(REJECTION_ACTIONS) as FinalizeRejectionCode[];
+/** Why a private selection was refused (the private-content guide says what each asks for): the write stored nothing. */
+const PRIVATE_SELECTION_REASONS = [
+  "stale_version",
+  "not_a_block",
+  "field_not_written",
+] as const satisfies readonly PrivateSelectionRejectedResult["reason"][];
 const REJECTION_FIELDS = ["supersededOutstandingItemIds", "contradictedKnowledgeIds", "startedAt"] as const;
 
 /**
@@ -171,6 +181,7 @@ const FINALIZED: Shape = {
     executionStatus: oneOf(...EXECUTION_STATUSES),
     completedAt: INSTANT,
     updatedAt: INSTANT,
+    writeRevision: REVISION,
     startedAt: INSTANT,
     startedAtSource: oneOf("events", "server_observed"),
     verificationStatus: oneOf(...VERIFICATION_STATUSES),
@@ -197,6 +208,14 @@ const SHAPES = {
     outcome: oneOf("skipped"),
     projectStatus: oneOf("tracked", "paused", "ignored", "unregistered"),
     matchingProjects: COUNT,
+    server: SERVER,
+  },
+  private_selection_rejected: {
+    outcome: oneOf("private_selection_rejected"),
+    sessionId: ID,
+    sessionIdOmitted: oneOf("too_wide"),
+    reason: oneOf(...PRIVATE_SELECTION_REASONS),
+    currentVersion: REVISION,
     server: SERVER,
   },
   idempotency_conflict: {
@@ -431,6 +450,11 @@ function finalizedReceipt(
   if (!inProgress) receipt.put("session.executionStatus", session.executionStatus);
   receipt.put("session.completedAt", instant(session.completedAt));
   receipt.put("session.updatedAt", instant(session.updatedAt));
+  // What the next in-place write of this Session is made against, where the receipt itself leads to one: a start record
+  // is completed in place, and a block stored as text is sent again with a selection. Any other write begins from a
+  // read of the Session, which carries it.
+  if (inProgress || result.privateTagWarnings)
+    receipt.put("session.writeRevision", within(session.writeRevision, REVISION));
   if (session.startedAt !== input.startedAt) receipt.put("session.startedAt", instant(session.startedAt));
   if (session.startedAt && !input.startedAt && result.startedAtSource !== "reported") {
     receipt.put("session.startedAtSource", result.startedAtSource);
@@ -471,6 +495,7 @@ function finalizedReceipt(
     baselineExcluded: result.baselineChangedFiles?.excluded,
     baselineReattributed: result.baselineChangedFiles?.reattributed,
     privateTagsUnclosed: result.privateTagWarnings?.unclosed,
+    privateTagsStray: result.privateTagWarnings?.stray,
   };
   for (const key of COUNT_KEYS) if (count(counts[key]) > 0) receipt.put(`counts.${key}`, count(counts[key]));
   receipt.server(around.server);
@@ -554,6 +579,13 @@ export function toFinalizeReceipt(
       if (!id) receipt.put("sessionIdOmitted", "too_wide");
     }
     receipt.put("suggestedTool", result.suggestedTool);
+  } else if (result.outcome === "private_selection_rejected") {
+    // The write was refused whole; the Session's revision as it is now is what the selection is made against again.
+    const id = within(result.sessionId, ID);
+    receipt.put("sessionId", id);
+    if (!id) receipt.put("sessionIdOmitted", "too_wide");
+    receipt.put("reason", result.reason);
+    receipt.put("currentVersion", within(result.currentVersion, REVISION));
   } else {
     receipt.put("code", result.code);
     receipt.put("field", result.field);

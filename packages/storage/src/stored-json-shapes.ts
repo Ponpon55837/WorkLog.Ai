@@ -1,4 +1,5 @@
 import {
+  AGENT_REVIEW_PAGE_REASONS,
   KNOWLEDGE_CONVENTION_ACTORS,
   KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS,
   KNOWLEDGE_KINDS,
@@ -10,7 +11,7 @@ import {
   type StoredJsonShape,
   type StoredNameRule,
 } from "@work-intelligence/core";
-import { redactValue, type RedactedValue, type StoredShape } from "./secret-redaction.js";
+import { redactStoredValue, redactValue, type RedactedValue, type StoredShape } from "./secret-redaction.js";
 
 // Nothing here may import `@work-intelligence/schema` (zod): export masks with these shapes, and the backup worker
 // loads export on its own. The names are decided in the zod schemas; each entry here is `storedShapeOf` of the schema
@@ -40,6 +41,10 @@ const KNOWLEDGE_PAGE_SECTIONS: StoredJsonShape = {
   item: {
     props: { heading: { names: { maxLength: 120 } }, sourceSessionIds: { item: reference }, sourcedThrough: time },
   },
+};
+/** `storedAgentReviewPagesSchema`. */
+const AGENT_REVIEW_PAGES: StoredJsonShape = {
+  item: { props: { reasons: { item: oneOf(AGENT_REVIEW_PAGE_REASONS) } } },
 };
 /** `storedKnowledgeReviewSchema`. */
 const KNOWLEDGE_REVIEW: StoredJsonShape = {
@@ -101,6 +106,7 @@ export const STORED_JSON_SHAPES: {
   // `changed_fields_json` lists field names the service writes; no secret can sit beside them.
   knowledge_audit: { before_json: KNOWLEDGE_SNAPSHOT, after_json: KNOWLEDGE_SNAPSHOT, changed_fields_json: TEXT_ONLY },
   knowledge_candidates: { tags_json: TEXT_ONLY, references_json: TEXT_ONLY, applies_to_json: TEXT_ONLY },
+  agent_review_requests: { completion_pages_json: AGENT_REVIEW_PAGES },
   report_presentations: { state_json: REPORT_PRESENTATION },
   report_summaries: {
     themes_json: REPORT_BLOCKS,
@@ -144,9 +150,11 @@ function compile(shape: StoredJsonShape): StoredShape {
   return result;
 }
 
-/** The shape masking reads for a stored JSON column; none for a column without names. */
-export function storedShape(table: ProjectDataTable, column: string): StoredShape | undefined {
-  const shape = STORED_JSON_SHAPES[table]?.[column];
+/** The shape masking reads for a stored JSON column; none for a column without names. Every masked JSON column is listed. */
+export function storedShape(table: string, column: string): StoredShape | undefined {
+  const shape = (STORED_JSON_SHAPES as Partial<Record<string, Readonly<Record<string, StoredJsonShape | null>>>>)[
+    table
+  ]?.[column];
   if (shape === undefined) throw new Error(`No stored shape is listed for ${table}.${column}.`);
   return shape ? compile(shape) : undefined;
 }
@@ -171,4 +179,9 @@ export function reportBlockShapes(): Record<ReportSectionKey, StoredShape | unde
 /** Masks a value about to be stored in `table.column` as one document, with that column's shape. */
 export function redactStored<T>(table: ProjectDataTable, column: string, value: T): RedactedValue<T> {
   return redactValue(value, storedShape(table, column));
+}
+
+/** A copy of what is already stored, kept in `table.column`: tags in it are text, only the content rules read it. */
+export function redactStoredCopy<T>(table: ProjectDataTable, column: string, value: T): RedactedValue<T> {
+  return redactStoredValue(value, storedShape(table, column));
 }

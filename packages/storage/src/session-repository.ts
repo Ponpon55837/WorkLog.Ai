@@ -28,7 +28,9 @@ import {
 } from "./list-search-scan.js";
 import { throughIndex } from "./database-schema.js";
 import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
+import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { keysetFilterOf, runKeyset, type KeysetFilter, type KeysetSpec } from "./query/keyset.js";
+import { sessionRevision } from "./session-text-writes.js";
 import {
   byIdList,
   idListJson,
@@ -41,6 +43,7 @@ import {
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
+import { redactCallerName } from "./secret-redaction.js";
 
 type RequestSourceRow = SessionRow & { position: number };
 
@@ -58,6 +61,8 @@ const REPORT_REQUEST_SOURCES: KeysetSpec<RequestSourceRow> = {
 
 export type SessionRow = {
   id: string;
+  /** The local write stamp (migration 67); present where the row was read with `s.*`. */
+  change_seq?: number;
   project_id: string;
   project_name: string | null;
   external_session_id: string | null;
@@ -601,16 +606,24 @@ export class SessionRepository {
     return distinctAgentClients(this.db, "sessions");
   }
 
+  /** One Session read by id or key carries its write revision: what a save or a private selection is made against. */
+  private withRevision(row: SessionRow): WorkSessionRecord {
+    const record = this.mapSession(row);
+    return row.change_seq === undefined
+      ? record
+      : { ...record, writeRevision: sessionRevision(readConnectionDatabaseId(this.db), row.change_seq) };
+  }
+
   /** A key names a Session of one project; the column is still unique across projects (see keyHeldByOtherProject). */
   public getByIdempotencyKey(idempotencyKey: string, projectId?: string): WorkSessionRecord | undefined {
     const row = this.db
       .prepare(
-        `SELECT ${sessionColumns("s")}, ${PROJECT_NAME_SQL("s")} AS project_name
+        `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ?${projectId === undefined ? "" : " AND s.project_id = ?"}`,
       )
       .get(...(projectId === undefined ? [idempotencyKey] : [idempotencyKey, projectId])) as SessionRow | undefined;
-    return row ? this.mapSession(row) : undefined;
+    return row ? this.withRevision(row) : undefined;
   }
 
   /** True when another project's Session holds the key; only the fact is read, never the record. */
@@ -625,12 +638,12 @@ export class SessionRepository {
   public getById(sessionId: string): WorkSessionRecord | undefined {
     const row = this.db
       .prepare(
-        `SELECT ${sessionColumns("s")}, ${PROJECT_NAME_SQL("s")} AS project_name
+        `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
       )
       .get(sessionId) as SessionRow | undefined;
-    return row ? this.mapSession(row) : undefined;
+    return row ? this.withRevision(row) : undefined;
   }
 
   private listTextQueryPage(
@@ -718,7 +731,7 @@ export class SessionRepository {
 
     if (options.agentClient) {
       clauses.push("s.agent_client = ?");
-      parameters.push(options.agentClient);
+      parameters.push(redactCallerName(options.agentClient)?.value ?? "");
     }
 
     // A list of tracked projects reads its one project here, once: the check is a clause (`0` when the project is not

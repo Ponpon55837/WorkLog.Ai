@@ -1,34 +1,67 @@
-import type { FinalizeSessionInput, PrivateTagWarnings } from "@work-intelligence/core";
-import { countUnclosedPrivateTags } from "./secret-redaction.js";
+import type { PrivateTagWarnings } from "@work-intelligence/core";
 
 const MAX_LISTED_FIELDS = 10;
-const PRIVATE_TAG_WARNING_MESSAGE =
-  "An opening <private> tag has no closing tag, so the text was saved as written. Resend it with the closing tag if it holds private content.";
+const PRIVATE_OPENING_TAG = /<private>/gi;
+const UNCLOSED_MESSAGE =
+  "An opening <private> tag has no closing tag from the same write, so nothing was masked. Remove it, then write both tags in one write.";
+const STRAY_MESSAGE =
+  "A closing </private> tag closes no tag from the same write, so nothing was masked. Remove the block, then write both tags in one write.";
+const BOTH_MESSAGE =
+  "<private> tags pair with no tag from the same write and field, so nothing was masked. Remove them, then write both tags in one write.";
 
-type TextFields = Pick<
-  FinalizeSessionInput,
-  "title" | "summary" | "workSummary" | "verification" | "events" | "handoffContent" | "diagrams"
->;
+const UPDATE_MESSAGE =
+  "This write sent the field whole, so its <private> tags are read as text and nothing was masked by them. To hide a block in a field sent whole, select it with privateSelection against the Session's revision.";
 
-function collectUnclosed(value: unknown, path: string, found: Array<{ path: string; count: number }>): void {
+/** The private tags one write wrote in one string that pair with no other tag the write wrote. */
+export interface UnpairedPrivateTags {
+  path: string;
+  unclosed: number;
+  stray: number;
+}
+
+function collect(value: unknown, path: string, found: UnpairedPrivateTags[]): void {
   if (typeof value === "string") {
-    const count = countUnclosedPrivateTags(value);
-    if (count > 0) found.push({ path, count });
+    if (!value.includes("<")) return;
+    const unclosed = value.match(PRIVATE_OPENING_TAG)?.length ?? 0;
+    if (unclosed > 0) found.push({ path, unclosed, stray: 0 });
   } else if (Array.isArray(value)) {
-    value.forEach((item, index) => collectUnclosed(item, `${path}[${index}]`, found));
+    value.forEach((item, index) => collect(item, `${path}[${index}]`, found));
   } else if (value && typeof value === "object") {
-    for (const [key, item] of Object.entries(value)) collectUnclosed(item, path ? `${path}.${key}` : key, found);
+    for (const [key, item] of Object.entries(value)) collect(item, path ? `${path}.${key}` : key, found);
   }
 }
 
-export function findUnclosedPrivateTags(input: TextFields): PrivateTagWarnings | undefined {
-  const found: Array<{ path: string; count: number }> = [];
-  const { title, summary, workSummary, verification, events, handoffContent, diagrams } = input;
-  collectUnclosed({ title, summary, workSummary, verification, events, handoffContent, diagrams }, "", found);
-  if (found.length === 0) return undefined;
+/** The warning for the tags a write left unpaired; none when there are none. */
+export function privateTagWarningsOf(
+  found: readonly UnpairedPrivateTags[],
+  write: "new" | "update" = "new",
+): PrivateTagWarnings | undefined {
+  const listed = found.filter((tag) => tag.unclosed + tag.stray > 0);
+  const unclosed = listed.reduce((total, tag) => total + tag.unclosed, 0);
+  const stray = listed.reduce((total, tag) => total + tag.stray, 0);
+  if (unclosed + stray === 0) return undefined;
   return {
-    fields: found.slice(0, MAX_LISTED_FIELDS).map(({ path }) => path),
-    unclosed: found.reduce((total, { count }) => total + count, 0),
-    message: PRIVATE_TAG_WARNING_MESSAGE,
+    fields: listed.slice(0, MAX_LISTED_FIELDS).map(({ path }) => path),
+    unclosed,
+    ...(stray > 0 ? { stray } : {}),
+    message:
+      write === "update"
+        ? UPDATE_MESSAGE
+        : stray === 0
+          ? UNCLOSED_MESSAGE
+          : unclosed === 0
+            ? STRAY_MESSAGE
+            : BOTH_MESSAGE,
   };
+}
+
+/**
+ * The opening tags left in values written whole and new, read off the masked values: masking leaves no block in what
+ * one write sent, so every opening tag still there has no closing tag. A closing tag alone is not reported here: a new
+ * value has no earlier text it could have been meant to close.
+ */
+export function unclosedPrivateTags(masked: Readonly<Record<string, unknown>>): UnpairedPrivateTags[] {
+  const found: UnpairedPrivateTags[] = [];
+  collect(masked, "", found);
+  return found;
 }

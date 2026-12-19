@@ -21,7 +21,7 @@ const baseSession = {
 } as unknown as WorkSessionRecord;
 
 function sessionWith(verification: WorkSessionRecord["verification"]): WorkSessionRecord {
-  return { ...baseSession, verification };
+  return { ...baseSession, writeRevision: "db.1", verification };
 }
 
 describe("partial verification display", () => {
@@ -81,7 +81,9 @@ describe("Session editor gaps", () => {
   });
 
   async function save(session: WorkSessionRecord, edit: (form: ReturnType<typeof toForm>) => void) {
-    const saveSessionEdits = vi.spyOn(useSessionsStore(), "saveSessionEdits").mockResolvedValue(undefined as never);
+    const saveSessionEdits = vi
+      .spyOn(useSessionsStore(), "saveSessionEdits")
+      .mockResolvedValue({ outcome: "session_edits_saved" } as never);
     const editor = useSessionEditor();
     editor.openSessionEditor(session);
     edit(editor.sessionEditorForm.value);

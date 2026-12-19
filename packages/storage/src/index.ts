@@ -33,6 +33,8 @@ export {
   redactDatabase,
   type DatabaseRedactionErrorCode,
   type DatabaseRedactionResult,
+  type PrivateBlockCleanupEntry,
+  type PrivateBlockCleanupScope,
 } from "./database-redaction.js";
 export { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
 export { weighTaskPaths, type InferredPathSource, type WeightedTaskPath } from "./inferred-task-paths.js";

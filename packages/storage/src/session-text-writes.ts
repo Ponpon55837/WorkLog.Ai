@@ -1,0 +1,166 @@
+import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import {
+  isPrivateBlock,
+  privateSelectionFieldOf,
+  type PrivateSelection,
+  type PrivateSelectionField,
+  type PrivateSelectionRejectedResult,
+  type PrivateTagWarnings,
+  type RedactionSummary,
+} from "@work-intelligence/core";
+import { hashDatabase } from "./query/cursor-codec.js";
+import { readConnectionDatabaseId } from "./data-revision-cache.js";
+import type { SelectedBlocks } from "./secret-redaction.js";
+
+/**
+ * The revision of a Session as the API carries it: the database identity (its hash, as cursors carry it) and the
+ * row's `change_seq`, which the row's own trigger moves on every write (migration 67). A private selection is made
+ * against it: the counter never goes back, so a Session changed and changed back has a revision it never had.
+ */
+export function sessionRevision(databaseId: string, changeSeq: number): string {
+  return `${hashDatabase(databaseId)}.${changeSeq}`;
+}
+
+/** The current revision of one Session (a primary-key seek), or undefined when it is gone. */
+export function readSessionRevision(db: DatabaseSync, sessionId: string): string | undefined {
+  const row = db.prepare("SELECT change_seq FROM sessions WHERE id = ?").get(sessionId) as
+    { change_seq: number } | undefined;
+  return row ? sessionRevision(readConnectionDatabaseId(db), row.change_seq) : undefined;
+}
+
+export type SelectedByField = Map<PrivateSelectionField, Array<readonly [number, number]>>;
+type SelectionProblem = Exclude<PrivateSelectionRejectedResult["reason"], "stale_version">;
+
+/**
+ * The selected ranges per field, each field under its one identity, or why the selection cannot be taken. `texts`
+ * holds the text each field the write sends will hold. Every range is one whole block of its field's text, and the
+ * ranges of a field are in order and apart. Reads no stored state: for a write that sends its fields whole, the text
+ * a field will hold is the text sent.
+ */
+export function selectedBlocks(
+  selection: PrivateSelection | undefined,
+  texts: ReadonlyMap<PrivateSelectionField, string>,
+  fallback?: PrivateSelectionField,
+): { blocks: SelectedByField } | { reason: SelectionProblem } {
+  const blocks: SelectedByField = new Map();
+  for (const block of selection?.blocks ?? []) {
+    const field = privateSelectionFieldOf(block.field, fallback);
+    const text = field === undefined ? undefined : texts.get(field);
+    if (field === undefined || text === undefined) return { reason: "field_not_written" };
+    if (!isPrivateBlock(text, block.start, block.end)) return { reason: "not_a_block" };
+    const list = blocks.get(field) ?? [];
+    const last = list[list.length - 1];
+    if (last && block.start < last[1]) return { reason: "not_a_block" };
+    list.push([block.start, block.end]);
+    blocks.set(field, list);
+  }
+  return { blocks };
+}
+
+/** The selected ranges of the fields under `prefix`, keyed by the rest of the field's name: a document's own paths. */
+export function selectedUnder(blocks: SelectedByField, prefix: string): Map<string, SelectedBlocks> {
+  const under = new Map<string, SelectedBlocks>();
+  for (const [field, list] of blocks) if (field.startsWith(prefix)) under.set(field.slice(prefix.length), list);
+  return under;
+}
+
+const SELECTION_MESSAGES: Record<PrivateSelectionRejectedResult["reason"], string> = {
+  stale_version:
+    "The Session was written since it was read, so the private selection no longer names its text. Nothing was stored. Read the Session again, select the block again and resend with its revision.",
+  not_a_block:
+    "A selected range is not one whole <private>…</private> block of the text its field would hold, or two ranges of a field overlap or are out of order. Nothing was stored.",
+  field_not_written:
+    "A selected range names a field this write does not send. A field that is not sent stays as it is, so nothing in it can be selected. Nothing was stored.",
+};
+
+export function privateSelectionRejected(
+  sessionId: string,
+  idempotencyKey: string,
+  reason: PrivateSelectionRejectedResult["reason"],
+  currentVersion: string,
+): PrivateSelectionRejectedResult {
+  return {
+    outcome: "private_selection_rejected",
+    sessionId,
+    idempotencyKey,
+    reason,
+    currentVersion,
+    message: SELECTION_MESSAGES[reason],
+  };
+}
+
+function sha256(text: string): string {
+  return `sha256:${createHash("sha256").update(text).digest("hex")}`;
+}
+
+/**
+ * What tells one request from another under the same idempotencyKey. `parts` are the request's mode, its text masked
+ * as this operation masks it (so the print holds nothing the store would not), and its selection. Two requests with
+ * one print store the same text under the same authority; a keyless hash, so it reads the same on any computer.
+ */
+export function requestFingerprint(parts: readonly unknown[]): string {
+  return sha256(JSON.stringify(parts));
+}
+
+/**
+ * What an update log row keeps of its request, in the column that once kept the request's text: the print, and what
+ * the write earned that holds no text (marker counts by kind, the warning's field names and counts). A row written
+ * before prints keeps `legacy`, the hash of the masked text it held.
+ */
+export interface UpdateLogEntry {
+  fingerprint?: string;
+  legacy?: string;
+  redactions?: RedactionSummary;
+  warnings?: PrivateTagWarnings;
+}
+
+const ENTRY_MARK = "wiUpdateLog";
+
+export function updateLogEntryOf(entry: UpdateLogEntry): string {
+  return JSON.stringify({ [ENTRY_MARK]: 2, ...entry });
+}
+
+/**
+ * The one reading of a log cell, for rows written here, rows an upgrade found and rows an older file brings in: a cell
+ * from before prints held the masked request text, and reads as the hash of it. The writer's intent cannot be rebuilt
+ * from masked text, so such a row is confirmed only by the rule it was written under (`replayVerdict`).
+ *
+ * `keptCopies` tells the two apart where the cell alone cannot: a summary row from before prints kept the text its
+ * write made (never empty), and a row written here keeps none, so a cell of free text that happens to read as an entry
+ * is still a row from before. A work summary cell from before prints is a document of the five sections and can hold
+ * no entry mark.
+ */
+export function readUpdateLogEntry(stored: string, keptCopies = false): UpdateLogEntry {
+  if (!keptCopies && stored.startsWith(`{"${ENTRY_MARK}":2`)) {
+    try {
+      return JSON.parse(stored) as UpdateLogEntry;
+    } catch {
+      // Not an entry after all: read as a row from before.
+    }
+  }
+  return { legacy: sha256(stored) };
+}
+
+export type ReplayVerdict = "replay" | "conflict" | "unconfirmed";
+
+/**
+ * Whether a request under a key already used is that key's request. A row with a print: the prints are equal. A row
+ * from before prints: the old rule, the request masked as a new text equals the masked text the row held, and only
+ * for a request without a selection (none existed then). Anything else under such a row cannot be confirmed: the key
+ * stays taken.
+ */
+export function replayVerdict(
+  entry: UpdateLogEntry | undefined,
+  fingerprint: string,
+  legacyRequest: string | undefined,
+): ReplayVerdict {
+  if (entry?.fingerprint !== undefined) return entry.fingerprint === fingerprint ? "replay" : "conflict";
+  if (entry?.legacy !== undefined && legacyRequest !== undefined && sha256(legacyRequest) === entry.legacy) {
+    return "replay";
+  }
+  return "unconfirmed";
+}
+
+export const UNCONFIRMED_KEY_REASON =
+  "這個 idempotencyKey 是舊版留下的紀錄，無法確認這次請求與當時是同一筆，這次沒有寫入任何內容；請改用新的 idempotencyKey。";

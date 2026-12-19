@@ -107,7 +107,9 @@ describe("private blocks", () => {
     expect(JSON.stringify(store.exportProjectData({ type: "project", projectId: project.id }))).not.toContain(SECRET);
   });
 
-  it("masks private blocks that already exist in a database through db:redact", () => {
+  // #675 (D-K1): db:redact re-reads what is stored. No write authorised these tags, so they are text; what to do
+  // with such rows from before is a separate, explicit clean-up, not a side effect of maintenance.
+  it("leaves private tags that already exist in a database as text through db:redact", () => {
     const { store, directory, databasePath, root } = createFileStore();
     const project = store.addProject("Legacy private fixture", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -140,13 +142,42 @@ describe("private blocks", () => {
       seed.close();
     }
 
-    expect(redactDatabase({ databasePath }).redactions).toEqual({ total: 2, byKind: { private_block: 2 } });
+    expect(redactDatabase({ databasePath }).redactions).toEqual({ total: 0, byKind: {} });
     const applied = redactDatabase({ databasePath, apply: true, backup: { directory: join(directory, "backups") } });
-    expect(applied).toMatchObject({ affectedSessions: 1, redactions: { total: 2, byKind: { private_block: 2 } } });
+    expect(applied).toMatchObject({ affectedSessions: 0, redactions: { total: 0, byKind: {} } });
 
     const verify = new DatabaseSync(databasePath, { readOnly: true });
     try {
       const row = verify
+        .prepare("SELECT title, summary, work_summary_json FROM sessions WHERE id = ?")
+        .get(finalized.session.id) as { title: string; summary: string; work_summary_json: string };
+      expect(row.title).toBe("1.6.9：<private> 不保存標記");
+      expect(row.summary).toBe(`Legacy ${PRIVATE}`);
+      expect(JSON.parse(row.work_summary_json).outcomes).toEqual([
+        `Hidden <private>${SECRET}</private> done`,
+        "1.6.9：<private> 不保存標記",
+        "Later outcome stays",
+      ]);
+    } finally {
+      verify.close();
+    }
+
+    // The explicit cleanup, with a scope, is what hides them: the counts and the rows db:redact made before 1.8.
+    const scope = { sessionId: finalized.session.id };
+    expect(redactDatabase({ databasePath, privateBlocks: scope }).redactions).toEqual({
+      total: 2,
+      byKind: { private_block: 2 },
+    });
+    const cleaned = redactDatabase({
+      databasePath,
+      apply: true,
+      backup: { directory: join(directory, "backups") },
+      privateBlocks: scope,
+    });
+    expect(cleaned).toMatchObject({ affectedSessions: 1, redactions: { total: 2, byKind: { private_block: 2 } } });
+    const after = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      const row = after
         .prepare("SELECT title, summary, work_summary_json FROM sessions WHERE id = ?")
         .get(finalized.session.id) as { title: string; summary: string; work_summary_json: string };
       expect(row.title).toBe("1.6.9：<private> 不保存標記");
@@ -157,8 +188,9 @@ describe("private blocks", () => {
         "Later outcome stays",
       ]);
     } finally {
-      verify.close();
+      after.close();
     }
+    expect(redactDatabase({ databasePath, privateBlocks: scope }).redactions).toEqual({ total: 0, byKind: {} });
   });
 
   it("removes a private block that straddles the handoff length cut before cutting", () => {

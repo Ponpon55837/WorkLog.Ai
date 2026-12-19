@@ -38,6 +38,9 @@ function workResponder({ url, method }: StoreRequest): unknown {
   if (url.pathname === "/api/sessions/bad") return jsonResponse({ code: "not_found", error: "English" }, 404);
   if (url.pathname === "/api/sessions/session-1") return { session: { id: "session-1", title: "First" } };
   if (url.pathname === "/api/sessions/session-2") return { session: { id: "session-2", title: "Second" } };
+  if (url.pathname === "/api/sessions/session-1/edits" && method === "PUT") {
+    return { outcome: "session_edits_saved", duplicate: false, session: { id: "session-1" }, idempotencyKey: "edit" };
+  }
   if (url.pathname === "/api/sessions/session-1/summary" && method === "PATCH") {
     return { outcome: "summary_updated", duplicate: false, session: { id: "session-1" }, idempotencyKey: "edit" };
   }
@@ -143,9 +146,14 @@ describe("work data stores", () => {
     store.openAdjacentSession(1);
     await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
 
-    await store.saveSessionEdits({ sessionId: "session-1", summary: { idempotencyKey: "edit", value: "Updated" } });
+    await store.saveSessionEdits({
+      sessionId: "session-1",
+      idempotencyKey: "edit",
+      baseVersion: "db.1",
+      summary: "Updated",
+    });
     await vi.waitFor(() => expect(harness.count("/api/sessions")).toBeGreaterThan(1));
-    expect(harness.count("/api/sessions/session-1/summary", "PATCH")).toBe(1);
+    expect(harness.count("/api/sessions/session-1/edits", "PUT")).toBe(1);
     store.closeSessionDetail();
     expect(store.selectedDetail).toBeNull();
   });
@@ -154,9 +162,14 @@ describe("work data stores", () => {
     const store = useSessionsStore();
     vi.spyOn(useQueryCache(), "invalidateQueries").mockRejectedValue(new DOMException("aborted", "AbortError"));
     await expect(
-      store.saveSessionEdits({ sessionId: "session-1", summary: { idempotencyKey: "edit", value: "Updated" } }),
-    ).resolves.toBeUndefined();
-    expect(harness.count("/api/sessions/session-1/summary", "PATCH")).toBe(1);
+      store.saveSessionEdits({
+        sessionId: "session-1",
+        idempotencyKey: "edit",
+        baseVersion: "db.1",
+        summary: "Updated",
+      }),
+    ).resolves.toMatchObject({ outcome: "session_edits_saved" });
+    expect(harness.count("/api/sessions/session-1/edits", "PUT")).toBe(1);
   });
 
   it("keeps successful void and link writes successful when their read refresh is aborted", async () => {
@@ -293,14 +306,21 @@ describe("work data stores", () => {
     store.closeLinkCandidates();
     expect(store.linkCandidates).toEqual([]);
 
+    // One save is one request, whichever parts it carries (#675): no part can land without the others.
+    const editsBefore = harness.count("/api/sessions/session-1/edits", "PUT");
     await store.saveSessionEdits({
       sessionId: "session-1",
-      summary: { idempotencyKey: "edit", value: "Updated" },
-      workSummary: { idempotencyKey: "sections", sections: { outcomes: ["Outcome"] } },
+      baseVersion: "db.1",
+      idempotencyKey: "edit",
+      title: "Renamed",
+      summary: "Updated",
+      workSummary: { outcomes: ["Outcome"] },
       verification: { status: "passed" } as never,
     });
-    expect(harness.count("/api/sessions/session-1/work-summary", "PATCH")).toBe(1);
-    expect(harness.count("/api/sessions/session-1/verification", "PATCH")).toBe(1);
+    expect(harness.count("/api/sessions/session-1/edits", "PUT")).toBe(editsBefore + 1);
+    for (const part of ["title", "summary", "work-summary", "verification"]) {
+      expect(harness.count(`/api/sessions/session-1/${part}`, "PATCH"), part).toBe(0);
+    }
     await store.linkSessions({ sessionId: "session-1", relatedSessionId: "session-2", relation: "related" });
     await store.unlinkSessions({ sessionId: "session-1", relatedSessionId: "session-2" });
     await store.setSessionVoid({ sessionId: "session-1", voided: true } as never);

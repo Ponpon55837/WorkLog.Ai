@@ -1152,7 +1152,16 @@ describe("synthetic MCP response-size baseline", () => {
       expect(value.outcome).toBe(call.outcome);
       expect(value.session).toMatchObject({ id: sessionId, verificationStatus: "passed", changedFilesCount: 20 });
       expect(Object.keys(value.session).sort()).toEqual(
-        ["changedFilesCount", "completedAt", "executionStatus", "id", "updatedAt", "verificationStatus"].sort(),
+        // writeRevision: what the next private selection of this Session is made against (#675).
+        [
+          "changedFilesCount",
+          "completedAt",
+          "executionStatus",
+          "id",
+          "updatedAt",
+          "verificationStatus",
+          "writeRevision",
+        ].sort(),
       );
       expect(result.structuredContent).toMatchObject({ sessionId, verification: { status: "passed" } });
       for (const echoed of call.echoed) expect(text, call.operation).not.toContain(echoed);

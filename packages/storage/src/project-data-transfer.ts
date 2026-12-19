@@ -45,7 +45,6 @@ import {
   readProjectDataRows,
   REDACTABLE_FIELDS,
   SessionRedactionTally,
-  redactRow as redactRowWith,
   rowsByIds,
   runReadTransaction,
   type ProjectDataTransferErrorCode,
@@ -307,10 +306,6 @@ const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加
 const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
 const UNPROVABLE_VOID_ORDER_REASON = "無法判斷作廢與還原的先後，保留本機狀態。";
 const AGENT_REVIEW_OPEN_STATUSES: readonly string[] = ["pending", "processing", "failed"];
-
-function redactRow(table: ProjectDataTable, row: ProjectDataRow): ReturnType<typeof redactRowWith> {
-  return redactRowWith(table, row, redactArchitectureDiagramSource);
-}
 
 function firstIssueMessage(issues: Parameters<typeof validationIssueMessage>[0][]): string {
   return validationIssueMessage(issues[0]) ?? "欄位驗證失敗。";
@@ -998,7 +993,7 @@ function equalRows(
   }
   return (
     REDACTABLE_FIELDS[table] !== undefined &&
-    sameComparableColumns(table, importedForm(table, local, redactRow(table, local).row) ?? local, imported, ignored)
+    sameComparableColumns(table, importedForm(table, local).row, imported, ignored)
   );
 }
 

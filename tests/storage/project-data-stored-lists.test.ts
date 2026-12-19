@@ -11,7 +11,7 @@ import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
 
 /** The row an import stores for `row`, as both import paths compute it. */
 function stored(table: Parameters<typeof importedForm>[0], row: Record<string, string>) {
-  return importedForm(table, row, redactRow(table, row, redactArchitectureDiagramSource).row);
+  return importedForm(table, row).row;
 }
 
 describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
@@ -34,15 +34,22 @@ describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
     expect(stored("sessions", { changed_files_json: '[ "\\u0041\\/b" ]' })).toEqual({ changed_files_json: '["A/b"]' });
   });
 
-  it("redacts until nothing changes, so what it stores is redacted to itself", () => {
-    // A list redaction changed again before #675 (round 6 invariants advice); since #675 it settles in one round, and
-    // the stored row is the fixed point either way.
-    const list = JSON.stringify(UNSETTLED[0]);
-    const once = redactRow("knowledge", { applies_to_json: list }, redactArchitectureDiagramSource).row;
-    const twice = redactRow("knowledge", once, redactArchitectureDiagramSource).row;
-    const result = stored("knowledge", { applies_to_json: list })!;
-    expect(result.applies_to_json).toBe(twice.applies_to_json);
-    expect(redactRow("knowledge", result, redactArchitectureDiagramSource).row).toBe(result);
+  it("masks the compact row once, and what it stores is masked to itself", () => {
+    // Lists redaction changed again before #675 (round 6 invariants advice). Masking is a fixed point since #675, so
+    // one masking of the row in its one spelling is what is stored, and masking it again returns the same object.
+    for (const entries of UNSETTLED) {
+      for (const list of [JSON.stringify(entries), JSON.stringify(entries, null, 1)]) {
+        const compact = { applies_to_json: JSON.stringify(entries) };
+        const once = redactRow("knowledge", compact, redactArchitectureDiagramSource);
+        const result = importedForm("knowledge", { applies_to_json: list });
+        expect(result.row.applies_to_json).toBe(once.row.applies_to_json);
+        expect(result.redactions).toEqual(once.redactions);
+        const again = redactRow("knowledge", result.row, redactArchitectureDiagramSource);
+        expect(again.row).toBe(result.row);
+        expect(again.redactions.total).toBe(0);
+        expect(JSON.stringify(JSON.parse(result.row.applies_to_json as string))).toBe(result.row.applies_to_json);
+      }
+    }
   });
 
   it("M-1: checks appliesTo's structure on the stored value and names the row; changed files are never refused", () => {
@@ -76,6 +83,5 @@ describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
     expect(Buffer.byteLength(huge)).toBeGreaterThan(MAX_STORED_CHANGED_FILES_JSON_BYTES);
     expect(huge.length).toBeLessThan(2_000_000);
     expect(storedRowIssue("sessions", { changed_files_json: huge }, 0)).toBeUndefined();
-    expect(storedRowIssue("knowledge", undefined, 2)).toMatchObject({ path: ["tables", "knowledge", 2] });
   });
 });

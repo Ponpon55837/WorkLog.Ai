@@ -5,16 +5,21 @@ import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
 import { acquireMaintenanceLock } from "./database-initialization.js";
-import { redactDiagramSource } from "./diagram-source-redaction.js";
+import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
-import { redactJsonText, redactText } from "./secret-redaction.js";
+import { redactJsonText, redactStoredText } from "./secret-redaction.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 
 export type DatabaseRedactionErrorCode =
-  "DATABASE_MISSING" | "DATABASE_IN_USE" | "DATABASE_INVALID" | "DATABASE_BACKUP_FAILED" | "DATABASE_REDACTION_FAILED";
+  | "DATABASE_MISSING"
+  | "DATABASE_IN_USE"
+  | "DATABASE_INVALID"
+  | "DATABASE_BACKUP_FAILED"
+  | "DATABASE_REDACTION_FAILED"
+  | "PRIVATE_BLOCK_SCOPE_INVALID";
 
 export class DatabaseRedactionError extends Error {
   public constructor(
@@ -27,16 +32,62 @@ export class DatabaseRedactionError extends Error {
   }
 }
 
+/**
+ * Which stored fields the user authorises to be read for `<private>` blocks, whole, as a write that stored them
+ * would have been read before 1.8. At least one member is required: no scope is no authorisation.
+ *
+ * Every masked row r of every table of `REDACTED_TEXT_FIELDS` has a Session σ(r) or none, a project π(r) or none,
+ * and a time τ(r) (`ROW_SCOPE`): τ(r) is the completion time of σ(r) when the row belongs to a Session, and
+ * otherwise the time the row's own text was last written. The rows a scope names are
+ *
+ *   { r : (P unset or π(r) = P) and (S unset or σ(r) = S) and (T unset or τ(r) < T) }
+ *
+ * and of those rows the fields F names (all of them when F is unset). A row of no Session is therefore named by a
+ * project, a time, a field or `all`, and never by a Session.
+ */
+export interface PrivateBlockCleanupScope {
+  /** Every masked field of the database. */
+  all?: boolean;
+  /** P: rows of this project. */
+  projectId?: string;
+  /** S: rows of this Session. */
+  sessionId?: string;
+  /** T: rows whose time is before this instant (ISO 8601). */
+  completedBefore?: string;
+  /** F: only these fields, each `table.column` of `REDACTED_TEXT_FIELDS`. */
+  fields?: readonly string[];
+}
+
+/** One line of the preview: where blocks are, never what they hold. */
+export interface PrivateBlockCleanupEntry {
+  sessionId?: string;
+  /** For a row of no Session: the row's own id. */
+  recordId?: string;
+  field: string;
+  rows: number;
+  blocks: number;
+}
+
 export interface DatabaseRedactionResult {
   mode: "dry_run" | "applied";
   backupFileName?: string;
   affectedSessions: number;
   redactions: RedactionSummary;
+  /** Present for a private block cleanup: the fields it changes (or would), by Session. */
+  privateBlocks?: PrivateBlockCleanupEntry[];
 }
 
 /** @internal test-only */
 export const REDACTED_TEXT_FIELDS = {
-  sessions: ["title", "summary", "work_summary_json", "verification_json", "void_reason"],
+  sessions: [
+    "title",
+    "summary",
+    "work_summary_json",
+    "verification_json",
+    "void_reason",
+    "agent_client",
+    "agent_model",
+  ],
   work_events: ["summary", "details_json"],
   raw_snapshots: ["content"],
   evidence: ["kind", "reference", "summary", "void_reason"],
@@ -70,19 +121,74 @@ export const REDACTED_TEXT_FIELDS = {
     "next_steps_json",
     "generated_by_agent",
     "generated_by_model",
+    "prompt_version",
   ],
   metadata_backfill_requests: ["failure_reason"],
   session_decisions: ["text", "review_reason"],
   outstanding_items: ["text"],
   outstanding_cleanup_request_items: ["text"],
   outstanding_cleanup_proposals: ["reason"],
+  agent_review_requests: ["completion_pages_json"],
   agent_review_request_items: ["reason"],
   knowledge_pages: ["title", "question", "sections_json"],
   knowledge_page_versions: ["title", "question", "sections_json"],
   session_diagrams: ["title", "source", "void_reason"],
+  agent_read_audit: ["agent_client"],
 } as const;
 
 type DataTable = keyof typeof REDACTED_TEXT_FIELDS;
+
+interface RowScope {
+  /** The column holding the row's Session, when it is not `session_id` or `source_session_id`. */
+  session?: string;
+  /** The column holding when the row's own text was last written; none for a table whose rows all have a Session. */
+  time?: string;
+  /** What the row takes from the row of another table whose id it holds. */
+  parent?: { key: string; table: string; session?: string; project?: string; time?: string };
+}
+
+/**
+ * σ, π and τ of `PrivateBlockCleanupScope` for every masked table. A table added to `REDACTED_TEXT_FIELDS` does
+ * not compile until it is placed here. π(r) is the row's `project_id`, else its parent's, else its Session's.
+ */
+const ROW_SCOPE: { readonly [Table in DataTable]: RowScope } = {
+  sessions: { session: "id", time: "completed_at" },
+  work_events: { time: "occurred_at" },
+  raw_snapshots: { time: "captured_at" },
+  evidence: { time: "captured_at" },
+  void_audit: { time: "occurred_at" },
+  session_verification_updates: { time: "created_at" },
+  session_summary_updates: { time: "created_at" },
+  session_work_summary_updates: { time: "created_at" },
+  knowledge: { time: "updated_at" },
+  knowledge_audit: { time: "occurred_at" },
+  knowledge_candidate_requests: { time: "requested_at" },
+  knowledge_candidates: { time: "created_at" },
+  report_synthesis_requests: { time: "requested_at" },
+  report_presentations: {
+    time: "created_at",
+    parent: { key: "summary_id", table: "report_summaries", project: "project_id" },
+  },
+  report_summaries: { time: "created_at" },
+  metadata_backfill_requests: { time: "requested_at" },
+  session_decisions: {},
+  outstanding_items: { time: "updated_at" },
+  outstanding_cleanup_request_items: {
+    parent: { key: "request_id", table: "outstanding_cleanup_requests", time: "requested_at" },
+  },
+  outstanding_cleanup_proposals: {
+    time: "created_at",
+    parent: { key: "request_item_id", table: "outstanding_cleanup_request_items", session: "source_session_id" },
+  },
+  agent_review_requests: { time: "requested_at" },
+  agent_review_request_items: {
+    parent: { key: "request_id", table: "agent_review_requests", time: "requested_at" },
+  },
+  knowledge_pages: { time: "updated_at" },
+  knowledge_page_versions: { time: "created_at" },
+  session_diagrams: { time: "created_at" },
+  agent_read_audit: { time: "created_at" },
+};
 
 function tableExists(database: DatabaseSync, table: string): boolean {
   return Boolean(database.prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
@@ -113,7 +219,61 @@ function addSummary(target: RedactionSummary, source: RedactionSummary): void {
   }
 }
 
-function applyToDatabase(database: DatabaseSync, apply: boolean): DatabaseRedactionResult {
+function scopeError(message: string): DatabaseRedactionError {
+  return new DatabaseRedactionError("PRIVATE_BLOCK_SCOPE_INVALID", message);
+}
+
+interface RowPlace {
+  session: string;
+  project: string;
+  time: string;
+}
+
+/** The rows a cleanup scope names, as a test of one row's place; `undefined` when the scope names every row. */
+function scopedRows(database: DatabaseSync, scope: PrivateBlockCleanupScope): ((row: RowPlace) => boolean) | undefined {
+  const fields = scope.fields ?? [];
+  const known = new Set(
+    Object.entries(REDACTED_TEXT_FIELDS).flatMap(([table, columns]) => columns.map((column) => `${table}.${column}`)),
+  );
+  const unknown = fields.filter((field) => !known.has(field));
+  if (unknown.length > 0) throw scopeError(`不是可整理的欄位：${unknown.join("、")}。`);
+  const before = scope.completedBefore === undefined ? undefined : Date.parse(scope.completedBefore);
+  if (before !== undefined && Number.isNaN(before)) throw scopeError("--before 需要一個 ISO 8601 時間。");
+  const byRow = scope.projectId !== undefined || scope.sessionId !== undefined || before !== undefined;
+  if (!scope.all && !byRow && fields.length === 0) {
+    throw scopeError("私密區塊整理需要範圍：--all、--project、--session、--before 或 --field 至少一項。");
+  }
+  if (scope.all && (byRow || fields.length > 0)) throw scopeError("--all 不可和其他範圍一起使用。");
+  if (!byRow) return undefined;
+  // One read of the Sessions: a row of a Session takes its project and its time from it.
+  const sessions = new Map(
+    (
+      database.prepare("SELECT id, project_id AS project, completed_at AS time FROM sessions").all() as Array<{
+        id: string;
+        project: string | null;
+        time: string | null;
+      }>
+    ).map((row) => [row.id, row]),
+  );
+  return (row) => {
+    const session = row.session ? sessions.get(row.session) : undefined;
+    if (scope.sessionId !== undefined && row.session !== scope.sessionId) return false;
+    if (scope.projectId !== undefined && (row.project || session?.project || "") !== scope.projectId) return false;
+    if (before === undefined) return true;
+    // A time that cannot be read is not before anything: the row is left to a scope that names it another way.
+    const time = Date.parse(session ? (session.time ?? "") : row.time);
+    return !Number.isNaN(time) && time < before;
+  };
+}
+
+function applyToDatabase(
+  database: DatabaseSync,
+  apply: boolean,
+  scope?: PrivateBlockCleanupScope,
+): DatabaseRedactionResult {
+  const inScope = scope ? scopedRows(database, scope) : undefined;
+  const scopedFields = scope?.fields?.length ? new Set(scope.fields) : undefined;
+  const cleanup = new Map<string, PrivateBlockCleanupEntry>();
   const redactions = emptySummary();
   const sessionCounts = new Map<string, number>();
   const dirty = new Set<string>();
@@ -124,21 +284,33 @@ function applyToDatabase(database: DatabaseSync, apply: boolean): DatabaseRedact
       continue;
     }
     const availableColumns = columnsFor(database, table);
-    const textFields = REDACTED_TEXT_FIELDS[table].filter((field) => availableColumns.has(field));
+    const textFields = REDACTED_TEXT_FIELDS[table].filter(
+      (field) => availableColumns.has(field) && (!scopedFields || scopedFields.has(`${table}.${field}`)),
+    );
     if (textFields.length === 0) {
       continue;
     }
+    const place = ROW_SCOPE[table];
+    const parent = place.parent;
+    const parentColumns =
+      parent && availableColumns.has(parent.key) && tableExists(database, parent.table)
+        ? columnsFor(database, parent.table)
+        : new Set<string>();
+    const fromParent = (column: string | undefined, name: string): string[] =>
+      parent && column && parentColumns.has(column)
+        ? [`(SELECT ${column} FROM ${parent.table} WHERE id = ${table}.${parent.key}) AS ${name}`]
+        : [];
+    const own = (column: string | undefined, name: string): string[] =>
+      column && availableColumns.has(column) ? [`${column} AS ${name}`] : [];
     const selected = [
       "rowid AS __rowid__",
-      ...(availableColumns.has("session_id") ? ["session_id"] : []),
-      ...(availableColumns.has("source_session_id") ? ["source_session_id"] : []),
-      ...(table === "outstanding_cleanup_proposals" &&
-      availableColumns.has("request_item_id") &&
-      tableExists(database, "outstanding_cleanup_request_items")
-        ? [
-            "(SELECT source_session_id FROM outstanding_cleanup_request_items WHERE id = request_item_id) AS source_session_id",
-          ]
-        : []),
+      ...own(place.session ?? "session_id", "__session__"),
+      ...own("source_session_id", "__source_session__"),
+      ...fromParent(parent?.session, "__parent_session__"),
+      ...own("project_id", "__project__"),
+      ...fromParent(parent?.project, "__parent_project__"),
+      ...own(place.time, "__time__"),
+      ...fromParent(parent?.time, "__parent_time__"),
       ...(availableColumns.has("id") ? ["id"] : []),
       ...(availableColumns.has("knowledge_id") ? ["knowledge_id"] : []),
       ...(table === "session_diagrams" && availableColumns.has("kind") ? ["kind"] : []),
@@ -152,6 +324,18 @@ function applyToDatabase(database: DatabaseSync, apply: boolean): DatabaseRedact
     for (const row of rows) {
       const values: Array<string | null> = [];
       let rowRedactions = 0;
+      const owner = String(row.__session__ ?? row.__source_session__ ?? row.__parent_session__ ?? "");
+      if (
+        inScope &&
+        !inScope({
+          session: owner,
+          project: String(row.__project__ ?? row.__parent_project__ ?? ""),
+          time: String(row.__time__ ?? row.__parent_time__ ?? ""),
+        })
+      ) {
+        continue;
+      }
+      const blocks = scope !== undefined;
       for (const field of textFields) {
         const value = typeof row[field] === "string" ? String(row[field]) : row[field];
         if (typeof value !== "string") {
@@ -160,10 +344,24 @@ function applyToDatabase(database: DatabaseSync, apply: boolean): DatabaseRedact
         }
         const sanitized =
           table === "session_diagrams" && field === "source"
-            ? redactDiagramSource(value, String(row.kind))
+            ? redactStoredDiagramSource(value, String(row.kind), blocks)
             : field.endsWith("_json")
-              ? redactJsonText(value, storedShape(table, field))
-              : redactText(value);
+              ? redactJsonText(value, storedShape(table, field), blocks)
+              : redactStoredText(value, undefined, blocks);
+        const hidden = sanitized.redactions.byKind.private_block ?? 0;
+        if (blocks && hidden > 0) {
+          const record = owner ? "" : String(row.id ?? "");
+          const key = `${owner}\u0000${record}\u0000${table}.${field}`;
+          const entry = cleanup.get(key) ?? {
+            ...(owner ? { sessionId: owner } : record ? { recordId: record } : {}),
+            field: `${table}.${field}`,
+            rows: 0,
+            blocks: 0,
+          };
+          entry.rows += 1;
+          entry.blocks += hidden;
+          cleanup.set(key, entry);
+        }
         values.push(sanitized.value);
         rowRedactions += sanitized.redactions.total;
         addSummary(redactions, sanitized.redactions);
@@ -171,8 +369,7 @@ function applyToDatabase(database: DatabaseSync, apply: boolean): DatabaseRedact
       if (rowRedactions === 0) {
         continue;
       }
-      const sessionId =
-        table === "sessions" ? String(row.id ?? "") : String(row.session_id ?? row.source_session_id ?? "");
+      const sessionId = owner;
       if (sessionId) {
         sessionCounts.set(sessionId, (sessionCounts.get(sessionId) ?? 0) + rowRedactions);
         dirty.add(sessionId);
@@ -240,6 +437,16 @@ function applyToDatabase(database: DatabaseSync, apply: boolean): DatabaseRedact
     mode: apply ? "applied" : "dry_run",
     affectedSessions: sessionCounts.size,
     redactions,
+    ...(scope
+      ? {
+          privateBlocks: [...cleanup.values()].sort(
+            (a, b) =>
+              (a.sessionId ?? "").localeCompare(b.sessionId ?? "") ||
+              a.field.localeCompare(b.field) ||
+              (a.recordId ?? "").localeCompare(b.recordId ?? ""),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -263,6 +470,11 @@ export function redactDatabase(options: {
   databasePath: string;
   apply?: boolean;
   backup?: BackupRetentionOptions;
+  /**
+   * Reads the fields this scope names for `<private>` blocks too. Without it a stored text is read by the content
+   * rules alone: no write is being made, so no block is authorised (#675). Running with a scope is the authorisation.
+   */
+  privateBlocks?: PrivateBlockCleanupScope;
 }): DatabaseRedactionResult {
   const apply = options.apply ?? false;
   if (options.databasePath === ":memory:" || !existsSync(options.databasePath)) {
@@ -295,8 +507,10 @@ export function redactDatabase(options: {
     if (!tableExists(database, "sessions") || !tableExists(database, "projects")) {
       throw new DatabaseRedactionError("DATABASE_INVALID", "指定檔案不是 Work Intelligence 資料庫。");
     }
+    // A scope that names nothing valid is refused before the backup and before any row is read.
+    if (options.privateBlocks) scopedRows(database, options.privateBlocks);
     if (!apply) {
-      return applyToDatabase(database, false);
+      return applyToDatabase(database, false, options.privateBlocks);
     }
 
     acquireMaintenanceLock(database, inUseError);
@@ -312,7 +526,7 @@ export function redactDatabase(options: {
     let result: DatabaseRedactionResult;
     try {
       database.exec("BEGIN IMMEDIATE");
-      result = applyToDatabase(database, true);
+      result = applyToDatabase(database, true, options.privateBlocks);
       database.exec("COMMIT");
     } catch (error) {
       try {
@@ -320,6 +534,7 @@ export function redactDatabase(options: {
       } catch {
         // Preserve the original maintenance failure if SQLite already rolled back.
       }
+      if (error instanceof DatabaseRedactionError) throw error;
       throw new DatabaseRedactionError("DATABASE_REDACTION_FAILED", "資料庫敏感資料整理失敗；變更已回復。", {
         cause: error,
       });

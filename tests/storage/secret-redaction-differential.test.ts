@@ -6,7 +6,12 @@ import { describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { redactRow } from "../../packages/storage/src/project-data-export.js";
-import { redactJsonText, redactText, redactValue } from "../../packages/storage/src/secret-redaction.js";
+import {
+  redactJsonText,
+  redactStoredText,
+  redactText,
+  redactValue,
+} from "../../packages/storage/src/secret-redaction.js";
 import { storedShape } from "../../packages/storage/src/stored-json-shapes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import {
@@ -27,6 +32,15 @@ import { STORED_DOCUMENTS, textSlots } from "./fixtures/stored-documents.js";
 // One kind of difference is not counted as a leak, and the leak check does not see it: 1.7.28 sometimes deleted a
 // whole field or object, so text no detector recognised disappeared with it. That does not happen in this corpus. The
 // same corpus runs to 60,000 documents per seed outside the suite.
+//
+// #675: a private block is hidden by the write that brings it, where that write may hide blocks. A re-read of stored
+// text (export, import, db:redact, the upgrade of a written value) reads tags as text: it hides what the content rules
+// find and makes no block marker. So on a re-read path the measure is what 1.7.28 hid of the same text with its tags
+// read as text (`tagsAsText`), and the write paths keep the measure of 1.7.28 as it was.
+const TAGGED = /<private>/i;
+const BLOCK_MARKER = "[REDACTED:private_block]";
+/** The same text, its private tags no longer tags (same length), so 1.7.28 reads them as the re-read does. */
+const tagsAsText = (text: string) => text.replace(/<(\/?)privat(e)>/gi, "<$1privat_>");
 const SEEDS = [1, 2, 3, 11];
 const PER_PAIR = 4;
 
@@ -64,6 +78,7 @@ describe("redaction against the released 1.7.28 engine", () => {
   it("leaks nothing 1.7.28 masked, on write, export, import, write then export, and text fields", () => {
     const leaks: string[] = [];
     let checked = 0;
+    let blocksReread = 0;
     for (const seed of SEEDS) {
       for (const sample of corpus(seed)) {
         checked += 1;
@@ -73,9 +88,14 @@ describe("redaction against the released 1.7.28 engine", () => {
         };
         const oldWritten = JSON.stringify(released.redactValue(sample.value).value);
         const newWritten = JSON.stringify(redactValue(sample.value).value);
-        const oldExported = released.redactJsonText(sample.json).value;
+        const oldExported = released.redactJsonText(tagsAsText(sample.json)).value;
+        const exported = redactJsonText(sample.json).value;
+        if (TAGGED.test(sample.json)) {
+          blocksReread += 1;
+          expect(exported, sample.label).not.toContain(BLOCK_MARKER);
+        }
         compare("write", oldWritten, newWritten);
-        compare("export", oldExported, redactJsonText(sample.json).value);
+        compare("export", oldExported, exported);
         compare(
           "import",
           oldExported,
@@ -94,6 +114,7 @@ describe("redaction against the released 1.7.28 engine", () => {
       SEEDS.length * PER_PAIR * Object.keys(SECRET_FAMILIES).length * Object.keys(DOCUMENT_SHAPES).length,
     );
     expect(leaks).toEqual([]);
+    expect(blocksReread).toBeGreaterThan(SEEDS.length * PER_PAIR);
   });
 
   it("masks two tokens written back to back as 1.7.28 did, for every pair of families and every separator", () => {
@@ -129,7 +150,7 @@ describe("redaction against the released 1.7.28 engine", () => {
           compare("text", released.redactText(text).value, redactText(text).value);
           compare(
             "export",
-            decodedDocument(released.redactJsonText(json).value),
+            decodedDocument(released.redactJsonText(tagsAsText(json)).value),
             decodedDocument(redactJsonText(json).value),
           );
           compare(
@@ -173,7 +194,7 @@ describe("redaction against the released 1.7.28 engine", () => {
             checked += 1;
             const oldWritten = JSON.stringify(released.redactValue(value).value);
             const newWritten = JSON.stringify(redactValue(value, shape).value);
-            const oldExported = released.redactJsonText(json).value;
+            const oldExported = released.redactJsonText(tagsAsText(json)).value;
             compare("write", oldWritten, newWritten);
             compare("export", oldExported, redactJsonText(json, shape).value);
             compare(
@@ -227,7 +248,12 @@ describe("redaction against the released 1.7.28 engine", () => {
         cases.forEach((sample, index) => {
           const row = stored.get(`event-${index}`) as { summary: string; details_json: string };
           expect(row.details_json, sample.label).toBe(redactJsonText(sample.json).value);
-          expect(row.summary, sample.label).toBe(redactText(sample.text).value);
+          // db:redact re-reads: the same as export makes of the text, and for a block not what a write makes of it.
+          expect(row.summary, sample.label).toBe(redactStoredText(sample.text).value);
+          if (sample.label.includes(" priv/")) {
+            expect(row.summary, sample.label).toMatch(TAGGED);
+            expect(redactText(sample.text).value, sample.label).not.toMatch(TAGGED);
+          }
         });
       } finally {
         read.close();

@@ -10,6 +10,7 @@ import {
   setEvidenceVoidInputSchema,
   setSessionVoidInputSchema,
   updateSessionMetadataInputSchema,
+  saveSessionEditsInputSchema,
   updateSessionSummaryInputSchema,
   updateSessionTitleInputSchema,
   updateSessionVerificationInputSchema,
@@ -18,7 +19,7 @@ import {
 } from "@work-intelligence/schema";
 import { SessionDeletionError } from "@work-intelligence/storage";
 import { numberParam, readJsonBody, readJsonObject, sendError, sendJson, textParam } from "../http.js";
-import { parseRequestInput, validatedRoute, type Route, type RouteContext } from "./router.js";
+import { parseRequestInput, sessionWriteRoute, validatedRoute, type Route, type RouteContext } from "./router.js";
 
 // The required JSON confirmation keeps deletion out of reach of plain links and forms.
 async function deleteSession({ store, request, response, params }: RouteContext): Promise<void> {
@@ -206,9 +207,19 @@ export const sessionRoutes: Route[] = [
   },
   { method: "DELETE", pattern: "/api/sessions/:sessionId", handler: deleteSession },
   {
+    method: "PUT",
+    pattern: "/api/sessions/:sessionId/edits",
+    handler: sessionWriteRoute(
+      saveSessionEditsInputSchema,
+      "Invalid session edits payload.",
+      async ({ request, params }) => ({ ...(await readJsonObject(request)), sessionId: params.sessionId }),
+      ({ store }, data) => store.saveSessionEdits(data, "web"),
+    ),
+  },
+  {
     method: "PATCH",
     pattern: "/api/sessions/:sessionId/title",
-    handler: validatedRoute(
+    handler: sessionWriteRoute(
       updateSessionTitleInputSchema,
       "Invalid session title payload.",
       async ({ request, params }) => ({ ...(await readJsonObject(request)), sessionId: params.sessionId }),
@@ -218,7 +229,7 @@ export const sessionRoutes: Route[] = [
   {
     method: "PATCH",
     pattern: "/api/sessions/:sessionId/summary",
-    handler: validatedRoute(
+    handler: sessionWriteRoute(
       updateSessionSummaryInputSchema,
       "Invalid session summary payload.",
       async ({ request, params }) => ({ ...(await readJsonObject(request)), sessionId: params.sessionId }),
@@ -228,7 +239,7 @@ export const sessionRoutes: Route[] = [
   {
     method: "PATCH",
     pattern: "/api/sessions/:sessionId/work-summary",
-    handler: validatedRoute(
+    handler: sessionWriteRoute(
       updateSessionWorkSummaryInputSchema,
       "Invalid session workSummary payload.",
       async ({ request, params }) => ({ ...(await readJsonObject(request)), sessionId: params.sessionId }),

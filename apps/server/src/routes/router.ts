@@ -134,6 +134,35 @@ export function validatedRoute<S extends z.ZodType>(
   };
 }
 
+/**
+ * A write the store refused whole, as a conflict: a selection it could not honour, or a save key that names another
+ * save. Nothing was stored; the details carry the store's answer.
+ */
+export function sessionWriteRoute<S extends z.ZodType>(
+  schema: S,
+  invalidMessage: string,
+  input: (context: RouteContext) => unknown,
+  run: (context: RouteContext, data: z.output<S>) => unknown,
+): Route["handler"] {
+  return async (context) => {
+    const parsed = parseRequestInput(schema, await input(context));
+    if (!parsed.success) {
+      sendError(context.response, 400, invalidMessage, flattenInputError(parsed.error));
+      return;
+    }
+    const result = run(context, parsed.data) as { outcome?: string; message?: string; reason?: string };
+    if (
+      result.outcome === "private_selection_rejected" ||
+      result.outcome === "session_edits_stale" ||
+      result.outcome === "session_edits_idempotency_conflict"
+    ) {
+      sendError(context.response, 409, result.message ?? result.reason ?? invalidMessage, result, "conflict");
+      return;
+    }
+    sendJson(context.response, 200, result);
+  };
+}
+
 export class Router {
   private readonly literal = new Map<string, Route>();
   private readonly parameterized = new Map<string, CompiledRoute[]>();

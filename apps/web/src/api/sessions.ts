@@ -12,6 +12,8 @@ import type {
   SetEvidenceVoidResult,
   SetSessionVoidInput,
   SetSessionVoidResult,
+  SaveSessionEditsInput,
+  SaveSessionEditsResult,
   UpdateSessionSummaryInput,
   UpdateSessionVerificationResult,
   VerificationSummary,
@@ -47,6 +49,8 @@ export interface SessionsApi {
   setEvidenceVoid(input: SetEvidenceVoidInput, signal?: AbortSignal): Promise<SetEvidenceVoidResult>;
   setDiagramVoid(input: SetDiagramVoidInput, signal?: AbortSignal): Promise<SetDiagramVoidResult>;
   deleteSession(sessionId: string, signal?: AbortSignal): Promise<DeleteSessionResult>;
+  /** One save of the editor: every part given is stored, or none is (a refusal is an ApiError with status 409). */
+  saveSessionEdits(input: SaveSessionEditsInput, signal?: AbortSignal): Promise<SaveSessionEditsResult>;
   updateSessionTitle(input: UpdateSessionTitleInput, signal?: AbortSignal): Promise<UpdateSessionTitleResult>;
   updateSessionSummary(input: UpdateSessionSummaryInput, signal?: AbortSignal): Promise<UpdateSessionSummaryResult>;
   updateSessionWorkSummary(
@@ -172,6 +176,16 @@ export function createSessionsApi(client: ApiTransport): SessionsApi {
       return client.write<UpdateSessionTitleResult>(
         `/api/sessions/${encodeURIComponent(sessionId)}/title`,
         "PATCH",
+        body,
+        signal,
+      );
+    },
+
+    saveSessionEdits(input: SaveSessionEditsInput, signal?: AbortSignal): Promise<SaveSessionEditsResult> {
+      const { sessionId, ...body } = input;
+      return client.write<SaveSessionEditsResult>(
+        `/api/sessions/${encodeURIComponent(sessionId)}/edits`,
+        "PUT",
         body,
         signal,
       );

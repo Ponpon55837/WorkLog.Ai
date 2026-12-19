@@ -2,7 +2,8 @@ import { parseArchitectureDiagram } from "../../packages/schema/src/index.js";
 import { describe, expect, it } from "vitest";
 import {
   redactArchitectureDiagramSource,
-  redactDiagramSource,
+  redactNewDiagramSource,
+  redactStoredDiagramSource,
 } from "../../packages/storage/src/diagram-source-redaction.js";
 
 // Fictional fixtures only; the fake token is built at runtime so no complete token sits in the source.
@@ -20,17 +21,47 @@ function diagram(overrides: Record<string, unknown> = {}): string {
   });
 }
 
-describe("redactDiagramSource", () => {
+describe("redactNewDiagramSource", () => {
   it("masks plain text for non-architecture kinds without parsing it as JSON", () => {
-    const result = redactDiagramSource(`flowchart LR\n  Hive --> ${fakeToken}`, "flowchart");
+    const result = redactNewDiagramSource(`flowchart LR\n  Hive --> ${fakeToken}`, "flowchart");
     expect(result.value).not.toContain(fakeToken);
     expect(result.redactions.total).toBeGreaterThan(0);
   });
 
   it("routes architecture kinds through the structured redactor", () => {
-    const result = redactDiagramSource(diagram(), "architecture");
+    const result = redactNewDiagramSource(diagram(), "architecture");
     expect(parseArchitectureDiagram(result.value)).toBeDefined();
     expect(result.redactions.total).toBe(0);
+  });
+});
+
+describe("a diagram written and a diagram re-read (#675)", () => {
+  const tagged = "<private>synthetic plan</private>";
+
+  it("hides a private block of a new diagram, in a text field of an architecture source and in plain source", () => {
+    const written = redactNewDiagramSource(
+      diagram({ nodes: [{ id: "hive", label: `Hive ${tagged}` }], edges: [] }),
+      "architecture",
+    );
+    expect(written.value).not.toContain("synthetic plan");
+    expect(written.redactions.byKind).toEqual({ private_block: 1 });
+    expect(redactNewDiagramSource(`flowchart LR\n  A[${tagged}]`, "flowchart").value).not.toContain("synthetic plan");
+  });
+
+  it("reads the tags of a stored diagram as text, and still masks what the content rules find", () => {
+    const source = diagram({
+      nodes: [{ id: "hive", label: `Hive ${tagged}`, description: `key ${fakeToken}` }],
+      edges: [],
+    });
+    for (const reread of [redactStoredDiagramSource(source, "architecture"), redactArchitectureDiagramSource(source)]) {
+      expect(reread.value).toContain(tagged);
+      expect(reread.value).not.toContain(fakeToken);
+      expect(reread.redactions.total).toBe(1);
+    }
+    const plain = `flowchart LR\n  A[${tagged}] --> ${fakeToken}`;
+    const stored = redactStoredDiagramSource(plain, "flowchart");
+    expect(stored.value).toContain(tagged);
+    expect(stored.value).not.toContain(fakeToken);
   });
 });
 

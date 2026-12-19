@@ -264,10 +264,15 @@ describe("Session title update", () => {
       previousTitle: "Synthetic session-title",
       session: { title: "Corrected synthetic title" },
     });
-    const note = store
-      .getSessionDetail(sessionId)
-      ?.events.find((event) => event.type === "note" && event.summary.includes("Corrected synthetic title"));
-    expect(note?.summary).toContain("Synthetic session-title");
+    // The previous title stays on record as a note. Both titles are fields of the note's details, each its own
+    // string (#675): the note's summary names neither, so no stored text is put together from two.
+    const notes = store.getSessionDetail(sessionId)?.events.filter((event) => event.type === "note") ?? [];
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.details).toEqual({
+      field: "title",
+      previous: "Synthetic session-title",
+      next: "Corrected synthetic title",
+    });
     expect(store.updateSessionTitle({ sessionId, title: "Corrected synthetic title" })).toMatchObject({
       outcome: "title_updated",
       duplicate: true,

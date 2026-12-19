@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   combineRedactionSummaries,
   redactJsonText,
-  redactPrivateBlocksText,
   redactText,
   redactValue,
 } from "../../packages/storage/src/secret-redaction.js";
@@ -219,19 +218,25 @@ describe("secret redaction", () => {
       }
     });
 
-    it("masks blocks inside JSON string values without breaking the JSON", () => {
+    it("hides blocks in the strings of a written value, and reads the tags of stored JSON text as text", () => {
       const stored = JSON.stringify({
         outcomes: ['done <private>a "quoted" secret</private>', "<private> tag named", "next</private> visible"],
       });
-      const result = redactJsonText(stored);
-      expect(JSON.parse(result.value)).toEqual({
-        outcomes: [`done ${PRIVATE_MARKER}`, "<private> tag named", "next</private> visible"],
-      });
-      expect(result.redactions).toEqual({ total: 1, byKind: { private_block: 1 } });
+      // The write of a new value: a list of strings is one text, so a block may open in one item and close in the next.
+      const written = redactValue(JSON.parse(stored) as { outcomes: string[] });
+      expect(written.value.outcomes[0]).toBe(`done ${PRIVATE_MARKER}`);
+      expect(JSON.stringify(written.value)).not.toMatch(/quoted|tag named|next/);
+      expect(written.value.outcomes[2]).toMatch(/ visible$/);
+      // The count is of markers added (D-K3): the block across two items leaves one in each.
+      expect(written.redactions).toEqual({ total: 3, byKind: { private_block: 3 } });
+      expect(written.value.outcomes).toHaveLength(3);
+      // The re-read of stored text (export, import, db:redact): no write authorised a block, the tags are text.
+      const noChange = { total: 0, byKind: {} };
+      expect(redactJsonText(stored)).toEqual({ value: stored, redactions: noChange });
       const spanning = JSON.stringify({ outcomes: ["<private> opened here", "closed here </private>"] });
-      expect(redactJsonText(spanning)).toEqual({ value: spanning, redactions: { total: 0, byKind: {} } });
+      expect(redactJsonText(spanning)).toEqual({ value: spanning, redactions: noChange });
       expect(redactJsonText('{"plain":"text"}').value).toBe('{"plain":"text"}');
-      expect(redactJsonText("not json <private>x</private>").value).toBe(`not json ${PRIVATE_MARKER}`);
+      expect(redactJsonText("not json <private>x</private>").value).toBe("not json <private>x</private>");
     });
 
     it("scans a large input with many blocks and an unclosed tag in linear time", () => {
@@ -257,13 +262,7 @@ describe("secret redaction", () => {
       expect(redactText("<private>".repeat(100_000)).redactions.total).toBe(0);
       expect(redactText(`${"<private>".repeat(3)}${"</private>".repeat(3)}`).value).toBe(PRIVATE_MARKER);
     });
-
-    it("removes only private blocks for callers that cut text afterwards", () => {
-      expect(redactPrivateBlocksText(`<private>x</private> API_KEY=${"N".repeat(20)}`)).toEqual({
-        value: `${PRIVATE_MARKER} API_KEY=${"N".repeat(20)}`,
-        redactions: { total: 1, byKind: { private_block: 1 } },
-      });
-    });
+    // "Masked before the cut" is checked through the real entry: tests/storage/private-blocks.test.ts (handoff length cut).
   });
 
   describe("boundaries", () => {

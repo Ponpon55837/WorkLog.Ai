@@ -56,24 +56,46 @@ function setup() {
     db.close();
     return row;
   };
-  return { store, input, ageRow, readRow };
+  return { store, input, ageRow, readRow, databasePath };
 }
 
 describe("work summary update history prune", () => {
   it("empties only rows older than the retention window and keeps the request", () => {
-    const { store, input, ageRow, readRow } = setup();
+    const { store, input, ageRow, readRow, databasePath } = setup();
     store.updateSessionWorkSummary(input("old-key", "舊更新"));
     store.updateSessionWorkSummary(input("new-key", "新更新"));
     ageRow("old-key", "2030-01-01T00:00:00.000Z");
     ageRow("new-key", "2030-01-09T00:00:00.000Z");
 
-    expect(store.pruneWorkSummaryUpdateHistory(new Date("2030-01-10T00:00:00.000Z"))).toBe(1);
+    // A row written now keeps the request (as its print, #675) and no copy of the work summary at any age, so the
+    // prune has only rows from before to empty.
+    for (const key of ["old-key", "new-key"]) {
+      const row = readRow(key);
+      expect(row.previous_work_summary_json).toBe("{}");
+      expect(row.resulting_work_summary_json).toBe("{}");
+      expect(row.work_summary_json).toContain("fingerprint");
+      expect(JSON.stringify(row)).not.toMatch(/舊更新|新更新/);
+    }
+    expect(store.pruneWorkSummaryUpdateHistory(new Date("2030-01-10T00:00:00.000Z"))).toBe(0);
 
+    // Rows from before, which hold copies: only those older than the window are emptied, and the request stays.
+    const legacy = (key: string) => {
+      const db = new DatabaseSync(databasePath);
+      db.prepare(
+        `UPDATE session_work_summary_updates
+         SET work_summary_json = ?, previous_work_summary_json = '{"outcomes":["前"]}', resulting_work_summary_json = ?
+         WHERE idempotency_key = ?`,
+      ).run(JSON.stringify({ outcomes: [key] }), JSON.stringify({ outcomes: ["前", key] }), key);
+      db.close();
+    };
+    legacy("old-key");
+    legacy("new-key");
+    expect(store.pruneWorkSummaryUpdateHistory(new Date("2030-01-10T00:00:00.000Z"))).toBe(1);
     const old = readRow("old-key");
     expect(old.previous_work_summary_json).toBe("{}");
     expect(old.resulting_work_summary_json).toBe("{}");
-    expect(old.work_summary_json).toContain("舊更新");
-    expect(readRow("new-key").resulting_work_summary_json).toContain("新更新");
+    expect(old.work_summary_json).toContain("old-key");
+    expect(readRow("new-key").resulting_work_summary_json).toContain("new-key");
     expect(store.pruneWorkSummaryUpdateHistory(new Date("2030-01-10T00:00:00.000Z"))).toBe(0);
   });
 

@@ -17,6 +17,8 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 // weight says whether it needs the names (the last two describes). One project the list asks for as tracked is read once,
 // and its name is a constant of the list: a call is the project read plus the page, exec = 2P + [P >= 2] with the project
 // read once per call. One project not asked for as tracked reads nothing before its page, so its name is read by need.
+// The identity is read by the first read of the connection that needs it, a write's revision included (I_id), so what a
+// walk reads of it is counted twice: in the walk's own window, and from the connection's open.
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -64,11 +66,31 @@ function kinds(statements: Statement[]) {
   };
 }
 
+/** The identity statements `db` has prepared since now: with the cache they are the connection's reads of it (I_id). */
+function countIdentityReads(db: DatabaseSync): () => number {
+  let reads = 0;
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (sql === CONNECTION_IDENTITY_SQL) reads += 1;
+    return prepare(sql);
+  };
+  return () => reads;
+}
+
+/** A new connection to the file of `directory`: nothing it has done yet needs the identity. */
+function reopen(directory: string) {
+  const store = new WorkIntelligenceStore(join(directory, "work-intelligence.sqlite"));
+  stores.push(store);
+  const sinceOpen = countIdentityReads(store.databaseHandle);
+  return { store, db: store.databaseHandle, sinceOpen };
+}
+
 function fixture(counts: Record<string, number>, options: { paused?: boolean } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-names-"));
   directories.push(directory);
   const store = new WorkIntelligenceStore(join(directory, "work-intelligence.sqlite"));
   stores.push(store);
+  const sinceOpen = countIdentityReads(store.databaseHandle);
   let tick = 0;
   const projects = Object.entries(counts).map(([name, count]) => {
     const root = join(directory, name);
@@ -91,7 +113,7 @@ function fixture(counts: Record<string, number>, options: { paused?: boolean } =
     if (options.paused) store.updateProject(project.id, { status: "paused" });
     return project;
   });
-  return { store, projects, db: store.databaseHandle, directory };
+  return { store, projects, db: store.databaseHandle, directory, sinceOpen };
 }
 
 type CursorQuery = Parameters<WorkIntelligenceStore["listSessionsByCursor"]>[0];
@@ -132,17 +154,30 @@ describe("a list across projects reads the names of the projects on a page in on
 
   // 3: P pages, exec = P + Σ[d_i > 0] + [P >= 2] (every page holds a row here)
   it("P pages of rows are P page statements, P name statements and one identity read, however many projects a page holds", () => {
-    const { store, db } = fixture({ alpha: 3, beta: 3, gamma: 2 });
+    // A connection whose first need of the identity is the walk: the walk reads it once, and that is the total.
+    const { directory } = fixture({ alpha: 3, beta: 3, gamma: 2 });
+    const { store, db, sinceOpen } = reopen(directory);
     const { pages, names, statements } = walk(store, db, { trackedOnly: true }, 3);
     expect(pages).toBe(3);
     expect(kinds(statements)).toEqual({ pages, names: pages, projectReads: 0, identity: 1 });
     expect(statements).toHaveLength(2 * pages + 1);
+    expect(sinceOpen()).toBe(1);
     expect(names.filter((name) => name === "alpha")).toHaveLength(3);
     expect(names.filter((name) => name === "beta")).toHaveLength(3);
     expect(names.filter((name) => name === "gamma")).toHaveLength(2);
     // The same walk on the same connection checks the cursors without reading the identity again.
     const again = walk(store, db, { trackedOnly: true }, 3);
     expect(kinds(again.statements)).toEqual({ pages, names: pages, projectReads: 0, identity: 0 });
+    expect(sinceOpen()).toBe(1);
+  });
+
+  it("a connection whose writes already needed the identity reads it 0 times in the walk and once in all", () => {
+    // Each write returns the Session's writeRevision, which binds the identity: the writes filled it, the walk finds it.
+    const { store, db, sinceOpen } = fixture({ alpha: 3, beta: 3, gamma: 2 });
+    expect(sinceOpen()).toBe(1);
+    const { pages, statements } = walk(store, db, { trackedOnly: true }, 3);
+    expect(kinds(statements)).toEqual({ pages, names: pages, projectReads: 0, identity: 0 });
+    expect(sinceOpen()).toBe(1);
   });
 
   // 4: the row's project is gone
@@ -307,11 +342,21 @@ describe("a list of one project reads the project once and shows its name as a c
 
   // P pages: the project is read once per call, the identity once per connection
   it("P pages of one tracked project are P page statements, P project reads and one identity read: exec = 2P + [P >= 2]", () => {
-    const { store, db, projects } = fixture({ alpha: 6 });
+    const { projects, directory } = fixture({ alpha: 6 });
+    const { store, db, sinceOpen } = reopen(directory);
     const { pages, statements } = walk(store, db, { projectId: projects[0]!.id, trackedOnly: true }, 2);
     expect(pages).toBe(3);
     expect(kinds(statements)).toEqual({ pages, names: 0, projectReads: pages, identity: 1 });
     expect(statements).toHaveLength(2 * pages + 1);
+    expect(sinceOpen()).toBe(1);
+  });
+
+  it("the same walk on the connection that wrote the Sessions is 2P statements: its writes read the identity", () => {
+    const { projects, store, db, sinceOpen } = fixture({ alpha: 6 });
+    const { pages, statements } = walk(store, db, { projectId: projects[0]!.id, trackedOnly: true }, 2);
+    expect(kinds(statements)).toEqual({ pages, names: 0, projectReads: pages, identity: 0 });
+    expect(statements).toHaveLength(2 * pages);
+    expect(sinceOpen()).toBe(1);
   });
 });
 

@@ -35,8 +35,6 @@ const NO_FREE_TEXT: Record<string, string> = {
   outstanding_cleanup_requests: "ids, idempotency key, status, and times only",
   outstanding_cleanup_submissions: "ids, idempotency key, payload hash, and time only",
   outstanding_cleanup_proposal_evidence: "ids, version fingerprints, and times only",
-  agent_review_requests:
-    "ids, idempotency key, status, counts, and times only; the failure reason is a fixed system message",
   agent_review_submissions: "ids, idempotency key, payload hash, per-item outcome codes, and time only",
   report_summary_replacements: "two version ids and the report group (project, period, dates, calendar key) only",
 };
@@ -108,7 +106,8 @@ describe("project data coverage", () => {
       dflt_value: null,
     });
     expect(NOT_PROJECT_DATA.agent_read_audit).toContain("content-free");
-    expect(Object.keys(REDACTED_TEXT_FIELDS)).not.toContain("agent_read_audit");
+    // Its one text a caller supplies, the client's name, is masked like any other; nothing else of it is text.
+    expect(REDACTED_TEXT_FIELDS.agent_read_audit).toEqual(["agent_client"]);
     expect(PROJECT_DATA_TABLES).not.toContain("agent_read_audit");
   });
 

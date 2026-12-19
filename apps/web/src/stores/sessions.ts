@@ -9,15 +9,15 @@ import type {
   SessionLinkRelation,
   SessionDetail,
   SessionListResult,
+  SaveSessionEditsInput,
   SessionVoidedFilter,
   SetDiagramVoidInput,
   SetDiagramVoidResult,
   SetEvidenceVoidInput,
   SetEvidenceVoidResult,
   SetSessionVoidInput,
+  WorkSessionRecord,
   SetSessionVoidResult,
-  VerificationSummary,
-  WorkSummarySections,
 } from "@work-intelligence/core";
 import { ApiError } from "../api/client";
 import { errorMessage } from "../utils/format";
@@ -40,13 +40,8 @@ export const emptyPageInfo: PageInfo = {
   truncated: false,
 };
 
-export type SessionEditorSaveInput = {
-  sessionId: string;
-  title?: string;
-  summary?: { idempotencyKey: string; value: string };
-  workSummary?: { idempotencyKey: string; sections: Partial<WorkSummarySections> };
-  verification?: VerificationSummary;
-};
+/** One save of the editor. A selection alone is a change: it hides blocks of text the save sends. */
+export type SessionEditorSaveInput = SaveSessionEditsInput;
 
 type OpenSessionOptions = { sequence?: readonly string[]; failureMessage?: string; evidenceId?: string };
 /** One request to show an attachment: each selection is a new request, so choosing the same one again shows it again. */
@@ -157,44 +152,14 @@ export const useSessionsStore = defineStore("sessions", () => {
 
   const saveSessionEditsMutation = useMutation({
     mutation: async (input: SessionEditorSaveInput) => {
-      const { client } = useApi();
-      if (input.title) {
-        const result = await client.updateSessionTitle({ sessionId: input.sessionId, title: input.title });
-        if (result.outcome !== "title_updated") {
-          throw new Error(updateFailureMessage(result));
-        }
+      // One request, one outcome: a refusal of any part (409) leaves every part as it was.
+      const result = await useApi().client.saveSessionEdits(input);
+      if (result.outcome !== "session_edits_saved") {
+        throw new Error(updateFailureMessage(result));
       }
-      if (input.summary) {
-        const result = await client.updateSessionSummary({
-          sessionId: input.sessionId,
-          idempotencyKey: input.summary.idempotencyKey,
-          mode: "replace",
-          summary: input.summary.value,
-        });
-        if (result.outcome !== "summary_updated") {
-          throw new Error(updateFailureMessage(result));
-        }
-      }
-      if (input.workSummary) {
-        const result = await client.updateSessionWorkSummary({
-          sessionId: input.sessionId,
-          idempotencyKey: input.workSummary.idempotencyKey,
-          mode: "patch",
-          workSummary: input.workSummary.sections,
-        });
-        if (result.outcome !== "work_summary_updated") {
-          throw new Error(updateFailureMessage(result));
-        }
-      }
-      if (input.verification) {
-        const result = await client.updateSessionVerification(input.sessionId, input.verification);
-        if (result.outcome !== "updated") {
-          throw new Error(updateFailureMessage(result));
-        }
-      }
-      return input.sessionId;
+      return result;
     },
-    onSuccess: async (_sessionId, input) => {
+    onSuccess: async (_result, input) => {
       const invalidations = [
         queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
@@ -426,8 +391,16 @@ export const useSessionsStore = defineStore("sessions", () => {
     linkCandidateSearchTerm.value = "";
   }
 
-  async function saveSessionEdits(input: SessionEditorSaveInput): Promise<void> {
-    await saveSessionEditsMutation.mutateAsync(input);
+  /** The saved answer; its `privateTagWarnings` counts the tags the save stored as text. */
+  async function saveSessionEdits(input: SessionEditorSaveInput) {
+    return await saveSessionEditsMutation.mutateAsync(input);
+  }
+
+  /** Reads a Session again and shows that reading wherever its detail is shown. */
+  async function reloadSession(sessionId: string): Promise<WorkSessionRecord> {
+    const detail = await useApi().client.getSessionDetail(sessionId);
+    queryCache.setQueryData([...queryKeys.sessions.detail, sessionId], detail);
+    return detail.session;
   }
 
   async function linkSessions(input: SessionLinkInput): Promise<LinkSessionsResult> {
@@ -558,6 +531,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     loadSessions,
     retrySessions,
     saveSessionEdits,
+    reloadSession,
     clearSessionFilters,
     openLinkCandidates,
     searchLinkCandidates,

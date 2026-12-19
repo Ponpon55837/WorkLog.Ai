@@ -1688,7 +1688,17 @@
     "partiallyVerifiedNote": "這是完成當時的驗證涵蓋範圍；之後可能已由其他 Session 補驗。",
     "retiredDecisions": "已不在 Session 摘要中的決策",
     "retiredDecisionsHint": "摘要改寫後已不含這些決策，你或 Agent 做過的審核結果保留在這裡。",
-    "retiredDecisionsList": "已不在 Session 摘要中的決策清單"
+    "retiredDecisionsList": "已不在 Session 摘要中的決策清單",
+    "editedElsewhere": "這筆 Session 在你開啟編輯後已被更新，這次沒有儲存任何內容。表單已換成最新內容，你改過的欄位仍是你輸入的文字；確認後再儲存一次。",
+    "editedElsewhereNotRead": "這筆 Session 在你開啟編輯後已被更新，這次沒有儲存任何內容，最新內容也讀取失敗。表單內容仍在；再按一次儲存會重新讀取。",
+    "editedElsewhereSetAside": "這筆 Session 在你開啟編輯後已被更新，這次沒有儲存任何內容。表單已換成最新內容；你改過而別處也改了的欄位顯示最新內容，你輸入的文字列在下方，沒有儲存，需要時請複製回欄位。",
+    "setAsideTitle": "你輸入但沒有儲存的文字",
+    "noVersionToSaveAgainst": "這筆 Session 讀到的資料沒有版本，無法儲存。請重新整理頁面後再開啟編輯。",
+    "privateSelectionRefused": "選取的私密區塊已和欄位內容對不上，這次沒有儲存任何內容。請重新勾選後再儲存。",
+    "privateTagsStoredAsText": "Session 已更新，但有 {count} 個 <private> 標籤以文字存下，內容沒有被遮蔽。要遮蔽請重新編輯並勾選該區塊。",
+    "privateBlocksTitle": "要遮蔽的私密區塊",
+    "privateBlocksHint": "<private> 區塊只有勾選後才會在儲存時遮蔽；沒有勾選的會連同標籤以文字存下。遮蔽後無法還原。",
+    "hidePrivateBlock": "遮蔽「{field}」中的 {text}"
   },
   "sessions": {
     "daySummaryAllPassed": "{total} 筆 · 全部通過",

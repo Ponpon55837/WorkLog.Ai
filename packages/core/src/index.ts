@@ -15,6 +15,7 @@ export * from "./instant.js";
 export * from "./keyset-cursor.js";
 export * from "./knowledge-page-limits.js";
 export * from "./list-search-terms.js";
+export * from "./private-selection.js";
 export * from "./project-data-columns.js";
 export * from "./query-contract.js";
 export * from "./related-work.js";
@@ -509,6 +510,11 @@ export interface WorkSessionRecord {
   title: string;
   summary: string;
   workSummary?: WorkSummarySections;
+  /**
+   * The row's write stamp on this database, where one Session was read by id or key: what a private selection is made
+   * against. It changes on every write of the Session and never returns to an earlier value.
+   */
+  writeRevision?: string;
   redactionCount?: number;
   agentClient?: string;
   /** Model id as reported by the Agent when it chose to; never guessed. */
@@ -761,6 +767,7 @@ export type UpdateSessionTitleResult =
       session: WorkSessionRecord;
       previousTitle: string;
       redactions?: RedactionSummary;
+      privateTagWarnings?: PrivateTagWarnings;
     }
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string };
@@ -1951,6 +1958,8 @@ export interface FinalizeSessionInput {
   title: string;
   summary: string;
   workSummary?: WorkSummaryInputSections;
+  /** Where the call completes a start record in place: the blocks to hide in the fields it sends. */
+  privateSelection?: PrivateSelection;
   externalSessionId?: string;
   /** Exact model id when the Agent knows it; omitted otherwise, never guessed. */
   agentModel?: string;
@@ -2009,7 +2018,13 @@ export interface NextStepsWarnings {
 
 export interface PrivateTagWarnings {
   fields: string[];
+  /**
+   * Opening tags stored as text. A write of new text: those with no closing tag. A write that sends a stored field
+   * whole: every opening tag the stored text holds, paired or not, since only a selected block is hidden.
+   */
   unclosed: number;
+  /** Closing tags stored as text, counted as `unclosed` counts opening ones. */
+  stray?: number;
   message: string;
 }
 
@@ -2113,7 +2128,11 @@ export interface FinalizeRejectedResult {
 }
 
 export type FinalizeSessionResult =
-  FinalizedSessionResult | FinalizeIdempotencyConflictResult | FinalizeRejectedResult | SkippedResult;
+  | FinalizedSessionResult
+  | FinalizeIdempotencyConflictResult
+  | FinalizeRejectedResult
+  | PrivateSelectionRejectedResult
+  | SkippedResult;
 
 export interface VerificationFollowUp {
   required: true;
@@ -2148,6 +2167,7 @@ export interface UpdatedSessionVerificationResult {
   previous?: VerificationSummary;
   unchanged?: boolean;
   redactions?: RedactionSummary;
+  privateTagWarnings?: PrivateTagWarnings;
 }
 
 export interface UpdateSessionMetadataInput {
@@ -2462,6 +2482,7 @@ export interface UpdatedSessionMetadataResult {
   outcome: "updated";
   session: WorkSessionRecord;
   redactions?: RedactionSummary;
+  privateTagWarnings?: PrivateTagWarnings;
   timestampWarnings?: string[];
   changedFileChangesFollowUp?: ChangedFileChangesFollowUp;
   knowledgeWarnings?: string[];
@@ -2471,11 +2492,94 @@ export interface UpdatedSessionMetadataResult {
 export const SESSION_SUMMARY_UPDATE_MODES = ["replace", "append"] as const;
 export type SessionSummaryUpdateMode = (typeof SESSION_SUMMARY_UPDATE_MODES)[number];
 
+/**
+ * A private block the writer selected in the text the field will hold after the write: `start` is the offset of its
+ * opening tag and `end` the offset after its closing tag, in UTF-16 code units. For a list the text is its items
+ * joined by a line break (`listTextOf`). `field` is one of `PRIVATE_SELECTION_FIELDS`; a request for one field may
+ * leave it out (`privateSelectionFieldOf`).
+ */
+export interface PrivateBlockSelection {
+  field?: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * The writer's authority to hide text in a field the write sends whole. Every tag of such a field is read as text; a
+ * block is hidden only where the writer selected it whole, against the revision of the Session the writer read
+ * (`WorkSessionRecord.writeRevision`). Any write of the Session since then, even one that was undone, ends the selection.
+ */
+export interface PrivateSelection {
+  baseVersion: string;
+  blocks: PrivateBlockSelection[];
+}
+
+/** The write was refused whole: nothing of it was stored, and its idempotencyKey is still free. */
+export interface PrivateSelectionRejectedResult {
+  outcome: "private_selection_rejected";
+  sessionId: string;
+  idempotencyKey: string;
+  /**
+   * `stale_version`: the Session was written since the revision the selection names. `not_a_block`: a range is not one
+   * whole block of the text its field would hold, or two ranges of a field overlap or are out of order.
+   * `field_not_written`: a range names a field this write does not send, or no field at all.
+   */
+  reason: "stale_version" | "not_a_block" | "field_not_written";
+  /** The Session's revision as it is now: read it again and select again. */
+  currentVersion: string;
+  message: string;
+}
+
+/** One save of a Session's text from an editor: every part given is stored, or none is. */
+export interface SaveSessionEditsInput {
+  sessionId: string;
+  idempotencyKey: string;
+  title?: string;
+  summary?: string;
+  /** The sections given replace the stored ones; the others stay. */
+  workSummary?: Partial<WorkSummaryInputSections>;
+  verification?: VerificationSummary;
+  /**
+   * The `writeRevision` of the Session the editor showed. Every save is made against it: a Session written since
+   * then is not saved over, whether or not the save selects a block.
+   */
+  baseVersion: string;
+  /** The private blocks the editor's user chose to hide, in the text the fields sent will hold. */
+  privateBlocks?: PrivateBlockSelection[];
+}
+
+/** A save made against a Session that was written since its editor read it. Nothing was stored. */
+export interface SessionEditsStaleResult {
+  outcome: "session_edits_stale";
+  sessionId: string;
+  idempotencyKey: string;
+  /** The Session's `writeRevision` now: read the Session again and make the edit on what it holds. */
+  currentVersion: string;
+  message: string;
+}
+
+export type SaveSessionEditsResult =
+  | {
+      outcome: "session_edits_saved";
+      duplicate: boolean;
+      session: WorkSessionRecord;
+      idempotencyKey: string;
+      /** Markers this save added, by kind. */
+      redactions?: RedactionSummary;
+      privateTagWarnings?: PrivateTagWarnings;
+    }
+  | { outcome: "session_edits_idempotency_conflict"; sessionId: string; idempotencyKey: string; reason: string }
+  | SessionEditsStaleResult
+  | PrivateSelectionRejectedResult
+  | SessionVerificationNotFoundResult
+  | SessionVerificationSkippedResult;
+
 export interface UpdateSessionSummaryInput {
   sessionId: string;
   idempotencyKey: string;
   summary: string;
   mode?: SessionSummaryUpdateMode;
+  privateSelection?: PrivateSelection;
 }
 
 export interface UpdatedSessionSummaryResult {
@@ -2484,9 +2588,13 @@ export interface UpdatedSessionSummaryResult {
   session: WorkSessionRecord;
   idempotencyKey: string;
   mode: SessionSummaryUpdateMode;
-  previousSummary: string;
+  /** Absent on a replay: the update log keeps no text. */
+  previousSummary?: string;
   appliedSummary: string;
+  /** The text this request sent as the operation masks it, on its own; a replay computes the same value again. */
+  maskedRequest: string;
   redactions?: RedactionSummary;
+  privateTagWarnings?: PrivateTagWarnings;
 }
 
 export interface SessionSummaryUpdateIdempotencyConflictResult {
@@ -2517,6 +2625,7 @@ export type UpdateSessionMetadataResult =
 export type UpdateSessionSummaryResult =
   | UpdatedSessionSummaryResult
   | SessionSummaryUpdateIdempotencyConflictResult
+  | PrivateSelectionRejectedResult
   | SessionVerificationNotFoundResult
   | SessionVerificationSkippedResult;
 
@@ -2528,6 +2637,7 @@ export interface UpdateSessionWorkSummaryInput {
   idempotencyKey: string;
   mode?: WorkSummaryUpdateMode;
   workSummary: WorkSummaryInputSections | Partial<WorkSummaryInputSections>;
+  privateSelection?: PrivateSelection;
 }
 
 export interface OutstandingItemSyncSummary {
@@ -2545,7 +2655,10 @@ export interface UpdatedSessionWorkSummaryResult {
   mode: WorkSummaryUpdateMode;
   previousWorkSummary?: WorkSummarySections;
   appliedWorkSummary: WorkSummarySections;
+  /** The sections this request sent as the operation masks them, on their own; a replay computes the same again. */
+  maskedRequest: Partial<WorkSummarySections>;
   redactions?: RedactionSummary;
+  privateTagWarnings?: PrivateTagWarnings;
   outstandingItems?: OutstandingItemSyncSummary;
   nextStepsWarnings?: NextStepsWarnings;
 }
@@ -2560,6 +2673,7 @@ export interface SessionWorkSummaryUpdateIdempotencyConflictResult {
 export type UpdateSessionWorkSummaryResult =
   | UpdatedSessionWorkSummaryResult
   | SessionWorkSummaryUpdateIdempotencyConflictResult
+  | PrivateSelectionRejectedResult
   | SessionVerificationNotFoundResult
   | SessionVerificationSkippedResult;
 
@@ -3862,10 +3976,12 @@ export interface AgentReviewVerdictResult {
   conventionWithdrawn?: true;
 }
 
+export const AGENT_REVIEW_PAGE_REASONS = ["cites_reviewed_session", "queued_for_update"] as const;
+
 export interface AgentReviewKnowledgePage {
   slug: string;
   title: string;
-  reasons: Array<"cites_reviewed_session" | "queued_for_update">;
+  reasons: Array<(typeof AGENT_REVIEW_PAGE_REASONS)[number]>;
 }
 
 export type AgentReviewPageState = "pending" | "updated" | "checked" | "unchanged";
@@ -4260,7 +4376,10 @@ export interface SessionAgentReadQuery {
   linksCursor?: string;
 }
 export interface AgentSessionRevision {
+  /** A hash of what the read holds: equal while the content is. */
   revision: string;
+  /** What a write to the Session is made against (`WorkSessionRecord.writeRevision`), on every read of it. */
+  writeRevision?: string;
 }
 export interface SessionProjectionResult {
   outcome: "session_detail";
@@ -4298,7 +4417,7 @@ export interface SessionProjectionResult {
 }
 export interface SessionUnchangedResult {
   outcome: "session_unchanged";
-  session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "voided"> & AgentSessionRevision;
+  session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "voided" | "writeRevision"> & AgentSessionRevision;
 }
 export type SessionAgentReadResult =
   SessionDetailQueryResult | SessionProjectionResult | SessionUnchangedResult | SessionLinkPageResult;
