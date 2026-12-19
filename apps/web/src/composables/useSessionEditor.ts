@@ -20,6 +20,7 @@ import {
   type SessionEditorSetAside,
 } from "../stores/session-editor";
 import { useSessionsStore, type SessionEditorSaveInput } from "../stores/sessions";
+import { distinguishingExcerpts } from "../utils/distinguishing-excerpts";
 import { errorMessage } from "../utils/format";
 import { workSummarySectionLabels } from "../utils/labels";
 import { t } from "../i18n";
@@ -45,6 +46,8 @@ export type PrivateBlockChoice = PrivateBlockSelection & {
   key: string;
   label: string;
   text: string;
+  /** What the list shows of `text`: the shortest window that tells it from the other blocks (a narrow list cuts the rest). */
+  shown: string;
 };
 
 /** The text each field of the form will hold once saved, by the field's name: the text a selected block counts in. */
@@ -73,7 +76,7 @@ function fieldTexts(form: SessionEditorForm): Array<{ field: PrivateSelectionFie
 
 /** Every whole private block in the form (core/private-selection finds them, as the server checks them). */
 function privateBlockChoices(form: SessionEditorForm): PrivateBlockChoice[] {
-  return fieldTexts(form).flatMap(({ field, label, text }) =>
+  const found = fieldTexts(form).flatMap(({ field, label, text }) =>
     privateBlocksOf(text).map(({ start, end }) => ({
       field,
       start,
@@ -83,6 +86,8 @@ function privateBlockChoices(form: SessionEditorForm): PrivateBlockChoice[] {
       text: text.slice(start, end),
     })),
   );
+  const shown = distinguishingExcerpts(found.map((block) => block.text));
+  return found.map((block, index) => ({ ...block, shown: shown[index]! }));
 }
 
 /** Every text of the form, by where it is kept and the label its field shows. */

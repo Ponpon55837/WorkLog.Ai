@@ -112,8 +112,8 @@ function choosePrivateBlock(key: string, chosen: boolean): void {
             :label="t('session.hidePrivateBlock', { field: block.label, text: block.text })"
             @update:model-value="choosePrivateBlock(block.key, $event)"
           />
-          <span>{{ block.label }}</span>
-          <code :title="block.text">{{ block.text }}</code>
+          <span class="session-editor__private-field">{{ block.label }}</span>
+          <code :title="block.text">{{ block.shown }}</code>
         </label>
       </UiFlash>
     </form>
@@ -139,10 +139,16 @@ function choosePrivateBlock(key: string, chosen: boolean): void {
   min-width: 0;
 }
 
-.session-editor__private-choice code {
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* The field's name never breaks; the text beside it is already the window that tells its block from the others, so it
+   wraps whole and is never cut again by the width. */
+.session-editor__private-field {
+  flex: none;
   white-space: nowrap;
+}
+
+.session-editor__private-choice code {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .session-editor__set-aside p {
