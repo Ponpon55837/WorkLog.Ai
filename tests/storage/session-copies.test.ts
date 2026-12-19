@@ -377,6 +377,104 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     w.store.close();
   });
 
+  // #675 round 4 (rt-675-impl-r3 M-1): closing an item leaves its position, so a closed row of the same words can lie
+  // before the open one. The k-th-by-position pairing must rank closed rows last (`openFirst`), in the sync and in P.
+  const closedBeforeOpen = (w: ReturnType<typeof world>, key: string, text: string, summary: string) => {
+    const s = w.complete(key, { summary, workSummary: { nextSteps: [text, "zeta", text] } });
+    // The list drops one of the words and moves the other to index 3: the first row is kept and moves to position 3,
+    // the third closes and stays at position 2.
+    const moved = resend(w, s, `${key}-u1`, "replace", {
+      ...s.workSummary,
+      decisions: [],
+      nextSteps: ["y0", "y1", "y2", text],
+    });
+    expect(moved.outcome).toBe("work_summary_updated");
+    const found = items(w).filter((row) => row.text === text);
+    expect(found.map((row) => [row.position, row.status])).toEqual([
+      [2, "not_needed"],
+      [3, "pending"],
+    ]);
+    return { s, open: found[1]!, closed: found[0]! };
+  };
+
+  it("ATK-1b: a list re-sent as it was read leaves the pending item pending, on the same row", () => {
+    const w = world();
+    const { s, open, closed } = closedBeforeOpen(w, "ob", "X", "Sum.");
+    const again = resend(w, w.store.getSessionById(s.id) as Any, "ob-u2", "replace", {
+      ...s.workSummary,
+      decisions: [],
+    });
+    expect(again.outcome).toBe("work_summary_updated");
+    const rows3 = items(w).filter((row) => row.text === "X");
+    expect(rows3.map((row) => [row.id, row.status])).toEqual([
+      [closed.id, "not_needed"],
+      [open.id, "pending"],
+    ]);
+    w.store.close();
+  });
+
+  it("ATK-1: the row of the field's item keeps its text, the closed row of the same words is the copy, and a re-send keeps it pending", () => {
+    const w = world();
+    const X = `rotate ${P("OF")}`;
+    const { s, open, closed } = closedBeforeOpen(w, "oa", X, `Sum ${P("OF")}.`);
+    const hidden = hideSummaryBlock(w, s.id);
+    const after = items(w);
+    expect(after.find((row) => row.id === open.id)!.text).toBe(X);
+    expect(after.find((row) => row.id === closed.id)!.text).toBe(`rotate ${MARK}`);
+    const again = resend(w, hidden, "oa-u2", "replace", { ...hidden.workSummary, decisions: [] });
+    expect(again.outcome).toBe("work_summary_updated");
+    expect(
+      items(w)
+        .filter((row) => row.text === X)
+        .map((row) => [row.id, row.status]),
+    ).toEqual([[open.id, "pending"]]);
+    expect(items(w).find((row) => row.id === closed.id)).toMatchObject({
+      text: `rotate ${MARK}`,
+      status: "not_needed",
+    });
+    w.store.close();
+  });
+
+  it("a retired decision of the same words as a live one is the copy: only it is hidden", () => {
+    const w = world();
+    const X = `use ${P("RD")}`;
+    let s = w.complete("rd", {
+      summary: `Sum ${P("RD")}.`,
+      workSummary: {
+        decisions: [
+          { text: X, origin: "agent_autonomous" },
+          { text: X, origin: "agent_autonomous" },
+        ],
+      },
+    });
+    for (const d of (w.store.listSessionDecisions({ status: "all" } as never) as Any).items) {
+      const reviewed = w.store.reviewSessionDecision({
+        decisionId: d.id,
+        projectRoot: w.root,
+        reviewStatus: "confirmed",
+      });
+      expect((reviewed as Any).outcome).toBe("session_decision_reviewed");
+    }
+    s = w.store.getSessionById(s.id) as Any;
+    // One of the two retires (both carry a verdict); the retired row is placed after every live position.
+    let step = resend(w, s, "rd-u1", "patch", { decisions: [{ text: X, origin: "agent_autonomous" }] });
+    expect(step.outcome).toBe("work_summary_updated");
+    s = w.store.getSessionById(s.id) as Any;
+    step = resend(w, s, "rd-u2", "patch", {
+      decisions: ["z0", "z1", X].map((text) => ({ text, origin: "agent_autonomous" })),
+    });
+    expect(step.outcome).toBe("work_summary_updated");
+    const before = decisions(w).filter((row) => row.text === X);
+    expect(before.map((row) => row.retired_at === null)).toEqual([true, false]);
+    hideSummaryBlock(w, s.id);
+    const after = decisions(w).filter((row) => row.id === before[0]!.id || row.id === before[1]!.id);
+    expect(after.map((row) => [row.id, row.text])).toEqual([
+      [before[0]!.id, X],
+      [before[1]!.id, `use ${MARK}`],
+    ]);
+    w.store.close();
+  });
+
   it("a decision the field holds keeps its text, and a copy in its review_reason is hidden", () => {
     const w = world();
     let s = w.complete("rr", {

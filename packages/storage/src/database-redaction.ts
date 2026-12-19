@@ -5,7 +5,7 @@ import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
 import { acquireMaintenanceLock } from "./database-initialization.js";
-import { pairSameWords } from "./outstanding-item-matching.js";
+import { openFirst, pairSameWords } from "./outstanding-item-matching.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { projectedDecisionIds } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -261,7 +261,7 @@ function sessionCopyReads(database: DatabaseSync): SessionCopyRead[] {
       fields,
       ...(list ? { list } : {}),
       select: database.prepare(
-        `SELECT rowid AS __rowid__${kind}${list ? `, ${list.join(", ")}` : ""}${table in PROJECTED_FROM ? ", id, position" : ""}, ${fields.join(", ")} FROM ${table} WHERE ${condition}${order}`,
+        `SELECT rowid AS __rowid__${kind}${list ? `, ${list.join(", ")}` : ""}${table === "outstanding_items" ? ", id, position, status" : table in PROJECTED_FROM ? ", id, position" : ""}, ${fields.join(", ")} FROM ${table} WHERE ${condition}${order}`,
       ),
       update: new Map(),
     });
@@ -372,9 +372,16 @@ function projectedRows(
     table === "session_decisions"
       ? projectedDecisionIds(database, sessionId, texts)
       : new Set(
-          pairSameWords(texts, rows as unknown as Array<{ id: string; position: number; text: string }>).flatMap(
-            (row) => (row ? [row.id] : []),
-          ),
+          pairSameWords(
+            texts,
+            rows.map((row) => ({
+              id: String(row.id),
+              position: Number(row.position),
+              text: String(row.text),
+              status: String(row.status),
+            })),
+            openFirst,
+          ).flatMap((row) => (row ? [row.id] : [])),
         );
   return new Set(rows.filter((row) => ids.has(row.id as string)));
 }

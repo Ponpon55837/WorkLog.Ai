@@ -44,7 +44,7 @@ import {
   type RelatedPendingCandidate,
 } from "./outstanding-item-relevance.js";
 import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
-import { pairRewordedItems, pairSameWords } from "./outstanding-item-matching.js";
+import { openFirst, pairRewordedItems, pairSameWords } from "./outstanding-item-matching.js";
 import { normalizePath, parseQueryWords } from "./search-text.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
@@ -840,7 +840,7 @@ export class OutstandingItemService {
     const unmatched: Array<{ index: number; text: string }> = [];
     // Hiding is not rewording: the row keeps its id and its status whatever that is, and takes the stored text.
     const hide = this.db.prepare("UPDATE outstanding_items SET text = ? WHERE id = ?");
-    const pairs = pairSameWords(asSent, existing);
+    const pairs = pairSameWords(asSent, existing, openFirst);
     asSent.forEach((text, position) => {
       const previous = pairs[position];
       if (previous) {
