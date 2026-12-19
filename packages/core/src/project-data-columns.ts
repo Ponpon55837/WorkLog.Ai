@@ -390,7 +390,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
 
 /** Columns of a project data table that belong to this machine: never exported, and an import never overwrites them. */
 export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  sessions: ["receipt_revision", "walk_seq"],
+  sessions: ["change_seq", "receipt_revision", "walk_seq"],
   knowledge: ["change_seq", "walk_seq"],
   evidence: ["walk_seq"],
   session_links: ["walk_seq"],

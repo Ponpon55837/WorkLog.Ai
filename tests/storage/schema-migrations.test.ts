@@ -196,6 +196,11 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (65, 'request-list-walk', 'fixture')",
   ).run();
+  // Migration 67 gives `sessions` a write stamp and rebuilds its stamp triggers, which these partial fixtures lack; its
+  // own test covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (67, 'session-change-seq', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

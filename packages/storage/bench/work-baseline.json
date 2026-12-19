@@ -65,6 +65,14 @@
       },
       "issue": "#659",
       "reason": "The hash of the seeded read-paths data and its Session count, recorded with the cold definition (#659 帳本卡)"
+    },
+    {
+      "to": {
+        "fixture": "a8788c7c5935773ee75d24c76a8a971b",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
     }
   ],
   "getContext (large report source request)": [
@@ -381,6 +389,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "result": "7d0c6f8f2251a9179f2cd47cc83ecec1"
+      },
+      "issue": "#659",
+      "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
     }
   ],
   "exportReportPresentation (snapshot and Markdown)": [
@@ -504,6 +519,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "result": "f1f7b34bd30f48079e2b29811d607426"
+      },
+      "issue": "#659",
+      "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
     }
   ],
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": [
@@ -642,6 +664,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "455a3aa321740cdd15ef0b675b8e81c9"
+      },
+      "issue": "#659",
+      "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
     }
   ],
   "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": [
@@ -680,6 +709,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "c606c3094a78de49d0ce81f6aad0c671"
+      },
+      "issue": "#659",
+      "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
     }
   ],
   "getSessionProjection (completion, 200 nodes omitted)": [
@@ -718,6 +754,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "e171d8579c9e41fa4168bb9f683426de"
+      },
+      "issue": "#659",
+      "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
     }
   ],
   "getSessionProjection (handoff, 200 nodes omitted)": [
@@ -756,6 +799,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "101d0a19cf18728deca44582757d4e45"
+      },
+      "issue": "#659",
+      "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
     }
   ],
   "getSessionProjection (selected native source)": [
@@ -794,6 +844,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "9cb686d0e1150656a0c5b0f8b6fe7923"
+      },
+      "issue": "#659",
+      "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
     }
   ],
   "listSessionsPage (default)": [
@@ -2706,6 +2763,15 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "rows": 32763,
+        "bytes": 2362593,
+        "vmSteps": 3429967
+      },
+      "issue": "#659",
+      "reason": "migration 67 adds sessions.change_seq, measured per statement (Node 26.14.0): SELECT version FROM schema_migrations, 3 reads of one more row (rows +3, bytes +24); PRAGMA table_info(sessions), 1 read of one more column (rows +1, bytes +42); PRAGMA quick_check over 5,000 Sessions of one more column (vmSteps +10038, about 2 per Session)"
     }
   ],
   "searchKnowledge (staleness)": [

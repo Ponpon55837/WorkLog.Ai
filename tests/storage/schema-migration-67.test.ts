@@ -1,0 +1,211 @@
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
+import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
+import {
+  applySchemaMigrations,
+  restoreStoredTimeTriggers,
+  schemaMigrationSql,
+  storedTimesPending,
+  stampedTableSql,
+} from "../../packages/storage/src/schema-migrations.js";
+import { counterOf, insertVoidAudit, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+
+// Migration 67 gives `sessions` the write stamp `change_seq` and makes `void_audit` stamp the Session it targets. Every
+// test starts from a database that really is at schema 66 (the base schema and migrations 1 to 66, 67 held back) and
+// holds rows: an `ADD COLUMN ... NOT NULL` passes on an empty table and fails on one with rows.
+
+const databases: DatabaseSync[] = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) db.close();
+});
+
+function schema66(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  databases.push(db);
+  db.exec(DATABASE_SCHEMA);
+  db.exec(`CREATE TABLE schema_migrations (
+    version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL
+  ); INSERT INTO schema_migrations VALUES (67, 'held back', '')`);
+  applySchemaMigrations(db, { timeHashes: null });
+  restoreStoredTimeTriggers(db, { timeHashes: null });
+  db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
+  return db;
+}
+
+/** Schema 66 with rows, some of them written after the first so that the Sessions carry different `walk_seq`. */
+function world66(): DatabaseSync {
+  const db = schema66();
+  seedSessionStampWorld(db);
+  db.exec("UPDATE sessions SET title = 'Edited' WHERE id = 's2'");
+  return db;
+}
+
+function upgrade(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  applySchemaMigrations(db, { timeHashes: null });
+  db.exec("COMMIT");
+}
+
+/** Every schema object by name, its text with whitespace collapsed (a dropped column leaves different spacing). */
+function schemaOf(db: DatabaseSync): Map<string, string> {
+  const rows = db
+    .prepare("SELECT type, name, sql FROM sqlite_master WHERE name <> 'schema_migrations' AND sql IS NOT NULL")
+    .all() as Array<{ type: string; name: string; sql: string }>;
+  return new Map(rows.map(({ type, name, sql }) => [`${type} ${name}`, sql.replace(/\s+/g, " ").trim()]));
+}
+
+const rowsOf = (db: DatabaseSync, sql: string) => db.prepare(sql).all() as Array<Record<string, unknown>>;
+const triggerNames = (db: DatabaseSync, table: string) =>
+  rowsOf(db, `SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = '${table}' ORDER BY name`).map(
+    ({ name }) => String(name),
+  );
+
+describe("migration 67 on a database with rows", () => {
+  it("leaves every Session column, the counter, the marks and the void records as they were, and starts change_seq at 0", () => {
+    const db = world66();
+    const read = () => ({
+      sessions: rowsOf(db, "SELECT * FROM sessions ORDER BY id"),
+      voidAudit: rowsOf(db, "SELECT * FROM void_audit ORDER BY id"),
+      counter: counterOf(db),
+      search: rowsOf(db, "SELECT * FROM search_dirty ORDER BY doc_type, doc_id"),
+      related: rowsOf(db, "SELECT * FROM related_work_dirty ORDER BY session_id"),
+    });
+    const before = read();
+    expect(before.sessions).toHaveLength(3);
+    expect(before.search.length).toBeGreaterThan(0);
+    expect(before.related.length).toBeGreaterThan(0);
+    expect(new Set(before.sessions.map((row) => row.walk_seq)).size).toBe(3);
+
+    upgrade(db);
+    const after = read();
+    expect(after.sessions).toEqual(before.sessions.map((row) => ({ ...row, change_seq: 0 })));
+    expect({ ...after, sessions: before.sessions }).toEqual(before);
+  });
+
+  it("writes the same SQL before and after it has run, so an interrupted upgrade is recognised", () => {
+    const db = world66();
+    const first = schemaMigrationSql(67, db);
+    upgrade(db);
+    expect(first).toBeTruthy();
+    expect(schemaMigrationSql(67, db)).toBe(first);
+  });
+
+  it("replaces the three data-revision triggers of void_audit by the three stamp triggers", () => {
+    const db = world66();
+    expect(triggerNames(db, "void_audit").filter((name) => name.startsWith("trg_data_revision_"))).toHaveLength(3);
+    upgrade(db);
+    expect(triggerNames(db, "void_audit").filter((name) => !name.startsWith("trg_instant_"))).toEqual([
+      "trg_stamp_void_audit_delete",
+      "trg_stamp_void_audit_insert",
+      "trg_stamp_void_audit_update",
+    ]);
+  });
+
+  it("keeps the stored-time triggers of sessions as they were", () => {
+    const db = world66();
+    const instants = () =>
+      rowsOf(
+        db,
+        "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_%' ORDER BY name",
+      );
+    const before = instants();
+    expect(before.length).toBeGreaterThan(0);
+    upgrade(db);
+    expect(storedTimesPending(db)).toBe(false);
+    const after = instants();
+    expect(after.map(({ name }) => name)).toEqual(before.map(({ name }) => name));
+    // The AFTER UPDATE one carries the business-write condition now; no other text changed.
+    const changed = after.filter(({ sql }, index) => sql !== before[index]!.sql).map(({ name }) => String(name));
+    expect(changed.every((name) => name.startsWith("trg_instant_sessions_"))).toBe(true);
+  });
+
+  it("stamps the Session the first write after the upgrade targets, whatever else it holds", () => {
+    const db = world66();
+    upgrade(db);
+    insertVoidAudit(db, "a3", "session", "s3", "s3");
+    expect(rowsOf(db, "SELECT id, change_seq FROM sessions ORDER BY id")).toEqual([
+      { id: "s1", change_seq: 0 },
+      { id: "s2", change_seq: 0 },
+      { id: "s3", change_seq: counterOf(db) },
+    ]);
+  });
+
+  it("refuses a write of change_seq with a business column, on every business column, by the guard's own message", () => {
+    const db = world66();
+    upgrade(db);
+    const columns = rowsOf(db, "PRAGMA table_info(sessions)")
+      .map(({ name }) => String(name))
+      .filter((name) => name !== "walk_seq" && name !== "change_seq");
+    expect(columns.length).toBeGreaterThan(10);
+    for (const column of columns) {
+      // Another value in the column (a number moves by one, a text takes a suffix, NULL becomes text): the update is a
+      // business write by comparison, so only the guard of a stamp written alone may refuse it.
+      const other = `CASE WHEN ${column} IS NULL THEN 'x' WHEN typeof(${column}) = 'integer' THEN ${column} + 1 ELSE ${column} || 'x' END`;
+      const sql = `UPDATE sessions SET change_seq = ${counterOf(db)}, ${column} = ${other} WHERE id = 's1'`;
+      expect(() => db.exec(sql), column).toThrow(/a stamp is written alone/);
+    }
+    expect(() => db.exec("UPDATE sessions SET change_seq = 999 WHERE id = 's1'")).toThrow(
+      /change_seq is assigned by the database/,
+    );
+    expect(() =>
+      db.exec(`INSERT INTO sessions (id, project_id, idempotency_key, title, summary, completed_at, status, created_at, change_seq)
+        VALUES ('s9', 'p1', 'key-s9', 'T', 'S', '2026-02-01T00:00:00.000Z', 'finalized', '2026-02-01T00:00:00.000Z', 5)`),
+    ).toThrow(/assigned by the database/);
+  });
+
+  it("is a fixed point of its own generator: a later migration given the full list rebuilds the same triggers", () => {
+    const db = world66();
+    upgrade(db);
+    const before = schemaOf(db);
+    db.exec("BEGIN IMMEDIATE");
+    db.exec(
+      stampedTableSql(db, {
+        table: "sessions",
+        stamps: ["walk_seq", "change_seq"],
+        previous: ["walk_seq", "change_seq"],
+      }),
+    );
+    db.exec("COMMIT");
+    expect(schemaOf(db)).toEqual(before);
+  });
+
+  it("is a stamp of D(s): a record that targets one Session and is held by another stamps the target when it goes", () => {
+    const db = world66();
+    upgrade(db);
+    // The hostile row: target `s3`, held by `s1`. Deleting `s1` for good deletes the row (`DELETE FROM void_audit WHERE
+    // session_id = ?`), which changes what is recorded about `s3` and must move its stamp.
+    insertVoidAudit(db, "a3", "session", "s3", "s1");
+    const before = (db.prepare("SELECT change_seq FROM sessions WHERE id = 's3'").get() as { change_seq: number })
+      .change_seq;
+    db.prepare("DELETE FROM void_audit WHERE session_id = 's1'").run();
+    const after = (db.prepare("SELECT change_seq FROM sessions WHERE id = 's3'").get() as { change_seq: number })
+      .change_seq;
+    expect(after).toBeGreaterThan(before);
+    expect(after).toBe(counterOf(db));
+  });
+});
+
+describe("undoing migration 67", () => {
+  it("gives a schema equal to the real schema 66, and keeps the rows", () => {
+    const real = world66();
+    const undone = new DatabaseSync(":memory:");
+    databases.push(undone);
+    initializeWorkIntelligenceDatabase(undone, ":memory:");
+    seedSessionStampWorld(undone);
+    undone.exec("UPDATE sessions SET title = 'Edited' WHERE id = 's2'");
+    const sessions = rowsOf(undone, "SELECT * FROM sessions ORDER BY id").map(({ change_seq, ...row }) => {
+      expect(change_seq).toBeTypeOf("number");
+      return row;
+    });
+    undoMigrationsAfter(undone, 66);
+
+    const wanted = schemaOf(real);
+    const actual = schemaOf(undone);
+    expect([...actual.keys()].sort()).toEqual([...wanted.keys()].sort());
+    for (const [name, sql] of wanted) expect(actual.get(name), name).toBe(sql);
+    expect(rowsOf(undone, "SELECT * FROM sessions ORDER BY id")).toEqual(sessions);
+  });
+});

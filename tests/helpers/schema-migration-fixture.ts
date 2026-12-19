@@ -1,6 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
-import { applySchemaMigrations, schemaMigrationSql } from "../../packages/storage/src/schema-migrations.js";
+import {
+  applySchemaMigrations,
+  schemaMigrationSql,
+  stampedTableSql,
+} from "../../packages/storage/src/schema-migrations.js";
 import { migrationsAfter } from "./schema-versions.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
@@ -59,6 +63,19 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.exec(`DROP TRIGGER trg_outstanding_cleanup_event_scope;
     ALTER TABLE outstanding_cleanup_proposals DROP COLUMN kind;
     ${original}`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
+  if (version === 67) {
+    // The inverse of the migration, from the same generator with its two lists exchanged: the generic path below would
+    // generate migration 55's text on a database whose `sessions` triggers it has already dropped, and so lose their
+    // business-write conditions. The `void_audit` triggers return to migration 31's text.
+    db.exec(`DROP TRIGGER trg_stamp_void_audit_insert;
+    DROP TRIGGER trg_stamp_void_audit_update;
+    DROP TRIGGER trg_stamp_void_audit_delete;
+    ${["insert", "update", "delete"].map((operation) => earlierDefinitionSql(db, version, "TRIGGER", `trg_data_revision_void_audit_${operation}`)).join("\n")}
+    ${stampedTableSql(db, { table: "sessions", stamps: ["walk_seq"], previous: ["walk_seq", "change_seq"] })}
+    ALTER TABLE sessions DROP COLUMN change_seq;`);
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

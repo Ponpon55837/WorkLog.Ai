@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applySchemaMigrations, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copySample } from "../helpers/sample-copy.js";
+import { changeSeqs, counterOf, insertVoidAudit, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
 
 // An update of a stamped table is either a stamp event (it writes stamp columns only) or a business event (it writes
@@ -12,7 +13,7 @@ import { expectStampInvariant } from "../helpers/stamp-invariant.js";
 
 /** Every stamped table and its stamps. */
 const STAMPED: Readonly<Record<string, readonly string[]>> = {
-  sessions: ["walk_seq"],
+  sessions: ["walk_seq", "change_seq"],
   knowledge: ["walk_seq", "change_seq"],
   knowledge_candidates: ["walk_seq"],
   agent_review_request_items: ["walk_seq"],
@@ -309,5 +310,127 @@ describe("the walk_seq backfill (migration 55)", () => {
     expect(before.related.length).toBeGreaterThan(0);
     expect(after).toEqual(before);
     expectStampInvariant(db, "after migration 55");
+  });
+});
+
+describe("the stamp lists", () => {
+  it("name, for every table, exactly the stamp columns it has", () => {
+    const store = new WorkIntelligenceStore(":memory:");
+    stores.push(store);
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .all() as Array<{ name: string }>;
+    const actual = Object.fromEntries(
+      tables
+        .map(({ name }) => [
+          name,
+          columnsOf(db, name)
+            .filter((column) => ["walk_seq", "change_seq"].includes(column))
+            .sort(),
+        ])
+        .filter(([, stamps]) => stamps!.length > 0),
+    );
+    expect(actual).toEqual(
+      Object.fromEntries(Object.entries(STAMPED).map(([table, stamps]) => [table, [...stamps].sort()])),
+    );
+  });
+});
+
+// A Session's `change_seq` is the counter at the last write of D(s): its row and every `void_audit` row that targets
+// it. Each row event of the second kind moves the counter once and then stamps the Session it targeted before or after
+// the event (migration 67). The probes run on the latest schema, so a later migration that rebuilds `void_audit` or
+// stamps it through the generator cannot lose them unseen.
+describe("void_audit stamps the Session it targets", () => {
+  function world() {
+    const store = new WorkIntelligenceStore(":memory:");
+    stores.push(store);
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    seedSessionStampWorld(db);
+    return db;
+  }
+  /** What one row event did: the counter's move, the Sessions it stamped and the Session marks it left. */
+  function event(db: DatabaseSync, statement: () => void) {
+    const stamps = changeSeqs(db);
+    clearMarks(db);
+    const before = counter(db);
+    statement();
+    const after = changeSeqs(db);
+    return {
+      moved: counter(db) - before,
+      stamped: Object.keys(after).filter((id) => after[id] !== stamps[id]),
+      value: counter(db),
+      after,
+      marks: marks(db, "sessions"),
+    };
+  }
+
+  it("stamps the new target on insert, once, though the Session was the last row written", () => {
+    const db = world();
+    db.prepare(touch("sessions")).run("s2");
+    expect(changeSeqs(db).s2).toBe(counter(db));
+    const result = event(db, () => insertVoidAudit(db, "a3", "session", "s2", "s2"));
+    expect(result).toMatchObject({ moved: 1, stamped: ["s2"], marks: 0 });
+    expect(result.after.s2).toBe(result.value);
+  });
+
+  it("stamps the new and the old target on update, and the target alone on a change of the reason", () => {
+    const db = world();
+    const moved = event(db, () =>
+      db.prepare("UPDATE void_audit SET target_id = 's2', session_id = 's2' WHERE id = 'a1'").run(),
+    );
+    expect(moved).toMatchObject({ moved: 1, stamped: ["s1", "s2"], marks: 0 });
+    expect(moved.after.s1).toBe(moved.value);
+    expect(moved.after.s2).toBe(moved.value);
+    const redacted = event(db, () => db.prepare("UPDATE void_audit SET reason = NULL WHERE id = 'a1'").run());
+    expect(redacted).toMatchObject({ moved: 1, stamped: ["s2"], marks: 0 });
+    expect(redacted.after.s2).toBe(redacted.value);
+  });
+
+  it("stamps the old target on delete", () => {
+    const db = world();
+    const result = event(db, () => db.prepare("DELETE FROM void_audit WHERE id = 'a1'").run());
+    expect(result).toMatchObject({ moved: 1, stamped: ["s1"], marks: 0 });
+    expect(result.after.s1).toBe(result.value);
+  });
+
+  it("moves the counter and stamps no Session for a record whose target is Evidence", () => {
+    const db = world();
+    const inserted = event(db, () => insertVoidAudit(db, "a3", "evidence", "e2", "s2"));
+    expect(inserted).toMatchObject({ moved: 1, stamped: [] });
+    const updated = event(db, () => db.prepare("UPDATE void_audit SET reason = NULL WHERE id = 'a3'").run());
+    expect(updated).toMatchObject({ moved: 1, stamped: [] });
+    const deleted = event(db, () => db.prepare("DELETE FROM void_audit WHERE id = 'a3'").run());
+    expect(deleted).toMatchObject({ moved: 1, stamped: [] });
+  });
+
+  it("stamps the Session a row targets even when the row names another Session (a hostile file's row)", () => {
+    const db = world();
+    // Target `s3`, held by `s1`: deleting `s1` for good deletes the row, which changes what is recorded about `s3`.
+    insertVoidAudit(db, "a3", "session", "s3", "s1");
+    const result = event(db, () => db.prepare("DELETE FROM void_audit WHERE session_id = 's1'").run());
+    expect(result.stamped).toContain("s3");
+    expect(result.after.s3).toBeGreaterThan(0);
+  });
+
+  it("is equal to the counter after each row event of a statement and at most it after the statement", () => {
+    const db = world();
+    insertVoidAudit(db, "a3", "session", "s2", "s2");
+    const before = changeSeqs(db);
+    const result = event(db, () => db.prepare("DELETE FROM void_audit WHERE target_type = 'session'").run());
+    expect(result.moved).toBe(2);
+    expect(result.stamped).toEqual(["s1", "s2"]);
+    for (const id of ["s1", "s2"]) expect(result.after[id]).toBeGreaterThan(before[id]!);
+    expect(Math.max(result.after.s1!, result.after.s2!)).toBe(result.value);
+  });
+
+  it("leaves the counter and every stamp as they were when the write is rolled back", () => {
+    const db = world();
+    const before = { stamps: changeSeqs(db), counter: counterOf(db) };
+    db.exec("BEGIN");
+    insertVoidAudit(db, "a3", "session", "s2", "s2");
+    db.prepare("UPDATE void_audit SET target_id = 's3', session_id = 's3' WHERE id = 'a1'").run();
+    db.exec("ROLLBACK");
+    expect({ stamps: changeSeqs(db), counter: counterOf(db) }).toEqual(before);
   });
 });

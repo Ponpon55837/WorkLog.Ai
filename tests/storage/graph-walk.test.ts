@@ -669,6 +669,8 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
     const before = Object.fromEntries(
       ["knowledge", "sessions", "projects", "evidence"].map((table) => [table, rows(f.db, table)]),
     );
+    // Migration 67 gives every existing Session the write stamp's start value, 0 (no backfill).
+    before.sessions = before.sessions!.map((row) => ({ ...row, change_seq: 0 }));
     f.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(f.db, { timeHashes: null });
     f.db.exec("COMMIT");
