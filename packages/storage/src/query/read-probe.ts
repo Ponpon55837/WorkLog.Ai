@@ -67,6 +67,8 @@ export interface ReadProbeTotals {
    * mode reads the FTS5 segment count of each). A connection closed inside the probe is listed but can no longer be read.
    */
   writers: DatabaseSync[];
+  /** The connections the probe saw prepare a statement, each once (for `connectionMark`'s judgment of which are new). */
+  used: DatabaseSync[];
 }
 
 /** Thrown when a probe ends with work it could not count (`ReadProbeTotals.uncounted`). */
@@ -543,6 +545,7 @@ function emptyTotals(): ReadProbeTotals {
     forSql: (sql) => bySql.get(probeSqlKey(sql)),
     uncounted: [],
     writers: [],
+    used: [],
   };
   if (vmStepsAvailable()) totals.vmSteps = 0;
   else if (process.env.WI_REQUIRE_VM_STEPS === "1")
@@ -709,7 +712,9 @@ function changeLedger(probe: Probe, prepareOn: (db: DatabaseSync, sql: string) =
   });
   return {
     see(db: DatabaseSync): void {
-      if (!started.has(db)) started.set(db, read(db));
+      if (started.has(db)) return;
+      started.set(db, read(db));
+      totals.used.push(db);
     },
     end(): void {
       closers.forEach((key, index) => {
@@ -734,6 +739,38 @@ function finishProbe(probe: Probe, ledger: { end(): void }, restore: () => void)
 
 function endProbe(totals: ReadProbeTotals): void {
   if (totals.uncounted.length > 0) throw new ReadProbeUncountedError(totals.uncounted);
+}
+
+/*
+ * Which connections are new (the cold check's cap on the identity statement, `bench/lib/work-baseline.mjs`). A
+ * connection prepares a statement in the very call that opens it (`connect`'s settings), so the first prepare of a
+ * connection dates its opening: once `trackConnections` is on, each connection is numbered by its first prepare, and
+ * `connectionMark()` is the number so far. A connection first prepared on after a mark is one opened after it; one not
+ * numbered at all (opened before tracking began) is old. Cost: one WeakMap lookup per prepare.
+ */
+const firstPrepared = new WeakMap<DatabaseSync, number>();
+let connectionCount = 0;
+let tracking = false;
+
+/** @internal test-only. Starts numbering connections by their first prepare, for the rest of the process (idempotent). */
+export function trackConnections(): void {
+  if (tracking) return;
+  tracking = true;
+  const prototype = sqlitePrototypes().database;
+  const original = prototype.prepare;
+  prototype.prepare = function (this: DatabaseSync, sql: string) {
+    if (!firstPrepared.has(this)) firstPrepared.set(this, (connectionCount += 1));
+    return original.call(this, sql);
+  } as DatabaseSync["prepare"];
+}
+
+/**
+ * @internal test-only. A judgment of which connections are opened after this call: true for a connection whose first
+ * prepare comes later (`trackConnections` must be on, or no connection is new).
+ */
+export function connectionMark(): (db: DatabaseSync) => boolean {
+  const mark = connectionCount;
+  return (db) => (firstPrepared.get(db) ?? 0) > mark;
 }
 
 /**

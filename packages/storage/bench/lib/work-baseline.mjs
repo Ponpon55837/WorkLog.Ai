@@ -32,16 +32,17 @@ import { resultHash } from "./work-result.mjs";
  * @typedef {import("./work-gates.mjs").Fixture} Fixture
  * @typedef {import("./work-gates.mjs").Tolerance} Tolerance
  * @typedef {{ executions: number, rows: number, bytes: number, vmSteps?: number }} IdentityWork the work of the statement that reads a connection's identity
- * @typedef {WorkValues & { result: string, identity?: IdentityWork }} CaseWork one case's measured work, with the hash of what it returned, and, where `identitySql` was given and the run executed it, the work of that statement (already inside the values)
+ * @typedef {WorkValues & { result: string, identity?: IdentityWork, connections?: number }} CaseWork one case's measured work, with the hash of what it returned, where `identitySql` was given and the run executed it, the work of that statement (already inside the values), and, where `connectionMark` was given, the number of connections the run used that were opened after the mark
  * @typedef {{
  *   run: () => unknown,
  *   before?: () => void,
- *   probe: (run: () => unknown) => Promise<{ value: unknown, totals: { executions: number, rows: number, bytes: number, vmSteps?: number, changes: number, writers: any[], forSql(sql: string): IdentityWork | undefined } }>,
+ *   probe: (run: () => unknown) => Promise<{ value: unknown, totals: { executions: number, rows: number, bytes: number, vmSteps?: number, changes: number, writers: any[], used: object[], forSql(sql: string): IdentityWork | undefined } }>,
  *   setAppliesToBudgetProbe(budgets: Array<{ units: number }> | undefined): void,
  *   clearAppliesToCaches: () => void,
  *   advance: () => void,
  *   placeholders?: Array<[string, string]>,
  *   identitySql?: string,
+ *   connectionMark?: () => (db: any) => boolean,
  * }} CaseWorkOptions the store's `setAppliesToBudgetProbe` takes its own budget type, which has `units` (method syntax keeps it assignable)
  */
 
@@ -263,9 +264,11 @@ export async function measureCaseWork(options, renew) {
   advance();
   await run();
   advance();
+  // Taken before the instance is replaced: a connection the run uses and that was opened after this point is new.
+  const opened = options.connectionMark?.();
   renew?.();
   before?.();
-  return measureProbed(options);
+  return measureProbed(options, opened);
 }
 
 /**
@@ -294,9 +297,11 @@ export async function measureColdPair(options) {
  *
  * The work of the statement that reads the connection's identity (`K`, `CaseWork.identity`) is taken out of both sides
  * first: `W_new - K_new = W_adv - K_adv`. Taking it from both keeps a data cache that saves a read and rereads the
- * identity in its place visible in the data's own work. Two more rules keep the constant a constant: the advanced
- * instance must not read it at all (it kept it across the advance: `K_adv = 0`), and the new one reads it at most once
- * per case (`K_new.executions <= 1`; a case that binds cursors on two stores would have to declare its bound).
+ * identity in its place visible in the data's own work. One more rule keeps the constant a constant, the same on both
+ * sides and for every case: `K.executions <= N`, where N is the number of connections the run used that were opened
+ * after the advance (`connectionMark`, read-probe.ts). An advanced instance that reuses its old connections has N = 0,
+ * so it reads the identity 0 times; a new instance has one per connection it uses, so a case that binds cursors on two
+ * stores may read it twice, and one that opens a connection on every call (the recall evaluator) has N of its own.
  * What the judgment cannot see: a process-level cache keyed by something that is the same before and after the swap of
  * instances (the same file, the same identity). Both sides read it from the same place, so the two values are equal with
  * or without it.
@@ -320,14 +325,19 @@ export function coldDifferences(name, { advanced, renewed }, tolerance = reposit
     if (now < low || now > high)
       lines.push(`${name}: ${measure} ${now} against the baseline ${was} (allowed ${low}..${high})`);
   }
-  if (advanced.identity !== undefined)
-    lines.push(
-      `${name}: the advanced instance read its connection's identity again (${advanced.identity.executions} execution(s)); a connection reads it once`,
-    );
-  if (renewed.identity !== undefined && renewed.identity.executions > 1)
-    lines.push(
-      `${name}: the new instance read its connection's identity ${renewed.identity.executions} times; a connection reads it once`,
-    );
+  /** @type {Array<[string, CaseWork]>} */
+  const sides = [
+    ["advanced", advanced],
+    ["new", renewed],
+  ];
+  for (const [side, work] of sides) {
+    const reads = work.identity?.executions ?? 0;
+    if (work.connections === undefined) lines.push(`${name}: the ${side} instance's new connections were not counted`);
+    else if (reads > work.connections)
+      lines.push(
+        `${name}: the ${side} instance read its connection's identity ${reads} time(s) on ${work.connections} newly opened connection(s); a connection reads it at most once, when it is new`,
+      );
+  }
   if (advanced.result !== renewed.result) lines.push(`${name}: result ${advanced.result} against ${renewed.result}`);
   return lines;
 }
@@ -348,9 +358,10 @@ function withoutIdentity(work, measure) {
 
 /**
  * @param {CaseWorkOptions} options
+ * @param {((db: any) => boolean) | undefined} opened whether a connection was opened after the mark
  * @returns {Promise<CaseWork>}
  */
-async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders = [], identitySql }) {
+async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders = [], identitySql }, opened) {
   /** @type {Array<{ units: number }>} */
   const budgets = [];
   setAppliesToBudgetProbe(budgets);
@@ -369,6 +380,7 @@ async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders
               ...(identity.vmSteps === undefined ? {} : { vmSteps: identity.vmSteps }),
             },
           }),
+      ...(opened === undefined ? {} : { connections: totals.used.filter(opened).length }),
       executions: totals.executions,
       rows: totals.rows,
       bytes: totals.bytes,

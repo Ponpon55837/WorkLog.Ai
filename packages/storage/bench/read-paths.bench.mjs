@@ -113,6 +113,13 @@ const [
   import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "knowledge-breadth.js")).href),
   import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "unreported-knowledge.js")).href),
 ]);
+// Before any store is opened: the cold check judges a connection new by the order of its first prepare (connectionMark).
+// The probe comes from this checkout: WI_BACKUP_BENCH_BUILD_ROOT may point the store at another build (an older one has
+// no VM steps), and the probe hooks node:sqlite for the whole process either way.
+const { withProcessReadProbe, trackConnections, connectionMark } = await import(
+  pathToFileURL(join(benchRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
+);
+if (verifyCold) trackConnections();
 const { AGENT_ANSWER_CHARACTERS, itemWeight } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
 );
@@ -2428,11 +2435,6 @@ try {
       console.error(`FAIL heavy database ${heavyBytes} bytes > ${heavyDatabaseBytesLimit}`);
       process.exitCode = 1;
     }
-    // The probe comes from this checkout: WI_BACKUP_BENCH_BUILD_ROOT may point the store at another build (an older
-    // one has no VM steps), and the probe hooks node:sqlite for the whole process either way.
-    const { withProcessReadProbe } = await import(
-      pathToFileURL(join(benchRoot, "packages", "storage", "dist", "query", "read-probe.js")).href
-    );
     const { CONNECTION_IDENTITY_SQL } = await import(
       pathToFileURL(join(benchRoot, "packages", "storage", "dist", "data-revision-cache.js")).href
     );
@@ -2451,6 +2453,7 @@ try {
       run,
       before: beforeEachRun[name],
       probe: withProcessReadProbe,
+      connectionMark,
       setAppliesToBudgetProbe,
       clearAppliesToCaches,
       advance: () => databaseFiles(root).forEach(advanceDataRevision),
@@ -2481,12 +2484,16 @@ try {
       // The identity a cursor binds is a constant of the connection, read once by the new instance: a cost of the
       // connection, not of the data, so it is taken out of both sides above and listed here.
       const identityReads = checked.flatMap(([name, pair]) =>
-        pair.renewed.identity === undefined ? [] : [[name, pair.renewed.identity.executions]],
+        pair.renewed.identity === undefined
+          ? []
+          : [[name, pair.renewed.identity.executions, pair.renewed.connections ?? 0]],
       );
+      const opened = checked.filter(([, pair]) => (pair.advanced.connections ?? 0) > 0).map(([name]) => name);
       console.log(
-        `Connection identity (one-time, taken out of both sides): ${identityReads.length} cases read it once on the new instance, at most ${Math.max(0, ...identityReads.map(([, executions]) => executions))} time(s) per case.`,
+        `Connection identity (one-time, taken out of both sides): ${identityReads.length} cases read it on the new instance, never more than the connections they newly opened (K <= N); ${opened.length} cases open a connection on the advanced instance too${opened.length ? ` (${opened.join(", ")})` : ""}.`,
       );
-      for (const [name, executions] of identityReads) console.log(`  identity ${executions}: ${name}`);
+      for (const [name, executions, connections] of identityReads)
+        console.log(`  identity ${executions} of ${connections} new connection(s): ${name}`);
       if (differing.length > 0) process.exitCode = 1;
     }
     const emitPath = valueOf("emit");
