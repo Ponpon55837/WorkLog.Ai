@@ -118,6 +118,37 @@ export function toDecision(row: SessionDecisionRow): SessionDecisionRecord {
   };
 }
 
+type DecisionRow = {
+  id: string;
+  text: string;
+  origin: SessionDecisionRecord["origin"];
+  position: number;
+  retired_at: string | null;
+  verdict: number;
+};
+
+function readDecisionRows(db: DatabaseSync, sessionId: string): DecisionRow[] {
+  return db
+    .prepare(
+      `SELECT d.id, d.text, d.origin, d.position, d.retired_at, ${DECISION_VERDICT_SQL("d")} AS verdict
+       FROM session_decisions d WHERE d.session_id = ? ORDER BY d.position ASC, d.id ASC`,
+    )
+    .all(sessionId) as DecisionRow[];
+}
+
+/** A shorter list keeps the rows that carry a verdict, live before retired. */
+const verdictFirst = (left: DecisionRow, right: DecisionRow) =>
+  right.verdict - left.verdict || Number(left.retired_at !== null) - Number(right.retired_at !== null);
+
+/**
+ * The rows of a Session that the decisions the Session's own work summary holds are, by the same pairing a rewrite uses
+ * (`pairSameWords` over every row, retired ones too): the field's own projection, whatever else the table keeps.
+ */
+export function projectedDecisionIds(db: DatabaseSync, sessionId: string, fieldTexts: readonly string[]): Set<string> {
+  const paired = pairSameWords(fieldTexts, readDecisionRows(db, sessionId), verdictFirst);
+  return new Set(paired.flatMap((row) => (row ? [row.id] : [])));
+}
+
 export function replaceSessionDecisions(
   db: DatabaseSync,
   sessionId: string,
@@ -125,25 +156,11 @@ export function replaceSessionDecisions(
   decisions: SessionDecisionDraft[],
   now = nowIso(),
 ): void {
-  const existing = db
-    .prepare(
-      `SELECT d.id, d.text, d.origin, d.position, d.retired_at, ${DECISION_VERDICT_SQL("d")} AS verdict
-       FROM session_decisions d WHERE d.session_id = ? ORDER BY d.position ASC, d.id ASC`,
-    )
-    .all(sessionId) as Array<{
-    id: string;
-    text: string;
-    origin: SessionDecisionRecord["origin"];
-    position: number;
-    retired_at: string | null;
-    verdict: number;
-  }>;
+  const existing = readDecisionRows(db, sessionId);
   // A verdict is only ever carried to the same words: exact text first, then the same text after normalisation. A
   // decision is the row it was by the text the write sent (`asSent`), the one the row holds; `text` is what the write
   // stores, which differs from it only where the write hid a block. The exact words are paired in the order of
   // `position`, the k-th with the k-th (`pairSameWords`); a verdict decides only which rows a shorter list keeps.
-  const verdictFirst = (left: (typeof existing)[number], right: (typeof existing)[number]) =>
-    right.verdict - left.verdict || Number(left.retired_at !== null) - Number(right.retired_at !== null);
   const matched = pairSameWords(
     decisions.map((decision) => decision.asSent ?? decision.text),
     existing,

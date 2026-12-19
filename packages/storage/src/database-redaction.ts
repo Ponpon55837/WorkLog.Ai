@@ -5,7 +5,9 @@ import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
 import { acquireMaintenanceLock } from "./database-initialization.js";
+import { pairSameWords } from "./outstanding-item-matching.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
+import { projectedDecisionIds } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
 import { redactJsonText, redactStoredList, redactStoredText, type CopiedBlocks } from "./secret-redaction.js";
@@ -224,6 +226,12 @@ export const LIST_ROW_KEYS = {
   outstanding_cleanup_request_items: ["request_id", "source_session_id"],
 } as const satisfies { readonly [Table in DataTable]?: readonly string[] };
 
+/**
+ * The list of the Session's own work summary each row table is the projection of: a write pairs the rows with it
+ * (`pairSameWords`), so the rows it pairs are that field's own text, not copies of it.
+ */
+const PROJECTED_FROM = { outstanding_items: "nextSteps", session_decisions: "decisions" } as const;
+
 interface SessionCopyRead {
   table: DataTable;
   fields: readonly string[];
@@ -253,7 +261,7 @@ function sessionCopyReads(database: DatabaseSync): SessionCopyRead[] {
       fields,
       ...(list ? { list } : {}),
       select: database.prepare(
-        `SELECT rowid AS __rowid__${kind}${list ? `, ${list.join(", ")}` : ""}, ${fields.join(", ")} FROM ${table} WHERE ${condition}${order}`,
+        `SELECT rowid AS __rowid__${kind}${list ? `, ${list.join(", ")}` : ""}${table in PROJECTED_FROM ? ", id, position" : ""}, ${fields.join(", ")} FROM ${table} WHERE ${condition}${order}`,
       ),
       update: new Map(),
     });
@@ -313,11 +321,28 @@ function copiedBlocksOf(literals: readonly string[], live: ReadonlySet<string>):
   };
 }
 
-/** The text of every list the Session's own four fields hold (a string alone, an array of strings joined). */
-function liveTexts(database: DatabaseSync, sessionId: string): Set<string> {
-  const own = database
+interface OwnFields {
+  title: string | null;
+  summary: string | null;
+  work_summary_json: string | null;
+  verification_json: string | null;
+}
+
+const ownFieldsOf = (database: DatabaseSync, sessionId: string): OwnFields | undefined =>
+  database
     .prepare("SELECT title, summary, work_summary_json, verification_json FROM sessions WHERE id = ?")
-    .get(sessionId) as Record<string, string | null> | undefined;
+    .get(sessionId) as OwnFields | undefined;
+
+function parsedJson(document: string | null | undefined): unknown {
+  try {
+    return JSON.parse(document ?? "null");
+  } catch {
+    return null; // Not a document: it holds no list to compare with.
+  }
+}
+
+/** The text of every list the Session's own four fields hold (a string alone, an array of strings joined). */
+function liveTexts(own: OwnFields | undefined): Set<string> {
   const live = new Set<string>();
   const collect = (value: unknown): void => {
     if (typeof value === "string") live.add(value);
@@ -328,14 +353,30 @@ function liveTexts(database: DatabaseSync, sessionId: string): Set<string> {
   };
   collect(own?.title);
   collect(own?.summary);
-  for (const document of [own?.work_summary_json, own?.verification_json]) {
-    try {
-      collect(JSON.parse(document ?? "null"));
-    } catch {
-      // Not a document: it holds no list to compare with.
-    }
-  }
+  collect(parsedJson(own?.work_summary_json));
+  collect(parsedJson(own?.verification_json));
   return live;
+}
+
+/** The rows of `table` that are the Session's own list `PROJECTED_FROM[table]` (`pairSameWords`, as the write that stores it). */
+function projectedRows(
+  database: DatabaseSync,
+  sessionId: string,
+  own: OwnFields | undefined,
+  table: keyof typeof PROJECTED_FROM,
+  rows: ReadonlyArray<Record<string, unknown>>,
+): Set<unknown> {
+  const field = (parsedJson(own?.work_summary_json) as Record<string, unknown> | null)?.[PROJECTED_FROM[table]];
+  const texts = Array.isArray(field) ? field.filter((item): item is string => typeof item === "string") : [];
+  const ids =
+    table === "session_decisions"
+      ? projectedDecisionIds(database, sessionId, texts)
+      : new Set(
+          pairSameWords(texts, rows as unknown as Array<{ id: string; position: number; text: string }>).flatMap(
+            (row) => (row ? [row.id] : []),
+          ),
+        );
+  return new Set(rows.filter((row) => ids.has(row.id as string)));
 }
 
 /**
@@ -357,7 +398,8 @@ export function hideSessionCopies(
   if (literals.length === 0) return changed;
   // What a cell must hold to hold a copy: the opening tag a block starts with, as the write spelled it.
   const signs = [...new Set(literals.map((literal) => /^<private>/i.exec(literal)?.[0] ?? literal.split("\n")[0]!))];
-  const copied = copiedBlocksOf(literals, liveTexts(database, sessionId));
+  const own = ownFieldsOf(database, sessionId);
+  const copied = copiedBlocksOf(literals, liveTexts(own));
   const hide = (read: SessionCopyRead, rowid: number, field: string, value: string): void => {
     let statement = read.update.get(field);
     if (!statement) {
@@ -383,9 +425,14 @@ export function hideSessionCopies(
         else lists.push([row]);
       }
     }
+    // The rows that are the Session's own list are what the writer saw and did not select; the others are copies.
+    const projected =
+      table in PROJECTED_FROM
+        ? projectedRows(database, sessionId, own, table as keyof typeof PROJECTED_FROM, rows)
+        : new Set();
     const masked = new Map<Record<string, unknown>, Map<string, string>>();
     const mask = (row: Record<string, unknown>, field: string, value: string): void => {
-      if (value === row[field] || !value.includes(HIDDEN_BLOCK_MARKER)) return;
+      if (projected.has(row) || value === row[field] || !value.includes(HIDDEN_BLOCK_MARKER)) return;
       const cells = masked.get(row) ?? new Map<string, string>();
       cells.set(field, value);
       masked.set(row, cells);

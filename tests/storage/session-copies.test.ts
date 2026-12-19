@@ -273,3 +273,134 @@ describe("hiding is not rewording (#675 M-2): a derived row keeps its id and its
     w.store.close();
   });
 });
+
+// #675 B round 3 (rt-675-impl-r2 M-1): a row that is the Session's own list is not a copy. P(s, t) is the image of
+// `pairSameWords` of the field's items into the rows of t (the same pairing a write uses), C′ = C \ P. A table that
+// also keeps history (a closed item, a retired decision) used to lose its exemption as a whole.
+describe("the rows that are the Session's own list are not copies (#675 M-1, round 3)", () => {
+  const rows = (path: string, sql: string) => {
+    const db = new DatabaseSync(path, { readOnly: true });
+    const found = db.prepare(sql).all() as Any[];
+    db.close();
+    return found;
+  };
+  const items = (w: ReturnType<typeof world>) =>
+    rows(w.dbPath, "SELECT id, position, text, status FROM outstanding_items ORDER BY position, id");
+  const decisions = (w: ReturnType<typeof world>) =>
+    rows(w.dbPath, "SELECT id, position, text, review_status, retired_at FROM session_decisions ORDER BY position, id");
+  /** What the user does in the Web editor: hides the block of the summary alone. */
+  const hideSummaryBlock = (w: ReturnType<typeof world>, sessionId: string) => {
+    const s = w.store.getSessionById(sessionId) as Any;
+    const [b] = privateBlocksOf(s.summary);
+    const saved = w.store.saveSessionEdits({
+      sessionId,
+      idempotencyKey: `hide-${s.writeRevision}`,
+      baseVersion: s.writeRevision,
+      summary: s.summary,
+      privateBlocks: [{ field: "summary", ...b }],
+    } as never) as Any;
+    expect(saved.outcome).toBe("session_edits_saved");
+    return w.store.getSessionById(sessionId) as Any;
+  };
+  /** What an Agent does: reads the Session and sends the work summary back as it read it (rule b: no block, the version read). */
+  const resend = (w: ReturnType<typeof world>, s: Any, key: string, mode: "replace" | "patch", sections: Any) =>
+    w.store.updateSessionWorkSummary({
+      sessionId: s.id,
+      idempotencyKey: key,
+      mode,
+      workSummary: sections,
+      privateSelection: { baseVersion: s.writeRevision, blocks: [] },
+    } as never) as Any;
+
+  it("A1: a completed item whose table also holds a closed row stays the one row, completed, after the field is re-sent", () => {
+    const w = world();
+    let s = w.complete("a1", { summary: `Sum ${P("A1")}.`, workSummary: { nextSteps: [`deploy ${P("A1")}`, "b"] } });
+    // Dropping "b" leaves a not_needed row in the table: the table is no longer the field's text.
+    const dropped = resend(w, s, "a1-u1", "replace", {
+      ...s.workSummary,
+      decisions: [],
+      nextSteps: [`deploy ${P("A1")}`],
+    });
+    expect(dropped.outcome).toBe("work_summary_updated");
+    const deploy = items(w).find((row) => row.text.startsWith("deploy"))!;
+    expect(w.store.updateOutstandingItemStatus(deploy.id, "completed").outcome).toBe("outstanding_item_updated");
+    expect(items(w).map((row) => row.status)).toEqual(["completed", "not_needed"]);
+    s = hideSummaryBlock(w, s.id);
+    // The field's own item was not selected: it and the row that is it keep their text. The closed row is history, "b".
+    expect(s.workSummary.nextSteps).toEqual([`deploy ${P("A1")}`]);
+    expect(items(w)[0]).toMatchObject({ id: deploy.id, text: `deploy ${P("A1")}`, status: "completed" });
+    const again = resend(w, s, "a1-u2", "replace", { ...s.workSummary, decisions: [] });
+    expect(again.outcome).toBe("work_summary_updated");
+    expect(items(w).map((row) => [row.id, row.status])).toEqual([
+      [deploy.id, "completed"],
+      [expect.any(String), "not_needed"],
+    ]);
+    expect(items(w).filter((row) => row.status === "pending")).toEqual([]);
+    w.store.close();
+  });
+
+  it("A2: a confirmed decision keeps its row and its verdict when a retired row sits in the table", () => {
+    const w = world();
+    let s = w.complete("a2", {
+      summary: `Sum ${P("A2")}.`,
+      workSummary: {
+        decisions: [
+          { text: `use ${P("A2")}`, origin: "agent_autonomous" },
+          { text: "other", origin: "agent_autonomous" },
+        ],
+      },
+    });
+    for (const d of (w.store.listSessionDecisions({ status: "all" } as never) as Any).items) {
+      const reviewed = w.store.reviewSessionDecision({
+        decisionId: d.id,
+        projectRoot: w.root,
+        reviewStatus: "confirmed",
+      });
+      expect((reviewed as Any).outcome).toBe("session_decision_reviewed");
+    }
+    s = w.store.getSessionById(s.id) as Any;
+    // Dropping "other" retires it (it carries a verdict): a row the field no longer holds stays in the table.
+    const dropped = resend(w, s, "a2-u1", "patch", {
+      decisions: [{ text: `use ${P("A2")}`, origin: "agent_autonomous" }],
+    });
+    expect(dropped.outcome).toBe("work_summary_updated");
+    const before = decisions(w);
+    expect(before.map((row) => row.retired_at === null)).toEqual([true, false]);
+    s = hideSummaryBlock(w, s.id);
+    expect(decisions(w)[0]).toMatchObject({ id: before[0]!.id, text: `use ${P("A2")}`, review_status: "confirmed" });
+    const again = resend(w, s, "a2-u2", "patch", {
+      decisions: s.workSummary.decisions.map((text: string) => ({ text, origin: "agent_autonomous" })),
+    });
+    expect(again.outcome).toBe("work_summary_updated");
+    const live = decisions(w).filter((row) => row.retired_at === null);
+    expect(live.map((row) => [row.id, row.review_status])).toEqual([[before[0]!.id, "confirmed"]]);
+    w.store.close();
+  });
+
+  it("two items of the same words in the field and one more of them in history: only the history row is hidden", () => {
+    const w = world();
+    const twin = `x ${P("TWIN")}`;
+    let s = w.complete("tw", { summary: `Sum ${P("TWIN")}.`, workSummary: { nextSteps: [twin, twin, twin] } });
+    // The field drops to two: the third row of the words closes and stays in the table as history.
+    expect(resend(w, s, "tw-u1", "replace", { ...s.workSummary, decisions: [], nextSteps: [twin, twin] }).outcome).toBe(
+      "work_summary_updated",
+    );
+    const before = items(w);
+    expect(before.map((row) => row.status)).toEqual(["pending", "pending", "not_needed"]);
+    s = hideSummaryBlock(w, s.id);
+    const after = items(w);
+    // The k-th text of the words is the k-th row (position, id): the two the field holds keep their text and their ids.
+    expect(after.map((row) => [row.id, row.text, row.status])).toEqual([
+      [before[0]!.id, twin, "pending"],
+      [before[1]!.id, twin, "pending"],
+      [before[2]!.id, `x ${MARK}`, "not_needed"],
+    ]);
+    expect(resend(w, s, "tw-u2", "replace", { ...s.workSummary, decisions: [] }).outcome).toBe("work_summary_updated");
+    expect(items(w).map((row) => [row.id, row.status])).toEqual([
+      [before[0]!.id, "pending"],
+      [before[1]!.id, "pending"],
+      [before[2]!.id, "not_needed"],
+    ]);
+    w.store.close();
+  });
+});
