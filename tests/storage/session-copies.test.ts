@@ -400,10 +400,9 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
   it("ATK-1b: a list re-sent as it was read leaves the pending item pending, on the same row", () => {
     const w = world();
     const { s, open, closed } = closedBeforeOpen(w, "ob", "X", "Sum.");
-    const again = resend(w, w.store.getSessionById(s.id) as Any, "ob-u2", "replace", {
-      ...s.workSummary,
-      decisions: [],
-    });
+    const read = w.store.getSessionById(s.id) as Any;
+    expect(read.workSummary.nextSteps).toEqual(["y0", "y1", "y2", "X"]);
+    const again = resend(w, read, "ob-u2", "replace", { ...read.workSummary, decisions: [] });
     expect(again.outcome).toBe("work_summary_updated");
     const rows3 = items(w).filter((row) => row.text === "X");
     expect(rows3.map((row) => [row.id, row.status])).toEqual([
