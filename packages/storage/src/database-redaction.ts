@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
 import type { RedactionSummary, SensitiveDataKind } from "@work-intelligence/core";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
@@ -8,7 +8,7 @@ import { acquireMaintenanceLock } from "./database-initialization.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
-import { redactJsonText, redactStoredText } from "./secret-redaction.js";
+import { redactJsonText, redactStoredList, redactStoredText, type CopiedBlocks } from "./secret-redaction.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
@@ -189,6 +189,244 @@ const ROW_SCOPE: { readonly [Table in DataTable]: RowScope } = {
   session_diagrams: { time: "created_at" },
   agent_read_audit: { time: "created_at" },
 };
+
+/**
+ * C(s), the cells that can hold a copy of Session s's text: every column of `REDACTED_TEXT_FIELDS` in every row r
+ * with σ(r) = s. σ is the one `ROW_SCOPE` gives, the same the cleanup's `--session` reads: the row's own Session
+ * column, else `source_session_id`, else its parent's. @internal test-only (the tests pin it to the cleanup's scope). This is the condition σ(r) = ?1 for one table, written so each
+ * column is sought by its index where it has one. Undefined for a table whose rows belong to no Session.
+ */
+export function sessionRowsCondition(table: DataTable, columns: ReadonlySet<string>): string | undefined {
+  const place = ROW_SCOPE[table];
+  const parent = place.parent;
+  const holders = [
+    ...[place.session ?? "session_id", "source_session_id"].filter((column) => columns.has(column)),
+    ...(parent?.session && columns.has(parent.key)
+      ? [`(SELECT ${parent.session} FROM ${parent.table} WHERE id = ${table}.${parent.key})`]
+      : []),
+  ];
+  if (holders.length === 0) return undefined;
+  // The first holder that is set names the Session, as `applyToDatabase` reads a row's owner.
+  return holders
+    .map((holder, index) => [...holders.slice(0, index).map((earlier) => `${earlier} IS NULL`), `${holder} = ?1`])
+    .map((terms) => `(${terms.join(" AND ")})`)
+    .join(" OR ");
+}
+
+/**
+ * The tables whose rows are the items of a list a write stored, and the columns whose equal values make the rows of
+ * one list; `position` orders it. A write reads such a list as its items joined by a line break (`listTextOf`), so a
+ * copy of a block is sought in these rows the same way. A test pins the set to the masked tables with a `position`. @internal test-only (that test).
+ */
+export const LIST_ROW_KEYS = {
+  session_decisions: ["session_id"],
+  outstanding_items: ["source_session_id"],
+  outstanding_cleanup_request_items: ["request_id", "source_session_id"],
+} as const satisfies { readonly [Table in DataTable]?: readonly string[] };
+
+interface SessionCopyRead {
+  table: DataTable;
+  fields: readonly string[];
+  /** Under `LIST_ROW_KEYS`: the columns that tell the lists apart, in the order the rows are read. */
+  list?: readonly string[];
+  select: StatementSync;
+  update: Map<string, StatementSync>;
+}
+
+const copyReads = new WeakMap<DatabaseSync, SessionCopyRead[]>();
+
+/** The read of C(s) in each table, prepared once per connection: a store's connection is at the latest schema for its life. */
+function sessionCopyReads(database: DatabaseSync): SessionCopyRead[] {
+  let reads = copyReads.get(database);
+  if (reads) return reads;
+  reads = [];
+  for (const table of Object.keys(REDACTED_TEXT_FIELDS) as DataTable[]) {
+    const columns = columnsFor(database, table);
+    const condition = sessionRowsCondition(table, columns);
+    const fields = REDACTED_TEXT_FIELDS[table].filter((field) => columns.has(field));
+    if (!condition || fields.length === 0) continue;
+    const list = (LIST_ROW_KEYS as { readonly [Table in DataTable]?: readonly string[] })[table];
+    const kind = table === "session_diagrams" && columns.has("kind") ? ", kind" : "";
+    const order = list ? ` ORDER BY ${[...list, "position", "rowid"].join(", ")}` : "";
+    reads.push({
+      table,
+      fields,
+      ...(list ? { list } : {}),
+      select: database.prepare(
+        `SELECT rowid AS __rowid__${kind}${list ? `, ${list.join(", ")}` : ""}, ${fields.join(", ")} FROM ${table} WHERE ${condition}${order}`,
+      ),
+      update: new Map(),
+    });
+  }
+  copyReads.set(database, reads);
+  return reads;
+}
+
+const HIDDEN_BLOCK_MARKER = "[REDACTED:private_block]";
+
+/**
+ * The blocks `literals` stand for found in `text`: leftmost-longest, not overlapping. Tags pair as brackets, so two
+ * blocks of one text lie apart or one inside the other, and the longest at each place is the one that holds the other:
+ * the set of stretches is the same whichever order the literals are tried in. Every occurrence of every literal is
+ * sought by `indexOf` (O(k·n) for k literals in n characters, in practice a few), then one pass over them in order.
+ * @internal test-only (its unit tests; the product calls it through `hideSessionCopies`).
+ */
+export function blockStretches(text: string, literals: readonly string[]): Array<[number, number]> {
+  const found: Array<[number, number]> = [];
+  for (const literal of literals) {
+    for (let at = text.indexOf(literal); at !== -1; at = text.indexOf(literal, at + 1)) {
+      found.push([at, at + literal.length]);
+    }
+  }
+  found.sort((left, right) => left[0] - right[0] || right[1] - left[1]);
+  const apart: Array<[number, number]> = [];
+  for (const stretch of found) if (apart.length === 0 || stretch[0] >= apart[apart.length - 1]![1]) apart.push(stretch);
+  return apart;
+}
+
+/**
+ * How the items of a list (a string is a list of one) are read for the blocks a write hid, and nothing else: the
+ * list is its items joined by a line break, as the write counted it, the blocks are found in that text
+ * (`blockStretches`), and each stretch is cut back into the items it covers by their offsets, so a block across items
+ * leaves one marker in each item it touches, as the write left. Only the text of a list is read: a key or a name is in
+ * no list (`redactJsonText`). A list whose text is one the Session's own fields hold now (`live`) is no copy: it is the
+ * field's own text, which the writer saw and did not select.
+ */
+function copiedBlocksOf(literals: readonly string[], live: ReadonlySet<string>): CopiedBlocks {
+  return (items) => {
+    const text = items.join("\n");
+    const apart = live.has(text) ? [] : blockStretches(text, literals);
+    const stretches: Array<Array<[number, number, number]>> = items.map(() => []);
+    let from = 0;
+    let first = 0;
+    items.forEach((item, index) => {
+      const to = from + item.length;
+      while (first < apart.length && apart[first]![1] <= from) first += 1;
+      for (let at = first; at < apart.length && apart[at]![0] < to; at += 1) {
+        const start = Math.max(apart[at]![0], from);
+        const end = Math.min(apart[at]![1], to);
+        if (start < end) stretches[index]!.push([start - from, end - from, at]);
+      }
+      from = to + 1;
+    });
+    return stretches;
+  };
+}
+
+/** The text of every list the Session's own four fields hold (a string alone, an array of strings joined). */
+function liveTexts(database: DatabaseSync, sessionId: string): Set<string> {
+  const own = database
+    .prepare("SELECT title, summary, work_summary_json, verification_json FROM sessions WHERE id = ?")
+    .get(sessionId) as Record<string, string | null> | undefined;
+  const live = new Set<string>();
+  const collect = (value: unknown): void => {
+    if (typeof value === "string") live.add(value);
+    else if (Array.isArray(value)) {
+      live.add(value.filter((item) => typeof item === "string").join("\n"));
+      value.forEach(collect);
+    } else if (value && typeof value === "object") Object.values(value).forEach(collect);
+  };
+  collect(own?.title);
+  collect(own?.summary);
+  for (const document of [own?.work_summary_json, own?.verification_json]) {
+    try {
+      collect(JSON.parse(document ?? "null"));
+    } catch {
+      // Not a document: it holds no list to compare with.
+    }
+  }
+  return live;
+}
+
+/**
+ * Inside the transaction of a write that hid blocks of Session s, after the write stored its fields: hides every copy
+ * of those blocks in C(s), by the same masking as the write. With `literals` the blocks as the written field held
+ * them and live(s) the lists the Session's own four fields now hold, for every hidden block b:
+ *
+ *   ∀ (r, f) ∈ C(s), ∀ list x of r.f: x ∈ live(s) or text(b) is not in join(x)
+ *
+ * A copy authorises nothing new: the stretches are exactly the occurrences of the blocks the writer selected. Reads
+ * the rows of s by σ in each table (prepared once per connection); writes only the cells that change.
+ */
+export function hideSessionCopies(
+  database: DatabaseSync,
+  sessionId: string,
+  literals: readonly string[],
+): { rows: number; cells: number } {
+  const changed = { rows: 0, cells: 0 };
+  if (literals.length === 0) return changed;
+  // What a cell must hold to hold a copy: the opening tag a block starts with, as the write spelled it.
+  const signs = [...new Set(literals.map((literal) => /^<private>/i.exec(literal)?.[0] ?? literal.split("\n")[0]!))];
+  const copied = copiedBlocksOf(literals, liveTexts(database, sessionId));
+  const hide = (read: SessionCopyRead, rowid: number, field: string, value: string): void => {
+    let statement = read.update.get(field);
+    if (!statement) {
+      statement = database.prepare(`UPDATE ${read.table} SET ${field} = ? WHERE rowid = ?`);
+      read.update.set(field, statement);
+    }
+    statement.run(value, rowid);
+    changed.cells += 1;
+  };
+  for (const read of sessionCopyReads(database)) {
+    const { table, fields } = read;
+    const rows = read.select.all(sessionId) as Array<Record<string, unknown>>;
+    const holds = (row: Record<string, unknown>, field: string): boolean => {
+      const value = row[field];
+      return typeof value === "string" && signs.some((sign) => value.includes(sign));
+    };
+    // The rows of one list, in order: one list per run of rows with equal keys.
+    const lists: Array<Array<Record<string, unknown>>> = [];
+    if (read.list) {
+      for (const row of rows) {
+        const last = lists[lists.length - 1]?.[0];
+        if (last && read.list.every((key) => last[key] === row[key])) lists[lists.length - 1]!.push(row);
+        else lists.push([row]);
+      }
+    }
+    const masked = new Map<Record<string, unknown>, Map<string, string>>();
+    const mask = (row: Record<string, unknown>, field: string, value: string): void => {
+      if (value === row[field] || !value.includes(HIDDEN_BLOCK_MARKER)) return;
+      const cells = masked.get(row) ?? new Map<string, string>();
+      cells.set(field, value);
+      masked.set(row, cells);
+    };
+    for (const row of read.list ? [] : rows) {
+      for (const field of fields) {
+        if (!holds(row, field)) continue;
+        const value = row[field] as string;
+        const result =
+          table === "session_diagrams" && field === "source"
+            ? redactStoredDiagramSource(value, String(row.kind), copied)
+            : field.endsWith("_json")
+              ? redactJsonText(value, storedShape(table, field), copied)
+              : redactStoredText(value, undefined, copied);
+        mask(row, field, result.value);
+      }
+    }
+    for (const list of lists) {
+      // The list is the field "text"; any other field of the rows is read alone, as above.
+      if (list.some((row) => holds(row, "text"))) {
+        const values = redactStoredList(
+          list.map((row) => row.text as string),
+          copied,
+        );
+        list.forEach((row, index) => mask(row, "text", values[index]!));
+      }
+      for (const row of list) {
+        for (const field of fields) {
+          if (field !== "text" && holds(row, field)) {
+            mask(row, field, redactStoredText(row[field] as string, undefined, copied).value);
+          }
+        }
+      }
+    }
+    for (const [row, cells] of masked) {
+      for (const [field, value] of cells) hide(read, Number(row.__rowid__), field, value);
+      changed.rows += 1;
+    }
+  }
+  return changed;
+}
 
 function tableExists(database: DatabaseSync, table: string): boolean {
   return Boolean(database.prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));

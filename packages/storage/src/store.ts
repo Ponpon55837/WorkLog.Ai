@@ -365,11 +365,14 @@ import {
 } from "./secret-redaction.js";
 import { storedShape } from "./stored-json-shapes.js";
 import {
+  hiddenBlocks,
+  leavesTagsAsText,
   privateSelectionRejected,
   selectedBlocks,
   selectedUnder,
   type SelectedByField,
 } from "./session-text-writes.js";
+import { hideSessionCopies } from "./database-redaction.js";
 import type { EvidenceRow, KnowledgeRow } from "./session-record-codecs.js";
 import {
   normalizeWorkSummarySections,
@@ -685,7 +688,7 @@ export class WorkIntelligenceStore {
       applyKnowledgeFeedback: (projectId, sessionId, completedAt, input) =>
         this.applyKnowledgeFeedback(projectId, sessionId, completedAt, input),
       listDiagrams: (sessionId) => this.diagrams.listForSession(sessionId),
-      syncOutstandingItems: (sessionId, projectId, nextSteps, source, actorSessionId, updatedAt) =>
+      syncOutstandingItems: (sessionId, projectId, nextSteps, source, actorSessionId, updatedAt, asSent) =>
         this.outstandingItems.syncForSessionInTransaction(
           sessionId,
           projectId,
@@ -693,6 +696,7 @@ export class WorkIntelligenceStore {
           source,
           actorSessionId,
           updatedAt,
+          asSent,
         ),
     });
     this.sessionAgentReads = new SessionAgentReadService(this.db, {
@@ -2198,24 +2202,22 @@ export class WorkIntelligenceStore {
     const normalizedWorkSummary = normalizeWorkSummarySections(input.workSummary);
     // The text each field the call sends will hold is the text sent, so whether each selected range is one whole
     // block is read off the request alone; the revision it was made against is read inside the transaction.
-    const selection = selectedBlocks(
-      input.privateSelection,
-      new Map<PrivateSelectionField, string>([
-        ["title", input.title],
-        ["summary", input.summary],
-        ...(normalizedWorkSummary
-          ? (Object.entries(normalizedWorkSummary) as Array<[keyof WorkSummarySections, string[]]>).map(
-              ([key, items]) => [`workSummary.${key}`, listTextOf(items)] as [PrivateSelectionField, string],
-            )
-          : []),
-        ...(input.verification?.summary !== undefined
-          ? ([["verification.summary", input.verification.summary]] as Array<[PrivateSelectionField, string]>)
-          : []),
-        ...(input.verification?.gaps !== undefined
-          ? ([["verification.gaps", listTextOf(input.verification.gaps)]] as Array<[PrivateSelectionField, string]>)
-          : []),
-      ]),
-    );
+    const selectionTexts = new Map<PrivateSelectionField, string>([
+      ["title", input.title],
+      ["summary", input.summary],
+      ...(normalizedWorkSummary
+        ? (Object.entries(normalizedWorkSummary) as Array<[keyof WorkSummarySections, string[]]>).map(
+            ([key, items]) => [`workSummary.${key}`, listTextOf(items)] as [PrivateSelectionField, string],
+          )
+        : []),
+      ...(input.verification?.summary !== undefined
+        ? ([["verification.summary", input.verification.summary]] as Array<[PrivateSelectionField, string]>)
+        : []),
+      ...(input.verification?.gaps !== undefined
+        ? ([["verification.gaps", listTextOf(input.verification.gaps)]] as Array<[PrivateSelectionField, string]>)
+        : []),
+    ]);
+    const selection = selectedBlocks(input.privateSelection, selectionTexts);
     if ("reason" in selection) {
       return privateSelectionRejected("", input.idempotencyKey, selection.reason, "");
     }
@@ -2400,6 +2402,10 @@ export class WorkIntelligenceStore {
           return privateSelectionRejected(rewritten?.id ?? "", input.idempotencyKey, "stale_version", revision);
         }
       }
+      // The fields of a start record completed in place are sent whole: one that would keep a tag as text names a revision.
+      if (rewritten && leavesTagsAsText(input.privateSelection, asUpdate!.tags ?? [])) {
+        return privateSelectionRejected(rewritten.id, input.idempotencyKey, "version_required", "");
+      }
 
       const storedStartFingerprint = rewritten ? readBaselineFingerprint(this.db, rewritten.id) : undefined;
       const baselineReattribution: BaselineReattribution = completingInput
@@ -2573,9 +2579,19 @@ export class WorkIntelligenceStore {
       const sanitizedDecisionTexts = normalizedWorkSummary
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).decisions
         : [];
+      // A start record completed in place with blocks hidden: each item is the row it was by its text with nothing
+      // selected, and the copies the Session's other cells hold of those blocks are hidden with them.
+      const hidden = rewritten
+        ? [...selection.blocks].flatMap(([field, blocks]) => hiddenBlocks(selectionTexts.get(field) ?? "", blocks))
+        : [];
+      const asSent =
+        hidden.length > 0 && normalizedWorkSummary
+          ? (maskSessionText({ selected: new Map() }).workSummary.value as typeof normalizedWorkSummary)
+          : undefined;
       const persistedDecisions: SessionDecisionDraft[] = sanitizedDecisionTexts.map((text, position) => ({
         text,
         origin: normalizedDecisionInputs[position]?.origin ?? "unspecified",
+        ...(asSent ? { asSent: asSent.decisions[position] ?? text } : {}),
       }));
       replaceSessionDecisions(this.db, sessionId, project.id, persistedDecisions);
       const sanitizedNextSteps = normalizedWorkSummary
@@ -2589,6 +2605,7 @@ export class WorkIntelligenceStore {
         "agent",
         sessionId,
         completedAt,
+        asSent?.nextSteps,
       );
       const notNeeded = this.outstandingItems.notNeededByActorSession(sessionId);
 
@@ -2696,6 +2713,7 @@ export class WorkIntelligenceStore {
       const knowledgePagesAcknowledged = input.maintainedKnowledgePages?.length
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
         : [];
+      hideSessionCopies(this.db, sessionId, hidden);
       const session = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
       if (!session) {
         throw new Error("Session was inserted but could not be loaded.");

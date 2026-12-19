@@ -167,7 +167,7 @@ function compactStoredLists(table: ProjectDataTable, row: ProjectDataRow): Proje
  * stands between a list's entries, so the result `y` is compact and `redactRow(y)` is `y` itself: an export, which
  * masks every row, writes `y`, and a row an import stored imports again as the same row. Masking reads a
  * document by its value, not by how it is spelled, so compacting before or after it stores the same row
- * (`tests/adv675/p10-written-form.test.ts`). A row neither step changes is returned as it is.
+ * (`tests/storage/adv675-p10-written-form.test.ts`). A row neither step changes is returned as it is.
  */
 export function importedForm(
   table: ProjectDataTable,

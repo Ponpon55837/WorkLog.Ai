@@ -56,14 +56,26 @@ const whole = (text: string, field?: string): Block => {
 };
 
 describe("1. the operation decides what a write may hide", () => {
-  it("R1 is gone: a replace without a selection hides no block, new or old", () => {
+  it("R1 is gone: a replace hides no block, new or old, and one that would store a tag as text names its version", () => {
     const s = seeded("r1");
     const text = `Replaced. ${NOTE}`;
+    const before = s.row().summary;
+    // Rule b: the field would still hold a tag as text, so the write must name the revision it was made against.
+    const refused = s.f.store.updateSessionSummary({
+      sessionId: s.sessionId,
+      idempotencyKey: "r1-a",
+      mode: "replace",
+      summary: text,
+    }) as Any;
+    expect(refused).toMatchObject({ outcome: "private_selection_rejected", reason: "version_required" });
+    expect(refused).not.toHaveProperty("currentVersion");
+    expect(s.row().summary).toBe(before);
     const result = s.f.store.updateSessionSummary({
       sessionId: s.sessionId,
       idempotencyKey: "r1-a",
       mode: "replace",
       summary: text,
+      privateSelection: { baseVersion: s.version(), blocks: [] },
     }) as Any;
     expect(result.outcome).toBe("summary_updated");
     expect(s.row().summary).toBe(text);
@@ -73,6 +85,7 @@ describe("1. the operation decides what a write may hide", () => {
       idempotencyKey: "r1-w",
       mode: "patch",
       workSummary: { outcomes: [`A ${NOTE}`] } as never,
+      privateSelection: { baseVersion: s.version(), blocks: [] },
     }) as Any;
     expect(work.outcome).toBe("work_summary_updated");
     expect(s.row().work_summary_json).toContain(NOTE);
@@ -81,14 +94,23 @@ describe("1. the operation decides what a write may hide", () => {
   it("completing a start record in place is a whole-field update: no block without a selection, the block with one", () => {
     const s = seeded("fin", "in_progress");
     const text = `Done. ${NOTE}`;
-    const done = s.finalize({ summary: text, verification: { status: "passed" } });
+    // Rule b: no version named, and the field would store a tag as text: refused, nothing stored.
+    const bare = s.finalize({ summary: text, verification: { status: "passed" } });
+    expect(bare).toMatchObject({ outcome: "private_selection_rejected", reason: "version_required" });
+    expect(bare).not.toHaveProperty("currentVersion");
+    const none = { baseVersion: s.version(), blocks: [] };
+    const done = s.finalize({ summary: text, verification: { status: "passed" }, privateSelection: none });
     expect(done.outcome).toBe("finalized");
     expect(done.session.id).toBe(s.sessionId);
     expect(s.row().summary).toBe(text);
     // The same call again is a replay of that update: what is stored is what the update stored, not what a new
     // record would have stored (the block hidden), so it is neither refused nor written again.
     const state = JSON.stringify(s.state());
-    const again = s.finalize({ summary: text, verification: { status: "passed" } });
+    const again = s.finalize({
+      summary: text,
+      verification: { status: "passed" },
+      privateSelection: { baseVersion: "stale", blocks: [] },
+    });
     expect(again).toMatchObject({ outcome: "finalized", duplicate: true });
     expect(JSON.stringify(s.state())).toBe(state);
 
@@ -207,7 +229,7 @@ describe("1. the operation decides what a write may hide", () => {
       .join("|");
     expect(sources.split("tango-7741").length - 1).toBe(3);
     expect((target.db.prepare("SELECT summary FROM sessions").get() as Any).summary).toBe(`Old ${NOTE}`);
-    const databasePath = (f.db.prepare("PRAGMA database_list").all() as Any[])[0].file as string;
+    const databasePath = (f.db.prepare("PRAGMA database_list").all() as Any[])[0]!.file as string;
     f.store.close();
     (f.store as Any).close = () => undefined;
     const result = redactDatabase({

@@ -1,5 +1,11 @@
 import { parseArchitectureDiagram } from "@work-intelligence/schema";
-import { combineRedactionSummaries, redactStoredText, redactText } from "./secret-redaction.js";
+import {
+  combineRedactionSummaries,
+  redactJsonText,
+  redactStoredText,
+  redactText,
+  type CopiedBlocks,
+} from "./secret-redaction.js";
 
 /** The schema's limits; masking keeps a value within its limit by turning its tail into one marker. */
 const DIAGRAM_LIMITS: Readonly<Record<string, number>> = { label: 200, description: 1_000 };
@@ -45,7 +51,13 @@ export function redactNewDiagramSource(source: string, kind: string) {
 }
 
 /** A stored diagram read back later: content rules only, or with its blocks under the explicit cleanup. */
-export function redactStoredDiagramSource(source: string, kind: string, blocks = false) {
+export function redactStoredDiagramSource(source: string, kind: string, blocks: boolean | CopiedBlocks = false) {
+  // A copy of a hidden block (`hideSessionCopies`): each string of the diagram is read for it, as a JSON document's are.
+  if (typeof blocks === "function") {
+    return kind === "architecture"
+      ? redactJsonText(source, undefined, blocks)
+      : redactStoredText(source, undefined, blocks);
+  }
   if (kind === "architecture") return maskArchitectureDiagramSource(source, blocks ? "new" : "stored");
   return redactStoredText(source, undefined, blocks);
 }

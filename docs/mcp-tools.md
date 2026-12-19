@@ -49,9 +49,10 @@ MCP 寫入會在同一個 SQLite write transaction 核對 schema。報告儲存�
 整欄更新已保存的 Session（用開工記錄的 `idempotencyKey` 再呼叫 `work_finalize_session`、`work_update_session_summary` 的 `mode: "replace"`、`work_update_session_work_summary`）時，每個欄位都整段送出，伺服器只遮蔽 `privateSelection` 指名的區塊；其他區塊連同標籤照原文保存。**這是 1.8.0 的行為變更**（1.7.28 以前，取代摘要會遮蔽送出文字裡的每個區塊）。契約如下：
 
 - `privateSelection: { baseVersion, blocks: [{ field, start, end }] }`。`baseVersion` 是讀到的 `session.writeRevision`：開工回條、每一種更新回條、`work_get_session` 的每一種 view（含 `session_unchanged`）都帶這個值。`start`／`end` 是該欄位將保存的文字裡一個完整區塊的範圍，單位是 UTF-16 code unit；清單欄位以各項目用換行接起來的文字計算。欄位說明在各操作的輸入 schema，步驟與例子在 `private-content` 指南。
-- 沒有附上合法選取時，不要把私密內容送進這類寫入。`work_update_session_title` 與 `work_update_session_metadata` 的 verification 不接受選取，不要在那裡送私密內容。
-- 選取被拒時回 `outcome: "private_selection_rejected"`（`reason` 為 `stale_version`、`not_a_block` 或 `field_not_written`），整筆不保存，`idempotencyKey` 沒有被用掉。`stale_version` 表示 Session 在讀取後被寫過（任何寫入都算，包括 metadata）：重新讀取、在現在要送的文字上重新選取，再用同一個 `idempotencyKey` 重送。
+- 沒有附上合法選取時，不要把私密內容送進這類寫入。送出的欄位若仍會把 `<private>` 標籤當文字保存，這次寫入就必須帶 `privateSelection`（`blocks` 可以是空清單）：用 `work_update_session_summary` 的 `mode: "replace"`、`work_update_session_work_summary`（兩種 mode，只看送出的段落）或用開工記錄的 `idempotencyKey` 再呼叫 `work_finalize_session` 時，沒帶就回 `version_required`。`work_update_session_title` 與 `work_update_session_metadata` 的 verification 不接受選取（標籤會照原文保存），不要在那裡送私密內容；要隱藏請在 Web 編輯器，或用 `pnpm db:redact --private-blocks`。
+- 選取被拒時回 `outcome: "private_selection_rejected"`（`reason` 為 `stale_version`、`version_required`、`not_a_block` 或 `field_not_written`），整筆不保存，`idempotencyKey` 沒有被用掉。`version_required` 不帶 `currentVersion`：呼叫端沒有讀過這個 Session，必須先 `work_get_session`，再帶 `baseVersion` 重送。`stale_version` 表示 Session 在讀取後被寫過（任何寫入都算，包括 metadata）：重新讀取、在現在要送的文字上重新選取，再用同一個 `idempotencyKey` 重送。
 - `mode: "append"` 會遮蔽這次送出文字裡的區塊；區塊在已保存的摘要裡開頭時才需要選取。
+- 隱藏區塊是照內容比對：選取的區塊隱藏後，這個 Session 其他欄位、以及由欄位長出的列（未結事項、決定、標題與 verification 的歷史列）裡文字相同的區塊也一併隱藏；改寫過字句的內容不會被找到。沒被選取、但文字相同的區塊在別的欄位也會被隱藏。
 
 ## 更新與重新連線
 

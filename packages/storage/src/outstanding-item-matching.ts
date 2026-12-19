@@ -98,3 +98,33 @@ export function pairRewordedItems(
   }
   return pairs;
 }
+
+/**
+ * Which stored row each text of a list is, by the words alone: the identity of an item of a list that is written whole.
+ * Rows and texts of the same words are paired in order, the k-th text of the words with the k-th of its rows by
+ * `position` (then `id`), so what a write does to the words of an item (hiding a block of it) never changes which row
+ * it is. Only where the list holds fewer of the words than the rows do, `keep` ranks the rows (best first) and the rows
+ * paired are the best of them, still in the order of `position`. Sorting the rows of each words: O(n log n).
+ * Returns, for each text, its row or undefined, and no row twice.
+ */
+export function pairSameWords<Row extends { id: string; position: number; text: string }>(
+  texts: readonly string[],
+  rows: readonly Row[],
+  keep: (left: Row, right: Row) => number = () => 0,
+): Array<Row | undefined> {
+  const byPosition = (left: Row, right: Row) => left.position - right.position || (left.id < right.id ? -1 : 1);
+  const rowsOf = new Map<string, Row[]>();
+  for (const row of rows) rowsOf.set(row.text, [...(rowsOf.get(row.text) ?? []), row]);
+  const indexesOf = new Map<string, number[]>();
+  texts.forEach((text, index) => indexesOf.set(text, [...(indexesOf.get(text) ?? []), index]));
+  const paired: Array<Row | undefined> = texts.map(() => undefined);
+  for (const [text, indexes] of indexesOf) {
+    const candidates = rowsOf.get(text);
+    if (!candidates) continue;
+    const chosen = [...candidates].sort((left, right) => keep(left, right) || byPosition(left, right));
+    chosen.length = Math.min(chosen.length, indexes.length);
+    chosen.sort(byPosition);
+    chosen.forEach((row, k) => (paired[indexes[k]!] = row));
+  }
+  return paired;
+}

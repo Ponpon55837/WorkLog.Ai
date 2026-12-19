@@ -1255,7 +1255,7 @@ export const maskingWork = { scanned: 0, generations: 0, everywhere: false };
  * authorization, cookie, query and account-key values, the keyed scanner) and read a match again whenever a marker
  * lands inside it. For those the worst case is one reading of R per generation, g·R, and g can be n/100 (each
  * marker making the next candidate on its right), so it is quadratic in a text made of such a rule's wording followed
- * by thousands of token prefixes. `tests/adv675/p8-worklist.test.ts` pins the bounded part to the table; nothing bounds
+ * by thousands of token prefixes. `tests/storage/adv675-p8-worklist.test.ts` pins the bounded part to the table; nothing bounds
  * the rest. No way of writing a marker removes it: a marker that stops every rule at both ends does not exist for
  * this table, and one that did would still leave matches a first reading consumed to be found by a second
  * (`a://u:pppppppp@b://v:qqqqqqqq@host`). Bounding it needs the text and each class's stopping places kept between
@@ -1964,7 +1964,7 @@ function maskStream(
         const v = view(doc, left, right);
         maskingWork.scanned += v.text.length;
         // No literal anywhere in the first reading, and hiding only puts markers where text was: a marker completes
-        // none of these detectors' wordings (`tests/adv675/p10-written-form.test.ts` pins that to the table).
+        // none of these detectors' wordings (`tests/storage/adv675-p10-written-form.test.ts` pins that to the table).
         if (reading.repeats && !armed[layout]![index]) break;
         const text = v.text;
         // Where no attempt can reach the change from, then back to the start of a match lying across that place.
@@ -2260,10 +2260,47 @@ export function redactUpdatedText(next: string, selected?: SelectedBlocks): Writ
  * `blocks` is the explicit cleanup of old records (`db:redact --private-blocks`): the user authorises the text whole,
  * as the write that stored it would have been read before 1.8.
  */
-export function redactStoredText(stored: string, limit?: number, blocks = false): RedactedText {
+export function redactStoredText(stored: string, limit?: number, blocks: boolean | CopiedBlocks = false): RedactedText {
+  if (typeof blocks === "function") {
+    const spans = blocks([stored])[0]!.map(([start, end, group]) => ({ group, start, end }));
+    const { value, redactions } = maskText(stored, spans.length === 0 ? undefined : spans, limit);
+    return { value, redactions };
+  }
   const spans = blocks ? [{ group: 0, start: 0, end: stored.length }] : undefined;
   const { value, redactions } = maskText(stored, spans, limit);
   return { value, redactions };
+}
+
+/**
+ * Where the items of a list hold a copy of a block a write hid in the Session's own text (`hideSessionCopies`): the
+ * same authority as the write's selection, for the same text, in another cell. A string is a list of one. One list of
+ * stretches per item, in the order of `items`, each `[start, end, block]`: the stretches of one block that lies across
+ * items share its number `block` within the list, so the tags of the block pair across them. No stretch is no
+ * authority.
+ */
+export type CopiedBlocks = (
+  items: readonly string[],
+) => ReadonlyArray<ReadonlyArray<readonly [start: number, end: number, block: number]>>;
+
+/**
+ * The rows of a list stored one to a row, read as the list they are: the texts joined by a line break, so a block that
+ * runs across rows pairs its tags across them, as the write that stored the rows read it. Each text is returned,
+ * masked or as it was.
+ */
+export function redactStoredList(texts: readonly string[], blocks: CopiedBlocks): string[] {
+  const found = blocks(texts);
+  const spans = texts.map((_, item) => {
+    const stretches = found[item]!;
+    return stretches.length === 0 ? undefined : stretches.map(([start, end, group]) => ({ group, start, end }));
+  });
+  const result = maskStream({
+    glue: ["", ...texts.slice(1).map(() => "\n"), ""],
+    texts: texts.slice(),
+    keyOf: texts.map(() => undefined),
+    named: texts.map(() => false),
+    authorized: spans,
+  });
+  return result ? result.texts : texts.slice();
 }
 
 export interface StoredShape {
@@ -2621,6 +2658,31 @@ export function redactFields<T extends object>(
   return { value: value as T, redactions };
 }
 
+/**
+ * Per string of a document, the stretches a copy authorises; each block is its own interval, across the strings it lies in. `lists` are the strings
+ * a block can be copied across: the items of one array, or one value; a name or a key is in none, so it is never read.
+ */
+function copiedSpans(
+  texts: readonly string[],
+  lists: ReadonlyArray<readonly number[]>,
+  blocks: CopiedBlocks,
+): Array<AuthorizedSpan[] | undefined> {
+  const spans: Array<AuthorizedSpan[] | undefined> = texts.map(() => undefined);
+  let groups = 0;
+  for (const list of lists) {
+    const found = blocks(list.map((seg) => texts[seg]!));
+    let last = -1;
+    list.forEach((seg, item) => {
+      const stretches = found[item]!;
+      if (stretches.length === 0) return;
+      spans[seg] = stretches.map(([start, end, block]) => ({ group: groups + block, start, end }));
+      last = Math.max(last, stretches[stretches.length - 1]![2]);
+    });
+    groups += last + 1;
+  }
+  return spans;
+}
+
 const JSON_SPACING = /[ \t\n\r]+/g;
 /** The text between two strings of a JSON document without the spacing JSON ignores; it holds no string, so all of it. */
 function unspaced(between: string): string {
@@ -2636,8 +2698,17 @@ function unspaced(between: string): string {
  * document none of the detectors' literals appear in is returned as is; an escape could hide a literal. `shape` is
  * the stored field's, as for `redactValue`.
  */
-export function redactJsonText(input: string, shape?: StoredShape, blocks = false): RedactedText {
-  if (!input.includes("\\") && !mayContainSecret(input) && !(blocks && PRIVATE_TAG_TEST.test(input))) {
+export function redactJsonText(
+  input: string,
+  shape?: StoredShape,
+  blocks: boolean | CopiedBlocks = false,
+): RedactedText {
+  if (
+    typeof blocks !== "function" &&
+    !input.includes("\\") &&
+    !mayContainSecret(input) &&
+    !(blocks && PRIVATE_TAG_TEST.test(input))
+  ) {
     return { value: input, redactions: emptyRedactions() };
   }
   try {
@@ -2647,6 +2718,9 @@ export function redactJsonText(input: string, shape?: StoredShape, blocks = fals
   }
   const glue: string[] = [];
   const texts: string[] = [];
+  /** The strings a block can be copied across (`CopiedBlocks`): each array's own strings, each object's value alone. */
+  const lists: number[][] = [];
+  const copies = typeof blocks === "function";
   const keyOf: Array<string | undefined> = [];
   const named: boolean[] = [];
   const bounds: number[] = [];
@@ -2655,6 +2729,8 @@ export function redactJsonText(input: string, shape?: StoredShape, blocks = fals
   const EXPECTS_VALUE = 3;
   const frames: number[] = [ARRAY];
   const keys: Array<string | undefined> = [undefined];
+  /** The list an array frame's strings join, none for an object's. */
+  const listOf: Array<number[] | undefined> = [copies ? (lists[0] = []) : undefined];
   /** The shape of the container each frame is, the document itself held by the outermost. */
   const shapes: Array<StoredShape | undefined> = [{ item: shape }];
   const child = (top: number): StoredShape | undefined =>
@@ -2684,17 +2760,21 @@ export function redactJsonText(input: string, shape?: StoredShape, blocks = fals
         named.push(true);
       } else {
         keyOf.push(frames[top] === EXPECTS_VALUE ? keys[top] : undefined);
-        named.push(child(top)?.names?.(value) === true);
+        const isName = child(top)?.names?.(value) === true;
+        named.push(isName);
+        if (copies && !isName) (listOf[top] ?? lists[lists.push([]) - 1]!).push(texts.length - 1);
       }
       index = end;
     } else if (code === 123 || code === 91) {
       shapes.push(child(frames.length - 1));
       frames.push(code === 123 ? EXPECTS_KEY : ARRAY);
       keys.push(undefined);
+      listOf.push(copies && code === 91 ? lists[lists.push([]) - 1] : undefined);
     } else if (code === 125 || code === 93) {
       frames.pop();
       keys.pop();
       shapes.pop();
+      listOf.pop();
     } else if (code === 44 && frames[frames.length - 1] === EXPECTS_VALUE) {
       frames[frames.length - 1] = EXPECTS_KEY;
     }
@@ -2706,7 +2786,11 @@ export function redactJsonText(input: string, shape?: StoredShape, blocks = fals
     keyOf,
     named,
     // The explicit cleanup authorises each string whole, as `redactStoredText` does.
-    ...(blocks ? {} : { authorized: texts.map(() => undefined) }),
+    ...(copies
+      ? { authorized: copiedSpans(texts, lists, blocks) }
+      : blocks
+        ? {}
+        : { authorized: texts.map(() => undefined) }),
   });
   if (!result) return { value: input, redactions: emptyRedactions() };
   let output = "";

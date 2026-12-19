@@ -158,7 +158,7 @@ describe("M-2: the cleanup is explicit, previewable and scoped", () => {
   });
 
   it("a project, a date and --all each name their own rows", () => {
-    const hiddenIn = (scope: Any) => {
+    const hiddenIn = (scope: (f: ReturnType<typeof legacyDatabase>) => Any) => {
       const f = legacyDatabase();
       redactDatabase({ databasePath: f.databasePath, apply: true, backup: f.backup, privateBlocks: scope(f) });
       const rows = f.rows();

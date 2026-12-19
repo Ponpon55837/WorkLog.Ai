@@ -5,7 +5,7 @@
 //   content: a rule read a marker; each extra piece is a hit of a named round, in the offsets of the text as given.
 // The oracle below follows the red team's rt-du probe (rt-675d) and shares no code with the engine but the content
 // reading itself (E), which it is defined by.
-// Run: ADV675_N=40000 pnpm exec vitest run --config tests/adv675/vitest.config.ts tests/adv675/p7-fixed-point.test.ts
+// Run: ADV675_N=40000 pnpm exec vitest run --root . --config packages/storage/vitest.config.ts tests/storage/adv675-p7-fixed-point.test.ts
 import { appendFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {

@@ -2522,11 +2522,16 @@ export interface PrivateSelectionRejectedResult {
   /**
    * `stale_version`: the Session was written since the revision the selection names. `not_a_block`: a range is not one
    * whole block of the text its field would hold, or two ranges of a field overlap or are out of order.
-   * `field_not_written`: a range names a field this write does not send, or no field at all.
+   * `field_not_written`: a range names a field this write does not send, or no field at all. `version_required`: the
+   * write sends a field whole that would still hold a private tag as text, and names no revision: a field sent whole
+   * with such a tag may be a stale read written back over text the user hid.
    */
-  reason: "stale_version" | "not_a_block" | "field_not_written";
-  /** The Session's revision as it is now: read it again and select again. */
-  currentVersion: string;
+  reason: "stale_version" | "not_a_block" | "field_not_written" | "version_required";
+  /**
+   * The Session's revision as it is now: read it again and select again. Not given for `version_required`: the writer
+   * must read the Session to have a revision, and one handed back would be resent without reading the text.
+   */
+  currentVersion?: string;
   message: string;
 }
 

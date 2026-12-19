@@ -20,6 +20,7 @@ const ENTRIES: Record<string, "new" | "append" | "update" | "stored"> = {
   redactUpdatedText: "update",
   redactUpdatedValue: "update",
   redactStoredText: "stored",
+  redactStoredList: "stored",
   redactStoredValue: "stored",
   redactJsonText: "stored",
   redactStoredCopy: "stored",
@@ -36,7 +37,13 @@ const DEFINING = new Set([
 // file -> entry -> calls. "Wn" marks whole-field updates that still call a new-class entry: the card after this one.
 const EXPECTED: Record<string, Record<string, number>> = {
   "agent-review-service.ts": { redactText: 1 }, // new: the verdict's reason
-  "database-redaction.ts": { redactStoredDiagramSource: 1, redactJsonText: 1, redactStoredText: 1 }, // re-read
+  // re-read (the cleanup), and the copies of a block a write hid (hideSessionCopies: the stretches it was given authorise)
+  "database-redaction.ts": {
+    redactStoredDiagramSource: 2,
+    redactJsonText: 2,
+    redactStoredText: 3,
+    redactStoredList: 1,
+  },
   "diagram-service.ts": { redactText: 2, redactNewDiagramSource: 1 }, // new: void reason, title and source of a new diagram
   "handoff-importer.ts": { redactText: 1 }, // new: the file read, masked before the cut
   "knowledge-candidates.ts": { redactFields: 1 }, // new
@@ -49,7 +56,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
   "session-record-service.ts": {
     redactAppendedText: 1, // append
     redactUpdatedText: 5,
-    redactUpdatedValue: 5, // whole-field updates, and the prints of requests
+    redactUpdatedValue: 6, // whole-field updates, and the prints of requests; the document with nothing selected (asSent)
     redactStoredText: 1,
     redactStoredValue: 2, // copies: previous values in answers, the title note
     redactNewText: 1,

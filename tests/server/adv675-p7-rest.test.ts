@@ -40,6 +40,8 @@ async function served() {
     idempotencyKey: "tabs-0",
     mode: "replace",
     summary: `Tabs <private>${SECRET}</private> end.`,
+    // Rule b: the field keeps the block as text, so the write names the revision it read (and selects nothing).
+    privateSelection: { baseVersion: (store.getSessionById(sessionId) as Any).writeRevision, blocks: [] },
   });
   const server: Server = createServer(createApiHandler(store));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

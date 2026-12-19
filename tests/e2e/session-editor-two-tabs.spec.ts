@@ -78,6 +78,11 @@ test("two tabs on one Session: the later save stores nothing, and hidden text is
       idempotencyKey: `two-tabs-seed-${tag}`,
       mode: "replace",
       summary: legacy,
+      // Rule b: the field keeps the block as text, so the write names the revision it read (and selects nothing).
+      privateSelection: {
+        baseVersion: (store.getSessionById(sessionId) as { writeRevision: string }).writeRevision,
+        blocks: [],
+      },
     });
     if (written.outcome !== "summary_updated") throw new Error("Expected the seed summary to be stored.");
   });

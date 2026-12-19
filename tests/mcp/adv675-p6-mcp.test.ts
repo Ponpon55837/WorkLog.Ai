@@ -64,17 +64,28 @@ describe("MCP", () => {
       mode: "replace",
       summary: text,
     });
-    expect(bare.isError ?? false, JSON.stringify(bare.body)).toBe(false);
+    // Rule b: a field that would store a tag as text names its version; the refusal carries none, so the caller reads.
+    expect(bare.body).toMatchObject({ outcome: "private_selection_rejected", reason: "version_required" });
+    expect(bare.body).not.toHaveProperty("currentVersion");
+    expect(s.read().summary).not.toBe(text);
+    const revision = s.read().writeRevision;
+    const none = await call("work_write_overwrite", "work_update_session_summary", {
+      sessionId: s.sessionId,
+      idempotencyKey: "mcp-0",
+      mode: "replace",
+      summary: text,
+      privateSelection: { baseVersion: revision, blocks: [] },
+    });
+    expect(none.isError ?? false, JSON.stringify(none.body)).toBe(false);
     expect(s.read().summary).toBe(text);
-    const revision = bare.body.session.writeRevision;
-    expect(revision).toBe(s.read().writeRevision);
+    expect(none.body.session.writeRevision).toBe(s.read().writeRevision);
     const first = { start: text.indexOf("<private>"), end: text.indexOf("</private>") + 10 };
     const picked = await call("work_write_overwrite", "work_update_session_summary", {
       sessionId: s.sessionId,
       idempotencyKey: "mcp-2",
       mode: "replace",
       summary: text,
-      privateSelection: { baseVersion: revision, blocks: [first] },
+      privateSelection: { baseVersion: s.read().writeRevision, blocks: [first] },
     });
     expect(picked.isError ?? false, JSON.stringify(picked.body)).toBe(false);
     expect(s.read().summary).toBe(`Agent ${PB} and <private>b</private>`);

@@ -30,7 +30,7 @@ export function readSessionRevision(db: DatabaseSync, sessionId: string): string
 }
 
 export type SelectedByField = Map<PrivateSelectionField, Array<readonly [number, number]>>;
-type SelectionProblem = Exclude<PrivateSelectionRejectedResult["reason"], "stale_version">;
+type SelectionProblem = Exclude<PrivateSelectionRejectedResult["reason"], "stale_version" | "version_required">;
 
 /**
  * The selected ranges per field, each field under its one identity, or why the selection cannot be taken. `texts`
@@ -72,6 +72,8 @@ const SELECTION_MESSAGES: Record<PrivateSelectionRejectedResult["reason"], strin
     "A selected range is not one whole <private>…</private> block of the text its field would hold, or two ranges of a field overlap or are out of order. Nothing was stored.",
   field_not_written:
     "A selected range names a field this write does not send. A field that is not sent stays as it is, so nothing in it can be selected. Nothing was stored.",
+  version_required:
+    "This write sends a field whole that would still hold a <private> tag as text, and names no revision, so it may write back text hidden since you read it. Nothing was stored. Read the Session again, build the field from what you read, and resend it with privateSelection { baseVersion: its writeRevision, blocks: [the blocks to hide, or none] } and the same idempotencyKey.",
 };
 
 export function privateSelectionRejected(
@@ -85,9 +87,21 @@ export function privateSelectionRejected(
     sessionId,
     idempotencyKey,
     reason,
-    currentVersion,
+    ...(reason === "version_required" ? {} : { currentVersion }),
     message: SELECTION_MESSAGES[reason],
   };
+}
+
+/**
+ * Rule b: a field sent whole that the write leaves holding a private tag as text must name the revision it was read
+ * at. `stored` is what the write's masking counted in the fields it sent (`UnpairedTag` counts of the result): every tag
+ * of such a field not hidden by a selection. With no tag left a write needs no revision, as before 1.8.
+ */
+export function leavesTagsAsText(
+  selection: PrivateSelection | undefined,
+  stored: ReadonlyArray<{ unclosed: number; stray: number }>,
+): boolean {
+  return selection === undefined && stored.some((tags) => tags.unclosed + tags.stray > 0);
 }
 
 function sha256(text: string): string {
@@ -164,3 +178,13 @@ export function replayVerdict(
 
 export const UNCONFIRMED_KEY_REASON =
   "這個 idempotencyKey 是舊版留下的紀錄，無法確認這次請求與當時是同一筆，這次沒有寫入任何內容；請改用新的 idempotencyKey。";
+
+/**
+ * The blocks a write hid in one field, each as the field's text held it, tags included: `text` is the field as the
+ * write sent it, a text or its items joined by a line break (`listTextOf`), the text the selected ranges count in
+ * (`selectedBlocks`). What `hideSessionCopies` looks for in the Session's other cells: a block of one string is that
+ * string's stretch, a block across items of a list is the stretch of the joined text, line breaks and all.
+ */
+export function hiddenBlocks(text: string, blocks: ReadonlyArray<readonly [number, number]> | undefined): string[] {
+  return (blocks ?? []).map(([start, end]) => text.slice(start, end));
+}

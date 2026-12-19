@@ -142,6 +142,7 @@ const PRIVATE_SELECTION_REASONS = [
   "stale_version",
   "not_a_block",
   "field_not_written",
+  "version_required",
 ] as const satisfies readonly PrivateSelectionRejectedResult["reason"][];
 const REJECTION_FIELDS = ["supersededOutstandingItemIds", "contradictedKnowledgeIds", "startedAt"] as const;
 
@@ -585,7 +586,7 @@ export function toFinalizeReceipt(
     receipt.put("sessionId", id);
     if (!id) receipt.put("sessionIdOmitted", "too_wide");
     receipt.put("reason", result.reason);
-    receipt.put("currentVersion", within(result.currentVersion, REVISION));
+    if (result.currentVersion !== undefined) receipt.put("currentVersion", within(result.currentVersion, REVISION));
   } else {
     receipt.put("code", result.code);
     receipt.put("field", result.field);

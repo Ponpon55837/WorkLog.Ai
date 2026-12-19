@@ -13,6 +13,7 @@ import type {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
+import { pairSameWords } from "./outstanding-item-matching.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
@@ -20,6 +21,8 @@ import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 export interface SessionDecisionDraft {
   text: string;
+  /** The text as the write sent it, where the write hid a block of it: the words the row is known by. */
+  asSent?: string;
   origin: WorkSummaryDecisionOrigin | "unspecified";
 }
 
@@ -135,24 +138,25 @@ export function replaceSessionDecisions(
     retired_at: string | null;
     verdict: number;
   }>;
-  // A verdict is only ever carried to the same words: exact text first, then the same text after normalisation.
-  const candidates = [...existing].sort(
-    (left, right) =>
-      right.verdict - left.verdict ||
-      Number(left.retired_at !== null) - Number(right.retired_at !== null) ||
-      left.position - right.position,
+  // A verdict is only ever carried to the same words: exact text first, then the same text after normalisation. A
+  // decision is the row it was by the text the write sent (`asSent`), the one the row holds; `text` is what the write
+  // stores, which differs from it only where the write hid a block. The exact words are paired in the order of
+  // `position`, the k-th with the k-th (`pairSameWords`); a verdict decides only which rows a shorter list keeps.
+  const verdictFirst = (left: (typeof existing)[number], right: (typeof existing)[number]) =>
+    right.verdict - left.verdict || Number(left.retired_at !== null) - Number(right.retired_at !== null);
+  const matched = pairSameWords(
+    decisions.map((decision) => decision.asSent ?? decision.text),
+    existing,
+    verdictFirst,
   );
-  const used = new Set<string>();
-  const take = (matches: (row: (typeof existing)[number]) => boolean) => {
-    const found = candidates.find((row) => !used.has(row.id) && matches(row));
-    if (found) used.add(found.id);
-    return found;
-  };
-  const matched = decisions.map((decision) => take((row) => row.text === decision.text));
+  const used = new Set<string>(matched.flatMap((row) => (row ? [row.id] : [])));
+  const candidates = [...existing].sort((left, right) => verdictFirst(left, right) || left.position - right.position);
   decisions.forEach((decision, index) => {
     if (matched[index]) return;
-    const normalized = normalizeDecisionText(decision.text);
-    matched[index] = take((row) => normalizeDecisionText(row.text) === normalized);
+    const normalized = normalizeDecisionText(decision.asSent ?? decision.text);
+    const found = candidates.find((row) => !used.has(row.id) && normalizeDecisionText(row.text) === normalized);
+    if (found) used.add(found.id);
+    matched[index] = found;
   });
   const unmatched = existing.filter((row) => !used.has(row.id));
   const dropped = unmatched.filter((row) => !row.verdict).map((row) => row.id);

@@ -250,8 +250,10 @@ describe("a rewrite of the Session summary keeps every review verdict", () => {
 
     rewrite(m, sessionId, "twins-1", ["Same.", "Same.", "New."]);
     const after = rows(m, sessionId);
-    expect(after.map((row) => row.review_status)).toEqual(["confirmed", "pending", "pending"]);
-    expect(after[0]!.id).toBe(second!.id);
+    // Same words pair k-th with k-th by position, so the reviewed row keeps its place; a verdict only decides which
+    // rows go when the list is shorter (below).
+    expect(after.map((row) => row.review_status)).toEqual(["pending", "confirmed", "pending"]);
+    expect(after[1]!.id).toBe(second!.id);
     expect(after.filter((row) => row.review_status === "confirmed")).toHaveLength(1);
 
     rewrite(m, sessionId, "twins-2", ["Same."]);

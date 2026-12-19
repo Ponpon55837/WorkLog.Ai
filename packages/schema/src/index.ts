@@ -434,12 +434,13 @@ const privateBlockSchema = z
   .describe(
     "One whole <private>…</private> block: [start, end) in UTF-16 units of the field's text (list: items joined by \\n); field e.g. workSummary.outcomes.",
   );
-const privateBlocksSchema = z.array(privateBlockSchema).min(1).max(50);
+const privateBlockListSchema = z.array(privateBlockSchema).max(50);
+const privateBlocksSchema = privateBlockListSchema.min(1);
 
 /** Blocks the writer selected in the text the fields will hold, against the revision of the Session the writer read. */
 export const privateSelectionSchema = z.object({
   baseVersion: z.string().trim().min(1).max(100).describe("writeRevision as last read"),
-  blocks: privateBlocksSchema,
+  blocks: privateBlockListSchema,
 });
 
 export const finalizeSessionInputSchema = z.object({

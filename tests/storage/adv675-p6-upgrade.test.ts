@@ -1,6 +1,6 @@
 // adv-675 part 6: update-log rows from before prints keep their replay where the old rule confirms the request, and
-// keep their key taken where it cannot. ADV675_BASE_DB names a database the base wrote (tests/adv675/mk-legacy on the
-// base makes one); without it the rows are put into the form of before by SQL.
+// keep their key taken where it cannot. ADV675_BASE_DB names a database the base wrote; without it
+// the rows are put into the form of before by SQL.
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

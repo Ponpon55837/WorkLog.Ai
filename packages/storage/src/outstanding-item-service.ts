@@ -44,7 +44,7 @@ import {
   type RelatedPendingCandidate,
 } from "./outstanding-item-relevance.js";
 import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
-import { pairRewordedItems } from "./outstanding-item-matching.js";
+import { pairRewordedItems, pairSameWords } from "./outstanding-item-matching.js";
 import { normalizePath, parseQueryWords } from "./search-text.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
@@ -798,7 +798,15 @@ export class OutstandingItemService {
     source: Exclude<OutstandingItemEventSource, "migration">,
     actorSessionId: string,
     updatedAt: string,
+    /**
+     * The same list as the write would store it with nothing selected (A = ∅), when the write hid blocks in it: the
+     * words the rows are known by. An item is the row it was before the write by these words; what the write hides
+     * changes the row's text and nothing else of it. `nextSteps[i]` and `asSent[i]` are one item: masking keeps a
+     * list's length.
+     */
+    asSent: readonly string[] = nextSteps,
   ): OutstandingItemSyncSummary {
+    if (asSent.length !== nextSteps.length) throw new Error("A masked list keeps its length.");
     const existing = this.db
       .prepare(
         "SELECT id, position, text, status FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id",
@@ -818,12 +826,6 @@ export class OutstandingItemService {
             ).map((row) => row.item_id),
           )
         : new Set<string>();
-    const byText = new Map<string, typeof existing>();
-    for (const row of existing) {
-      const queue = byText.get(row.text) ?? [];
-      queue.push(row);
-      byText.set(row.text, queue);
-    }
     const updatePosition = this.db.prepare("UPDATE outstanding_items SET position = ?, updated_at = ? WHERE id = ?");
     const updateReworded = this.db.prepare(
       "UPDATE outstanding_items SET text = ?, position = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
@@ -836,12 +838,16 @@ export class OutstandingItemService {
     const summary: OutstandingItemSyncSummary = { created: 0, retained: 0, reworded: 0, closed: 0 };
     const retained = new Set<string>();
     const unmatched: Array<{ index: number; text: string }> = [];
-    nextSteps.forEach((text, position) => {
-      const previous = byText.get(text)?.shift();
+    // Hiding is not rewording: the row keeps its id and its status whatever that is, and takes the stored text.
+    const hide = this.db.prepare("UPDATE outstanding_items SET text = ? WHERE id = ?");
+    const pairs = pairSameWords(asSent, existing);
+    asSent.forEach((text, position) => {
+      const previous = pairs[position];
       if (previous) {
         retained.add(previous.id);
         summary.retained += 1;
         if (previous.position !== position) updatePosition.run(position, updatedAt, previous.id);
+        if (nextSteps[position] !== text) hide.run(nextSteps[position]!, previous.id);
         return;
       }
       unmatched.push({ index: position, text });
@@ -857,10 +863,10 @@ export class OutstandingItemService {
       paired.add(pair.index);
       summary.reworded += 1;
     }
-    for (const { index, text } of unmatched) {
+    for (const { index } of unmatched) {
       if (paired.has(index)) continue;
       const id = randomUUID();
-      insert.run(id, sessionId, projectId, index, text, updatedAt, updatedAt);
+      insert.run(id, sessionId, projectId, index, nextSteps[index]!, updatedAt, updatedAt);
       appendEvent(this.db, id, projectId, null, "pending", source, actorSessionId, updatedAt);
       summary.created += 1;
     }

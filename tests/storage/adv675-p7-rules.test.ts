@@ -36,13 +36,14 @@ function seeded(name: string, status: "passed" | "in_progress" = "passed") {
   const sessionId = first.session.id as string;
   const row = () => f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(sessionId) as Any;
   const version = () => (f.store.getSessionById(sessionId) as Any).writeRevision as string;
-  const replace = (key: string, summary: string, blocks?: Block[]) =>
+  // Rule b: a replace that may store a tag as text names the revision it was made against, with no block if it hides none.
+  const replace = (key: string, summary: string, blocks: Block[] = [], base?: string) =>
     f.store.updateSessionSummary({
       sessionId,
       idempotencyKey: key,
       mode: "replace",
       summary,
-      ...(blocks ? { privateSelection: { baseVersion: version(), blocks } } : {}),
+      privateSelection: { baseVersion: base ?? version(), blocks },
     } as never) as Any;
   const append = (key: string, summary: string, blocks?: Block[]) =>
     f.store.updateSessionSummary({
@@ -72,13 +73,13 @@ describe("M-1: the warning counts the tags the write stored as text", () => {
 
   it("a list sent whole again warns for every tag stored as text; a selected block is not one of them", () => {
     const s = seeded("m1-list");
-    const patch = (key: string, outcomes: string[], blocks?: Block[]) =>
+    const patch = (key: string, outcomes: string[], blocks: Block[] = []) =>
       s.f.store.updateSessionWorkSummary({
         sessionId: s.sessionId,
         idempotencyKey: key,
         mode: "patch",
         workSummary: { outcomes },
-        ...(blocks ? { privateSelection: { baseVersion: s.version(), blocks } } : {}),
+        privateSelection: { baseVersion: s.version(), blocks },
       } as never) as Any;
     patch("l-a", ["A <private>one</private>"]);
     const again = patch("l-b", ["B <private>two</private>"]);
@@ -108,8 +109,9 @@ describe("M-1: the warning counts the tags the write stored as text", () => {
 
   it("a replay answers with the warning the write earned [A11]", () => {
     const s = seeded("m1-replay");
-    const first = s.replace("r-a", "Note <private>kept as text</private>.");
-    const replay = s.replace("r-a", "Note <private>kept as text</private>.");
+    const read = s.version();
+    const first = s.replace("r-a", "Note <private>kept as text</private>.", [], read);
+    const replay = s.replace("r-a", "Note <private>kept as text</private>.", [], read);
     expect(replay.duplicate).toBe(true);
     expect(replay.privateTagWarnings).toEqual(first.privateTagWarnings);
     expect(first.privateTagWarnings).toBeDefined();
@@ -243,7 +245,7 @@ describe("M-7: what a write may hide, one case per edge", () => {
       .prepare("SELECT text FROM session_decisions WHERE session_id = ? AND retired_at IS NULL ORDER BY position")
       .all(s.sessionId) as Any[];
     expect(after.map((row) => row.text)).toEqual(JSON.parse(s.row().work_summary_json).decisions);
-    expect(after[0].text).not.toContain("hunter2");
+    expect(after[0]!.text).not.toContain("hunter2");
   });
 
   it("a summary log row keeps the print of its request and no text [H5a]", () => {
@@ -362,12 +364,13 @@ describe("H-1: a Session write of a text that needs hundreds of passes to settle
   it("is stored like any other, and its replay is a replay", () => {
     const s = seeded("limit");
     const long = `Deploy log: ${"AIza-".repeat(400)} finished OK`;
-    const stored = s.replace("limit-1", long);
+    const read = s.version();
+    const stored = s.replace("limit-1", long, [], read);
     expect([stored.outcome, stored.duplicate]).toEqual(["summary_updated", false]);
     // Exactly what the rules find: one marker per hit, none widened over the run.
     const masked = `Deploy log: ${"[REDACTED:google_api_key]".repeat(20)} finished OK`;
     expect(s.row().summary).toBe(masked);
-    expect(s.replace("limit-1", long).duplicate).toBe(true);
+    expect(s.replace("limit-1", long, [], read).duplicate).toBe(true);
     const added = s.append("limit-2", long);
     expect([added.outcome, added.duplicate]).toEqual(["summary_updated", false]);
     expect(s.row().summary).toBe(`${masked}\n\n${masked}`);

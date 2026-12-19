@@ -12,6 +12,7 @@ import type {
   PolicyDecision,
   PrivateSelection,
   PrivateSelectionField,
+  PrivateSelectionRejectedResult,
   RedactionSummary,
   SaveSessionEditsInput,
   SaveSessionEditsResult,
@@ -98,7 +99,10 @@ import {
 } from "./secret-redaction.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { storedShape } from "./stored-json-shapes.js";
+import { hideSessionCopies } from "./database-redaction.js";
 import {
+  hiddenBlocks,
+  leavesTagsAsText,
   privateSelectionRejected,
   readSessionRevision,
   sessionRevision,
@@ -150,6 +154,7 @@ export interface SessionRecordDependencies {
     source: Exclude<OutstandingItemEventSource, "migration">,
     actorSessionId: string,
     updatedAt: string,
+    asSent?: readonly string[],
   ): OutstandingItemSyncSummary;
 }
 
@@ -232,7 +237,18 @@ export class SessionRecordService {
       this.insertVerificationUpdate(sessionId, source, previous, next, updatedAt);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
     }
-    return { previous, next, unchanged, redactions: result.redactions, tags: prefixed("verification", result.tags) };
+    const sentVerification = normalizeVerification(verification);
+    return {
+      previous,
+      next,
+      unchanged,
+      redactions: result.redactions,
+      tags: prefixed("verification", result.tags),
+      hidden: [
+        ...hiddenBlocks(sentVerification.summary ?? "", selected.get("verification.summary")),
+        ...hiddenBlocks(listTextOf(sentVerification.gaps ?? []), selected.get("verification.gaps")),
+      ],
+    };
   }
 
   public updateSessionVerification(
@@ -652,25 +668,31 @@ export class SessionRecordService {
     sentBlocks: SelectedByField | undefined,
     projectId: string,
     createdAt: string,
+    viaWeb = false,
   ) {
     const currentRow = this.db.prepare("SELECT summary FROM sessions WHERE id = ?").get(input.sessionId) as
       { summary?: string } | undefined;
     if (!currentRow) return { refused: { outcome: "not_found" as const, sessionId: input.sessionId } };
     const revision = readSessionRevision(this.db, input.sessionId)!;
-    const refuse = (reason: "stale_version" | "not_a_block" | "field_not_written") => ({
+    const refuse = (reason: PrivateSelectionRejectedResult["reason"]) => ({
       refused: privateSelectionRejected(input.sessionId, input.idempotencyKey, reason, revision),
     });
     if (input.privateSelection && input.privateSelection.baseVersion !== revision) return refuse("stale_version");
     const storedSummary = currentRow.summary ?? "";
     let applied;
+    let hidden: string[];
     if (mode === "append") {
       // The field will hold the stored text and the sent one: a selected block may begin in the stored text.
       const head = `${storedSummary.trim()}\n\n`;
       const checked = selectedBlocks(input.privateSelection, new Map([["summary", head + sent]]), "summary");
       if ("reason" in checked) return refuse(checked.reason);
       applied = redactAppendedText(head, sent, checked.blocks.get("summary"));
+      hidden = hiddenBlocks(head + sent, checked.blocks.get("summary"));
     } else {
       applied = redactUpdatedText(sent, sentBlocks?.get("summary"));
+      // The Web save is already made against the version its editor read (baseVersion), whatever it selects.
+      if (!viaWeb && leavesTagsAsText(input.privateSelection, [applied])) return refuse("version_required");
+      hidden = hiddenBlocks(sent, sentBlocks?.get("summary"));
     }
     this.db
       .prepare("UPDATE sessions SET summary = ?, redaction_count = redaction_count + ? WHERE id = ?")
@@ -684,6 +706,7 @@ export class SessionRecordService {
       appliedSummary: applied.value,
       redactions: applied.redactions,
       tags: [{ path: "summary", unclosed: applied.unclosed, stray: applied.stray }],
+      hidden,
     };
   }
 
@@ -782,6 +805,7 @@ export class SessionRecordService {
       const createdAt = nowIso();
       const applied = this.applySummary(input, mode, sent, sentBlocks, project.id, createdAt);
       if (applied.refused) return applied.refused;
+      hideSessionCopies(this.db, input.sessionId, applied.hidden);
       const privateTagWarnings = privateTagWarningsOf(applied.tags, mode === "append" ? "new" : "update");
       this.db
         .prepare(
@@ -858,6 +882,7 @@ export class SessionRecordService {
       previousTitle: current.title,
       redactions,
       tags: [{ path: "title", unclosed: applied.unclosed, stray: applied.stray }],
+      hidden: hiddenBlocks(sent, selected.get("title")),
     };
   }
 
@@ -937,6 +962,12 @@ export class SessionRecordService {
     const appliedResult = redactUpdatedValue(merged, undefined, selectedUnder(selected, "workSummary."));
     const appliedWorkSummary = appliedResult.value;
     const redactions = appliedResult.redactions;
+    const under = selectedUnder(selected, "workSummary.");
+    const hidden = [...under].flatMap(([key, blocks]) =>
+      hiddenBlocks(listTextOf((merged as unknown as Record<string, string[]>)[key] ?? []), blocks),
+    );
+    // The document with nothing selected: what each item was before this write hid anything in it.
+    const asSent = hidden.length > 0 ? redactUpdatedValue(merged).value : appliedWorkSummary;
     this.db
       .prepare("UPDATE sessions SET work_summary_json = ?, redaction_count = redaction_count + ? WHERE id = ?")
       .run(JSON.stringify(appliedWorkSummary), redactions.total, sessionId);
@@ -944,6 +975,7 @@ export class SessionRecordService {
       const persistedDecisions: SessionDecisionDraft[] = decisionInputs.map((decision, position) => ({
         ...decision,
         text: appliedWorkSummary.decisions[position] ?? decision.text,
+        asSent: asSent.decisions[position] ?? decision.text,
       }));
       replaceSessionDecisions(this.db, sessionId, projectId, persistedDecisions);
     }
@@ -955,6 +987,7 @@ export class SessionRecordService {
       source,
       sessionId,
       createdAt,
+      asSent.nextSteps,
     );
     this.touchSession(sessionId, createdAt, { content: true });
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
@@ -962,6 +995,7 @@ export class SessionRecordService {
       previousWorkSummary: storedWorkSummary ? redactStoredValue(storedWorkSummary).value : undefined,
       appliedWorkSummary,
       redactions,
+      hidden,
       // The warning is for what this write sent: a section it did not send holds what earlier writes stored.
       tags: prefixed(
         "workSummary",
@@ -1099,6 +1133,9 @@ export class SessionRecordService {
       if (input.privateSelection && input.privateSelection.baseVersion !== revision) {
         return privateSelectionRejected(input.sessionId, input.idempotencyKey, "stale_version", revision);
       }
+      if (leavesTagsAsText(input.privateSelection, printed.tags)) {
+        return privateSelectionRejected(input.sessionId, input.idempotencyKey, "version_required", revision);
+      }
       const createdAt = nowIso();
       const applied = this.applyWorkSummary(
         input.sessionId,
@@ -1112,6 +1149,7 @@ export class SessionRecordService {
       if (!applied) {
         return { outcome: "not_found", sessionId: input.sessionId };
       }
+      hideSessionCopies(this.db, input.sessionId, applied.hidden);
       const privateTagWarnings = privateTagWarningsOf(applied.tags, "update");
       this.db
         .prepare(
@@ -1292,8 +1330,10 @@ export class SessionRecordService {
         const gone = (): never => refuse({ outcome: "not_found", sessionId: input.sessionId });
         const tags: UnpairedTags[] = [];
         const counts: RedactionSummary[] = [];
+        const hidden: string[] = [];
         if (title) {
           const applied = this.applyTitle(input.sessionId, project.id, title, selected, at) ?? gone();
+          hidden.push(...applied.hidden);
           tags.push(...applied.tags);
           counts.push(applied.redactions);
         }
@@ -1305,8 +1345,10 @@ export class SessionRecordService {
             selected,
             project.id,
             at,
+            true,
           );
           if (applied.refused) return refuse(applied.refused);
+          hidden.push(...applied.hidden);
           tags.push(...applied.tags);
           counts.push(applied.redactions);
         }
@@ -1314,14 +1356,19 @@ export class SessionRecordService {
           const applied =
             this.applyWorkSummary(input.sessionId, project.id, sentPatch, decisionInputs, selected, source, at) ??
             gone();
+          hidden.push(...applied.hidden);
           tags.push(...applied.tags);
           counts.push(applied.redactions);
         }
         if (verification) {
           const applied = this.applyVerification(input.sessionId, project.id, verification, selected, "web", at);
+          hidden.push(...applied.hidden);
           tags.push(...applied.tags);
           if (!applied.unchanged) counts.push(applied.redactions);
         }
+        // Once, after every field is written: the copies this very save made (the title note, the verification
+        // history row) are among the cells read.
+        hideSessionCopies(this.db, input.sessionId, hidden);
         const redactions = combineRedactionSummaries(...counts);
         const privateTagWarnings = privateTagWarningsOf(tags, "update");
         this.db

@@ -1,5 +1,5 @@
 // adv-675 part 6: the hidden ranges are exactly U = H_E(N) ∪ B ∪ π(H_E(mask_B(N))), B ⊆ A, and E(Y) = Y.
-// Run from the repository root: ADV675_N=20000 pnpm exec vitest run --config tests/adv675/vitest.config.ts tests/adv675/p6-union.test.ts
+// Run from the repository root: ADV675_N=20000 pnpm exec vitest run --root . --config packages/storage/vitest.config.ts tests/storage/adv675-p6-union.test.ts
 import { writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { maskedRanges, type AuthorizedSpan } from "../../packages/storage/src/secret-redaction.js";

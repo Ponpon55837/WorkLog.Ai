@@ -11,10 +11,11 @@ import {
   redactJsonText,
   redactStoredValue,
   redactText,
-} from "../../packages/storage/src/secret-redaction.ts";
-import { redactRow } from "../../packages/storage/src/project-data-export.ts";
-import { importedForm } from "../../packages/storage/src/project-data-stored-lists.ts";
-import { randomJsonValue, seededRandom } from "../storage/fixtures/redaction-fragments.ts";
+} from "../../packages/storage/src/secret-redaction.js";
+import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
+import { redactRow } from "../../packages/storage/src/project-data-export.js";
+import { importedForm } from "../../packages/storage/src/project-data-stored-lists.js";
+import { randomJsonValue, seededRandom } from "../storage/fixtures/redaction-fragments.js";
 
 const N = Number(process.env.ADV675_N ?? 1200);
 
@@ -90,7 +91,9 @@ describe("item 3: a JSON document is read in one spelling", () => {
     const entries = ["docs/a.md", `token=${"ya29.".repeat(4)}${"a".repeat(30)}`, "x://u:hunter2hunter2@host/a"];
     for (const list of [JSON.stringify(entries), JSON.stringify(entries, null, 2), SPELLINGS[3]!.write(entries)]) {
       const row = { applies_to_json: list };
-      const maskedFirst = JSON.stringify(JSON.parse(redactRow("knowledge", row).row.applies_to_json as string));
+      const maskedFirst = JSON.stringify(
+        JSON.parse(redactRow("knowledge", row, redactArchitectureDiagramSource).row.applies_to_json as string),
+      );
       expect(importedForm("knowledge", row).row.applies_to_json).toBe(maskedFirst);
       expect(maskedFirst).not.toContain("hunter2");
     }

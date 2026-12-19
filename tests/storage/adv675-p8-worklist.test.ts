@@ -2,7 +2,7 @@
 // (incremental lexing resumed at a synchronisation point), and that gives what reading the whole document again in
 // every pass gives. Synthetic data only.
 //
-// Larger sample: ADV675_N=20000 pnpm exec vitest run --config tests/adv675/vitest.config.ts tests/adv675/p8-worklist.test.ts
+// Larger sample: ADV675_N=20000 pnpm exec vitest run --root . --config packages/storage/vitest.config.ts tests/storage/adv675-p8-worklist.test.ts
 import { describe, expect, it } from "vitest";
 import {
   LONGEST_MARKER,
@@ -15,8 +15,8 @@ import {
   redactNewValue,
   redactStoredValue,
   redactText,
-} from "../../packages/storage/src/secret-redaction.ts";
-import { glueFragments, randomJsonValue, seededRandom } from "../storage/fixtures/redaction-fragments.ts";
+} from "../../packages/storage/src/secret-redaction.js";
+import { glueFragments, randomJsonValue, seededRandom } from "../storage/fixtures/redaction-fragments.js";
 
 const N = Number(process.env.ADV675_N ?? 1200);
 
