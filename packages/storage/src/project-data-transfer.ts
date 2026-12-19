@@ -297,6 +297,8 @@ const PAGE_VERSION_OFFSET = 1_000_000;
 const NO_IDS: ReadonlySet<string> = new Set();
 const CONFLICT_GROUP_SAMPLE_LIMIT = 5;
 const PARENT_OTHER_PROJECT_REASON = "上層資料屬於另一個專案。";
+const VOID_SESSION_MISMATCH_REASON = "作廢紀錄的 Session 與它的目標所屬的 Session 不一致。";
+const REVIEW_SESSION_MISMATCH_REASON = "Agent 審查項目的來源 Session 與它引用的決策所屬的 Session 不一致。";
 const MISSING_PROJECT_REASON = "所屬專案不在匯入檔中。";
 const MISSING_SESSION_REASON = "所屬 Session 不在匯入檔中。";
 const MISSING_REQUEST_REASON = "報告所屬的請求不在匯入檔中。";
@@ -1155,9 +1157,13 @@ type OwnedParentTable =
   | "report_summaries";
 
 type ParentOwnerMap = Record<OwnedParentTable, Map<string, string | null>>;
+/** A table whose row belongs to one Session, cited by id from rows that repeat that Session in a column of their own. */
+type SessionOwnedTable = "evidence" | "session_decisions";
 type ParentOwners = {
   effective: ParentOwnerMap;
   inFile: ParentOwnerMap;
+  /** Each cited row's Session, as the database has it, else as the file has it (as `effective` is read). */
+  sessionOf: Record<SessionOwnedTable, Map<string, string>>;
 };
 
 /**
@@ -1229,7 +1235,11 @@ function collectParentOwners(
     report_synthesis_requests: new Map(),
     report_summaries: new Map(),
   });
-  const owners: ParentOwners = { effective: emptyOwners(), inFile: emptyOwners() };
+  const owners: ParentOwners = {
+    effective: emptyOwners(),
+    inFile: emptyOwners(),
+    sessionOf: { evidence: new Map(), session_decisions: new Map() },
+  };
   for (const parent of Object.keys(owners.effective) as OwnedParentTable[]) {
     const cited = new Set<string>();
     for (const reference of PARENT_REFERENCES) {
@@ -1263,6 +1273,39 @@ function collectParentOwners(
       if (!owners.effective[parent].has(id)) owners.effective[parent].set(id, projectId);
     }
   }
+  // A row that repeats its target's Session in a column of its own (a void record's `session_id`, a review item's
+  // `source_session_id`) is deleted by that column when the Session is deleted: the two must name the same Session.
+  const sessionOwned: Array<[SessionOwnedTable, Set<string>]> = [
+    [
+      "evidence",
+      new Set(
+        tables.void_audit.flatMap((row) =>
+          row.target_type !== "session" && typeof row.target_id === "string" ? [row.target_id] : [],
+        ),
+      ),
+    ],
+    [
+      "session_decisions",
+      new Set(
+        tables.agent_review_request_items.flatMap((row) =>
+          row.item_kind === "decision" && typeof row.item_id === "string" ? [row.item_id] : [],
+        ),
+      ),
+    ],
+  ];
+  for (const [table, cited] of sessionOwned) {
+    if (cited.size === 0) continue;
+    for (const row of tables[table]) {
+      if (cited.has(String(row.id)) && typeof row.session_id === "string") {
+        owners.sessionOf[table].set(String(row.id), row.session_id);
+      }
+    }
+    for (const local of db
+      .prepare(`SELECT id, session_id FROM ${table} WHERE id IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify([...cited])) as Array<{ id: string; session_id: string }>) {
+      owners.sessionOf[table].set(local.id, local.session_id);
+    }
+  }
   return owners;
 }
 
@@ -1292,7 +1335,15 @@ function parentOwnerIssue(table: ProjectDataTable, row: ProjectDataRow, owners: 
     if (issue) return issue;
   }
   if (table === "void_audit") {
-    return check(row.target_type === "session" ? "sessions" : "evidence", row.target_id);
+    const issue = check(row.target_type === "session" ? "sessions" : "evidence", row.target_id);
+    if (issue) return issue;
+    // The Session a record belongs to is its target's: the Session itself, or the one that holds the Evidence.
+    const owner = row.target_type === "session" ? row.target_id : owners.sessionOf.evidence.get(String(row.target_id));
+    return owner !== undefined && row.session_id !== owner ? VOID_SESSION_MISMATCH_REASON : undefined;
+  }
+  if (table === "agent_review_request_items" && row.item_kind === "decision") {
+    const owner = owners.sessionOf.session_decisions.get(String(row.item_id));
+    return owner !== undefined && row.source_session_id !== owner ? REVIEW_SESSION_MISMATCH_REASON : undefined;
   }
   return undefined;
 }
