@@ -15,19 +15,23 @@
  *                  that changed in one line differs at that line, and its other lines are still compared.
  *   x = y  ⇔  ∀g: column(x, g) = column(y, g)                      (the columns rebuild the value, by induction on depth)
  *   D(a, b) = { g : column(a, g) ≠ column(b, g) ∧ no proper ancestor of g is in the set }
- *   body_ok(case, tier) ⇔ D(mask_P(a), mask_P(b)) = E(case, tier) ∧ ∀p ∈ P(case): every value at p has shape_p
+ *   h_b(g)  = sha256 of the columns of b at g and below it: the subtree of b at g, after mask_P
+ *   body_ok(case, tier) ⇔ { (g, h_b(g)) : g ∈ D(mask_P(a), mask_P(b)) } = E(case, tier)
+ *                         ∧ ∀p ∈ P(case): every value at p has shape_p
  *
  * P is VOLATILE below: the paths whose value follows the clock of the read, never an expected change. E is
- * body-differences.json: the paths at which this build's answer differs from the base build's on purpose, per case and tier.
+ * body-differences.json: per case and tier, the paths at which this build's answer differs from the base build's on purpose,
+ * each with the digest of what this build answers there. A path of D is held to that value, not only to "it differs": a
+ * listed path is compared with the value pinned for it, an unlisted path with the base build's.
  * The two are different lists: P says a value follows the clock, E says a field is not what the base build has. A path of E
  * that does not differ is as wrong as a difference E does not list.
- * Below a path of D nothing is compared (its nodes no longer line up), a leaf of E is compared with nothing, and a field
- * only this build has is compared with nothing. The `result` hash of the work baseline (docs/testing.md, "讀取工作量")
- * holds this build's whole answer to its last recorded value, for the reads and the fixture values it has; a value its
- * fixture never produces is held by neither.
+ * Below a path of D the two builds' nodes no longer line up, so nothing is compared with the base build there; the digest
+ * of the subtree holds this build's answer to the pinned value instead. A value its synthetic data never produces is held
+ * by nothing (the `result` hash of the work baseline, docs/testing.md "讀取工作量", has the same limit for its fixture).
+ * `--record-digests` writes the digests of the entries that exist; it adds no entry and decides nothing.
  *
  * One walk of the value, O(size); a child writes one 16-digit digest per column, so its output grows with the number of
- * distinct fields, not with the rows.
+ * distinct fields, not with the rows. A subtree digest is one pass over the columns at and below the path.
  */
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
@@ -242,8 +246,23 @@ export function differingPaths(a, b) {
 }
 
 /**
- * One case's entry of body-differences.json: per path, the tiers it differs on and why.
- * @typedef {Record<string, { tiers: string[], issue: string, why: string }>} BodyEntry
+ * h(g): the digest of the subtree at `path`, the SHA-256 of its columns' digests (the column at `path` and every column below
+ * it, in path order). The columns hold what mask_P left of the answer, so the subtree is held to a value that does not follow
+ * the clock. O(columns).
+ * @param {Record<string, string>} body
+ * @param {string} path
+ */
+export function subtreeDigest(body, path) {
+  const hash = createHash("sha256");
+  for (const column of Object.keys(body).sort())
+    if (column === path || isBelow(column, path)) hash.update(`${column}\t${body[column]}\n`);
+  return hash.digest("hex");
+}
+
+/**
+ * One case's entry of body-differences.json: per path, the tiers it differs on, why, and per tier the digest of the subtree
+ * this build answers there (`subtreeDigest`).
+ * @typedef {Record<string, { tiers: string[], issue: string, why: string, digests?: Record<string, string> }>} BodyEntry
  * @typedef {{ body?: Record<string, string>, bodyShape?: string[], bodySeen?: string[] }} BodySide what a child wrote of one case
  */
 
@@ -251,10 +270,13 @@ export function differingPaths(a, b) {
  * Checks body-differences.json as a whole: every path starts at the body's root, names tiers of `tiers`, says why, and does
  * not lie below another path listed for the same tier (nothing is compared there). A volatile path may be listed: its value
  * is masked, and the entry says that this build has the field and the other does not (the review token's `t`).
+ * With `digests` every entry also holds one subtree digest per tier it names, and none for another tier; `--record-digests`
+ * reads the ledger without that, to fill it.
  * @param {Record<string, BodyEntry>} ledger
  * @param {readonly string[]} tiers
+ * @param {{ digests?: boolean }} [options]
  */
-export function assertBodyLedger(ledger, tiers) {
+export function assertBodyLedger(ledger, tiers, { digests = true } = {}) {
   for (const [name, entry] of Object.entries(ledger))
     for (const [path, expected] of Object.entries(entry)) {
       const where = `body-differences.json, "${name}", "${path}"`;
@@ -277,14 +299,24 @@ export function assertBodyLedger(ledger, tiers) {
       );
       if (above !== undefined)
         throw new Error(`${where}: lies below "${above}" on a tier both list, where nothing is compared.`);
+      if (digests) {
+        const held = Object.keys(expected.digests ?? {}).sort();
+        if (held.join() !== [...expected.tiers].sort().join())
+          throw new Error(
+            `${where}: needs one digest per tier it names (${expected.tiers.join(", ")}); run --record-digests.`,
+          );
+        if (Object.values(expected.digests ?? {}).some((digest) => !/^[0-9a-f]{64}$/.test(digest)))
+          throw new Error(`${where}: a digest is 64 hexadecimal digits.`);
+      }
     }
 }
 
 /**
  * body_ok for one case on one tier, as the list of what is wrong (empty when it holds):
- * `unlisted` a path that differs and is not expected, `stale` an expected path that does not differ, `shape` a volatile
- * value of the wrong shape, `unused` a volatile path neither build's answer has. A case with no body on a side (its
- * selector found nothing, or it threw) differs nowhere, so an entry that expects a difference there is stale.
+ * `unlisted` a path that differs and is not expected, `stale` an expected path that does not differ, `digest` an expected
+ * path that differs where this build answers something other than the value pinned for it, `shape` a volatile value of the
+ * wrong shape, `unused` a volatile path neither build's answer has. A case with no body on a side (its selector found
+ * nothing, or it threw) differs nowhere, so an entry that expects a difference there is stale.
  * @param {{ name: string, tier: string, base: BodySide, branch: BodySide, entry?: BodyEntry }} input
  * @returns {string[]}
  */
@@ -298,6 +330,10 @@ export function judgeBody({ name, tier, base, branch, entry = {} }) {
   return [
     ...differing.filter((path) => !expected.includes(path)).map((path) => `body:unlisted ${path}`),
     ...expected.filter((path) => !differing.includes(path)).map((path) => `body:stale ${path}`),
+    ...differing
+      .filter((path) => expected.includes(path))
+      .filter((path) => subtreeDigest(branch.body ?? {}, path) !== entry[path].digests?.[tier])
+      .map((path) => `body:digest ${path}`),
     ...[...new Set([...(base.bodyShape ?? []), ...(branch.bodyShape ?? [])])]
       .sort()
       .map((path) => `body:shape ${path}`),
@@ -307,4 +343,38 @@ export function judgeBody({ name, tier, base, branch, entry = {} }) {
           .map((path) => `body:unused ${path}`)
       : []),
   ];
+}
+
+/**
+ * What `--record-digests` writes for one case on one tier: for each expected path that differs, the digest this build answers
+ * now, the digest pinned now (undefined where none is), and the first value of each side under the path, to read the change.
+ * @param {{ tier: string, base: BodySide & { bodySample?: Record<string, string> }, branch: BodySide & { bodySample?: Record<string, string> }, entry?: BodyEntry }} input
+ * @returns {Array<{ path: string, pinned: string | undefined, now: string, base: string | undefined, branch: string | undefined }>}
+ */
+export function digestsToRecord({ tier, base, branch, entry = {} }) {
+  if (base.body === undefined || branch.body === undefined) return [];
+  const differing = differingPaths(base.body, branch.body);
+  return Object.keys(entry)
+    .filter((path) => entry[path].tiers.includes(tier) && differing.includes(path))
+    .sort()
+    .map((path) => ({
+      path,
+      pinned: entry[path].digests?.[tier],
+      now: subtreeDigest(branch.body ?? {}, path),
+      base: firstValue(base.bodySample, path),
+      branch: firstValue(branch.bodySample, path),
+    }));
+}
+
+/**
+ * The first value at or below `path` that is a value, not an object or an array: what a person reads of a subtree.
+ * @param {Record<string, string> | undefined} samples
+ * @param {string} path
+ */
+function firstValue(samples, path) {
+  if (samples === undefined) return undefined;
+  const columns = Object.keys(samples).filter((column) => column === path || isBelow(column, path));
+  const value = columns.find((column) => !["@object", "@array", "@text"].includes(samples[column]));
+  const shown = value ?? path;
+  return samples[shown] === undefined ? undefined : `${shown} = ${samples[shown]}`;
 }

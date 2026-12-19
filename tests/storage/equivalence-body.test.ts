@@ -6,9 +6,11 @@ import {
   DECODERS,
   differingPaths,
   judgeBody,
+  digestsToRecord,
   memberPath,
   ROOT_MARK,
   SHAPES,
+  subtreeDigest,
   VOLATILE,
   type BodyEntry,
 } from "../../packages/storage/bench/equivalence/body.mjs";
@@ -19,8 +21,19 @@ const salt = "0".repeat(64);
 const window = { from: Date.parse("2026-12-01T12:00:01.000Z"), to: Date.parse("2026-12-01T12:00:02.000Z") };
 const side = (answers: unknown[], volatile?: Record<string, string>) => columnsOf({ answers, salt, volatile, window });
 const differing = (a: unknown[], b: unknown[]) => differingPaths(side(a).body, side(b).body);
-const listed = (paths: string[], tiers = ["S"]): BodyEntry =>
-  Object.fromEntries(paths.map((path) => [path, { tiers, issue: "#659", why: "test" }]));
+/** An entry for `paths`, pinned to what `branch` answers there (the digests `--record-digests` would write). */
+const listed = (paths: string[], tiers = ["S"], branch?: Record<string, string>): BodyEntry =>
+  Object.fromEntries(
+    paths.map((path) => [
+      path,
+      {
+        tiers,
+        issue: "#659",
+        why: "test",
+        digests: Object.fromEntries(tiers.map((tier) => [tier, subtreeDigest(branch ?? {}, path)])),
+      },
+    ]),
+  );
 
 const detail = {
   outcome: "session_detail",
@@ -249,28 +262,51 @@ describe("the judgement of a body against its expected differences", () => {
   ]);
   const judged = (entry: BodyEntry | undefined, tier = "S") =>
     judgeBody({ name: "getSessionDetail", tier, base, branch, entry });
+  const pinned = (paths: string[], tiers = ["S"]) => listed(paths, tiers, branch.body);
 
-  it("passes when the paths that differ are exactly the paths listed for the tier", () => {
-    expect(judged(listed(["[].links", "[].session.writeRevision"]))).toEqual([]);
+  it("passes when the paths that differ are exactly the paths listed for the tier, with the values pinned for them", () => {
+    expect(judged(pinned(["[].links", "[].session.writeRevision"]))).toEqual([]);
     expect(judgeBody({ name: "getSessionDetail", tier: "S", base, branch: base })).toEqual([]);
   });
 
   it("is red for a difference that is not listed, and for a listed one that did not happen", () => {
-    expect(judged(listed(["[].links"]))).toEqual(["body:unlisted [].session.writeRevision"]);
+    expect(judged(pinned(["[].links"]))).toEqual(["body:unlisted [].session.writeRevision"]);
     expect(judged(undefined)).toEqual(["body:unlisted [].links", "body:unlisted [].session.writeRevision"]);
-    expect(judged(listed(["[].links", "[].session.writeRevision", "[].session.title"]))).toEqual([
+    expect(judged(pinned(["[].links", "[].session.writeRevision", "[].session.title"]))).toEqual([
       "body:stale [].session.title",
     ]);
     // Listed for another tier is not listed for this one.
-    expect(judged(listed(["[].links", "[].session.writeRevision"], ["W"]))).toEqual([
+    expect(judged(pinned(["[].links", "[].session.writeRevision"], ["W"]))).toEqual([
       "body:unlisted [].links",
       "body:unlisted [].session.writeRevision",
     ]);
     // A parent listed in place of its field is not the path that differs.
-    expect(judged(listed(["[].links", "[].session"]))).toEqual([
+    expect(judged(pinned(["[].links", "[].session"]))).toEqual([
       "body:unlisted [].session.writeRevision",
       "body:stale [].session",
     ]);
+  });
+
+  it("is red when a listed path answers another value than the one pinned, and when none is pinned", () => {
+    const entry = pinned(["[].links", "[].session.writeRevision"]);
+    expect(judged(entry)).toEqual([]);
+    // The value of a listed leaf moves.
+    const otherRevision = side([
+      { ...detail, links: { items: [] }, session: { ...detail.session, writeRevision: "d16e55e7.1" } },
+    ]);
+    expect(judgeBody({ name: "getSessionDetail", tier: "S", base, branch: otherRevision, entry })).toEqual([
+      "body:digest [].session.writeRevision",
+    ]);
+    // A field below a listed path moves, where the base build has nothing to compare it with.
+    const below = side([
+      { ...detail, links: { items: [{ id: "l-1" }] }, session: { ...detail.session, writeRevision: "d16e55e7.0" } },
+    ]);
+    expect(judgeBody({ name: "getSessionDetail", tier: "S", base, branch: below, entry })).toEqual([
+      "body:digest [].links",
+    ]);
+    // No digest pinned for the tier.
+    const bare = { ...entry, "[].links": { ...entry["[].links"]!, digests: {} } };
+    expect(judged(bare)).toEqual(["body:digest [].links"]);
   });
 
   it("is red for a wrong shape on either side and for a volatile path no answer has", () => {
@@ -286,14 +322,84 @@ describe("the judgement of a body against its expected differences", () => {
   });
 
   it("compares nothing where a side has no body, so a difference expected there is stale", () => {
-    expect(judgeBody({ name: "getSessionDetail", tier: "S", base: {}, branch, entry: listed(["[].links"]) })).toEqual([
+    expect(judgeBody({ name: "getSessionDetail", tier: "S", base: {}, branch, entry: pinned(["[].links"]) })).toEqual([
       "body:stale [].links",
     ]);
     expect(judgeBody({ name: "getSessionDetail", tier: "S", base: {}, branch: {} })).toEqual([]);
   });
 });
 
+describe("the digest of a subtree", () => {
+  const body = (answer: unknown) => side([answer]).body;
+  const rows = {
+    items: [
+      { id: "a", title: "A" },
+      { id: "b", title: "B" },
+    ],
+    total: 2,
+    note: "x",
+  };
+
+  it("holds everything at and below the path, and nothing beside it", () => {
+    const digest = subtreeDigest(body(rows), "[].items");
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(subtreeDigest(body({ ...rows, total: 3, note: "y" }), "[].items")).toBe(digest);
+    // One character of any field below the path, a new field below it, a row less, another order.
+    for (const changed of [
+      { ...rows, items: [{ id: "a", title: "A!" }, rows.items[1]] },
+      { ...rows, items: [{ id: "a", title: "A", extra: 1 }, rows.items[1]] },
+      { ...rows, items: [rows.items[0]] },
+      { ...rows, items: [rows.items[1], rows.items[0]] },
+    ])
+      expect(subtreeDigest(body(changed), "[].items"), JSON.stringify(changed)).not.toBe(digest);
+    // The path `[]` is the whole answer: the entries that stand for a different number of calls.
+    expect(subtreeDigest(body(rows), "[]")).not.toBe(subtreeDigest(body({ ...rows, note: "y" }), "[]"));
+    // A key that only starts like the path is not below it.
+    expect(subtreeDigest(body({ a: 1, ab: 2 }), "[].a")).toBe(subtreeDigest(body({ a: 1, ab: 3 }), "[].a"));
+    expect(subtreeDigest(body({ a: { b: 1 }, "a.b": 1 }), "[].a")).toBe(
+      subtreeDigest(body({ a: { b: 1 }, "a.b": 2 }), "[].a"),
+    );
+  });
+
+  it("is the digest of nothing for a path the answer does not have, the same for any answer", () => {
+    expect(subtreeDigest(body(rows), "[].gone")).toBe(subtreeDigest(body({ other: 1 }), "[].gone"));
+    expect(subtreeDigest(body(rows), "[].gone")).not.toBe(subtreeDigest(body(rows), "[].total"));
+  });
+
+  it("is what --record-digests writes: the value now, the value pinned, and the first value of each side", () => {
+    const entry = listed(["[].links"], ["S"], { "[].links": "f".repeat(16) });
+    const withSamples = (answer: unknown) => columnsOf({ answers: [answer], salt, samples: true, window });
+    const a = withSamples({ links: [] });
+    const b = withSamples({ links: { items: [{ id: "l-1" }] } });
+    const [one] = digestsToRecord({ tier: "S", base: a, branch: b, entry });
+    expect(one).toMatchObject({
+      path: "[].links",
+      pinned: entry["[].links"]!.digests?.S,
+      now: subtreeDigest(b.body, "[].links"),
+      base: "[].links = @array",
+      branch: '[].links.items[].id = "l-1"',
+    });
+    expect(digestsToRecord({ tier: "W", base: a, branch: b, entry })).toEqual([]);
+    expect(digestsToRecord({ tier: "S", base: a, branch: a, entry })).toEqual([]);
+    expect(digestsToRecord({ tier: "S", base: {}, branch: b, entry })).toEqual([]);
+  });
+});
+
 describe("body-differences.json", () => {
+  it("pins every entry: one digest of 64 hexadecimal digits per tier it names, and none for another tier", () => {
+    const tiers = ["W", "S", "M"];
+    const entry = { tiers: ["S", "M"], issue: "#659", why: "because" };
+    const digests = { S: "a".repeat(64), M: "b".repeat(64) };
+    const ledger = (value: object) => ({ recall: { "[].a": { ...entry, ...value } } });
+    expect(() => assertBodyLedger(ledger({ digests }), tiers)).not.toThrow();
+    expect(() => assertBodyLedger(ledger({}), tiers)).toThrow("one digest per tier");
+    expect(() => assertBodyLedger(ledger({ digests: { S: digests.S } }), tiers)).toThrow("one digest per tier");
+    expect(() => assertBodyLedger(ledger({ digests: { ...digests, W: digests.S } }), tiers)).toThrow("one digest");
+    expect(() => assertBodyLedger(ledger({ digests: { S: "a".repeat(63), M: digests.M } }), tiers)).toThrow("64");
+    // What --record-digests reads: an entry that has none yet.
+    expect(() => assertBodyLedger(ledger({}), tiers, { digests: false })).not.toThrow();
+  });
+
   it("loads: every entry is of a read case, on known tiers, with a reason, and no path lies below another", () => {
     const ledger = loadBodyLedger();
     expect(Object.keys(ledger).length).toBeGreaterThan(0);
@@ -302,7 +408,7 @@ describe("body-differences.json", () => {
 
   it("refuses an entry that says nothing, names no tier, or hides a field below a listed path", () => {
     const tiers = ["W", "S", "M"];
-    const entry = { tiers: ["S"], issue: "#659", why: "because" };
+    const entry = { tiers: ["S"], issue: "#659", why: "because", digests: { S: "a".repeat(64) } };
     expect(() => assertBodyLedger({ recall: { "[].completeness": entry } }, tiers)).not.toThrow();
     expect(() => assertBodyLedger({ recall: { completeness: entry } }, tiers)).toThrow("starts with");
     expect(() => assertBodyLedger({ recall: { "[].a": { ...entry, tiers: [] } } }, tiers)).toThrow("tiers");
@@ -310,7 +416,10 @@ describe("body-differences.json", () => {
     expect(() => assertBodyLedger({ recall: { "[].a": { ...entry, why: "" } } }, tiers)).toThrow("why");
     expect(() => assertBodyLedger({ recall: { "[].a": entry, "[].a.b": entry } }, tiers)).toThrow("lies below");
     expect(() =>
-      assertBodyLedger({ recall: { "[].a": { ...entry, tiers: ["W"] }, "[].a.b": entry } }, tiers),
+      assertBodyLedger(
+        { recall: { "[].a": { ...entry, tiers: ["W"], digests: { W: "b".repeat(64) } }, "[].a.b": entry } },
+        tiers,
+      ),
     ).not.toThrow();
     // A volatile path may be listed: this build has the field and the base build does not (the review token's `t`).
     expect(() => assertBodyLedger({ "getContext (task)": { "[].clock.serverTime": entry } }, tiers)).not.toThrow();
@@ -321,9 +430,8 @@ describe("compareRuns with a body ledger", () => {
   const name = "getSessionDetail";
   const projection = { ids: ["a"], facts: {} };
   const base = { cases: { [name]: { ...projection, ...side([detail]) } } };
-  const changed = {
-    cases: { [name]: { ...projection, ...side([{ ...detail, session: { ...detail.session, title: "Two" } }]) } },
-  };
+  const changedSide = side([{ ...detail, session: { ...detail.session, title: "Two" } }]);
+  const changed = { cases: { [name]: { ...projection, ...changedSide } } };
   const run = (branch: typeof base, bodyLedger?: Record<string, BodyEntry>) =>
     compareRuns({ base, branch, ledger: {}, tier: "S", real: false, only: [name], bodyLedger });
 
@@ -334,7 +442,12 @@ describe("compareRuns with a body ledger", () => {
       forbidden: 0,
       problems: [{ name, problem: "body:unlisted [].session.title" }],
     });
-    expect(run(changed, { [name]: listed(["[].session.title"]) })).toMatchObject({ mismatched: 0, problems: [] });
+    const pinned = listed(["[].session.title"], ["S"], changedSide.body);
+    expect(run(changed, { [name]: pinned })).toMatchObject({ mismatched: 0, problems: [] });
+    expect(run(changed, { [name]: listed(["[].session.title"]) })).toMatchObject({
+      mismatched: 1,
+      problems: [{ name, problem: "body:digest [].session.title" }],
+    });
   });
 
   it("judges no body without a body ledger: a real copy and the endpoint mode compare projections only", () => {
@@ -349,6 +462,13 @@ describe("the determinism command", () => {
       determinism: true,
       nodes: ["/a/node", "/b/node"],
     });
+  });
+
+  it("reads --record-digests, and refuses it where it would write for a part of the run", () => {
+    expect(parseRunArguments(["--record-digests", "--tier=W,S,M"])).toMatchObject({ recordDigests: true });
+    expect(parseRunArguments(["--tier=W,S,M"])).toMatchObject({ recordDigests: false });
+    for (const other of [["--endpoint"], ["--determinism"], ["--cases=a"], ["--real-copy", "/some/copy.sqlite"]])
+      expect(() => parseRunArguments(["--record-digests", ...other])).toThrow("--record-digests writes");
   });
 
   it("refuses --node without --determinism, an empty --node, and a mode it cannot be combined with", () => {

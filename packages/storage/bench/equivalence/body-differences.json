@@ -3,717 +3,1269 @@
     "[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "The two builds answer this case with a different number of calls here (The old list returned only the newest 200 standing Agent verdicts on Knowledge; the new list walks by cursor and reports the exact total. Only W has Agent verdicts), so the calls do not line up and nothing below is compared."
+      "why": "The two builds answer this case with a different number of calls here (The old list returned only the newest 200 standing Agent verdicts on Knowledge; the new list walks by cursor and reports the exact total. Only W has Agent verdicts), so the calls do not line up and nothing below is compared.",
+      "digests": {
+        "W": "663e8b7c65524db424fa21a8dad96214583232c4f7586576ca39f4fb2cf5743a"
+      }
     }
   },
   "candidates.pending": {
     "[]": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The two builds answer this case with a different number of calls here (The old list returned only the newest 200 pending candidates of all tracked projects and broke a creation-time tie by the smaller ID; the new list walks by cursor, breaks the tie by the larger ID and reports the exact total), so the calls do not line up and nothing below is compared."
+      "why": "The two builds answer this case with a different number of calls here (The old list returned only the newest 200 pending candidates of all tracked projects and broke a creation-time tie by the smaller ID; the new list walks by cursor, breaks the tie by the larger ID and reports the exact total), so the calls do not line up and nothing below is compared.",
+      "digests": {
+        "W": "2e5da0531816294f16f848206a15299ef67668cb286b02adb62d0ede83137132",
+        "S": "438efeb0f16cf25bdf5ee500c098a84f4be1ebc8023c8fdd91ea02672806f106",
+        "M": "e9cb75fd426fa14dd54d0900c94713f9cb5dc065a031e4b6ad7c04011f24b3df"
+      }
     }
   },
   "candidates.rejected": {
     "[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "The two builds answer this case with a different number of calls here (The old list returned only the newest 200 rejected candidates, ordered by creation time; the new list walks by cursor in decision-time order and reports the exact total), so the calls do not line up and nothing below is compared."
+      "why": "The two builds answer this case with a different number of calls here (The old list returned only the newest 200 rejected candidates, ordered by creation time; the new list walks by cursor in decision-time order and reports the exact total), so the calls do not line up and nothing below is compared.",
+      "digests": {
+        "W": "8e90a05d864a92569c65ad75b4950039b7b32ef28ccbf3cf41195b07abaa49be"
+      }
     },
     "[].completeness": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].items[].id": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json)."
+      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json).",
+      "digests": {
+        "S": "4e531688f11983810618494948e67cd07fa761f931bd625a394ca781ad318015",
+        "M": "6b6c1da3d0a161d7bccc5153d79335c1fe5ae46bc4957a819887323c34f79869"
+      }
     },
     "[].items[].projectId": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json)."
+      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json).",
+      "digests": {
+        "S": "14b0e5b20d726fa88536a17c31263727da71fc0ed8598b84707a9ac6ca11857b",
+        "M": "0983292429d6f11373d0f95b28a3732caf9e1e7de397ab3862e1133f420c9f76"
+      }
     },
     "[].items[].projectName": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json)."
+      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json).",
+      "digests": {
+        "S": "5db3d9fab06ba1d81f2413199efca434ce9b55a11c53ed16bdbfdc2cad7f9f7a",
+        "M": "7f3d7be697de8ccb4842fc6ae9507dd9b1d23f472118ba82ae6bcb508dee04d7"
+      }
     },
     "[].items[].requestId": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json)."
+      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json).",
+      "digests": {
+        "S": "6c1fd19474d603990ca1318e0f7433333bdd995befdb36a0fd9eed0e474e1a1d",
+        "M": "4bef8ffa17bc89bd23bd9fef3a583f9afde40ed82b900212d5632be71442d862"
+      }
     },
     "[].items[].sessionId": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json)."
+      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json).",
+      "digests": {
+        "S": "cb7b0cc0f9e2ce94143ed0a8efb5782885e6416f615196213b95ff83005306e8",
+        "M": "894ac5065a46e00318e9e121fd709fb022433feed17f768885a1ffe9254cb82e"
+      }
     },
     "[].items[].sessionTitle": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json)."
+      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json).",
+      "digests": {
+        "S": "626730b402154c391eca0fbaa2892ab0fc4348e8a3517124f57d30317bd1feac",
+        "M": "74f9670162c0df10cc9156769996883e3690bfac8e73d8c724b199cba11ed681"
+      }
     },
     "[].total": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json)."
+      "why": "The list is in decision-time order and reports its exact total; the base build orders by creation time and has no total (expected-differences.json).",
+      "digests": {
+        "S": "c9c74f39e0e0fece09b5be01706335653e811739e0524111a15cebe8828b512a",
+        "M": "1d9deda54d3b30c287a10f49d7771868d88313fa4753b59783a3c29991262a5b"
+      }
     }
   },
   "exportReportPresentation": {
     "[].content#3": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "The date line (the third) of the exported Markdown ends with the time zone note (時區未記錄 where none was recorded); the base build's has none. Only W has a report presentation."
+      "why": "The date line (the third) of the exported Markdown ends with the time zone note (時區未記錄 where none was recorded); the base build's has none. Only W has a report presentation.",
+      "digests": {
+        "W": "027c6a2292bf231677ae5ecc8f6f10eb69b16069d7b441fcd6caa73ae80fd528"
+      }
     }
   },
   "fileHistory (cold)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].files[].recent": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "recent is a page ({ items, completeness }); the base build answers with an array."
+      "why": "recent is a page ({ items, completeness }); the base build answers with an array.",
+      "digests": {
+        "W": "f85712d5105a4f7341914aba4cfc726d1849d7cd3b78f989ae8715c1482c9ab8",
+        "S": "6399a5f41fa42999c5acce68775848678a553e6553fce0a7837d09b08ebc7387",
+        "M": "3991642eae7292f04a8a1567d193528297ac66d1f025d1e7050c9ec8b6fa7760"
+      }
     }
   },
   "fileHistory (hot)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "0ee6f8672a3029c2a779ad97023d496bfd1e26b5f3eb5b23b737abdc4b93b842",
+        "S": "e0d7903d06c54d3d61f796e0c8e619675ed53f73bf3b3d96295b2b1822a8ad02",
+        "M": "2555d7a7c5c181e6ef7602c5b21bd472bc45a4d39ca9bb5208b3d1555312fb4d"
+      }
     },
     "[].files": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry."
+      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
+      "digests": {
+        "W": "dcb3d356c7e39ea8dc5952a8f17829fe90811dce1599546ca3a4ba93f837caee",
+        "S": "a2b737da46df20d9aa5b83306604dbf739f57010cc1a8f964a025c133ff79209",
+        "M": "1c94496f3504fb031cb5459a12841d44e203af707f9e8e9126c4468c932d98e5"
+      }
     },
     "[].items": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry."
+      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
+      "digests": {
+        "W": "64244362311013964819bed98f0b3f3abbccc1902442634193deffb4aa1f1b4a",
+        "S": "7a1144a15fec018b9574fbbd80fcfc58bc5e98038fb77f3fec0bc3f1e0a7180f",
+        "M": "7ec404322ab8e1f464c92e19e73d229b115900bb6af01382228388bad514a021"
+      }
     },
     "[].knowledge": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry."
+      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
+      "digests": {
+        "W": "95a9abd00664c31cbdfd9eabf7c8b041d2c19c450aa789b17daaa333b57080fa",
+        "S": "73d53d3b46a79ea7f06633ee2e3dd1ad82657144e67666422cbd992e26250b1f",
+        "M": "60c43ed81d55d38b4dcc9d86dbc5a2661cd313f020d74a1e8b7f53257eef77a4"
+      }
     },
     "[].knowledgeOmitted": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry."
+      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
+      "digests": {
+        "S": "1a9c0099ff64ad4126c129ccb43db6e4277749a2d936d2d591e4fd939f090ec4",
+        "M": "c677bbd092e9cc303cf1aa55d0089eb26ddb0a22f1393431564dddcd1e089252"
+      }
     },
     "[].outcome": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry."
+      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
+      "digests": {
+        "W": "3ae0e89b1c3c0b8223c85131bb57a5e285a698419a468d7237c3c7af83ea2507",
+        "S": "3ae0e89b1c3c0b8223c85131bb57a5e285a698419a468d7237c3c7af83ea2507",
+        "M": "3ae0e89b1c3c0b8223c85131bb57a5e285a698419a468d7237c3c7af83ea2507"
+      }
     },
     "[].path": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry."
+      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
+      "digests": {
+        "W": "acf53df83488ad1229d1000b1f3b1cce8e7a5718fec9164e36bb51afecd50da2",
+        "S": "195030723c27117d7fe25b748b1715c34c848e7a7f98d78092cfcc6d8f73e0c1",
+        "M": "195030723c27117d7fe25b748b1715c34c848e7a7f98d78092cfcc6d8f73e0c1"
+      }
     },
     "[].project": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry."
+      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
+      "digests": {
+        "W": "6f743f822b431a3a6e70bd4f6f0ccaf6642decbd4d9d8305e9b3f8cf90bede71",
+        "S": "3cae1e536f5c0b7e3714f3748514887c9b3eab4eb0e0ae452b35d6dbf84f9304",
+        "M": "fba1d142bf3f349c16eb7b7f9495ddd7552f10a20ae191b2d1c191ad4fba5260"
+      }
     },
     "[].readArguments": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry."
+      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
+      "digests": {
+        "W": "bccb71e40d76336ee57fc536131f8bcaf52903dc03f6859baf5c0822b3a648bc",
+        "S": "bccb71e40d76336ee57fc536131f8bcaf52903dc03f6859baf5c0822b3a648bc",
+        "M": "bccb71e40d76336ee57fc536131f8bcaf52903dc03f6859baf5c0822b3a648bc"
+      }
     },
     "[].readWith": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry."
+      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
+      "digests": {
+        "W": "3466bc089e9f26a3d001c4c1ed74f03afb70859e0e206b039cf37a2d5ce87fee",
+        "S": "3466bc089e9f26a3d001c4c1ed74f03afb70859e0e206b039cf37a2d5ce87fee",
+        "M": "3466bc089e9f26a3d001c4c1ed74f03afb70859e0e206b039cf37a2d5ce87fee"
+      }
     },
     "[].relation": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry."
+      "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
+      "digests": {
+        "W": "7fbb1adde1a68a6e12512103a271565ea0d30981e2b9b01dd2614659fe5c64e1",
+        "S": "7fbb1adde1a68a6e12512103a271565ea0d30981e2b9b01dd2614659fe5c64e1",
+        "M": "7fbb1adde1a68a6e12512103a271565ea0d30981e2b9b01dd2614659fe5c64e1"
+      }
     }
   },
   "getActivity": {
     "[].timeZone": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field."
+      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field.",
+      "digests": {
+        "W": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "S": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "M": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6"
+      }
     }
   },
   "getContext (task)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].omitted[]": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the omitted list differs on S; probably the bytes of the completeness field under the response budget."
+      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
+      "digests": {
+        "S": "077d4695904be5dfa41ea759b2adcfce66c254b425976e6233ab6e3053c2e20b"
+      }
     }
   },
   "getContext (task, a week after the last candidate request)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].omitted[]": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S)."
+      "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S).",
+      "digests": {
+        "S": "9ccb4e6387ab27024451818fbc9d6d221b26794b5df191bca1445b101992c7a3"
+      }
     },
     "[].pendingOutstandingItemsOmitted": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S)."
+      "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S).",
+      "digests": {
+        "S": "d95fa6d7d563c86f2e033c25c5d4765ad368a7cae2d7c72514b9c1c155047cf4"
+      }
     },
     "[].pendingOutstandingItems[]": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S)."
+      "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S).",
+      "digests": {
+        "S": "488fe0895132dbe4c3a86ce1ea34afeb988543589e9960dcb0a9037691a10af9"
+      }
     }
   },
   "getKnowledgePageContext": {
     "[].reviewToken.payload.rv": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision` (W: 3875 in the file, 7447 once this build has opened it), which the base build, reading the file untouched, does not."
+      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision` (W: 3875 in the file, 7447 once this build has opened it), which the base build, reading the file untouched, does not.",
+      "digests": {
+        "W": "f96fc04c8dc56b0a79b52aa579aab0ab26c21e0474e81ee5e22e403c641c44c3",
+        "S": "4bc8a3424a41a4dd382c4709a0a4c0a64cd98ba5095716dc2a7f3d7f9e688b14",
+        "M": "16715543b95fc544631949ed12c209e56be1de8a040438022f09b68a6ac21da6"
+      }
     },
     "[].reviewToken.payload.t": {
       "tiers": ["W", "S", "M"],
       "issue": "#697",
-      "why": "This build's token has the field `t`, the instant the read started (0678ecda, #697); a `kpr1.` token has none. The value follows the clock of the read, so it is a volatile path (body.mjs, VOLATILE): its shape is checked and its value is masked."
+      "why": "This build's token has the field `t`, the instant the read started (0678ecda, #697); a `kpr1.` token has none. The value follows the clock of the read, so it is a volatile path (body.mjs, VOLATILE): its shape is checked and its value is masked.",
+      "digests": {
+        "W": "c45fd3a59d363cec8f656f8b2b86a19cf68ad5034682f75aad0f45a0be483af2",
+        "S": "c45fd3a59d363cec8f656f8b2b86a19cf68ad5034682f75aad0f45a0be483af2",
+        "M": "c45fd3a59d363cec8f656f8b2b86a19cf68ad5034682f75aad0f45a0be483af2"
+      }
     },
     "[].reviewToken.version": {
       "tiers": ["W", "S", "M"],
       "issue": "#697",
-      "why": "The review token is `kpr2.` here and `kpr1.` in the base build: this build's token carries the instant the read started, which bounds the baseline of the sections a save writes (0678ecda, #697)."
+      "why": "The review token is `kpr2.` here and `kpr1.` in the base build: this build's token carries the instant the read started, which bounds the baseline of the sections a save writes (0678ecda, #697).",
+      "digests": {
+        "W": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31",
+        "S": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31",
+        "M": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31"
+      }
     }
   },
   "getKnowledgePageContext (review only)": {
     "[].reviewToken.payload.rv": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision` (W: 3875 in the file, 7447 once this build has opened it), which the base build, reading the file untouched, does not."
+      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision` (W: 3875 in the file, 7447 once this build has opened it), which the base build, reading the file untouched, does not.",
+      "digests": {
+        "W": "f96fc04c8dc56b0a79b52aa579aab0ab26c21e0474e81ee5e22e403c641c44c3",
+        "S": "4bc8a3424a41a4dd382c4709a0a4c0a64cd98ba5095716dc2a7f3d7f9e688b14",
+        "M": "16715543b95fc544631949ed12c209e56be1de8a040438022f09b68a6ac21da6"
+      }
     },
     "[].reviewToken.payload.t": {
       "tiers": ["W", "S", "M"],
       "issue": "#697",
-      "why": "This build's token has the field `t`, the instant the read started (0678ecda, #697); a `kpr1.` token has none. The value follows the clock of the read, so it is a volatile path (body.mjs, VOLATILE): its shape is checked and its value is masked."
+      "why": "This build's token has the field `t`, the instant the read started (0678ecda, #697); a `kpr1.` token has none. The value follows the clock of the read, so it is a volatile path (body.mjs, VOLATILE): its shape is checked and its value is masked.",
+      "digests": {
+        "W": "c45fd3a59d363cec8f656f8b2b86a19cf68ad5034682f75aad0f45a0be483af2",
+        "S": "c45fd3a59d363cec8f656f8b2b86a19cf68ad5034682f75aad0f45a0be483af2",
+        "M": "c45fd3a59d363cec8f656f8b2b86a19cf68ad5034682f75aad0f45a0be483af2"
+      }
     },
     "[].reviewToken.version": {
       "tiers": ["W", "S", "M"],
       "issue": "#697",
-      "why": "The review token is `kpr2.` here and `kpr1.` in the base build: this build's token carries the instant the read started, which bounds the baseline of the sections a save writes (0678ecda, #697)."
+      "why": "The review token is `kpr2.` here and `kpr1.` in the base build: this build's token carries the instant the read started, which bounds the baseline of the sections a save writes (0678ecda, #697).",
+      "digests": {
+        "W": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31",
+        "S": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31",
+        "M": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31"
+      }
     }
   },
   "getSessionDetail": {
     "[].links": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "links is a page ({ items, completeness }); the base build answers with an array."
+      "why": "links is a page ({ items, completeness }); the base build answers with an array.",
+      "digests": {
+        "W": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c",
+        "S": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c",
+        "M": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c"
+      }
     }
   },
   "getSessionDetailForAgent (completion)": {
     "[].links": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "links is a page ({ items, completeness }); the base build answers with an array."
+      "why": "links is a page ({ items, completeness }); the base build answers with an array.",
+      "digests": {
+        "W": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c",
+        "S": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c",
+        "M": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c"
+      }
     },
     "[].session.revision": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value."
+      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
+      "digests": {
+        "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
+        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
+        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
+      }
     }
   },
   "getSessionDetailForAgent (full)": {
     "[].links": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "links is a page ({ items, completeness }); the base build answers with an array."
+      "why": "links is a page ({ items, completeness }); the base build answers with an array.",
+      "digests": {
+        "W": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c",
+        "S": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c",
+        "M": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c"
+      }
     },
     "[].session.revision": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value."
+      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
+      "digests": {
+        "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
+        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
+        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
+      }
     }
   },
   "getSessionDetailForAgent (handoff)": {
     "[].links": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "links is a page ({ items, completeness }); the base build answers with an array."
+      "why": "links is a page ({ items, completeness }); the base build answers with an array.",
+      "digests": {
+        "W": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c",
+        "S": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c",
+        "M": "7940de834a9e8ce6c848f075178aa65eb189c9cab380e99e8dae52e6afc92a9c"
+      }
     },
     "[].session.revision": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value."
+      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
+      "digests": {
+        "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
+        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
+        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
+      }
     }
   },
   "getSessionDetailForAgent (unchanged revision)": {
     "[].session.revision": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value."
+      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
+      "digests": {
+        "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
+        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
+        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
+      }
     }
   },
   "graph (first page to last page)": {
     "[]": {
       "tiers": ["W"],
       "issue": "#651",
-      "why": "The two builds answer this case with a different number of calls here (The old graph read dropped edges beyond the per-request edge window, so a page walk never reached every edge), so the calls do not line up and nothing below is compared."
+      "why": "The two builds answer this case with a different number of calls here (The old graph read dropped edges beyond the per-request edge window, so a page walk never reached every edge), so the calls do not line up and nothing below is compared.",
+      "digests": {
+        "W": "bd3378d2e46f34fed0b4ff7addf9f2c2b7750d32c41fa264d36842d0ec8f1f79"
+      }
     },
     "[].completeness": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "S": "9908757223d098384a34514378cc7af3218502a68e529cf290d9c64472a1e35f",
+        "M": "0b38f8d8b0ad6d56349053c855d140e55c4df81b86f9496349e50a9430776329"
+      }
     },
     "[].cursor": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The cursor is this build's keyset token; the base build's is an offset token. An opaque token is compared with nothing here."
+      "why": "The cursor is this build's keyset token; the base build's is an offset token. An opaque token is compared with nothing here.",
+      "digests": {
+        "S": "46f5631ebd5012aec1ca536058865eeca52b5bc514132e844ed0e067a28e93b7",
+        "M": "b627f2137b2bf99cde9baaa8aab7a9ea15417587c441e83476570a4d7f0fe48b"
+      }
     },
     "[].edges[]": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pages hold other nodes and edges than the base build's (the ids of the whole walk are equal, expected-differences.json); the old read dropped edges beyond its per-request window (#651)."
+      "why": "Traced (git log -S, read from the commits, not bisected): 75abecd5 (#651) sets edgesTruncated = hasNext && edgesCut and nodesTruncated = hasNext && (nodesCut || !edgesCut), and 324be4f3 replaced offset paging by a keyset walk (cursor v3, totals on the first page only, link edges outside maxEdges). Measured: base edgesTruncated is true on all 19 pages (S) and 9 (M), this build false on all; the node and edge ids of the whole walk are equal as a set; sessionId differs only in parent ordinals.",
+      "digests": {
+        "S": "3e3ca9193bb33fedc9a76bd2aa4a6727d78e52d1f18235dd73ff6847953f068d",
+        "M": "0c06591f927b59efd9cab6d07100f8b0bde06b0bd11bf468aebfa3809552399f"
+      }
     },
     "[].nextCursor": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The cursor is this build's keyset token; the base build's is an offset token. An opaque token is compared with nothing here."
+      "why": "The cursor is this build's keyset token; the base build's is an offset token. An opaque token is compared with nothing here.",
+      "digests": {
+        "S": "e2e1caa1133f72f64bc7e7777fddab5cfe9f310fe9fd68b2df46f58ae380269b",
+        "M": "a0e9a6c1252f0a888b75388919f380573b1684e5dd942154ae48ba774327480b"
+      }
     },
     "[].nodes[].id": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pages hold other nodes and edges than the base build's (the ids of the whole walk are equal, expected-differences.json); the old read dropped edges beyond its per-request window (#651)."
+      "why": "Traced (git log -S, read from the commits, not bisected): 75abecd5 (#651) sets edgesTruncated = hasNext && edgesCut and nodesTruncated = hasNext && (nodesCut || !edgesCut), and 324be4f3 replaced offset paging by a keyset walk (cursor v3, totals on the first page only, link edges outside maxEdges). Measured: base edgesTruncated is true on all 19 pages (S) and 9 (M), this build false on all; the node and edge ids of the whole walk are equal as a set; sessionId differs only in parent ordinals.",
+      "digests": {
+        "S": "61999505ec36a55bc9e36b920fc96dfba32563d183ea83e039b1c04258a1d852",
+        "M": "0d23c6d6f5d60fd4fad5cb48686c94971f1fbe8f39fe211560ed52a03d6fa858"
+      }
     },
     "[].nodes[].label": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pages hold other nodes and edges than the base build's (the ids of the whole walk are equal, expected-differences.json); the old read dropped edges beyond its per-request window (#651)."
+      "why": "Traced (git log -S, read from the commits, not bisected): 75abecd5 (#651) sets edgesTruncated = hasNext && edgesCut and nodesTruncated = hasNext && (nodesCut || !edgesCut), and 324be4f3 replaced offset paging by a keyset walk (cursor v3, totals on the first page only, link edges outside maxEdges). Measured: base edgesTruncated is true on all 19 pages (S) and 9 (M), this build false on all; the node and edge ids of the whole walk are equal as a set; sessionId differs only in parent ordinals.",
+      "digests": {
+        "S": "286eb845f9beb146ec0e4c3d9a6d69870ccd973a5294a658a68fbcdcd6f552ca",
+        "M": "ffd3d1e3a7178f17186cad3bb4287c5841bbc4540a58e3193960417bc33dfaf8"
+      }
     },
     "[].nodes[].sessionId": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pages hold other nodes and edges than the base build's (the ids of the whole walk are equal, expected-differences.json); the old read dropped edges beyond its per-request window (#651)."
+      "why": "Traced (git log -S, read from the commits, not bisected): 75abecd5 (#651) sets edgesTruncated = hasNext && edgesCut and nodesTruncated = hasNext && (nodesCut || !edgesCut), and 324be4f3 replaced offset paging by a keyset walk (cursor v3, totals on the first page only, link edges outside maxEdges). Measured: base edgesTruncated is true on all 19 pages (S) and 9 (M), this build false on all; the node and edge ids of the whole walk are equal as a set; sessionId differs only in parent ordinals.",
+      "digests": {
+        "S": "31e38cc19a845bde8f879cc7f772a88bb38c52953dbe498ff0b7827c2b1e5fc0",
+        "M": "44282b1a57ed0a21df382eee8b837de25d5edb3587567c1cb931967dec04652f"
+      }
     },
     "[].pageInfo.offset": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "A keyset page has no offset."
+      "why": "A keyset page has no offset.",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     },
     "[].totalEdges": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The totals are on the first page only; the base build repeats them on every page."
+      "why": "The totals are on the first page only; the base build repeats them on every page.",
+      "digests": {
+        "S": "818cc3f7f13ef06f54cbe6a23d1ec3eb040385af87a978c52c89ca170e91aefe",
+        "M": "bf3df90fb906f9d31dfcd3201f6cb8ea80239bd8ffb1a76a461b563522865cb7"
+      }
     },
     "[].totalNodes": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The totals are on the first page only; the base build repeats them on every page."
+      "why": "The totals are on the first page only; the base build repeats them on every page.",
+      "digests": {
+        "S": "5529fa6f1c0c62b7e6209a308f26f94100d05672e44e6e13cb595efd7f149d45",
+        "M": "ffdee51087a95294062edfa6abc44827f51ea6afecfa246d59a7a772152b8715"
+      }
     },
     "[].totalNodesByKind": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The totals are on the first page only; the base build repeats them on every page."
+      "why": "The totals are on the first page only; the base build repeats them on every page.",
+      "digests": {
+        "S": "dacfe1b44c62d7ae66053b6e67d888738c4e8f48b15de4d77650754691d47d7c",
+        "M": "aac22ff9ce217aeee030fafc8078ef22b1d5f215751f132282442b6b6c9baddb"
+      }
     },
     "[].truncation.edgesTruncated": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pages hold other nodes and edges than the base build's (the ids of the whole walk are equal, expected-differences.json); the old read dropped edges beyond its per-request window (#651)."
+      "why": "Traced (git log -S, read from the commits, not bisected): 75abecd5 (#651) sets edgesTruncated = hasNext && edgesCut and nodesTruncated = hasNext && (nodesCut || !edgesCut), and 324be4f3 replaced offset paging by a keyset walk (cursor v3, totals on the first page only, link edges outside maxEdges). Measured: base edgesTruncated is true on all 19 pages (S) and 9 (M), this build false on all; the node and edge ids of the whole walk are equal as a set; sessionId differs only in parent ordinals.",
+      "digests": {
+        "S": "f2d3358fb8427883850fa3aff1123bdc3f58a98fcaca80ca62a4bdf43ff2985a",
+        "M": "13d6e99e15a9bdda7c2d0817b4aafa6c6c613dd63181d0580e3732ea018f3183"
+      }
     },
     "[].truncation.nodesTruncated": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pages hold other nodes and edges than the base build's (the ids of the whole walk are equal, expected-differences.json); the old read dropped edges beyond its per-request window (#651)."
+      "why": "Traced (git log -S, read from the commits, not bisected): 75abecd5 (#651) sets edgesTruncated = hasNext && edgesCut and nodesTruncated = hasNext && (nodesCut || !edgesCut), and 324be4f3 replaced offset paging by a keyset walk (cursor v3, totals on the first page only, link edges outside maxEdges). Measured: base edgesTruncated is true on all 19 pages (S) and 9 (M), this build false on all; the node and edge ids of the whole walk are equal as a set; sessionId differs only in parent ordinals.",
+      "digests": {
+        "S": "3b28d45757b866bb997c9b13f50740f9706d2b44cc51dffcf6970f305f3ea0a6",
+        "M": "31ec7f23c6e3edbe1c6ef09da3e15b84ffb8ea97a583b8201a812dd533893bc5"
+      }
     }
   },
   "graph (path search)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].found": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The base build looked only at the newest 50 Sessions and reported the path as not found (#616); this build finds it, so found, reason, steps and searchedNodes differ."
+      "why": "The base build looked only at the newest 50 Sessions and reported the path as not found (#616); this build finds it, so found, reason, steps and searchedNodes differ.",
+      "digests": {
+        "W": "a78a61b971a5ca1a8bddd1c7102f83fc52965e2671800822a14128254e839a74",
+        "S": "a78a61b971a5ca1a8bddd1c7102f83fc52965e2671800822a14128254e839a74",
+        "M": "a78a61b971a5ca1a8bddd1c7102f83fc52965e2671800822a14128254e839a74"
+      }
     },
     "[].reason": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The base build looked only at the newest 50 Sessions and reported the path as not found (#616); this build finds it, so found, reason, steps and searchedNodes differ."
+      "why": "The base build looked only at the newest 50 Sessions and reported the path as not found (#616); this build finds it, so found, reason, steps and searchedNodes differ.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     },
     "[].searchedNodes": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The base build looked only at the newest 50 Sessions and reported the path as not found (#616); this build finds it, so found, reason, steps and searchedNodes differ."
+      "why": "The base build looked only at the newest 50 Sessions and reported the path as not found (#616); this build finds it, so found, reason, steps and searchedNodes differ.",
+      "digests": {
+        "W": "bfcb67170941df41144e28519927d03730ab1cae585d9a62da582b15e0a05161",
+        "S": "bfcb67170941df41144e28519927d03730ab1cae585d9a62da582b15e0a05161",
+        "M": "bfcb67170941df41144e28519927d03730ab1cae585d9a62da582b15e0a05161"
+      }
     },
     "[].steps[]": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The base build looked only at the newest 50 Sessions and reported the path as not found (#616); this build finds it, so found, reason, steps and searchedNodes differ."
+      "why": "The base build looked only at the newest 50 Sessions and reported the path as not found (#616); this build finds it, so found, reason, steps and searchedNodes differ.",
+      "digests": {
+        "W": "191b635faecd79d5fc229ca293c4b7327f772f0d70f1420efdaaf8f0d82b0f19",
+        "S": "ca60946897d990a5ee47f68a48f0e7c2c89b1dc427c2a73cbf0545d80467c5ea",
+        "M": "1fc56782f7de84717ea9ae4fcc45e8463bbe7ba87307d86ee327eb00ab3c289f"
+      }
     }
   },
   "graph (path search, project to file)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].searchedNodes": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: this build searches fewer nodes for the same path (S: 23 against 500)."
+      "why": "Traced (git log -S): 005a6bac (#616) made the path search bidirectional, so it meets in the middle and stops early; e1778c7a and bed4d3e9 later adjusted the budget accounting. Measured: S 23 nodes searched against 500 in the base, M 28 against 500; the path found is the same.",
+      "digests": {
+        "S": "0407d0002ed098ee9be7b336c2434a2e4dda056c5810f8f2e3a62a7700489a80",
+        "M": "33f8a8a16fa4d23f81bf95b39b6f72b43b4cc23683499aa8fc19d73474c9774a"
+      }
     }
   },
   "hotspots (all time)": {
     "[].timeZone": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field."
+      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field.",
+      "digests": {
+        "W": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "S": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "M": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6"
+      }
     }
   },
   "hotspots (date range)": {
     "[].items[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "The base build repeats rows that tie on every sort column (#657, old_duplicated on W)."
+      "why": "The base build repeats rows that tie on every sort column (#657, old_duplicated on W).",
+      "digests": {
+        "W": "850670e5fb4bb825e8b7237fe4d462ebbdf03eacdcf01849651314c8dc0c104f"
+      }
     },
     "[].timeZone": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field."
+      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field.",
+      "digests": {
+        "W": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "S": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "M": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6"
+      }
     }
   },
   "hotspots (directory)": {
     "[].items[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "The base build repeats rows that tie on every sort column (#657, old_duplicated on W)."
+      "why": "The base build repeats rows that tie on every sort column (#657, old_duplicated on W).",
+      "digests": {
+        "W": "dad9e573b5b50a7c3e94bce6a3687aa969f2858c1f37c788d33891cac7ed6df1"
+      }
     },
     "[].timeZone": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field."
+      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field.",
+      "digests": {
+        "W": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "S": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "M": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6"
+      }
     }
   },
   "knowledge.appliesTo (file history)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "f09302f9ec373aa33597a0d44a06c53ddbe70222ecd11cbdc498e0bbd54bb401",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].files[].recent": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "recent is a page ({ items, completeness }); the base build answers with an array."
+      "why": "recent is a page ({ items, completeness }); the base build answers with an array.",
+      "digests": {
+        "W": "00e2018bcb094aacc65fefd204fbe2e478ba133fa5329bb9c7b0df068a922de3",
+        "S": "0858396b61ef44a0f77209b30c38b6ef464ebe174782d1a8582479397f5c99f8",
+        "M": "17070b9762370ffae915a5b5efef1430eaed9c74e447e1b7e6a6745215cecac2"
+      }
     }
   },
   "knowledge.appliesTo (getContext)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "f09302f9ec373aa33597a0d44a06c53ddbe70222ecd11cbdc498e0bbd54bb401",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].omitted[].count": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pending outstanding items and the omitted list differ on S; probably the bytes of the completeness field under the response budget."
+      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
+      "digests": {
+        "S": "c4b090507258f34a900f1edc3dc2deeffbdc2e6ccbd3ba99545b33b8855f1e54"
+      }
     },
     "[].omitted[].ids[]": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pending outstanding items and the omitted list differ on S; probably the bytes of the completeness field under the response budget."
+      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
+      "digests": {
+        "S": "646112bf1f4faf1e3f98a58ea9a42da270d116cf6f6e15ca6232c2fcd5db562c"
+      }
     },
     "[].omitted[].reasons[]": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pending outstanding items and the omitted list differ on S; probably the bytes of the completeness field under the response budget."
+      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
+      "digests": {
+        "S": "23d106c0ec25d9b24077e717cd0e77626cc1759b6a86b11a218225e8925d7131"
+      }
     },
     "[].pendingOutstandingItemsOmitted": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pending outstanding items and the omitted list differ on S; probably the bytes of the completeness field under the response budget."
+      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
+      "digests": {
+        "S": "429567d9cb5806dbcb00b6792066a82547a96d6691f6cf347172999f377cd6bd"
+      }
     },
     "[].pendingOutstandingItems[]": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the pending outstanding items and the omitted list differ on S; probably the bytes of the completeness field under the response budget."
+      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
+      "digests": {
+        "S": "652708454c326c61fa5ca0a811598db4a5965561c1d727aaab6e266789b22529"
+      }
     }
   },
   "knowledge.appliesTo (recall)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "f09302f9ec373aa33597a0d44a06c53ddbe70222ecd11cbdc498e0bbd54bb401",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     }
   },
   "knowledge.appliesTo (search)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].pageInfo": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build pages by cursor and answers without a page-number block; the base build answers with pageInfo."
+      "why": "This build pages by cursor and answers without a page-number block; the base build answers with pageInfo.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     }
   },
   "knowledge.history": {
     "[]": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 100 audit rows and the newest 100 confirmations of one Knowledge; each list now walks on its own cursor. Audit rows of one millisecond keep their write order through the sequence column (the S and M fixtures copy 150 audit rows with one timestamp, and the order matches the old rowid order)), so the calls do not line up and nothing below is compared."
+      "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 100 audit rows and the newest 100 confirmations of one Knowledge; each list now walks on its own cursor. Audit rows of one millisecond keep their write order through the sequence column (the S and M fixtures copy 150 audit rows with one timestamp, and the order matches the old rowid order)), so the calls do not line up and nothing below is compared.",
+      "digests": {
+        "W": "2c9a254b20256b760a42aa3f28c0a6c9a13e5843fc71a9f97bd9494ba0fa7766",
+        "S": "bd988ed1f67cf97852cf4be147802560c0b99935dc162dd934f16368b96b7f9e",
+        "M": "a924176c2b401382197509aab2e52493f5b7e32e164417b99b596da17f900145"
+      }
     }
   },
   "knowledgePage.versions": {
     "[]": {
       "tiers": ["W"],
       "issue": "#655",
-      "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 50 versions of a page), so the calls do not line up and nothing below is compared."
+      "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 50 versions of a page), so the calls do not line up and nothing below is compared.",
+      "digests": {
+        "W": "b4afd16c1aa5718d3a5ffb55330e0e6a4cce9530e80fab2e523c2cdca387a7d2"
+      }
     },
     "[].completeness": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].outcome": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655)."
+      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655).",
+      "digests": {
+        "S": "523f6b9d429bcbfcf190473cdf2f19a72f3769aa67d322ed32181de50cc1a1c0",
+        "M": "523f6b9d429bcbfcf190473cdf2f19a72f3769aa67d322ed32181de50cc1a1c0"
+      }
     },
     "[].page": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655)."
+      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     },
     "[].pageId": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655)."
+      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655).",
+      "digests": {
+        "S": "1163902c5ceccb6939e46675d3ccfbbb1e780ee1fbaf516e00f81a53334c5bf9",
+        "M": "1163902c5ceccb6939e46675d3ccfbbb1e780ee1fbaf516e00f81a53334c5bf9"
+      }
     },
     "[].sources": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655)."
+      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     },
     "[].versionCount": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655)."
+      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     },
     "[].versions[].pageId": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655)."
+      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     },
     "[].versions[].question": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655)."
+      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     },
     "[].versions[].sections": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655)."
+      "why": "The list answers with version summaries under another outcome (knowledge_page_version_list, pageId); the base build answers with full versions, the page, its sources and the count (#655).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     }
   },
   "listSessionsForAgent (page walk, cursor walk)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "75c0939dfc96d8a412c6545d64aa97775d5f5df5a7a28ab5026f26bda85162da",
+        "S": "85c65b868ac1008819e8d9cb91f09bf4494b9cafd2267c52caa91b7b7c69a3fc",
+        "M": "f4c354fbae77de335469ea17c168b9d46413cfc82fb173c5be4195e8361b31f2"
+      }
     },
     "[].pageInfo": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build pages by cursor and answers without a page-number block; the base build answers with pageInfo."
+      "why": "This build pages by cursor and answers without a page-number block; the base build answers with pageInfo.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     }
   },
   "previewProjectDataImport": {
     "[].additions.report_summary_replacements": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The plan counts the table report_summary_replacements, which the base build does not have."
+      "why": "The plan counts the table report_summary_replacements, which the base build does not have.",
+      "digests": {
+        "W": "e89d5e5da6f3157fa55ff7f5cd9125d2f2aea3051c1308b12587b7d4cf6a1cd3",
+        "S": "e89d5e5da6f3157fa55ff7f5cd9125d2f2aea3051c1308b12587b7d4cf6a1cd3",
+        "M": "e89d5e5da6f3157fa55ff7f5cd9125d2f2aea3051c1308b12587b7d4cf6a1cd3"
+      }
     },
     "[].conflicts.report_summary_replacements": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The plan counts the table report_summary_replacements, which the base build does not have."
+      "why": "The plan counts the table report_summary_replacements, which the base build does not have.",
+      "digests": {
+        "W": "2938e437e21d18ddfe20d2624007bedcc2dbcfed942be5fdb5fe3f160c85249e",
+        "S": "2938e437e21d18ddfe20d2624007bedcc2dbcfed942be5fdb5fe3f160c85249e",
+        "M": "2938e437e21d18ddfe20d2624007bedcc2dbcfed942be5fdb5fe3f160c85249e"
+      }
     },
     "[].keptLocal.report_summary_replacements": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The plan counts the table report_summary_replacements, which the base build does not have."
+      "why": "The plan counts the table report_summary_replacements, which the base build does not have.",
+      "digests": {
+        "W": "06cac4a2eea868d6db52b3d538c5a7d281655c3856eecfcc823d6bc2b3325ac9",
+        "S": "06cac4a2eea868d6db52b3d538c5a7d281655c3856eecfcc823d6bc2b3325ac9",
+        "M": "06cac4a2eea868d6db52b3d538c5a7d281655c3856eecfcc823d6bc2b3325ac9"
+      }
     },
     "[].skipped.report_summary_replacements": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The plan counts the table report_summary_replacements, which the base build does not have."
+      "why": "The plan counts the table report_summary_replacements, which the base build does not have.",
+      "digests": {
+        "W": "9a42877603b1482ee4eeb3fbd3f0b59453bea902c107a2a83ae566274e5aa197",
+        "S": "9a42877603b1482ee4eeb3fbd3f0b59453bea902c107a2a83ae566274e5aa197",
+        "M": "9a42877603b1482ee4eeb3fbd3f0b59453bea902c107a2a83ae566274e5aa197"
+      }
     },
     "[].updates.report_summary_replacements": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The plan counts the table report_summary_replacements, which the base build does not have."
+      "why": "The plan counts the table report_summary_replacements, which the base build does not have.",
+      "digests": {
+        "W": "35abdc4f6783558c4d775f37ea1ac7095150b67ab6dcecf6540fcf8b689548ea",
+        "S": "35abdc4f6783558c4d775f37ea1ac7095150b67ab6dcecf6540fcf8b689548ea",
+        "M": "35abdc4f6783558c4d775f37ea1ac7095150b67ab6dcecf6540fcf8b689548ea"
+      }
     }
   },
   "recall": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     }
   },
   "report": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "d1f61c66213033630b238787f5b0852707bdecbf05d25392b761039834e85353",
+        "M": "d1f61c66213033630b238787f5b0852707bdecbf05d25392b761039834e85353"
+      }
     }
   },
   "report (month)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "d1f61c66213033630b238787f5b0852707bdecbf05d25392b761039834e85353"
+      }
     },
     "[].risks[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the base build lists two hotspot risks on W that this build does not."
+      "why": "Traced (git log -S): 8b5ab94e (#657, P1-6) lists each (project, path) hotspot once; the fixture file src/tie/shared.ts is in two projects. Measured: base 5 risks (1 metadata and 4 identical hotspot lines), this build 3 (1 and 2).",
+      "digests": {
+        "W": "015e076eb3716339af14c66894b7b6f1f4ca6a01bef621e34dda2941aa82815f"
+      }
     }
   },
   "report (week)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].risks[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the base build lists two hotspot risks on W that this build does not."
+      "why": "Traced (git log -S): 8b5ab94e (#657, P1-6) lists each (project, path) hotspot once; the fixture file src/tie/shared.ts is in two projects. Measured: base 5 risks (1 metadata and 4 identical hotspot lines), this build 3 (1 and 2).",
+      "digests": {
+        "W": "015e076eb3716339af14c66894b7b6f1f4ca6a01bef621e34dda2941aa82815f"
+      }
     }
   },
   "report.presentationHistory": {
     "[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 20 presentation revisions of a report; older ones are read by cursor), so the calls do not line up and nothing below is compared."
+      "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 20 presentation revisions of a report; older ones are read by cursor), so the calls do not line up and nothing below is compared.",
+      "digests": {
+        "W": "1ad28e33a8773f93196c2f505e329e7efed79b39df35632a642d7c00cc211172"
+      }
     }
   },
   "searchKnowledgeCompactForAgent": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "c423e4e733b1b908d3464ce498215d8c313f1caccf4ce0b2770d61f98b1c38c8",
+        "S": "a88dc9f6aa1cf65530b501c255577d5afa5ca38b8fa740f812f22c692fe1ad6b",
+        "M": "aecfc5c8d3c8cee3f181d260307f1e565b7e03515c1063d84c1fe1fe3ead66e6"
+      }
     },
     "[].pageInfo": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build pages by cursor and answers without a page-number block; the base build answers with pageInfo."
+      "why": "This build pages by cursor and answers without a page-number block; the base build answers with pageInfo.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     }
   },
   "sessions.list (cursor)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "cb4d4eb9a9b17fd11697fba71f7244daa1c0df9e26712be0a16a67b7cc34d942",
+        "M": "9ade0d30d5bd84aa17d1786f20a3f2ce18da14fc6fec5216f2535d42fb130620"
+      }
     },
     "[].pageInfo": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build pages by cursor and answers without a page-number block; the base build answers with pageInfo."
+      "why": "This build pages by cursor and answers without a page-number block; the base build answers with pageInfo.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     }
   },
   "sessions.list (cursor, all projects)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "75c0939dfc96d8a412c6545d64aa97775d5f5df5a7a28ab5026f26bda85162da",
+        "S": "85c65b868ac1008819e8d9cb91f09bf4494b9cafd2267c52caa91b7b7c69a3fc",
+        "M": "f4c354fbae77de335469ea17c168b9d46413cfc82fb173c5be4195e8361b31f2"
+      }
     },
     "[].pageInfo": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build pages by cursor and answers without a page-number block; the base build answers with pageInfo."
+      "why": "This build pages by cursor and answers without a page-number block; the base build answers with pageInfo.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     }
   },
   "sessions.list (filter)": {
     "[].timeZone": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field."
+      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field.",
+      "digests": {
+        "W": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "S": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "M": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6"
+      }
     }
   },
   "timeline": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field."
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
     },
     "[].knowledgeEvents[].knowledgeId": {
       "tiers": ["M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the Sessions and Knowledge events come in another order or page than the base build's (the ids are equal as a set, the case compares a set)."
+      "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
+      "digests": {
+        "M": "a2dce221ae9fa0cd8eb9d6a9fc206219c30d43da3a3720a9b5a365a2b51de599"
+      }
     },
     "[].knowledgeEvents[].projectId": {
       "tiers": ["M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the Sessions and Knowledge events come in another order or page than the base build's (the ids are equal as a set, the case compares a set)."
+      "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
+      "digests": {
+        "M": "7869eb4e02717a4ff0d52cd76c4166853fd3bc4527e7a53ca17003ba9b2996c5"
+      }
     },
     "[].knowledgeEvents[].sessionId": {
       "tiers": ["M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the Sessions and Knowledge events come in another order or page than the base build's (the ids are equal as a set, the case compares a set)."
+      "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
+      "digests": {
+        "M": "09d995de0cc448aae23501cca792d9043e7f4189216714509d2dea93b9455a42"
+      }
     },
     "[].knowledgeEvents[].title": {
       "tiers": ["M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the Sessions and Knowledge events come in another order or page than the base build's (the ids are equal as a set, the case compares a set)."
+      "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
+      "digests": {
+        "M": "d5dcfc3aca85fb87d5eafbcf5fca2cdc8efe67abe1b8927c990fdf6b90d30ca2"
+      }
     },
     "[].sessions[].id": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the Sessions and Knowledge events come in another order or page than the base build's (the ids are equal as a set, the case compares a set)."
+      "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
+      "digests": {
+        "W": "0e59ccca186126b4713bf34b9d75bc126300f604799a37023d59d13d99d277cb",
+        "S": "4a071dc91bcbad71cfc370c38543ccb81b264207eec3251c473f01d407bea646",
+        "M": "7b9c7c28fd224cf42c3163cf9496a8b19b878d813f507ddd835541a303c1e0d2"
+      }
     },
     "[].sessions[].projectId": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the Sessions and Knowledge events come in another order or page than the base build's (the ids are equal as a set, the case compares a set)."
+      "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
+      "digests": {
+        "W": "53ffcfb13de1414a06ca7a75bd7d922b19dde9be5c48ba84bb7d0db12c7fd51d"
+      }
     },
     "[].sessions[].title": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Recorded as found at c18e3d63, cause not traced: the Sessions and Knowledge events come in another order or page than the base build's (the ids are equal as a set, the case compares a set)."
+      "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
+      "digests": {
+        "S": "c881401bd67fb601aa2ecd3ca927f4fc005ea9c8ec3efeee3e512895fe2e0f94",
+        "M": "70ec6ab40aafa7d5e781eab7f9fa9d52c0113dbef1c48b78759f696dd25e9379"
+      }
     },
     "[].timeZone": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field."
+      "why": "This build's answer names the time zone its dates are read in; the base build's has no such field.",
+      "digests": {
+        "W": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "S": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
+        "M": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6"
+      }
     },
     "[].totals": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build's answer carries per-day totals; the base build's has none."
+      "why": "This build's answer carries per-day totals; the base build's has none.",
+      "digests": {
+        "W": "d12cd6ad07a7d47c0b36085a2332ce593fdf6cfbdafa0b40f16b9ff438df73b6",
+        "S": "70a1292df805c5cbee89b0901ba234f402f4850ae362857877426178749b7cd4",
+        "M": "967b2ad0e42f79b1c6fa6af100edc3aefd0615ab96f59b07b760c1ff8d82d28c"
+      }
     },
     "[].truncated": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The completeness contract replaces the base build's truncated flag."
+      "why": "The completeness contract replaces the base build's truncated flag.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     }
   },
   "timeline (window)": {
     "[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "The two builds answer this case with a different number of calls here (The old timeline returned at most 2,000 Knowledge events of a range without saying so; the new one reads Sessions and Knowledge events as one stream by cursor. Only the W fixture has more than 2,000 events in one month), so the calls do not line up and nothing below is compared."
+      "why": "The two builds answer this case with a different number of calls here (The old timeline returned at most 2,000 Knowledge events of a range without saying so; the new one reads Sessions and Knowledge events as one stream by cursor. Only the W fixture has more than 2,000 events in one month), so the calls do not line up and nothing below is compared.",
+      "digests": {
+        "W": "71f7fa461cdede35b91bb47c2315c281884969bf1dda3bb59ecb0095f2c1c39f"
+      }
     }
   }
 }

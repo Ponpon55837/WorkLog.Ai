@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { assertBodyLedger, differingPaths, judgeBody } from "./body.mjs";
+import { assertBodyLedger, differingPaths, digestsToRecord, judgeBody } from "./body.mjs";
 import { classify, expectedOf, judge } from "./classify.mjs";
 import {
   COMPONENTS,
@@ -57,6 +57,7 @@ const TIERS = ["W", "S", "M"];
  * @property {boolean} endpointMode the cold-read work of the anchor build against this one (docs/testing.md, "端點證明")
  * @property {boolean} determinism the synthetic answers' bodies of two independently made databases, on each Node given (docs/testing.md, "回應主體的比對")
  * @property {string[]} nodes the Node executables `--determinism` reads on, besides this one
+ * @property {boolean} recordDigests write the subtree digests of the entries body-differences.json already has (docs/testing.md, "回應主體的比對")
  * @property {string | undefined} realCopy the copy of a real database
  * @property {number | undefined} phaseEnd
  */
@@ -81,6 +82,7 @@ export function parseRunArguments(args) {
     endpointMode: false,
     determinism: false,
     nodes: [],
+    recordDigests: false,
     realCopy: undefined,
     phaseEnd: undefined,
   };
@@ -103,6 +105,7 @@ export function parseRunArguments(args) {
     else if (flag === "--endpoint" && value === undefined) options.endpointMode = true;
     else if (flag === "--determinism" && value === undefined) options.determinism = true;
     else if (flag === "--node" && value !== undefined) options.nodes = value.split(",");
+    else if (flag === "--record-digests" && value === undefined) options.recordDigests = true;
     else if (flag === "--reveal" && value === undefined) options.revealCase = next();
     else if (flag === "--real-copy" && value === undefined) options.realCopy = next();
     else if (flag === "--tier" && value !== undefined) {
@@ -122,6 +125,13 @@ export function parseRunArguments(args) {
     throw new Error("--time needs --real-copy: it times a copy of a real database.");
   if (options.endpointMode && (options.realCopy !== undefined || options.revealCase !== undefined))
     throw new Error("--endpoint measures the synthetic tiers only: it takes neither --real-copy nor --reveal.");
+  if (
+    options.recordDigests &&
+    (options.realCopy !== undefined || options.endpointMode || options.determinism || options.caseFilter)
+  )
+    throw new Error(
+      "--record-digests writes the synthetic tiers' digests of every case: it takes none of --real-copy, --endpoint, --determinism, --cases.",
+    );
   if (options.nodes.length > 0 && !options.determinism)
     throw new Error("--node names the Node executables --determinism reads on: it needs --determinism.");
   if (
@@ -167,17 +177,20 @@ function loadLedger() {
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
 }
 
+const BODY_LEDGER = "body-differences.json";
+
 /**
  * The expected differences of the answers' bodies (body.mjs): only of cases, never of a write case, which has no body.
+ * With `digests: false` an entry may lack its digests (what `--record-digests` reads).
  * @returns {Record<string, import("./body.mjs").BodyEntry>}
  */
-export function loadBodyLedger() {
-  const ledger = JSON.parse(readFileSync(join(here, "body-differences.json"), "utf8"));
+export function loadBodyLedger({ digests = true } = {}) {
+  const ledger = JSON.parse(readFileSync(join(here, BODY_LEDGER), "utf8"));
   assertKnownCases("body-differences.json", Object.keys(ledger));
   const writes = Object.keys(ledger).filter(isWriteCase);
   if (writes.length > 0)
     throw new Error(`body-differences.json names a write case, which has no body: ${writes.join(", ")}.`);
-  assertBodyLedger(ledger, TIERS);
+  assertBodyLedger(ledger, TIERS, { digests });
   return ledger;
 }
 
@@ -387,10 +400,15 @@ async function generateDeterministic(tier, baseRoot, workspace) {
 }
 
 /**
+ * @typedef {{ name: string, tier: string } & ReturnType<typeof digestsToRecord>[number]} RecordedDigest
+ */
+
+/**
  * @param {string} tier
  * @param {string} baseRoot
+ * @param {RecordedDigest[]} [recorded] with it (`--record-digests`) the digests each expected path has now are added to it
  */
-async function runSynthetic(tier, baseRoot) {
+async function runSynthetic(tier, baseRoot, recorded) {
   const workspace = mkdtempSync(join(tmpdir(), "wi-equivalence-"));
   chmodSync(workspace, 0o700);
   try {
@@ -410,11 +428,12 @@ async function runSynthetic(tier, baseRoot) {
         salt: SYNTHETIC_SALT,
         now,
         quiet: false,
-        body: { root: generated.root },
+        body: { root: generated.root, samples: recorded !== undefined },
       });
     const base = run("base", baseRoot);
     const branch = run("branch", repositoryRoot);
     const truth = run("truth");
+    const bodyLedger = loadBodyLedger({ digests: recorded === undefined });
     const result = compareRuns({
       base,
       branch,
@@ -422,8 +441,18 @@ async function runSynthetic(tier, baseRoot) {
       ledger: loadLedger(),
       tier,
       real: false,
-      bodyLedger: loadBodyLedger(),
+      bodyLedger,
     });
+    if (recorded)
+      for (const [name, entry] of Object.entries(bodyLedger))
+        recorded.push(
+          ...digestsToRecord({
+            tier,
+            base: base.cases[name] ?? {},
+            branch: branch.cases[name] ?? {},
+            entry,
+          }).map((digest) => ({ name, tier, ...digest })),
+        );
     console.log(`\ntier ${tier}`);
     console.log(formatTable({ columns: SHOWN, rows: result.rows, allowedNames: CASES.map((entry) => entry.name) }));
     printProblems(result.problems);
@@ -449,6 +478,47 @@ async function runSynthetic(tier, baseRoot) {
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
+}
+
+/**
+ * `--record-digests`: writes into body-differences.json the digest each entry's subtree has now, for the tiers that ran. It
+ * only fills `digests` of entries that exist and names an issue; it adds no entry and leaves `tiers`, `issue` and `why` as
+ * they are. What it changes is printed (the digest before and after, and the first value of each build under the path), so
+ * the person reading the diff of the file sees what moved.
+ * @param {RecordedDigest[]} recorded
+ */
+async function writeRecordedDigests(recorded) {
+  const ledger = loadBodyLedger({ digests: false });
+  let changed = 0;
+  let added = 0;
+  let same = 0;
+  for (const { name, tier, path, pinned, now, base, branch } of recorded) {
+    const entry = ledger[name]?.[path];
+    if (!entry) throw new Error(`"${name}", "${path}" is not an entry of ${BODY_LEDGER}: --record-digests adds none.`);
+    if (pinned === now) {
+      same += 1;
+      continue;
+    }
+    if (pinned === undefined) added += 1;
+    else changed += 1;
+    console.log(`  ${name} :: ${path} :: ${tier}: ${pinned?.slice(0, 12) ?? "(none)"} -> ${now.slice(0, 12)}`);
+    console.log(`      ${entry.issue}; base ${base ?? "(no value)"}`);
+    console.log(`      this build ${branch ?? "(no value)"}`);
+    entry.digests = Object.fromEntries(
+      TIERS.filter((each) => each === tier || entry.digests?.[each] !== undefined).map((each) => [
+        each,
+        each === tier ? now : /** @type {Record<string, string>} */ (entry.digests)[each],
+      ]),
+    );
+  }
+  const file = join(here, BODY_LEDGER);
+  const prettier = await import("prettier");
+  const text = await prettier.format(JSON.stringify(ledger), {
+    ...(await prettier.resolveConfig(file)),
+    filepath: file,
+  });
+  writeFileSync(file, text);
+  console.log(`digests: ${added} new, ${changed} changed, ${same} unchanged; written to ${BODY_LEDGER}`);
 }
 
 /** @param {string} node a Node executable */
@@ -1172,11 +1242,26 @@ export async function main(args = process.argv.slice(2)) {
   }
   // The synthetic data sits on a fixed timeline (lib/synthetic-scale.mjs, lib/synthetic-window.mjs), so its "now" is
   // fixed on it too, as in the scale bench: each tier's clock starts on it (generateDeterministic), never on today's date.
+  /** @type {RecordedDigest[] | undefined} */
+  const recorded = options.recordDigests ? [] : undefined;
+  let blocked = false;
   for (const tier of options.tiers) {
-    const result = await runSynthetic(tier, baseRoot);
-    if (result.forbidden > 0 || result.mismatched > 0 || result.threw > 0) failed = true;
+    const result = await runSynthetic(tier, baseRoot, recorded);
+    // A digest nobody has pinned yet, or one that moved, is what recording writes; anything else is not for it to decide.
+    const other = result.problems.filter(({ problem }) => !problem.startsWith("body:digest"));
+    if (recorded && (other.length > 0 || result.forbidden > 0 || result.threw > 0)) blocked = true;
+    if (!recorded && (result.forbidden > 0 || result.mismatched > 0 || result.threw > 0)) failed = true;
     for (const name of result.empties ?? []) emptyOn.set(name, (emptyOn.get(name) ?? 0) + 1);
     console.log(formatTotals({ forbidden: result.forbidden, mismatched: result.mismatched, errors: result.threw }));
+  }
+  if (recorded) {
+    if (blocked) {
+      console.log(
+        "--record-digests wrote nothing: the problems above are not digests, and recording does not decide them.",
+      );
+      process.exitCode = 1;
+    } else await writeRecordedDigests(recorded);
+    return;
   }
   // A case that returns nothing on every tier proves nothing, so a synthetic run refuses it. This relies on I' (Projection.ids
   // in classify.mjs): ids are rows of the answer, so a read that found nothing is empty, whatever label the case once carried.
