@@ -196,7 +196,7 @@ function finalizedSuccessfully(response: unknown): boolean {
     return false;
   }
   const structured = parseJson(root.structuredContent);
-  if (isRecord(structured) && structured.outcome === "finalized" && typeof structured.sessionId === "string") {
+  if (isRecord(structured) && structured.outcome === "finalized") {
     return true;
   }
   const content = Array.isArray(root.content) ? root.content : [];

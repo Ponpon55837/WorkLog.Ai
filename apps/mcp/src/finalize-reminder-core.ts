@@ -189,10 +189,8 @@ function parseJson(value: unknown): unknown {
 
 export function isFinalizedPayload(payload: unknown): boolean {
   const value = parseJson(payload);
-  if (!isRecord(value) || value.outcome !== "finalized") {
-    return false;
-  }
-  return (isRecord(value.session) && typeof value.session.id === "string") || typeof value.sessionId === "string";
+  // A receipt may leave the id out (idOmitted: over 64 characters); the outcome alone says the Session was written.
+  return isRecord(value) && value.outcome === "finalized";
 }
 
 function finalizeResultSucceeded(result: { content?: unknown; is_error?: unknown }): boolean {

@@ -101,7 +101,7 @@ const NEXT_ACTIONS = {
   gaps_without_next_steps:
     "gaps recorded but nextSteps empty: work_update_session_work_summary { sessionId, mode: patch, nextSteps }",
   knowledge_page_maintenance:
-    "work_get_knowledge_page_context with reviewOnly: true (slugs: relevant.knowledgePages of work_get_context)",
+    "work_get_knowledge_page_context with reviewOnly: true (slugs: pendingRequests.knowledgePages of work_get_context)",
 } as const;
 type NextCode = keyof typeof NEXT_ACTIONS;
 const NEXT_CODES = Object.keys(NEXT_ACTIONS) as NextCode[];
@@ -135,16 +135,21 @@ const REJECTION_ACTIONS = {
 const REJECTION_CODES = Object.keys(REJECTION_ACTIONS) as FinalizeRejectionCode[];
 const REJECTION_FIELDS = ["supersededOutstandingItemIds", "contradictedKnowledgeIds", "startedAt"] as const;
 
-/** Why the store left an outstanding item you named unchanged (the item stays as it was). */
+/**
+ * Why the store left an outstanding item you named unchanged (the item stays as it was). both_lists and no_next_steps
+ * never reach a finalized receipt: finalize rejects those requests before writing (REJECTION_ACTIONS), so the table is
+ * total over every code a finalized result can carry.
+ */
+type UnresolvedCode = Exclude<OutstandingItemRejectionCode, "both_lists" | "no_next_steps">;
 const UNRESOLVED_ACTIONS = {
-  not_found:
-    "no such item in this project (index: its place in the list you sent): list the pending ones with work_list_outstanding_items",
-  other_project: "the item belongs to another project (index as above): leave it",
+  not_found: "not in this project (index: its place in your list): see work_list_outstanding_items",
+  other_project: "another project's item (index as above): leave it",
   not_pending: "already closed: nothing to do",
   source_voided: "its source Session is voided: leave it",
   held_by_cleanup:
-    "a cleanup request holds it (requestId): submit the verdict with work_submit_outstanding_cleanup_proposals or ask the user to cancel the request",
-} as const satisfies Partial<Record<OutstandingItemRejectionCode, string>>;
+    "a cleanup request holds it (requestId): answer via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
+  not_earlier: "from a Session finished after this one: leave it",
+} as const satisfies Record<UnresolvedCode, string>;
 const UNRESOLVED_CODE_LIST = Object.keys(UNRESOLVED_ACTIONS) as Array<keyof typeof UNRESOLVED_ACTIONS>;
 
 const SERVER: Shape = {
@@ -398,8 +403,6 @@ function pointers(related: RelatedOutstandingItems | undefined): {
   };
 }
 
-const UNRESOLVED_CODES: ReadonlySet<string> = new Set(UNRESOLVED_CODE_LIST);
-
 /** The first position of each id in a list the request sent: O(n). */
 function positionsOf(values: readonly string[] | undefined): Map<string, number> {
   const positions = new Map<string, number>();
@@ -480,7 +483,7 @@ function finalizedReceipt(
   };
   const unresolved: Candidate[] = [];
   for (const reason of warnings?.reasons ?? []) {
-    if (!UNRESOLVED_CODES.has(reason.code)) continue;
+    if (reason.code === "both_lists" || reason.code === "no_next_steps") continue; // rejected before writing
     if (reason.code === "not_found" || reason.code === "other_project") {
       const index = positions[reason.list].get(reason.id);
       if (index !== undefined) unresolved.push({ list: reason.list, code: reason.code, index });
