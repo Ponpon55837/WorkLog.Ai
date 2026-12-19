@@ -67,9 +67,8 @@ function payload(root: string, key: string, changedFiles: string[], extra: Recor
 type Receipt = {
   outcome: string;
   session: { id: string; startedAtSource?: string };
-  changedFileChangesSource?: { serverObservedGit: number };
-  changedFileChangesFollowUp?: { missingCount: number; missingPaths?: string[] };
-  suggestedCall?: { tool: string; arguments: Record<string, unknown> };
+  counts?: { serverObservedChanges?: number; changeStatusMissing?: number };
+  next?: string[];
 };
 
 async function finalize(client: Client, args: Record<string, unknown>): Promise<Receipt> {
@@ -95,8 +94,9 @@ describe("finalize with server-observed Git changes", () => {
     );
 
     expect(receipt.outcome).toBe("finalized");
-    expect(receipt.changedFileChangesSource).toEqual({ serverObservedGit: 2 });
-    expect(receipt.changedFileChangesFollowUp).toBeUndefined();
+    expect(receipt.counts?.serverObservedChanges).toBe(2);
+    expect(receipt.counts?.changeStatusMissing).toBeUndefined();
+    expect(receipt.next ?? []).not.toContain("change_status_missing");
     const stored = store.getSessionById(receipt.session.id)?.changedFileChanges ?? [];
     expect(stored[0]).toEqual({ path: "docs-only.md", status: "modified" });
     expect(stored.slice(1)).toEqual(
@@ -114,12 +114,10 @@ describe("finalize with server-observed Git changes", () => {
 
     const receipt = await finalize(client, payload(root, "observe-2", ["fresh.ts", "kept.ts"]));
 
-    expect(receipt.changedFileChangesSource).toEqual({ serverObservedGit: 1 });
-    expect(receipt.changedFileChangesFollowUp).toMatchObject({ missingCount: 1, missingPaths: ["kept.ts"] });
-    expect(receipt.suggestedCall).toEqual({
-      tool: "work_update_session_metadata",
-      arguments: { sessionId: receipt.session.id, changedFilesMode: "merge" },
-    });
+    expect(receipt.counts).toMatchObject({ serverObservedChanges: 1, changeStatusMissing: 1 });
+    expect(receipt.next).toContain("change_status_missing");
+    expect(JSON.stringify(receipt)).not.toContain("kept.ts");
+    expect(receipt).not.toHaveProperty("suggestedCall");
   });
 
   it("still finalizes when git fails", async () => {
@@ -134,8 +132,8 @@ describe("finalize with server-observed Git changes", () => {
 
     expect(receipt.outcome).toBe("finalized");
     expect(calls.length).toBeGreaterThan(0);
-    expect(receipt.changedFileChangesSource).toBeUndefined();
-    expect(receipt.changedFileChangesFollowUp).toMatchObject({ missingCount: 1 });
+    expect(receipt.counts?.serverObservedChanges).toBeUndefined();
+    expect(receipt.counts).toMatchObject({ changeStatusMissing: 1 });
     expect(store.getSessionById(receipt.session.id)?.changedFileChanges).toEqual([]);
   });
 
@@ -209,7 +207,7 @@ describe("finalize with server-observed Git changes", () => {
     expect(store.getSessionById(completed.session.id)?.startedAt).toBe(
       store.getSessionById(startRecord.session.id)?.startedAt,
     );
-    expect(completed.changedFileChangesSource).toEqual({ serverObservedGit: 1 });
+    expect(completed.counts?.serverObservedChanges).toBe(1);
     expect(store.getSessionById(completed.session.id)?.changedFileChanges).toEqual([
       { path: "later.ts", status: "added" },
     ]);

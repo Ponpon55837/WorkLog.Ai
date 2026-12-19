@@ -20,7 +20,7 @@ type Receipt = {
   outcome: string;
   duplicate: boolean;
   session: { id: string; changedFiles?: string[] };
-  baselineChangedFiles?: { excluded: number; reattributed: number };
+  counts?: { baselineExcluded?: number; baselineReattributed?: number };
 };
 
 function git(cwd: string, ...args: string[]): void {
@@ -100,7 +100,7 @@ describe("finalize with baselineReEditedFiles", () => {
     });
     const receipt = await finalize(restarted, completion);
 
-    expect(receipt.baselineChangedFiles).toEqual({ excluded: 1, reattributed: 1 });
+    expect(receipt.counts).toMatchObject({ baselineExcluded: 1, baselineReattributed: 1 });
     expect(store.getSessionById(receipt.session.id)).toMatchObject({
       changedFiles: ["a.ts", "c.ts"],
       changedFileChanges: expect.arrayContaining([
@@ -114,7 +114,7 @@ describe("finalize with baselineReEditedFiles", () => {
 
     const replay = await finalize(restarted, completion);
     expect(replay.duplicate).toBe(true);
-    expect(replay.baselineChangedFiles).toBeUndefined();
+    expect(replay.counts?.baselineExcluded).toBeUndefined();
   });
 
   it("excludes every baseline path for a caller that sends no claim", async () => {
@@ -125,7 +125,8 @@ describe("finalize with baselineReEditedFiles", () => {
 
     const receipt = await finalize(client, payload({ changedFiles: ["a.ts"], baselineChangedFiles: ["a.ts"] }));
 
-    expect(receipt.baselineChangedFiles).toEqual({ excluded: 1, reattributed: 0 });
+    expect(receipt.counts?.baselineExcluded).toBe(1);
+    expect(receipt.counts?.baselineReattributed ?? 0).toBe(0);
     expect(store.getSessionById(receipt.session.id)?.changedFiles).toEqual([]);
   });
 });

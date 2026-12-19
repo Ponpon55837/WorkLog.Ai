@@ -11,13 +11,6 @@ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/sto
 type FinalizeResult = ReturnType<WorkIntelligenceStore["finalizeSession"]>;
 type Finalized = Extract<FinalizeResult, { outcome: "finalized" }>;
 
-const HINT_LIMITS = {
-  knowledgeToReviewHint: 100,
-  pendingItemsAfterSaveHint: 90,
-  timestampWarning: 340,
-  privateTagWarnings: 280,
-  outstandingReasonEntry: 100,
-} as const;
 const EARLY = "2026-05-01T08:00:00.000Z";
 const LATE = "2026-05-02T08:00:00.000Z";
 
@@ -94,41 +87,43 @@ function finalizeArgs(root: string, key: string, extra: Record<string, unknown> 
   };
 }
 
-describe("knowledgeToReviewHint", () => {
-  it("accompanies a non-empty knowledgeToReview within its size limit", () => {
+describe("knowledgeToReview in the receipt", () => {
+  it("lists ids only, with no hint, title or path", () => {
     const receipt = toFinalizeReceipt(
       {},
       finalized({
         knowledgeToReview: [{ id: "knowledge-1", title: "Fictional rule", path: "src/ledger.ts" } as never],
       }),
-    ) as { knowledgeToReviewHint?: string };
-    expect(receipt.knowledgeToReviewHint).toContain("work_update_knowledge");
-    expect(receipt.knowledgeToReviewHint).toContain("confirm: true");
-    expect(receipt.knowledgeToReviewHint!.length).toBeLessThanOrEqual(HINT_LIMITS.knowledgeToReviewHint);
+    ) as { knowledgeToReview: { items: unknown[] }; knowledgeToReviewHint?: string };
+    expect(receipt.knowledgeToReview.items).toEqual([{ id: "knowledge-1" }]);
+    expect(receipt).not.toHaveProperty("knowledgeToReviewHint");
+    expect(JSON.stringify(receipt)).not.toContain("Fictional rule");
+    expect(JSON.stringify(receipt)).not.toContain("src/ledger.ts");
   });
 
   it("is absent without knowledgeToReview", () => {
-    expect(toFinalizeReceipt({}, finalized())).not.toHaveProperty("knowledgeToReviewHint");
-    expect(toFinalizeReceipt({}, finalized({ knowledgeToReview: [] }))).not.toHaveProperty("knowledgeToReviewHint");
+    expect(toFinalizeReceipt({}, finalized())).not.toHaveProperty("knowledgeToReview");
+    expect(toFinalizeReceipt({}, finalized({ knowledgeToReview: [] }))).not.toHaveProperty("knowledgeToReview");
   });
 });
 
 describe("related outstanding items in the receipt", () => {
-  it("point to one resolve call instead of the closed finalize lists", () => {
+  it("carry the id and source Session only, without text or a hint", () => {
     const related = {
       items: [{ id: "item-1", sourceSessionId: "session-0", text: "Fictional pending check." }],
       total: 1,
       hint: "context hint",
+      completeness: { state: "complete" },
     };
     const receipt = toFinalizeReceipt(
       {},
       finalized({ relatedOutstandingItems: related as never, continuedOutstandingItems: related as never }),
-    ) as { relatedOutstandingItems: { hint: string }; continuedOutstandingItems: { hint: string } };
-    for (const { hint } of [receipt.relatedOutstandingItems, receipt.continuedOutstandingItems]) {
-      expect(hint).toContain("work_resolve_outstanding_items");
-      expect(hint).not.toContain("resolvedOutstandingItemIds");
-      expect(hint.length).toBeLessThanOrEqual(HINT_LIMITS.pendingItemsAfterSaveHint);
+    ) as { related: { items: unknown[] }; continued: { items: unknown[] } };
+    for (const list of [receipt.related, receipt.continued]) {
+      expect(list.items).toEqual([{ id: "item-1", sourceSessionId: "session-0" }]);
     }
+    expect(JSON.stringify(receipt)).not.toContain("Fictional pending check.");
+    expect(JSON.stringify(receipt)).not.toContain("context hint");
   });
 });
 
@@ -148,20 +143,14 @@ describe("finalize warnings through MCP", () => {
         resolvedOutstandingItemIds: ids,
       }),
     });
-    expect(receipt.outstandingItemWarnings.reasons).toEqual(
-      expect.arrayContaining([
-        { id: "missing-a", list: "resolved", code: "not_found" },
-        { id: "missing-b", list: "resolved", code: "not_found" },
-      ]),
-    );
-    expect(receipt.outstandingItemWarnings.reasons.length).toBeLessThanOrEqual(
-      receipt.outstandingItemWarnings.unresolvedIds.length + receipt.outstandingItemWarnings.unsupersededIds.length,
-    );
-    for (const reason of receipt.outstandingItemWarnings.reasons) {
-      expect(JSON.stringify(reason).length).toBeLessThanOrEqual(HINT_LIMITS.outstandingReasonEntry);
-    }
-    expect(receipt.privateTagWarnings).toEqual({ fields: ["summary"], unclosed: 1, message: expect.any(String) });
-    expect(JSON.stringify(receipt.privateTagWarnings).length).toBeLessThanOrEqual(HINT_LIMITS.privateTagWarnings);
+    expect(receipt.unresolved.items).toEqual([
+      { list: "resolved", code: "not_found", index: 0 },
+      { list: "resolved", code: "not_found", index: 1 },
+      { list: "resolved", code: "not_found", index: 2 },
+    ]);
+    expect(JSON.stringify(receipt)).not.toContain("missing-a");
+    expect(receipt.counts.privateTagsUnclosed).toBe(1);
+    expect(receipt).not.toHaveProperty("privateTagWarnings");
     expect(JSON.stringify(receipt)).not.toContain("without closing it");
 
     const backfill = await call(
@@ -170,9 +159,8 @@ describe("finalize warnings through MCP", () => {
       "work_finalize_session",
       finalizeArgs(root, "hints-backfill", { completedAt: new Date(Date.now() - 72 * 3_600_000).toISOString() }),
     );
-    expect(backfill.timestampWarnings).toHaveLength(1);
-    expect(backfill.timestampWarnings[0]).toContain("work_update_session_metadata");
-    expect(backfill.timestampWarnings[0].length).toBeLessThanOrEqual(HINT_LIMITS.timestampWarning);
+    expect(backfill.counts.timestampWarnings).toBe(1);
+    expect(backfill).not.toHaveProperty("timestampWarnings");
   });
 
   it("passes reasons through work_resolve_outstanding_items", async () => {

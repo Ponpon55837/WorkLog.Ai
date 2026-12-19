@@ -26,7 +26,7 @@ export {
   type BaselineFingerprintPath,
   type BaselineFingerprintPlan,
 } from "./baseline-fingerprint.js";
-export type { ObservedStart } from "./session-record-codecs.js";
+export { isCommitSha, type ObservedStart } from "./session-record-codecs.js";
 export { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 export {
   DatabaseRedactionError,

@@ -8,7 +8,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 
 const TOOLS_LIST_CHARACTER_BUDGET = 4_800;
 const CONTRACT_INDEX_CHARACTER_BUDGET = 3_600;
-const LARGEST_OPERATION_CONTRACT_CHARACTER_BUDGET = 10_100;
+const LARGEST_OPERATION_CONTRACT_CHARACTER_BUDGET = 13_950;
 const CONTRACT_INDEX_URI = "work-intelligence://agent/tool-contracts";
 const PROJECT_ROOT = "/fictional/work-intelligence-mcp-tools-budget";
 const cleanups: Array<() => Promise<void> | void> = [];

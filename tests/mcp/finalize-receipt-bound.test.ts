@@ -1,0 +1,582 @@
+import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  FINALIZE_RECEIPT_BOUNDS,
+  FINALIZE_RECEIPT_BUDGET,
+  toFinalizeReceipt,
+} from "../../apps/mcp/src/finalize-receipt.js";
+import { sessionTextResult } from "../../apps/mcp/src/result.js";
+import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+
+// The finalize receipt's one limit: max(T, S) ≤ 2,000 for every receipt the tool can return, T the text block and S
+// the JSON text of structuredContent, both in UTF-16 code units. The proof has two halves, and each is tested here:
+//   (1) arithmetic over the receipt's shape table: bound(fixed part of every outcome) + the structuredContent extras
+//       ≤ the limit, with room left for pointers;
+//   (2) the exit never writes outside the table and fills the lists only from what is left, whatever the values are:
+//       values no schema would let through (2,000,000 characters, every one a six-character escape) still give a
+//       receipt within the limit, in the function and through the real MCP exit.
+// T, S and T + S of every case are written to FINALIZE_RECEIPT_MEASURES when it names a file.
+
+type Result = Parameters<typeof toFinalizeReceipt>[1];
+const cleanups: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+/** Every string as wide as a stored or imported value can be, each character the widest JSON escape. */
+const WIDE = "\u0001".repeat(2_000_000);
+const UUID = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+/** An external session id as long as the longest one in real data (91 characters), also what an import can store as an id. */
+const EXTERNAL_SESSION_ID = `session:${"0123456789abcdef".repeat(5)}`.padEnd(91, "-");
+/** The unknown id of a request (a query input): nothing of it may come back. */
+const UNKNOWN_ID = "unknown-query-id-0123456789-0123456789-0123456789-0123456789";
+
+function measure(name: string, response: { content: Array<{ text: string }>; structuredContent?: unknown }) {
+  const T = response.content.reduce((sum, item) => sum + item.text.length, 0);
+  const S = response.structuredContent === undefined ? 0 : JSON.stringify(response.structuredContent).length;
+  const measured = { case: name, T, S, sum: T + S, max: Math.max(T, S) };
+  if (process.env.FINALIZE_RECEIPT_MEASURES) {
+    appendFileSync(process.env.FINALIZE_RECEIPT_MEASURES, `${JSON.stringify(measured)}\n`);
+  }
+  return measured;
+}
+
+/** Both forms of one receipt: within the limit each, and structuredContent holds everything the text holds. */
+function holds(name: string, receipt: unknown) {
+  const response = sessionTextResult(receipt);
+  const measured = measure(name, response);
+  expect(measured.max, `${name}: T ${measured.T}, S ${measured.S}`).toBeLessThanOrEqual(FINALIZE_RECEIPT_BUDGET);
+  const text = JSON.parse(response.content[0]!.text) as Record<string, unknown>;
+  expect(response.structuredContent, `${name}: structuredContent holds the text's receipt`).toMatchObject(text);
+  const extra = Object.keys(response.structuredContent).filter((key) => !(key in text));
+  expect(
+    extra.filter((key) => !["sessionId", "executionStatus", "changedFilesCount", "verification"].includes(key)),
+  ).toEqual([]);
+  return { text, measured };
+}
+
+function session(overrides: Record<string, unknown> = {}) {
+  return {
+    id: UUID(1),
+    projectId: UUID(2),
+    completedAt: "2026-09-01T00:00:00.000Z",
+    updatedAt: "2026-09-01T00:01:00.000Z",
+    createdAt: "2026-09-01T00:00:00.000Z",
+    startedAt: "2026-08-31T23:00:00.000Z",
+    title: WIDE,
+    summary: WIDE,
+    changedFiles: ["a.ts", "b.ts"],
+    verification: { status: "in_progress", summary: WIDE },
+    commitSha: "a".repeat(64),
+    gitBranch: WIDE,
+    voided: { at: "2026-09-01T00:02:00.000Z", reason: WIDE },
+    executionStatus: "completed",
+    ...overrides,
+  };
+}
+
+const related = (count: number, from: number) => ({
+  items: Array.from({ length: count }, (_, index) => ({
+    id: UUID(from + index),
+    sourceSessionId: UUID(from + 500 + index),
+    sourceSessionTitle: WIDE,
+    sourceSessionCompletedAt: "2026-09-01T00:00:00.000Z",
+    text: WIDE,
+    possiblyDone: true,
+    possibleDuplicateOf: index,
+  })),
+  total: count,
+  omitted: 7,
+  completeness: { state: "partial" },
+  hint: WIDE,
+});
+
+/** A finalized result with every part present and every value as wide as it can be made. */
+function everything(overrides: Record<string, unknown> = {}): Result {
+  return {
+    outcome: "finalized",
+    duplicate: true,
+    session: session(),
+    startedAtSource: "server_observed",
+    redactions: { total: 9_999_999_999, byKind: { [WIDE]: 1 } },
+    verificationFollowUp: { required: true, sessionId: WIDE, message: WIDE },
+    changedFilesFollowUp: { required: true, sessionId: WIDE, message: WIDE },
+    changedFileChangesFollowUp: {
+      required: true,
+      sessionId: WIDE,
+      missingPaths: Array(20).fill(WIDE),
+      missingCount: 1e12,
+      message: WIDE,
+    },
+    changedFileChangesSource: { serverObservedGit: 1e12 },
+    baselineChangedFiles: { excluded: 1e12, reattributed: 1e12 },
+    workSummaryFollowUp: { required: true, sessionId: WIDE, message: WIDE },
+    linkWarnings: Array(21).fill(WIDE),
+    knowledgeWarnings: Array(60).fill(WIDE),
+    knowledgeFeedback: { applied: 1e12, contradicted: 1e12 },
+    unreportedKnowledge: {
+      items: Array.from({ length: 50 }, (_, index) => ({ id: UUID(900 + index), title: WIDE })),
+      total: 500,
+    },
+    timestampWarnings: Array(5).fill(WIDE),
+    knowledgePagesAcknowledged: Array(50).fill(WIDE),
+    knowledgePageMaintenanceHint: WIDE,
+    resolvedOutstandingItemIds: Array(200).fill(WIDE),
+    supersededOutstandingItemIds: Array(200).fill(WIDE),
+    relatedOutstandingItems: related(5, 100),
+    continuedOutstandingItems: related(10, 200),
+    knowledgeToReview: Array.from({ length: 50 }, (_, index) => ({
+      id: UUID(300 + index),
+      title: WIDE,
+      path: WIDE,
+      appliesTo: WIDE,
+    })),
+    knowledgeToReviewTruncated: true,
+    outstandingItemWarnings: {
+      unresolvedIds: Array(400).fill(WIDE),
+      unsupersededIds: Array(400).fill(WIDE),
+      message: WIDE,
+      reasons: Array.from({ length: 400 }, (_, index) => ({
+        id: index % 2 ? WIDE : UUID(400 + index),
+        list: "superseded",
+        code: "held_by_cleanup",
+        requestId: UUID(800 + index),
+      })),
+      hint: WIDE,
+    },
+    nextStepsRewrite: { notNeededIds: Array(200).fill(WIDE), message: WIDE },
+    privateTagWarnings: { fields: Array(50).fill(WIDE), unclosed: 1e12, message: WIDE },
+    nextStepsWarnings: {
+      items: Array.from({ length: 50 }, (_, index) => ({ index, category: "unverified_platform" })),
+      message: WIDE,
+    },
+    verificationGapsHint: WIDE,
+    ...overrides,
+  } as unknown as Result;
+}
+
+const SERVER = {
+  restartRequired: false,
+  monitoringAvailable: false,
+  updateAvailable: false,
+  launcher: { version: 9_999_999, restartRequired: false },
+};
+
+describe("the finalize receipt is within its limit for every value (max(T, S) ≤ 2,000)", () => {
+  it("(1) the shape table: the fixed part of every outcome, and the extras of structuredContent, fit", () => {
+    const { fixed, structuredExtra, item } = FINALIZE_RECEIPT_BOUNDS;
+    // The numbers are the formula's, read off the table the exit writes through; pinned so a wider table is seen.
+    expect({ fixed, structuredExtra, item }).toMatchInlineSnapshot(`
+      {
+        "fixed": {
+          "finalized": 1503,
+          "idempotency_conflict": 360,
+          "rejected": 261,
+          "skipped": 221,
+        },
+        "item": {
+          "continued": 208,
+          "knowledgeToReview": 73,
+          "nextStepsFlags": 50,
+          "related": 208,
+          "unreportedKnowledge": 73,
+          "unresolved": 213,
+        },
+        "structuredExtra": 177,
+      }
+    `);
+    for (const [outcome, bound] of Object.entries(fixed)) {
+      expect(bound + (outcome === "finalized" ? structuredExtra : 0), outcome).toBeLessThanOrEqual(
+        FINALIZE_RECEIPT_BUDGET,
+      );
+    }
+    // The user's floor: the fixed part of a finalized receipt plus what structuredContent adds stays within 1,900, so
+    // the worst receipt keeps at least 100 characters for a pointer or the frame of a list.
+    expect(fixed.finalized + structuredExtra).toBeLessThanOrEqual(1_900);
+  });
+
+  it("(2) a finalized result with every part present and every value 2,000,000 escapes wide", () => {
+    const { text, measured } = holds(
+      "finalized, everything, widest values",
+      toFinalizeReceipt({ changedFiles: ["a.ts"] }, everything(), { server: SERVER }),
+    );
+    // Nothing of the long values came through, in either form.
+    expect(JSON.stringify(text)).not.toContain("\\u0001");
+    expect(text).toMatchObject({
+      outcome: "finalized",
+      duplicate: true,
+      session: { id: UUID(1), changedFilesCount: 2, changedFilesDiffer: true, commitSha: "a".repeat(64) },
+    });
+    // The lists say how many they hold even when no pointer fits.
+    const total = (list: unknown) => {
+      const { items = [], omitted = 0 } = list as { items?: unknown[]; omitted?: number };
+      return items.length + omitted;
+    };
+    expect(total(text.unresolved)).toBe(800);
+    expect(total(text.continued)).toBe(17);
+    expect(total(text.related)).toBe(12);
+    expect(total(text.knowledgeToReview)).toBe(50);
+    expect(total(text.unreportedKnowledge)).toBe(500);
+    expect(total(text.nextStepsFlags)).toBe(50);
+    expect(measured.max).toBeGreaterThan(FINALIZE_RECEIPT_BOUNDS.fixed.finalized - 200);
+  });
+
+  it("(2) an ordinary record: the lists take what the limit leaves, in order, each its longest prefix", () => {
+    const plain = everything({
+      duplicate: false,
+      session: session({
+        verification: { status: "passed" },
+        voided: undefined,
+        updatedAt: "2026-09-01T00:00:00.000Z",
+      }),
+      redactions: undefined,
+      privateTagWarnings: undefined,
+      changedFileChangesFollowUp: undefined,
+      changedFileChangesSource: undefined,
+      baselineChangedFiles: undefined,
+      nextStepsRewrite: undefined,
+      timestampWarnings: undefined,
+    });
+    const { text, measured } = holds(
+      "finalized, ordinary record, every list full",
+      toFinalizeReceipt({ changedFiles: ["a.ts", "b.ts"] }, plain, {}),
+    );
+    const unresolved = text.unresolved as { items: Array<{ id: string }>; omitted: number };
+    // 400 of the 800 refused ids are too wide to show; the others are shown in the store's order until room ends.
+    expect(unresolved.items.length).toBeGreaterThan(0);
+    expect(unresolved.items.map((item) => item.id)).toEqual(unresolved.items.map((_, index) => UUID(400 + 2 * index)));
+    expect(unresolved.items.length + unresolved.omitted).toBe(800);
+    // The first list took the room: the later ones name nothing and say how many they hold.
+    expect(text.related).toEqual({ omitted: 12, partial: true });
+    // Filled to the limit, not to a guess below it: less than one more pointer of room is left.
+    expect(measured.max).toBeGreaterThan(FINALIZE_RECEIPT_BUDGET - FINALIZE_RECEIPT_BOUNDS.item.unresolved - 1);
+  });
+
+  it("(2) the related and continued pointers keep the store's order, flags and index 0", () => {
+    const few = {
+      outcome: "finalized",
+      duplicate: false,
+      session: session({ verification: { status: "passed" }, voided: undefined }),
+      continuedOutstandingItems: { ...related(2, 200), omitted: 0, completeness: { state: "complete" } },
+      relatedOutstandingItems: { ...related(3, 100), omitted: 0, completeness: { state: "complete" } },
+    } as unknown as Result;
+    const { text } = holds(
+      "finalized, two continued and three related",
+      toFinalizeReceipt({ changedFiles: ["a.ts", "b.ts"] }, few, {}),
+    );
+    expect(text.continued).toEqual({
+      items: [0, 1].map((index) => ({
+        id: UUID(200 + index),
+        sourceSessionId: UUID(700 + index),
+        possiblyDone: true,
+        possibleDuplicateOf: index,
+      })),
+    });
+    expect((text.related as { items: unknown[] }).items).toHaveLength(3);
+    expect(JSON.stringify(text)).not.toContain("\\u0001");
+  });
+
+  it("(2) values that fit nowhere are left out and said so, never cut", () => {
+    const hostile = everything({
+      session: session({ id: WIDE, projectId: WIDE, commitSha: WIDE, completedAt: WIDE }),
+    });
+    const { text } = holds(
+      "finalized, ids and instants too wide",
+      toFinalizeReceipt({ changedFiles: ["a.ts", "b.ts"] }, hostile, { server: SERVER }),
+    );
+    expect(text.session).toMatchObject({ idOmitted: "too_wide" });
+    expect(text.session).not.toHaveProperty("id");
+    expect(text.session).not.toHaveProperty("commitSha");
+    expect(text.session).not.toHaveProperty("changedFilesDiffer");
+  });
+
+  it("(2) an id longer than 64 characters (a 91-character externalSessionId) is not shown, and never shortened", () => {
+    expect(EXTERNAL_SESSION_ID).toHaveLength(91);
+    const { text } = holds(
+      "finalized, a 91-character id",
+      toFinalizeReceipt(
+        {},
+        everything({
+          session: session({ id: EXTERNAL_SESSION_ID }),
+          relatedOutstandingItems: {
+            ...related(2, 100),
+            items: related(2, 100).items.map((item) => ({ ...item, sourceSessionId: EXTERNAL_SESSION_ID })),
+            omitted: 0,
+            completeness: { state: "complete" },
+          },
+          continuedOutstandingItems: undefined,
+          knowledgeToReview: [{ id: EXTERNAL_SESSION_ID, title: "t", path: "p" }],
+        }),
+      ),
+    );
+    expect(text.session).toMatchObject({ idOmitted: "too_wide" });
+    expect(JSON.stringify(text)).not.toContain(EXTERNAL_SESSION_ID.slice(0, 40));
+    // A pointer whose ids do not fit is counted in omitted, not cut to fit.
+    expect(text.related).toEqual({ omitted: 2 });
+    expect(text.knowledgeToReview).toEqual({ omitted: 1, partial: true });
+    const conflict = toFinalizeReceipt({}, {
+      outcome: "idempotency_conflict",
+      idempotencyKey: "k",
+      sessionId: EXTERNAL_SESSION_ID,
+      existingSummary: "s",
+      reason: "r",
+      suggestedTool: "work_update_session_summary",
+    } as Result);
+    expect(conflict).toMatchObject({ cause: "content_differs", sessionIdOmitted: "too_wide" });
+    expect(conflict).not.toHaveProperty("sessionId");
+    // The widest id that is shown: 64 characters without an escape.
+    const edge = toFinalizeReceipt({}, everything({ session: session({ id: "e".repeat(64) }) }));
+    expect((edge.session as { id?: string }).id).toBe("e".repeat(64));
+    const over = toFinalizeReceipt({}, everything({ session: session({ id: "e".repeat(65) }) }));
+    expect(over.session).toMatchObject({ idOmitted: "too_wide" });
+  });
+
+  it("(2) an id the request named that the project does not hold is not echoed; its position in the list is", () => {
+    const refused = (code: string, id: string, list: "resolved" | "superseded") => ({ id, list, code });
+    const { text } = holds(
+      "finalized, unknown ids named by the request",
+      toFinalizeReceipt(
+        { resolvedOutstandingItemIds: ["ok-1", UNKNOWN_ID, UUID(5)], supersededOutstandingItemIds: [UUID(6), "other"] },
+        everything({
+          session: session({ verification: { status: "passed" } }),
+          outstandingItemWarnings: {
+            unresolvedIds: [UNKNOWN_ID, UUID(5)],
+            unsupersededIds: ["other"],
+            message: "m",
+            reasons: [
+              refused("not_found", UNKNOWN_ID, "resolved"),
+              refused("not_pending", UUID(5), "resolved"),
+              refused("other_project", "other", "superseded"),
+            ],
+          },
+        }),
+      ),
+    );
+    expect(JSON.stringify(text)).not.toContain(UNKNOWN_ID);
+    expect(JSON.stringify(text)).not.toContain('"other"');
+    expect(text.unresolved).toMatchObject({
+      items: [
+        { list: "resolved", code: "not_found", index: 1 },
+        { id: UUID(5), list: "resolved", code: "not_pending" },
+        { list: "superseded", code: "other_project", index: 1 },
+      ],
+    });
+  });
+
+  it("(2) a HEAD is shown only as a full object id, whatever else is known of the record", () => {
+    const shown = (commitSha: unknown) =>
+      (
+        toFinalizeReceipt({ changedFiles: [] }, everything({ session: session({ commitSha }) })).session as Record<
+          string,
+          unknown
+        >
+      ).commitSha;
+    expect(shown("b".repeat(40))).toBe("b".repeat(40));
+    expect(shown("c".repeat(64))).toBe("c".repeat(64));
+    expect(shown("not a commit\u0001")).toBeUndefined();
+    // An abbreviation is not shown: it is not an object id, and it can become ambiguous.
+    expect(shown("b".repeat(7))).toBeUndefined();
+    expect(shown("b".repeat(8))).toBeUndefined();
+    expect(shown("b".repeat(39))).toBeUndefined();
+    expect(shown("b".repeat(41))).toBeUndefined();
+    expect(shown(undefined)).toBeUndefined();
+  });
+
+  it("the count is of the stored list, and a stored list that is not the one sent is flagged at any count", () => {
+    const files = (sent: string[] | undefined, stored: string[]) =>
+      toFinalizeReceipt(sent ? { changedFiles: sent } : {}, everything({ session: session({ changedFiles: stored }) }))
+        .session as Record<string, unknown>;
+    expect(files(["a", "b"], ["a", "b"])).toMatchObject({ changedFilesCount: 2 });
+    expect(files(["a", "b"], ["a", "b"])).not.toHaveProperty("changedFilesDiffer");
+    expect(files(["a", "b"], ["a", "c"])).toMatchObject({ changedFilesCount: 2, changedFilesDiffer: true });
+    expect(files(["./a"], ["a"])).toMatchObject({ changedFilesCount: 1, changedFilesDiffer: true });
+    expect(files([], [])).toMatchObject({ changedFilesCount: 0 });
+    expect(files(undefined, ["a"])).not.toHaveProperty("changedFilesDiffer");
+  });
+
+  it.each([
+    ["skipped", { outcome: "skipped", projectRoot: WIDE, projectStatus: "unregistered", reason: WIDE }],
+    [
+      "idempotency_conflict",
+      {
+        outcome: "idempotency_conflict",
+        idempotencyKey: WIDE,
+        sessionId: UUID(1),
+        existingSummary: WIDE,
+        reason: WIDE,
+        suggestedTool: "work_update_session_summary",
+      },
+    ],
+    [
+      "idempotency_conflict, id too wide",
+      { outcome: "idempotency_conflict", idempotencyKey: WIDE, sessionId: WIDE, existingSummary: WIDE, reason: WIDE },
+    ],
+    ["idempotency_conflict, key held by another project", { outcome: "idempotency_conflict", reason: WIDE }],
+    [
+      "rejected",
+      {
+        outcome: "rejected",
+        code: "superseded_without_next_steps",
+        field: "supersededOutstandingItemIds",
+        ids: Array(400).fill(WIDE),
+        reason: WIDE,
+        fix: WIDE,
+      },
+    ],
+  ])("(2) a refused or skipped request: %s", (name, result) => {
+    const { text } = holds(
+      name,
+      toFinalizeReceipt({}, result as unknown as Result, { server: SERVER, matchingProjects: 5 }),
+    );
+    // Neither form reads as saved: no Session-shaped defaults, and the outcome is the store's.
+    expect(text.outcome).toBe(result.outcome);
+    const structured = sessionTextResult(text).structuredContent;
+    expect(structured).not.toHaveProperty("executionStatus");
+    expect(structured).not.toHaveProperty("session");
+    expect(JSON.stringify(text)).not.toContain("\\u0001");
+  });
+});
+
+describe("the real MCP exit", () => {
+  async function connect() {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-receipt-exit-")));
+    const store = new WorkIntelligenceStore(":memory:");
+    const project = store.addProject("Synthetic Receipt", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const server = createWorkIntelligenceMcpServer(store, "0.1.0-test", LATEST_SCHEMA_VERSION);
+    const client = new Client({ name: "receipt-bound-test", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    cleanups.push(
+      () => rmSync(root, { recursive: true, force: true }),
+      () => store.close(),
+      () => client.close(),
+    );
+    const finalize = async (name: string, args: Record<string, unknown>) => {
+      const response = (await client.callTool({
+        name: "work_write_idempotent",
+        arguments: { operation: "work_finalize_session", arguments: args },
+      })) as { content: Array<{ text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean };
+      const measured = measure(`exit: ${name}`, response);
+      expect(measured.max, `${name}: T ${measured.T}, S ${measured.S}`).toBeLessThanOrEqual(FINALIZE_RECEIPT_BUDGET);
+      const text = JSON.parse(response.content[0]!.text) as Record<string, unknown>;
+      expect(response.structuredContent).toMatchObject(text);
+      return { text, structured: response.structuredContent!, measured };
+    };
+    const request = (overrides: Record<string, unknown> = {}) => ({
+      projectRoot: root,
+      idempotencyKey: "receipt-exit",
+      title: "Fictional ledger export",
+      summary: "Exported the fictional ledger.",
+      workSummary: {
+        outcomes: ["Exported."],
+        scope: [],
+        decisions: [],
+        verification: [],
+        nextSteps: ["Check the fictional totals."],
+      },
+      changedFiles: ["src/a.ts", "./src/b.ts"],
+      verification: { status: "passed", summary: "Ran the fictional suite." },
+      ...overrides,
+    });
+    return { store, root, projectId: project.id, finalize, request };
+  }
+
+  it("a new record with every list of ids at its schema limit, then its replay after the record was made as wide as an import can make it", async () => {
+    const { store, finalize, request } = await connect();
+    const id = (index: number) => `${"\u0001".repeat(190)}${String(index).padStart(10, "0")}`;
+    const wide = request({
+      resolvedOutstandingItemIds: Array.from({ length: 200 }, (_, index) => id(index)),
+      supersededOutstandingItemIds: Array.from({ length: 200 }, (_, index) => id(1000 + index)),
+      relatedSessionIds: Array.from({ length: 20 }, (_, index) => id(2000 + index)),
+      appliedKnowledgeIds: Array.from({ length: 30 }, (_, index) => id(3000 + index)),
+    });
+    const written = await finalize("new record, 400 unknown item ids, 20 links, 30 knowledge ids", wide);
+    expect(written.text).toMatchObject({
+      outcome: "finalized",
+      duplicate: false,
+      session: { changedFilesCount: 2, changedFilesDiffer: true },
+    });
+    expect(written.structured).toMatchObject({ sessionId: (written.text.session as { id: string }).id });
+    // The unknown ids came from the request: none is echoed, each is named by its position in the list it came in.
+    expect(written.text.unresolved).toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ code: "not_found", index: 0 })]),
+    });
+    expect(JSON.stringify(written.text)).not.toContain("\\u0001");
+
+    // What an import can leave in the columns the receipt reads (2,000,000 characters each; here 300,000 escapes).
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const long = "\u0001".repeat(300_000);
+    db.prepare("UPDATE sessions SET commit_sha = ?, git_branch = ?, voided_at = ?, void_reason = ?").run(
+      long,
+      long,
+      "2026-09-01T00:00:00.000Z",
+      long,
+    );
+    const replayed = await finalize("replay of a record with imported-width commit, branch and void reason", wide);
+    expect(replayed.text).toMatchObject({
+      outcome: "finalized",
+      duplicate: true,
+      session: { voidedAt: "2026-09-01T00:00:00.000Z" },
+    });
+    expect(replayed.text.session).not.toHaveProperty("commitSha");
+  });
+
+  it("an abbreviated or non-object-id commitSha the record holds is not shown", async () => {
+    const { finalize, request } = await connect();
+    for (const [key, commitSha] of [
+      ["receipt-short-7", "abc1234"],
+      ["receipt-short-8", "abc12345"],
+      ["receipt-full", "a".repeat(40)],
+    ] as const) {
+      const { text } = await finalize(`commitSha ${commitSha}`, request({ idempotencyKey: key, git: { commitSha } }));
+      const shown = (text.session as { commitSha?: string }).commitSha;
+      expect(shown, commitSha).toBe(commitSha.length === 40 ? commitSha : undefined);
+    }
+  });
+
+  it("refusals and a skip say what they are in both forms and stay within the limit", async () => {
+    const { finalize, request, root } = await connect();
+    await finalize("first", request({ summary: `${"Fictional. ".repeat(1800)}end` }));
+    const conflict = await finalize(
+      "same key, other content (stored summary about 20,000 characters)",
+      request({ summary: "Another fictional summary." }),
+    );
+    expect(conflict.text).toMatchObject({
+      outcome: "idempotency_conflict",
+      cause: "content_differs",
+      suggestedTool: "work_update_session_summary",
+    });
+    expect(conflict.structured).not.toHaveProperty("executionStatus");
+
+    const rejected = await finalize(
+      "superseded ids without next steps (400 ids)",
+      request({
+        idempotencyKey: "receipt-exit-rejected",
+        workSummary: { outcomes: ["Exported."], scope: [], decisions: [], verification: [], nextSteps: [] },
+        supersededOutstandingItemIds: Array.from(
+          { length: 200 },
+          (_, index) => `${"\u0001".repeat(190)}${String(index).padStart(10, "0")}`,
+        ),
+      }),
+    );
+    expect(rejected.text).toMatchObject({ outcome: "rejected", code: "superseded_without_next_steps", ids: 200 });
+
+    const skipped = await finalize(
+      "unregistered folder with a 1,000-character path",
+      request({
+        projectRoot: join(root, "\u0001".repeat(1000 - root.length - 1)),
+        idempotencyKey: "receipt-exit-skipped",
+      }),
+    );
+    expect(skipped.text).toMatchObject({ outcome: "skipped", projectStatus: "unregistered" });
+    expect(skipped.structured).not.toHaveProperty("session");
+    expect(skipped.structured).not.toHaveProperty("executionStatus");
+  });
+});

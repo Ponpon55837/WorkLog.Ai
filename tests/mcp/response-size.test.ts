@@ -34,12 +34,7 @@ const RESPONSE_BUDGETS = {
   contextWithTask: 10_000,
   contextWithoutTaskAndConventions: 16_700,
   contextWithTaskAndConventions: 10_700,
-  finalizeWithRelatedOutstandingItems: 4_000,
   finalizeReceipt: 2_000,
-  startedAtFollowUp: 500,
-  unreportedKnowledge: 650,
-  changedFileChangesFollowUp: 400,
-  verificationGapsHint: 400,
   sessionUpdateReceipt: 1_200,
   outstandingItemsPage: AGENT_ANSWER_CHARACTERS,
   outstandingCleanupContext: 24_000,
@@ -49,7 +44,6 @@ const RESPONSE_BUDGETS = {
   agentReviewContext: 24_000,
   candidateSubmitWithNext: 1_800,
   candidateContext: 1_600,
-  relatedOutstandingItems: 3_000,
   contextRelatedOutstandingItems: 2_200,
   recallDefault: 3_500,
   // Recall hits carry no links (1.8.0, review MF1-c), so a hit's size does not follow its degree; back to 2,400.
@@ -72,6 +66,7 @@ const RESPONSE_BUDGETS = {
   sessionHandoffThirtyFiles: 6_500,
 } as const;
 const CONTEXT_ITEM_KEYS = new Set(["id", "sourceSessionId", "text", "textTruncated"]);
+const POINTER_KEYS = new Set(["id", "sourceSessionId", "possiblyDone", "possibleDuplicateOf"]);
 const sharedPlan = [
   "## Historical proposal: Agent context retrieval budget",
   "The old plan proposes returning every recent Session, decision, Knowledge page, and raw handoff excerpt together.",
@@ -713,25 +708,17 @@ describe("synthetic MCP response-size baseline", () => {
     });
     const finalizeValue = finalized.value as {
       session: { id: string };
-      supersededOutstandingItemIds: string[];
-      relatedOutstandingItems: {
-        items: Array<{ id: string; sourceSessionId: string; text: string; textTruncated?: boolean }>;
-        total: number;
-        omitted: number;
-        hint?: string;
-      };
+      related: { items: Array<{ id: string; sourceSessionId: string }>; omitted?: number };
     };
-    const related = finalizeValue.relatedOutstandingItems;
-    expect(finalized.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeWithRelatedOutstandingItems);
-    expect(finalizeValue.supersededOutstandingItemIds).toEqual([supersededItem.id]);
-    expect(related.total).toBeGreaterThan(0);
-    expect(related.items.length).toBeLessThanOrEqual(5);
-    expect(related.items.every((item) => item.text.length <= 400 && item.textTruncated === true)).toBe(true);
-    expect(related.items.every((item) => Object.keys(item).every((key) => CONTEXT_ITEM_KEYS.has(key)))).toBe(true);
+    const related = finalizeValue.related;
+    // The receipt is one finite shape; the old per-field budgets (4,000 and 3,000) are retired.
+    expect(finalized.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeReceipt);
+    expect(finalizeValue).not.toHaveProperty("supersededOutstandingItemIds");
+    expect(related.items.length).toBeGreaterThan(0);
+    expect(related.items.every((item) => Object.keys(item).every((key) => POINTER_KEYS.has(key)))).toBe(true);
     expect(related.items.map((item) => item.id)).not.toContain(supersededItem.id);
     expect(related.items.every((item) => item.sourceSessionId !== finalizeValue.session.id)).toBe(true);
-    expect(related.items.map((item) => item.text)).not.toContain(newNextStep);
-    expect(JSON.stringify(related).length).toBeLessThanOrEqual(RESPONSE_BUDGETS.relatedOutstandingItems);
+    expect(JSON.stringify(finalizeValue)).not.toContain(newNextStep);
   });
 
   it("keeps the finalize receipt within budget when many long pending items are possible duplicates", async () => {
@@ -778,18 +765,12 @@ describe("synthetic MCP response-size baseline", () => {
       verification: { status: "passed", summary: "Synthetic verification passed." },
     });
     const related = (
-      finalized.value as {
-        relatedOutstandingItems: {
-          items: Array<{ possibleDuplicateOf?: number }>;
-          hint: string;
-        };
-      }
-    ).relatedOutstandingItems;
-    expect(related.items).toHaveLength(5);
+      finalized.value as { related: { items: Array<{ possibleDuplicateOf?: number }>; omitted?: number } }
+    ).related;
+    expect(related.items.length).toBeGreaterThan(0);
     expect(related.items.every((item) => item.possibleDuplicateOf === 1)).toBe(true);
-    expect(related.hint).toContain("supersededOutstandingItemIds");
-    expect(finalized.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeWithRelatedOutstandingItems);
-    expect(JSON.stringify(related).length).toBeLessThanOrEqual(RESPONSE_BUDGETS.relatedOutstandingItems);
+    expect(related.items.length + (related.omitted ?? 0)).toBeGreaterThanOrEqual(5);
+    expect(finalized.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeReceipt);
   });
 
   it("keeps focused context and recall within budget when many Knowledge records match through appliesTo", async () => {
@@ -915,11 +896,12 @@ describe("synthetic MCP response-size baseline", () => {
       });
       if (source.outcome !== "finalized") throw new Error(`Expected receipt source ${index}.`);
     }
+    const knowledgeIds: string[] = [];
     for (const [index, appliesTo] of [
       ["packages/ledger/src/settlement-0.ts"],
       ["apps/console/src/views/**"],
     ].entries()) {
-      store.recordKnowledge({
+      const recorded = store.recordKnowledge({
         projectRoot,
         idempotencyKey: `response-size-receipt-knowledge-${index}`,
         kind: "gotcha",
@@ -927,6 +909,8 @@ describe("synthetic MCP response-size baseline", () => {
         body: "Synthetic Knowledge for the finalize receipt budget.",
         appliesTo,
       });
+      if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected receipt Knowledge.");
+      knowledgeIds.push(recorded.knowledge.id);
     }
     const sentence = (topic: string) =>
       `Completed the fictional ${topic} change and checked its settlement totals against the synthetic ledger fixtures.`;
@@ -961,19 +945,16 @@ describe("synthetic MCP response-size baseline", () => {
     const value = JSON.parse(text) as {
       outcome: string;
       session: { id: string; changedFilesCount: number; changedFiles?: unknown };
-      relatedOutstandingItems?: { total: number };
-      knowledgeToReview?: Array<{ id: string; path: string }>;
+      related?: { items: unknown[] };
+      knowledgeToReview?: { items: Array<{ id: string }> };
     };
     expect(text.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeReceipt);
     expect(JSON.stringify(result.structuredContent).length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeReceipt + 200);
     expect(value).toMatchObject({ outcome: "finalized", session: { changedFilesCount: 20 } });
     expect(result.structuredContent).toMatchObject({ outcome: "finalized", sessionId: value.session.id });
     expect(value.session).not.toHaveProperty("changedFiles");
-    expect(value.relatedOutstandingItems?.total).toBeGreaterThan(0);
-    expect(value.knowledgeToReview?.map((item) => item.path)).toEqual([
-      "packages/ledger/src/settlement-0.ts",
-      expect.stringMatching(/^apps\/console\/src\/views\//),
-    ]);
+    expect(value.related?.items.length).toBeGreaterThan(0);
+    expect(value.knowledgeToReview?.items.map((item) => item.id)).toEqual(knowledgeIds);
     expect(text).not.toContain(projectRoot);
     expect(text).not.toContain(tmpdir());
     for (const echoed of [args.title, summary, ...workSummary.outcomes, changedFiles[5]!]) {
@@ -991,10 +972,8 @@ describe("synthetic MCP response-size baseline", () => {
     const missingText = (missing.content as Array<{ type: string; text?: string }>).find(
       (item) => item.type === "text",
     )!.text!;
-    expect(missingText).toContain("startedAtFollowUp");
-    expect(missingText.length).toBeLessThanOrEqual(
-      RESPONSE_BUDGETS.finalizeReceipt + RESPONSE_BUDGETS.startedAtFollowUp,
-    );
+    expect(JSON.parse(missingText).next).toContain("started_at_missing");
+    expect(missingText.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeReceipt);
 
     const { changedFileChanges: _changes, ...withoutStatuses } = args;
     const unstated = await client.callTool({
@@ -1007,11 +986,9 @@ describe("synthetic MCP response-size baseline", () => {
     const unstatedText = (unstated.content as Array<{ type: string; text?: string }>).find(
       (item) => item.type === "text",
     )!.text!;
-    expect(unstatedText).toContain("changedFileChangesFollowUp");
+    expect(JSON.parse(unstatedText).next).toContain("change_status_missing");
     expect(unstatedText).not.toContain(changedFiles[5]!);
-    expect(unstatedText.length).toBeLessThanOrEqual(
-      RESPONSE_BUDGETS.finalizeReceipt + RESPONSE_BUDGETS.changedFileChangesFollowUp,
-    );
+    expect(unstatedText.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeReceipt);
 
     const gap = "Fictional console panel on a second platform was not exercised.";
     const gapsArgs = {
@@ -1027,11 +1004,9 @@ describe("synthetic MCP response-size baseline", () => {
     const gapsText = (gapsResult.content as Array<{ type: string; text?: string }>).find(
       (item) => item.type === "text",
     )!.text!;
-    expect(JSON.parse(gapsText)).toHaveProperty("verificationGapsHint");
+    expect(JSON.parse(gapsText).next).toContain("gaps_without_next_steps");
     expect(gapsText).not.toContain(gap);
-    expect(gapsText.length).toBeLessThanOrEqual(
-      RESPONSE_BUDGETS.finalizeReceipt + RESPONSE_BUDGETS.verificationGapsHint,
-    );
+    expect(gapsText.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeReceipt);
 
     const rejected = await client.callTool({
       name: "work_write_idempotent",
@@ -1047,7 +1022,7 @@ describe("synthetic MCP response-size baseline", () => {
     expect(rejected.isError).toBe(true);
   });
 
-  it("bounds the unreported Knowledge reminder of a finalize receipt by count and title length", async () => {
+  it("bounds the unreported Knowledge reminder of a finalize receipt to ids", async () => {
     const { client, projectRoot, store } = await connectWithSyntheticHistory();
     const startedAt = new Date(Date.now()).toISOString();
     for (let index = 0; index < 6; index += 1) {
@@ -1087,15 +1062,15 @@ describe("synthetic MCP response-size baseline", () => {
     });
     const text = (result.content as Array<{ type: string; text?: string }>).find((item) => item.type === "text")!.text!;
     const value = JSON.parse(text) as {
-      unreportedKnowledge?: { items: Array<{ id: string; title: string }>; total?: number; hint: string };
+      unreportedKnowledge?: { items: Array<{ id: string }>; omitted?: number };
     };
     const reminder = JSON.stringify({ unreportedKnowledge: value.unreportedKnowledge });
     console.info(`Unreported Knowledge reminder: ${reminder.length} of ${text.length} UTF-16 code units`);
+    // Ids only: storage hands over 3 of 6, the receipt says 3 are omitted, and no title is echoed, however long.
     expect(value.unreportedKnowledge?.items).toHaveLength(3);
-    expect(value.unreportedKnowledge?.total).toBe(6);
-    expect(value.unreportedKnowledge?.items.every((item) => item.title.length <= 80)).toBe(true);
-    expect(reminder.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.unreportedKnowledge);
-    expect(text.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeReceipt + RESPONSE_BUDGETS.unreportedKnowledge);
+    expect(value.unreportedKnowledge?.omitted).toBe(3);
+    expect(text).not.toContain("Fictional orchard settlement reminder");
+    expect(text.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeReceipt);
   });
 
   it("answers the in-place Session updates with receipts, not an echo of the Session", async () => {

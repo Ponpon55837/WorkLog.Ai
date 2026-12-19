@@ -65,7 +65,6 @@
   "apps/mcp/src/agent-resources.ts#TOOL_CONTRACT_OPERATION_URI_TEMPLATE",
   "apps/mcp/src/database-location.ts#linkedRepositoryRoot",
   "apps/mcp/src/database-location.ts#standaloneDatabasePath",
-  "apps/mcp/src/finalize-receipt.ts#FinalizeReceiptSession",
   "apps/mcp/src/launcher.ts#MCP_LAUNCHER_VERSION",
   "apps/mcp/src/launcher.ts#McpSupervisorOptions",
   "apps/mcp/src/launcher.ts#launcherFileHash",

@@ -43,7 +43,7 @@ async function finalizeThroughMcp(client: Client, args: Record<string, unknown>)
 
 describe("finalize rejections through MCP", () => {
   it.each(FINALIZE_CONTRADICTIONS)(
-    "answers $code with the storage body and writes nothing",
+    "answers $code with the receipt of the storage body and writes nothing",
     async ({ code, fields, ids }) => {
       const { store, root, client } = await connect();
       const args = finalizeRequest(root, `parity-${code}`, fields);
@@ -53,10 +53,16 @@ describe("finalize rejections through MCP", () => {
       const direct = store.finalizeSession(mcpFinalizeSessionInputSchema.parse(args));
 
       expect(mcp.isError).toBeFalsy();
-      expect(mcp.body).toEqual(direct);
-      expect(mcp.body).toMatchObject({ outcome: "rejected", code, ...(ids ? { ids } : {}) });
-      expect(mcp.body["reason"]).toEqual(expect.any(String));
-      expect(mcp.body["fix"]).toEqual(expect.any(String));
+      // The storage body still names reason and fix; the receipt keeps the code, the field and the count of ids, and
+      // the tool description holds the fix of each code.
+      expect(direct).toMatchObject({ outcome: "rejected", code, ...(ids ? { ids } : {}) });
+      expect(direct).toMatchObject({ reason: expect.any(String), fix: expect.any(String) });
+      expect(mcp.body).toEqual({
+        outcome: "rejected",
+        code,
+        field: (direct as { field: string }).field,
+        ...(ids ? { ids: ids.length } : {}),
+      });
       expect(store.listSessions()).toEqual([]);
       expect(store.getChangeToken()).toEqual(tokenBefore);
     },

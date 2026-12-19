@@ -15,6 +15,15 @@ function isUnregisteredAnswer(value: unknown): value is Record<string, unknown> 
   );
 }
 
+/** How many registered projects match the folder of an unregistered answer; undefined when the answer is not one. */
+export function matchingProjectCount(
+  result: unknown,
+  projectRoot: string | undefined,
+  lookup: (projectRoot: string) => MatchingProject[],
+): number | undefined {
+  return projectRoot && isUnregisteredAnswer(result) ? lookup(projectRoot).length : undefined;
+}
+
 export function withMatchingProjects(
   result: unknown,
   projectRoot: string | undefined,

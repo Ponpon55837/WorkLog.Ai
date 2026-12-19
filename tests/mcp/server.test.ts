@@ -331,8 +331,8 @@ describe("Work Intelligence MCP server", () => {
     await callJson(client, "work_search_knowledge", { projectRoot: root, q: "synthetic rule" });
     type Receipt = {
       session: { id: string };
-      knowledgeFeedback?: { applied: number; contradicted: number };
-      unreportedKnowledge?: { items: Array<{ id: string; title: string }>; total?: number; hint: string };
+      counts?: Record<string, number>;
+      unreportedKnowledge?: { items: Array<{ id: string }>; omitted?: number };
     };
 
     const payload = { ...finalizePayload(root, "unreported-save", "Unreported save"), startedAt };
@@ -340,10 +340,10 @@ describe("Work Intelligence MCP server", () => {
       ...payload,
       appliedKnowledgeIds: [alpha],
     });
-    expect(saved.knowledgeFeedback).toEqual({ applied: 1, contradicted: 0 });
+    expect(saved).not.toHaveProperty("knowledgeFeedback");
     expect(saved.unreportedKnowledge?.items.map((item) => item.id).sort()).toEqual([beta, gamma, delta].sort());
-    expect(saved.unreportedKnowledge).not.toHaveProperty("total");
-    expect(saved.unreportedKnowledge?.hint).toContain("work_update_session_metadata");
+    expect(saved.unreportedKnowledge).not.toHaveProperty("omitted");
+    expect(saved.unreportedKnowledge).not.toHaveProperty("hint");
 
     const report = { sessionId: saved.session.id, appliedKnowledgeIds: [beta], contradictedKnowledgeIds: [gamma] };
     const reported = await callJson<Receipt & { outcome: string }>(client, "work_update_session_metadata", report);
@@ -364,7 +364,7 @@ describe("Work Intelligence MCP server", () => {
 
     const retry = await callJson<Receipt & { duplicate: boolean }>(client, "work_finalize_session", payload);
     expect(retry.duplicate).toBe(true);
-    expect(retry.unreportedKnowledge?.items).toEqual([{ id: delta, title: "Synthetic delta rule" }]);
+    expect(retry.unreportedKnowledge?.items).toEqual([{ id: delta }]);
     expect(retry).not.toHaveProperty("knowledgeFeedback");
 
     await callJson(client, "work_update_session_metadata", {
@@ -385,8 +385,7 @@ describe("Work Intelligence MCP server", () => {
     type Receipt = {
       outcome: string;
       session: { id: string; startedAt?: string; startedAtSource?: string };
-      startedAtFollowUp?: string;
-      suggestedCall?: { tool: string; arguments: { sessionId: string } };
+      next?: string[];
     };
 
     const first = await callJson<Receipt>(
@@ -395,11 +394,8 @@ describe("Work Intelligence MCP server", () => {
       finalizePayload(root, "observed-1", "First"),
     );
     expect(first.session.startedAt).toBeUndefined();
-    expect(first.startedAtFollowUp).toContain("Never estimate");
-    expect(first.suggestedCall).toEqual({
-      tool: "work_update_session_metadata",
-      arguments: { sessionId: first.session.id, changedFilesMode: "merge" },
-    });
+    expect(first.next).toContain("started_at_missing");
+    expect(first).not.toHaveProperty("suggestedCall");
 
     const before = Date.now();
     await callReadOperation(client, "work_get_context", { projectRoot: root, task: "Fictional task" });
@@ -411,7 +407,7 @@ describe("Work Intelligence MCP server", () => {
     );
     expect(second.session.startedAtSource).toBe("server_observed");
     expect(Date.parse(second.session.startedAt ?? "")).toBeGreaterThanOrEqual(before - 1_000);
-    expect(second.startedAtFollowUp).toBeUndefined();
+    expect(second.next ?? []).not.toContain("started_at_missing");
     const note = store
       .getSessionDetail(second.session.id)
       ?.events.find((event) => event.details?.field === "startedAt");
@@ -468,7 +464,7 @@ describe("Work Intelligence MCP server", () => {
     const { client, store, root } = await connect();
     const project = store.addProject("Start record", root);
     store.updateProject(project.id, { status: "tracked" });
-    type Receipt = { session: Record<string, unknown> & { id: string }; hint?: string };
+    type Receipt = { session: Record<string, unknown> & { id: string }; next?: string[] };
 
     const start = await callJson<Receipt>(client, "work_finalize_session", {
       ...finalizePayload(root, "start-record-1", "Start"),
@@ -478,7 +474,7 @@ describe("Work Intelligence MCP server", () => {
     });
     expect(start.session).not.toHaveProperty("executionStatus");
     expect(start.session.verificationStatus).toBe("in_progress");
-    expect(start.hint).toContain("same idempotencyKey");
+    expect(start.next?.[0]).toBe("complete_start_record");
     expect(store.listOutstandingItems({ projectId: project.id })).toMatchObject({ items: [] });
 
     const done = await callJson<Receipt>(
@@ -488,7 +484,7 @@ describe("Work Intelligence MCP server", () => {
     );
     expect(done.session.id).toBe(start.session.id);
     expect(done.session.executionStatus).toBe("completed");
-    expect(done).not.toHaveProperty("hint");
+    expect(done.next ?? []).not.toContain("complete_start_record");
     expect(store.listSessions({ projectId: project.id })).toHaveLength(1);
   });
 
@@ -514,7 +510,7 @@ describe("Work Intelligence MCP server", () => {
     type Receipt = {
       outcome: string;
       session: { id: string; startedAt?: string; startedAtSource?: string };
-      startedAtFollowUp?: string;
+      next?: string[];
     };
     const callDispatcher = (dispatcher: string, operation: string, args: Record<string, unknown>) =>
       client.callTool({ name: dispatcher, arguments: { operation, arguments: args } });
@@ -535,18 +531,18 @@ describe("Work Intelligence MCP server", () => {
     const read = await finalizeViaDispatcher(root, "dispatch-read-1", "Read");
     expect(read.session.startedAtSource).toBe("server_observed");
     expect(Date.parse(read.session.startedAt ?? "")).not.toBeNaN();
-    expect(read.startedAtFollowUp).toBeUndefined();
+    expect(read.next ?? []).not.toContain("started_at_missing");
     expect(observedTool(read)).toBe("work_get_context");
     const afterReset = await finalizeViaDispatcher(root, "dispatch-read-2", "Read again");
     expect(afterReset.session.startedAt).toBeUndefined();
     expect(afterReset.session.startedAtSource).toBeUndefined();
-    expect(afterReset.startedAtFollowUp).toContain("Never estimate");
+    expect(afterReset.next).toContain("started_at_missing");
 
     await callDispatcher("work_write_additive", "work_request_metadata_backfill", { projectRoot: root });
     const additive = await finalizeViaDispatcher(root, "dispatch-additive-1", "Additive");
     expect(additive.session.startedAt).toBeUndefined();
     expect(additive.session.startedAtSource).toBeUndefined();
-    expect(additive.startedAtFollowUp).toContain("Never estimate");
+    expect(additive.next).toContain("started_at_missing");
 
     await callDispatcher("work_write_overwrite", "work_update_knowledge", {
       projectRoot: root,
@@ -556,7 +552,7 @@ describe("Work Intelligence MCP server", () => {
     const overwrite = await finalizeViaDispatcher(root, "dispatch-overwrite-1", "Overwrite");
     expect(overwrite.session.startedAt).toBeUndefined();
     expect(overwrite.session.startedAtSource).toBeUndefined();
-    expect(overwrite.startedAtFollowUp).toContain("Never estimate");
+    expect(overwrite.next).toContain("started_at_missing");
 
     await callDispatcher("work_write_additive", "work_request_metadata_backfill", { projectRoot: root });
     await callDispatcher("work_read", "work_get_context", { projectRoot: root, task: "Fictional later task" });
@@ -570,7 +566,7 @@ describe("Work Intelligence MCP server", () => {
     expect(observedTool(mixed)).toBe("work_get_context");
     const mixedNext = await finalizeViaDispatcher(root, "dispatch-mixed-2", "Mixed next");
     expect(mixedNext.session.startedAt).toBeUndefined();
-    expect(mixedNext.startedAtFollowUp).toContain("Never estimate");
+    expect(mixedNext.next).toContain("started_at_missing");
   });
 
   describe("a closeout write does not start the next segment", () => {
@@ -1420,7 +1416,12 @@ describe("Work Intelligence MCP server", () => {
       changedFiles: [],
     });
     expect(write).toMatchObject({ outcome: "skipped", projectStatus: "unregistered" });
-    expect(write.matchingProjects).toEqual([hint(moved, "tracked")]);
+    expect(write.matchingProjects).toBe(1);
+    // The receipt counts them; work_get_project_status names them (the tool the work_finalize_session contract points to).
+    const readBack = await callReadOperation(client, "work_get_project_status", {
+      projectRoot: join(root, "copy", "atlas"),
+    });
+    expect(readBack.matchingProjects).toEqual([hint(moved, "tracked")]);
     expect(store.listProjects().map((project) => project.rootPath)).not.toContain(join(root, "copy", "atlas"));
     expect(store.getProjectByRootPath(join(root, "copy", "atlas"))).toBeUndefined();
     expect(store.listSessions({ limit: 10 }).map((session) => session.title)).not.toContain("Unregistered write");
@@ -1869,13 +1870,13 @@ describe("Work Intelligence MCP server", () => {
     expect(otherItem.items[0]?.sourceSessionId).toBe(otherSource.session.id);
 
     const crossProject = await callJson<{
-      outstandingItemWarnings: { unresolvedIds: string[]; message: string };
+      unresolved: { items: Array<Record<string, unknown>> };
     }>(client, "work_finalize_session", {
       ...finalizePayload(root, "mcp-outstanding-cross-project", "Reject cross-project id"),
       resolvedOutstandingItemIds: [privateItemId],
     });
-    expect(crossProject.outstandingItemWarnings).toMatchObject({ unresolvedIds: [privateItemId] });
-    expect(crossProject.outstandingItemWarnings.message).toContain("未標記完成");
+    expect(crossProject.unresolved.items).toEqual([{ list: "resolved", code: "other_project", index: 0 }]);
+    expect(JSON.stringify(crossProject)).not.toContain(privateItemId);
     expect(JSON.stringify(crossProject)).not.toContain(privateText);
     expect(JSON.stringify(crossProject)).not.toContain("Private source title");
     expect(JSON.stringify(crossProject)).not.toContain("Private project name");
@@ -1884,25 +1885,26 @@ describe("Work Intelligence MCP server", () => {
 
     const missingId = "fictional-outstanding-item-does-not-exist";
     const nonexistent = await callJson<{
-      outstandingItemWarnings: { unresolvedIds: string[]; message: string };
+      unresolved: { items: Array<Record<string, unknown>> };
     }>(client, "work_finalize_session", {
       ...finalizePayload(root, "mcp-outstanding-nonexistent", "Reject nonexistent id"),
       resolvedOutstandingItemIds: [missingId],
     });
-    expect(nonexistent.outstandingItemWarnings.unresolvedIds).toEqual([missingId]);
+    expect(nonexistent.unresolved.items).toEqual([{ list: "resolved", code: "not_found", index: 0 }]);
+    expect(JSON.stringify(nonexistent)).not.toContain(missingId);
     expect(JSON.stringify(nonexistent)).not.toContain(privateText);
     expect(JSON.stringify(nonexistent)).not.toContain("Private source title");
 
     const resolved = await callJson<{
       outcome: string;
-      resolvedOutstandingItemIds: string[];
-      outstandingItemWarnings?: unknown;
+      unresolved?: unknown;
     }>(client, "work_finalize_session", {
       ...finalizePayload(root, "mcp-outstanding-resolve-valid", "Resolve verified id"),
       resolvedOutstandingItemIds: [ownItemId],
     });
-    expect(resolved).toMatchObject({ outcome: "finalized", resolvedOutstandingItemIds: [ownItemId] });
-    expect(resolved).not.toHaveProperty("outstandingItemWarnings");
+    expect(resolved).toMatchObject({ outcome: "finalized" });
+    expect(resolved).not.toHaveProperty("unresolved");
+    expect(resolved).not.toHaveProperty("resolvedOutstandingItemIds");
     expect(
       await callJson(client, "work_list_outstanding_items", { projectRoot: root, status: "pending" }),
     ).toMatchObject({ outcome: "outstanding_items", items: [], total: 0 });
@@ -1915,12 +1917,12 @@ describe("Work Intelligence MCP server", () => {
     ).toMatchObject({ items: [expect.objectContaining({ id: ownItemId, text: ownText, status: "completed" })] });
 
     const nonPending = await callJson<{
-      outstandingItemWarnings: { unresolvedIds: string[]; message: string };
+      unresolved: { items: Array<Record<string, unknown>> };
     }>(client, "work_finalize_session", {
       ...finalizePayload(root, "mcp-outstanding-non-pending", "Reject non-pending id"),
       resolvedOutstandingItemIds: [ownItemId],
     });
-    expect(nonPending.outstandingItemWarnings.unresolvedIds).toEqual([ownItemId]);
+    expect(nonPending.unresolved.items).toEqual([{ id: ownItemId, list: "resolved", code: "not_pending" }]);
     expect(JSON.stringify(nonPending)).not.toContain(ownText);
     expect(JSON.stringify(nonPending)).not.toContain("Private project follow-up");
   });
@@ -2030,19 +2032,18 @@ describe("Work Intelligence MCP server", () => {
     const finalized = await callJson<{
       duplicate?: boolean;
       session: { id: string };
-      supersededOutstandingItemIds: string[];
-      relatedOutstandingItems: { items: Array<{ id: string; text: string }>; total: number };
+      related: { items: Array<{ id: string }> };
     }>(client, "work_finalize_session", replacementPayload);
-    expect(finalized.supersededOutstandingItemIds).toEqual([replaced.id]);
-    expect(finalized.relatedOutstandingItems.total).toBeGreaterThan(0);
-    expect(finalized.relatedOutstandingItems.items.map((item) => item.id)).toContain(remaining.id);
-    expect(finalized.relatedOutstandingItems.items.map((item) => item.id)).not.toContain(replaced.id);
-    expect(finalized.relatedOutstandingItems.items.map((item) => item.text)).not.toContain(replacementText);
+    expect(finalized).not.toHaveProperty("supersededOutstandingItemIds");
+    expect(finalized.related.items.length).toBeGreaterThan(0);
+    expect(finalized.related.items.map((item) => item.id)).toContain(remaining.id);
+    expect(finalized.related.items.map((item) => item.id)).not.toContain(replaced.id);
+    expect(JSON.stringify(finalized)).not.toContain(replacementText);
 
     const noReplacement = await callJson<{
       outcome: string;
       code?: string;
-      ids?: string[];
+      ids?: number;
     }>(client, "work_finalize_session", {
       ...finalizePayload(root, "mcp-supersede-empty-nextsteps", "No replacement evidence"),
       changedFiles: [],
@@ -2058,8 +2059,9 @@ describe("Work Intelligence MCP server", () => {
     expect(noReplacement).toMatchObject({
       outcome: "rejected",
       code: "superseded_without_next_steps",
-      ids: [guard.id],
+      ids: 1,
     });
+    expect(JSON.stringify(noReplacement)).not.toContain(guard.id);
     expect(store.listOutstandingItems({ projectRoot: root, pageSize: 100 })).toMatchObject({
       items: expect.arrayContaining([expect.objectContaining({ id: guard.id, status: "pending" })]),
     });
@@ -2085,12 +2087,8 @@ describe("Work Intelligence MCP server", () => {
         .get(guard.id) as { count: number };
       expect(guardEvents.count).toBe(0);
 
-      const duplicate = await callJson<{
-        duplicate: boolean;
-        supersededOutstandingItemIds: string[];
-      }>(client, "work_finalize_session", replacementPayload);
+      const duplicate = await callJson<{ duplicate: boolean }>(client, "work_finalize_session", replacementPayload);
       expect(duplicate.duplicate).toBe(true);
-      expect(duplicate.supersededOutstandingItemIds).toEqual([replaced.id]);
       const eventsAfterDuplicate = database
         .prepare("SELECT COUNT(*) AS count FROM outstanding_item_events WHERE item_id = ? AND actor_session_id = ?")
         .get(replaced.id, finalized.session.id) as { count: number };
@@ -2107,8 +2105,7 @@ describe("Work Intelligence MCP server", () => {
     const maximumIds = Array.from({ length: 200 }, (_, index) => `missing-superseded-item-${index}`);
     const accepted = await callJson<{
       outcome: string;
-      supersededOutstandingItemIds: string[];
-      outstandingItemWarnings?: { unsupersededIds?: string[] };
+      unresolved?: { items: Array<{ list: string; code: string; index: number }>; omitted?: number };
     }>(client, "work_finalize_session", {
       ...finalizePayload(root, "mcp-supersede-schema-max", "Maximum superseded id list"),
       changedFiles: [],
@@ -2121,11 +2118,12 @@ describe("Work Intelligence MCP server", () => {
       },
       supersededOutstandingItemIds: maximumIds,
     });
-    expect(accepted).toMatchObject({
-      outcome: "finalized",
-      supersededOutstandingItemIds: [],
-      outstandingItemWarnings: { unsupersededIds: maximumIds },
-    });
+    expect(accepted.outcome).toBe("finalized");
+    expect(accepted.unresolved?.items.every((item) => item.list === "superseded" && item.code === "not_found")).toBe(
+      true,
+    );
+    expect((accepted.unresolved?.items.length ?? 0) + (accepted.unresolved?.omitted ?? 0)).toBe(maximumIds.length);
+    expect(JSON.stringify(accepted)).not.toContain("missing-superseded-item-");
 
     const rejected = await callMcpOperation(client, "work_finalize_session", {
       ...finalizePayload(root, "mcp-supersede-schema-over-max", "Too many superseded ids"),
@@ -2501,15 +2499,23 @@ describe("Work Intelligence MCP server", () => {
     });
     const actor = await callJson<{
       session: { id: string };
-      continuedOutstandingItems?: { items: Array<{ id: string; text: string }>; total: number };
+      continued?: { items: Array<{ id: string; sourceSessionId: string }> };
     }>(client, "work_finalize_session", {
       ...finalizePayload(root, "mcp-resolve-actor", "Actor"),
       completedAt: "2026-01-02T10:00:00.000Z",
       parentSessionId: source.session.id,
     });
-    expect(actor.continuedOutstandingItems).toMatchObject({ total: 2 });
-    const item = actor.continuedOutstandingItems?.items.find((entry) => entry.text === "PR #12 尚未合併");
+    expect(actor.continued?.items).toHaveLength(2);
+    expect(actor.continued?.items.every((entry) => entry.sourceSessionId === source.session.id)).toBe(true);
+    // The receipt carries ids only; the text is read back with work_list_outstanding_items.
+    const listedPending = await callJson<{ items: Array<{ id: string; text: string }> }>(
+      client,
+      "work_list_outstanding_items",
+      { projectRoot: root, status: "pending" },
+    );
+    const item = listedPending.items.find((entry) => entry.text === "PR #12 尚未合併");
     expect(item).toBeDefined();
+    expect(actor.continued?.items.map((entry) => entry.id)).toContain(item?.id);
 
     const resolved = await callJson(client, "work_resolve_outstanding_items", {
       sessionId: actor.session.id,
@@ -2923,15 +2929,15 @@ describe("Work Intelligence MCP server", () => {
 
     for (let index = 1; index <= 3; index += 1) {
       await new Promise((resolve) => setTimeout(resolve, 2));
-      const result = await callJson<{ knowledgePageMaintenanceHint?: string }>(
+      const result = await callJson<{ next?: string[] }>(
         client,
         "work_finalize_session",
         finalizePayload(root, `mcp-page-new-${index}`, `New page data ${index}`),
       );
       if (index < 3) {
-        expect(result).not.toHaveProperty("knowledgePageMaintenanceHint");
+        expect(result.next ?? []).not.toContain("knowledge_page_maintenance");
       } else {
-        expect(result.knowledgePageMaintenanceHint).toContain("常見陷阱（3 筆新 Session）");
+        expect(result.next).toContain("knowledge_page_maintenance");
       }
     }
 

@@ -44,10 +44,22 @@ describe("finalize receipt", () => {
     const receipt = toFinalizeReceipt(
       { changedFiles: ["src/ledger.ts"], startedAt: SESSION.startedAt, git: { branch: "feature/fictional" } },
       finalized({ session, verificationGapsHint: "Fictional gaps hint." }),
-    ) as { verificationGapsHint?: string; session: Record<string, unknown> };
+    ) as { next?: string[]; session: Record<string, unknown> };
 
-    expect(receipt.verificationGapsHint).toBe("Fictional gaps hint.");
+    // The hint is a code: recorded gaps with an empty nextSteps (see also the other code, below).
+    expect(receipt.next).toEqual(["gaps_without_next_steps"]);
+    expect(receipt).not.toHaveProperty("verificationGapsHint");
     expect(JSON.stringify(receipt)).not.toContain("Fictional gap.");
+    expect(JSON.stringify(receipt)).not.toContain("Fictional gaps hint.");
+  });
+
+  it("names the two verification-gap cases by two codes, each with one action", () => {
+    const passed = { ...SESSION, verification: { status: "passed" as const, summary: "Fictional summary." } };
+    const missing = toFinalizeReceipt(
+      { changedFiles: ["src/ledger.ts"], startedAt: SESSION.startedAt },
+      finalized({ session: passed, verificationGapsHint: "Fictional hint." }),
+    ) as { next?: string[] };
+    expect(missing.next).toEqual(["verification_gaps_missing"]);
   });
 
   it("reports identity, times, and counts without echoing the submitted record", () => {
@@ -65,22 +77,25 @@ describe("finalize receipt", () => {
         updatedAt: SESSION.updatedAt,
         verificationStatus: "passed",
         changedFilesCount: 1,
+        // A full object id is shown whether or not the request carried git (the record's HEAD, never an echo).
+        commitSha: SESSION.commitSha,
       },
     });
   });
 
-  it("omits executionStatus and adds a completion hint while verification is in_progress", () => {
+  it("omits executionStatus and adds a completion code while verification is in_progress", () => {
     const receipt = toFinalizeReceipt(
       { changedFiles: [] },
       finalized({ session: { ...SESSION, verification: { status: "in_progress" } } }),
-    ) as { session: Record<string, unknown>; hint?: string };
+    ) as { session: Record<string, unknown>; next?: string[] };
     expect(receipt.session).not.toHaveProperty("executionStatus");
     expect(receipt.session).toMatchObject({ verificationStatus: "in_progress" });
-    expect(receipt.hint).toContain("same idempotencyKey");
-    expect(toFinalizeReceipt({ changedFiles: [] }, finalized())).not.toHaveProperty("hint");
+    expect(receipt.next).toEqual(["complete_start_record"]);
+    expect(receipt).not.toHaveProperty("hint");
+    expect(toFinalizeReceipt({ changedFiles: [] }, finalized())).not.toHaveProperty("next");
   });
 
-  it("reports what the server derived: stored files, Git metadata, start time, masking, and transitions", () => {
+  it("reports what the server derived: stored-file difference, HEAD, start time, masking, and pointers", () => {
     const receipt = toFinalizeReceipt(
       { changedFiles: ["./src/ledger.ts", "src/baseline.ts"], resolvedOutstandingItemIds: ["item-missing"] },
       finalized({
@@ -106,32 +121,35 @@ describe("finalize receipt", () => {
     expect(receipt).toMatchObject({
       session: {
         startedAt: SESSION.startedAt,
-        changedFiles: ["src/ledger.ts"],
+        // The stored list differs from the one sent: a flag and the stored count, not the paths.
+        changedFilesCount: 1,
+        changedFilesDiffer: true,
         commitSha: SESSION.commitSha,
-        gitBranch: SESSION.gitBranch,
       },
-      redactions: { total: 2, byKind: { github_token: 2 } },
-      resolvedOutstandingItemIds: [],
-      supersededOutstandingItemIds: ["item-recovered"],
-      knowledgeToReview: [{ id: "knowledge-1", path: "src/ledger.ts" }],
-      relatedOutstandingItems: {
-        items: [{ id: "item-1", sourceSessionId: "session-source", text: "Fictional follow-up." }],
-        total: 1,
-      },
+      counts: { redacted: 2 },
+      // Closed ids are not listed (work_list_outstanding_items); a pointer is an id and its source.
+      knowledgeToReview: { items: [{ id: "knowledge-1" }] },
+      related: { items: [{ id: "item-1", sourceSessionId: "session-source" }] },
     });
+    expect(receipt).not.toHaveProperty("resolvedOutstandingItemIds");
+    expect(receipt).not.toHaveProperty("supersededOutstandingItemIds");
+    expect(JSON.stringify(receipt)).not.toContain("src/ledger.ts");
+    expect(JSON.stringify(receipt)).not.toContain("feature/fictional");
+    expect(JSON.stringify(receipt)).not.toContain("Fictional follow-up.");
     expect(JSON.stringify(receipt)).not.toContain("Fictional submitted");
     expect(JSON.stringify(receipt)).not.toContain("sourceSessionTitle");
   });
 
-  it("passes nextStepsRewrite through and omits it when nothing was closed", () => {
+  it("counts what nextSteps closed as not_needed and omits the count when nothing was closed", () => {
     const nextStepsRewrite = { notNeededIds: ["item-2"], message: "Fictional rewrite message." };
-    expect(toFinalizeReceipt({ changedFiles: [] }, finalized({ nextStepsRewrite }))).toMatchObject({
-      nextStepsRewrite,
-    });
-    expect(toFinalizeReceipt({ changedFiles: [] }, finalized())).not.toHaveProperty("nextStepsRewrite");
+    const receipt = toFinalizeReceipt({ changedFiles: [] }, finalized({ nextStepsRewrite }));
+    expect(receipt).toMatchObject({ counts: { notNeeded: 1 } });
+    expect(receipt).not.toHaveProperty("nextStepsRewrite");
+    expect(JSON.stringify(receipt)).not.toContain("item-2");
+    expect(toFinalizeReceipt({ changedFiles: [] }, finalized())).not.toHaveProperty("counts");
   });
 
-  it("keeps possibleDuplicateOf on related items and tells the Agent how to close a duplicate", () => {
+  it("keeps possibleDuplicateOf on related pointers", () => {
     const item = {
       id: "item-1",
       sourceSessionId: "session-source",
@@ -153,10 +171,11 @@ describe("finalize receipt", () => {
           hint: "stored hint",
         },
       }),
-    ) as { relatedOutstandingItems: { items: Array<Record<string, unknown>>; hint: string } };
-    expect(receipt.relatedOutstandingItems.items[0]).toMatchObject({ id: "item-1", possibleDuplicateOf: 0 });
-    expect(receipt.relatedOutstandingItems.items[1]).not.toHaveProperty("possibleDuplicateOf");
-    expect(receipt.relatedOutstandingItems.hint).toContain("supersededOutstandingItemIds");
+    ) as { related: { items: Array<Record<string, unknown>> } };
+    expect(receipt.related.items[0]).toMatchObject({ id: "item-1", possibleDuplicateOf: 0 });
+    expect(receipt.related.items[1]).not.toHaveProperty("possibleDuplicateOf");
+    // How to close a duplicate is the tool description's (possibleDuplicateOf, supersededOutstandingItemIds), not text here.
+    expect(receipt).not.toHaveProperty("relatedOutstandingItems");
   });
 
   it("labels a start the server filled in and omits the source for a reported one", () => {
@@ -176,34 +195,39 @@ describe("finalize receipt", () => {
     expect(observed).not.toHaveProperty("startedAtFollowUp");
   });
 
-  it("asks for evidence only when no start was stored and the request had no completedAt", () => {
+  it("asks for evidence (a code) only when no start was stored and the request had no completedAt", () => {
     const noStart = { ...SESSION, startedAt: undefined };
-    const missing = toFinalizeReceipt({ changedFiles: [] }, finalized({ session: noStart })) as Record<string, unknown>;
+    const missing = toFinalizeReceipt({ changedFiles: [] }, finalized({ session: noStart })) as {
+      next?: string[];
+    };
     const backfill = toFinalizeReceipt(
       { changedFiles: [], completedAt: "2026-05-01T09:00:00.000Z" },
       finalized({ session: noStart }),
     );
 
-    expect(missing.startedAtFollowUp).toEqual(expect.stringContaining("Never estimate"));
-    expect(missing.suggestedCall).toEqual({
-      tool: "work_update_session_metadata",
-      arguments: { sessionId: SESSION.id },
-    });
-    expect(String(missing.startedAtFollowUp).length).toBeLessThan(600);
-    expect(backfill).not.toHaveProperty("startedAtFollowUp");
+    // The sentence ("Never estimate") and the call are the tool description's, one line for the code.
+    expect(missing.next).toEqual(["started_at_missing"]);
+    expect(missing).not.toHaveProperty("startedAtFollowUp");
+    expect(missing).not.toHaveProperty("suggestedCall");
+    expect(backfill).not.toHaveProperty("next");
   });
 
-  it("passes other outcomes through unchanged", () => {
+  it("gives other outcomes their own bounded form, without the store's text", () => {
     const skipped: FinalizeResult = {
       outcome: "skipped",
       projectRoot: "/fictional",
       projectStatus: "unregistered",
       reason: "Not tracked.",
     };
-    expect(toFinalizeReceipt({}, skipped)).toBe(skipped);
+    expect(toFinalizeReceipt({}, skipped)).toEqual({ outcome: "skipped", projectStatus: "unregistered" });
+    expect(toFinalizeReceipt({}, skipped, { matchingProjects: 2 })).toEqual({
+      outcome: "skipped",
+      projectStatus: "unregistered",
+      matchingProjects: 2,
+    });
   });
 
-  it("compacts the change-status follow-up and merges it into one suggested call", () => {
+  it("counts the paths without a change status, in one code and no call", () => {
     const followUp = {
       required: true as const,
       sessionId: SESSION.id,
@@ -215,15 +239,11 @@ describe("finalize receipt", () => {
       { changedFiles: ["src/ledger.ts"], startedAt: SESSION.startedAt },
       finalized({ changedFileChangesFollowUp: followUp }),
     ) as Record<string, unknown>;
-    expect(unstated.changedFileChangesFollowUp).toEqual({
-      required: true,
-      missingCount: 1,
-      message: expect.any(String),
-    });
-    expect(unstated.suggestedCall).toEqual({
-      tool: "work_update_session_metadata",
-      arguments: { sessionId: SESSION.id, changedFilesMode: "merge" },
-    });
+    expect(unstated.next).toEqual(["change_status_missing"]);
+    expect(unstated.counts).toEqual({ changeStatusMissing: 1 });
+    expect(unstated).not.toHaveProperty("changedFileChangesFollowUp");
+    expect(unstated).not.toHaveProperty("suggestedCall");
+    expect(JSON.stringify(unstated)).not.toContain("src/ledger.ts");
 
     const filled = toFinalizeReceipt(
       { changedFiles: ["src/ledger.ts", "src/panel.ts"], startedAt: SESSION.startedAt },
@@ -232,21 +252,18 @@ describe("finalize receipt", () => {
         changedFileChangesSource: { serverObservedGit: 1 },
       }),
     ) as Record<string, unknown>;
-    expect(filled.changedFileChangesFollowUp).toMatchObject({ missingPaths: ["src/ledger.ts"] });
-    expect(filled.changedFileChangesSource).toEqual({ serverObservedGit: 1 });
+    expect(filled.counts).toEqual({ changeStatusMissing: 1, serverObservedChanges: 1 });
+    expect(filled).not.toHaveProperty("changedFileChangesSource");
 
+    // Both reminders at once are two codes, in the order the tool description lists them.
     const both = toFinalizeReceipt(
       { changedFiles: ["src/ledger.ts"] },
       finalized({ session: { ...SESSION, startedAt: undefined }, changedFileChangesFollowUp: followUp }),
     ) as Record<string, unknown>;
-    expect(both.startedAtFollowUp).toEqual(expect.any(String));
-    expect(both.suggestedCall).toEqual({
-      tool: "work_update_session_metadata",
-      arguments: { sessionId: SESSION.id, changedFilesMode: "merge" },
-    });
+    expect(both.next).toEqual(["started_at_missing", "change_status_missing"]);
   });
 
-  it("names unreported Knowledge with how to report it, and the total only when more were read", () => {
+  it("lists unreported Knowledge by id, and counts what it left out", () => {
     const items = [
       { id: "knowledge-b", title: "Fictional rule b" },
       { id: "knowledge-c", title: "Fictional rule c" },
@@ -255,32 +272,31 @@ describe("finalize receipt", () => {
       { changedFiles: [], startedAt: SESSION.startedAt },
       finalized({ knowledgeFeedback: { applied: 1, contradicted: 0 }, unreportedKnowledge: { items, total: 2 } }),
     ) as Record<string, unknown>;
-    expect(listed.knowledgeFeedback).toEqual({ applied: 1, contradicted: 0 });
-    expect(listed.unreportedKnowledge).toEqual({
-      items,
-      hint: expect.stringContaining("work_update_session_metadata"),
-    });
-    expect(String((listed.unreportedKnowledge as { hint: string }).hint)).toContain("appliedKnowledgeIds");
-    expect(String((listed.unreportedKnowledge as { hint: string }).hint)).toContain("contradictedKnowledgeIds");
+    expect(listed).not.toHaveProperty("knowledgeFeedback");
+    // Titles and the sentence about reporting are not in the receipt: the ids are the pointers.
+    expect(listed.unreportedKnowledge).toEqual({ items: [{ id: "knowledge-b" }, { id: "knowledge-c" }] });
+    expect(JSON.stringify(listed)).not.toContain("Fictional rule");
 
     const capped = toFinalizeReceipt(
       { changedFiles: [], startedAt: SESSION.startedAt },
       finalized({ unreportedKnowledge: { items, total: 7 } }),
     );
-    expect(capped).toMatchObject({ unreportedKnowledge: { items, total: 7 } });
+    expect(capped).toMatchObject({
+      unreportedKnowledge: { items: [{ id: "knowledge-b" }, { id: "knowledge-c" }], omitted: 5 },
+    });
 
     const none = toFinalizeReceipt({ changedFiles: [], startedAt: SESSION.startedAt }, finalized());
     expect(none).not.toHaveProperty("unreportedKnowledge");
     expect(none).not.toHaveProperty("knowledgeFeedback");
   });
 
-  it("passes the transient nextSteps warning through", () => {
+  it("passes the transient nextSteps flags through as indexes and categories, without the sentence", () => {
     const nextStepsWarnings = {
       items: [{ index: 1, category: "not_pushed" as const }],
       message: "Fictional warning.",
     };
-    expect(toFinalizeReceipt({ changedFiles: [] }, finalized({ nextStepsWarnings }))).toMatchObject({
-      nextStepsWarnings,
-    });
+    const receipt = toFinalizeReceipt({ changedFiles: [] }, finalized({ nextStepsWarnings }));
+    expect(receipt).toMatchObject({ nextStepsFlags: { items: [{ index: 1, category: "not_pushed" }] } });
+    expect(JSON.stringify(receipt)).not.toContain("Fictional warning.");
   });
 });

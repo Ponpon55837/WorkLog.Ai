@@ -44,8 +44,12 @@ async function call(client: Client, name: string, operation: string, args: Recor
   expect(result.isError).not.toBe(true);
   const [content] = result.content as Array<{ type: string; text: string }>;
   return {
-    text: JSON.parse(content?.text ?? "null") as { session: { id: string }; nextStepsWarnings?: unknown },
-    structured: result.structuredContent as { nextStepsWarnings?: unknown } | undefined,
+    text: JSON.parse(content?.text ?? "null") as {
+      session: { id: string };
+      nextStepsWarnings?: unknown;
+      nextStepsFlags?: unknown;
+    },
+    structured: result.structuredContent as { nextStepsWarnings?: unknown; nextStepsFlags?: unknown } | undefined,
   };
 }
 
@@ -63,8 +67,9 @@ describe("nextStepsWarnings through the MCP server", () => {
       verification: { status: "passed" },
     });
 
-    expect(text.nextStepsWarnings).toMatchObject({ items: EXPECTED_ITEMS });
-    expect(structured?.nextStepsWarnings).toMatchObject({ items: EXPECTED_ITEMS });
+    expect(text.nextStepsFlags).toMatchObject({ items: EXPECTED_ITEMS });
+    expect(structured?.nextStepsFlags).toMatchObject({ items: EXPECTED_ITEMS });
+    expect(text).not.toHaveProperty("nextStepsWarnings");
   });
 
   it("reports a transient nextSteps item on a work summary update in the text and structuredContent", async () => {

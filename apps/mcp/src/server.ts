@@ -150,9 +150,9 @@ import {
   serverInstructions,
   workRecordContract,
 } from "./contracts.js";
-import { toFinalizeReceipt } from "./finalize-receipt.js";
+import { FINALIZE_RECEIPT_GUIDE, toFinalizeReceipt, type FinalizeReceiptSurroundings } from "./finalize-receipt.js";
 import { toKnowledgePageCheckedReceipt, toKnowledgePageSaveReceipt } from "./knowledge-page-receipt.js";
-import { withMatchingProjects } from "./matching-projects.js";
+import { matchingProjectCount, withMatchingProjects } from "./matching-projects.js";
 import {
   captureFinalizeBaselineFingerprint,
   observeFinalizeChangedFiles,
@@ -200,6 +200,8 @@ interface StoreToolDefinition<S extends z.ZodType> {
   ) => unknown;
   /** Runs after the write commits, so reminders that storage attaches after the commit are included. */
   present?: (result: unknown, input: z.infer<S>) => unknown;
+  /** In place of `present` and the wrappers after it: the whole answer as one bounded value. */
+  receipt?: (result: unknown, input: z.infer<S>, around: FinalizeReceiptSurroundings) => unknown;
 }
 
 export type { McpStartupFailure } from "./store-access.js";
@@ -746,11 +748,21 @@ export function createWorkIntelligenceMcpServer(
                 : undefined;
             if (completedRoot) segmentObserver.reset(completedRoot);
           }
-          const presented = agentForm(definition.present ? definition.present(stored, parsed.data) : stored);
-          const result = withMatchingProjects(presented, observedRoot, (root) => store.matchingProjects(root));
+          // A receipt is one bounded value: what the wrappers would add (server state, matching projects) goes
+          // through its shape too.
+          const presented = definition.receipt
+            ? undefined
+            : agentForm(definition.present ? definition.present(stored, parsed.data) : stored);
+          const result = definition.receipt
+            ? undefined
+            : withMatchingProjects(presented, observedRoot, (root) => store.matchingProjects(root));
           const durationMs = performance.now() - startedAt;
-          const output =
-            definition.includeServerStatus || !definition.annotations.readOnlyHint
+          const output = definition.receipt
+            ? definition.receipt(stored, parsed.data, {
+                server: restartStatus,
+                matchingProjects: matchingProjectCount(stored, observedRoot, (root) => store.matchingProjects(root)),
+              })
+            : definition.includeServerStatus || !definition.annotations.readOnlyHint
               ? withServerRestartStatus(result, () => restartStatus)
               : result;
           const response = definition.sessionResult ? sessionTextResult(output) : textResult(output);
@@ -805,7 +817,9 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_finalize_session", {
     title: "Finalize a work session",
     description:
-      "Finalize after planning, execution, verification, and closing are complete. An in_progress finalize is a start record; finalizing again with the same idempotencyKey completes it. Pass baselineChangedFiles captured at start: they are excluded. Baseline paths you edited again yourself go in baselineReEditedFiles; this works only if the start was an in_progress record carrying the baseline. Report only Knowledge actually used (appliedKnowledgeIds, contradictedKnowledgeIds). Never estimate startedAt or completedAt. Untracked projects quietly skip. Same-key retries of a completed Session return it; a different summary conflicts. Sensitive values are masked before storage. A self-contradicting request is rejected with the field and fix; nothing is written. The result is a receipt: follow its follow-ups, warnings, and hints. " +
+      "Finalize after planning, execution, verification, and closing are complete. An in_progress finalize is a start record; finalizing again with the same idempotencyKey completes it. Pass baselineChangedFiles captured at start: they are excluded. Baseline paths you edited again yourself go in baselineReEditedFiles; this works only if the start was an in_progress record carrying the baseline. Report only Knowledge actually used (appliedKnowledgeIds, contradictedKnowledgeIds). Never estimate startedAt or completedAt. Sensitive values are masked before storage. The result is a receipt of at most 2,000 characters (codes, flags, counts, ids; your input is not echoed). finalized wrote the Session (duplicate: a same-key retry returned it); rejected, idempotency_conflict (cause content_differs: sessionId is the Session, use work_update_session_summary; key_held_elsewhere: use a new idempotencyKey) and skipped (untracked project) wrote nothing. matchingProjects counts registered projects that may be meant: read them with work_get_project_status, ask the user, never switch yourself. session.idOmitted: the id is over 64 characters; find it with work_list_sessions. changedFilesDiffer: read the stored files with work_get_session. unresolved, continued, related, knowledgeToReview, unreportedKnowledge and nextStepsFlags (indexes of nextSteps that look like transient state) are lists (omitted: not shown, partial: incomplete). Read a pointer's source with work_get_session and its item with work_list_outstanding_items before work_resolve_outstanding_items; possiblyDone: verify first; possibleDuplicateOf: an index in your nextSteps; Knowledge that still holds: work_update_knowledge confirm: true; used Knowledge: work_update_session_metadata appliedKnowledgeIds or contradictedKnowledgeIds. " +
+      FINALIZE_RECEIPT_GUIDE +
+      " " +
       workRecordContract +
       " " +
       finalizeClosingContract,
@@ -819,8 +833,8 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid finalize payload.",
     sessionResult: true,
     run: (input, context) => store.finalizeSession(input, context),
-    present: (result, input) =>
-      toFinalizeReceipt(input, result as ReturnType<WorkIntelligenceStore["finalizeSession"]>),
+    receipt: (result, input, around) =>
+      toFinalizeReceipt(input, result as ReturnType<WorkIntelligenceStore["finalizeSession"]>, around),
   });
 
   registerStoreTool("work_get_session", {
