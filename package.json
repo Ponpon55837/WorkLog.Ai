@@ -67,7 +67,7 @@
     "test:performance": "pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --check && pnpm exec node apps/server/bench/project-transfer.bench.mjs --check",
     "evidence:real": "node packages/storage/bench/equivalence/run.mjs --check --real-copy",
     "verify:repros": "node scripts/verify-issue-repros.mjs",
-    "test:equivalence": "node packages/storage/bench/equivalence/run.mjs --check --tier=W,S,M",
+    "test:equivalence": "node packages/storage/bench/equivalence/run.mjs --check --tier=W,S,M && node packages/storage/bench/equivalence/run.mjs --determinism --tier=W,S,M",
     "test:work": "pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --check",
     "test:work:cold": "pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --verify-cold",
     "test:work:stable": "pnpm exec node packages/storage/bench/work-stability.mjs",

@@ -11,6 +11,7 @@
     "bench/lib/work-result.mjs",
     "bench/lib/scale-gates.mjs",
     "bench/scale-compare.mjs",
+    "bench/equivalence/body.mjs",
     "bench/equivalence/classify.mjs",
     "bench/equivalence/coverage.mjs",
     "bench/equivalence/endpoint.mjs",

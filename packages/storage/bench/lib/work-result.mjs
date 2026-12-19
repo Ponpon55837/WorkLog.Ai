@@ -29,7 +29,7 @@ const OPAQUE_TOKEN_KEYS = new Set(["cursor", "nextCursor", "reviewToken"]);
  * @param {ReadonlySet<string>} [opaqueKeys]
  * @returns {string}
  */
-function canonicalJson(value, opaqueKeys = new Set()) {
+export function canonicalJson(value, opaqueKeys = new Set()) {
   const text = JSON.stringify(value, function replacer(key, item) {
     if (opaqueKeys.has(key) && typeof item === "string") return "@token";
     if (item === undefined) return "@undefined";

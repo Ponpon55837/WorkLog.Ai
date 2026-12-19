@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { assertBodyLedger, differingPaths, judgeBody } from "./body.mjs";
 import { classify, expectedOf, judge } from "./classify.mjs";
 import {
   COMPONENTS,
@@ -54,6 +55,8 @@ const TIERS = ["W", "S", "M"];
  * @property {boolean} checkMode
  * @property {boolean} timeMode
  * @property {boolean} endpointMode the cold-read work of the anchor build against this one (docs/testing.md, "端點證明")
+ * @property {boolean} determinism the synthetic answers' bodies of two independently made databases, on each Node given (docs/testing.md, "回應主體的比對")
+ * @property {string[]} nodes the Node executables `--determinism` reads on, besides this one
  * @property {string | undefined} realCopy the copy of a real database
  * @property {number | undefined} phaseEnd
  */
@@ -76,6 +79,8 @@ export function parseRunArguments(args) {
     checkMode: false,
     timeMode: false,
     endpointMode: false,
+    determinism: false,
+    nodes: [],
     realCopy: undefined,
     phaseEnd: undefined,
   };
@@ -91,11 +96,13 @@ export function parseRunArguments(args) {
       index += 1;
       return following;
     };
-    if (value !== undefined && ["--tier", "--cases", "--phase-end"].includes(flag) && value === "")
+    if (value !== undefined && ["--tier", "--cases", "--phase-end", "--node"].includes(flag) && value === "")
       throw new Error(`${flag}= is empty: it needs a value.`);
     if (flag === "--check" && value === undefined) options.checkMode = true;
     else if (flag === "--time" && value === undefined) options.timeMode = true;
     else if (flag === "--endpoint" && value === undefined) options.endpointMode = true;
+    else if (flag === "--determinism" && value === undefined) options.determinism = true;
+    else if (flag === "--node" && value !== undefined) options.nodes = value.split(",");
     else if (flag === "--reveal" && value === undefined) options.revealCase = next();
     else if (flag === "--real-copy" && value === undefined) options.realCopy = next();
     else if (flag === "--tier" && value !== undefined) {
@@ -115,6 +122,15 @@ export function parseRunArguments(args) {
     throw new Error("--time needs --real-copy: it times a copy of a real database.");
   if (options.endpointMode && (options.realCopy !== undefined || options.revealCase !== undefined))
     throw new Error("--endpoint measures the synthetic tiers only: it takes neither --real-copy nor --reveal.");
+  if (options.nodes.length > 0 && !options.determinism)
+    throw new Error("--node names the Node executables --determinism reads on: it needs --determinism.");
+  if (
+    options.determinism &&
+    (options.realCopy !== undefined || options.endpointMode || options.revealCase !== undefined)
+  )
+    throw new Error(
+      "--determinism compares the synthetic tiers with themselves: it takes none of --real-copy, --endpoint, --reveal.",
+    );
   return options;
 }
 
@@ -142,13 +158,27 @@ const SHOWN = [
  * @typedef {import("./classify.mjs").Projection} Projection
  * @typedef {import("./endpoint.mjs").Run} Run
  * @typedef {import("./classify.mjs").LedgerEntry} LedgerEntry
- * @typedef {{ cases: Record<string, Projection & { error?: string }> }} ChildOutput what one child process wrote
+ * @typedef {{ cases: Record<string, Projection & import("./body.mjs").BodySide & { error?: string }> }} ChildOutput what one child process wrote
  */
 
 /** @returns {Record<string, LedgerEntry>} */
 function loadLedger() {
   const path = join(here, "expected-differences.json");
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+}
+
+/**
+ * The expected differences of the answers' bodies (body.mjs): only of cases, never of a write case, which has no body.
+ * @returns {Record<string, import("./body.mjs").BodyEntry>}
+ */
+export function loadBodyLedger() {
+  const ledger = JSON.parse(readFileSync(join(here, "body-differences.json"), "utf8"));
+  assertKnownCases("body-differences.json", Object.keys(ledger));
+  const writes = Object.keys(ledger).filter(isWriteCase);
+  if (writes.length > 0)
+    throw new Error(`body-differences.json names a write case, which has no body: ${writes.join(", ")}.`);
+  assertBodyLedger(ledger, TIERS);
+  return ledger;
 }
 
 function checkpointedCopy(source, target) {
@@ -190,7 +220,7 @@ async function generateSynthetic(tier, directory, baseRoot) {
  */
 /**
  * @param {string} role
- * @param {{ buildRoot?: string, databasePath: string, outputPath: string, salt: string, now: string, quiet: boolean, time?: boolean, endpoint?: string, cases?: string[], truth?: boolean, prepared?: { path: string, sha: string } }} childOptions
+ * @param {{ buildRoot?: string, databasePath: string, outputPath: string, salt: string, now: string, quiet: boolean, time?: boolean, endpoint?: string, cases?: string[], truth?: boolean, body?: { root: string, samples?: boolean }, node?: string, prepared?: { path: string, sha: string } }} childOptions
  */
 function runChild(
   role,
@@ -205,6 +235,8 @@ function runChild(
     endpoint,
     cases = options.caseFilter,
     truth = false,
+    body,
+    node = process.execPath,
     prepared,
   },
 ) {
@@ -214,8 +246,9 @@ function runChild(
   if (time) childArguments.push("--time");
   if (endpoint) childArguments.push(`--endpoint=${endpoint}`);
   if (truth) childArguments.push("--truth");
+  if (body) childArguments.push("--body", `--body-root=${body.root}`, ...(body.samples ? ["--body-sample"] : []));
   if (prepared) childArguments.push(`--prepared=${prepared.path}`, `--prepared-sha=${prepared.sha}`);
-  const result = spawnSync(process.execPath, childArguments, {
+  const result = spawnSync(node, childArguments, {
     env: { ...process.env, WI_EQ_SALT: salt, WI_EQ_NOW: now, NODE_OPTIONS: "--disable-warning=ExperimentalWarning" },
     stdio: ["ignore", "ignore", quiet ? "ignore" : "inherit"],
   });
@@ -227,9 +260,11 @@ function runChild(
  * Judges every selected case on the sides that ran. A case that a side that ran does not have is an error (`threw`),
  * not a case that is left out.
  * `only` names the cases to judge; without it, the cases the command line selected.
- * @param {{ base: ChildOutput, branch: ChildOutput, truth?: ChildOutput, ledger: Record<string, LedgerEntry>, tier: string, real: boolean, only?: string[] }} runs
+ * With `bodyLedger` (the synthetic tiers) the body of each case's answers is judged as well (body.mjs, `judgeBody`): what it
+ * finds is a problem of the case like a count the ledger does not expect, and decides nothing else.
+ * @param {{ base: ChildOutput, branch: ChildOutput, truth?: ChildOutput, ledger: Record<string, LedgerEntry>, tier: string, real: boolean, only?: string[], bodyLedger?: Record<string, import("./body.mjs").BodyEntry> }} runs
  */
-export function compareRuns({ base, branch, truth, ledger, tier, real, only }) {
+export function compareRuns({ base, branch, truth, ledger, tier, real, only, bodyLedger }) {
   // The ledger may only describe cases: an entry of a case that was renamed is a verdict that no longer applies to anything.
   assertKnownCases("expected-differences.json", Object.keys(ledger));
   const rows = [];
@@ -254,9 +289,12 @@ export function compareRuns({ base, branch, truth, ledger, tier, real, only }) {
     if (b.facts?.threw || n.facts?.threw || t?.facts?.threw) threw += 1;
     const counts = classify({ base: b, branch: n, truth: t, compare: entry.compare });
     const verdict = judge({ counts, entry: ledger[entry.name], tier, real });
+    const bodyProblems = bodyLedger
+      ? judgeBody({ name: entry.name, tier, base: b, branch: n, entry: bodyLedger[entry.name] })
+      : [];
     forbidden += verdict.forbidden;
-    if (!verdict.ok) mismatched += 1;
-    for (const problem of verdict.problems) problems.push({ name: entry.name, problem });
+    if (!verdict.ok || bodyProblems.length > 0) mismatched += 1;
+    for (const problem of [...verdict.problems, ...bodyProblems]) problems.push({ name: entry.name, problem });
     const empty = b.facts?.skipped || (b.ids.length === 0 && n.ids.length === 0 && (t?.ids.length ?? 0) === 0) ? 1 : 0;
     if (empty) empties.push(entry.name);
     const cells = {
@@ -266,7 +304,7 @@ export function compareRuns({ base, branch, truth, ledger, tier, real, only }) {
       truth: t ? t.ids.length : -1,
       ...counts,
       forbidden: verdict.forbidden,
-      mismatch: verdict.problems.length,
+      mismatch: verdict.problems.length + bodyProblems.length,
     };
     rows.push({ name: entry.name, cells: SHOWN.map((column) => cells[column]), counts });
   }
@@ -307,21 +345,57 @@ export function verdictOf({ name, anchor, candidate, ledger, tier }) {
 
 function printProblems(problems) {
   for (const { name, problem } of problems) {
+    // A body problem names a path of the answer (body.mjs): `body:<what> <path>`, printed as it is.
+    if (problem.startsWith("body:")) {
+      console.log(`  ${name}: body ${problem.slice("body:".length)}`);
+      continue;
+    }
     const [kind, className, wanted, got] = problem.split(":");
     const detail = kind === "count" ? `${className} expected ${wanted}, observed ${got}` : `${kind} ${className}`;
     console.log(`  ${name}: ${detail}`);
   }
 }
 
+/** The synthetic runs hash ids with a constant: nothing in them is private (a real copy keeps a random salt per run). */
+const SYNTHETIC_SALT = "0".repeat(64);
+
+/** The `change_revisions.database_id` of every synthetic database: a migration writes it from randomblob, and a cursor binds it. */
+const SYNTHETIC_DATABASE_ID = "0".repeat(32);
+
+/**
+ * The synthetic data of a tier, made the same way every run, with what the run adds to it fixed (docs/testing.md, "回應主體的比對"):
+ * the clock is a logical one that starts at the tier's own beginning (one millisecond per read, so a timestamp is a function of
+ * the code that wrote it), the ids come from the tier's seed, the `database_id` that a cursor binds is a constant, and the
+ * projects' directory (random, under a new temporary directory) is the one thing left: an answer holds it as ROOT_MARK.
+ * @param {string} tier
+ * @param {string} baseRoot
+ * @param {string} workspace
+ */
+async function generateDeterministic(tier, baseRoot, workspace) {
+  pinClock(FIXTURE_NOW, { logical: true });
+  const generated = await generateSynthetic(tier, join(workspace, "source"), baseRoot);
+  generated.store.close();
+  const db = new DatabaseSync(generated.databasePath);
+  try {
+    if (Number(db.prepare("UPDATE change_revisions SET database_id = ?").run(SYNTHETIC_DATABASE_ID).changes) !== 1)
+      throw new Error("The synthetic database has no single database_id to fix.");
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
+  return { databasePath: generated.databasePath, root: join(workspace, "source"), now: new Date().toISOString() };
+}
+
+/**
+ * @param {string} tier
+ * @param {string} baseRoot
+ */
 async function runSynthetic(tier, baseRoot) {
   const workspace = mkdtempSync(join(tmpdir(), "wi-equivalence-"));
   chmodSync(workspace, 0o700);
-  const salt = randomBytes(32).toString("hex");
   try {
-    const generated = await generateSynthetic(tier, join(workspace, "source"), baseRoot);
-    generated.store.close();
-    // main() pinned this process to the synthetic timeline before generating; the children read right after it.
-    const now = new Date().toISOString();
+    const generated = await generateDeterministic(tier, baseRoot, workspace);
+    const { now } = generated;
     const copies = {};
     for (const role of ["base", "branch", "truth"]) {
       mkdirSync(join(workspace, role));
@@ -333,14 +407,23 @@ async function runSynthetic(tier, baseRoot) {
         buildRoot,
         databasePath: copies[role],
         outputPath: join(workspace, `${role}.json`),
-        salt,
+        salt: SYNTHETIC_SALT,
         now,
         quiet: false,
+        body: { root: generated.root },
       });
     const base = run("base", baseRoot);
     const branch = run("branch", repositoryRoot);
     const truth = run("truth");
-    const result = compareRuns({ base, branch, truth, ledger: loadLedger(), tier, real: false });
+    const result = compareRuns({
+      base,
+      branch,
+      truth,
+      ledger: loadLedger(),
+      tier,
+      real: false,
+      bodyLedger: loadBodyLedger(),
+    });
     console.log(`\ntier ${tier}`);
     console.log(formatTable({ columns: SHOWN, rows: result.rows, allowedNames: CASES.map((entry) => entry.name) }));
     printProblems(result.problems);
@@ -366,6 +449,72 @@ async function runSynthetic(tier, baseRoot) {
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
+}
+
+/** @param {string} node a Node executable */
+const nodeVersion = (node) => spawnSync(node, ["-p", "process.version"], { encoding: "utf8" }).stdout.trim();
+
+/**
+ * The invariant that makes the body comparison stable (docs/testing.md, "回應主體的比對"): a build's answers hold the same
+ * bodies whichever of two independently made databases they read and whichever Node reads them, in every column the
+ * volatile paths (body.mjs, P) do not mask. A tier is made twice, each in a new temporary directory; each build reads each
+ * copy once on each Node. Cost per tier: 2 generations, and 2 × (1 + |nodes|) reads of each of the two builds.
+ * @param {string} tier
+ * @param {string} baseRoot
+ * @returns {Promise<{ problems: string[], cases: number, columns: number, reads: number }>}
+ */
+async function runDeterminism(tier, baseRoot) {
+  const nodes = [process.execPath, ...options.nodes];
+  /** @type {Array<{ label: string, role: string, output: ChildOutput }>} */
+  const reads = [];
+  for (const round of [1, 2]) {
+    const workspace = mkdtempSync(join(tmpdir(), "wi-equivalence-"));
+    chmodSync(workspace, 0o700);
+    try {
+      const generated = await generateDeterministic(tier, baseRoot, workspace);
+      for (const role of ["base", "branch"]) {
+        for (const [index, node] of nodes.entries()) {
+          // A read can write (an upgrade, a backfill): each read gets its own copy of the data, as in the ordinary run.
+          const directory = join(workspace, `${role}-${index}`);
+          mkdirSync(directory);
+          const databasePath = join(directory, "database.sqlite");
+          checkpointedCopy(generated.databasePath, databasePath);
+          const output = runChild(role, {
+            buildRoot: role === "base" ? baseRoot : repositoryRoot,
+            databasePath,
+            outputPath: join(directory, "output.json"),
+            salt: SYNTHETIC_SALT,
+            now: generated.now,
+            quiet: false,
+            body: { root: generated.root },
+            node,
+          });
+          reads.push({ label: `database ${round} on Node ${nodeVersion(node)}`, role, output });
+        }
+      }
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  }
+  const problems = [];
+  let cases = 0;
+  let columns = 0;
+  for (const role of ["base", "branch"]) {
+    const [first, ...others] = reads.filter((read) => read.role === role);
+    for (const [name, found] of Object.entries(first.output.cases)) {
+      if (found.body === undefined) continue;
+      if (role === "branch") {
+        cases += 1;
+        columns += Object.keys(found.body).length;
+      }
+      for (const other of others) {
+        for (const path of differingPaths(found.body, other.output.cases[name]?.body ?? {}))
+          problems.push(`${role} ${name}: ${path} differs between ${first.label} and ${other.label}`);
+        for (const path of other.output.cases[name]?.bodyShape ?? []) problems.push(`${role} ${name}: shape ${path}`);
+      }
+    }
+  }
+  return { problems, cases, columns, reads: reads.length };
 }
 
 /**
@@ -1004,9 +1153,25 @@ export async function main(args = process.argv.slice(2)) {
     if (result.forbidden > 0 || result.threw > 0 || (options.checkMode && result.mismatched > 0)) process.exitCode = 1;
     return;
   }
+  if (options.determinism) {
+    // Each tier's clock starts on the fixed timeline by itself (generateDeterministic), never on today's date.
+    const versions = [process.execPath, ...options.nodes].map((node) =>
+      spawnSync(node, ["-p", "process.version"], { encoding: "utf8" }).stdout.trim(),
+    );
+    console.log(`determinism on Node ${versions.join(", ")}`);
+    for (const tier of options.tiers) {
+      const result = await runDeterminism(tier, baseRoot);
+      console.log(
+        `tier ${tier}: ${result.cases} read cases, ${result.columns} columns each read, ${result.reads} reads; ${result.problems.length} columns differ`,
+      );
+      for (const problem of result.problems) console.log(`  ${problem}`);
+      if (result.problems.length > 0 || result.cases === 0) failed = true;
+    }
+    if (failed) process.exitCode = 1;
+    return;
+  }
   // The synthetic data sits on a fixed timeline (lib/synthetic-scale.mjs, lib/synthetic-window.mjs), so its "now" is
-  // fixed on it too, as in the scale bench: the generator and every child read on that timeline, never today's date.
-  pinClock(FIXTURE_NOW);
+  // fixed on it too, as in the scale bench: each tier's clock starts on it (generateDeterministic), never on today's date.
   for (const tier of options.tiers) {
     const result = await runSynthetic(tier, baseRoot);
     if (result.forbidden > 0 || result.mismatched > 0 || result.threw > 0) failed = true;

@@ -240,8 +240,9 @@ export function lacksOf(anchor, candidate) {
 }
 
 /**
- * Wraps a store so every method call is recorded: which method, and whether its answer says more follows. The methods run
- * on the store itself, so private fields keep working.
+ * Wraps a store so every method call is recorded: which method, whether its answer says more follows, and the answer
+ * itself (`answers`, in call order: the body the ordinary mode compares, body.mjs). The methods run on the store itself, so
+ * private fields keep working.
  * @template {object} S
  * @param {S} store
  */
@@ -276,7 +277,7 @@ export function recordCalls(store) {
     [
       ...new Set(answers.flatMap(({ method, result }) => leafPathsOf(result).map((path) => `${method} ${path}`))),
     ].sort();
-  return { store: proxy, trace, absent, leaves };
+  return { store: proxy, trace, absent, leaves, answers: () => answers.map(({ result }) => result) };
 }
 
 /**

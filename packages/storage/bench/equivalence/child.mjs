@@ -7,7 +7,8 @@ import { join } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { selectCases, settled, windowed } from "./cases.mjs";
+import { columnsOf, DECODED, VOLATILE } from "./body.mjs";
+import { isWriteCase, selectCases, settled, windowed } from "./cases.mjs";
 import { endedOpen, measureWindow, recordCalls } from "./endpoint.mjs";
 import { repositoryRoot } from "./prepare-base.mjs";
 import { ftsSegments, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
@@ -20,6 +21,9 @@ const timeMode = args.includes("--time");
 const caseNames = option("cases")?.split("|").filter(Boolean);
 const endpointStep = option("endpoint");
 const wantsTruth = args.includes("--truth");
+const wantsBody = args.includes("--body");
+const bodyRoot = option("body-root");
+const wantsSamples = args.includes("--body-sample");
 const preparedPath = option("prepared");
 const preparedSha = option("prepared-sha");
 
@@ -45,8 +49,9 @@ const now = process.env.WI_EQ_NOW;
 if (!now || Number.isNaN(Date.parse(now))) throw new Error("WI_EQ_NOW must be the instant every build reads at.");
 // Before any build loads: the global Date is replaced, so a build that calls Date.now() or new Date() itself (the base
 // build has no clock of its own to inject) reads at the same instant as the others (run.mjs, runChild).
-// The endpoint mode compares work, so its clock and its ids are functions of the code (run.mjs, runEndpoint).
-const shiftClock = pinClock(now, { logical: endpointStep !== undefined });
+// The endpoint mode compares work, so its clock and its ids are functions of the code (run.mjs, runEndpoint). The body is
+// compared with fixed values (body.mjs), so its clock is a function of the code too: it reads the same in two runs.
+const shiftClock = pinClock(now, { logical: endpointStep !== undefined || wantsBody });
 if (endpointStep !== undefined) seedRandomUuids();
 const DAY_MS = 86_400_000;
 
@@ -549,9 +554,27 @@ async function main() {
       const context = { db, buildRoot };
       shiftClock((entry.daysAfterNow ?? 0) * DAY_MS);
       const prepared = store ? preparedInput(entry, store, input, db) : input;
-      const answer = await read(role === "truth" ? db : store, prepared, context);
+      // The body is what the store answered during the read (body.mjs). The recorder only keeps each answer; the columns are
+      // made after the read has returned. A write case answers with new ids and the instants of its writes: it has no body.
+      const recorder = wantsBody && store && !isWriteCase(entry.name) ? recordCalls(store) : undefined;
+      const from = Date.now();
+      const answer = await read(role === "truth" ? db : (recorder?.store ?? store), prepared, context);
+      const to = Date.now();
       const projection = store ? settled(answer, store) : answer;
-      output.cases[entry.name] = sealed(projection);
+      output.cases[entry.name] = {
+        ...sealed(projection),
+        ...(recorder
+          ? columnsOf({
+              answers: recorder.answers(),
+              salt,
+              volatile: VOLATILE[entry.name],
+              decoded: DECODED[entry.name],
+              roots: bodyRoot ? [bodyRoot] : [],
+              samples: wantsSamples,
+              window: { from, to },
+            })
+          : {}),
+      };
     } catch (error) {
       output.cases[entry.name] = {
         ids: [],

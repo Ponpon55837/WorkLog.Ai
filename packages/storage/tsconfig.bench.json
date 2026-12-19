@@ -23,6 +23,7 @@
     "bench/equivalence/run.mjs",
     "bench/equivalence/child.mjs",
     "bench/equivalence/cases.mjs",
+    "bench/equivalence/body.mjs",
     "bench/equivalence/classify.mjs",
     "bench/equivalence/coverage.mjs",
     "bench/equivalence/endpoint.mjs",
