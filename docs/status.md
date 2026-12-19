@@ -4,7 +4,11 @@
 
 > 回到 [README](../README.zh-TW.md)（[English](../README.md)）
 
-- 最後更新：2026-12-18
+- 最後更新：2026-12-19
+
+## 1.7.35（Electron 45.8.2）
+
+- 桌面 App 的 Electron 從 45.6.0 升到 45.8.2，App 外殼內嵌的 Node.js 從 24.23.0 換成 24.24.0，落在支援範圍內。資料庫維持 schema 46。詳見 [1.7.35 更新說明](releases/1.7.35.md)。
 
 ## 1.7.34（Node.js 安全下限）
 

@@ -4,6 +4,14 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.35] - 2026-12-19
+
+[繁體中文更新說明](docs/releases/1.7.35.md).
+
+### Security
+
+- The desktop App is built with Electron 45.8.2 (was 45.6.0), whose main process embeds Node.js 24.24.0, inside the supported range. In 1.7.34 the App's backend runtime was already 24.24.0, but the Electron main process still embedded 24.23.0. The runtime spike and the desktop smoke now pin the Electron that `apps/desktop` ships, and a test checks that they agree.
+
 ## [1.7.34] - 2026-12-18
 
 [繁體中文更新說明](docs/releases/1.7.34.md).
