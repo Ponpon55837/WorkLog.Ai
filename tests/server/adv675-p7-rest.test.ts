@@ -123,6 +123,21 @@ describe("H-2: two tabs, one Session", () => {
     expect((s.store.getSessionById(s.sessionId) as Any).title).toBe("Tabs");
   });
 
+  it("an Agent's summary replace that keeps a tag as text without a selection is 409 version_required, with no currentVersion", async () => {
+    const s = await served();
+    const before = (s.store.getSessionById(s.sessionId) as Any).summary as string;
+    const answer = await s.call("PATCH", `/api/sessions/${s.sessionId}/summary`, {
+      idempotencyKey: "rule-b",
+      mode: "replace",
+      summary: `Agent <private>${SECRET}</private> text`,
+    });
+    expect(answer.status).toBe(409);
+    expect(answer.body.code).toBe("conflict");
+    expect(answer.body.details).toMatchObject({ outcome: "private_selection_rejected", reason: "version_required" });
+    expect(answer.body.details).not.toHaveProperty("currentVersion");
+    expect((s.store.getSessionById(s.sessionId) as Any).summary).toBe(before);
+  });
+
   it("the answer carries the tags the save stored as text", async () => {
     const s = await served();
     const t = await s.tab();

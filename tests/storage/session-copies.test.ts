@@ -404,3 +404,116 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     w.store.close();
   });
 });
+
+// #675 B round 3 (rt-675-impl-r2 M-2): the copies a write hides and the version it asks for are pinned at every entry
+// that takes a selection, not only at the Web save.
+describe("every entry that takes a selection hides the copies and asks for the version (#675 M-2, round 3)", () => {
+  /** A title the block was in, changed since: the earlier title stays in the title note (work_events), a copy. */
+  const withTitleCopy = (w: ReturnType<typeof world>, key: string, fields: Any = {}) => {
+    const s = w.complete(key, { title: `T ${P("COPY")}`, summary: `S ${P("COPY")}.`, ...fields });
+    expect(
+      (w.store.updateSessionTitle({ sessionId: s.id, idempotencyKey: `${key}-t`, title: "T2" } as never) as Any)
+        .outcome,
+    ).toBe("title_updated");
+    return w.store.getSessionById(s.id) as Any;
+  };
+
+  it("summary replace with a selection hides the copy in the title note", () => {
+    const w = world();
+    const s = withTitleCopy(w, "sr");
+    expect(scan(w.dbPath, S("COPY")).length).toBeGreaterThan(1);
+    const [b] = privateBlocksOf(s.summary);
+    const done = w.store.updateSessionSummary({
+      sessionId: s.id,
+      idempotencyKey: "sr-s",
+      mode: "replace",
+      summary: s.summary,
+      privateSelection: { baseVersion: s.writeRevision, blocks: [b] },
+    } as never) as Any;
+    expect(done.outcome).toBe("summary_updated");
+    expect(scan(w.dbPath, S("COPY"))).toEqual([]);
+    w.store.close();
+  });
+
+  it("workSummary replace with a selection hides the copy", () => {
+    const w = world();
+    const s = withTitleCopy(w, "wr", { summary: "S.", workSummary: { outcomes: [`o ${P("COPY")}`] } });
+    expect(scan(w.dbPath, S("COPY")).length).toBeGreaterThan(1);
+    const [b] = privateBlocksOf(listTextOf(s.workSummary.outcomes));
+    const done = w.store.updateSessionWorkSummary({
+      sessionId: s.id,
+      idempotencyKey: "wr-w",
+      mode: "replace",
+      workSummary: { ...s.workSummary, decisions: [] },
+      privateSelection: { baseVersion: s.writeRevision, blocks: [{ field: "workSummary.outcomes", ...b }] },
+    } as never) as Any;
+    expect(done.outcome).toBe("work_summary_updated");
+    expect(scan(w.dbPath, S("COPY"))).toEqual([]);
+    w.store.close();
+  });
+
+  it("in-place finalize with a selection hides the copies the start record left in the title note and the verification history", () => {
+    const w = world();
+    const start = w.store.finalizeSession({
+      projectRoot: w.root,
+      idempotencyKey: "fi",
+      title: "Start",
+      summary: "Start.",
+      workSummary: w.ws(),
+      verification: { status: "in_progress" },
+    } as never) as Any;
+    // A title over MCP takes no selection, so the block stays text; the next title change leaves it in the note.
+    const first = { sessionId: start.session.id, idempotencyKey: "fi-t0", title: `Start ${P("COPY")}` };
+    expect((w.store.updateSessionTitle(first as never) as Any).outcome).toBe("title_updated");
+    const next = { sessionId: start.session.id, idempotencyKey: "fi-t1", title: "Start 2" };
+    expect((w.store.updateSessionTitle(next as never) as Any).outcome).toBe("title_updated");
+    const checked = w.store.updateSessionVerification(start.session.id, {
+      status: "in_progress",
+      summary: `v ${P("COPY")}`,
+    } as never) as Any;
+    expect(checked.outcome).toBe("updated");
+    const before = scan(w.dbPath, S("COPY"));
+    expect(before).toContain("work_events.details_json");
+    expect(before).toContain("session_verification_updates.resulting_json");
+    const summary = `Done ${P("COPY")}.`;
+    const [b] = privateBlocksOf(summary);
+    const done = w.store.finalizeSession({
+      projectRoot: w.root,
+      idempotencyKey: "fi",
+      title: "T",
+      summary,
+      workSummary: w.ws(),
+      verification: { status: "passed" },
+      privateSelection: {
+        baseVersion: (w.store.getSessionById(start.session.id) as Any).writeRevision,
+        blocks: [{ field: "summary", ...b }],
+      },
+    } as never) as Any;
+    expect(done.outcome).toBe("finalized");
+    expect(scan(w.dbPath, S("COPY"))).toEqual([]);
+    w.store.close();
+  });
+
+  it("workSummary replace and patch that keep a tag as text without a selection are refused with version_required", () => {
+    const w = world();
+    const s = w.complete("wv", {});
+    const replaced = w.store.updateSessionWorkSummary({
+      sessionId: s.id,
+      idempotencyKey: "wv-r",
+      mode: "replace",
+      workSummary: { ...s.workSummary, decisions: [], outcomes: [`o ${P("W")}`] },
+    } as never) as Any;
+    expect(replaced).toMatchObject({ outcome: "private_selection_rejected", reason: "version_required" });
+    expect(replaced).not.toHaveProperty("currentVersion");
+    const patched = w.store.updateSessionWorkSummary({
+      sessionId: s.id,
+      idempotencyKey: "wv-p",
+      mode: "patch",
+      workSummary: { nextSteps: [`n ${P("W")}`] },
+    } as never) as Any;
+    expect(patched).toMatchObject({ outcome: "private_selection_rejected", reason: "version_required" });
+    expect(patched).not.toHaveProperty("currentVersion");
+    expect(scan(w.dbPath, S("W"))).toEqual([]);
+    w.store.close();
+  });
+});
