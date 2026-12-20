@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -19,12 +19,19 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
+/**
+ * Git in `cwd` by `-C`, with no `GIT_*` variable of the caller's: run from a hook, `GIT_DIR` would send these commands
+ * to the repository that runs the hook.
+ */
+const gitEnvironment = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=Fictional", "-c", "user.email=fictional@example.invalid", ...args], {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+  return execFileSync(
+    "git",
+    ["-C", cwd, "-c", "user.name=Fictional", "-c", "user.email=fictional@example.invalid", ...args],
+    { encoding: "utf8", env: gitEnvironment(), stdio: ["ignore", "pipe", "pipe"] },
+  ).trim();
 }
 
 function repo(format: "sha1" | "sha256" = "sha1"): string {
@@ -56,7 +63,11 @@ function collidingBlobs(algorithm: "sha1" | "sha256", length: number): [string, 
 }
 
 function writeBlob(root: string, content: string): string {
-  return execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: root, input: content, encoding: "utf8" }).trim();
+  return execFileSync("git", ["-C", root, "hash-object", "-w", "--stdin"], {
+    input: content,
+    encoding: "utf8",
+    env: gitEnvironment(),
+  }).trim();
 }
 
 describe("resolveCommit on real repositories", () => {
@@ -175,6 +186,7 @@ function execGit(folder: string, args: readonly string[], options?: { maxBuffer?
   try {
     const stdout = execFileSync("git", ["-C", folder, ...args], {
       encoding: "utf8",
+      env: gitEnvironment(),
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: options?.maxBuffer,
     });
@@ -273,6 +285,58 @@ describe("write entry points", () => {
       outcome: "updated",
     });
     expect(stored(done.session.id)).toMatchObject({ commit_sha: head });
+  });
+  it("a call repeated after the repository changed answers as it did, and does not ask the repository", () => {
+    const { root, finalize, stored } = setup();
+    const head = git(root, "rev-parse", "HEAD");
+    const sent = { branch: "main", commitSha: head.slice(0, 8) };
+    const first = finalize("replayed", sent);
+    if (first.outcome !== "finalized") throw new Error("expected finalized");
+    renameSync(join(root, ".git"), join(root, ".git-away"));
+    const again = finalize("replayed", sent);
+    expect(again).toMatchObject({ outcome: "finalized", duplicate: true, session: { id: first.session.id } });
+    expect(stored(first.session.id)).toEqual({ commit_sha: head, git_branch: "main" });
+    // A call that writes still asks, and is refused: the folder is no longer a checkout.
+    expect(finalize("another", sent)).toMatchObject({ outcome: "rejected", code: "commit_unresolvable" });
+  });
+
+  it("a start record repeated unchanged is told before the repository is asked", () => {
+    const { root, store, finalize } = setup();
+    const head = git(root, "rev-parse", "HEAD");
+    const sent = { commitSha: head.slice(0, 8) };
+    const start = (summary: string) =>
+      store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: "start-key",
+        title: "start",
+        summary,
+        changedFiles: [],
+        verification: { status: "in_progress" },
+        git: sent,
+      });
+    const opened = start("start summary.");
+    if (opened.outcome !== "finalized") throw new Error("expected finalized");
+    renameSync(join(root, ".git"), join(root, ".git-away"));
+    expect(start("start summary.")).toMatchObject({ outcome: "finalized", duplicate: true });
+    // Completing the start record writes, so it asks.
+    expect(finalize("start-key", sent)).toMatchObject({ outcome: "rejected", code: "commit_unresolvable" });
+  });
+
+  it("updateSessionMetadata repeating the prefix of the commit the record holds does not ask the repository", () => {
+    const { root, store, finalize, stored } = setup();
+    const head = git(root, "rev-parse", "HEAD");
+    const done = finalize("meta-replay", { commitSha: head });
+    if (done.outcome !== "finalized") throw new Error("expected finalized");
+    renameSync(join(root, ".git"), join(root, ".git-away"));
+    expect(
+      store.updateSessionMetadata({ sessionId: done.session.id, git: { commitSha: head.slice(0, 7).toUpperCase() } }),
+    ).toMatchObject({ outcome: "updated" });
+    expect(stored(done.session.id)).toMatchObject({ commit_sha: head });
+    const other = "0".repeat(7) === head.slice(0, 7) ? "f".repeat(7) : "0".repeat(7);
+    expect(store.updateSessionMetadata({ sessionId: done.session.id, git: { commitSha: other } })).toMatchObject({
+      outcome: "rejected",
+      code: "commit_unresolvable",
+    });
   });
 });
 

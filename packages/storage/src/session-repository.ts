@@ -27,6 +27,7 @@ import {
   widestOverBoundWarning,
 } from "./list-search-scan.js";
 import { throughIndex } from "./database-schema.js";
+import { parseJson } from "./session-record-codecs.js";
 import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { keysetFilterOf, runKeyset, type KeysetFilter, type KeysetSpec } from "./query/keyset.js";
@@ -627,6 +628,24 @@ export class SessionRepository {
       )
       .get(...(projectId === undefined ? [idempotencyKey] : [idempotencyKey, projectId])) as SessionRow | undefined;
     return row ? this.withRevision(row) : undefined;
+  }
+
+  /**
+   * What a call already made left under a key, as much as telling a repeat from a new write needs: the summary and the
+   * verification status. One read; the whole record is not built.
+   */
+  public storedCallOf(
+    idempotencyKey: string,
+    projectId: string,
+  ): { summary: string; verification?: { status?: unknown } } | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT s.summary, s.verification_json FROM ${SESSION_BY_KEY} WHERE s.idempotency_key = ? AND s.project_id = ?`,
+      )
+      .get(idempotencyKey, projectId) as { summary: string; verification_json: string | null } | undefined;
+    if (!row) return undefined;
+    const verification = parseJson<{ status?: unknown } | undefined>(row.verification_json, undefined);
+    return { summary: row.summary, ...(verification ? { verification } : {}) };
   }
 
   /** True when another project's Session holds the key; only the fact is read, never the record. */

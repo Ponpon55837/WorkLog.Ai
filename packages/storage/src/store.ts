@@ -2316,8 +2316,25 @@ export class WorkIntelligenceStore {
             }),
           );
     };
-    const gitFacts = this.gitFactsOf(project.rootPath, input.git);
-    if (!gitFacts.ok) {
+    // The call is one of three operations: it makes a new record, it completes a start record in place, or it repeats
+    // a call already made. Only the first two store Git facts, and resolving a commit prefix asks the repository, whose
+    // state today is not the state when the record was made. So a repeat is told before anything asks the repository
+    // (outcome = replay ?? reject(request) ?? resolve(prefix) ?? write): a record that exists must answer as it did.
+    // A key another project holds is a refusal by the store, which the transaction below decides; it costs no read here.
+    const storedAsNew = (existing: { summary: string }) =>
+      existing.summary === maskSessionText("new").summary.value.trim();
+    const completesInPlace = (existing: { summary: string; verification?: { status?: unknown } } | undefined) => {
+      if (existing?.verification?.status !== "in_progress") return false;
+      if (input.verification?.status !== "in_progress") return true;
+      return !(
+        storedAsNew(existing) ||
+        existing.summary === maskSessionText({ selected: selection.blocks }).summary.value.trim()
+      );
+    };
+    const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
+    const answeredFromStore = before !== undefined && !completesInPlace(before);
+    const gitFacts = answeredFromStore ? undefined : this.gitFactsOf(project.rootPath, input.git);
+    if (gitFacts && !gitFacts.ok) {
       return {
         outcome: "rejected",
         code: gitFacts.rejection.code,
@@ -2326,7 +2343,7 @@ export class WorkIntelligenceStore {
         fix: gitFacts.rejection.fix,
       };
     }
-    const git = gitFacts.git;
+    const git = gitFacts?.ok ? gitFacts.git : undefined;
     let sessionId: string = randomUUID();
     const createdAt = nowIso();
     const completedAt = input.completedAt ?? createdAt;
@@ -2362,10 +2379,7 @@ export class WorkIntelligenceStore {
             ? asUpdate
             : undefined;
       // Only a start record is rewritten in place; a completed Session is never downgraded by a late retry.
-      const rewritten =
-        existing?.verification?.status === "in_progress" && (input.verification?.status !== "in_progress" || !storedAs)
-          ? existing
-          : undefined;
+      const rewritten = completesInPlace(existing) ? existing : undefined;
       useSessionText(rewritten ? asUpdate! : (storedAs ?? asNew));
       const startRecordStart =
         rewritten && rewritten.startedAt === undefined && !input.completedAt && !input.startedAt
@@ -2508,6 +2522,8 @@ export class WorkIntelligenceStore {
           ? context.segmentBase
           : undefined;
       const preservesSegmentBase = startRecordInput && rewritten !== undefined;
+      // Git facts are resolved only for a call that writes; a record that appeared after the question was asked has none.
+      if (!git) throw new Error("The record for this idempotencyKey changed while the call was made; send it again.");
       const sessionColumns = {
         title: sanitizedTitle.value,
         summary: sanitizedSummary.value,
