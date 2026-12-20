@@ -2661,6 +2661,13 @@
             },
             "issue": "#675",
             "reason": "session.detail: the Session carries writeRevision, the version a private-block selection is checked against (#675); one integer field in the detail's JSON (+8 bytes at M)"
+          },
+          {
+            "to": {
+              "bytes": 16896
+            },
+            "issue": "#706",
+            "reason": "session.detail: migration 68 adds projects.follow_worktrees, an 8-byte integer the detail's SELECT * returns for its project row (+8 bytes at M)"
           }
         ],
         "L": [
