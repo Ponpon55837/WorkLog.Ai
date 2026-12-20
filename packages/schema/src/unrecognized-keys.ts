@@ -170,7 +170,9 @@ export function findUnrecognizedKeys(schema: z.ZodType, value: unknown): Unrecog
  * Parses with unknown keys rejected. `describe` words one finding (the REST wording by default; MCP adds its hints).
  * Only the first NAMED_KEY_LIMIT findings are worded, because a worded message costs as much as the finding's accepted
  * keys and `flattenInputError` lists at most that many; the others are worded again from their keys and path if it lists
- * one.
+ * one. An issue keeps every key it found (they are already in the caller's input, not a copy of its text), so the wording
+ * written again for a later finding still counts the keys it does not name; `namedUnrecognizedKeys` is the only reader
+ * and cuts and bounds them.
  */
 export function safeParseStrict<T extends z.ZodType>(
   schema: T,
@@ -183,7 +185,7 @@ export function safeParseStrict<T extends z.ZodType>(
   }
   const issues = unrecognized.map((finding, index) => ({
     code: "unrecognized_keys" as const,
-    keys: finding.keys.slice(0, NAMED_KEY_LIMIT).map(boundedText),
+    keys: finding.keys,
     path: finding.path.map(shortName),
     message: index < NAMED_KEY_LIMIT ? describe(finding) : "Unknown field(s).",
   }));

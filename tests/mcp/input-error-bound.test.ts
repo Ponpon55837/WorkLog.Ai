@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseMcpInput } from "../../apps/mcp/src/input.js";
 import { BOUNDED_MESSAGE_UNITS } from "@work-intelligence/core";
 import { z } from "zod";
 import {
@@ -264,5 +265,40 @@ describe("flattenInputError keeps a whole message under the structural limit, wh
       expect(message.endsWith("…")).toBe(true);
     }
     expect(Buffer.byteLength(JSON.stringify(flat))).toBeLessThan(3 * 2 * BOUNDED_MESSAGE_UNITS + 100);
+  });
+});
+
+describe("an unknown-key finding keeps the count of its keys wherever it is listed", () => {
+  const BASE = {
+    projectRoot: "/p",
+    idempotencyKey: "k",
+    title: "t",
+    summary: "s",
+    workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+    changedFiles: [],
+  };
+  // `verification` carries 15 unknown keys after `events` carries `eventFindings` findings of one unknown key each, so
+  // the verification finding is the 1st to 10th finding (worded by the caller's `describe`) or the 11th or later (worded
+  // again from its keys and path when the listing reaches it).
+  const payload = (eventFindings: number) => ({
+    ...BASE,
+    events: Array.from({ length: eventFindings }, (_, index) => ({ type: "execution", summary: `e${index}`, junk: 1 })),
+    verification: {
+      status: "passed",
+      ...Object.fromEntries(Array.from({ length: 15 }, (_, index) => [`x${index}`, 1])),
+    },
+  });
+
+  it.each([0, 9, 10, 30])("says 'and 5 more' in MCP and REST wording with %i findings before it", (eventFindings) => {
+    for (const parse of [
+      (value: unknown) => parseMcpInput(finalizeSessionInputSchema, value),
+      (value: unknown) => safeParseStrict(finalizeSessionInputSchema, value),
+    ]) {
+      const parsed = parse(payload(eventFindings));
+      if (parsed.success) throw new Error("expected a rejection");
+      const message = flattenInputError(parsed.error).fieldErrors.verification?.join("\n") ?? "";
+      expect(message).toContain("in verification: ");
+      expect(message).toContain("and 5 more");
+    }
   });
 });

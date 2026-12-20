@@ -473,8 +473,9 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
   it("answers an unknown key with a response whose size in bytes does not depend on the key's length or content", async () => {
     const { client } = await connect();
     // Bound: one named key, the "and N more" count (17), the hints a table fixes (974), the accepted keys a schema
-    // fixes (the largest list is under 1,000 units) and fixed wording, in both channels, for at most 10 findings.
-    const BOUND = 10 * (QUOTED_KEY_BYTES + 2 * (17 + 974 + 1_000 + 200)) + 2_000;
+    // fixes (the largest list is under 1,000 units) and fixed wording, in both channels, for the one finding each
+    // call below sends.
+    const BOUND = QUOTED_KEY_BYTES + 2 * (17 + 974 + 1_000 + 200) + 2_000;
     // The five contents that make a unit cost the most or break a pair: a control character, a quote, a three-byte
     // character, an unpaired surrogate, and a surrogate pair cut by the 64-unit limit.
     const keyKinds: Record<string, (length: number) => string> = {
