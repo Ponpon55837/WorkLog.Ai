@@ -86,7 +86,7 @@ const STATE: Record<string, Record<string, string>> = {
     external_session_id: `'e' || ${I} || '§' || ?1`,
     work_summary_json: object(WORK_SUMMARY),
     verification_json: object(VERIFICATION),
-    commit_sha: `'c§' || ?1`,
+    commit_sha: `printf('%040x', ?1)`,
     git_branch: `'b§' || ?1`,
     agent_client: `'a§' || ?1`,
     agent_model: `'m§' || ?1`,
@@ -131,7 +131,7 @@ const NOT_EACH: Record<string, ["whole" | "adjacent" | "fixed", string]> = {
   ],
   "sessions.checkout": [
     "fixed",
-    "NULL in this world: no path of the product writes a source yet (#706 A3), and a read leaves the key out for NULL, so no answer carries it",
+    "set when the row is seeded (main or linked:w by the row's walk_seq): the observed Git's source is written by finalize only, never by a statement this world runs, so the answers carry it unchanged (#706 A3)",
   ],
   "sessions.changed_files_confirmed": ["fixed", "one value in this world; follow-up card"],
   "sessions.changed_files_json": [
@@ -184,6 +184,12 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
          .report.sessions[].id .report.sessions[].idempotencyKey .report.sessions[].projectId
          .sources[].evidence[].sessionId .sources[].session.id .sources[].session.idempotencyKey
          .sources[].session.projectId [].id [].idempotencyKey [].projectId`,
+      ],
+      // sessions.checkout: where the observed Git came from, set once and never moved by a statement of the product (NOT_EACH: fixed, #706 A3)
+      [
+        "fixed",
+        `.items[].checkout .report.completedWork[].checkout .report.sessions[].checkout
+         .sources[].session.checkout [].checkout`,
       ],
       // sessions.status and execution_status (NOT_EACH: fixed)
       [
@@ -307,6 +313,11 @@ function world() {
     } as never);
     if (result.outcome !== "finalized") throw new Error(result.outcome);
   }
+  // Sessions finalized in a checkout carry where their Git was observed; the seed names it, so that an answer's `checkout`
+  // is in the world the snapshot gate watches (a folder here is no repository, so finalize itself observes nothing).
+  const seeding = new DatabaseSync(path);
+  seeding.exec("UPDATE sessions SET checkout = CASE WHEN walk_seq % 2 = 0 THEN 'main' ELSE 'linked:w' END");
+  seeding.close();
   // Another connection that does not wait: its commit is refused at once while the answer's connection holds the write lock.
   const other = new DatabaseSync(path, { timeout: 0 });
   let commits = 0;
