@@ -1,5 +1,5 @@
 import { relative } from "node:path";
-import { CHANGED_FILE_SOURCES } from "@work-intelligence/core";
+import { CHANGED_FILE_SOURCES, type SessionCheckout } from "@work-intelligence/core";
 import type {
   ChangedFileChange,
   ChangedFileProvenance,
@@ -519,6 +519,14 @@ export function mergeChangedFiles(
   };
 }
 
+/**
+ * What a stored `checkout` reads as: the value itself (the column's CHECK holds its form), or `unknown` for NULL.
+ * @internal test-only (`toSession` is the reader)
+ */
+export function sessionCheckout(value: string | null | undefined): SessionCheckout {
+  return (value ?? "unknown") as SessionCheckout;
+}
+
 export function toSession(row: SessionRow): WorkSessionRecord {
   return {
     id: row.id,
@@ -538,6 +546,7 @@ export function toSession(row: SessionRow): WorkSessionRecord {
     updatedAt: row.updated_at ?? row.created_at,
     commitSha: row.commit_sha ?? undefined,
     gitBranch: row.git_branch ?? undefined,
+    checkout: sessionCheckout(row.checkout),
     changedFiles: parseChangedFiles(row.changed_files_json),
     changedFilesProvenance: parseJson<ChangedFileProvenance[]>(row.changed_files_provenance_json, []),
     changedFileChanges: parseJson<ChangedFileChange[]>(row.changed_file_changes_json, []),

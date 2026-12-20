@@ -42,16 +42,16 @@ function shortestOf(values: readonly string[]): string {
 }
 
 /**
- * The lightest Session digest: every free string empty, times at their one stored width, the shortest verification
- * status, no changed file, no open item and no optional field, with the project read once at the top.
+ * The lightest Session digest: every free string empty, its one time at its stored width (`updatedAt` is left out when it is `completedAt`), the shortest verification
+ * status, the shortest checkout (`main`), no changed file, no open item and no optional field, with the project read once at the top.
  * @internal test-only: exported for the test that holds the MCP's digest form to it.
  */
-export const LIGHTEST_SESSION_DIGEST: Omit<SessionDigest, "projectId" | "projectName"> = {
+export const LIGHTEST_SESSION_DIGEST: Omit<SessionDigest, "projectId" | "projectName" | "updatedAt"> = {
   id: "",
   title: "",
   summary: "",
   completedAt: INSTANT_LAYOUT,
-  updatedAt: INSTANT_LAYOUT,
+  checkout: "main",
   verificationStatus: shortestOf([...VERIFICATION_STATUSES, "not_supplied"]) as SessionDigest["verificationStatus"],
   changedFilesCount: 0,
   openItems: [],

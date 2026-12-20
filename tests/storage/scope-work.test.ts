@@ -603,7 +603,7 @@ const statementKey = (read: string, sql: string) => `${read} | ${sql}`;
 
 /** The columns a Session row maps, as every read of Sessions names them (#659 U1, projection). */
 const SESSION_COLUMNS_SQL =
-  "s.id, s.project_id, s.external_session_id, s.idempotency_key, s.title, s.summary, s.work_summary_json, s.status, s.execution_status, s.completed_at, s.created_at, s.commit_sha, s.git_branch, s.changed_files_json, s.changed_files_provenance_json, s.changed_file_changes_json, s.verification_json, s.voided_at, s.void_reason, s.started_at, s.updated_at, s.changed_files_confirmed, s.redaction_count, s.agent_client, s.agent_model";
+  "s.id, s.project_id, s.external_session_id, s.idempotency_key, s.title, s.summary, s.work_summary_json, s.status, s.execution_status, s.completed_at, s.created_at, s.commit_sha, s.git_branch, s.checkout, s.changed_files_json, s.changed_files_provenance_json, s.changed_file_changes_json, s.verification_json, s.voided_at, s.void_reason, s.started_at, s.updated_at, s.changed_files_confirmed, s.redaction_count, s.agent_client, s.agent_model";
 
 /** The cross-project Session walks, by normalized text. */
 const WALK = {
@@ -616,7 +616,7 @@ const WALK = {
   /** The Session list's cursor page. */
   LIST_CURSOR: normalized(
     `SELECT s.id, s.project_id, s.external_session_id, s.idempotency_key, s.title, s.summary,
-    s.work_summary_json, s.status, s.execution_status, s.completed_at, s.created_at, s.commit_sha, s.git_branch,
+    s.work_summary_json, s.status, s.execution_status, s.completed_at, s.created_at, s.commit_sha, s.git_branch, s.checkout,
     s.changed_files_json, s.changed_files_provenance_json, s.changed_file_changes_json, s.verification_json,
     s.voided_at, s.void_reason, s.started_at, s.updated_at, s.changed_files_confirmed, s.redaction_count,
     s.agent_client, s.agent_model, s.walk_seq FROM sessions s INDEXED BY idx_sessions_completed WHERE

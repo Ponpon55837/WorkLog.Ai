@@ -529,6 +529,8 @@ export interface WorkSessionRecord {
   updatedAt: string;
   commitSha?: string;
   gitBranch?: string;
+  /** Where `commitSha` and `gitBranch` were observed by the server; `unknown` when they are only what an Agent claimed or an older version stored. */
+  checkout: SessionCheckout;
   changedFiles: string[];
   changedFilesProvenance: ChangedFileProvenance[];
   changedFileChanges: ChangedFileChange[];
@@ -536,6 +538,9 @@ export interface WorkSessionRecord {
   /** Set when the Session was voided (recorded by mistake or as a test); voided Sessions are hidden by default. */
   voided?: VoidState;
 }
+
+/** `main`: the project's own checkout; `linked:<name>`: a linked worktree of it; `unknown`: no observed source. */
+export type SessionCheckout = "main" | "unknown" | `linked:${string}`;
 
 export interface VoidState {
   at: string;
@@ -2716,6 +2721,7 @@ export interface SessionDigest {
   completedAt: string;
   updatedAt: string;
   gitBranch?: string;
+  checkout: SessionCheckout;
   verificationStatus: ReportVerificationStatus;
   changedFilesCount: number;
   openItems: string[];

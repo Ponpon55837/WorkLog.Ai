@@ -20,6 +20,7 @@ const SESSION: Finalized["session"] = {
   updatedAt: "2026-06-01T09:00:00.000Z",
   commitSha: "0123456789abcdef0123456789abcdef01234567",
   gitBranch: "feature/fictional",
+  checkout: "unknown",
   changedFiles: ["src/ledger.ts"],
   changedFilesProvenance: [],
   changedFileChanges: [],

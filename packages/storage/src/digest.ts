@@ -24,6 +24,7 @@ export function toSessionDigest(session: WorkSessionRecord, openItems: readonly 
     completedAt: session.completedAt,
     updatedAt: session.updatedAt,
     ...(session.gitBranch ? { gitBranch: session.gitBranch } : {}),
+    checkout: session.checkout,
     verificationStatus: session.verification?.status ?? "not_supplied",
     changedFilesCount: session.changedFiles.length,
     openItems: openItems.slice(0, DIGEST_OPEN_ITEMS).map((item) => truncateText(item, DIGEST_ITEM_LENGTH)),

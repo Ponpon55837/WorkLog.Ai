@@ -73,6 +73,14 @@
       },
       "issue": "#659",
       "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
+    },
+    {
+      "to": {
+        "fixture": "ff23cfc96a164bc746502be24ea4b567",
+        "sessions": 5000
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getContext (large report source request)": [
@@ -131,6 +139,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 932755,
+        "result": "c9df6e0cc7607a87a064332b99c4c700"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "report fixed-source context page": [
@@ -212,6 +228,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 97919,
+        "result": "f2c23c98f90945b9cb42a952cf99b039"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "report Agent context budget": [
@@ -286,6 +310,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 386323
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "report Agent context later page": [
@@ -367,6 +398,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 97915
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getAttention (suppressed preferences)": [
@@ -396,6 +434,14 @@
       },
       "issue": "#659",
       "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
+    },
+    {
+      "to": {
+        "bytes": 926,
+        "result": "a12f85c8dac8f9a7e262442678e2b93e"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "exportReportPresentation (snapshot and Markdown)": [
@@ -526,6 +572,14 @@
       },
       "issue": "#659",
       "reason": "migration 67 adds sessions.change_seq; every applied migration reads the logical clock once, so the timestamps that sourceRevision and session.revision hash move by 1 ms. With applied_at fixed in both copies all 208 answers of 104 cases are byte-identical"
+    },
+    {
+      "to": {
+        "bytes": 536882,
+        "result": "dd7f6f41a7b8b6163702edd8a8c1dc67"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": [
@@ -588,6 +642,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 1999986
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getSessionDetail (200 architecture nodes)": [
@@ -634,6 +695,14 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 24228,
+        "result": "27bbaa459c1a23cd23732cf8bbe3908c"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getSessionDetailForAgent (full + revision, 200 nodes)": [
@@ -687,6 +756,14 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 24986,
+        "result": "25703aa8738c282495bc7b2b3830513d"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": [
@@ -740,6 +817,14 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 24986,
+        "result": "1d181616a5a1a3f067c783b3f9ebb4ed"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getSessionProjection (completion, 200 nodes omitted)": [
@@ -793,6 +878,14 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 24943,
+        "result": "2072e5222310562826a75e96b9d3cad9"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getSessionProjection (handoff, 200 nodes omitted)": [
@@ -846,6 +939,14 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 24957,
+        "result": "c5c6b0dbcf095ebe9458064a6c31e0b8"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getSessionProjection (selected native source)": [
@@ -899,6 +1000,14 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 48405,
+        "result": "a18ed7efcadf604d5c1f8eb6a9820087"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listSessionsPage (default)": [
@@ -929,6 +1038,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "27b5ce6a19e7dd61883de463136da350"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listSessionsPage (page 50)": [
@@ -959,6 +1075,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "e83faeaf43e44c1c66ce43515c733b02"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listSessionsPage (date range)": [
@@ -989,6 +1112,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "8781310c8503b0d93477f7a57774f763"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listSessionsPage (project + range)": [
@@ -1019,6 +1149,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "d5beaaa710a53625ebdc0fcf934dd6f1"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listSessionsPage (query)": [
@@ -1049,6 +1186,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "b3f394c22d1ad4655c67f1a127c5079b"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listSessionsPage (query, no match)": [
@@ -1095,6 +1239,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "ea28324fcc0a2b200c2e7bab65e3606b"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listSessionsForAgent (commitSha prefix)": [
@@ -1157,6 +1308,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "8bbdc39533c79f2d584500e33df28994"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getReport week": [
@@ -1194,6 +1352,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "c45ae2f4c3ecf9825230a9eb5ba9564b"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getReport (in-progress verification)": [
@@ -1231,6 +1396,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 60247,
+        "result": "5699077b70456c5b1f87aafa1e39cae7"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getReport month": [
@@ -1268,6 +1441,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "7444c609d6d30b616763104bb60114e5"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getReport year": [
@@ -1305,6 +1485,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "result": "b16ee45147e784cb3155c2f2d89264e1"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getContext": [
@@ -1364,6 +1551,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 593293,
+        "result": "7d004395cde376a17ac85e1ca8ff2ed5"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "metadata follow-up counts": [
@@ -1447,6 +1642,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 341201
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getContext with knowledge backlog (cold token)": [
@@ -1520,6 +1722,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 932755,
+        "result": "9f6ba4a102558b1882d69a8f1abc2eca"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getContext with knowledge backlog (warm token)": [
@@ -1585,6 +1795,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 932755,
+        "result": "9f6ba4a102558b1882d69a8f1abc2eca"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getContext (project with pages)": [
@@ -1643,6 +1861,14 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 932755,
+        "result": "c9df6e0cc7607a87a064332b99c4c700"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getContext (related pending items)": [
@@ -1723,6 +1949,13 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 2319982
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -1788,6 +2021,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 2200066
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -1911,6 +2151,13 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 1967087
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -1991,6 +2238,13 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 2311319
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -2051,6 +2305,14 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 305781,
+        "result": "cc6b4a24b177e6bf24f3beb784b8b594"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -2096,6 +2358,14 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 606171,
+        "result": "c6670d3db56a035d33018874dbc80384"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -2158,6 +2428,14 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 305332,
+        "result": "80fc2b197fddcc80da3e3e7ee9421d34"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -2196,6 +2474,14 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "bytes": 305452,
+        "result": "207309ca4c0c0438f34981339727391e"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -2263,6 +2549,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 181224
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getKnowledgePageContext (review-only)": [
@@ -2285,6 +2578,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 199408
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getKnowledgePageContext (not_found diagnostics)": [
@@ -2316,6 +2616,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 409
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listSessionDecisions (pending)": [
@@ -2374,6 +2681,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 5581
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listOutstandingItems (source date range)": [
@@ -2411,6 +2725,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 5583
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listOutstandingCleanupRequests (page 5)": [
@@ -2433,6 +2754,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 1304
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listOutstandingCleanupProposals (page 100)": [
@@ -2455,6 +2783,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 103230
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "search": [
@@ -2491,6 +2826,13 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "result": "2cce53bf23d76342c546784332d5df14"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "recall (month range)": [
@@ -2571,6 +2913,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 834709
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "recall (paths, appliesTo)": [
@@ -2607,6 +2956,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 683223
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "recall (paths, appliesTo, after a write)": [
@@ -2889,6 +3245,15 @@
       },
       "issue": "#675",
       "reason": "Session responses carry writeRevision, the version a private-block selection is checked against; the recall evaluator opens a new connection per call, so that connection reads the database identity once more (cold gate K <= N holds)"
+    },
+    {
+      "to": {
+        "rows": 32768,
+        "bytes": 2362901,
+        "vmSteps": 3435079
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -2925,6 +3290,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 345607
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "searchKnowledgeForAgent (relaxed fallback)": [
@@ -2970,6 +3342,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 636368
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "matchingProjects (unregistered subfolder)": [
@@ -3202,6 +3581,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 3420
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getTimeline (month)": [
@@ -3386,6 +3772,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "bytes": 36838
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "appliesTo glob (star-heavy pattern, 500-char paths)": [
@@ -3537,6 +3930,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "bytes": 154393
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "agentReview (200 possibly stale Knowledge: snapshot, first context page)": [
@@ -3636,6 +4036,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 385541
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": [
@@ -3674,6 +4081,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 135940
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "listAgentReviewedKnowledge (200 standing verdicts)": [
@@ -3712,6 +4126,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 135176
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)": [
@@ -3748,6 +4169,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 1517214
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)": [
@@ -3786,6 +4214,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "bytes": 15489
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "knowledgeToReview (200 candidates, 5,000 later Sessions)": [
@@ -3881,6 +4316,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 10689021
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth)": [
@@ -3910,6 +4352,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 426364
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write)": [
@@ -3960,6 +4409,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 10347170
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)": [
@@ -3989,6 +4445,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "bytes": 2003850
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "summarizeAgentReads (5,000 rows)": [
@@ -4091,6 +4554,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 2633
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)": [
@@ -4163,6 +4633,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "bytes": 15660
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out)": [
@@ -4265,6 +4742,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "bytes": 79234
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ],
   "getGraph (default 180 nodes)": [
@@ -5134,6 +5618,15 @@
       },
       "issue": "#659",
       "reason": "The first page of work_list_sessions across projects, as the MCP reads it: the limit L (131), a Session weighed as its digest without open items, exact with the page's open items read once, frame 0; the weight holds the project's name, so each project of the rows weighed is read once (#659 U1, G1 and G2); measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "rows": 71,
+        "bytes": 38386,
+        "result": "20c9c4cfdf14795b7b69b82a027b82c5"
+      },
+      "issue": "#706",
+      "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
     }
   ]
 }

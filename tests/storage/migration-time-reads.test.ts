@@ -44,7 +44,7 @@ describe("the reads an upgrade makes before its schema is whole", () => {
   // The real 1.7.28 file: an open cleanup request whose snapshot fingerprints migration 57 has to carry.
   it("name no Session column a later migration adds, upgrading the schema 46 sample of 1.7.28", () => {
     const copy = copyOf17Database();
-    later.column = "checkout";
+    later.column = "column_of_a_later_migration";
     const store = new WorkIntelligenceStore(copy.databasePath, { backup: { directory: join(copy.directory, "b") } });
     later.column = undefined;
     stores.push(store);

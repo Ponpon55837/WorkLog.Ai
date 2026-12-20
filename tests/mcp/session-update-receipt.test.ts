@@ -30,6 +30,7 @@ const SESSION: Session = {
   completedAt: "2026-06-01T09:00:00.000Z",
   createdAt: "2026-06-01T09:00:00.000Z",
   updatedAt: "2026-06-02T09:00:00.000Z",
+  checkout: "unknown",
   changedFiles: ["src/ledger.ts", "src/panel.ts"],
   changedFilesProvenance: [],
   changedFileChanges: [],

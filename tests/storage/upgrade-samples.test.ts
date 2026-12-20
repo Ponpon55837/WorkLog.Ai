@@ -271,6 +271,21 @@ describe("upgrading committed samples", () => {
         }
       });
 
+      // Migration 68 (#706), on the data of a release that never had it: no Session has a source, no project follows
+      // worktrees, the root-change trigger is there, and every older commit is still the claim it was.
+      withDatabase(location.databasePath, (db) => {
+        const count = (sql: string) => (db.prepare(sql).get() as { count: number }).count;
+        expect(count("SELECT COUNT(*) AS count FROM sessions WHERE checkout IS NOT NULL")).toBe(0);
+        expect(count("SELECT COUNT(*) AS count FROM sessions")).toBeGreaterThan(0);
+        expect(count("SELECT COUNT(*) AS count FROM projects WHERE follow_worktrees <> 0")).toBe(0);
+        expect(count("SELECT COUNT(*) AS count FROM projects")).toBeGreaterThan(0);
+        expect(
+          count(
+            "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_projects_follow_root'",
+          ),
+        ).toBe(1);
+      });
+
       const found = hits as Array<{ session: { id: string } }>;
       expect(new Set(found.map((hit) => hit.session.id)).size).toBe(SEEDED_SESSIONS);
       if (fixture.containsPrivateBlockRedactions) {

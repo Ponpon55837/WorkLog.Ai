@@ -2127,6 +2127,44 @@ const MIGRATIONS: SchemaMigration[] = [
       DROP TRIGGER trg_data_revision_void_audit_delete;
       ${voidAuditStampTriggersSql()}`,
   },
+  {
+    version: 68,
+    name: "session-checkout",
+    // Where a Session's Git facts were observed (#706, rule I_src): `sessions.checkout` is NULL (no source: the commit
+    // and the branch are what an Agent claimed, or what an older version stored), `'main'` (the project's own checkout)
+    // or `'linked:<name>'` (a linked worktree of it, the name one path segment). The column CHECK holds the half of
+    // I_src a database can: a Session with a source holds a complete lower-case commit id or none. Existing rows keep
+    // NULL, so every older commit stays the claim it was; no value is rewritten and `change_seq` does not move
+    // (`ADD COLUMN` fires no UPDATE trigger).
+    //
+    // `projects.follow_worktrees` is the user's grant that a linked worktree's work is recorded in the project (0 or 1).
+    // It is local: an export does not carry it and an import does not write it. A grant belongs to a (project, root)
+    // pair, so a changed root ends it, and the trigger below holds that for every writer, including a restore that
+    // writes raw SQL into a database of any schema: the rule travels with the column.
+    //
+    // `sessions` gains a business column, so its guard (a stamp is written alone) is generated again from the table as
+    // it is: the columns it names are `table_info` after the `before` step, which runs in the same transaction, so the
+    // list is computed and no column can be named twice.
+    before: (db) => {
+      db.exec(`ALTER TABLE sessions ADD COLUMN checkout TEXT CHECK (
+        checkout IS NULL OR (
+          (checkout = 'main'
+           OR (substr(checkout, 1, 7) = 'linked:' AND length(checkout) BETWEEN 8 AND 262
+               AND instr(checkout, '/') = 0 AND instr(checkout, char(92)) = 0))
+          AND (commit_sha IS NULL
+               OR (length(commit_sha) IN (40, 64) AND commit_sha NOT GLOB '*[^0-9a-f]*'))
+        ));
+        ALTER TABLE projects ADD COLUMN follow_worktrees INTEGER NOT NULL DEFAULT 0
+          CHECK (follow_worktrees IN (0, 1));`);
+    },
+    sql: (
+      db,
+    ) => `${stampedTableSql(db, { table: "sessions", stamps: ["walk_seq", "change_seq"], previous: ["walk_seq", "change_seq"] })}
+      CREATE TRIGGER trg_projects_follow_root AFTER UPDATE OF root_path ON projects
+        WHEN NEW.root_path IS NOT OLD.root_path AND NEW.follow_worktrees <> 0 BEGIN
+        UPDATE projects SET follow_worktrees = 0 WHERE id = NEW.id;
+      END;`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

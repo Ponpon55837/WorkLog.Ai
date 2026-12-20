@@ -28,7 +28,10 @@ function schema66(): DatabaseSync {
   db.exec(DATABASE_SCHEMA);
   db.exec(`CREATE TABLE schema_migrations (
     version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL
-  ); INSERT INTO schema_migrations VALUES (67, 'held back', '')`);
+  ); INSERT INTO schema_migrations VALUES (67, 'held back', '');
+  -- Migration 68 adds a business column to \`sessions\` and generates its guard again; it is marked applied so that this
+  -- file keeps testing 67 alone (68 has its own test, checkout-migration.test.ts, on a real 67).
+  INSERT INTO schema_migrations VALUES (68, 'session-checkout', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
@@ -196,10 +199,13 @@ describe("undoing migration 67", () => {
     initializeWorkIntelligenceDatabase(undone, ":memory:");
     seedSessionStampWorld(undone);
     undone.exec("UPDATE sessions SET title = 'Edited' WHERE id = 's2'");
-    const sessions = rowsOf(undone, "SELECT * FROM sessions ORDER BY id").map(({ change_seq, ...row }) => {
-      expect(change_seq).toBeTypeOf("number");
-      return row;
-    });
+    const sessions = rowsOf(undone, "SELECT * FROM sessions ORDER BY id").map(
+      ({ change_seq, checkout: _checkout, ...row }) => {
+        // `checkout` is migration 68's column: the rewind to 66 takes it away too, so the rows are compared without it.
+        expect(change_seq).toBeTypeOf("number");
+        return row;
+      },
+    );
     undoMigrationsAfter(undone, 66);
 
     const wanted = schemaOf(real);

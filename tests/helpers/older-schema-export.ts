@@ -1,0 +1,29 @@
+import type { DatabaseSync } from "node:sqlite";
+import { PROJECT_DATA_EXPORT_COLUMNS, PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
+
+/**
+ * Runs `read` with the export column lists cut to the columns `db` has, as the exporter of the release that wrote
+ * such a database named them. A test that rewinds a database to an older schema and then exports it would otherwise
+ * name a column the schema does not have yet; the product exporter is not changed, since no release exports before its
+ * own migrations. The lists are put back afterwards, and a file written this way has no such column, as a real older
+ * file has none (an import then reads its default).
+ */
+export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
+  const lists = PROJECT_DATA_EXPORT_COLUMNS as unknown as Record<string, string[]>;
+  const original = new Map<string, string[]>();
+  for (const table of PROJECT_DATA_TABLES) {
+    const present = new Set(
+      (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(({ name }) => name),
+    );
+    const kept = lists[table]!.filter((column) => present.has(column));
+    if (kept.length !== lists[table]!.length) {
+      original.set(table, lists[table]!);
+      lists[table] = kept;
+    }
+  }
+  try {
+    return read();
+  } finally {
+    for (const [table, columns] of original) lists[table] = columns;
+  }
+}

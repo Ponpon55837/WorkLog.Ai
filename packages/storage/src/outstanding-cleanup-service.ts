@@ -178,6 +178,7 @@ const SOURCE_COLUMNS = [
   "updated_at",
   "commit_sha",
   "git_branch",
+  "checkout",
   "changed_files_json",
   "changed_files_confirmed",
   "changed_files_provenance_json",
@@ -266,14 +267,23 @@ const FINGERPRINT_COLUMNS = [
   "voided_at",
 ] as const satisfies readonly (keyof SessionRow)[];
 
-type FingerprintColumn = (typeof FINGERPRINT_COLUMNS)[number];
+/**
+ * The column the fingerprint adds after those, only for a row that holds a value in it (migration 68): where the commit
+ * and the branch were observed is part of what a reviewer saw. A row without one hashes the array it always did, so no
+ * snapshot taken before the column is stale for it; the same row with its checkout changed hashes a longer array.
+ */
+const FINGERPRINT_TAIL_COLUMN = "checkout" as const satisfies keyof SessionRow;
 
-function sessionFingerprint(row: Pick<SessionRow, FingerprintColumn>): string {
+type FingerprintColumn = (typeof FINGERPRINT_COLUMNS)[number] | typeof FINGERPRINT_TAIL_COLUMN;
+
+function sessionFingerprint(row: Pick<SessionRow, (typeof FINGERPRINT_COLUMNS)[number] | "checkout">): string {
+  const checkout = row[FINGERPRINT_TAIL_COLUMN];
   return createHash("sha256")
     .update(
-      JSON.stringify(
-        FINGERPRINT_COLUMNS.map((column) => row[column] ?? (column === "changed_files_confirmed" ? 0 : null)),
-      ),
+      JSON.stringify([
+        ...FINGERPRINT_COLUMNS.map((column) => row[column] ?? (column === "changed_files_confirmed" ? 0 : null)),
+        ...(checkout === null || checkout === undefined ? [] : [checkout]),
+      ]),
     )
     .digest("hex");
 }
@@ -286,7 +296,8 @@ export function openSnapshotFingerprints(db: DatabaseSync): Map<string, { stored
   // The columns of the fingerprint this database has, not the latest schema's Session columns: the read runs inside
   // migration 57, on schema 56, and after it on every later one the upgrade has reached.
   const present = existingColumns(db, "sessions");
-  const columns = FINGERPRINT_COLUMNS.filter((column) => present.has(column))
+  const columns = [...FINGERPRINT_COLUMNS, FINGERPRINT_TAIL_COLUMN]
+    .filter((column) => present.has(column))
     .map((column) => `s.${column}`)
     .join(", ");
   const rows = db

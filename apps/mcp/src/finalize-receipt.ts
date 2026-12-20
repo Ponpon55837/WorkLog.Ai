@@ -127,18 +127,18 @@ const COUNT_MEANINGS = {
 type CountKey = keyof typeof COUNT_MEANINGS;
 const COUNT_KEYS = Object.keys(COUNT_MEANINGS) as CountKey[];
 
+/** What to do about a `git.commitSha` the server could not resolve: one text for the three codes, which name why. */
+const COMMIT_ACTION = "git.commitSha did not name one commit here: send the full id or omit it";
+
 /** A rejected request wrote nothing: what to change before sending it again with the same idempotencyKey. */
 const REJECTION_ACTIONS = {
-  both_lists: "an id is in both resolvedOutstandingItemIds and supersededOutstandingItemIds: keep it in one",
-  superseded_without_next_steps:
-    "supersededOutstandingItemIds needs replacing steps: write workSummary.nextSteps or drop the ids",
-  knowledge_applied_and_contradicted:
-    "an id is in both appliedKnowledgeIds and contradictedKnowledgeIds: keep it in one",
-  started_after_completed: "startedAt is after completedAt: send an earlier startedAt or omit it",
-  commit_ambiguous: "git.commitSha is a prefix of more than one object: send the full id (git rev-parse HEAD)",
-  commit_not_found: "git.commitSha is not a commit here: send the full commit id or omit git.commitSha",
-  commit_unresolvable:
-    "git.commitSha is a prefix and the folder cannot resolve it (not a checkout, or git failed): send the full id",
+  both_lists: "an id is in both outstanding-item lists: keep it in one",
+  superseded_without_next_steps: "superseded ids need workSummary.nextSteps: write them or drop the ids",
+  knowledge_applied_and_contradicted: "an id is in both Knowledge lists (applied, contradicted): keep it in one",
+  started_after_completed: "startedAt is after completedAt: fix or omit it",
+  commit_ambiguous: COMMIT_ACTION,
+  commit_not_found: COMMIT_ACTION,
+  commit_unresolvable: COMMIT_ACTION,
 } as const satisfies Record<FinalizeRejectionCode, string>;
 const REJECTION_CODES = Object.keys(REJECTION_ACTIONS) as FinalizeRejectionCode[];
 /** Why a private selection was refused (the private-content guide says what each asks for): the write stored nothing. */
@@ -313,7 +313,9 @@ export const FINALIZE_RECEIPT_GUIDE = [
   "Receipt `counts` (when above 0):",
   ...COUNT_KEYS.map((key) => `- ${key}: ${COUNT_MEANINGS[key]}`),
   "A `rejected` code (nothing was written; fix, then resend with the same idempotencyKey):",
-  ...REJECTION_CODES.map((code) => `- ${code}: ${REJECTION_ACTIONS[code]}`),
+  ...[...new Set(REJECTION_CODES.map((code) => REJECTION_ACTIONS[code]))].map(
+    (action) => `- ${REJECTION_CODES.filter((code) => REJECTION_ACTIONS[code] === action).join(", ")}: ${action}`,
+  ),
   "An `unresolved` item code:",
   ...UNRESOLVED_CODE_LIST.map((code) => `- ${code}: ${UNRESOLVED_ACTIONS[code]}`),
 ].join("\n");

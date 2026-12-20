@@ -13,6 +13,7 @@ import { applySchemaMigrations } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough } from "../helpers/import-paths.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { withExportColumnsOf } from "../helpers/older-schema-export.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
 
@@ -178,7 +179,8 @@ describe("importing project data with cross-project references", () => {
     db.exec("PRAGMA foreign_keys = OFF");
     db.prepare("UPDATE knowledge SET session_id = 'no-such-session' WHERE id = ?").run(String(beta.id));
     db.exec("PRAGMA foreign_keys = ON");
-    const file = store.exportProjectData({ type: "all" });
+    // The file the release of schema 59 wrote: its exporter named the columns that schema had.
+    const file = withExportColumnsOf(db, () => store.exportProjectData({ type: "all" }));
     const upgrade = () => {
       db.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(db, { timeHashes: null });
@@ -251,8 +253,10 @@ describe("importing project data with cross-project references", () => {
       "UPDATE knowledge SET last_confirmed_session_id = 'no-such-session', last_confirmed_at = ? WHERE id = ?",
     ).run(at, String(beta.id));
     db.exec("PRAGMA foreign_keys = ON");
-    const file = store.exportProjectData({ type: "all" });
-    const alphaFile = store.exportProjectData({ type: "project", projectId: projectIds[0] });
+    const file = withExportColumnsOf(db, () => store.exportProjectData({ type: "all" }));
+    const alphaFile = withExportColumnsOf(db, () =>
+      store.exportProjectData({ type: "project", projectId: projectIds[0] }),
+    );
     const cleared = [String(replaced.id), String(beta.id)];
 
     // (a) The 1.7.x file into a new database: everything imports, both citations and their times are gone.
@@ -366,8 +370,10 @@ describe("importing project data with cross-project references", () => {
         destination.importProjectData(input);
         return ruleRows(destination.exportProjectData({ type: "all" }).tables.knowledge);
       });
-    const all = store.exportProjectData({ type: "all" });
-    const perProject = projectIds.map((projectId) => store.exportProjectData({ type: "project", projectId }));
+    const all = withExportColumnsOf(db, () => store.exportProjectData({ type: "all" }));
+    const perProject = projectIds.map((projectId) =>
+      withExportColumnsOf(db, () => store.exportProjectData({ type: "project", projectId })),
+    );
     const removedIn = (projectId: string) =>
       Object.keys(expected).filter(
         (id) =>
@@ -451,7 +457,9 @@ describe("importing project data with cross-project references", () => {
 
   it("imports a 1.4-1.7.x single-project file whose Knowledge cites another project's Session the same way", () => {
     const { store, projectIds, cleared } = legacyWorld();
-    const file = store.exportProjectData({ type: "project", projectId: projectIds[0] });
+    const file = withExportColumnsOf(store.databaseHandle, () =>
+      store.exportProjectData({ type: "project", projectId: projectIds[0] }),
+    );
     const destination = openStore(":memory:");
     const preview = destination.previewProjectDataImport({ bundle: file });
     expect(total(preview.conflicts)).toBe(0);

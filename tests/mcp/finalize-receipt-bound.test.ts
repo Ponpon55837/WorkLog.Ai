@@ -583,16 +583,37 @@ describe("the real MCP exit", () => {
     expect(replayed.text.session).not.toHaveProperty("commitSha");
   });
 
-  it("an abbreviated or non-object-id commitSha the record holds is not shown", async () => {
-    const { finalize, request } = await connect();
+  it("an abbreviated or non-object-id commitSha the record holds is not shown, and a write of one is refused", async () => {
+    const { store, finalize, request } = await connect();
+    // Contract change (#706): a prefix is resolved when it is written, and this folder is not a checkout, so a write
+    // of one is `rejected` (the receipt names the code and the field). A record can still hold an abbreviation, from
+    // before or from an import: it is made so here, and its replay must not show it.
     for (const [key, commitSha] of [
       ["receipt-short-7", "abc1234"],
       ["receipt-short-8", "abc12345"],
-      ["receipt-full", "a".repeat(40)],
     ] as const) {
       const { text } = await finalize(`commitSha ${commitSha}`, request({ idempotencyKey: key, git: { commitSha } }));
-      const shown = (text.session as { commitSha?: string }).commitSha;
-      expect(shown, commitSha).toBe(commitSha.length === 40 ? commitSha : undefined);
+      expect(text, commitSha).toMatchObject({
+        outcome: "rejected",
+        code: "commit_unresolvable",
+        field: "git.commitSha",
+      });
+    }
+    const full = "a".repeat(40);
+    const { text } = await finalize(
+      "commitSha full",
+      request({ idempotencyKey: "receipt-full", git: { commitSha: full } }),
+    );
+    expect((text.session as { commitSha?: string }).commitSha).toBe(full);
+    for (const held of ["abc1234", "abc12345", "Not-A-Sha"]) {
+      store.databaseHandle
+        .prepare("UPDATE sessions SET commit_sha = ? WHERE idempotency_key = 'receipt-full'")
+        .run(held);
+      const replay = await finalize(
+        `replay with the record holding ${held}`,
+        request({ idempotencyKey: "receipt-full", git: { commitSha: full } }),
+      );
+      expect(replay.text.session, held).not.toHaveProperty("commitSha");
     }
   });
 

@@ -79,6 +79,26 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 68) {
+    // The guard names every business column, `checkout` included, and SQLite refuses to drop a column a trigger still
+    // names. So the guard goes first, a same-named empty one stands in for the generator's own first DROP, and the
+    // generator then writes the guard again from the table without the column (its lists unchanged: the stamps are the same).
+    db.exec(`DROP TRIGGER trg_projects_follow_root;
+    DROP TRIGGER trg_stamp_sessions_alone;
+    ALTER TABLE sessions DROP COLUMN checkout;
+    ALTER TABLE projects DROP COLUMN follow_worktrees;
+    CREATE TRIGGER trg_stamp_sessions_alone BEFORE UPDATE OF walk_seq ON sessions BEGIN SELECT 1; END;`);
+    // The generator reads the table when it is called, so it is called after the column is gone.
+    db.exec(
+      stampedTableSql(db, {
+        table: "sessions",
+        stamps: ["walk_seq", "change_seq"],
+        previous: ["walk_seq", "change_seq"],
+      }),
+    );
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   const sql = schemaMigrationSql(version, db);
   if (!sql) throw new RangeError(`Unknown schema migration: ${version}`);
   if (version === 56) {

@@ -201,6 +201,11 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (67, 'session-change-seq', 'fixture')",
   ).run();
+  // Migration 68 adds `sessions.checkout` and `projects.follow_worktrees` and generates the Session guard again from the
+  // table, which these partial fixtures lack the triggers of; checkout-migration.test.ts covers it on a real 67.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (68, 'session-checkout', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

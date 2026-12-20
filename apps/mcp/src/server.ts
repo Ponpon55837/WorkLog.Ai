@@ -299,14 +299,20 @@ export function agentOutstandingItem(item: OutstandingItem, projectAtTop: boolea
   return projectAtTop ? withoutProjectFields(bounded) : bounded;
 }
 
-type AgentSessionDigest = SessionDigest | Omit<SessionDigest, "projectId" | "projectName">;
+/** A digest's `updatedAt` is left out when it is its `completedAt`: the one time is said once (the Session was not edited after it). */
+type SessionDigestForAgent = Omit<SessionDigest, "updatedAt"> & { updatedAt?: string };
+type AgentSessionDigest = SessionDigestForAgent | Omit<SessionDigestForAgent, "projectId" | "projectName">;
 
 /**
- * A Session digest as the Agent reads it: without the project fields when the read names its project once at the top.
+ * A Session digest as the Agent reads it: without the project fields when the read names its project once at the top,
+ * and without `updatedAt` when it equals `completedAt` (#706: the room each row's `checkout` takes comes from the field
+ * that repeats it; a reader takes an absent `updatedAt` as `completedAt`).
  * @internal test-only: exported for the test that holds it to the lightest digest `limit` is derived from.
  */
-export function agentSessionDigest(digest: SessionDigest, projectAtTop: boolean): AgentSessionDigest {
-  return projectAtTop ? withoutProjectFields(digest) : digest;
+export function agentSessionDigest(digest: SessionDigestForAgent, projectAtTop: boolean): AgentSessionDigest {
+  const { updatedAt, ...rest } = digest;
+  const form = updatedAt !== undefined && updatedAt !== digest.completedAt ? { ...rest, updatedAt } : rest;
+  return projectAtTop ? withoutProjectFields(form) : form;
 }
 
 /** The answer of `work_list_sessions`, and with no items its frame F (`answerFrameLength`). */

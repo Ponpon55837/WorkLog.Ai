@@ -76,6 +76,8 @@ export type SessionRow = {
   created_at: string;
   commit_sha: string | null;
   git_branch: string | null;
+  /** Where `commit_sha` and `git_branch` were observed (migration 68): NULL, `main` or `linked:<name>`. */
+  checkout?: string | null;
   changed_files_json: string;
   changed_files_confirmed?: number;
   redaction_count?: number;
@@ -105,6 +107,7 @@ const SESSION_COLUMNS = [
   "created_at",
   "commit_sha",
   "git_branch",
+  "checkout",
   "changed_files_json",
   "changed_files_provenance_json",
   "changed_file_changes_json",

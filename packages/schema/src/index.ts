@@ -330,14 +330,7 @@ const gitSchema = z.object({
     .max(MAX_BRANCH_LENGTH)
     .refine(isValidBranchName, "branch must be a branch name Git accepts; leave it out when HEAD is detached.")
     .optional(),
-  commitSha: z
-    .string()
-    .trim()
-    .regex(COMMIT_PREFIX_PATTERN, COMMIT_PREFIX_MESSAGE)
-    .describe(
-      "A full commit id, or an unambiguous prefix of at least 7 hex characters that the server resolves in the project folder. Leave it out to let the server record HEAD.",
-    )
-    .optional(),
+  commitSha: z.string().trim().regex(COMMIT_PREFIX_PATTERN, COMMIT_PREFIX_MESSAGE).optional(),
   dirty: z.boolean().optional(),
 });
 
@@ -2598,6 +2591,8 @@ export const projectDataColumnDefaults: Partial<
     agent_client: null,
     agent_model: null,
     content_updated_at: null,
+    // A file from before the column holds no source: its commit stays the claim it was.
+    checkout: null,
   },
   // Rows reviewed before Agent review existed carry no attribution and read as reviewed by the user.
   session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null, retired_at: null },
