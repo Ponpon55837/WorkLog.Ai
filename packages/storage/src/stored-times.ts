@@ -309,18 +309,26 @@ export function storedTimeRepairGuidance(findings: readonly StoredTimeFinding[],
   ];
 }
 
-/** The upgrade met stored times it cannot keep; it changed nothing and wrote no backup. `findings` names each one. */
+/**
+ * The upgrade met stored times it cannot keep; it changed nothing and wrote no backup. `findings` names each one.
+ *
+ * Two readers, two texts. `message` is the whole report for the terminal: the title, each value on its line, and the
+ * repair commands. `summary` is what a remote reader gets (the MCP process, whose every answer repeats it): the title
+ * with the number of values and one fixed pointer to the command that lists them. Its size is the two fixed texts and
+ * the digits of the count, whatever the values are.
+ */
 export class StoredTimesNeedReadingError extends Error {
+  public readonly summary: string;
+
   public constructor(public readonly findings: readonly StoredTimeFinding[]) {
     const values = findings.reduce((total, finding) => total + finding.count, 0);
-    super(
-      [
-        `The database upgrade stopped before changing anything or writing a backup: ${values} stored time value(s) are not valid times for this version.`,
-        ...findings.map(storedTimeFindingLine),
-        ...storedTimeRepairGuidance(findings),
-      ].join("\n"),
-    );
+    const title = `The database upgrade stopped before changing anything or writing a backup: ${values} stored time value(s) are not valid times for this version.`;
+    super([title, ...findings.map(storedTimeFindingLine), ...storedTimeRepairGuidance(findings)].join("\n"));
     this.name = "StoredTimesNeedReadingError";
+    this.summary = [
+      title,
+      `Ask the user to run ${commandName("db:repair-instants")} in a terminal with no arguments: it lists every such value and the command that repairs it. Then start Work Intelligence again.`,
+    ].join("\n");
   }
 }
 

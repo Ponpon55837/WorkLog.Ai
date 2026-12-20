@@ -121,7 +121,12 @@ export {
   type StoredTimeReadingWarning,
   type StoredTimeRepairResult,
 } from "./database-maintenance.js";
-export { storedTimeRepairGuidance, timeColumnCopyFollowSql, timeColumnCopyMismatchSql } from "./stored-times.js";
+export {
+  storedTimeRepairGuidance,
+  StoredTimesNeedReadingError,
+  timeColumnCopyFollowSql,
+  timeColumnCopyMismatchSql,
+} from "./stored-times.js";
 export {
   extractAgentReadRecords,
   AGENT_READ_AUDIT_MAX_AGE_DAYS,

@@ -1,4 +1,9 @@
-import { DatabaseInitializationError, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import { boundedMessage } from "@work-intelligence/core";
+import {
+  DatabaseInitializationError,
+  StoredTimesNeedReadingError,
+  type WorkIntelligenceStore,
+} from "@work-intelligence/storage";
 
 export interface McpStartupFailure {
   code: string;
@@ -28,10 +33,16 @@ const UNOPENABLE_DATABASE: McpStartupFailure = {
   message: "Work Intelligence 資料庫無法開啟，請檢查資料庫檔案、目錄與權限。",
 };
 
+/**
+ * What the Agent is told of a failed start, in every instructions text and tool answer. The stored times an upgrade
+ * cannot keep arrive as a count and a pointer to the terminal command that lists them (`summary`); any other message
+ * passes `boundedMessage`, so the size never follows what the database holds.
+ */
 function classifyStartupFailure(error: unknown): McpStartupFailure {
-  return error instanceof DatabaseInitializationError
-    ? { code: error.code, message: error.message }
-    : UNOPENABLE_DATABASE;
+  if (!(error instanceof DatabaseInitializationError)) return UNOPENABLE_DATABASE;
+  const message =
+    error.cause instanceof StoredTimesNeedReadingError ? error.cause.summary : boundedMessage(error.message);
+  return { code: error.code, message };
 }
 
 export function isTransientStartupFailure(failure: McpStartupFailure): boolean {
