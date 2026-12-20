@@ -125,10 +125,11 @@ describe("importing a file with the column", () => {
     expect(stored.get("imported-bad-commit")).toMatchObject({ commit_sha: null, checkout: null });
     expect(stored.get("imported-bad-branch")).toMatchObject({ git_branch: null });
     expect(stored.get("imported-upper-oid")).toMatchObject({ commit_sha: OID, checkout: "main" });
-    // The project row came from the file and does not carry the grant: the machine's own value stays.
+    // The project row came from the file and does not carry the grant: the machine's own value stays. Read by id: the
+    // stored root is the real path, which differs from the temporary path on Windows (8.3 short names).
     const follow = handle(target.store)
-      .prepare("SELECT follow_worktrees AS f FROM projects WHERE root_path = ?")
-      .get(target.root) as { f: number } | undefined;
+      .prepare("SELECT follow_worktrees AS f FROM projects WHERE id = ?")
+      .get(target.project.id) as { f: number } | undefined;
     expect(follow?.f).toBe(1);
   });
 });
