@@ -169,6 +169,15 @@ export function validationIssueMessage(
   return issue.code === "unrecognized_keys" ? unrecognizedKeysMessage(issue.path, issue.keys ?? []) : issue.message;
 }
 
+// The issues `safeParseStrict` built: their message is bounded and may carry hints a rewrite could not rebuild. A Set of
+// objects (not a flag on the issue) so an issue that is copied, or built by Zod, is not one of them.
+const OWN_ISSUES = new WeakSet<object>();
+
+/** Whether `safeParseStrict` built this very issue object (a copy is not). */
+export function isOwnUnrecognizedKeysIssue(issue: object): boolean {
+  return OWN_ISSUES.has(issue);
+}
+
 // Zod's default object mode drops unknown keys, turning a misspelled field into a call that silently ignored it.
 export function findUnrecognizedKeys(schema: z.ZodType, value: unknown): UnrecognizedKeys[] {
   const found: UnrecognizedKeys[] = [];
@@ -178,8 +187,9 @@ export function findUnrecognizedKeys(schema: z.ZodType, value: unknown): Unrecog
 
 /**
  * Parses with unknown keys rejected. `describe` words one finding (the REST wording by default; MCP adds its hints).
- * Only the first NAMED_KEY_LIMIT findings are worded, because `flattenInputError` lists no more than that and a worded
- * message costs as much as the finding's accepted keys.
+ * Only the first NAMED_KEY_LIMIT findings are worded, because a worded message costs as much as the finding's accepted
+ * keys and `flattenInputError` lists at most that many; the others are worded again from their keys and path if it lists
+ * one.
  */
 export function safeParseStrict<T extends z.ZodType>(
   schema: T,
@@ -190,15 +200,13 @@ export function safeParseStrict<T extends z.ZodType>(
   if (unrecognized.length === 0) {
     return schema.safeParse(value);
   }
-  return {
-    success: false,
-    error: new z.ZodError(
-      unrecognized.map((finding, index) => ({
-        code: "unrecognized_keys" as const,
-        keys: finding.keys.slice(0, NAMED_KEY_LIMIT).map(boundedText),
-        path: finding.path.map(shortName),
-        message: index < NAMED_KEY_LIMIT ? describe(finding) : "Unknown field(s).",
-      })),
-    ),
-  };
+  const issues = unrecognized.map((finding, index) => ({
+    code: "unrecognized_keys" as const,
+    keys: finding.keys.slice(0, NAMED_KEY_LIMIT).map(boundedText),
+    path: finding.path.map(shortName),
+    message: index < NAMED_KEY_LIMIT ? describe(finding) : "Unknown field(s).",
+  }));
+  // Only these were worded here. If `flattenInputError` lists a later one, it words it again from its keys and path.
+  for (const issue of issues.slice(0, NAMED_KEY_LIMIT)) OWN_ISSUES.add(issue);
+  return { success: false, error: new z.ZodError(issues) };
 }

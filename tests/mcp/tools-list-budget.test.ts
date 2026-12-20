@@ -538,6 +538,21 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(countResponseChars(response)).toBeLessThanOrEqual(2 * (10 * (66 + 100) + 500));
   });
 
+  it("keeps the MCP wording of an unknown key through the one flattening exit, hints and accepted keys included", async () => {
+    const { client } = await connect();
+    const pageSize = await callOperation(client, "work_read", "work_list_sessions", {
+      projectRoot: PROJECT_ROOT,
+      pageSize: 5,
+    });
+    expect(pageSize.isError).toBe(true);
+    const text = resultText(pageSize);
+    // The finding is the one `safeParseStrict` built, by identity; a rewrite would say "Unknown field(s)" and lose these.
+    expect(text).toContain("Unknown argument(s): pageSize. Unknown keys are rejected, not ignored.");
+    expect(text).toContain("`pageSize` is not a key here: use `limit`.");
+    expect(text).toMatch(/Accepted keys: [^"]*projectRoot/);
+    expect(text).not.toContain("Unknown field(s)");
+  });
+
   it("keeps 101 findings of control-character keys within the byte formula (finalize, red team L-2)", async () => {
     const { client } = await connect();
     const keys = (kind: "ascii" | "control", salt: number) =>
