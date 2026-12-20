@@ -57,6 +57,7 @@ import { byIdList, idListJson, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } fr
 import { readKeysetCursor, resumeCursor, runKeyset, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
+import { sessionCheckout } from "./session-record-codecs.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { existingColumns } from "./stored-times.js";
@@ -638,6 +639,7 @@ export class OutstandingCleanupService {
       ...(row.git_branch && row.git_branch.length > 120 ? { branchTruncated: true } : {}),
       ...(row.commit_sha ? { commitSha: row.commit_sha.slice(0, 80) } : {}),
       ...(row.commit_sha && row.commit_sha.length > 80 ? { commitShaTruncated: true } : {}),
+      ...(row.checkout ? { checkout: sessionCheckout(row.checkout) } : {}),
       pullRequests: links.values,
       pullRequestsOmitted: Math.max(0, links.total - links.values.length),
     };

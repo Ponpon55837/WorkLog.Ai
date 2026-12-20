@@ -24,6 +24,7 @@ import {
 import { SESSION_REVISION_LENGTH, sessionDetailQuerySchema } from "@work-intelligence/schema";
 import {
   parseJson,
+  sessionCheckout,
   toEvent,
   toSnapshot,
   toEvidence,
@@ -72,6 +73,7 @@ type SelectedRow = {
   changed_file_changes_json?: string | null;
   commit_sha?: string | null;
   git_branch?: string | null;
+  checkout?: string | null;
 } & Partial<Record<`work_${keyof WorkSummarySections}_json`, string | null>>;
 
 const WORK_SECTIONS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
@@ -102,7 +104,7 @@ const COLUMNS: Partial<Record<SessionReadField, string[]>> = {
   "session.verification": ["verification_json"],
   "session.changedFiles": FILE_COLUMNS,
   "session.files": FILE_COLUMNS,
-  "session.git": ["commit_sha", "git_branch"],
+  "session.git": ["commit_sha", "git_branch", "checkout"],
 };
 
 function fieldsFor(query: SessionAgentReadQuery): SessionReadField[] {
@@ -315,6 +317,7 @@ export class SessionAgentReadService {
     if (selected.has("session.git")) {
       if (row.commit_sha) result.session.commitSha = row.commit_sha;
       if (row.git_branch) result.session.gitBranch = row.git_branch;
+      if (row.checkout) result.session.checkout = sessionCheckout(row.checkout);
       if (!row.commit_sha && !row.git_branch) unavailable.add("session.git");
     }
     if (selected.has("decisions"))

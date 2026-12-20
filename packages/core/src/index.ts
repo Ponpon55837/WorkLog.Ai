@@ -3629,6 +3629,8 @@ export interface OutstandingCleanupSession {
   branchTruncated?: boolean;
   commitSha?: string;
   commitShaTruncated?: boolean;
+  /** Where the commit and the branch were observed; absent when nothing was observed. */
+  checkout?: SessionCheckout;
   pullRequests: string[];
   pullRequestsOmitted: number;
 }
@@ -4437,6 +4439,7 @@ export interface SessionProjectionResult {
         | "changedFileChanges"
         | "commitSha"
         | "gitBranch"
+        | "checkout"
       >
     > & { workSummary?: Partial<WorkSummarySections>; files?: SessionFileEntry[] };
   decisions?: SessionDecisionRecord[];

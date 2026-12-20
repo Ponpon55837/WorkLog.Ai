@@ -21,7 +21,7 @@ const handle = (store: WorkIntelligenceStore) => (store as unknown as { db: Data
 // otherwise. The key's absence is the "no observation" of rule I_src; an output that wrote `unknown` would cost every
 // legacy row 21 characters of a budgeted page, and one that left a source out would read as no observation.
 describe("a read of sessions.checkout", () => {
-  function world() {
+  function world(origin = false) {
     const directory = mkdtempSync(join(tmpdir(), "work-intelligence-checkout-read-"));
     directories.push(directory);
     const root = join(directory, "orchard");
@@ -32,6 +32,7 @@ describe("a read of sessions.checkout", () => {
     store.updateProject(project.id, { status: "tracked" });
     const ids = new Map<string, string>();
     for (const [name, checkout] of [
+      ...(origin ? ([["origin", null]] as const) : []),
       ["none", null],
       ["main", "main"],
       ["linked", "linked:feature-x"],
@@ -42,6 +43,13 @@ describe("a read of sessions.checkout", () => {
         title: `Fictional ${name}`,
         summary: "Fictional work.",
         git: { branch: "main", commitSha: OID },
+        workSummary: {
+          outcomes: [],
+          scope: [],
+          decisions: [],
+          verification: [],
+          nextSteps: [`Fictional ${name} item`],
+        },
       });
       if (made.outcome !== "finalized") throw new Error("Expected a finalized Session.");
       handle(store).prepare("UPDATE sessions SET checkout = ? WHERE id = ?").run(checkout, made.session.id);
@@ -71,5 +79,32 @@ describe("a read of sessions.checkout", () => {
     const exported = store.exportProjectData({ type: "project", projectId }).tables.sessions;
     // The export is the stored data: every row says its column, NULL included.
     expect(exported.map((row) => String(row.checkout)).sort()).toEqual(["linked:feature-x", "main", "null"]);
+  });
+
+  it("is in the selected Git of work_get_session, absent for a record without a source", () => {
+    const { store, ids } = world();
+    const git = (name: string) => {
+      const read = store.getSessionDetailForAgent({ sessionId: ids.get(name)!, select: ["session.git"] });
+      if (read.outcome !== "session_detail") throw new Error("Expected a Session detail.");
+      return read.session;
+    };
+    expect("checkout" in git("none")).toBe(false);
+    expect(git("none")).toMatchObject({ commitSha: OID, gitBranch: "main" });
+    expect(git("main")).toMatchObject({ commitSha: OID, gitBranch: "main", checkout: "main" });
+    expect(git("linked").checkout).toBe("linked:feature-x");
+  });
+
+  it("is on the cleanup review's evidence card for a Session that has a source", () => {
+    const { store, ids } = world(true);
+    const [project] = store.listProjects();
+    const created = store.createOutstandingCleanupRequest({ projectId: project!.id, idempotencyKey: "cleanup-card" });
+    if (created.outcome !== "outstanding_cleanup_request_created") throw new Error("Expected a cleanup request.");
+    const context = store.getOutstandingCleanupContext({ requestId: created.request.id });
+    if (!("sessions" in context)) throw new Error("Expected a cleanup context.");
+    const cards = new Map(context.sessions.map((card) => [card.id, card]));
+    expect(cards.size).toBe(3);
+    expect("checkout" in cards.get(ids.get("none")!)!).toBe(false);
+    expect(cards.get(ids.get("main")!)!.checkout).toBe("main");
+    expect(cards.get(ids.get("linked")!)!.checkout).toBe("linked:feature-x");
   });
 });
