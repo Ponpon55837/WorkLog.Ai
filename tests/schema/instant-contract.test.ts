@@ -90,6 +90,19 @@ describe("the instant contract against the 1.7 write validation", () => {
     expect(refused.error?.issues[0]?.message).toMatch(/completedAt must be an ISO 8601 time with its UTC offset/);
   });
 
+  it("quotes at most 64 units of an out-of-range time, however long its fraction is", () => {
+    const schema = workTimestampSchema("completedAt");
+    const messageFor = (digits: number) => {
+      const refused = schema.safeParse(`+275760-01-01T00:00:00.${"1".repeat(digits)}Z`);
+      expect(refused.error?.issues).toHaveLength(1);
+      return refused.error?.issues[0]?.message ?? "";
+    };
+    const short = messageFor(100);
+    expect(short).toContain("outside the stored range");
+    expect(short).toContain(`completedAt +275760-01-01T00:00:00.${"1".repeat(41)}… is `);
+    expect(messageFor(1_000_000).length).toBe(short.length);
+  });
+
   it("refuses a time after year 9999 by the range, also with the clock set past it (B18)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(Date.UTC(10_001, 0, 1)));

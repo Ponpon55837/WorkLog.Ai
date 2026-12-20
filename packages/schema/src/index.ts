@@ -85,6 +85,7 @@ export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
 import { cursorSchema } from "./cursor.js";
+import { boundedText } from "./unrecognized-keys.js";
 import {
   BACKFILL_CONTEXT_PAGE_LIMIT,
   BACKFILL_PREVIEW_PAGE_LIMIT,
@@ -329,7 +330,7 @@ export function workTimestampSchema(field: string) {
     if (read.kind === "outside") {
       context.addIssue({
         code: "custom",
-        message: `${field} ${value} is ${read.exact} in UTC, outside the stored range: a time must be in UTC years 0000 to 9999.`,
+        message: `${field} ${boundedText(value)} is ${read.exact} in UTC, outside the stored range: a time must be in UTC years 0000 to 9999.`,
       });
       return z.NEVER;
     }
@@ -2682,7 +2683,7 @@ export function createProjectDataRowChecker(
     if (tooDeep) {
       addIssue({
         path: ["tables", table, index, tooDeep[0]],
-        message: `${table}.${tooDeep[0]} 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層。`,
+        message: `${table}.${boundedText(tooDeep[0])} 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層。`,
       });
       return;
     }

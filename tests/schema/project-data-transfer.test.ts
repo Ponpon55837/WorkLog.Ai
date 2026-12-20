@@ -516,6 +516,23 @@ describe("project data transfer schemas", () => {
   });
 });
 
+describe("the depth refusal names a caller's column at most 64 units long", () => {
+  it("gives the same message for a 65-unit and a 100,000-unit column name", () => {
+    const messageFor = (length: number) => {
+      const bundle = validBundle();
+      const column = `${"c".repeat(length - "_json".length)}_json`;
+      rowAt(bundle, "work_events")[column] = "[".repeat(MAX_STORED_JSON_DEPTH + 1);
+      const messages = projectDataExportSchema.safeParse(bundle).error?.issues.map((issue) => issue.message) ?? [];
+      expect(messages).toHaveLength(1);
+      return messages[0] ?? "";
+    };
+    const long = messageFor(100_000);
+    expect(long).toContain(`work_events.${"c".repeat(64)}…`);
+    expect(long).not.toContain("c".repeat(65));
+    expect(long.length).toBe(messageFor(65).length);
+  });
+});
+
 describe("jsonTextExceedsDepth", () => {
   it("counts arrays and objects but ignores brackets inside strings, including escaped quotes", () => {
     expect(jsonTextExceedsDepth(`${"[".repeat(MAX_STORED_JSON_DEPTH)}1${"]".repeat(MAX_STORED_JSON_DEPTH)}`)).toBe(
