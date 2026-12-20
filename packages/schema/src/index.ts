@@ -123,7 +123,9 @@ export {
 } from "./agent-page-limits.js";
 export { flattenInputError } from "./union-errors.js";
 export {
+  boundedText,
   findUnrecognizedKeys,
+  namedUnrecognizedKeys,
   safeParseStrict,
   unrecognizedKeysMessage,
   validationIssueMessage,

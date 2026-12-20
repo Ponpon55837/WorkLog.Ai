@@ -9,7 +9,9 @@ export interface UnrecognizedKeys {
   accepted?: string[];
 }
 
-// Bounded because the error echoes caller input.
+// Bounded because an error echoes caller input: a response's size must not depend on the input's size. A caller's
+// string enters an error message only through `boundedText` (at most NAMED_KEY_CHARS + 1 UTF-16 units), and one error
+// names at most NAMED_KEY_LIMIT things of a kind, the rest as a count.
 const NAMED_KEY_LIMIT = 10;
 const NAMED_KEY_CHARS = 64;
 
@@ -21,8 +23,13 @@ function publicSchema(schema: unknown): z.ZodType {
   return schema as z.ZodType;
 }
 
+/** The only way a caller's string may enter an error message: its first 64 UTF-16 units, then "…" if it was longer. */
+export function boundedText(text: string): string {
+  return text.length > NAMED_KEY_CHARS ? `${text.slice(0, NAMED_KEY_CHARS)}…` : text;
+}
+
 function shortName(name: string | number): string | number {
-  return typeof name === "string" && name.length > NAMED_KEY_CHARS ? `${name.slice(0, NAMED_KEY_CHARS)}…` : name;
+  return typeof name === "string" ? boundedText(name) : name;
 }
 
 function unwrapSchema(schema: z.ZodType): z.ZodType {
@@ -129,11 +136,16 @@ function collectUnrecognizedKeys(
   }
 }
 
-export function unrecognizedKeysMessage(path: readonly PropertyKey[], keys: readonly string[]): string {
-  const named = keys.slice(0, NAMED_KEY_LIMIT).map((key) => shortName(key));
+/** ` in a.b: k1, k2 and 3 more` (no ` in …` for the top level): the one place unknown keys and their path are named. */
+export function namedUnrecognizedKeys(path: readonly PropertyKey[], keys: readonly string[]): string {
+  const named = keys.slice(0, NAMED_KEY_LIMIT).map(boundedText);
   const more = keys.length > named.length ? ` and ${keys.length - named.length} more` : "";
   const where = path.map((segment) => shortName(typeof segment === "symbol" ? String(segment) : segment)).join(".");
-  return `Unknown field(s)${where ? ` in ${where}` : ""}: ${named.join(", ")}${more}. Unknown fields are rejected, not ignored.`;
+  return `${where ? ` in ${where}` : ""}: ${named.join(", ")}${more}`;
+}
+
+export function unrecognizedKeysMessage(path: readonly PropertyKey[], keys: readonly string[]): string {
+  return `Unknown field(s)${namedUnrecognizedKeys(path, keys)}. Unknown fields are rejected, not ignored.`;
 }
 
 export function validationIssueMessage(
@@ -150,7 +162,16 @@ export function findUnrecognizedKeys(schema: z.ZodType, value: unknown): Unrecog
   return found;
 }
 
-export function safeParseStrict<T extends z.ZodType>(schema: T, value: unknown): StrictParseResult<z.output<T>> {
+/**
+ * Parses with unknown keys rejected. `describe` words one finding (the REST wording by default; MCP adds its hints).
+ * Only the first NAMED_KEY_LIMIT findings are worded, because `flattenInputError` lists no more than that and a worded
+ * message costs as much as the finding's accepted keys.
+ */
+export function safeParseStrict<T extends z.ZodType>(
+  schema: T,
+  value: unknown,
+  describe: (finding: UnrecognizedKeys) => string = ({ path, keys }) => unrecognizedKeysMessage(path, keys),
+): StrictParseResult<z.output<T>> {
   const unrecognized = findUnrecognizedKeys(schema, value);
   if (unrecognized.length === 0) {
     return schema.safeParse(value);
@@ -158,11 +179,11 @@ export function safeParseStrict<T extends z.ZodType>(schema: T, value: unknown):
   return {
     success: false,
     error: new z.ZodError(
-      unrecognized.slice(0, NAMED_KEY_LIMIT).map(({ path, keys }) => ({
+      unrecognized.map((finding, index) => ({
         code: "unrecognized_keys" as const,
-        keys: keys.slice(0, NAMED_KEY_LIMIT).map((key) => String(shortName(key))),
-        path: path.map(shortName),
-        message: unrecognizedKeysMessage(path, keys),
+        keys: finding.keys.slice(0, NAMED_KEY_LIMIT).map(boundedText),
+        path: finding.path.map(shortName),
+        message: index < NAMED_KEY_LIMIT ? describe(finding) : "Unknown field(s).",
       })),
     ),
   };

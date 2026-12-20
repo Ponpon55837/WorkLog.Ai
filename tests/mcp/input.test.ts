@@ -225,4 +225,50 @@ describe("MCP input boundary", () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatch(/^decisions\.0\.origin: /);
   });
+
+  describe("an unknown-key error does not grow with the input", () => {
+    const strictShape = z.object({ cursor: z.string().optional(), limit: z.number().optional() });
+    const bytesOf = (input: unknown): number => {
+      const result = parseMcpInput(strictShape, input);
+      expect(result.success).toBe(false);
+      if (result.success) throw new Error("expected a rejection");
+      return JSON.stringify(flattenInputError(result.error)).length;
+    };
+
+    it("names one key at most 64 units long, the same for 65 and 100,000", () => {
+      const edge = bytesOf({ ["k".repeat(65)]: 1 });
+      expect(bytesOf({ ["k".repeat(64)]: 1 })).toBe(edge - 1);
+      expect(bytesOf({ ["k".repeat(100_000)]: 1 })).toBe(edge);
+      const message = (() => {
+        const result = parseMcpInput(strictShape, { ["k".repeat(100_000)]: 1 });
+        return result.success ? "" : (result.error.issues[0]?.message ?? "");
+      })();
+      expect(message).toContain(`${"k".repeat(64)}…`);
+      expect(message).not.toContain("k".repeat(65));
+      expect(message).toContain("Accepted keys: cursor, limit.");
+    });
+
+    it("names at most 10 keys and counts the rest (0, 10 and 11 keys)", () => {
+      const keys = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, 1]));
+      const messageOf = (count: number) => {
+        const result = parseMcpInput(strictShape, keys(count));
+        return result.success ? "" : (result.error.issues[0]?.message ?? "");
+      };
+      expect(messageOf(10)).toContain("k0, k1, k2, k3, k4, k5, k6, k7, k8, k9.");
+      expect(messageOf(10)).not.toContain("more");
+      expect(messageOf(11)).toContain("k9 and 1 more.");
+      expect(messageOf(10_000)).toContain("k9 and 9990 more.");
+      // Only the digits of the count differ between 11 and 10,000 keys.
+      expect(bytesOf(keys(10_000)) - bytesOf(keys(11))).toBe("9990".length - "1".length);
+    });
+
+    it("looks for a retired key among all keys, not only the ones it names", () => {
+      const keys = Object.fromEntries(Array.from({ length: 5_000 }, (_, i) => [`k${i}`, 1]));
+      const result = parseMcpInput(strictShape, { ...keys, page: 2 });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0]?.message).toContain("`page` is not a key here: use `cursor`");
+      }
+    });
+  });
 });

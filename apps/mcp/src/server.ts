@@ -160,7 +160,7 @@ import {
   observeFinalizeChangedFiles,
   type FinalizeInput,
 } from "./finalize-observation.js";
-import { parseMcpInput } from "./input.js";
+import { describeUnknownArguments, parseMcpInput } from "./input.js";
 import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
 import { scopeProject, withoutProjectFields } from "./project-scope.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
@@ -445,12 +445,20 @@ function dispatcherForAnnotations(annotations: ToolAnnotations): ToolDispatcherD
 function createDispatcherSchema(operations: readonly RegisteredStoreTool[]) {
   const [first, ...rest] = operations.map((operation) => operation.name);
   if (!first) throw new Error("MCP tool dispatcher cannot be empty.");
-  return z
-    .object({
+  // The SDK validates this schema before the handler runs, so a stray envelope key is answered here, in the same
+  // bounded wording as every other unknown key (Zod's own message echoes the key unbounded).
+  return z.strictObject(
+    {
       operation: z.string().meta({ enum: [first, ...rest] }),
       arguments: z.record(z.string(), z.unknown()).optional(),
-    })
-    .strict();
+    },
+    {
+      error: (issue) =>
+        issue.code === "unrecognized_keys"
+          ? describeUnknownArguments({ path: [], keys: issue.keys, accepted: ["operation", "arguments"] })
+          : undefined,
+    },
+  );
 }
 
 function registerToolDispatchers(server: McpServer, operations: Map<string, RegisteredStoreTool>): void {

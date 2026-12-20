@@ -4,6 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { OUTSTANDING_ITEMS_PAGE_LIMIT } from "../../packages/core/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { countResponseChars } from "../../apps/mcp/src/result.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 
 const TOOLS_LIST_CHARACTER_BUDGET = 4_800;
@@ -460,6 +461,46 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
       limit: 5,
     });
     expect(valid.isError).toBeFalsy();
+  });
+
+  it("answers an unknown key with a response whose size does not depend on the key's length", async () => {
+    const { client } = await connect();
+    const sizeOf = (response: unknown) => {
+      const { content, structuredContent } = response as { content: unknown[]; structuredContent?: unknown };
+      return countResponseChars({
+        content: content as Array<{ type: string; text?: string }>,
+        structuredContent,
+      });
+    };
+    // Bound: one named key (65), the "and N more" count (17), the hints a table fixes (974), the accepted keys a schema
+    // fixes (the largest list is under 1,000 units) and fixed wording, for at most 10 findings, plus the frame.
+    const BOUND = 10 * (65 + 17 + 974 + 1_000 + 200) + 1_000;
+    const longKey = "k".repeat(100_000);
+    let calls = 0;
+
+    for (const dispatcher of Object.keys(EXPECTED_OPERATIONS)) {
+      const short = await client.callTool({
+        name: dispatcher,
+        arguments: { operation: "work_x", ["k".repeat(65)]: 1 },
+      });
+      const long = await client.callTool({ name: dispatcher, arguments: { operation: "work_x", [longKey]: 1 } });
+      expect(long.isError, dispatcher).toBe(true);
+      expect(sizeOf(long), dispatcher).toBe(sizeOf(short));
+      expect(sizeOf(long), dispatcher).toBeLessThanOrEqual(BOUND);
+      expect(resultText(long), dispatcher).toContain("Accepted keys: operation, arguments.");
+      calls += 1;
+    }
+    for (const [dispatcher, operationIds] of Object.entries(EXPECTED_OPERATIONS)) {
+      for (const operationId of operationIds) {
+        const short = await callOperation(client, dispatcher, operationId, { ["k".repeat(65)]: 1 });
+        const long = await callOperation(client, dispatcher, operationId, { [longKey]: 1 });
+        expect(long.isError, operationId).toBe(true);
+        expect(sizeOf(long), operationId).toBe(sizeOf(short));
+        expect(sizeOf(long), operationId).toBeLessThanOrEqual(BOUND);
+        calls += 1;
+      }
+    }
+    expect(calls).toBe(Object.keys(EXPECTED_OPERATIONS).length + 55);
   });
 
   it("routes every advertised operation through its assigned dispatcher", async () => {

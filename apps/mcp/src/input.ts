@@ -1,11 +1,10 @@
 import { z } from "zod";
-import { findUnrecognizedKeys } from "@work-intelligence/schema";
+import { namedUnrecognizedKeys, safeParseStrict, type UnrecognizedKeys } from "@work-intelligence/schema";
 
 /** @internal test-only */
 export const MAX_INPUT_PAYLOAD_BYTES = 1_500_000;
 
 const CUSTOM_ISSUE_CODE = "custom";
-const UNRECOGNIZED_KEYS_ISSUE_CODE = "unrecognized_keys";
 
 /** Keys that agents tend to send in place of the one an operation uses; the first accepted candidate is named. */
 const CONFUSED_KEY_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
@@ -61,28 +60,17 @@ export function parseMcpInput<T extends z.ZodType>(schema: T, input: unknown) {
     };
   }
 
-  const unrecognized = findUnrecognizedKeys(schema, input);
-  if (unrecognized.length > 0) {
-    return {
-      success: false as const,
-      error: new z.ZodError(
-        unrecognized.map(({ path, keys, accepted = [] }) => ({
-          code: UNRECOGNIZED_KEYS_ISSUE_CODE,
-          keys,
-          path,
-          message: [
-            "Unknown argument(s)" +
-              (path.length ? " in " + path.join(".") : "") +
-              ": " +
-              keys.join(", ") +
-              ". Unknown keys are rejected, not ignored.",
-            ...confusedKeyHints(keys, accepted),
-            ...(accepted.length ? ["Accepted keys: " + accepted.join(", ") + "."] : []),
-          ].join(" "),
-        })),
-      ),
-    };
-  }
+  return safeParseStrict(schema, input, describeUnknownArguments);
+}
 
-  return schema.safeParse(input);
+/**
+ * The MCP wording of one unknown-key finding. Names and path come from the schema package's one bounded naming
+ * function; the hints look at every key (a table decides their text) and the accepted keys come from the schema.
+ */
+export function describeUnknownArguments({ path, keys, accepted = [] }: UnrecognizedKeys): string {
+  return [
+    "Unknown argument(s)" + namedUnrecognizedKeys(path, keys) + ". Unknown keys are rejected, not ignored.",
+    ...confusedKeyHints(keys, accepted),
+    ...(accepted.length ? ["Accepted keys: " + accepted.join(", ") + "."] : []),
+  ].join(" ");
 }
