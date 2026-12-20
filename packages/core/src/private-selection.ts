@@ -107,8 +107,8 @@ export function privateBlocksOf(text: string): Array<{ start: number; end: numbe
     }
     const start = opens.pop();
     if (start === undefined) continue;
-    // A pair around earlier pairs takes their place: only the outermost block is offered.
-    while (blocks.length > 0 && blocks[blocks.length - 1]!.start > start) blocks.pop();
+    // A block is pushed only when no tag is open, so every later open lies past its end: a pair never encloses an
+    // earlier block, and the blocks stay the outermost ones, in order.
     if (opens.length === 0) blocks.push({ start, end: match.index + match[0].length });
   }
   return blocks;

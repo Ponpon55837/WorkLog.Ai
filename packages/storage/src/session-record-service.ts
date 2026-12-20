@@ -160,11 +160,12 @@ export interface SessionRecordDependencies {
 
 export const WORK_SUMMARY_UPDATE_REPLAY_RETENTION_DAYS = 7;
 
-/** Leaves the write transaction and undoes all of it; the value is what the operation answers with. */
-class WriteRefused<T> extends Error {
-  public constructor(public readonly answer: T) {
-    super("write refused");
-  }
+/**
+ * A value the helpers of a write read again by the Session's id, inside a transaction that has read the Session
+ * already: an immediate transaction holds the write lock, so the Session cannot go between the two reads.
+ */
+function stillThere<T>(value: T | undefined): T {
+  return value as T;
 }
 
 type TextWriteSource = Exclude<OutstandingItemEventSource, "migration">;
@@ -847,12 +848,11 @@ export class SessionRecordService {
 
   /**
    * Inside the write transaction: stores a title the write sends whole in place of the stored one, and the note that
-   * keeps the earlier title. Returns undefined when the Session is gone.
+   * keeps the earlier title. Both writes that call it have read the Session in this same immediate transaction, which
+   * holds the write lock, so the row is there.
    */
   private applyTitle(sessionId: string, projectId: string, sent: string, selected: SelectedByField, updatedAt: string) {
-    const current = this.db.prepare("SELECT title FROM sessions WHERE id = ?").get(sessionId) as
-      { title: string } | undefined;
-    if (!current) return undefined;
+    const current = this.db.prepare("SELECT title FROM sessions WHERE id = ?").get(sessionId) as { title: string };
     const applied = redactUpdatedText(sent, selected.get("title"));
     const title = applied.value;
     const duplicate = current.title === title;
@@ -923,7 +923,7 @@ export class SessionRecordService {
           reason: "已作廢的 Session 不可修改標題；請先還原。",
         };
       }
-      const applied = this.applyTitle(input.sessionId, project.id, sent, new Map(), nowIso())!;
+      const applied = this.applyTitle(input.sessionId, project.id, sent, new Map(), nowIso());
       const session = this.dependencies.getSessionById(input.sessionId);
       if (!session) {
         throw new Error("Session title was updated but the Session could not be loaded.");
@@ -1270,138 +1270,131 @@ export class SessionRecordService {
       printedSelection(selection),
     ]);
 
-    try {
-      return runImmediateSqlTransaction(this.db, (): SaveSessionEditsResult => {
-        const refuse = (answer: SaveSessionEditsResult): never => {
-          throw new WriteRefused(answer);
-        };
-        const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
-          { voided_at: string | null } | undefined;
-        if (!current) return { outcome: "not_found", sessionId: input.sessionId };
-        const existing = this.db
-          .prepare(
-            `SELECT session_id, summary AS entry, resulting_summary <> '' AS kept_copies
+    return runImmediateSqlTransaction(this.db, (): SaveSessionEditsResult => {
+      const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
+        { voided_at: string | null } | undefined;
+      if (!current) return { outcome: "not_found", sessionId: input.sessionId };
+      const existing = this.db
+        .prepare(
+          `SELECT session_id, summary AS entry, resulting_summary <> '' AS kept_copies
              FROM session_summary_updates WHERE idempotency_key = ?`,
-          )
-          .get(input.idempotencyKey) as { session_id: string; entry: string; kept_copies: number } | undefined;
-        if (existing) {
-          const logged = readUpdateLogEntry(existing.entry, existing.kept_copies === 1);
-          const session = this.dependencies.getSessionById(input.sessionId);
-          if (existing.session_id !== input.sessionId || logged?.fingerprint !== fingerprint || !session) {
-            return {
-              outcome: "session_edits_idempotency_conflict",
-              sessionId: input.sessionId,
-              idempotencyKey: input.idempotencyKey,
-              reason:
-                "這個儲存的 idempotencyKey 已經用於不同的 Session 或內容，這次沒有寫入任何內容；請使用新的 idempotencyKey。",
-            };
-          }
+        )
+        .get(input.idempotencyKey) as { session_id: string; entry: string; kept_copies: number } | undefined;
+      if (existing) {
+        const logged = readUpdateLogEntry(existing.entry, existing.kept_copies === 1);
+        const session = this.dependencies.getSessionById(input.sessionId);
+        if (existing.session_id !== input.sessionId || logged?.fingerprint !== fingerprint || !session) {
           return {
-            outcome: "session_edits_saved",
-            duplicate: true,
-            session,
-            idempotencyKey: input.idempotencyKey,
-            ...(logged.redactions ? { redactions: logged.redactions } : {}),
-            ...(logged.warnings ? { privateTagWarnings: logged.warnings } : {}),
-          };
-        }
-        if (current.voided_at) {
-          return {
-            outcome: "skipped",
-            sessionId: input.sessionId,
-            projectStatus: project.status,
-            reason: "已作廢的 Session 不可修改；請先還原。",
-          };
-        }
-        // Every save is made against the Session its editor showed, with or without a selection: what the editor
-        // holds of a Session written since then is older text, and saving it would put that text back.
-        const revision = readSessionRevision(this.db, input.sessionId)!;
-        if (input.baseVersion !== revision) {
-          return {
-            outcome: "session_edits_stale",
+            outcome: "session_edits_idempotency_conflict",
             sessionId: input.sessionId,
             idempotencyKey: input.idempotencyKey,
-            currentVersion: revision,
-            message:
-              "The Session was written since this editor read it. Nothing was stored. Read the Session again and make the edit on what it holds now.",
+            reason:
+              "這個儲存的 idempotencyKey 已經用於不同的 Session 或內容，這次沒有寫入任何內容；請使用新的 idempotencyKey。",
           };
         }
-        const at = nowIso();
-        const gone = (): never => refuse({ outcome: "not_found", sessionId: input.sessionId });
-        const tags: UnpairedTags[] = [];
-        const counts: RedactionSummary[] = [];
-        const hidden: string[] = [];
-        if (title) {
-          const applied = this.applyTitle(input.sessionId, project.id, title, selected, at) ?? gone();
-          hidden.push(...applied.hidden);
-          tags.push(...applied.tags);
-          counts.push(applied.redactions);
-        }
-        if (summary) {
-          const applied = this.applySummary(
-            { sessionId: input.sessionId, idempotencyKey: input.idempotencyKey, summary },
-            "replace",
-            summary,
-            selected,
-            project.id,
-            at,
-            true,
-          );
-          if (applied.refused) return refuse(applied.refused);
-          hidden.push(...applied.hidden);
-          tags.push(...applied.tags);
-          counts.push(applied.redactions);
-        }
-        if (sentPatch) {
-          const applied =
-            this.applyWorkSummary(input.sessionId, project.id, sentPatch, decisionInputs, selected, source, at) ??
-            gone();
-          hidden.push(...applied.hidden);
-          tags.push(...applied.tags);
-          counts.push(applied.redactions);
-        }
-        if (verification) {
-          const applied = this.applyVerification(input.sessionId, project.id, verification, selected, "web", at);
-          hidden.push(...applied.hidden);
-          tags.push(...applied.tags);
-          if (!applied.unchanged) counts.push(applied.redactions);
-        }
-        // Once, after every field is written: the copies this very save made (the title note, the verification
-        // history row) are among the cells read.
-        hideSessionCopies(this.db, input.sessionId, hidden);
-        const redactions = combineRedactionSummaries(...counts);
-        const privateTagWarnings = privateTagWarningsOf(tags, "update");
-        this.db
-          .prepare(
-            `INSERT INTO session_summary_updates (
-               id, session_id, idempotency_key, mode, summary, previous_summary, resulting_summary, created_at
-             ) VALUES (@id, @sessionId, @idempotencyKey, 'replace', @entry, '', '', @createdAt)`,
-          )
-          .run({
-            id: randomUUID(),
-            sessionId: input.sessionId,
-            idempotencyKey: input.idempotencyKey,
-            entry: updateLogEntryOf({
-              fingerprint,
-              redactions,
-              ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
-            }),
-            createdAt: at,
-          });
-        const session = this.dependencies.getSessionById(input.sessionId) ?? gone();
         return {
           outcome: "session_edits_saved",
-          duplicate: false,
+          duplicate: true,
           session,
           idempotencyKey: input.idempotencyKey,
-          redactions,
-          ...(privateTagWarnings ? { privateTagWarnings } : {}),
+          ...(logged.redactions ? { redactions: logged.redactions } : {}),
+          ...(logged.warnings ? { privateTagWarnings: logged.warnings } : {}),
         };
-      });
-    } catch (error) {
-      if (error instanceof WriteRefused) return error.answer as SaveSessionEditsResult;
-      throw error;
-    }
+      }
+      if (current.voided_at) {
+        return {
+          outcome: "skipped",
+          sessionId: input.sessionId,
+          projectStatus: project.status,
+          reason: "已作廢的 Session 不可修改；請先還原。",
+        };
+      }
+      // Every save is made against the Session its editor showed, with or without a selection: what the editor
+      // holds of a Session written since then is older text, and saving it would put that text back.
+      const revision = readSessionRevision(this.db, input.sessionId)!;
+      if (input.baseVersion !== revision) {
+        return {
+          outcome: "session_edits_stale",
+          sessionId: input.sessionId,
+          idempotencyKey: input.idempotencyKey,
+          currentVersion: revision,
+          message:
+            "The Session was written since this editor read it. Nothing was stored. Read the Session again and make the edit on what it holds now.",
+        };
+      }
+      const at = nowIso();
+      const tags: UnpairedTags[] = [];
+      const counts: RedactionSummary[] = [];
+      const hidden: string[] = [];
+      if (title) {
+        const applied = this.applyTitle(input.sessionId, project.id, title, selected, at);
+        hidden.push(...applied.hidden);
+        tags.push(...applied.tags);
+        counts.push(applied.redactions);
+      }
+      if (summary) {
+        // A replace through the Web editor carries no selection of its own and is already made against the version
+        // the editor read, so no refusal can come back: the answers that hold one are the ones that name a stale
+        // version or a missing Session, and both were checked above in this transaction.
+        const applied = this.applySummary(
+          { sessionId: input.sessionId, idempotencyKey: input.idempotencyKey, summary },
+          "replace",
+          summary,
+          selected,
+          project.id,
+          at,
+          true,
+        ) as Exclude<ReturnType<SessionRecordService["applySummary"]>, { refused: object }>;
+        hidden.push(...applied.hidden);
+        tags.push(...applied.tags);
+        counts.push(applied.redactions);
+      }
+      if (sentPatch) {
+        const applied = stillThere(
+          this.applyWorkSummary(input.sessionId, project.id, sentPatch, decisionInputs, selected, source, at),
+        );
+        hidden.push(...applied.hidden);
+        tags.push(...applied.tags);
+        counts.push(applied.redactions);
+      }
+      if (verification) {
+        const applied = this.applyVerification(input.sessionId, project.id, verification, selected, "web", at);
+        hidden.push(...applied.hidden);
+        tags.push(...applied.tags);
+        if (!applied.unchanged) counts.push(applied.redactions);
+      }
+      // Once, after every field is written: the copies this very save made (the title note, the verification
+      // history row) are among the cells read.
+      hideSessionCopies(this.db, input.sessionId, hidden);
+      const redactions = combineRedactionSummaries(...counts);
+      const privateTagWarnings = privateTagWarningsOf(tags, "update");
+      this.db
+        .prepare(
+          `INSERT INTO session_summary_updates (
+               id, session_id, idempotency_key, mode, summary, previous_summary, resulting_summary, created_at
+             ) VALUES (@id, @sessionId, @idempotencyKey, 'replace', @entry, '', '', @createdAt)`,
+        )
+        .run({
+          id: randomUUID(),
+          sessionId: input.sessionId,
+          idempotencyKey: input.idempotencyKey,
+          entry: updateLogEntryOf({
+            fingerprint,
+            redactions,
+            ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
+          }),
+          createdAt: at,
+        });
+      const session = stillThere(this.dependencies.getSessionById(input.sessionId));
+      return {
+        outcome: "session_edits_saved",
+        duplicate: false,
+        session,
+        idempotencyKey: input.idempotencyKey,
+        redactions,
+        ...(privateTagWarnings ? { privateTagWarnings } : {}),
+      };
+    });
   }
   public pruneWorkSummaryUpdateHistory(
     now = new Date(),
