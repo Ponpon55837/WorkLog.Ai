@@ -2334,15 +2334,20 @@ export class WorkIntelligenceStore {
     const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
     const answeredFromStore = before !== undefined && !completesInPlace(before);
     const gitFacts = answeredFromStore ? undefined : this.gitFactsOf(project.rootPath, input.git);
-    if (gitFacts && !gitFacts.ok) {
-      return {
-        outcome: "rejected",
-        code: gitFacts.rejection.code,
-        field: "git.commitSha",
-        reason: gitFacts.rejection.reason,
-        fix: gitFacts.rejection.fix,
-      };
-    }
+    // What the repository said is carried into the transaction, not answered here: the read above is only a way to
+    // spare a replay the question, so the answer is decided where the record is read for good (outcome = replay ??
+    // idempotency_conflict ?? reject(request) ?? reject(git) ?? write). A call that raced a same-key call, or that
+    // names a key another project holds, is answered as such even when git fails.
+    const gitRejection =
+      gitFacts && !gitFacts.ok
+        ? ({
+            outcome: "rejected",
+            code: gitFacts.rejection.code,
+            field: "git.commitSha",
+            reason: gitFacts.rejection.reason,
+            fix: gitFacts.rejection.fix,
+          } as const)
+        : undefined;
     const git = gitFacts?.ok ? gitFacts.git : undefined;
     let sessionId: string = randomUUID();
     const createdAt = nowIso();
@@ -2436,6 +2441,8 @@ export class WorkIntelligenceStore {
       if (rewritten && leavesTagsAsText(input.privateSelection, asUpdate!.tags ?? [])) {
         return privateSelectionRejected(rewritten.id, input.idempotencyKey, "version_required", "");
       }
+      // The commit the repository could not confirm is refused here, after every answer the record's own state gives.
+      if (gitRejection) return gitRejection;
 
       const storedStartFingerprint = rewritten ? readBaselineFingerprint(this.db, rewritten.id) : undefined;
       const baselineReattribution: BaselineReattribution = completingInput

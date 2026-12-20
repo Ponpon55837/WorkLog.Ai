@@ -14,6 +14,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A call repeated with the same `idempotencyKey`, or one that names a key another project holds, is now answered as `duplicate` or `idempotency_conflict` even when Git cannot confirm the commit prefix it sends (the repository's refusal is decided last, inside the write transaction, so two such calls racing each other agree). `work_update_session_metadata` takes a commit another writer stored in the meantime as the call repeated.
 - `pnpm doctor`, the database commands (`pnpm db:*`), the service commands and `pnpm eval:recall` did nothing and exited 0 when the checkout was started through a symlinked path. The check for "started from the command line" now compares real paths.
 
 ## [1.7.33] - 2026-12-15

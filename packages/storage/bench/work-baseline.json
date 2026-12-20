@@ -2488,6 +2488,13 @@
       },
       "issue": "#706",
       "reason": "finalize with git.commitSha: one indexed read of the idempotency key (summary and verification only) before the repository is asked, so a repeated call answers from the stored record (+1 execution; rows and bytes of the cases unchanged)"
+    },
+    {
+      "to": {
+        "executions": 29
+      },
+      "issue": "#706",
+      "reason": "Correction of the previous event's attribution (rt-a1-r2 L-C, #706): the one indexed read of the idempotency key is made by every finalize, not only one that sends git.commitSha, because the question whether the call is a repeat is asked before anything else is known of it; the value is unchanged and none of these cases sends git"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -2555,6 +2562,13 @@
       },
       "issue": "#706",
       "reason": "finalize with git.commitSha: one indexed read of the idempotency key (summary and verification only) before the repository is asked, so a repeated call answers from the stored record (+1 execution; rows and bytes of the cases unchanged)"
+    },
+    {
+      "to": {
+        "executions": 33
+      },
+      "issue": "#706",
+      "reason": "Correction of the previous event's attribution (rt-a1-r2 L-C, #706): the one indexed read of the idempotency key is made by every finalize, not only one that sends git.commitSha, because the question whether the call is a repeat is asked before anything else is known of it; the value is unchanged and none of these cases sends git"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -2639,6 +2653,13 @@
       },
       "issue": "#706",
       "reason": "finalize with git.commitSha: one indexed read of the idempotency key (summary and verification only) before the repository is asked, so a repeated call answers from the stored record (+1 execution; rows and bytes of the cases unchanged)"
+    },
+    {
+      "to": {
+        "executions": 29
+      },
+      "issue": "#706",
+      "reason": "Correction of the previous event's attribution (rt-a1-r2 L-C, #706): the one indexed read of the idempotency key is made by every finalize, not only one that sends git.commitSha, because the question whether the call is a repeat is asked before anything else is known of it; the value is unchanged and none of these cases sends git"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -2699,6 +2720,13 @@
       },
       "issue": "#706",
       "reason": "finalize with git.commitSha: one indexed read of the idempotency key (summary and verification only) before the repository is asked, so a repeated call answers from the stored record (+1 execution; rows and bytes of the cases unchanged)"
+    },
+    {
+      "to": {
+        "executions": 29
+      },
+      "issue": "#706",
+      "reason": "Correction of the previous event's attribution (rt-a1-r2 L-C, #706): the one indexed read of the idempotency key is made by every finalize, not only one that sends git.commitSha, because the question whether the call is a repeat is asked before anything else is known of it; the value is unchanged and none of these cases sends git"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [

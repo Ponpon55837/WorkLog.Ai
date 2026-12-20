@@ -338,6 +338,105 @@ describe("write entry points", () => {
       code: "commit_unresolvable",
     });
   });
+
+  /*
+   * outcome = replay ?? idempotency_conflict ?? reject(request) ?? reject(git) ?? write, decided in the transaction: what
+   * the repository said before it is carried in, and said last.
+   */
+  it("a key another project holds is a conflict, whatever the repository says", () => {
+    const { root, store, finalize } = setup();
+    const head = git(root, "rev-parse", "HEAD");
+    expect(finalize("shared", { commitSha: head.slice(0, 8) })).toMatchObject({ outcome: "finalized" });
+    const plain = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-git-plain-")));
+    directories.push(plain);
+    // A second project in the same database, whose folder is not a checkout, so the prefix cannot be asked.
+    store.updateProject(store.addProject("plain", plain).id, { status: "tracked" });
+    const sent = {
+      projectRoot: plain,
+      idempotencyKey: "shared",
+      title: "shared",
+      summary: "shared summary.",
+      changedFiles: [],
+      verification: { status: "passed" as const },
+      git: { commitSha: head.slice(0, 8) },
+    };
+    expect(store.finalizeSession(sent)).toMatchObject({ outcome: "idempotency_conflict" });
+    // Not a refusal of the repository: the same request with a key nobody holds is refused as unresolvable.
+    expect(store.finalizeSession({ ...sent, idempotencyKey: "unheld" })).toMatchObject({
+      outcome: "rejected",
+      code: "commit_unresolvable",
+    });
+  });
+
+  it("a same-key call that commits after the question was asked is answered as a repeat, though git then fails", () => {
+    const { root, store, finalize, stored } = setup();
+    const head = git(root, "rev-parse", "HEAD");
+    const sent = { branch: "main", commitSha: head.slice(0, 8) };
+    const sessions = (store as unknown as { sessions: { storedCallOf: (...args: unknown[]) => unknown } }).sessions;
+    const original = sessions.storedCallOf.bind(sessions);
+    let raced: ReturnType<typeof finalize> | undefined;
+    let asked = false;
+    sessions.storedCallOf = (...args: unknown[]) => {
+      const seen = original(...args);
+      if (!asked) {
+        asked = true;
+        // The other call (another process) commits after this one found no record and before its transaction opens;
+        // this call's repository is then gone.
+        raced = finalize("raced", sent);
+        renameSync(join(root, ".git"), join(root, ".git-away"));
+      }
+      return seen;
+    };
+    const answered = finalize("raced", sent);
+    if (raced?.outcome !== "finalized") throw new Error("the competing call did not finalize");
+    expect(answered).toMatchObject({ outcome: "finalized", duplicate: true, session: { id: raced.session.id } });
+    expect(stored(raced.session.id)).toEqual({ commit_sha: head, git_branch: "main" });
+  });
+
+  it("a request the store refuses for its own contradiction is told so before the repository's refusal", () => {
+    const { root, store } = setup();
+    const head = git(root, "rev-parse", "HEAD");
+    renameSync(join(root, ".git"), join(root, ".git-away"));
+    expect(
+      store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: "contradiction",
+        title: "contradiction",
+        summary: "contradiction summary.",
+        changedFiles: [],
+        verification: { status: "passed" },
+        startedAt: "2030-01-02T00:00:00.000Z",
+        completedAt: "2030-01-01T00:00:00.000Z",
+        git: { commitSha: head.slice(0, 8) },
+      }),
+    ).toMatchObject({ outcome: "rejected", code: "started_after_completed" });
+  });
+
+  it("updateSessionMetadata: the commit another writer stored after the row was read is a repeat, not a refusal", () => {
+    const { root, store, finalize, stored } = setup();
+    const head = git(root, "rev-parse", "HEAD");
+    const done = finalize("meta-race", { commitSha: "a".repeat(40) });
+    if (done.outcome !== "finalized") throw new Error("expected finalized");
+    const seam = store as unknown as { checkProjectById: (projectId: string) => unknown };
+    const original = seam.checkProjectById.bind(store);
+    let raced = false;
+    seam.checkProjectById = (projectId: string) => {
+      const decision = original(projectId);
+      if (!raced) {
+        raced = true;
+        // Another writer stores the commit, then the repository goes away: the prefix cannot be asked any more.
+        expect(store.updateSessionMetadata({ sessionId: done.session.id, git: { commitSha: head } })).toMatchObject({
+          outcome: "updated",
+        });
+        renameSync(join(root, ".git"), join(root, ".git-away"));
+      }
+      return decision;
+    };
+    expect(
+      store.updateSessionMetadata({ sessionId: done.session.id, git: { commitSha: head.slice(0, 8) } }),
+    ).toMatchObject({ outcome: "updated" });
+    expect(stored(done.session.id)).toMatchObject({ commit_sha: head });
+  });
 });
 
 describe("predicates", () => {

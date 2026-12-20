@@ -485,23 +485,34 @@ export class SessionRecordService {
     const project = decision.project;
     // A commit prefix is resolved in the project folder before anything is written; one it cannot confirm writes nothing.
     // A prefix of the commit the record already holds is a call repeated, and it answers as it did: the repository is
-    // not asked again (outcome = replay ?? reject(request) ?? resolve(prefix) ?? write).
+    // not asked again. What the repository said is carried into the transaction and answered there, where the held
+    // commit is read for good (outcome = replay ?? reject(git) ?? write).
     let sentCommit: CommitOid | undefined;
-    const held = row.commit_sha === null ? undefined : toCommitOid(row.commit_sha);
-    if (input.git?.commitSha !== undefined && held?.startsWith(input.git.commitSha.toLowerCase())) {
-      sentCommit = held;
-    } else if (input.git?.commitSha !== undefined) {
-      const resolved = resolveCommit(checkoutFolder(project.rootPath), input.git.commitSha);
-      if (!resolved.ok) {
-        return {
-          outcome: "rejected",
-          code: resolved.rejection.code,
-          field: "git.commitSha",
-          reason: resolved.rejection.reason,
-          fix: resolved.rejection.fix,
-        };
+    let commitRejection: Extract<UpdateSessionMetadataResult, { outcome: "rejected" }> | undefined;
+    const heldPrefixOf = (commitSha: string | null): CommitOid | undefined => {
+      const held = commitSha === null ? undefined : toCommitOid(commitSha);
+      return input.git?.commitSha !== undefined && held?.startsWith(input.git.commitSha.toLowerCase())
+        ? held
+        : undefined;
+    };
+    if (input.git?.commitSha !== undefined) {
+      const held = heldPrefixOf(row.commit_sha);
+      if (held) {
+        sentCommit = held;
+      } else {
+        const resolved = resolveCommit(checkoutFolder(project.rootPath), input.git.commitSha);
+        if (resolved.ok) {
+          sentCommit = resolved.commitSha;
+        } else {
+          commitRejection = {
+            outcome: "rejected",
+            code: resolved.rejection.code,
+            field: "git.commitSha",
+            reason: resolved.rejection.reason,
+            fix: resolved.rejection.fix,
+          };
+        }
       }
-      sentCommit = resolved.commitSha;
     }
     const current = toSession(row);
     const pathResolver = createProjectPathResolver(project.rootPath);
@@ -564,7 +575,16 @@ export class SessionRecordService {
       }
     }
     timestampWarnings.push(...segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt));
-    const knowledgeFeedback = runImmediateSqlTransaction(this.db, () => {
+    const written = runImmediateSqlTransaction(this.db, () => {
+      if (commitRejection) {
+        // Another writer may have stored this commit since the row was read: that is the call repeated, not a refusal.
+        const now = this.db.prepare("SELECT commit_sha FROM sessions WHERE id = ?").get(input.sessionId) as
+          { commit_sha: string | null } | undefined;
+        const held = now ? heldPrefixOf(now.commit_sha) : undefined;
+        if (!held) return undefined;
+        sentCommit = held;
+        commitRejection = undefined;
+      }
       if (input.verification) {
         verificationWrite = this.applyVerification(
           input.sessionId,
@@ -654,6 +674,8 @@ export class SessionRecordService {
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       return feedback;
     });
+    if (!written) return commitRejection!;
+    const knowledgeFeedback = written;
 
     const session = this.dependencies.getSessionById(input.sessionId);
     if (!session) {
