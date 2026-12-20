@@ -4,7 +4,8 @@ type FocusRestoreOptions = { rowIdAttribute: string; actionSelector: string };
 
 /**
  * An action removes its row once the list refetches, so focus would fall to the page; keep it in the list instead.
- * The intent stays armed until the user takes over (pointer or key), the next restore replaces it, or the scope ends.
+ * The intent stays armed until the user takes over (pointer or key), the next restore replaces it, or the scope ends;
+ * a restore called after the scope ends arms nothing.
  * It is never spent by a call order: every list refresh while armed re-checks where focus is.
  */
 export function useFocusRestore(options: FocusRestoreOptions) {
@@ -13,6 +14,8 @@ export function useFocusRestore(options: FocusRestoreOptions) {
   let pending: { nextItemId?: string } | undefined;
   // The container focused only because nothing better existed yet; a later refresh may offer a real control.
   let stopgap: HTMLElement | undefined;
+  // A restore that resolves after the scope ends must not arm listeners nobody will remove.
+  let disposed = false;
   const rowSelector = `[${options.rowIdAttribute}]`;
   const datasetKey = options.rowIdAttribute
     .replace(/^data-/, "")
@@ -57,6 +60,7 @@ export function useFocusRestore(options: FocusRestoreOptions) {
 
   async function restoreFocus(nextItemId?: string): Promise<void> {
     disarm();
+    if (disposed) return;
     pending = { nextItemId };
     document.addEventListener("pointerdown", disarm, true);
     document.addEventListener("keydown", disarm, true);
@@ -68,7 +72,10 @@ export function useFocusRestore(options: FocusRestoreOptions) {
     focusIfLost();
   }
 
-  onScopeDispose(disarm);
+  onScopeDispose(() => {
+    disposed = true;
+    disarm();
+  });
 
   return { boxRef, listRef, restoreFocus, settleFocus };
 }

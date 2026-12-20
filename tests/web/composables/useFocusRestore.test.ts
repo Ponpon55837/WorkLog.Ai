@@ -296,6 +296,18 @@ describe("useFocusRestore", () => {
     spy.mockRestore();
   });
 
+  it("T7b a restore that resolves after unmount arms nothing: no listeners and no focus", async () => {
+    fixture = build(["a"], ["a"]);
+    clickAction(fixture, "a");
+    fixture.scope.stop();
+    const spy = vi.spyOn(FakeElement.prototype, "focus");
+    await fixture.restoreFocus();
+    await fixture.refresh([]);
+    expect(listenerCount()).toBe(0);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
   it("T8 focus sits in a toast when the refreshed list arrives: it moves back into the box", async () => {
     fixture = build(["a"], ["a"]);
     clickAction(fixture, "a");
