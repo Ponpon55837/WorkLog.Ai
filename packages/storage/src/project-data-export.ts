@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  boundedMessage,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_FORMAT_VERSION,
   PROJECT_DATA_TABLES,
@@ -32,7 +33,8 @@ export class ProjectDataTransferError extends Error {
     public readonly code: ProjectDataTransferErrorCode,
     message: string,
   ) {
-    super(message);
+    // The one source of every import and export refusal: whatever worded the message, it does not follow the file's size.
+    super(boundedMessage(message));
     this.name = "ProjectDataTransferError";
   }
 }

@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ProjectDataExport } from "../../packages/core/src/index.js";
+import { BOUNDED_MESSAGE_UNITS, type ProjectDataExport } from "../../packages/core/src/index.js";
 import { MAX_PROJECT_DATA_VALUE_LENGTH } from "../../packages/schema/src/index.js";
 import { ProjectDataTransferError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
@@ -107,5 +107,15 @@ describe("an import refusal for stored times is a summary whose size does not fo
       "sessions.completed_at",
       "work_events.occurred_at",
     ]);
+  });
+});
+
+describe("a transfer error is at most 8,192 units, whoever worded it", () => {
+  it("cuts a message nobody bounded and keeps it unchanged when it is built again from its own message", () => {
+    const planted = new ProjectDataTransferError("invalid_input", `line\n${"y".repeat(100_000)}`);
+    expect(planted.message.length).toBe(BOUNDED_MESSAGE_UNITS);
+    expect(planted.message.startsWith("line\n")).toBe(true);
+    expect(new ProjectDataTransferError(planted.code, planted.message).message).toBe(planted.message);
+    expect(new ProjectDataTransferError("invalid_input", "short").message).toBe("short");
   });
 });

@@ -1,3 +1,4 @@
+import { boundedText } from "@work-intelligence/core";
 import { z } from "zod";
 
 export type StrictParseResult<T> = { success: true; data: T } | { success: false; error: z.ZodError };
@@ -10,10 +11,9 @@ export interface UnrecognizedKeys {
 }
 
 // Bounded because an error echoes caller input: a response's size must not depend on the input's size. A caller's
-// string enters an error message only through `boundedText` (at most NAMED_KEY_CHARS + 1 UTF-16 units), and one error
+// string enters an error message only through core's `boundedText` (at most 65 UTF-16 units), and one error
 // names at most NAMED_KEY_LIMIT things of a kind, the rest as a count.
 export const NAMED_KEY_LIMIT = 10;
-const NAMED_KEY_CHARS = 64;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -21,25 +21,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function publicSchema(schema: unknown): z.ZodType {
   return schema as z.ZodType;
-}
-
-// Control characters (U+0000–001F, 007F–009F) and unpaired surrogates. With the `u` flag a paired surrogate is one code
-// point, so only a lone one (or one the cut left behind) matches.
-const UNSAFE = /[\p{Cc}\p{Cs}]/gu;
-
-/**
- * The only way a caller's string may enter an error message: its first 64 UTF-16 units with each control character and
- * unpaired surrogate replaced by U+FFFD, then "…" if it was longer. Cut first, then replace, so the cost is O(64)
- * whatever the input's length, and a surrogate pair cut in the middle is replaced by the same rule.
- *
- * The output holds only characters whose serialized size is known, so its size in bytes is at most `s·64 + 3` (the 64
- * units and the "…", which is 3 bytes in UTF-8): s = 3 as one JSON string (REST, MCP `structuredContent`; a BMP
- * character is 3 bytes, a quote or backslash 2) and s = 4 inside the JSON text of an MCP `content` item (a quote or
- * backslash is 4 bytes there). Applying it twice changes nothing.
- */
-export function boundedText(text: string): string {
-  const longer = text.length > NAMED_KEY_CHARS;
-  return (longer ? text.slice(0, NAMED_KEY_CHARS) : text).replace(UNSAFE, "\uFFFD") + (longer ? "…" : "");
 }
 
 function shortName(name: string | number): string | number {

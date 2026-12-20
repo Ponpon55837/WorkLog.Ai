@@ -10,6 +10,7 @@ export * from "./calendar-range.js";
 export * from "./day-boundaries.js";
 export * from "./report-calendar.js";
 export * from "./attention.js";
+export * from "./bounded-text.js";
 export * from "./file-history.js";
 export * from "./instant.js";
 export * from "./keyset-cursor.js";

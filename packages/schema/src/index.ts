@@ -63,6 +63,7 @@ import {
   PROJECT_DATA_IMPORT_STRATEGIES,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_TABLES,
+  boundedText,
   readInstant,
   readStoredJsonTimes,
   storedTimeGroupLine,
@@ -86,7 +87,7 @@ export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
 import { cursorSchema } from "./cursor.js";
-import { boundedText, NAMED_KEY_LIMIT } from "./unrecognized-keys.js";
+import { NAMED_KEY_LIMIT } from "./unrecognized-keys.js";
 import {
   BACKFILL_CONTEXT_PAGE_LIMIT,
   BACKFILL_PREVIEW_PAGE_LIMIT,
@@ -125,7 +126,6 @@ export {
 } from "./agent-page-limits.js";
 export { flattenInputError } from "./union-errors.js";
 export {
-  boundedText,
   findUnrecognizedKeys,
   namedUnrecognizedKeys,
   safeParseStrict,

@@ -4,6 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { OUTSTANDING_ITEMS_PAGE_LIMIT } from "../../packages/core/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { BOUNDED_MESSAGE_UNITS } from "../../packages/core/src/index.js";
 import { countResponseChars } from "../../apps/mcp/src/result.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 
@@ -551,6 +552,30 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(text).toContain("`pageSize` is not a key here: use `limit`.");
     expect(text).toMatch(/Accepted keys: [^"]*projectRoot/);
     expect(text).not.toContain("Unknown field(s)");
+  });
+
+  it("words no unknown-key message near the structural limit, for any operation (largest of 55 with 21 keys)", async () => {
+    const { client } = await connect();
+    // The hints look at every key, so send every key a table knows, and long names to fill the ten that are named.
+    const confused = ["projectId", "sessionId", "id", "kind", "verdict", "page", "itemPage", "pageSize", "sessionPage"];
+    const unknown = Object.fromEntries([
+      ...confused.map((key) => [key, 1]),
+      ...Array.from({ length: 12 }, (_, index) => [`${index}`.padEnd(100_000, "k"), 1]),
+    ]);
+    let largest = 0;
+    for (const [dispatcher, operationIds] of Object.entries(EXPECTED_OPERATIONS)) {
+      for (const operationId of operationIds) {
+        const response = await callOperation(client, dispatcher, operationId, unknown);
+        const details = resultJson<{ details?: { formErrors: string[]; fieldErrors: Record<string, string[]> } }>(
+          response,
+        ).details;
+        const messages = [...(details?.formErrors ?? []), ...Object.values(details?.fieldErrors ?? {}).flat()];
+        largest = Math.max(largest, ...messages.map((message) => message.length));
+      }
+    }
+    // The rules give a few thousand units at most; the limit is a floor under them, not a size they reach.
+    expect(largest).toBeGreaterThan(500);
+    expect(largest).toBeLessThan(BOUNDED_MESSAGE_UNITS / 2);
   });
 
   it("keeps 101 findings of control-character keys within the byte formula (finalize, red team L-2)", async () => {

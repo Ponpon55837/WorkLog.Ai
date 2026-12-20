@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BOUNDED_MESSAGE_UNITS,
   storedTimeFindingLine,
   TIME_COLUMN_LIST,
   TIME_JSON_FIELDS,
@@ -163,6 +164,8 @@ describe("the stored-time refusal of an import", () => {
     const bound = header + 10 * line + rest + lines(message).at(-1)!.length + 13;
     for (const text of lines(message).slice(1, 11)) expect(text.length).toBeLessThanOrEqual(line);
     expect(message.length).toBeLessThanOrEqual(bound);
+    // The structural limit never cuts a message the rules word: even their bound is under it.
+    expect(bound).toBeLessThan(BOUNDED_MESSAGE_UNITS);
     // Not vacuous: the measured size is near it.
     expect(message.length).toBeGreaterThan(bound / 2);
   });

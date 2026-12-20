@@ -1,10 +1,6 @@
 import { z } from "zod";
-import {
-  boundedText,
-  isOwnUnrecognizedKeysIssue,
-  NAMED_KEY_LIMIT,
-  unrecognizedKeysMessage,
-} from "./unrecognized-keys.js";
+import { boundedMessage, boundedText } from "@work-intelligence/core";
+import { isOwnUnrecognizedKeysIssue, NAMED_KEY_LIMIT, unrecognizedKeysMessage } from "./unrecognized-keys.js";
 
 const INVALID_UNION_ISSUE_CODE = "invalid_union";
 const UNRECOGNIZED_KEYS_ISSUE_CODE = "unrecognized_keys";
@@ -74,7 +70,7 @@ function selectIssues(issues: readonly z.core.$ZodIssue[]): { kept: number[]; un
  *
  * The one exit every invalid input passes through, so its size is bounded here and does not depend on the input: at
  * most NAMED_KEY_LIMIT issues are listed, every path segment is a bounded name, an `unrecognized_keys` message is a
- * bounded one, and the rest are a count in `formErrors` that also names the fields none of whose issues is listed (at
+ * bounded one, no message is longer than `boundedMessage` allows, and the rest are a count in `formErrors` that also names the fields none of whose issues is listed (at
  * most NAMED_KEY_LIMIT, each a bounded name). That holds whatever Zod does with a failing array and whatever a schema's
  * shape allows.
  */
@@ -84,11 +80,12 @@ export function flattenInputError(error: z.ZodError): {
 } {
   const issues = error.issues.flatMap(expandUnionIssue);
   const { kept, unlisted } = selectIssues(issues);
-  const flat = new z.ZodError(kept.map((position) => boundedPath(boundedWording(issues[position]!)))).flatten(
-    (issue) =>
+  const flat = new z.ZodError(kept.map((position) => boundedPath(boundedWording(issues[position]!)))).flatten((issue) =>
+    boundedMessage(
       issue.path.length > 1 && issue.code !== UNRECOGNIZED_KEYS_ISSUE_CODE
         ? issue.path.slice(1).join(".") + ": " + issue.message
         : issue.message,
+    ),
   );
   if (issues.length > kept.length) {
     const named = unlisted.slice(0, NAMED_KEY_LIMIT).map(boundedText).join(", ");

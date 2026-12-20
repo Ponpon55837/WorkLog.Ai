@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BOUNDED_MESSAGE_UNITS } from "@work-intelligence/core";
 import { z } from "zod";
 import {
   finalizeSessionInputSchema,
@@ -242,5 +243,26 @@ describe("flattenInputError words an unrecognized_keys finding of its own, whoev
     // `b` is the 12th finding: it is listed (first of its field) and worded again, not left as the placeholder.
     expect(flat.fieldErrors.b).toEqual(["Unknown field(s) in b: beyond. Unknown fields are rejected, not ignored."]);
     expect(flat.fieldErrors.a).toEqual(Array.from({ length: 9 }, () => "WORDED"));
+  });
+});
+
+describe("flattenInputError keeps a whole message under the structural limit, whoever worded it", () => {
+  it("cuts a message nobody bounded, in a field and at the form level, and keeps its newlines", () => {
+    const planted = `first line\n${"x".repeat(100_000)}\u0001`;
+    const flat = flattenInputError(
+      new z.ZodError([
+        { code: "custom", path: ["a"], message: planted },
+        { code: "custom", path: ["a", "b"], message: planted },
+        { code: "custom", path: [], message: planted },
+      ]),
+    );
+    const messages = [...(flat.fieldErrors.a ?? []), ...flat.formErrors];
+    expect(messages).toHaveLength(3);
+    for (const message of messages) {
+      expect(message.length).toBe(BOUNDED_MESSAGE_UNITS);
+      expect(message).toContain("first line\n");
+      expect(message.endsWith("…")).toBe(true);
+    }
+    expect(Buffer.byteLength(JSON.stringify(flat))).toBeLessThan(3 * 2 * BOUNDED_MESSAGE_UNITS + 100);
   });
 });

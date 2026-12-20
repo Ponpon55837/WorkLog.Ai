@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundedText } from "../../packages/schema/src/index.js";
+import { BOUNDED_MESSAGE_UNITS, boundedMessage, boundedText } from "../../packages/core/src/index.js";
 
 // #659 R L-3: `boundedText` is the one door for a caller's string into an error message. Its output is at most 65 units
 // and holds only characters of a known serialized size, so its size in bytes is at most s·64 + 3, with s = 3 as one JSON
@@ -63,5 +63,43 @@ describe("boundedText", () => {
 
   it("gives the same output for the first 64 units whatever follows (65 and 2,000,000 units)", () => {
     expect(boundedText("\u0001".repeat(2_000_000))).toBe(boundedText("\u0001".repeat(65)));
+  });
+});
+
+describe("boundedMessage", () => {
+  const LIMIT = BOUNDED_MESSAGE_UNITS;
+
+  it("leaves a message of at most 8,192 units alone, and cuts a longer one to 8,191 units and …", () => {
+    expect(LIMIT).toBe(8_192);
+    expect(boundedMessage("")).toBe("");
+    expect(boundedMessage("x".repeat(LIMIT))).toBe("x".repeat(LIMIT));
+    expect(boundedMessage("x".repeat(LIMIT + 1))).toBe(`${"x".repeat(LIMIT - 1)}…`);
+    expect(boundedMessage("x".repeat(2_000_000))).toHaveLength(LIMIT);
+  });
+
+  it("changes nothing when applied twice, so a rebuilt error may pass it again", () => {
+    for (const text of [
+      "x".repeat(100_000),
+      `a\n\u0001${"b".repeat(LIMIT)}`,
+      `${"a".repeat(LIMIT - 2)}😀tail`,
+      "\ud83d",
+    ]) {
+      expect(boundedMessage(boundedMessage(text))).toBe(boundedMessage(text));
+    }
+  });
+
+  it("keeps newlines and replaces every other control character and lone surrogate", () => {
+    expect(boundedMessage("a\nb\tc\u0000d\u001be\u0085")).toBe(
+      `a\nb${LEFT_OVER}c${LEFT_OVER}d${LEFT_OVER}e${LEFT_OVER}`,
+    );
+    expect(boundedMessage("\ud83d")).toBe(LEFT_OVER);
+    expect(boundedMessage("\ude00\ud83d")).toBe(LEFT_OVER.repeat(2));
+  });
+
+  it("replaces a surrogate pair the cut splits (at units 8,190 and 8,191) and keeps a pair it spares", () => {
+    const split = boundedMessage(`${"a".repeat(LIMIT - 2)}😀tail`);
+    expect(split).toBe(`${"a".repeat(LIMIT - 2)}${LEFT_OVER}…`);
+    expect(wellFormed(split)).toBe(true);
+    expect(boundedMessage(`${"a".repeat(LIMIT - 3)}😀tail`)).toBe(`${"a".repeat(LIMIT - 3)}😀…`);
   });
 });
