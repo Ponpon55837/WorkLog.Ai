@@ -788,11 +788,13 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
 
   // With unit weights W reaches its largest: the limit L, over L different projects. L is what a page weighs at most, so
   // these are the only places the bounds of the parameters (min(L, projects), L + 1, 2L + 1) are reached; a default
-  // work_list_sessions page is cut by its budget well before 131 rows (storage layer).
+  // work_list_sessions page is cut by its budget well before L rows (storage layer).
   describe("with unit weights, at the storage layer, the rows weighed reach the limit", () => {
     const L = SESSION_DIGESTS_PAGE_LIMIT;
-    const specs: Spec[] = Array.from({ length: 300 }, (_, index) => ({
-      project: index % 150,
+    // L + 2 projects, two Sessions each: the look-ahead row has a project of its own at any L (L follows the lightest digest).
+    const PROJECTS = L + 2;
+    const specs: Spec[] = Array.from({ length: 2 * PROJECTS }, (_, index) => ({
+      project: index % PROJECTS,
       open: index === 0 ? 1 : 0,
       openLength: 5,
       summary: 1,
@@ -800,23 +802,35 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
     const unit = { weight: "unit", asks: true, maxPages: 1 } as const;
 
     it("the budget holds L - 1 rows: the look-ahead row is the L-th weighed", () => {
-      const [first] = walk(world(150, specs), { trackedOnly: true }, { ...unit, capacity: L - 1, exact: false }).pages;
+      const [first] = walk(
+        world(PROJECTS, specs),
+        { trackedOnly: true },
+        { ...unit, capacity: L - 1, exact: false },
+      ).pages;
       expect(first).toMatchObject({ k: L - 1, kL: L - 1, m: L, nameStatements: L });
     });
 
     it("the limit cuts: L rows weighed, L + 1 read", () => {
-      const [first] = walk(world(150, specs), { trackedOnly: true }, { ...unit, capacity: 10 * L, exact: false }).pages;
+      const [first] = walk(
+        world(PROJECTS, specs),
+        { trackedOnly: true },
+        { ...unit, capacity: 10 * L, exact: false },
+      ).pages;
       expect(first).toMatchObject({ k: L, kL: L, m: L, nameStatements: L });
     });
 
     it("exact cuts the page to one row while L rows were weighed", () => {
-      const [first] = walk(world(150, specs), { trackedOnly: true }, { ...unit, capacity: L - 1, exact: true }).pages;
+      const [first] = walk(
+        world(PROJECTS, specs),
+        { trackedOnly: true },
+        { ...unit, capacity: L - 1, exact: true },
+      ).pages;
       expect(first).toMatchObject({ k: 1, kL: L - 1, m: L, nameStatements: L });
     });
 
     it("a limit above L is clamped to L", () => {
       const [first] = walk(
-        world(150, specs),
+        world(PROJECTS, specs),
         { trackedOnly: true },
         { ...unit, capacity: 10 * L, exact: false, limit: 200 },
       ).pages;

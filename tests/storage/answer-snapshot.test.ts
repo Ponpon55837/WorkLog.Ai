@@ -131,7 +131,7 @@ const NOT_EACH: Record<string, ["whole" | "adjacent" | "fixed", string]> = {
   ],
   "sessions.checkout": [
     "fixed",
-    "NULL in this world: no path of the product writes a source yet (#706 A3), so it is never a value",
+    "NULL in this world: no path of the product writes a source yet (#706 A3), and a read leaves the key out for NULL, so no answer carries it",
   ],
   "sessions.changed_files_confirmed": ["fixed", "one value in this world; follow-up card"],
   "sessions.changed_files_json": [
@@ -184,11 +184,6 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
          .report.sessions[].id .report.sessions[].idempotencyKey .report.sessions[].projectId
          .sources[].evidence[].sessionId .sources[].session.id .sources[].session.idempotencyKey
          .sources[].session.projectId [].id [].idempotencyKey [].projectId`,
-      ],
-      // sessions.checkout (NOT_EACH: fixed): NULL here, read as `unknown`
-      [
-        "fixed",
-        `.items[].checkout .report.completedWork[].checkout .report.sessions[].checkout .sources[].session.checkout [].checkout`,
       ],
       // sessions.status and execution_status (NOT_EACH: fixed)
       [

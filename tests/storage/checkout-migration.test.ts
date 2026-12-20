@@ -78,7 +78,7 @@ describe("migration 68 on a database with rows", () => {
     );
     expect(counterOf(db)).toBe(before.counter);
     for (const row of rowsOf(db, "SELECT checkout FROM sessions")) {
-      expect(sessionCheckout(row.checkout as string | null)).toBe("unknown");
+      expect(sessionCheckout(row.checkout as string | null)).toBeUndefined();
     }
     // An old commit (a prefix, as 1.7 stored it) stays the claim it was.
     expect(rowsOf(db, "SELECT commit_sha FROM sessions WHERE id = 's2'")).toEqual([{ commit_sha: "abc1234" }]);

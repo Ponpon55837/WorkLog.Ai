@@ -520,11 +520,11 @@ export function mergeChangedFiles(
 }
 
 /**
- * What a stored `checkout` reads as: the value itself (the column's CHECK holds its form), or `unknown` for NULL.
+ * What a stored `checkout` reads as: the value itself (the column's CHECK holds its form), or undefined for NULL, which a read leaves out.
  * @internal test-only (`toSession` is the reader)
  */
-export function sessionCheckout(value: string | null | undefined): SessionCheckout {
-  return (value ?? "unknown") as SessionCheckout;
+export function sessionCheckout(value: string | null | undefined): SessionCheckout | undefined {
+  return (value ?? undefined) as SessionCheckout | undefined;
 }
 
 export function toSession(row: SessionRow): WorkSessionRecord {
@@ -546,7 +546,7 @@ export function toSession(row: SessionRow): WorkSessionRecord {
     updatedAt: row.updated_at ?? row.created_at,
     commitSha: row.commit_sha ?? undefined,
     gitBranch: row.git_branch ?? undefined,
-    checkout: sessionCheckout(row.checkout),
+    ...(row.checkout ? { checkout: sessionCheckout(row.checkout) } : {}),
     changedFiles: parseChangedFiles(row.changed_files_json),
     changedFilesProvenance: parseJson<ChangedFileProvenance[]>(row.changed_files_provenance_json, []),
     changedFileChanges: parseJson<ChangedFileChange[]>(row.changed_file_changes_json, []),

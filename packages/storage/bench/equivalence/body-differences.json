@@ -99,18 +99,6 @@
       }
     }
   },
-  "dashboard.summary": {
-    "[].recentSessions[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "3465b86ef0818fba5fcdf1ca6eab157c227dc048eb80fdb537c17022925dea91",
-        "S": "3465b86ef0818fba5fcdf1ca6eab157c227dc048eb80fdb537c17022925dea91",
-        "M": "3465b86ef0818fba5fcdf1ca6eab157c227dc048eb80fdb537c17022925dea91"
-      }
-    }
-  },
   "exportReportPresentation": {
     "[].content#3": {
       "tiers": ["W"],
@@ -280,12 +268,6 @@
       "issue": "#659",
       "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
       "digests": { "S": "077d4695904be5dfa41ea759b2adcfce66c254b425976e6233ab6e3053c2e20b" }
-    },
-    "[].recentSessions[].checkout": {
-      "tiers": ["W"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": { "W": "19089ef6e400ca253f9af00138310663a3e7f4826c6fb8a97f82504b561bd07c" }
     }
   },
   "getContext (task, a week after the last candidate request)": {
@@ -316,12 +298,6 @@
       "issue": "#659",
       "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S).",
       "digests": { "S": "488fe0895132dbe4c3a86ce1ea34afeb988543589e9960dcb0a9037691a10af9" }
-    },
-    "[].recentSessions[].checkout": {
-      "tiers": ["W"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": { "W": "19089ef6e400ca253f9af00138310663a3e7f4826c6fb8a97f82504b561bd07c" }
     }
   },
   "getKnowledgePageContext": {
@@ -408,16 +384,6 @@
         "S": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
         "M": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a"
       }
-    },
-    "[].session.checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "b49c9caa3d63b7915026f7a332900f175b404bba1716a2dfb4b07227ea30ba60",
-        "S": "b49c9caa3d63b7915026f7a332900f175b404bba1716a2dfb4b07227ea30ba60",
-        "M": "b49c9caa3d63b7915026f7a332900f175b404bba1716a2dfb4b07227ea30ba60"
-      }
     }
   },
   "getSessionDetailForAgent (completion)": {
@@ -434,11 +400,11 @@
     "[].session.revision": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value. It also hashes the Session's checkout (#706), a key the base build's detail does not have.",
+      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
       "digests": {
-        "W": "fb13eeda189c2d6df44ffa5ee0b76d1268013bb741a6e2ca3ecadaa6a66fbb71",
-        "S": "ba7bbf1bb2ef1b9878267e12d7e3f57a758331826d5b72d62806454b4c24641f",
-        "M": "2867ef9a585c7d8825532175632428c2fd1f1d642328a309b1d8a4cd2857f38f"
+        "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
+        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
+        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
       }
     },
     "[].session.writeRevision": {
@@ -466,11 +432,11 @@
     "[].session.revision": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value. It also hashes the Session's checkout (#706), a key the base build's detail does not have.",
+      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
       "digests": {
-        "W": "fb13eeda189c2d6df44ffa5ee0b76d1268013bb741a6e2ca3ecadaa6a66fbb71",
-        "S": "ba7bbf1bb2ef1b9878267e12d7e3f57a758331826d5b72d62806454b4c24641f",
-        "M": "2867ef9a585c7d8825532175632428c2fd1f1d642328a309b1d8a4cd2857f38f"
+        "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
+        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
+        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
       }
     },
     "[].session.writeRevision": {
@@ -481,16 +447,6 @@
         "W": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
         "S": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a",
         "M": "6d9f0240153eb60c04438701e4165528cf5bd7d9e8fad1e2dd633d0ce2aacb1a"
-      }
-    },
-    "[].session.checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "b49c9caa3d63b7915026f7a332900f175b404bba1716a2dfb4b07227ea30ba60",
-        "S": "b49c9caa3d63b7915026f7a332900f175b404bba1716a2dfb4b07227ea30ba60",
-        "M": "b49c9caa3d63b7915026f7a332900f175b404bba1716a2dfb4b07227ea30ba60"
       }
     }
   },
@@ -508,11 +464,11 @@
     "[].session.revision": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value. It also hashes the Session's checkout (#706), a key the base build's detail does not have.",
+      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
       "digests": {
-        "W": "fb13eeda189c2d6df44ffa5ee0b76d1268013bb741a6e2ca3ecadaa6a66fbb71",
-        "S": "ba7bbf1bb2ef1b9878267e12d7e3f57a758331826d5b72d62806454b4c24641f",
-        "M": "2867ef9a585c7d8825532175632428c2fd1f1d642328a309b1d8a4cd2857f38f"
+        "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
+        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
+        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
       }
     },
     "[].session.writeRevision": {
@@ -530,11 +486,11 @@
     "[].session.revision": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value. It also hashes the Session's checkout (#706), a key the base build's detail does not have.",
+      "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
       "digests": {
-        "W": "fb13eeda189c2d6df44ffa5ee0b76d1268013bb741a6e2ca3ecadaa6a66fbb71",
-        "S": "ba7bbf1bb2ef1b9878267e12d7e3f57a758331826d5b72d62806454b4c24641f",
-        "M": "2867ef9a585c7d8825532175632428c2fd1f1d642328a309b1d8a4cd2857f38f"
+        "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
+        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
+        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
       }
     },
     "[].session.writeRevision": {
@@ -856,12 +812,6 @@
       "issue": "#659",
       "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
       "digests": { "S": "652708454c326c61fa5ca0a811598db4a5965561c1d727aaab6e266789b22529" }
-    },
-    "[].recentSessions[].checkout": {
-      "tiers": ["W"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": { "W": "8f59331e7027e03c3b3ce65fa95c602f036389afa6b9061ef5f4478bb1856321" }
     }
   },
   "knowledge.appliesTo (recall)": {
@@ -1019,16 +969,6 @@
         "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
-    },
-    "[].items[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "e11c66434b47098abe781f3ef37515acdf5cb875fd9c8e09f4b3c0d1df1603fc",
-        "S": "22d071a7aa95398ea643f86a82162db7ce9ec7400572e3bd1fdd55194a22d977",
-        "M": "22d071a7aa95398ea643f86a82162db7ce9ec7400572e3bd1fdd55194a22d977"
-      }
     }
   },
   "previewProjectDataImport": {
@@ -1105,26 +1045,6 @@
         "S": "d1f61c66213033630b238787f5b0852707bdecbf05d25392b761039834e85353",
         "M": "d1f61c66213033630b238787f5b0852707bdecbf05d25392b761039834e85353"
       }
-    },
-    "[].completedWork[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "08c733434dc6b521986d1d6b54e187d9ea3cfec93ebc4fb83330f61902aeedb8",
-        "S": "08c733434dc6b521986d1d6b54e187d9ea3cfec93ebc4fb83330f61902aeedb8",
-        "M": "08c733434dc6b521986d1d6b54e187d9ea3cfec93ebc4fb83330f61902aeedb8"
-      }
-    },
-    "[].sessions[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "395608657a2850cbda9723f516297e5ea04d1fd3079f4437759e09bf4d7bf738",
-        "S": "dcee9f28cd76185d10535f70a44e93bfa5e0d4b0aaae5d904dcf42fd89fd25c5",
-        "M": "dcee9f28cd76185d10535f70a44e93bfa5e0d4b0aaae5d904dcf42fd89fd25c5"
-      }
     }
   },
   "report (month)": {
@@ -1143,26 +1063,6 @@
       "issue": "#659",
       "why": "Traced (git log -S): 8b5ab94e (#657, P1-6) lists each (project, path) hotspot once; the fixture file src/tie/shared.ts is in two projects. Measured: base 5 risks (1 metadata and 4 identical hotspot lines), this build 3 (1 and 2).",
       "digests": { "W": "015e076eb3716339af14c66894b7b6f1f4ca6a01bef621e34dda2941aa82815f" }
-    },
-    "[].completedWork[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "6590a20790aba22015a7630afc9c51a596340643e27f57b1bb387961dcfb6228",
-        "S": "08c733434dc6b521986d1d6b54e187d9ea3cfec93ebc4fb83330f61902aeedb8",
-        "M": "08c733434dc6b521986d1d6b54e187d9ea3cfec93ebc4fb83330f61902aeedb8"
-      }
-    },
-    "[].sessions[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "a84766ceb6262127768479b4fdcf6785cc36864b4ec5146fa88241739255071f",
-        "S": "1ae1ec8763e668cbce37785032a193cc33bbf5f7fdf07eef721f341fd5284195",
-        "M": "dcee9f28cd76185d10535f70a44e93bfa5e0d4b0aaae5d904dcf42fd89fd25c5"
-      }
     }
   },
   "report (week)": {
@@ -1181,26 +1081,6 @@
       "issue": "#659",
       "why": "Traced (git log -S): 8b5ab94e (#657, P1-6) lists each (project, path) hotspot once; the fixture file src/tie/shared.ts is in two projects. Measured: base 5 risks (1 metadata and 4 identical hotspot lines), this build 3 (1 and 2).",
       "digests": { "W": "015e076eb3716339af14c66894b7b6f1f4ca6a01bef621e34dda2941aa82815f" }
-    },
-    "[].completedWork[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "6590a20790aba22015a7630afc9c51a596340643e27f57b1bb387961dcfb6228",
-        "S": "08c733434dc6b521986d1d6b54e187d9ea3cfec93ebc4fb83330f61902aeedb8",
-        "M": "08c733434dc6b521986d1d6b54e187d9ea3cfec93ebc4fb83330f61902aeedb8"
-      }
-    },
-    "[].sessions[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "a84766ceb6262127768479b4fdcf6785cc36864b4ec5146fa88241739255071f",
-        "S": "1cda25b40968fc8b5d5067e69815ebbbf90f0a32f487bf74906880470c3ec707",
-        "M": "b821841da06f112d07d1096b2dd483107bb7614bc9cc4bc6911b217760b047fb"
-      }
     }
   },
   "report.presentationHistory": {
@@ -1209,30 +1089,6 @@
       "issue": "#659",
       "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 20 presentation revisions of a report; older ones are read by cursor), so the calls do not line up and nothing below is compared.",
       "digests": { "W": "1ad28e33a8773f93196c2f505e329e7efed79b39df35632a642d7c00cc211172" }
-    }
-  },
-  "search": {
-    "[][].session.checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "9fcf064c470c96926318a583f88c6948433827637d71e199ce1c211e3d7156e1",
-        "S": "9fcf064c470c96926318a583f88c6948433827637d71e199ce1c211e3d7156e1",
-        "M": "9fcf064c470c96926318a583f88c6948433827637d71e199ce1c211e3d7156e1"
-      }
-    }
-  },
-  "search (first read after a dirty document)": {
-    "[][].session.checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "9fcf064c470c96926318a583f88c6948433827637d71e199ce1c211e3d7156e1",
-        "S": "9fcf064c470c96926318a583f88c6948433827637d71e199ce1c211e3d7156e1",
-        "M": "9fcf064c470c96926318a583f88c6948433827637d71e199ce1c211e3d7156e1"
-      }
     }
   },
   "searchKnowledgeCompactForAgent": {
@@ -1257,42 +1113,6 @@
       }
     }
   },
-  "sessions.digests (page 100 + pending items)": {
-    "[].items[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "4dcd1e14918529242bf1e389c0699087c082b983c0b9cf1080e60a0e9ebc625c",
-        "S": "e2b1721431797b908f682b216022f8c3720d7f7e0dc3d159c95b4adf14cba762",
-        "M": "e2b1721431797b908f682b216022f8c3720d7f7e0dc3d159c95b4adf14cba762"
-      }
-    }
-  },
-  "sessions.list": {
-    "[].items[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "4dcd1e14918529242bf1e389c0699087c082b983c0b9cf1080e60a0e9ebc625c",
-        "S": "360c9b4795ef046925525b05ca2035dea517c83a06bec103770d2c80983f02d4",
-        "M": "22d071a7aa95398ea643f86a82162db7ce9ec7400572e3bd1fdd55194a22d977"
-      }
-    }
-  },
-  "sessions.list (all projects)": {
-    "[].items[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "e11c66434b47098abe781f3ef37515acdf5cb875fd9c8e09f4b3c0d1df1603fc",
-        "S": "22d071a7aa95398ea643f86a82162db7ce9ec7400572e3bd1fdd55194a22d977",
-        "M": "22d071a7aa95398ea643f86a82162db7ce9ec7400572e3bd1fdd55194a22d977"
-      }
-    }
-  },
   "sessions.list (cursor)": {
     "[].completeness": {
       "tiers": ["W", "S", "M"],
@@ -1312,16 +1132,6 @@
         "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-      }
-    },
-    "[].items[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "4dcd1e14918529242bf1e389c0699087c082b983c0b9cf1080e60a0e9ebc625c",
-        "S": "360c9b4795ef046925525b05ca2035dea517c83a06bec103770d2c80983f02d4",
-        "M": "22d071a7aa95398ea643f86a82162db7ce9ec7400572e3bd1fdd55194a22d977"
       }
     }
   },
@@ -1345,16 +1155,6 @@
         "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
-    },
-    "[].items[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "e11c66434b47098abe781f3ef37515acdf5cb875fd9c8e09f4b3c0d1df1603fc",
-        "S": "22d071a7aa95398ea643f86a82162db7ce9ec7400572e3bd1fdd55194a22d977",
-        "M": "22d071a7aa95398ea643f86a82162db7ce9ec7400572e3bd1fdd55194a22d977"
-      }
     }
   },
   "sessions.list (filter)": {
@@ -1366,28 +1166,6 @@
         "W": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
         "S": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
         "M": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6"
-      }
-    },
-    "[].items[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "4dcd1e14918529242bf1e389c0699087c082b983c0b9cf1080e60a0e9ebc625c",
-        "S": "d9b07f47d7310706117e3deb8e85c0217b6a7e0bc36e0c35fa398282a99e32ef",
-        "M": "191d04fcce4d6e67023e97d41136314d492e2dc12280f00518d400d6c6e0988a"
-      }
-    }
-  },
-  "sessions.list (query)": {
-    "[].items[].checkout": {
-      "tiers": ["W", "S", "M"],
-      "issue": "#706",
-      "why": "This build's Session record and digest carry checkout (#706, migration 68: where the recorded commit and branch were observed: main, linked:<name>, or unknown); the base build has no such field.",
-      "digests": {
-        "W": "e11c66434b47098abe781f3ef37515acdf5cb875fd9c8e09f4b3c0d1df1603fc",
-        "S": "22d071a7aa95398ea643f86a82162db7ce9ec7400572e3bd1fdd55194a22d977",
-        "M": "22d071a7aa95398ea643f86a82162db7ce9ec7400572e3bd1fdd55194a22d977"
       }
     }
   },

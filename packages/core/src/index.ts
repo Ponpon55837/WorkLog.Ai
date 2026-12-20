@@ -529,8 +529,8 @@ export interface WorkSessionRecord {
   updatedAt: string;
   commitSha?: string;
   gitBranch?: string;
-  /** Where `commitSha` and `gitBranch` were observed by the server; `unknown` when they are only what an Agent claimed or an older version stored. */
-  checkout: SessionCheckout;
+  /** Where `commitSha` and `gitBranch` were observed by the server. Absent when nothing was observed: they are then only what an Agent claimed or an older version stored (rule I_src). */
+  checkout?: SessionCheckout;
   changedFiles: string[];
   changedFilesProvenance: ChangedFileProvenance[];
   changedFileChanges: ChangedFileChange[];
@@ -539,8 +539,8 @@ export interface WorkSessionRecord {
   voided?: VoidState;
 }
 
-/** `main`: the project's own checkout; `linked:<name>`: a linked worktree of it; `unknown`: no observed source. */
-export type SessionCheckout = "main" | "unknown" | `linked:${string}`;
+/** `main`: the project's own checkout; `linked:<name>`: a linked worktree of it. A read leaves the key out when nothing was observed (the column is NULL). */
+export type SessionCheckout = "main" | `linked:${string}`;
 
 export interface VoidState {
   at: string;
@@ -2721,7 +2721,7 @@ export interface SessionDigest {
   completedAt: string;
   updatedAt: string;
   gitBranch?: string;
-  checkout: SessionCheckout;
+  checkout?: SessionCheckout;
   verificationStatus: ReportVerificationStatus;
   changedFilesCount: number;
   openItems: string[];

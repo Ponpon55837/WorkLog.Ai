@@ -147,6 +147,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "38d122f7cca215f42450c451f1b4e880"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "report fixed-source context page": [
@@ -236,6 +243,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "630e5e38d6b738aadd8d6f0239f47942"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "report Agent context budget": [
@@ -703,6 +717,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "dda2eb5d1f188a66126ede50e605ff1d"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getSessionDetailForAgent (full + revision, 200 nodes)": [
@@ -764,6 +785,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "38c9392798654e38616caf209989aa60"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": [
@@ -825,6 +853,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "5262b37f47c8f23a5c9c061ee2e88cd5"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getSessionProjection (completion, 200 nodes omitted)": [
@@ -886,6 +921,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "9675a8b154c52baa1b3df035f62d9d83"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getSessionProjection (handoff, 200 nodes omitted)": [
@@ -947,6 +989,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "4933d6972d023c3ff40cdf9e0bc4edc3"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getSessionProjection (selected native source)": [
@@ -1008,6 +1057,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "f22504ffcc107767946552c01a1278d7"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "listSessionsPage (default)": [
@@ -1045,6 +1101,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "46fac015c2cc0407750cb5a4c6e7d8c4"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "listSessionsPage (page 50)": [
@@ -1082,6 +1145,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "1ccb8c845950533b6fa3097baa4b3d2b"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "listSessionsPage (date range)": [
@@ -1119,6 +1189,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "9655466a25a01b5aa45f76d5eeb5a2a3"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "listSessionsPage (project + range)": [
@@ -1156,6 +1233,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "3612ab100297a30747c050c9c98bd965"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "listSessionsPage (query)": [
@@ -1193,6 +1277,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "ebf033db72c40dd380a81cc646326266"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "listSessionsPage (query, no match)": [
@@ -1246,6 +1337,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "acf963008e57684742b3fd7199044d2d"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "listSessionsForAgent (commitSha prefix)": [
@@ -1315,6 +1413,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "e61b2bbb45fd25850bf5f04cc782ac60"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getReport week": [
@@ -1359,6 +1464,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "4b960d27abf5f8d625a3e005ca8f9055"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getReport (in-progress verification)": [
@@ -1404,6 +1516,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "6da37bcef4ee236a9b9e6fdd1cca1864"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getReport month": [
@@ -1448,6 +1567,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "9d847e7f34d7c7996e2552bd0d35a779"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getReport year": [
@@ -1492,6 +1618,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "edfe467a99a2e7e851a993bb1e683236"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getContext": [
@@ -1559,6 +1692,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "e754d5ddcd4e6da27db46def275b4a1b"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "metadata follow-up counts": [
@@ -1730,6 +1870,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "8d4b31d3b16ba0b6ecd03cc011b0b99b"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getContext with knowledge backlog (warm token)": [
@@ -1803,6 +1950,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "8d4b31d3b16ba0b6ecd03cc011b0b99b"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getContext (project with pages)": [
@@ -1869,6 +2023,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "38d122f7cca215f42450c451f1b4e880"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getContext (related pending items)": [
@@ -2313,6 +2474,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "57bd1e2322421de10011f2e894f644d4"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -2366,6 +2534,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "3af1c18f2bdba406913d4a4b29f6017d"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -2436,6 +2611,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "536ac58332231324db27bd745a359bcf"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -2482,6 +2664,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "876669f5c626d24466f3723501b52f30"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -2833,6 +3022,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "125e7b741689723e843962f4968a5bd7"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ],
   "recall (month range)": [
@@ -5627,6 +5823,15 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "rows": 74,
+        "bytes": 40168,
+        "result": "f9782112e55ce24b5754df7d192803dd"
+      },
+      "issue": "#706",
+      "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
   ]
 }
