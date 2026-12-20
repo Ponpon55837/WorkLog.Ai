@@ -1956,8 +1956,25 @@ function maskStream(
       const changed = { from: changes[at]!.from, to: changes[at]!.to };
       let left = walkLeft(changed.from, margin);
       let right = walkRight(changed.to, margin);
-      for (at += 1; at < changes.length && walkLeft(changes[at]!.from, margin) <= right; at += 1) {
-        changed.to = Math.max(changed.to, changes[at]!.to);
+      // Joins the changes whose left reach lies inside the stretch. The left reach grows with where a change starts
+      // and the changes are in order, so the ones that join are a prefix: galloping then bisecting finds its end in
+      // O(log run) walks, where one pair of walks per change cost O(changes) walks for each detector (#675 import).
+      const reaches = (index: number): boolean => walkLeft(changes[index]!.from, margin) <= right;
+      at += 1;
+      while (at < changes.length && reaches(at)) {
+        let low = at;
+        let step = 1;
+        while (low + step < changes.length && reaches(low + step)) {
+          low += step;
+          step *= 2;
+        }
+        let high = Math.min(low + step, changes.length);
+        while (high - low > 1) {
+          const mid = (low + high) >> 1;
+          if (reaches(mid)) low = mid;
+          else high = mid;
+        }
+        for (; at <= low; at += 1) changed.to = Math.max(changed.to, changes[at]!.to);
         right = walkRight(changed.to, margin);
       }
       for (;;) {
