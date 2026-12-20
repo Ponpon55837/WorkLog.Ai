@@ -2714,6 +2714,13 @@
             },
             "issue": "#659",
             "reason": "Tier L was last measured before #659 U1: G17 (400b8682) reads the database identity once per connection (-1 statement, -1 row, -32 bytes, -8 VM steps on graph, fileHistory and timeline); the named-column projection (b3cfb96f) drops 8 bytes per unread integer column (getContext, agentReview.pending, finalizeSession related pending, session.detail); #675 B adds +8 bytes and +8 VM steps (writeRevision) to getContext and session.detail. Rows and statements are otherwise equal; S/M equivalence is green. No R L-3 change is included in these values."
+          },
+          {
+            "to": {
+              "bytes": 112078
+            },
+            "issue": "#706",
+            "reason": "session.detail: migration 68 adds projects.follow_worktrees, an 8-byte integer the detail's SELECT * returns for its project row (+8 bytes at L, the same cause as the +8 at M; measured by the Scale tiers S and L job of CI run 50686503668 on 87e4e2ea, rows and statements equal)"
           }
         ]
       }
