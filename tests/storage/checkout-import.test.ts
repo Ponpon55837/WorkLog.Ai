@@ -120,7 +120,7 @@ describe("importing a file with the column", () => {
       ).map((entry) => [entry.id, entry]),
     );
     expect(stored.get(id)).toMatchObject({ commit_sha: OID, checkout: "main" });
-    expect(stored.get("imported-abbrev-with-source")).toMatchObject({ commit_sha: "ABC1234", checkout: null });
+    expect(stored.get("imported-abbrev-with-source")).toMatchObject({ commit_sha: "abc1234", checkout: null });
     expect(stored.get("imported-bad-source")).toMatchObject({ commit_sha: OID, checkout: null });
     expect(stored.get("imported-bad-commit")).toMatchObject({ commit_sha: null, checkout: null });
     expect(stored.get("imported-bad-branch")).toMatchObject({ git_branch: null });

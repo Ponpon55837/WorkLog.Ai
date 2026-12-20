@@ -419,6 +419,9 @@ describe("import disposition", () => {
       git_branch: "main",
     });
     expect(importedGitFacts("sessions", row("abcdef1", "main"))).toMatchObject({ commit_sha: "abcdef1" });
+    // Hexadecimal digits have one lower-case spelling, so a prefix is stored in it as a complete id is.
+    expect(importedGitFacts("sessions", row("FeEd5Ee", "main"))).toMatchObject({ commit_sha: "feed5ee" });
+    expect(importedGitFacts("sessions", row("ABCDEF1234", "main"))).toMatchObject({ commit_sha: "abcdef1234" });
     expect(importedGitFacts("sessions", row("Not-A-Sha", ".bad"))).toMatchObject({
       commit_sha: null,
       git_branch: null,
@@ -428,5 +431,40 @@ describe("import disposition", () => {
     expect(importedGitFacts("sessions", same)).toBe(same);
     const other = { id: "p", commit_sha: "x" } as never;
     expect(importedGitFacts("projects" as never, other)).toBe(other);
+  });
+});
+
+describe("an imported commit prefix", () => {
+  it("is found by the commit filter in either spelling", () => {
+    const source = new WorkIntelligenceStore(":memory:");
+    const target = new WorkIntelligenceStore(":memory:");
+    stores.push(source, target);
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-git-import-")));
+    directories.push(root);
+    const project = source.addProject("imported", root);
+    source.updateProject(project.id, { status: "tracked" });
+    const made = source.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "mixed",
+      title: "mixed",
+      summary: "mixed summary.",
+      changedFiles: [],
+      verification: { status: "passed" },
+      git: { commitSha: "d".repeat(40) },
+    });
+    if (made.outcome !== "finalized") throw new Error("expected finalized");
+    const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+    bundle.tables.sessions![0]!.commit_sha = "FeEd5Ee";
+    const destination = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-git-import-to-")));
+    directories.push(destination);
+    target.importProjectData({ bundle, remap: [{ from: root, to: destination }], strategy: "newer-wins" } as never);
+    const targetProject = target.listProjects()[0]!;
+    target.updateProject(targetProject.id, { status: "tracked" });
+    const found = (commitSha: string) => {
+      const listed = target.listSessionsForAgent({ projectId: targetProject.id, commitSha });
+      return listed.outcome === "sessions" ? listed.items.length : listed.outcome;
+    };
+    expect(found("feed5ee")).toBe(1);
+    expect(found("FEED5EE")).toBe(1);
   });
 });

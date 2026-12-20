@@ -167,8 +167,9 @@ function compactStoredLists(table: ProjectDataTable, row: ProjectDataRow): Proje
 
 /**
  * An imported Session's Git facts as the predicates take them (`packages/schema/src/git-facts.ts`), the one rule of every
- * writer. The file is not trusted to have been written by this product: a complete commit id is stored in lower case; a
- * prefix of at least 7 digits, which older versions stored as sent, is kept as the claim it was; any other `commit_sha`
+ * writer. The file is not trusted to have been written by this product: a complete commit id and a
+ * prefix of at least 7 digits (which older versions stored as sent, kept as the claim it was) are stored in lower case, the
+ * one spelling every filter looks for; any other `commit_sha`
  * is stored as NULL. A `git_branch` Git would not take is NULL. `checkout` is kept only as `main` or `linked:` and a
  * worktree name, and only beside a complete commit id or none as the file wrote it (the column's CHECK refuses any other row, and a refused
  * row would fail the whole file); otherwise it is NULL, which makes the commit the claim it is. A value the rule drops
@@ -186,7 +187,7 @@ export function importedGitFacts(table: ProjectDataTable, row: ProjectDataRow): 
       : typeof commit === "string" && isFullOid(commit)
         ? commit.toLowerCase()
         : typeof commit === "string" && isCommitPrefix(commit)
-          ? commit
+          ? commit.toLowerCase()
           : null;
   const branch = row.git_branch;
   const branchKept =
