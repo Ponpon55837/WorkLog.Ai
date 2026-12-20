@@ -262,8 +262,11 @@ export function storedTimeFinding(
   };
 }
 
-/** The finding's line, the same in the upgrade, the repair listing and import: class, column, value, count, meaning. */
-export function storedTimeFindingLine(finding: StoredTimeFinding): string {
+/**
+ * The line of a group of findings of one column: class, column, value, count, `others` (words that say the line stands
+ * for more values, as the import's summary does), meaning.
+ */
+export function storedTimeGroupLine(finding: StoredTimeFinding, others: string): string {
   const shown =
     typeof finding.value === "string"
       ? JSON.stringify(finding.value)
@@ -274,7 +277,12 @@ export function storedTimeFindingLine(finding: StoredTimeFinding): string {
     finding.kind === "outside"
       ? `outside:${finding.side}, reads as ${finding.exact}: a valid time an earlier version accepted; 1.8 stores UTC years 0000–9999`
       : "unreadable: not a time";
-  return `  ${finding.table}.${finding.column} ${shown} ×${finding.count} — ${meaning}`;
+  return `  ${finding.table}.${finding.column} ${shown} ×${finding.count}${others} — ${meaning}`;
+}
+
+/** The finding's line, the same in the upgrade, the repair listing and import: class, column, value, count, meaning. */
+export function storedTimeFindingLine(finding: StoredTimeFinding): string {
+  return storedTimeGroupLine(finding, "");
 }
 
 /** The column name a JSON field's findings and readings use. */

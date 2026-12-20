@@ -58,3 +58,54 @@ describe("an import refusal names a caller's column at most 64 units long", () =
     });
   }
 });
+
+describe("an import refusal for stored times is a summary whose size does not follow the file's", () => {
+  // The red team's two inputs: 3 values of 100,000 units (300,405 units before) and 2,000 values of 50 (219,127).
+  const cases: Array<[string, number, number]> = [
+    ["3 values of 10 units", 3, 10],
+    ["3 values of 100,000 units", 3, 100_000],
+    ["2,000 values of 50 units", 2_000, 50],
+  ];
+  for (const path of IMPORT_PATHS) {
+    for (const [name, rows, valueLength] of cases) {
+      it(`${path}: ${name} give one line for the column, at most 500 units in all`, () => {
+        const bundle = exportedBundle(rows);
+        rowsOf(bundle, "sessions").forEach((row, index) => {
+          row.completed_at = `${index}-${"z".repeat(valueLength)}`;
+        });
+        const message = refusal(path, bundle);
+        expect(message.split("\n")).toHaveLength(3);
+        expect(message).toContain(`${rows} stored time value(s)`);
+        expect(message).toContain(rows > 1 ? ` and ${rows - 1} other value(s) in ${rows - 1} row(s)` : "×1 —");
+        expect(message.length).toBeLessThan(500);
+      });
+    }
+  }
+
+  it("words a file the same on both paths and whatever order its tables come in", () => {
+    const messages = new Set<string>();
+    for (const reversed of [false, true]) {
+      for (const path of IMPORT_PATHS) {
+        const bundle = exportedBundle(2);
+        rowsOf(bundle, "sessions").forEach((row, index) => (row.completed_at = `not a time ${index}`));
+        rowsOf(bundle, "work_events").forEach((row, index) => (row.occurred_at = `not a time either ${index}`));
+        rowsOf(bundle, "projects").forEach((row) => (row.created_at = "never"));
+        if (reversed) {
+          const tables = (bundle as unknown as { tables: Record<string, Rows> }).tables;
+          (bundle as unknown as { tables: Record<string, Rows> }).tables = Object.fromEntries(
+            Object.entries(tables).reverse(),
+          );
+        }
+        messages.add(refusal(path, bundle));
+      }
+    }
+    expect([...messages]).toHaveLength(1);
+    const lines = [...messages][0]!.split("\n");
+    // The groups are in the order of the column lists, which run by table name, not of the file or of its tables.
+    expect(lines.slice(1, -1).map((line) => line.trim().split(" ")[0])).toEqual([
+      "projects.created_at",
+      "sessions.completed_at",
+      "work_events.occurred_at",
+    ]);
+  });
+});

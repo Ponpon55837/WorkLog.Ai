@@ -6,6 +6,7 @@ import {
   StoredTimeFindings,
   storedTimeFinding,
   storedTimeFindingLine,
+  storedTimeGroupLine,
   TIME_COLUMN_LIST,
   TIME_JSON_FIELDS,
   timeJsonFieldColumn,
@@ -81,6 +82,10 @@ describe("findings and their lines", () => {
       "  sessions.started_at the number 7 ×1 — unreadable: not a time",
     );
     expect(storedTimeFindingLine(storedTimeFinding(plain, new Uint8Array(4), 1)!)).toContain("a BLOB of 4 bytes");
+    // A line that stands for several values says so between the count and the meaning.
+    expect(storedTimeGroupLine(storedTimeFinding(plain, 7, 1)!, " and 2 other value(s) in 3 row(s)")).toBe(
+      "  sessions.started_at the number 7 ×1 and 2 other value(s) in 3 row(s) — unreadable: not a time",
+    );
   });
 
   it("collects one finding per (column, value) with its count, in the order first met", () => {

@@ -65,9 +65,9 @@ import {
   PROJECT_DATA_TABLES,
   readInstant,
   readStoredJsonTimes,
-  storedTimeFinding,
-  storedTimeFindingLine,
+  storedTimeGroupLine,
   StoredTimeFindings,
+  TIME_COLUMN_LIST,
   TIME_COLUMNS,
   TIME_JSON_FIELDS,
   timeJsonFieldColumn,
@@ -75,6 +75,7 @@ import {
   ATTENTION_KINDS,
   isTimeZone,
   reportCalendarIssue,
+  type StoredTimeFinding,
   type WorkReportPeriod,
 } from "@work-intelligence/core";
 import { z } from "zod";
@@ -85,7 +86,7 @@ export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
 import { cursorSchema } from "./cursor.js";
-import { boundedText } from "./unrecognized-keys.js";
+import { boundedText, NAMED_KEY_LIMIT } from "./unrecognized-keys.js";
 import {
   BACKFILL_CONTEXT_PAGE_LIMIT,
   BACKFILL_PREVIEW_PAGE_LIMIT,
@@ -2643,29 +2644,77 @@ export const PROJECT_DATA_LEGACY_COLUMNS: Partial<Record<(typeof PROJECT_DATA_TA
   report_summaries: ["is_current"],
 };
 
+// The stored-time columns in the order of the lists that declare them; a group's place is its column's place, so the
+// whole-file import (tables in `PROJECT_DATA_TABLES` order) and the streaming import (tables in the file's order) word
+// one file alike.
+const TIME_GROUP_POSITION = new Map(
+  [...TIME_COLUMN_LIST, ...TIME_JSON_FIELDS.map(timeJsonFieldColumn)].map(
+    (column, position) => [`${column.table}.${column.column}`, position] as const,
+  ),
+);
+
+interface TimeGroup {
+  /** The first distinct value met, which the line quotes. */
+  first: StoredTimeFinding;
+  distinct: number;
+  rows: number;
+}
+
 /**
- * The stored times of a file's rows that import must refuse, collected over the whole file so the refusal lists every
- * (column, value) once with its count, in the same lines as the upgrade's list.
+ * The stored times of a file's rows that import must refuse, collected over the whole file: every distinct (column,
+ * value) is kept with its count, so a tool that must list them all can. The refusal is a summary, because it travels in
+ * a response whose size does not follow the file's: one line per group of a column and a kind (`outside` or
+ * `unreadable`), at most NAMED_KEY_LIMIT lines, the groups after them named by column (at most NAMED_KEY_LIMIT) and
+ * counted. A group of one value reads as the upgrade's line for it; a group of several adds how many other values and
+ * rows it holds. The quoted value is a `boundedText`. There are at most two groups per column, so the lines depend on
+ * the schema, not on the file.
  */
 export class ProjectDataTimeFindings extends StoredTimeFindings {
   public issue(): ProjectDataBundleIssue | undefined {
     const findings = this.list;
     if (findings.length === 0) return undefined;
+    const groups = new Map<string, TimeGroup>();
+    for (const finding of findings) {
+      const key = `${finding.table}.${finding.column} ${finding.kind}`;
+      const group = groups.get(key);
+      if (group) {
+        group.distinct += 1;
+        group.rows += finding.count;
+      } else groups.set(key, { first: finding, distinct: 1, rows: finding.count });
+    }
+    // A finding's column comes from the same lists as TIME_GROUP_POSITION, so it has a position.
+    const place = ({ first }: TimeGroup) =>
+      TIME_GROUP_POSITION.get(`${first.table}.${first.column}`)! * 2 + (first.kind === "outside" ? 0 : 1);
+    const ordered = [...groups.values()].sort((a, b) => place(a) - place(b));
+    const rest = ordered.slice(NAMED_KEY_LIMIT);
+    const restColumns = [...new Set(rest.map(({ first }) => `${first.table}.${first.column}`))];
     return {
       path: ["tables"],
       message: [
         `${findings.reduce((total, finding) => total + finding.count, 0)} stored time value(s) in the file are not valid times for this version; nothing was imported:`,
-        ...findings.map(storedTimeFindingLine),
+        ...ordered
+          .slice(0, NAMED_KEY_LIMIT)
+          .map(({ first, distinct, rows }) =>
+            storedTimeGroupLine(
+              { ...first, value: typeof first.value === "string" ? boundedText(first.value) : first.value },
+              distinct > 1 ? ` and ${distinct - 1} other value(s) in ${rows - first.count} row(s)` : "",
+            ),
+          ),
+        ...(rest.length > 0
+          ? [
+              `  and ${rest.length} more group(s) in: ${restColumns.slice(0, NAMED_KEY_LIMIT).join(", ")}${restColumns.length > NAMED_KEY_LIMIT ? ` and ${restColumns.length - NAMED_KEY_LIMIT} more column(s)` : ""}`,
+            ]
+          : []),
         "Give each text its time in the database the file came from (an upgrade there lists them and takes the readings), then export again.",
       ].join("\n"),
     };
   }
 }
 
-/** A checker for one table's rows. With `times`, stored-time refusals are collected there instead of raised per row. */
+/** A checker for one table's rows. Stored-time refusals are collected in `times`, over the whole file, not raised per row. */
 export function createProjectDataRowChecker(
   table: (typeof PROJECT_DATA_TABLES)[number],
-  times?: ProjectDataTimeFindings,
+  times: ProjectDataTimeFindings,
 ): ProjectDataRowChecker {
   const expected = new Set<string>([
     ...projectDataExportTableColumns[table],
@@ -2824,25 +2873,11 @@ export function createProjectDataRowChecker(
         });
       }
       const timeColumn = typeof value === "string" ? timeColumns.get(column) : undefined;
-      if (timeColumn) {
-        if (times) times.add(timeColumn, value);
-        else {
-          const finding = storedTimeFinding(timeColumn, value, 1);
-          if (finding)
-            addIssue({ path: ["tables", table, index, column], message: storedTimeFindingLine(finding).trim() });
-        }
-      }
+      if (timeColumn) times.add(timeColumn, value);
       const timeJsonField = typeof value === "string" ? timeJsonFields.get(column) : undefined;
       if (timeJsonField) {
         const entry = timeJsonFieldColumn(timeJsonField);
-        for (const refused of readStoredJsonTimes(timeJsonField, value as string).refused) {
-          if (times) times.add(entry, refused);
-          else
-            addIssue({
-              path: ["tables", table, index, column],
-              message: storedTimeFindingLine(storedTimeFinding(entry, refused, 1)!).trim(),
-            });
-        }
+        for (const refused of readStoredJsonTimes(timeJsonField, value as string).refused) times.add(entry, refused);
       }
       if (typeof value === "string" && column.endsWith("_json")) {
         try {
