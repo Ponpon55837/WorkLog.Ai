@@ -18,9 +18,11 @@ const UNSAFE_BUT_NEWLINE = /(?!\n)[\p{Cc}\p{Cs}]/gu;
  * whatever the input's length, and a surrogate pair cut in the middle is replaced by the same rule.
  *
  * The output holds only characters whose serialized size is known, so its size in bytes is at most `s·64 + 3` (the 64
- * units and the "…", which is 3 bytes in UTF-8): s = 3 as one JSON string (REST, MCP `structuredContent`; a BMP
- * character is 3 bytes, a quote or backslash 2) and s = 4 inside the JSON text of an MCP `content` item (a quote or
- * backslash is 4 bytes there). Applying it twice changes nothing.
+ * units and the "…", which is 3 bytes in UTF-8): s is set by how many times the text is JSON-escaped on its way out.
+ * s = 3 after one layer (a BMP character is 3 bytes, a quote or backslash 2), as in a REST answer or an MCP
+ * `structuredContent`; s = 4 after two (a quote or backslash is 4 bytes), as in the JSON text of an MCP `content` item,
+ * or in a message that already wrapped the value in `JSON.stringify` (the import summary) before the answer is
+ * serialized. Applying it twice changes nothing.
  */
 export function boundedText(text: string): string {
   const longer = text.length > BOUNDED_TEXT_UNITS;
