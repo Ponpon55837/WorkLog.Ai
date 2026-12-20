@@ -2191,11 +2191,18 @@ export function jsonTextExceedsDepth(text: string, limit: number = MAX_STORED_JS
 
 export const MAX_PROJECT_DATA_VALUE_LENGTH = 2_000_000;
 
-/** Names the value by table, row and column, as `tables.sessions[0].summary`, from a bundle path or a row path. */
+/**
+ * Names the value by table, row and column, as `tables.sessions[0].summary`, from a bundle path or a row path. The
+ * column is a key of the uploaded row, so it enters the message only through `boundedText` (the table too: this takes
+ * any path, and the cost of bounding it is 13 units).
+ */
 export function projectDataValueTooLongMessage(path: readonly PropertyKey[]): string {
   const at = path.indexOf("tables");
   const [table, index, column] = at >= 0 ? path.slice(at + 1) : [undefined, undefined, path.at(-1)];
-  const name = table === undefined ? String(column) : `tables.${String(table)}[${String(index)}].${String(column)}`;
+  const name =
+    table === undefined
+      ? boundedText(String(column))
+      : `tables.${boundedText(String(table))}[${String(index)}].${boundedText(String(column))}`;
   return `${name} 超過每個值 ${MAX_PROJECT_DATA_VALUE_LENGTH.toLocaleString("en-US")} 字元的大小上限。`;
 }
 
