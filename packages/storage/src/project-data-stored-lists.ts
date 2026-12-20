@@ -12,6 +12,9 @@ import {
   type TimeJsonField,
 } from "@work-intelligence/core";
 import {
+  isCommitPrefix,
+  isFullOid,
+  isValidBranchName,
   MAX_PROJECT_DATA_VALUE_LENGTH,
   projectDataValueTooLongMessage,
   reportPresentationStateSchema,
@@ -162,6 +165,39 @@ function compactStoredLists(table: ProjectDataTable, row: ProjectDataRow): Proje
 }
 
 /**
+ * An imported Session's Git facts as the predicates take them (`packages/schema/src/git-facts.ts`), the one rule of every
+ * writer. The file is not trusted to have been written by this product: a complete commit id is stored in lower case; a
+ * prefix of at least 7 digits, which older versions stored as sent, is kept as the claim it was; any other `commit_sha`
+ * is stored as NULL. A `git_branch` Git would not take is NULL. A value the rule drops does not refuse the file, which
+ * is otherwise whole. Other tables and rows without these columns are returned as they are.
+ *
+ * @internal test-only (the import paths call it through `importedRow`)
+ */
+export function importedGitFacts(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
+  if (table !== "sessions") return row;
+  const commit = row.commit_sha;
+  const commitKept =
+    commit === undefined || commit === null
+      ? commit
+      : typeof commit === "string" && isFullOid(commit)
+        ? commit.toLowerCase()
+        : typeof commit === "string" && isCommitPrefix(commit)
+          ? commit
+          : null;
+  const branch = row.git_branch;
+  const branchKept =
+    branch === undefined || branch === null || (typeof branch === "string" && isValidBranchName(branch))
+      ? branch
+      : null;
+  if (commitKept === commit && branchKept === branch) return row;
+  return {
+    ...row,
+    ...(commitKept === undefined ? {} : { commit_sha: commitKept }),
+    ...(branchKept === undefined ? {} : { git_branch: branchKept }),
+  };
+}
+
+/**
  * The row an import stores, and what masking it hid: the file's row with its list in its one spelling, masked once.
  * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and never changes what
  * stands between a list's entries, so the result `y` is compact and `redactRow(y)` is `y` itself: an export, which
@@ -185,7 +221,7 @@ export function importedForm(
  * spelling of each time respelled to a text (`spelledBack`).
  */
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
-  const timed = storedTimesForm(table, input);
+  const timed = storedTimesForm(table, importedGitFacts(table, input));
   const stored = importedForm(table, timed.row);
   const issue = storedRowIssue(table, stored.row, index);
   if (issue) return { issue };

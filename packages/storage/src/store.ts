@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { join, relative } from "node:path";
+import { relative } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
   listTextOf,
@@ -243,7 +243,7 @@ import type {
 } from "@work-intelligence/core";
 import { nowIso, serverClock, truncateText } from "@work-intelligence/shared";
 import { createProjectPathResolver, ProjectPolicyGate, safeProjectPath } from "@work-intelligence/project-policy";
-import { sessionDetailQuerySchema } from "@work-intelligence/schema";
+import { isValidBranchName, sessionDetailQuerySchema } from "@work-intelligence/schema";
 import {
   backupDatabase,
   databaseBackupList,
@@ -396,11 +396,18 @@ import {
   knowledgeColumns,
   getChangedFileChangesFollowUp,
   getWorkSummaryFollowUp,
-  normalizeCommitSha,
   isCommitSha,
   sameVerification,
 } from "./session-record-codecs.js";
 import { readGitHeadWithGit, type GitObservedChanges } from "./git-change-observation.js";
+import {
+  checkoutFolder,
+  observedGit,
+  resolveCommit,
+  toCommitOid,
+  type GitRejection,
+  type ObservedGit,
+} from "./git-facts.js";
 import {
   applyObservedChangedFileChanges,
   observedChangedFileChangesNote,
@@ -2154,8 +2161,7 @@ export class WorkIntelligenceStore {
   public observeHeadCommit(projectRoot: string): string | undefined {
     const decision = this.checkProjectRoot(projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
-    const commitSha = this.readGitMetadata(decision.project.rootPath)?.commitSha;
-    return commitSha && isCommitSha(commitSha) ? commitSha.toLowerCase() : undefined;
+    return this.readGitMetadata(decision.project.rootPath)?.commitSha;
   }
 
   public finalizeSession(input: FinalizeSessionInput, context: FinalizeSessionContext = {}): FinalizeSessionResult {
@@ -2310,7 +2316,17 @@ export class WorkIntelligenceStore {
             }),
           );
     };
-    const git = input.git ?? this.readGitMetadata(project.rootPath);
+    const gitFacts = this.gitFactsOf(project.rootPath, input.git);
+    if (!gitFacts.ok) {
+      return {
+        outcome: "rejected",
+        code: gitFacts.rejection.code,
+        field: "git.commitSha",
+        reason: gitFacts.rejection.reason,
+        fix: gitFacts.rejection.fix,
+      };
+    }
+    const git = gitFacts.git;
     let sessionId: string = randomUUID();
     const createdAt = nowIso();
     const completedAt = input.completedAt ?? createdAt;
@@ -2497,8 +2513,8 @@ export class WorkIntelligenceStore {
         summary: sanitizedSummary.value,
         workSummary: JSON.stringify(sanitizedWorkSummary.value),
         completedAt,
-        commitSha: normalizeCommitSha(git?.commitSha) ?? null,
-        gitBranch: git?.branch ?? null,
+        commitSha: git.commitSha ?? null,
+        gitBranch: git.branch ?? null,
         changedFiles: JSON.stringify(normalizedChangedFiles.files),
         changedFilesConfirmed: input.changedFiles !== undefined || normalizedChangedFiles.files.length > 0 ? 1 : 0,
         changedFilesProvenance: JSON.stringify(normalizedChangedFiles.provenance),
@@ -3106,12 +3122,37 @@ export class WorkIntelligenceStore {
     }
   }
 
-  private readGitMetadata(projectRoot: string): GitSummary | undefined {
+  /**
+   * The Git facts a finalize stores: the ones the request sent, a commit prefix resolved in the project folder
+   * (`resolveCommit`), or, when it sent none, what the folder's checkout shows. A request that sent a commit id the
+   * repository cannot confirm stores nothing.
+   */
+  private gitFactsOf(
+    projectRoot: string,
+    sent: GitSummary | undefined,
+  ): { ok: true; git: ObservedGit } | { ok: false; rejection: GitRejection } {
+    if (!sent) return { ok: true, git: this.readGitMetadata(projectRoot) ?? {} };
+    if (sent.commitSha === undefined)
+      return { ok: true, git: sent.branch === undefined ? {} : { branch: sent.branch } };
+    const resolved = resolveCommit(checkoutFolder(projectRoot), sent.commitSha);
+    if (!resolved.ok) return resolved;
+    return {
+      ok: true,
+      git: { commitSha: resolved.commitSha, ...(sent.branch === undefined ? {} : { branch: sent.branch }) },
+    };
+  }
+
+  /**
+   * What the checkout at `projectRoot` shows, each part only as a fact (`observedGit`): the loose files when they hold a
+   * complete commit and a branch Git would take, else Git itself, asked only in a folder that is a checkout. A value
+   * that fails its predicate, or a read that fails, is no observation; nothing unchecked is returned.
+   */
+  private readGitMetadata(projectRoot: string): ObservedGit | undefined {
     const loose = this.readLooseGitHead(projectRoot);
-    if (loose?.commitSha && isCommitSha(loose.commitSha)) return loose;
-    // Only a root that is itself a checkout is asked, so a plain folder never spawns git or reads a parent repository.
-    if (!existsSync(join(projectRoot, ".git"))) return loose;
-    return readGitHeadWithGit(projectRoot) ?? loose;
+    const looseCommit = loose?.commitSha === undefined ? undefined : toCommitOid(loose.commitSha);
+    if (looseCommit && (loose?.branch === undefined || isValidBranchName(loose.branch))) return observedGit(loose);
+    const folder = checkoutFolder(projectRoot);
+    return folder === undefined ? undefined : observedGit(readGitHeadWithGit(folder));
   }
 
   private readLooseGitHead(projectRoot: string): GitSummary | undefined {

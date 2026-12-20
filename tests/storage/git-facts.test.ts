@@ -1,0 +1,368 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { isCommitPrefix, isFullOid, isValidBranchName, isWorktreeName } from "../../packages/schema/src/git-facts.js";
+import type { GitSyncRunner } from "../../packages/storage/src/git-change-observation.js";
+import { checkoutFolder, observedGit, resolveCommit } from "../../packages/storage/src/git-facts.js";
+import { importedGitFacts } from "../../packages/storage/src/project-data-stored-lists.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+
+const directories: string[] = [];
+const stores: WorkIntelligenceStore[] = [];
+
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", ["-c", "user.name=Fictional", "-c", "user.email=fictional@example.invalid", ...args], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+}
+
+function repo(format: "sha1" | "sha256" = "sha1"): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-git-facts-")));
+  directories.push(root);
+  git(root, "init", "-q", "-b", "main", `--object-format=${format}`);
+  git(root, "config", "commit.gpgsign", "false");
+  writeFileSync(join(root, "a.txt"), "a\n");
+  git(root, "add", ".");
+  git(root, "commit", "-q", "-m", "first");
+  return root;
+}
+
+const throwing: GitSyncRunner = () => {
+  throw new Error("a process was started");
+};
+
+/** Two blob contents whose object ids share the first `length` hex digits, found by counting (about 16^length tries). */
+function collidingBlobs(algorithm: "sha1" | "sha256", length: number): [string, string] {
+  const seen = new Map<string, string>();
+  for (let index = 0; ; index += 1) {
+    const content = `blob ${index}\n`;
+    const header = `blob ${Buffer.byteLength(content)}\0${content}`;
+    const prefix = createHash(algorithm).update(header).digest("hex").slice(0, length);
+    const other = seen.get(prefix);
+    if (other !== undefined) return [other, content];
+    seen.set(prefix, content);
+  }
+}
+
+function writeBlob(root: string, content: string): string {
+  return execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: root, input: content, encoding: "utf8" }).trim();
+}
+
+describe("resolveCommit on real repositories", () => {
+  it("resolves a prefix to the complete id, in two processes", () => {
+    const root = repo();
+    const head = git(root, "rev-parse", "HEAD");
+    const calls: string[][] = [];
+    const counting: GitSyncRunner = (folder, args, options) => {
+      calls.push([...args]);
+      return execGit(folder, args, options);
+    };
+    expect(resolveCommit(root, head.slice(0, 7), counting)).toEqual({ ok: true, commitSha: head });
+    expect(calls).toHaveLength(2);
+    expect(calls.flat().some((argument) => argument.includes("^{commit}"))).toBe(false);
+  });
+
+  it("resolves an upper-case prefix and stores lower case", () => {
+    const root = repo();
+    const head = git(root, "rev-parse", "HEAD");
+    expect(resolveCommit(root, head.slice(0, 9).toUpperCase())).toEqual({ ok: true, commitSha: head });
+  });
+
+  it("accepts a complete id as a claim with no process, in lower case", () => {
+    const root = repo();
+    const claim = "ab".repeat(20);
+    expect(resolveCommit(root, claim.toUpperCase(), throwing)).toEqual({ ok: true, commitSha: claim });
+    expect(resolveCommit(undefined, claim, throwing)).toEqual({ ok: true, commitSha: claim });
+  });
+
+  it("does not take a branch named like hex for a commit", () => {
+    const root = repo();
+    git(root, "branch", "1234567");
+    const result = resolveCommit(root, "1234567");
+    expect(result).toMatchObject({ ok: false, rejection: { code: "commit_not_found" } });
+  });
+
+  it("rejects the prefix of an annotated tag's own id: it names a tag object, not a commit", () => {
+    const root = repo();
+    git(root, "tag", "-a", "v1", "-m", "release");
+    const tag = git(root, "rev-parse", "v1");
+    expect(git(root, "cat-file", "-t", tag)).toBe("tag");
+    const result = resolveCommit(root, tag.slice(0, 10));
+    expect(result).toMatchObject({ ok: false, rejection: { code: "commit_not_found" } });
+    expect(result.ok === false && result.rejection.reason).toContain("not a commit");
+  });
+
+  it("rejects a prefix that names a blob or a tree", () => {
+    const root = repo();
+    const tree = git(root, "rev-parse", "HEAD^{tree}");
+    const blob = git(root, "rev-parse", "HEAD:a.txt");
+    for (const id of [tree, blob]) {
+      expect(resolveCommit(root, id.slice(0, 8))).toMatchObject({ ok: false, rejection: { code: "commit_not_found" } });
+    }
+  });
+
+  it("rejects a prefix nothing starts with", () => {
+    const root = repo();
+    const head = git(root, "rev-parse", "HEAD");
+    const missing = head.startsWith("0000000") ? "fffffff" : "0000000";
+    expect(resolveCommit(root, missing)).toMatchObject({ ok: false, rejection: { code: "commit_not_found" } });
+  });
+
+  it("rejects a prefix two objects start with", () => {
+    const root = repo();
+    const [first, second] = collidingBlobs("sha1", 7);
+    const ids = [writeBlob(root, first), writeBlob(root, second)];
+    expect(ids[0]!.slice(0, 7)).toBe(ids[1]!.slice(0, 7));
+    expect(resolveCommit(root, ids[0]!.slice(0, 7))).toMatchObject({
+      ok: false,
+      rejection: { code: "commit_ambiguous" },
+    });
+  });
+
+  it("asks no repository above a folder that is not a checkout", () => {
+    const root = repo();
+    const head = git(root, "rev-parse", "HEAD");
+    const inner = join(root, "packages", "inner");
+    mkdirSync(inner, { recursive: true });
+    expect(checkoutFolder(inner)).toBeUndefined();
+    expect(resolveCommit(checkoutFolder(inner), head.slice(0, 8), throwing)).toMatchObject({
+      ok: false,
+      rejection: { code: "commit_unresolvable" },
+    });
+  });
+
+  it("is unresolvable when git fails", () => {
+    const root = repo();
+    const failing: GitSyncRunner = () => ({ ok: false, overflow: false });
+    expect(resolveCommit(root, "abcdef1", failing)).toMatchObject({
+      ok: false,
+      rejection: { code: "commit_unresolvable" },
+    });
+  });
+
+  it("never starts git for a value that is not hex (a leading dash is no option)", () => {
+    expect(resolveCommit(repo(), "--output=x", throwing)).toMatchObject({ ok: false });
+    expect(resolveCommit(repo(), "-abcdef1", throwing)).toMatchObject({ ok: false });
+  });
+
+  it("handles a SHA-256 repository: a 40-digit prefix is a prefix, a 64-digit id a claim", () => {
+    const root = repo("sha256");
+    const head = git(root, "rev-parse", "HEAD");
+    expect(head).toHaveLength(64);
+    expect(resolveCommit(root, head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(root, head.toUpperCase(), throwing)).toEqual({ ok: true, commitSha: head });
+    const [first, second] = collidingBlobs("sha256", 7);
+    const ids = [writeBlob(root, first), writeBlob(root, second)];
+    expect(resolveCommit(root, ids[0]!.slice(0, 7))).toMatchObject({
+      ok: false,
+      rejection: { code: "commit_ambiguous" },
+    });
+  });
+});
+
+function execGit(folder: string, args: readonly string[], options?: { maxBuffer?: number }) {
+  try {
+    const stdout = execFileSync("git", ["-C", folder, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: options?.maxBuffer,
+    });
+    return { ok: true as const, stdout };
+  } catch {
+    return { ok: false as const, overflow: false };
+  }
+}
+
+describe("write entry points", () => {
+  function setup() {
+    const root = repo();
+    const store = new WorkIntelligenceStore(":memory:");
+    stores.push(store);
+    store.updateProject(store.addProject("facts", root).id, { status: "tracked" });
+    const finalize = (key: string, gitInput?: { branch?: string; commitSha?: string }) =>
+      store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: key,
+        title: key,
+        summary: `${key} summary.`,
+        changedFiles: [],
+        verification: { status: "passed" },
+        ...(gitInput ? { git: gitInput } : {}),
+      });
+    const stored = (id: string) =>
+      (store as unknown as { db: DatabaseSync }).db
+        .prepare("SELECT commit_sha, git_branch FROM sessions WHERE id = ?")
+        .get(id);
+    return { root, store, finalize, stored };
+  }
+
+  it("finalize stores the resolved id of a prefix, and rejects an unknown or ambiguous one with its code", () => {
+    const { root, finalize, stored } = setup();
+    const head = git(root, "rev-parse", "HEAD");
+    const done = finalize("by-prefix", { branch: "main", commitSha: head.slice(0, 8).toUpperCase() });
+    if (done.outcome !== "finalized") throw new Error("expected finalized");
+    expect(stored(done.session.id)).toEqual({ commit_sha: head, git_branch: "main" });
+    expect(finalize("unknown", { commitSha: head.startsWith("0000000") ? "fffffff" : "0000000" })).toMatchObject({
+      outcome: "rejected",
+      code: "commit_not_found",
+      field: "git.commitSha",
+    });
+    const [first, second] = collidingBlobs("sha1", 7);
+    const ids = [writeBlob(root, first), writeBlob(root, second)];
+    expect(finalize("tie", { commitSha: ids[0]!.slice(0, 7) })).toMatchObject({
+      outcome: "rejected",
+      code: "commit_ambiguous",
+    });
+  });
+
+  it("a prefix sent to a folder that is not a checkout is rejected as unresolvable; a complete id is stored", () => {
+    const store = new WorkIntelligenceStore(":memory:");
+    stores.push(store);
+    const plain = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-git-plain-")));
+    directories.push(plain);
+    store.updateProject(store.addProject("plain", plain).id, { status: "tracked" });
+    const send = (commitSha: string) =>
+      store.finalizeSession({
+        projectRoot: plain,
+        idempotencyKey: `plain-${commitSha.length}`,
+        title: "plain",
+        summary: "plain summary.",
+        changedFiles: [],
+        verification: { status: "passed" },
+        git: { commitSha },
+      });
+    expect(send("abcdef1")).toMatchObject({ outcome: "rejected", code: "commit_unresolvable" });
+    expect(send("A".repeat(40))).toMatchObject({
+      outcome: "finalized",
+      session: { commitSha: "a".repeat(40) },
+    });
+  });
+
+  it("finalize drops an observed branch Git would not take, and the write still succeeds", () => {
+    const { root, finalize, stored } = setup();
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/.invalid\n");
+    const done = finalize("observed");
+    if (done.outcome !== "finalized") throw new Error("expected finalized");
+    expect(stored(done.session.id)).toMatchObject({ git_branch: null });
+  });
+
+  it("updateSessionMetadata resolves a prefix and rejects what it cannot", () => {
+    const { root, store, finalize, stored } = setup();
+    const head = git(root, "rev-parse", "HEAD");
+    const done = finalize("meta");
+    if (done.outcome !== "finalized") throw new Error("expected finalized");
+    const missing = head.startsWith("0000000") ? "fffffff" : "0000000";
+    expect(store.updateSessionMetadata({ sessionId: done.session.id, git: { commitSha: missing } })).toMatchObject({
+      outcome: "rejected",
+      code: "commit_not_found",
+    });
+    expect(
+      store.updateSessionMetadata({ sessionId: done.session.id, git: { commitSha: head.slice(0, 7) } }),
+    ).toMatchObject({
+      outcome: "updated",
+    });
+    expect(stored(done.session.id)).toMatchObject({ commit_sha: head });
+  });
+});
+
+describe("predicates", () => {
+  it("commit prefixes are 7 to 64 hex digits", () => {
+    for (const ok of ["abcdef1", "ABCDEF1", "a".repeat(40), "a".repeat(64)]) expect(isCommitPrefix(ok)).toBe(true);
+    for (const bad of ["", "abcdef", "abc", "g".repeat(7), "a".repeat(65), " abcdef1", "abcdef1\n"]) {
+      expect(isCommitPrefix(bad)).toBe(false);
+    }
+    expect(isFullOid("a".repeat(40))).toBe(true);
+    expect(isFullOid("a".repeat(64))).toBe(true);
+    expect(isFullOid("a".repeat(41))).toBe(false);
+  });
+
+  const BRANCHES: Array<[string, boolean]> = [
+    ["main", true],
+    ["feature/x", true],
+    ["@", true],
+    ["1234567", true],
+    ["a.b", true],
+    ["HEAD", false],
+    ["", false],
+    ["-x", false],
+    ["/a", false],
+    ["a/", false],
+    ["a//b", false],
+    ["a..b", false],
+    ["a@{b", false],
+    ["a b", false],
+    ["a~b", false],
+    ["a^b", false],
+    ["a:b", false],
+    ["a?b", false],
+    ["a*b", false],
+    ["a[b", false],
+    ["a\\b", false],
+    ["a.lock", false],
+    ["x/.hidden", false],
+    [".invalid", false],
+    ["a.", false],
+    ["a\u0007b", false],
+  ];
+  it("branch names match git check-ref-format --branch", () => {
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-git-ref-")));
+    directories.push(scratch);
+    git(scratch, "init", "-q");
+    for (const [name, expected] of BRANCHES) {
+      expect(isValidBranchName(name), name).toBe(expected);
+      let real = true;
+      try {
+        git(scratch, "check-ref-format", "--branch", name);
+      } catch {
+        real = false;
+      }
+      if (name !== "") expect(real, `git: ${name}`).toBe(expected);
+    }
+    expect(isValidBranchName("a".repeat(301))).toBe(false);
+  });
+
+  it("worktree names are one path segment", () => {
+    for (const ok of ["wt", "my worktree", "日本語"]) expect(isWorktreeName(ok)).toBe(true);
+    for (const bad of ["", ".", "..", "a/b", "a\\b", "a\u0000b", "x".repeat(256)])
+      expect(isWorktreeName(bad)).toBe(false);
+  });
+
+  it("observedGit keeps only values that pass", () => {
+    expect(observedGit({ branch: ".invalid", commitSha: "abc" })).toBeUndefined();
+    expect(observedGit({ branch: "main", commitSha: "A".repeat(40) })).toEqual({
+      branch: "main",
+      commitSha: "a".repeat(40),
+    });
+  });
+});
+
+describe("import disposition", () => {
+  it("keeps a complete id (lower case) and a hex prefix, and turns anything else into NULL, never refusing the row", () => {
+    const row = (commit_sha: unknown, git_branch: unknown) => ({ id: "s", commit_sha, git_branch }) as never;
+    expect(importedGitFacts("sessions", row("A".repeat(40), "main"))).toMatchObject({
+      commit_sha: "a".repeat(40),
+      git_branch: "main",
+    });
+    expect(importedGitFacts("sessions", row("abcdef1", "main"))).toMatchObject({ commit_sha: "abcdef1" });
+    expect(importedGitFacts("sessions", row("Not-A-Sha", ".bad"))).toMatchObject({
+      commit_sha: null,
+      git_branch: null,
+    });
+    expect(importedGitFacts("sessions", row(null, null))).toMatchObject({ commit_sha: null, git_branch: null });
+    const same = row("a".repeat(40), "main");
+    expect(importedGitFacts("sessions", same)).toBe(same);
+    const other = { id: "p", commit_sha: "x" } as never;
+    expect(importedGitFacts("projects" as never, other)).toBe(other);
+  });
+});

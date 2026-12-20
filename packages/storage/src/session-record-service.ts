@@ -68,7 +68,6 @@ import {
   toVoidAudit,
   toVerificationUpdate,
   toKnowledge,
-  normalizeCommitSha,
   changedFileIdentity,
   getChangedFileChangesFollowUp,
 } from "./session-record-codecs.js";
@@ -85,6 +84,7 @@ import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-time
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { privateTagWarningsOf } from "./private-tag-warnings.js";
+import { checkoutFolder, resolveCommit, type CommitOid } from "./git-facts.js";
 import {
   combineRedactionSummaries,
   redactAppendedText,
@@ -483,6 +483,21 @@ export class SessionRecordService {
     }
 
     const project = decision.project;
+    // A commit prefix is resolved in the project folder before anything is written; one it cannot confirm writes nothing.
+    let sentCommit: CommitOid | undefined;
+    if (input.git?.commitSha !== undefined) {
+      const resolved = resolveCommit(checkoutFolder(project.rootPath), input.git.commitSha);
+      if (!resolved.ok) {
+        return {
+          outcome: "rejected",
+          code: resolved.rejection.code,
+          field: "git.commitSha",
+          reason: resolved.rejection.reason,
+          fix: resolved.rejection.fix,
+        };
+      }
+      sentCommit = resolved.commitSha;
+    }
     const current = toSession(row);
     const pathResolver = createProjectPathResolver(project.rootPath);
     const incomingChangedFileChanges = normalizeChangedFileChanges(
@@ -562,8 +577,8 @@ export class SessionRecordService {
                changed_files_confirmed = @changedFilesConfirmed,
                changed_files_provenance_json = @changedFilesProvenance,
                changed_file_changes_json = @changedFileChanges,
-               commit_sha = @commitSha,
-               git_branch = @gitBranch
+               commit_sha = COALESCE(@commitSha, commit_sha),
+               git_branch = COALESCE(@gitBranch, git_branch)
            WHERE id = @id`,
         )
         .run({
@@ -572,8 +587,8 @@ export class SessionRecordService {
           changedFilesConfirmed: changedFilesConfirmed ? 1 : 0,
           changedFilesProvenance: JSON.stringify(normalizedChangedFiles.provenance),
           changedFileChanges: JSON.stringify(changedFileChanges),
-          commitSha: normalizeCommitSha(input.git?.commitSha) ?? current.commitSha ?? null,
-          gitBranch: input.git?.branch ?? current.gitBranch ?? null,
+          commitSha: sentCommit ?? null,
+          gitBranch: input.git?.branch ?? null,
         });
       if (verificationWrite?.previous?.status === "in_progress" && verificationWrite.next.status !== "in_progress") {
         deleteBaselineFingerprint(this.db, input.sessionId);
@@ -628,8 +643,8 @@ export class SessionRecordService {
         (verificationWrite !== undefined && !verificationWrite.unchanged) ||
         nextCompletedAt !== current.completedAt ||
         (nextStartedAt !== undefined && nextStartedAt !== current.startedAt) ||
-        (normalizeCommitSha(input.git?.commitSha) ?? current.commitSha ?? null) !== (current.commitSha ?? null) ||
-        (input.git?.branch ?? current.gitBranch ?? null) !== (current.gitBranch ?? null);
+        (sentCommit !== undefined && sentCommit !== (current.commitSha ?? null)) ||
+        (input.git?.branch !== undefined && input.git.branch !== (current.gitBranch ?? null));
       this.touchSession(input.sessionId, updatedAt, { content: contentChanged });
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       return feedback;

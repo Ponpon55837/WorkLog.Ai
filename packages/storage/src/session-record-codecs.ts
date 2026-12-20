@@ -31,6 +31,7 @@ import type {
   WorkSummarySections,
 } from "@work-intelligence/core";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
+import { isFullOid } from "@work-intelligence/schema";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
 
@@ -745,14 +746,9 @@ export function withKnowledgeDefaults(record: KnowledgeRecord): KnowledgeRecord 
   return { ...record, appliesTo: record.appliesTo ?? [] };
 }
 
-const COMMIT_SHA_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
-
+/** A complete commit id, the one predicate (`isFullOid`, the schema's) under the name the storage layer reads it by. */
 export function isCommitSha(value: string): boolean {
-  return COMMIT_SHA_PATTERN.test(value);
-}
-
-export function normalizeCommitSha(commitSha: string | undefined): string | undefined {
-  return commitSha && /^[0-9a-f]+$/i.test(commitSha) ? commitSha.toLowerCase() : commitSha;
+  return isFullOid(value);
 }
 
 export function cleanList(values: readonly string[] | undefined): string[] {

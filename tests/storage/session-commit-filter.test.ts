@@ -108,8 +108,10 @@ describe("Session list commitSha filter", () => {
     expect(store.listSessionsForAgent({ projectId: meadow.id, commitSha: "FEED5EE" })).toMatchObject({
       outcome: "sessions",
     });
-    const odd = finalize(meadow.root, "not-hex", "Not-A-Sha");
-    expect(db.prepare("SELECT commit_sha FROM sessions WHERE id = ?").get(odd)).toEqual({ commit_sha: "Not-A-Sha" });
+    // Contract change (#706): a claim that is not a hex commit id is no longer stored as written. A folder that is
+    // not a Git checkout cannot resolve it, so the write is rejected instead of keeping text no query could match.
+    expect(() => finalize(meadow.root, "not-hex", "Not-A-Sha")).toThrow("Expected finalize");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE title = ?").get("not-hex")).toEqual({ n: 0 });
   });
 
   it("seeks the commit index instead of scanning Sessions", () => {

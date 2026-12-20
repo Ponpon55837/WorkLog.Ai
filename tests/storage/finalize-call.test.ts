@@ -132,7 +132,7 @@ describe("the write benchmark's finalize input", () => {
   it("reports a field the input leaves out (the check finds what it is for)", () => {
     const whole = () => completionInput("/synthetic/root", REFERENCES, "revision");
     const { resolvedOutstandingItemIds: _resolved, ...input } = whole();
-    const withEmpty = { ...whole(), git: { branch: "b", commitSha: "c" } };
+    const withEmpty = { ...whole(), git: { branch: "b", commitSha: "c".repeat(40) } };
     const decisions = whole();
     decisions.workSummary.decisions = ["only a string"];
     const { privateSelection: _selection, ...withoutSelection } = whole();

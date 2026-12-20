@@ -348,7 +348,7 @@ describe("outstanding cleanup requests", () => {
             (_, outcomeIndex) => `Verified outcome ${outcomeIndex + 1} ${"supporting outcome detail ".repeat(80)}`,
           ),
           branch: `cleanup-evidence-${index}`,
-          commitSha: `${String(index + 1).repeat(7)}`,
+          commitSha: (index + 1).toString(16).padStart(2, "0").repeat(20),
         },
       );
       for (let pullRequest = 1; pullRequest <= 4; pullRequest += 1) {

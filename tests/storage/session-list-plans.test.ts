@@ -231,7 +231,7 @@ describe("Sessions list query plans", () => {
           title: `Session ${key}`,
           summary: `${key} summary.`,
           completedAt,
-          git: { branch: "main", commitSha: "abc1234" },
+          git: { branch: "main", commitSha: "abc1234".padEnd(40, "0") },
           workSummary: { outcomes: ["Done"], scope: ["src"], decisions: [], verification: [], nextSteps: ["Next"] },
           changedFiles: ["src/a.ts"],
           verification: { status: "passed" },

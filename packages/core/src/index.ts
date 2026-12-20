@@ -2116,8 +2116,18 @@ export interface ProjectIdSkippedResult {
   reason: string;
 }
 
+/**
+ * Why a commit id an Agent sent was not stored: the prefix names more than one object, none, or no object that is a
+ * commit in this repository, or the folder cannot be asked.
+ */
+export type GitRejectionCode = "commit_ambiguous" | "commit_not_found" | "commit_unresolvable";
+
 export type FinalizeRejectionCode =
-  "both_lists" | "superseded_without_next_steps" | "knowledge_applied_and_contradicted" | "started_after_completed";
+  | "both_lists"
+  | "superseded_without_next_steps"
+  | "knowledge_applied_and_contradicted"
+  | "started_after_completed"
+  | GitRejectionCode;
 
 export interface FinalizeRejectedResult {
   outcome: "rejected";
@@ -2625,8 +2635,20 @@ export interface SessionVerificationSkippedResult {
 export type UpdateSessionVerificationResult =
   UpdatedSessionVerificationResult | SessionVerificationNotFoundResult | SessionVerificationSkippedResult;
 
+/** A write that sent a commit id the repository cannot confirm: nothing was written. */
+export interface GitRejectedResult {
+  outcome: "rejected";
+  code: GitRejectionCode;
+  field: "git.commitSha";
+  reason: string;
+  fix: string;
+}
+
 export type UpdateSessionMetadataResult =
-  UpdatedSessionMetadataResult | SessionVerificationNotFoundResult | SessionVerificationSkippedResult;
+  | UpdatedSessionMetadataResult
+  | SessionVerificationNotFoundResult
+  | SessionVerificationSkippedResult
+  | GitRejectedResult;
 
 export type UpdateSessionSummaryResult =
   | UpdatedSessionSummaryResult

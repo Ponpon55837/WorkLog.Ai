@@ -65,20 +65,36 @@ export const runGitProcess: GitRunner = (args, options) =>
 
 export type GitHead = { branch?: string; commitSha?: string };
 
-function runGitSync(rootPath: string, args: string[], timeoutMs: number): string | undefined {
+/** What one synchronous git process gave: its whole output, or that it failed (`overflow`: it wrote past the buffer). */
+type GitSyncResult = { ok: true; stdout: string } | { ok: false; overflow: boolean };
+
+/** One synchronous git process in `rootPath`, through the same environment, base arguments and limits as the others. */
+export type GitSyncRunner = (
+  rootPath: string,
+  args: readonly string[],
+  limits?: { timeoutMs?: number; maxBuffer?: number },
+) => GitSyncResult;
+
+/** The one place a synchronous git process starts; the `GIT_*` variables and the base arguments are `gitEnvironment`'s. */
+export const execGitSync: GitSyncRunner = (rootPath, args, limits = {}) => {
   try {
-    const output = execFileSync("git", [...baseArguments(rootPath), ...args], {
+    const stdout = execFileSync("git", [...baseArguments(rootPath), ...args], {
       encoding: "utf8",
       windowsHide: true,
-      timeout: timeoutMs,
-      maxBuffer: MAX_BUFFER_BYTES,
+      timeout: limits.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      maxBuffer: limits.maxBuffer ?? MAX_BUFFER_BYTES,
       env: gitEnvironment(),
       stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    return output || undefined;
-  } catch {
-    return undefined;
+    });
+    return { ok: true, stdout };
+  } catch (error) {
+    return { ok: false, overflow: (error as NodeJS.ErrnoException).code === "ENOBUFS" };
   }
+};
+
+function runGitSync(rootPath: string, args: string[], timeoutMs: number): string | undefined {
+  const result = execGitSync(rootPath, args, { timeoutMs });
+  return result.ok ? result.stdout.trim() || undefined : undefined;
 }
 
 export function readGitHeadWithGit(rootPath: string, timeoutMs = DEFAULT_TIMEOUT_MS): GitHead | undefined {

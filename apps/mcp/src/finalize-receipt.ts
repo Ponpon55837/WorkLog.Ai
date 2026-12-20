@@ -135,6 +135,10 @@ const REJECTION_ACTIONS = {
   knowledge_applied_and_contradicted:
     "an id is in both appliedKnowledgeIds and contradictedKnowledgeIds: keep it in one",
   started_after_completed: "startedAt is after completedAt: send an earlier startedAt or omit it",
+  commit_ambiguous: "git.commitSha is a prefix of more than one object: send the full id (git rev-parse HEAD)",
+  commit_not_found: "git.commitSha is not a commit here: send the full commit id or omit git.commitSha",
+  commit_unresolvable:
+    "git.commitSha is a prefix and the folder cannot resolve it (not a checkout, or git failed): send the full id",
 } as const satisfies Record<FinalizeRejectionCode, string>;
 const REJECTION_CODES = Object.keys(REJECTION_ACTIONS) as FinalizeRejectionCode[];
 /** Why a private selection was refused (the private-content guide says what each asks for): the write stored nothing. */
@@ -144,7 +148,12 @@ const PRIVATE_SELECTION_REASONS = [
   "field_not_written",
   "version_required",
 ] as const satisfies readonly PrivateSelectionRejectedResult["reason"][];
-const REJECTION_FIELDS = ["supersededOutstandingItemIds", "contradictedKnowledgeIds", "startedAt"] as const;
+const REJECTION_FIELDS = [
+  "supersededOutstandingItemIds",
+  "contradictedKnowledgeIds",
+  "startedAt",
+  "git.commitSha",
+] as const;
 
 /**
  * Why the store left an outstanding item you named unchanged (the item stays as it was). both_lists and no_next_steps

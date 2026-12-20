@@ -918,6 +918,8 @@ export class MetadataBackfillService {
             projectStatus: result.projectStatus,
             reason: result.reason,
           });
+        } else if (result.outcome === "rejected") {
+          failures.push({ sessionId: update.sessionId, reason: `${result.reason} ${result.fix}` });
         } else {
           failures.push({
             sessionId: result.sessionId,

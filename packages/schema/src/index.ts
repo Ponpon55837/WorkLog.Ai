@@ -87,6 +87,15 @@ export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
 import { cursorSchema } from "./cursor.js";
+import { COMMIT_PREFIX_MESSAGE, COMMIT_PREFIX_PATTERN, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
+export {
+  isCommitPrefix,
+  isFullOid,
+  isValidBranchName,
+  isWorktreeName,
+  MAX_BRANCH_LENGTH,
+  MAX_WORKTREE_NAME_LENGTH,
+} from "./git-facts.js";
 import { NAMED_KEY_LIMIT } from "./unrecognized-keys.js";
 import {
   BACKFILL_CONTEXT_PAGE_LIMIT,
@@ -310,9 +319,25 @@ export const changedFileChangeSchema = z
     }
   });
 
+/**
+ * The Git facts a write sends. Their form is decided here, once for every writer (`git-facts.ts`): a commit id is hex,
+ * a full id or a prefix the server resolves in the project folder, and a branch name is one Git itself would take. What
+ * only a repository can say (the prefix names one commit) is asked of it when the write is made.
+ */
 const gitSchema = z.object({
-  branch: z.string().max(300).optional(),
-  commitSha: z.string().max(200).optional(),
+  branch: z
+    .string()
+    .max(MAX_BRANCH_LENGTH)
+    .refine(isValidBranchName, "branch must be a branch name Git accepts; leave it out when HEAD is detached.")
+    .optional(),
+  commitSha: z
+    .string()
+    .trim()
+    .regex(COMMIT_PREFIX_PATTERN, COMMIT_PREFIX_MESSAGE)
+    .describe(
+      "A full commit id, or an unambiguous prefix of at least 7 hex characters that the server resolves in the project folder. Leave it out to let the server record HEAD.",
+    )
+    .optional(),
   dirty: z.boolean().optional(),
 });
 
@@ -870,7 +895,7 @@ export const sessionDetailQuerySchema = sessionDetailQuerySchemaBase.superRefine
 const commitShaFilterSchema = z
   .string()
   .trim()
-  .regex(/^[0-9a-fA-F]{7,64}$/, "commitSha must be 7 to 64 hexadecimal characters.")
+  .regex(COMMIT_PREFIX_PATTERN, COMMIT_PREFIX_MESSAGE)
   .describe(
     "A full commit sha or an unambiguous prefix of at least 7 hex characters. Lists the Sessions whose recorded commit starts with it.",
   );

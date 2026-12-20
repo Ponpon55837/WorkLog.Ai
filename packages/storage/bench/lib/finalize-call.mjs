@@ -205,7 +205,7 @@ export function finalizeInput(root, index, refs, now = Date.now()) {
       { path: files[2], status: "renamed", previousPath: `src/old/file-${index}.ts` },
     ],
     verification: { status: "passed", summary: "synthetic", gaps: ["No browser run"] },
-    git: { branch: "synthetic", commitSha: "abcdef1", dirty: false },
+    git: { branch: "synthetic", commitSha: "abcdef1".padEnd(40, "0"), dirty: false },
     startedAt: at(12),
     completedAt: at(0),
     parentSessionId: refs.parentSessionId,
