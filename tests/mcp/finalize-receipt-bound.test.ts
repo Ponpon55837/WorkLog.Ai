@@ -76,6 +76,7 @@ function session(overrides: Record<string, unknown> = {}) {
     changedFiles: ["a.ts", "b.ts"],
     verification: { status: "in_progress", summary: WIDE },
     commitSha: "a".repeat(64),
+    checkout: "linked:x",
     gitBranch: WIDE,
     voided: { at: "2026-09-01T00:02:00.000Z", reason: WIDE },
     executionStatus: "completed",
@@ -105,6 +106,9 @@ function everything(overrides: Record<string, unknown> = {}): Result {
   return {
     outcome: "finalized",
     duplicate: true,
+    position: "linked",
+    elsewhere: true,
+    gitOmitted: "multiple_worktrees",
     session: session(),
     startedAtSource: "server_observed",
     redactions: { total: 9_999_999_999, byKind: { [WIDE]: 1 } },
@@ -178,7 +182,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect({ fixed, structuredExtra, item }).toMatchInlineSnapshot(`
       {
         "fixed": {
-          "finalized": 1574,
+          "finalized": 1666,
           "idempotency_conflict": 360,
           "private_selection_rejected": 365,
           "rejected": 261,
@@ -604,10 +608,17 @@ describe("the real MCP exit", () => {
       "commitSha full",
       request({ idempotencyKey: "receipt-full", git: { commitSha: full } }),
     );
-    expect((text.session as { commitSha?: string }).commitSha).toBe(full);
+    // Contract change (#706 A3): a claimed commit is not shown; only one a checkout observed is.
+    expect(text.session).not.toHaveProperty("commitSha");
+    store.databaseHandle.prepare("UPDATE sessions SET checkout = 'main' WHERE idempotency_key = 'receipt-full'").run();
+    const observed = await finalize(
+      "replay of an observed record",
+      request({ idempotencyKey: "receipt-full", git: { commitSha: full } }),
+    );
+    expect((observed.text.session as { commitSha?: string }).commitSha).toBe(full);
     for (const held of ["abc1234", "abc12345", "Not-A-Sha"]) {
       store.databaseHandle
-        .prepare("UPDATE sessions SET commit_sha = ? WHERE idempotency_key = 'receipt-full'")
+        .prepare("UPDATE sessions SET commit_sha = ?, checkout = NULL WHERE idempotency_key = 'receipt-full'")
         .run(held);
       const replay = await finalize(
         `replay with the record holding ${held}`,

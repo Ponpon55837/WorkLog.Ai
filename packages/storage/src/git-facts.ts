@@ -1,7 +1,6 @@
-import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
-import { join } from "node:path";
 import type { GitRejectionCode } from "@work-intelligence/core";
 import { isCommitPrefix, isFullOid, isValidBranchName } from "@work-intelligence/schema";
+import { locateFolder } from "./checkout-location.js";
 import { execGitSync, type GitSyncRunner } from "./git-change-observation.js";
 
 /*
@@ -40,44 +39,11 @@ export function observedGit(head: { branch?: string; commitSha?: string } | unde
 }
 
 /**
- * The folder git is asked in: a folder that is itself a checkout (it holds `.git`), so a plain folder never starts git or
- * reaches the repository above it. `undefined` for any other folder.
+ * The folder git is asked in: a folder that is a checkout (`locateFolder` gives it a kind), so a plain folder never
+ * starts git or reaches the repository above it. `undefined` for any other folder.
  */
 export function checkoutFolder(root: string): string | undefined {
-  return existsSync(join(root, ".git")) ? root : undefined;
-}
-
-const MAX_CONFIG_BYTES = 64 * 1024;
-
-/**
- * The length of an object id in the repository whose `.git` directory is at `folder`: 64 when its `config` names the
- * `sha256` object format, 40 when it does not, and `undefined` when the answer is not in that file (the folder's `.git`
- * is a file that points elsewhere, or `config` cannot be read). Reads one small file; starts no process.
- */
-function objectIdLength(folder: string): 40 | 64 | undefined {
-  let descriptor: number | undefined;
-  try {
-    descriptor = openSync(join(folder, ".git", "config"), "r");
-    const status = fstatSync(descriptor);
-    if (!status.isFile() || status.size > MAX_CONFIG_BYTES) return undefined;
-    const buffer = Buffer.alloc(status.size);
-    readSync(descriptor, buffer, 0, status.size, 0);
-    let section = "";
-    for (const line of buffer.toString("utf8").split(/\r?\n/)) {
-      const header = /^\s*\[\s*([A-Za-z0-9.-]+)/.exec(line);
-      if (header) {
-        section = header[1]!.toLowerCase();
-        continue;
-      }
-      const entry = /^\s*objectformat\s*=\s*"?([A-Za-z0-9]+)"?\s*(?:[#;].*)?$/i.exec(line);
-      if (section === "extensions" && entry) return entry[1]!.toLowerCase() === "sha256" ? 64 : 40;
-    }
-    return 40;
-  } catch {
-    return undefined;
-  } finally {
-    if (descriptor !== undefined) closeSync(descriptor);
-  }
+  return locateFolder(root).kind === undefined ? undefined : root;
 }
 
 /** A commit id the repository cannot confirm, with what to tell the Agent. */
@@ -143,7 +109,8 @@ export function resolveCommit(
   const prefix = value.toLowerCase();
   if (!isCommitPrefix(prefix)) return rejected("commit_not_found", value);
   if (isFullOid(prefix)) {
-    const length = folder === undefined ? undefined : objectIdLength(folder);
+    // Through the repository's common directory, so a linked worktree or a submodule of a SHA-256 repository is told too.
+    const length = folder === undefined ? undefined : locateFolder(folder).objectIdLength;
     if (length === undefined || prefix.length === length) return { ok: true, commitSha: prefix as CommitOid };
   }
   if (folder === undefined) return rejected("commit_unresolvable", prefix);

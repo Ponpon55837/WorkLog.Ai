@@ -130,6 +130,13 @@ const COUNT_KEYS = Object.keys(COUNT_MEANINGS) as CountKey[];
 /** What to do about a `git.commitSha` the server could not resolve: one text for the three codes, which name why. */
 const COMMIT_ACTION = "git.commitSha did not name one commit here: send the full id or omit it";
 
+/** Why no Git facts were stored although you sent none (the receipt's `gitOmitted`): what to do, for the same table. */
+const GIT_OMITTED_ACTIONS = {
+  backfill: "completedAt given, HEAD not read; send git via work_update_session_metadata",
+  multiple_worktrees: "other worktrees exist, none confirmed as yours: finalize from your worktree folder, or send git",
+} as const;
+const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED_ACTIONS) as Array<keyof typeof GIT_OMITTED_ACTIONS>;
+
 /** A rejected request wrote nothing: what to change before sending it again with the same idempotencyKey. */
 const REJECTION_ACTIONS = {
   both_lists: "an id is in both outstanding-item lists: keep it in one",
@@ -161,14 +168,15 @@ const REJECTION_FIELDS = [
  * total over every code a finalized result can carry.
  */
 type UnresolvedCode = Exclude<OutstandingItemRejectionCode, "both_lists" | "no_next_steps">;
+const LEAVE_IT = "another project's, closed, voided or later item: nothing to do";
 const UNRESOLVED_ACTIONS = {
   not_found: "not in this project (index: its place in your list): see work_list_outstanding_items",
-  other_project: "another project's item (index as above): leave it",
-  not_pending: "already closed: nothing to do",
-  source_voided: "its source Session is voided: leave it",
+  other_project: LEAVE_IT,
+  not_pending: LEAVE_IT,
+  source_voided: LEAVE_IT,
   held_by_cleanup:
     "a cleanup request holds it (requestId): answer via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
-  not_earlier: "from a Session finished after this one: leave it",
+  not_earlier: LEAVE_IT,
 } as const satisfies Record<UnresolvedCode, string>;
 const UNRESOLVED_CODE_LIST = Object.keys(UNRESOLVED_ACTIONS) as Array<keyof typeof UNRESOLVED_ACTIONS>;
 
@@ -185,6 +193,8 @@ const LIST: Shape = { omitted: COUNT, partial: TRUE };
 const FINALIZED: Shape = {
   outcome: oneOf("finalized"),
   duplicate: BOOL,
+  position: oneOf("main", "linked", "none"),
+  gitOmitted: oneOf("backfill", "multiple_worktrees"),
   session: {
     id: ID,
     idOmitted: oneOf("too_wide"),
@@ -197,6 +207,8 @@ const FINALIZED: Shape = {
     verificationStatus: oneOf(...VERIFICATION_STATUSES),
     changedFilesCount: COUNT,
     changedFilesDiffer: TRUE,
+    checkout: oneOf("main", "linked", "unknown"),
+    elsewhere: TRUE,
     commitSha: OID,
     voidedAt: INSTANT,
   },
@@ -312,12 +324,17 @@ export const FINALIZE_RECEIPT_GUIDE = [
   ...NEXT_CODES.map((code) => `- ${code}: ${NEXT_ACTIONS[code]}`),
   "Receipt `counts` (when above 0):",
   ...COUNT_KEYS.map((key) => `- ${key}: ${COUNT_MEANINGS[key]}`),
+  "Receipt `gitOmitted` (no Git facts stored):",
+  ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED_ACTIONS[code]}`),
+  "`session.checkout` is the kind only (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: made in another checkout than `position`.",
   "A `rejected` code (nothing was written; fix, then resend with the same idempotencyKey):",
   ...[...new Set(REJECTION_CODES.map((code) => REJECTION_ACTIONS[code]))].map(
     (action) => `- ${REJECTION_CODES.filter((code) => REJECTION_ACTIONS[code] === action).join(", ")}: ${action}`,
   ),
   "An `unresolved` item code:",
-  ...UNRESOLVED_CODE_LIST.map((code) => `- ${code}: ${UNRESOLVED_ACTIONS[code]}`),
+  ...[...new Set(UNRESOLVED_CODE_LIST.map((code) => UNRESOLVED_ACTIONS[code]))].map(
+    (action) => `- ${UNRESOLVED_CODE_LIST.filter((code) => UNRESOLVED_ACTIONS[code] === action).join(", ")}: ${action}`,
+  ),
 ].join("\n");
 
 const INSTANT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -477,8 +494,14 @@ function finalizedReceipt(
   if (input.changedFiles && !sameList(input.changedFiles, session.changedFiles)) {
     receipt.put("session.changedFilesDiffer", true);
   }
-  // A HEAD is shown only as a full object id; an abbreviation or any other text is not shown.
-  if (typeof session.commitSha === "string" && isCommitSha(session.commitSha)) {
+  // Where the record's Git facts were observed, as a kind: the name of a worktree is one read away (work_get_session).
+  receipt.put("position", result.position);
+  receipt.put("gitOmitted", result.duplicate ? undefined : result.gitOmitted);
+  const stored = session.checkout;
+  receipt.put("session.checkout", stored === undefined ? "unknown" : stored === "main" ? "main" : "linked");
+  if (result.elsewhere) receipt.put("session.elsewhere", true);
+  // A HEAD is shown only as a full object id of a checkout that observed it; a claim or any other text is not shown.
+  if (stored !== undefined && typeof session.commitSha === "string" && isCommitSha(session.commitSha)) {
     receipt.put("session.commitSha", session.commitSha);
   }
   receipt.put("session.voidedAt", instant(session.voided?.at));

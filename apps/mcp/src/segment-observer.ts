@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
 export interface ObservedSegmentStart {
@@ -24,7 +25,13 @@ const MAX_OBSERVED_PROJECTS = 64;
 
 /** @internal test-only */
 export function segmentObserverKey(projectRoot: string): string {
-  const key = resolve(projectRoot);
+  // The same checkout is one segment however the folder is spelled (a link, a trailing slash): its real path is the key.
+  let key = resolve(projectRoot);
+  try {
+    key = realpathSync(key);
+  } catch {
+    // A folder that cannot be resolved keeps its absolute path as the key.
+  }
   return process.platform === "win32" ? key.toLowerCase() : key;
 }
 

@@ -5,6 +5,9 @@ import { isCommitSha } from "./session-record-codecs.js";
 export type SegmentBase = {
   headCommit: string;
   observedAt: string;
+  /** The checkout label the start was observed in, and the identity of that checkout in this database. */
+  ref?: string;
+  local?: string;
 };
 
 export const SEGMENT_BASE_FIELD = "segmentBase";
@@ -19,9 +22,14 @@ export function readSegmentBase(db: DatabaseSync, sessionId: string): SegmentBas
     .get(sessionId, SEGMENT_BASE_FIELD) as { details_json: string } | undefined;
   if (!row) return undefined;
   try {
-    const { headCommit, observedAt } = JSON.parse(row.details_json) as Record<string, unknown>;
+    const { headCommit, observedAt, ref, local } = JSON.parse(row.details_json) as Record<string, unknown>;
     return typeof headCommit === "string" && isCommitSha(headCommit) && typeof observedAt === "string"
-      ? { headCommit: headCommit.toLowerCase(), observedAt }
+      ? {
+          headCommit: headCommit.toLowerCase(),
+          observedAt,
+          ...(typeof ref === "string" ? { ref } : {}),
+          ...(typeof local === "string" ? { local } : {}),
+        }
       : undefined;
   } catch {
     return undefined;
@@ -44,6 +52,8 @@ export function segmentBaseNote(base: SegmentBase): BaselineEvent {
       source: "server_observed_git",
       headCommit: base.headCommit,
       observedAt: base.observedAt,
+      ...(base.ref === undefined ? {} : { ref: base.ref }),
+      ...(base.local === undefined ? {} : { local: base.local }),
     },
     occurredAt: base.observedAt,
   };

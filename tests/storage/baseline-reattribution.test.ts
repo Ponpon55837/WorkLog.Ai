@@ -148,7 +148,8 @@ describe("baseline paths re-edited during the work", () => {
     expect(result.baselineChangedFiles).toEqual({ excluded: 2, reattributed: 0 });
     expect(
       events(result.session.id)
-        .filter((event) => event.details?.field !== "startedAt")
+        // The start says once where the work began (`startSource`), as the server observed it.
+        .filter((event) => event.details?.field !== "startedAt" && event.details?.field !== "startSource")
         .map((event) => event.type),
     ).toEqual(["finalized"]);
   });
@@ -385,6 +386,28 @@ describe("baseline paths re-edited during the work", () => {
       reattributed: [{ path: "src/b.ts", slots: "worktree" }],
       vetoed: [{ path: "src/a.ts", reason: "concurrent_session" }],
     });
+  });
+
+  it("does not veto a path a session of another checkout lists, but still vetoes one stored without a checkout", async () => {
+    for (const [other, vetoed] of [
+      ["linked:other", false],
+      ["main", true],
+      [null, true],
+    ] as const) {
+      const { root, store, request, start, complete, finalize } = setup();
+      dirtyBaseline(root);
+      const startInput = await start(["src/a.ts"]);
+      const overlapping = request({ changedFiles: ["src/a.ts"], verification: { status: "passed" } });
+      await finalize(overlapping);
+      store.databaseHandle
+        .prepare("UPDATE sessions SET checkout = ? WHERE idempotency_key = ?")
+        .run(other, overlapping.idempotencyKey);
+      write(root, "src/a.ts", "export const a = 2;\n");
+
+      const result = await complete(startInput, { changedFiles: ["src/a.ts"], baselineReEditedFiles: ["src/a.ts"] });
+
+      expect(result.session.changedFiles, String(other)).toEqual(vetoed ? [] : ["src/a.ts"]);
+    }
   });
 
   it("does not veto when another session only has the path in its baseline or finished earlier", async () => {

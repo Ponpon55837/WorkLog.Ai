@@ -2038,6 +2038,12 @@ export interface FinalizedSessionResult {
   outcome: "finalized";
   duplicate: boolean;
   session: WorkSessionRecord;
+  /** Which kind of checkout the request named: the registered folder's own, a linked worktree, or none Git recognises. */
+  position?: "main" | "linked" | "none";
+  /** The record is stored as made in another checkout than the one this request named. */
+  elsewhere?: true;
+  /** Why no Git facts were stored when the request sent none (never on a replay, never when facts were stored). */
+  gitOmitted?: "backfill" | "multiple_worktrees";
   startedAtSource?: "reported" | "events" | "server_observed";
   redactions?: RedactionSummary;
   verificationFollowUp?: VerificationFollowUp;

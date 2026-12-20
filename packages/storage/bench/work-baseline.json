@@ -2495,6 +2495,13 @@
       },
       "issue": "#706",
       "reason": "Correction of the previous event's attribution (rt-a1-r2 L-C, #706): the one indexed read of the idempotency key is made by every finalize, not only one that sends git.commitSha, because the question whether the call is a repeat is asked before anything else is known of it; the value is unchanged and none of these cases sends git"
+    },
+    {
+      "to": {
+        "result": "f0ce4b4d7b428bcc1e9e82fb09604339"
+      },
+      "issue": "#706",
+      "reason": "A3: finalize's answer carries position, gitOmitted and session.checkout; the observed Git is stored with its checkout (answer shape, no extra reads)"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -2569,6 +2576,13 @@
       },
       "issue": "#706",
       "reason": "Correction of the previous event's attribution (rt-a1-r2 L-C, #706): the one indexed read of the idempotency key is made by every finalize, not only one that sends git.commitSha, because the question whether the call is a repeat is asked before anything else is known of it; the value is unchanged and none of these cases sends git"
+    },
+    {
+      "to": {
+        "result": "a18272ab5cac786a201f37d290e2a213"
+      },
+      "issue": "#706",
+      "reason": "A3: finalize's answer carries position, gitOmitted and session.checkout; the observed Git is stored with its checkout (answer shape, no extra reads)"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -2660,6 +2674,13 @@
       },
       "issue": "#706",
       "reason": "Correction of the previous event's attribution (rt-a1-r2 L-C, #706): the one indexed read of the idempotency key is made by every finalize, not only one that sends git.commitSha, because the question whether the call is a repeat is asked before anything else is known of it; the value is unchanged and none of these cases sends git"
+    },
+    {
+      "to": {
+        "result": "6daf7d6226533b19340f83b26f3ce10a"
+      },
+      "issue": "#706",
+      "reason": "A3: finalize's answer carries position, gitOmitted and session.checkout; the observed Git is stored with its checkout (answer shape, no extra reads)"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -2727,6 +2748,13 @@
       },
       "issue": "#706",
       "reason": "Correction of the previous event's attribution (rt-a1-r2 L-C, #706): the one indexed read of the idempotency key is made by every finalize, not only one that sends git.commitSha, because the question whether the call is a repeat is asked before anything else is known of it; the value is unchanged and none of these cases sends git"
+    },
+    {
+      "to": {
+        "result": "9fedfab3af48cadd47299173a322bed1"
+      },
+      "issue": "#706",
+      "reason": "A3: finalize's answer carries position, gitOmitted and session.checkout; the observed Git is stored with its checkout (answer shape, no extra reads)"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [

@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -19,6 +22,20 @@ function clock(start: string) {
     },
   };
 }
+
+describe("a checkout is one segment however its folder is spelled", () => {
+  it("a link to the folder and the folder itself have one key", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-segment-key-")));
+    try {
+      mkdirSync(join(base, "real"));
+      symlinkSync(join(base, "real"), join(base, "link"));
+      expect(segmentObserverKey(join(base, "link"))).toBe(segmentObserverKey(join(base, "real")));
+      expect(segmentObserverKey(join(base, "real"))).toBe(join(base, "real"));
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("segment observer", () => {
   it("keeps the first call time per project and ignores later calls", () => {

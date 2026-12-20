@@ -19,6 +19,7 @@ const SESSION: Finalized["session"] = {
   createdAt: "2026-06-01T09:00:00.000Z",
   updatedAt: "2026-06-01T09:00:00.000Z",
   commitSha: "0123456789abcdef0123456789abcdef01234567",
+  checkout: "main",
   gitBranch: "feature/fictional",
   changedFiles: ["src/ledger.ts"],
   changedFilesProvenance: [],
@@ -77,6 +78,7 @@ describe("finalize receipt", () => {
         updatedAt: SESSION.updatedAt,
         verificationStatus: "passed",
         changedFilesCount: 1,
+        checkout: "main",
         // A full object id is shown whether or not the request carried git (the record's HEAD, never an echo).
         commitSha: SESSION.commitSha,
       },

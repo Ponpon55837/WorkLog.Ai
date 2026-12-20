@@ -97,6 +97,7 @@ import {
   redactValue,
   type UnpairedTags,
 } from "./secret-redaction.js";
+import { locate } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { hideSessionCopies } from "./database-redaction.js";
@@ -483,6 +484,7 @@ export class SessionRecordService {
     }
 
     const project = decision.project;
+    const root = locate(decision).root;
     // A commit prefix is resolved in the project folder before anything is written; one it cannot confirm writes nothing.
     // A prefix of the commit the record already holds is a call repeated, and it answers as it did: the repository is
     // not asked again. What the repository said is carried into the transaction and answered there, where the held
@@ -500,7 +502,7 @@ export class SessionRecordService {
       if (held) {
         sentCommit = held;
       } else {
-        const resolved = resolveCommit(checkoutFolder(project.rootPath), input.git.commitSha);
+        const resolved = resolveCommit(checkoutFolder(root), input.git.commitSha);
         if (resolved.ok) {
           sentCommit = resolved.commitSha;
         } else {
@@ -515,12 +517,8 @@ export class SessionRecordService {
       }
     }
     const current = toSession(row);
-    const pathResolver = createProjectPathResolver(project.rootPath);
-    const incomingChangedFileChanges = normalizeChangedFileChanges(
-      project.rootPath,
-      input.changedFileChanges,
-      pathResolver,
-    );
+    const pathResolver = createProjectPathResolver(root);
+    const incomingChangedFileChanges = normalizeChangedFileChanges(root, input.changedFileChanges, pathResolver);
     const leavesChangedFiles =
       input.changedFiles === undefined &&
       input.changedFilesProvenance === undefined &&
@@ -533,12 +531,12 @@ export class SessionRecordService {
     const normalizedChangedFiles = leavesChangedFiles
       ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
       : changedFilesMode === "merge"
-        ? mergeChangedFiles(project.rootPath, current, incomingChangedFiles, input.changedFilesProvenance, pathResolver)
-        : normalizeChangedFiles(project.rootPath, incomingChangedFiles, input.changedFilesProvenance, pathResolver);
+        ? mergeChangedFiles(root, current, incomingChangedFiles, input.changedFilesProvenance, pathResolver)
+        : normalizeChangedFiles(root, incomingChangedFiles, input.changedFilesProvenance, pathResolver);
     const changedFileChanges = leavesChangedFiles
       ? current.changedFileChanges
       : changedFilesMode === "merge"
-        ? mergeChangedFileChanges(project.rootPath, current, incomingChangedFileChanges, pathResolver)
+        ? mergeChangedFileChanges(root, current, incomingChangedFileChanges, pathResolver)
         : input.changedFileChanges === undefined
           ? keepChangesForFiles(current.changedFileChanges, normalizedChangedFiles.files)
           : incomingChangedFileChanges;
@@ -595,6 +593,15 @@ export class SessionRecordService {
           updatedAt,
         );
       }
+      // A commit or branch that differs from the one the record holds is a claim, however the record's own were
+      // observed: the record then says no checkout saw the pair, and what was observed stays in an event. The same
+      // value sent again changes nothing and is no claim.
+      const held = this.db
+        .prepare("SELECT checkout, commit_sha, git_branch FROM sessions WHERE id = ?")
+        .get(input.sessionId) as { checkout: string | null; commit_sha: string | null; git_branch: string | null };
+      const changesCommit = sentCommit !== undefined && sentCommit !== held.commit_sha;
+      const changesBranch = input.git?.branch !== undefined && input.git.branch !== held.git_branch;
+      const demotes = held.checkout !== null && (changesCommit || changesBranch);
       this.db
         .prepare(
           `UPDATE sessions
@@ -603,7 +610,8 @@ export class SessionRecordService {
                changed_files_provenance_json = @changedFilesProvenance,
                changed_file_changes_json = @changedFileChanges,
                commit_sha = COALESCE(@commitSha, commit_sha),
-               git_branch = COALESCE(@gitBranch, git_branch)
+               git_branch = COALESCE(@gitBranch, git_branch),
+               checkout = CASE WHEN @demotes = 1 THEN NULL ELSE checkout END
            WHERE id = @id`,
         )
         .run({
@@ -614,7 +622,30 @@ export class SessionRecordService {
           changedFileChanges: JSON.stringify(changedFileChanges),
           commitSha: sentCommit ?? null,
           gitBranch: input.git?.branch ?? null,
+          demotes: demotes ? 1 : 0,
         });
+      if (demotes) {
+        this.db
+          .prepare(
+            `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at)
+             VALUES (?, ?, 'note', ?, ?, ?)`,
+          )
+          .run(
+            randomUUID(),
+            input.sessionId,
+            "Git 資訊被後續的更正取代；原本伺服器觀察到的值保留在此事件，這筆記錄的 Git 資訊改為自述。",
+            JSON.stringify({
+              field: "git",
+              observed: {
+                checkout: held.checkout,
+                commitSha: held.commit_sha,
+                branch: held.git_branch,
+              },
+              claimed: { commitSha: sentCommit ?? null, branch: input.git?.branch ?? null },
+            }),
+            updatedAt,
+          );
+      }
       if (verificationWrite?.previous?.status === "in_progress" && verificationWrite.next.status !== "in_progress") {
         deleteBaselineFingerprint(this.db, input.sessionId);
         deleteSegmentBase(this.db, input.sessionId);

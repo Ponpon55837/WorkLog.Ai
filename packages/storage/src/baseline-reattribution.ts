@@ -143,14 +143,18 @@ function concurrentSessionPaths(
   sessionId: string | undefined,
   windowStart: string,
   windowEnd: string,
+  checkout: string | null,
 ): Set<string> {
   const rows = db
     .prepare(
       `SELECT changed_files_json FROM sessions
        WHERE project_id = ? AND id <> ? AND voided_at IS NULL
-         AND completed_at >= ? AND COALESCE(started_at, completed_at) <= ?`,
+         AND completed_at >= ? AND COALESCE(started_at, completed_at) <= ?
+         AND (checkout IS NULL OR ? IS NULL OR checkout = ?)`,
     )
-    .all(projectId, sessionId ?? "", windowStart, windowEnd) as Array<{ changed_files_json: string }>;
+    .all(projectId, sessionId ?? "", windowStart, windowEnd, checkout, checkout) as Array<{
+    changed_files_json: string;
+  }>;
   const paths = new Set<string>();
   for (const row of rows) {
     try {
@@ -176,6 +180,8 @@ export function resolveBaselineReattribution(
     start: BaselineFingerprint | undefined;
     current: BaselineFingerprint | undefined;
     now: string;
+    /** Where this session's own facts were observed; a session stored as made in another checkout did not edit these files. */
+    checkout?: string | null;
   },
 ): BaselineReattribution {
   const reattributed = new Map<string, ReattributedBaselinePath>();
@@ -202,7 +208,14 @@ export function resolveBaselineReattribution(
   }
   if (candidates.length === 0) return { reattributed, vetoed };
 
-  const concurrent = concurrentSessionPaths(db, args.projectId, args.sessionId, start.capturedAt, args.now);
+  const concurrent = concurrentSessionPaths(
+    db,
+    args.projectId,
+    args.sessionId,
+    start.capturedAt,
+    args.now,
+    args.checkout ?? null,
+  );
   for (const candidate of candidates) {
     if (concurrent.has(candidate.identity)) {
       vetoed.push(candidate.path);

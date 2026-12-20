@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,6 +46,15 @@ function setup(tracked = true) {
     return result;
   };
   return { store, root, request, finalize };
+}
+
+/** A start is the HEAD of a checkout: the folder is one (a repository with one checkout), as a real work folder is. */
+function setupCheckout() {
+  const made = setup();
+  execFileSync("git", ["-C", made.root, "init", "-q"], {
+    env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
+  });
+  return made;
 }
 
 describe("server-observed changed file changes", () => {
@@ -205,7 +215,7 @@ describe("start record segment base", () => {
   }
 
   it("stores the claimed head commit once, on the first write of the key", () => {
-    const { store, request } = setup();
+    const { store, request } = setupCheckout();
     const input = startRecord(request);
     const first = store.finalizeSession(input, { segmentBase: claimed });
     if (first.outcome !== "finalized") throw new Error("Expected finalize");
@@ -225,7 +235,7 @@ describe("start record segment base", () => {
   });
 
   it("ignores a claim that is not a commit, and a claim on a completion", () => {
-    const { store, request } = setup();
+    const { store, request } = setupCheckout();
     const invalid = store.finalizeSession(startRecord(request), {
       segmentBase: { headCommit: "not-a-sha", observedAt: claimed.observedAt },
     });
@@ -237,7 +247,7 @@ describe("start record segment base", () => {
   });
 
   it("plans the completion against the claimed head commit, falling back to the supplied one", () => {
-    const { store, request } = setup();
+    const { store, request } = setupCheckout();
     const input = startRecord(request);
     store.finalizeSession(input, { segmentBase: claimed });
     const legacy = startRecord(request);
@@ -257,7 +267,7 @@ describe("start record segment base", () => {
   });
 
   it("removes the claim when the start record completes, by finalize or by a metadata update", () => {
-    const { store, request } = setup();
+    const { store, request } = setupCheckout();
     const byFinalize = startRecord(request);
     const first = store.finalizeSession(byFinalize, { segmentBase: claimed });
     const second = store.finalizeSession(startRecord(request), { segmentBase: claimed });
@@ -278,14 +288,14 @@ describe("observeHeadCommit", () => {
   });
 
   it("returns undefined for a tracked project that is not a repository", () => {
-    const { store, root } = setup();
+    const { store, root } = setupCheckout();
     expect(store.observeHeadCommit(root)).toBeUndefined();
   });
 });
 
 describe("updating changed file changes", () => {
   it("lets a merge correct an observed status without leaving two entries", () => {
-    const { store, finalize, request } = setup();
+    const { store, finalize, request } = setupCheckout();
     const created = finalize(request({ changedFiles: ["src/a.ts", "src/b.ts"] }), {
       base: "HEAD",
       changes: [
@@ -310,7 +320,7 @@ describe("updating changed file changes", () => {
   });
 
   it("reports the remaining missing paths only when the update touched changed files", () => {
-    const { store, finalize, request } = setup();
+    const { store, finalize, request } = setupCheckout();
     const created = finalize(request());
 
     const touched = store.updateSessionMetadata({
@@ -328,7 +338,7 @@ describe("updating changed file changes", () => {
   });
 
   it("drops stored changes for paths a replace no longer lists", () => {
-    const { store, finalize, request } = setup();
+    const { store, finalize, request } = setupCheckout();
     const created = finalize(
       request({
         changedFileChanges: [
@@ -350,7 +360,7 @@ describe("updating changed file changes", () => {
   });
 
   it("lets an incoming rename settle the stored entry for its old path", () => {
-    const { store, finalize, request } = setup();
+    const { store, finalize, request } = setupCheckout();
     const created = finalize(
       request({
         changedFiles: ["src/old.ts", "src/other.ts"],
