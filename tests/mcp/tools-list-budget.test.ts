@@ -503,6 +503,25 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(calls).toBe(Object.keys(EXPECTED_OPERATIONS).length + 55);
   });
 
+  it("lists at most 10 invalid fields of a write call, whatever fits inside the schema's own maxima", async () => {
+    const { client } = await connect();
+    const response = (await callOperation(client, "work_write_idempotent", "work_finalize_session", {
+      projectRoot: PROJECT_ROOT,
+      idempotencyKey: "fictional-bounded-errors",
+      title: "Fictional",
+      summary: "Fictional summary.",
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+      changedFiles: Array.from({ length: 200 }, () => "p".repeat(1_001)),
+      verification: { status: "passed" },
+    })) as { isError?: boolean; content: Array<{ type: string; text?: string }>; structuredContent?: unknown };
+    expect(response.isError).toBe(true);
+    const details = resultJson<{ details: { fieldErrors: Record<string, string[]>; formErrors: string[] } }>(response);
+    expect(details.details.fieldErrors.changedFiles).toHaveLength(10);
+    expect(details.details.formErrors).toEqual(["190 more issue(s) are not listed."]);
+    // Text and structuredContent both carry the error: 10 issues, each a path (<= 66) and a message (<= 100 here).
+    expect(countResponseChars(response)).toBeLessThanOrEqual(2 * (10 * (66 + 100) + 500));
+  });
+
   it("routes every advertised operation through its assigned dispatcher", async () => {
     const { client } = await connect();
     const document = await readAllOperationContracts(client);

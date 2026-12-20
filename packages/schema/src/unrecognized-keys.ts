@@ -12,7 +12,7 @@ export interface UnrecognizedKeys {
 // Bounded because an error echoes caller input: a response's size must not depend on the input's size. A caller's
 // string enters an error message only through `boundedText` (at most NAMED_KEY_CHARS + 1 UTF-16 units), and one error
 // names at most NAMED_KEY_LIMIT things of a kind, the rest as a count.
-const NAMED_KEY_LIMIT = 10;
+export const NAMED_KEY_LIMIT = 10;
 const NAMED_KEY_CHARS = 64;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
