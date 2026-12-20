@@ -23,9 +23,23 @@ function publicSchema(schema: unknown): z.ZodType {
   return schema as z.ZodType;
 }
 
-/** The only way a caller's string may enter an error message: its first 64 UTF-16 units, then "…" if it was longer. */
+// Control characters (U+0000–001F, 007F–009F) and unpaired surrogates. With the `u` flag a paired surrogate is one code
+// point, so only a lone one (or one the cut left behind) matches.
+const UNSAFE = /[\p{Cc}\p{Cs}]/gu;
+
+/**
+ * The only way a caller's string may enter an error message: its first 64 UTF-16 units with each control character and
+ * unpaired surrogate replaced by U+FFFD, then "…" if it was longer. Cut first, then replace, so the cost is O(64)
+ * whatever the input's length, and a surrogate pair cut in the middle is replaced by the same rule.
+ *
+ * The output holds only characters whose serialized size is known, so its size in bytes is at most `s·64 + 3` (the 64
+ * units and the "…", which is 3 bytes in UTF-8): s = 3 as one JSON string (REST, MCP `structuredContent`; a BMP
+ * character is 3 bytes, a quote or backslash 2) and s = 4 inside the JSON text of an MCP `content` item (a quote or
+ * backslash is 4 bytes there). Applying it twice changes nothing.
+ */
 export function boundedText(text: string): string {
-  return text.length > NAMED_KEY_CHARS ? `${text.slice(0, NAMED_KEY_CHARS)}…` : text;
+  const longer = text.length > NAMED_KEY_CHARS;
+  return (longer ? text.slice(0, NAMED_KEY_CHARS) : text).replace(UNSAFE, "\uFFFD") + (longer ? "…" : "");
 }
 
 function shortName(name: string | number): string | number {

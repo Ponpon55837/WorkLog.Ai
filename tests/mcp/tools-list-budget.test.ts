@@ -13,6 +13,12 @@ const LARGEST_OPERATION_CONTRACT_CHARACTER_BUDGET = 13_950;
 const CONTRACT_INDEX_URI = "work-intelligence://agent/tool-contracts";
 const PROJECT_ROOT = "/fictional/work-intelligence-mcp-tools-budget";
 const cleanups: Array<() => Promise<void> | void> = [];
+// The response as it travels: `structuredContent` once serialized, the `content` text twice. A key is quoted in both, so
+// each of its 64 units costs at most 3 + 4 bytes and its "…" 3 + 3 (the bound `boundedText` documents).
+const wireBytes = (response: unknown) => Buffer.byteLength(JSON.stringify(response));
+const QUOTED_KEY_BYTES = 7 * 64 + 6;
+// An ASCII key of 65 units costs 2 · 65 bytes in the two channels; any other key costs at most this much more.
+const MOST_OVER_ASCII = QUOTED_KEY_BYTES - 2 * 65;
 
 const EXPECTED_OPERATIONS = {
   work_read: [
@@ -463,44 +469,54 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(valid.isError).toBeFalsy();
   });
 
-  it("answers an unknown key with a response whose size does not depend on the key's length", async () => {
+  it("answers an unknown key with a response whose size in bytes does not depend on the key's length or content", async () => {
     const { client } = await connect();
-    const sizeOf = (response: unknown) => {
-      const { content, structuredContent } = response as { content: unknown[]; structuredContent?: unknown };
-      return countResponseChars({
-        content: content as Array<{ type: string; text?: string }>,
-        structuredContent,
-      });
+    // Bound: one named key, the "and N more" count (17), the hints a table fixes (974), the accepted keys a schema
+    // fixes (the largest list is under 1,000 units) and fixed wording, in both channels, for at most 10 findings.
+    const BOUND = 10 * (QUOTED_KEY_BYTES + 2 * (17 + 974 + 1_000 + 200)) + 2_000;
+    // The five contents that make a unit cost the most or break a pair: a control character, a quote, a three-byte
+    // character, an unpaired surrogate, and a surrogate pair cut by the 64-unit limit.
+    const keyKinds: Record<string, (length: number) => string> = {
+      ascii: (length) => "k".repeat(length),
+      control: (length) => "\u0001".repeat(length),
+      quote: (length) => '"'.repeat(length),
+      "three-byte": (length) => "中".repeat(length),
+      "unpaired surrogate": (length) => "\ud83d".repeat(length),
+      "cut pair": (length) => `${"a".repeat(63)}${"😀".repeat(length)}`.slice(0, length),
     };
-    // Bound: one named key (65), the "and N more" count (17), the hints a table fixes (974), the accepted keys a schema
-    // fixes (the largest list is under 1,000 units) and fixed wording, for at most 10 findings, plus the frame.
-    const BOUND = 10 * (65 + 17 + 974 + 1_000 + 200) + 1_000;
-    const longKey = "k".repeat(100_000);
+    // Whatever its content, the key costs at most its quoted worst case more than an ASCII key of the same length did.
+    const ascii = new Map<string, number>();
     let calls = 0;
+    const checkSize = (kind: string, id: string, short: unknown, long: unknown) => {
+      const label = `${kind} ${id}`;
+      expect(wireBytes(long), label).toBe(wireBytes(short));
+      expect(wireBytes(long), label).toBeLessThanOrEqual(BOUND);
+      if (kind === "ascii") ascii.set(id, wireBytes(long));
+      else expect(wireBytes(long) - ascii.get(id)!, label).toBeLessThanOrEqual(MOST_OVER_ASCII);
+    };
 
-    for (const dispatcher of Object.keys(EXPECTED_OPERATIONS)) {
-      const short = await client.callTool({
-        name: dispatcher,
-        arguments: { operation: "work_x", ["k".repeat(65)]: 1 },
-      });
-      const long = await client.callTool({ name: dispatcher, arguments: { operation: "work_x", [longKey]: 1 } });
-      expect(long.isError, dispatcher).toBe(true);
-      expect(sizeOf(long), dispatcher).toBe(sizeOf(short));
-      expect(sizeOf(long), dispatcher).toBeLessThanOrEqual(BOUND);
-      expect(resultText(long), dispatcher).toContain("Accepted keys: operation, arguments.");
-      calls += 1;
-    }
-    for (const [dispatcher, operationIds] of Object.entries(EXPECTED_OPERATIONS)) {
-      for (const operationId of operationIds) {
-        const short = await callOperation(client, dispatcher, operationId, { ["k".repeat(65)]: 1 });
-        const long = await callOperation(client, dispatcher, operationId, { [longKey]: 1 });
-        expect(long.isError, operationId).toBe(true);
-        expect(sizeOf(long), operationId).toBe(sizeOf(short));
-        expect(sizeOf(long), operationId).toBeLessThanOrEqual(BOUND);
+    for (const [kind, keyOf] of Object.entries(keyKinds)) {
+      const shortKey = keyOf(65);
+      const longKey = keyOf(100_000);
+      for (const dispatcher of Object.keys(EXPECTED_OPERATIONS)) {
+        const short = await client.callTool({ name: dispatcher, arguments: { operation: "work_x", [shortKey]: 1 } });
+        const long = await client.callTool({ name: dispatcher, arguments: { operation: "work_x", [longKey]: 1 } });
+        expect(long.isError, `${kind} ${dispatcher}`).toBe(true);
+        checkSize(kind, dispatcher, short, long);
+        expect(resultText(long), `${kind} ${dispatcher}`).toContain("Accepted keys: operation, arguments.");
         calls += 1;
       }
+      for (const [dispatcher, operationIds] of Object.entries(EXPECTED_OPERATIONS)) {
+        for (const operationId of operationIds) {
+          const short = await callOperation(client, dispatcher, operationId, { [shortKey]: 1 });
+          const long = await callOperation(client, dispatcher, operationId, { [longKey]: 1 });
+          expect(long.isError, `${kind} ${operationId}`).toBe(true);
+          checkSize(kind, operationId, short, long);
+          calls += 1;
+        }
+      }
     }
-    expect(calls).toBe(Object.keys(EXPECTED_OPERATIONS).length + 55);
+    expect(calls).toBe(Object.keys(keyKinds).length * (Object.keys(EXPECTED_OPERATIONS).length + 55));
   });
 
   it("lists at most 10 invalid fields of a write call, whatever fits inside the schema's own maxima", async () => {
@@ -520,6 +536,39 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(details.details.formErrors).toEqual(["190 more issue(s) are not listed."]);
     // Text and structuredContent both carry the error: 10 issues, each a path (<= 66) and a message (<= 100 here).
     expect(countResponseChars(response)).toBeLessThanOrEqual(2 * (10 * (66 + 100) + 500));
+  });
+
+  it("keeps 101 findings of control-character keys within the byte formula (finalize, red team L-2)", async () => {
+    const { client } = await connect();
+    const keys = (kind: "ascii" | "control", salt: number) =>
+      Array.from({ length: 11 }, (_, index) =>
+        kind === "ascii"
+          ? `k${salt}_${index}`.padEnd(70, "k")
+          : `${String.fromCharCode(1 + ((index + salt) % 30))}${"\u0001".repeat(62)}${String.fromCharCode(1 + (index % 7))}${index}`,
+      );
+    const finalizeWithUnknownKeys = (kind: "ascii" | "control") =>
+      callOperation(client, "work_write_idempotent", "work_finalize_session", {
+        projectRoot: PROJECT_ROOT,
+        idempotencyKey: `fictional-unknown-keys-${kind}`,
+        title: "Fictional",
+        summary: "Fictional summary.",
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+        changedFiles: [],
+        verification: { status: "passed" },
+        ...Object.fromEntries(keys(kind, 99).map((key) => [key, 1])),
+        // One finding at the top and one in each of 100 events: 101 findings of 11 keys each.
+        events: Array.from({ length: 100 }, (_, index) => ({
+          type: "execution",
+          summary: "Fictional event.",
+          ...Object.fromEntries(keys(kind, index).map((key) => [key, 1])),
+        })),
+      });
+    const ascii = await finalizeWithUnknownKeys("ascii");
+    const control = await finalizeWithUnknownKeys("control");
+    expect(ascii.isError).toBe(true);
+    expect(control.isError).toBe(true);
+    // At most 10 findings are listed and each names at most 10 keys: 100 keys, each at most MOST_OVER_ASCII over ASCII.
+    expect(wireBytes(control) - wireBytes(ascii)).toBeLessThanOrEqual(10 * 10 * MOST_OVER_ASCII);
   });
 
   it("routes every advertised operation through its assigned dispatcher", async () => {
