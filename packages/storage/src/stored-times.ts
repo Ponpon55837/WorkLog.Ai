@@ -225,7 +225,8 @@ function jsonFieldKey(field: TimeJsonField): string {
   return `${column.table}.${column.column}`;
 }
 
-function existingColumns(db: DatabaseSync, table: string): Set<string> {
+/** The columns `table` has in `db`. */
+export function existingColumns(db: DatabaseSync, table: string): Set<string> {
   return new Set(
     (db.prepare(`PRAGMA table_info(${quoteIdentifier(table)})`).all() as Array<{ name: string }>).map(
       (row) => row.name,

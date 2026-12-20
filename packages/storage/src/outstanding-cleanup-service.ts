@@ -59,6 +59,7 @@ import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { existingColumns } from "./stored-times.js";
 
 interface CleanupDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -245,23 +246,34 @@ function validIds(ids: readonly string[], max = 100, min = 1): boolean {
   );
 }
 
-function sessionFingerprint(row: SessionRow): string {
+/**
+ * The Session columns a cleanup snapshot's fingerprint covers, in the order it hashes them. A fingerprint a snapshot
+ * stored is the hash of these columns' values as they were, so a column is added at the end and only for a row that
+ * holds a value in it; the columns a read of a database under upgrade names are these, those the database has.
+ */
+const FINGERPRINT_COLUMNS = [
+  "title",
+  "summary",
+  "work_summary_json",
+  "verification_json",
+  "completed_at",
+  "commit_sha",
+  "git_branch",
+  "changed_files_json",
+  "changed_files_confirmed",
+  "changed_files_provenance_json",
+  "changed_file_changes_json",
+  "voided_at",
+] as const satisfies readonly (keyof SessionRow)[];
+
+type FingerprintColumn = (typeof FINGERPRINT_COLUMNS)[number];
+
+function sessionFingerprint(row: Pick<SessionRow, FingerprintColumn>): string {
   return createHash("sha256")
     .update(
-      JSON.stringify([
-        row.title,
-        row.summary,
-        row.work_summary_json,
-        row.verification_json,
-        row.completed_at,
-        row.commit_sha,
-        row.git_branch,
-        row.changed_files_json,
-        row.changed_files_confirmed ?? 0,
-        row.changed_files_provenance_json,
-        row.changed_file_changes_json,
-        row.voided_at,
-      ]),
+      JSON.stringify(
+        FINGERPRINT_COLUMNS.map((column) => row[column] ?? (column === "changed_files_confirmed" ? 0 : null)),
+      ),
     )
     .digest("hex");
 }
@@ -271,14 +283,20 @@ function sessionFingerprint(row: SessionRow): string {
  * and the one its source has now (carried across migration 57's respelling, `stored-time-hashes.ts`).
  */
 export function openSnapshotFingerprints(db: DatabaseSync): Map<string, { stored: string; current: string }> {
+  // The columns of the fingerprint this database has, not the latest schema's Session columns: the read runs inside
+  // migration 57, on schema 56, and after it on every later one the upgrade has reached.
+  const present = existingColumns(db, "sessions");
+  const columns = FINGERPRINT_COLUMNS.filter((column) => present.has(column))
+    .map((column) => `s.${column}`)
+    .join(", ");
   const rows = db
     .prepare(
-      `SELECT ci.id AS snapshot_id, ci.source_fingerprint AS stored, ${sessionColumns("s")}
+      `SELECT ci.id AS snapshot_id, ci.source_fingerprint AS stored, ${columns}
        FROM ${OPEN_CLEANUP_SNAPSHOTS}
        JOIN sessions s ON s.id = ci.source_session_id
        WHERE ${OPEN_CLEANUP_REQUEST}`,
     )
-    .all() as Array<SessionRow & { snapshot_id: string; stored: string }>;
+    .all() as Array<Pick<SessionRow, FingerprintColumn> & { snapshot_id: string; stored: string }>;
   return new Map(rows.map((row) => [row.snapshot_id, { stored: row.stored, current: sessionFingerprint(row) }]));
 }
 
