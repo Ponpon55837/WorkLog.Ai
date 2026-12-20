@@ -193,6 +193,48 @@ describe("upgrade sample coverage guard", () => {
   });
 });
 
+describe("migration 68 on a real sample", () => {
+  // The newest real sample is upgraded to schema 67 (68 held back by a marker row), read, then upgraded by 68 alone and
+  // read again: every Session keeps each value it had, change_seq and walk_seq included, and the counter does not move.
+  // The table-hash check below compares the sample with its backup; it cannot see a value 68 itself changed after
+  // 47 to 67 had already numbered the rows.
+  it("keeps the commit, the branch and both stamps of every Session, value by value", () => {
+    const fixture = upgradable.at(-1)!;
+    const location = copyFixture(fixture);
+    const held = new DatabaseSync(location.databasePath);
+    held.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (68, 'held back', '')").run();
+    held.close();
+    openStore(location).close();
+    const read = () =>
+      withDatabase(location.databasePath, (db) => ({
+        sessions: db
+          .prepare("SELECT id, commit_sha, git_branch, walk_seq, change_seq FROM sessions ORDER BY id")
+          .all() as Array<Record<string, unknown>>,
+        counter: db.prepare("SELECT * FROM change_revisions").get(),
+        hasCheckout: (db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).some(
+          (column) => column.name === "checkout",
+        ),
+      }));
+    const before = read();
+    expect(before.hasCheckout).toBe(false);
+    expect(before.sessions).toHaveLength(SEEDED_SESSIONS);
+    // Every Session of the sample has a commit, a number in walk_seq and a change_seq that no write has moved yet (0).
+    expect(
+      before.sessions.every(
+        (row) => typeof row.commit_sha === "string" && Number(row.walk_seq) > 0 && row.change_seq === 0,
+      ),
+    ).toBe(true);
+    const marker = new DatabaseSync(location.databasePath);
+    marker.prepare("DELETE FROM schema_migrations WHERE name = 'held back'").run();
+    marker.close();
+    openStore(location).close();
+    const after = read();
+    expect(after.hasCheckout).toBe(true);
+    expect(after.sessions).toEqual(before.sessions);
+    expect(after.counter).toEqual(before.counter);
+  });
+});
+
 describe("upgrading committed samples", () => {
   it.each(upgradable.map((fixture) => [fixture.file, fixture] as const))(
     "%s upgrades to the latest schema without losing data",
