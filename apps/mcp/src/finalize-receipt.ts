@@ -142,7 +142,7 @@ const GIT_OMITTED = {
   tool: "work_update_session_metadata",
   send: "git.commitSha",
   causes: {
-    backfill: "completedAt given",
+    backfill: "not completed now",
     multiple_worktrees: "other worktrees, yours unconfirmed",
     unreadable: "checkout or HEAD not proven",
   },
