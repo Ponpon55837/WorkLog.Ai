@@ -25,7 +25,7 @@ If the user explicitly asks for a record at task start, save the same task as ve
 
 For metadata-backfill requests, inspect the tracked project's actual diff/worktree or available handoff evidence before applying changes. Update only confirmed changed files, verification, provenance, or Git metadata. If no files were intentionally changed, explicitly use an empty replacement list; do not infer file changes from a commit or summary. Keep missing verification distinct from `not_run`. When the user asks to fill metadata gaps and no request is pending, create one yourself (same scope rules as the Projects page); if nothing needs backfilling, say so.
 
-When a commit, merge, or push finishes after finalize, call `work_update_session_metadata` with the commit and branch actually observed (for example from `git rev-parse HEAD` and `git branch --show-current`) so the record follows reality. Never guess a commit.
+When a commit, merge, or push finishes after finalize, call `work_update_session_metadata` with the commit and branch actually observed (for example from `git rev-parse HEAD` and `git branch --show-current`) so the record follows reality. Send them together: a value that differs replaces the pair. Never guess a commit. A finalize receipt's `gitOmitted` means no HEAD was stored: confirm your own checkout's full HEAD and send it as `git.commitSha` the same way.
 
 To report Knowledge after the save (a finalize receipt's `unreportedKnowledge`, or one you left out), call `work_update_session_metadata` with the `sessionId` and `appliedKnowledgeIds` or `contradictedKnowledgeIds`, only for Knowledge this work actually used. Repeating a report changes nothing; a metadata backfill never reports Knowledge.
 

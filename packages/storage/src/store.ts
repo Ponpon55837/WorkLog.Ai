@@ -2397,9 +2397,7 @@ export class WorkIntelligenceStore {
     // stored as having been made in another one (a record of `linked:a` answered to a request in `linked:b`).
     const standing = (stored: string | undefined) => ({
       position: location.kind ?? ("none" as const),
-      ...(stored !== undefined && location.label !== undefined && stored !== location.label
-        ? { elsewhere: true as const }
-        : {}),
+      ...(stored !== undefined && stored !== location.label ? { elsewhere: true as const } : {}),
     });
     let sessionId: string = randomUUID();
     const createdAt = nowIso();

@@ -46,7 +46,7 @@ function worktree(root: string, name: string): string {
   return realpathSync(path);
 }
 
-type Response = { content: Array<{ text: string }>; structuredContent?: Record<string, unknown> };
+type Response = { content: Array<{ text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean };
 
 async function connect(projects: string[]) {
   const store = new WorkIntelligenceStore(":memory:");
@@ -85,7 +85,7 @@ async function connect(projects: string[]) {
       unknown
     >;
   const db = (store as unknown as { db: DatabaseSync }).db;
-  return { store, db, finalize, detail };
+  return { store, db, finalize, detail, call };
 }
 
 describe("the receipt names the kind of checkout, never the name of a worktree (R-name)", () => {
@@ -206,4 +206,45 @@ describe("the tool description's table (R-guide)", () => {
     expect(FINALIZE_RECEIPT_GUIDE).toContain("`linked:<n>`");
     expect(FINALIZE_RECEIPT_GUIDE).toContain("work_get_session");
   });
+});
+
+describe("following the text of gitOmitted (M-5)", () => {
+  /** A request that stores no HEAD, for each cause the table names. */
+  const causes: Record<string, (root: string) => Record<string, unknown>> = {
+    backfill: () => ({ completedAt: "2026-01-01T00:00:00.000Z" }),
+    multiple_worktrees: (root) => {
+      worktree(root, "side");
+      return {};
+    },
+    unreadable: (root) => {
+      // A census that cannot be read: the worktrees entry of the git dir is not a directory.
+      writeFileSync(join(root, ".git", "worktrees"), "not a directory\n");
+      return {};
+    },
+  };
+
+  for (const [cause, prepare] of Object.entries(causes)) {
+    it(`${cause}: sending your checkout's full HEAD as the guide says stores it`, async () => {
+      const root = repo();
+      const extra = prepare(root);
+      const head = git(root, "rev-parse", "HEAD");
+      const { finalize, call, db } = await connect([root]);
+      const { text } = await finalize(root, `follow-${cause}`, extra);
+      expect(text.gitOmitted).toBe(cause);
+      // The sentence of the guide is the instruction: read the parameter and the tool from it, as an Agent does.
+      const instruction = /send your checkout's full HEAD as (\S+) via (\w+)/.exec(FINALIZE_RECEIPT_GUIDE);
+      expect(instruction).not.toBeNull();
+      const [, parameter, tool] = instruction!;
+      const [outer, inner] = parameter!.split(".");
+      const response = await call("work_write_overwrite", tool!, {
+        sessionId: text.session!.id,
+        [outer!]: { [inner!]: head },
+      });
+      expect(response.isError).not.toBe(true);
+      expect(JSON.parse(response.content[0]!.text)).toMatchObject({ outcome: "updated" });
+      expect(
+        db.prepare("SELECT commit_sha, checkout FROM sessions WHERE idempotency_key = ?").get(`follow-${cause}`),
+      ).toEqual({ commit_sha: head, checkout: null });
+    });
+  }
 });

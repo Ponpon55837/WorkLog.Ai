@@ -205,6 +205,17 @@ describe("what a finalize stores of Git, and where it was observed", () => {
   });
 });
 
+describe("elsewhere in a folder that is no checkout (L-3)", () => {
+  it("a record stored as made in a checkout is elsewhere when the request names a folder that is none", () => {
+    const plain = tempDirectory("work-intelligence-plain-");
+    const { finalize, db } = setup(plain);
+    finalize("held");
+    expect(finalize("held")).not.toHaveProperty("elsewhere");
+    db.prepare("UPDATE sessions SET checkout = 'main' WHERE idempotency_key = 'held'").run();
+    expect(finalize("held")).toMatchObject({ duplicate: true, position: "none", elsewhere: true });
+  });
+});
+
 describe("a start record completed in place", () => {
   it("keeps where the work began though the completion cannot say which checkout it is in", () => {
     const root = repo();
