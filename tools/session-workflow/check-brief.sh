@@ -89,4 +89,20 @@ case "$(basename "$f")" in
       inv_ok || { echo "擋（連貫 3）：守全部的任務書要先派盤點研究（redesign/research-*-inventory|exits|writes.md）並引用"; fail=1; }
     fi ;;
 esac
+# v12b：盤點研究的任務書（prompt-research-*，寫到「盤點」）要要求報告附 ```inv 查詢區塊與「基準：<SHA>」，讓 inv-refresh.sh 可重算。
+case "$(basename "$f")" in prompt-research-*) if grep -qF "盤點" "$f" && ! grep -qF '```inv' "$f"; then
+  echo "缺（盤點刷新）：盤點研究要要求報告附「基準：<40 位 SHA>」與 \`\`\`inv 區塊（每列：ID<TAB>預期筆數<TAB>查詢指令），格式見 S/inv-refresh.sh 開頭"; fail=1; fi;; esac
+# v12（12-21）：盤點是查詢，不是快照。引用的研究檔若含 ```inv 區塊（基準 SHA＋查詢列），就要有 inv-refresh.sh 的輸出
+# <檔名>.refresh.out：它記的 head 必須等於該 worktree 現在的 HEAD（派工前剛刷新），且每個 CHANGED 列的 ID 都要在任務書裡出現（寫明處置）。
+for r in $(grep -oE "redesign/research-[A-Za-z0-9._-]+\.md" "$f" | sort -u); do
+  [ -f "$d0/$r" ] && grep -q '^```inv' "$d0/$r" || continue
+  o="$d0/${r%.md}.refresh.out"
+  if [ ! -f "$o" ]; then echo "擋（盤點刷新）：$r 是可重算的盤點，派工前先跑 bash S/inv-refresh.sh S/$r <worktree>"; fail=1; continue; fi
+  wt=$(sed -n 's/^worktree: //p' "$o"); hd=$(sed -n 's/^head: //p' "$o")
+  now=$(git -C "$wt" rev-parse HEAD 2>/dev/null)
+  [ -n "$now" ] && [ "$now" = "$hd" ] || { echo "擋（盤點刷新）：$o 是在 ${hd:0:8} 刷新的，$wt 現在是 ${now:0:8}；重跑 inv-refresh.sh"; fail=1; continue; }
+  for id in $(awk '$1=="CHANGED"{print $2}' "$o"); do
+    grep -qF "$id" "$f" || { echo "擋（盤點刷新）：$r 的 $id 在現況變了（$o），任務書要寫明處置"; fail=1; }
+  done
+done
 [ $fail = 0 ] && echo "通過：$f"; exit $fail
