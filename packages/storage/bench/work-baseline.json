@@ -89,6 +89,14 @@
       },
       "issue": "#706",
       "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
+    },
+    {
+      "to": {
+        "fixture": "986991a47704c319b1702256b3f64425",
+        "sessions": 5000
+      },
+      "issue": "#706",
+      "reason": "Migration 69 gives work_events.origin the default 'unverified' (M-B, #706 A3 r4 c3), so every seeded event row reads 'unverified' instead of NULL: the seeded data hash changes, no measured value does"
     }
   ],
   "getContext (large report source request)": [

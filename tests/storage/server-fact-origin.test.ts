@@ -2,14 +2,16 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { readBaselineFingerprint } from "../../packages/storage/src/baseline-reattribution.js";
 import { SESSION_PART_SQL } from "../../packages/storage/src/query/session-parts.js";
 import { eventColumns } from "../../packages/storage/src/session-record-codecs.js";
 import { readSegmentBase } from "../../packages/storage/src/segment-base.js";
 import { readStartSource } from "../../packages/storage/src/start-source.js";
+import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 import { observed } from "../helpers/git-scope.js";
 
 /*
@@ -183,7 +185,10 @@ describe("an imported event (the origin is local)", () => {
     } as never);
     expect(result.conflicts).toBeDefined();
     const db = handle(target.store);
-    expect(db.prepare("SELECT COUNT(*) AS n FROM work_events WHERE origin IS NOT NULL").get()).toEqual({ n: 0 });
+    // Every imported row is `unverified` (the column default): kept as a record, vouched for by no one.
+    expect(db.prepare("SELECT COUNT(*) AS n FROM work_events WHERE origin IS NOT 'unverified'").get()).toEqual({
+      n: 0,
+    });
     // The record and its events are kept; the facts are said, not vouched for.
     expect(eventsOf(db, id, "startSource")).toHaveLength(1);
     expect(readStartSource(db, id)).toBeUndefined();
@@ -204,5 +209,113 @@ describe("a read of the events does not pay for the mark", () => {
     expect(eventColumns("e").split(", ")).toEqual(table.map((name) => `e.${name}`));
     expect(SESSION_PART_SQL.events).not.toMatch(/\be\.\*/);
     expect(SESSION_PART_SQL.events).not.toContain("origin");
+  });
+});
+
+describe("a start record completed in place keeps what nobody can place (#706 A3 r4: M-B, ruling-a3-rt section 3)", () => {
+  const complete = (root: string, key: string) => ({
+    projectRoot: root,
+    idempotencyKey: key,
+    title: key,
+    summary: `${key} done.`,
+    changedFiles: ["a.txt"],
+    verification: { status: "passed" as const },
+  });
+  const origins = (db: DatabaseSync, sessionId: string, field: string) =>
+    eventsOf(db, sessionId, field).map((row) => row.origin);
+
+  it("a record opened before the upgrade keeps its start source and is read as unknown", () => {
+    const { directory, root, store } = project("legacy");
+    const opened = store.finalizeSession(start(root, "legacy"));
+    if (opened.outcome !== "finalized") throw new Error("Expected finalized");
+    const id = opened.session.id;
+    expect(origins(handle(store), id, "startSource")).toEqual(["server"]);
+    store.close();
+    stores.splice(stores.indexOf(store), 1);
+
+    // The database as the release before had it: no column. Applying the migrations again is the upgrade.
+    const raw = new DatabaseSync(join(directory, "work.sqlite"));
+    undoSchemaMigration(raw, 69);
+    applySchemaMigrations(raw, { timeHashes: null });
+    expect(
+      raw.prepare("SELECT origin FROM work_events WHERE json_extract(details_json, '$.field') = 'startSource'").all(),
+    ).toEqual([{ origin: "unverified" }]);
+    raw.close();
+
+    const upgraded = new WorkIntelligenceStore(join(directory, "work.sqlite"));
+    stores.push(upgraded);
+    expect(upgraded.finalizeSession(complete(root, "legacy"))).toMatchObject({ outcome: "finalized" });
+    const db = handle(upgraded);
+    expect(origins(db, id, "startSource")).toEqual(["unverified"]);
+    expect(readStartSource(db, id)).toBeUndefined();
+    expect(readBaselineFingerprint(db, id)).toBeUndefined();
+  });
+
+  it("an imported start record keeps its start source when it is completed in place, and is read as unknown", () => {
+    const source = project("import-open");
+    const opened = source.store.finalizeSession(start(source.root, "imported-open"));
+    if (opened.outcome !== "finalized") throw new Error("Expected finalized");
+    const id = opened.session.id;
+    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const target = project("import-open-target");
+    target.store.importProjectData({
+      bundle,
+      remap: [{ from: source.root, to: target.root }],
+      strategy: "newer-wins",
+    } as never);
+    const db = handle(target.store);
+    expect(origins(db, id, "startSource")).toEqual(["unverified"]);
+    expect(target.store.finalizeSession(complete(target.root, "imported-open"))).toMatchObject({
+      outcome: "finalized",
+    });
+    expect(origins(db, id, "startSource")).toEqual(["unverified"]);
+    expect(readStartSource(db, id)).toBeUndefined();
+  });
+
+  // field in the kept set (startSource) x origin, and a field the completion does not keep x origin.
+  for (const [origin, kept] of [
+    ["server", true],
+    ["unverified", true],
+    [null, false],
+  ] as const) {
+    it(`origin ${origin ?? "NULL"}: a kept field is ${kept ? "kept" : "replaced"}, a field that is not kept is replaced`, () => {
+      const { root, store } = project(`matrix-${origin ?? "null"}`);
+      const db = handle(store);
+      const opened = store.finalizeSession(
+        start(root, "matrix", [
+          { type: "note", summary: "other", details: { field: "other" }, occurredAt: EARLY },
+        ] as never),
+      );
+      if (opened.outcome !== "finalized") throw new Error("Expected finalized");
+      const id = opened.session.id;
+      db.prepare(
+        "UPDATE work_events SET origin = ? WHERE session_id = ? AND json_extract(details_json, '$.field') IN ('startSource', 'other')",
+      ).run(origin, id);
+      expect(store.finalizeSession(complete(root, "matrix"))).toMatchObject({ outcome: "finalized" });
+      expect(origins(db, id, "startSource")).toEqual(kept ? [origin] : []);
+      expect(origins(db, id, "other")).toEqual([]);
+    });
+  }
+
+  it("the column takes three values and nothing else", () => {
+    const { root, store } = project("check");
+    const db = handle(store);
+    const opened = store.finalizeSession(start(root, "check"));
+    if (opened.outcome !== "finalized") throw new Error("Expected finalized");
+    const insert = (origin: string | null) =>
+      db
+        .prepare(
+          "INSERT INTO work_events (id, session_id, type, summary, occurred_at, origin) VALUES (?, ?, 'note', 's', ?, ?)",
+        )
+        .run(`e-${String(origin)}`, opened.session.id, EARLY, origin);
+    expect(() => insert("server")).not.toThrow();
+    expect(() => insert("unverified")).not.toThrow();
+    expect(() => insert(null)).not.toThrow();
+    expect(() => insert("legacy")).toThrow(/CHECK/);
+    // A writer that names no origin (an import's generic INSERT) gets the default: kept, not trusted.
+    db.prepare(
+      "INSERT INTO work_events (id, session_id, type, summary, occurred_at) VALUES ('e-default', ?, 'note', 's', ?)",
+    ).run(opened.session.id, EARLY);
+    expect(db.prepare("SELECT origin FROM work_events WHERE id = 'e-default'").get()).toEqual({ origin: "unverified" });
   });
 });

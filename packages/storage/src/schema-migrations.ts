@@ -2168,16 +2168,24 @@ const MIGRATIONS: SchemaMigration[] = [
   {
     version: 69,
     name: "work-event-origin",
-    // Who wrote a work event (#706 A3 r3, M-3): `work_events.origin` is NULL (an Agent's event, an event of an older
-    // version, an imported one: said by someone, vouched for by nothing) or `'server'` (written by the one function that
-    // writes the server's own facts: where a start record began, its baseline fingerprint, the HEAD it lent). A rule
-    // that reads or keeps such a fact reads the origin, not a key of the event's details, which any writer can fill.
-    // Existing rows keep NULL and no value is rewritten, so every older fact stays what it was: said, not vouched for;
-    // a start record that is still open at the upgrade finishes without the base and the fingerprint it had lent.
+    // Who wrote a work event (#706 A3 r3 M-3, r4 M-B): `work_events.origin` has three values, by what this database knows
+    // of the row.
+    //   'server'      written by the one function that writes the server's own facts (where a start record began, its
+    //                 baseline fingerprint, the HEAD it lent): trusted.
+    //   NULL          written by the Agent-event entry of this database (`insertEvent`, an event an Agent sent): said,
+    //                 not vouched for; a start record completed in place replaces it with the new request's events.
+    //   'unverified'  every other row: written before anything told who wrote it, or imported (an export carries no
+    //                 origin), or by a writer that did not go through `insertEvent`: kept as a record, never read as a fact.
+    // A rule that reads or keeps such a fact reads the origin, not a key of the event's details, which any writer can fill.
     //
-    // The column is local: an export does not carry it and an import does not write it, so an imported event is never
-    // trusted as one this database wrote (core/project-data-columns.ts).
-    sql: `ALTER TABLE work_events ADD COLUMN origin TEXT CHECK (origin IS NULL OR origin = 'server');`,
+    // The value is the column's DEFAULT, so an existing row, an imported row and a row of a writer that forgot the column
+    // are all `unverified` (the failing direction is "kept, not trusted", never "deleted" and never "trusted"), and no
+    // UPDATE rewrites a row: the migration only adds a column. A start record that is still open at the upgrade finishes
+    // without the base and the fingerprint it had lent (they are read only from a server fact), and keeps its start
+    // source and start time as records.
+    //
+    // The column is local: an export does not carry it and an import does not write it (core/project-data-columns.ts).
+    sql: `ALTER TABLE work_events ADD COLUMN origin TEXT DEFAULT 'unverified' CHECK (origin IS NULL OR origin IN ('server', 'unverified'));`,
   },
 ];
 

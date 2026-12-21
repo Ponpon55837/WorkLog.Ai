@@ -328,12 +328,13 @@ describe("upgrading committed samples", () => {
         ).toBe(1);
       });
 
-      // Migration 69 (#706 A3 r3), on the data of a release that never had it: no event is the server's (the rows were
-      // written before anything told who wrote them), and the column is there for the next write.
+      // Migration 69 (#706 A3 r3, r4), on the data of a release that never had it: no event is the server's (the rows
+      // were written before anything told who wrote them), every one is `unverified` (a record, not a fact) through the
+      // column default, and the column is there for the next write.
       withDatabase(location.databasePath, (db) => {
         const count = (sql: string) => (db.prepare(sql).get() as { count: number }).count;
         expect(count("SELECT COUNT(*) AS count FROM work_events")).toBeGreaterThan(0);
-        expect(count("SELECT COUNT(*) AS count FROM work_events WHERE origin IS NOT NULL")).toBe(0);
+        expect(count("SELECT COUNT(*) AS count FROM work_events WHERE origin IS NOT 'unverified'")).toBe(0);
       });
 
       const found = hits as Array<{ session: { id: string } }>;

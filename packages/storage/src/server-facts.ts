@@ -4,7 +4,11 @@ import type { DatabaseSync } from "node:sqlite";
 /*
  * What the server says of a Session, kept apart from what an Agent says (#706 A3 r3, M-3).
  *
- *   Trusted(e) ⟺ e.origin = 'server' ⟺ the row was written by insertServerFact
+ *   Trusted(e) ⟺ e.origin = 'server' ⟺ the row was written as a server fact (`insertEvent` of a `serverFact`)
+ *   origin     = 'server'      the server's own fact: trusted, and kept when a start record is completed in place
+ *              = NULL          an event an Agent sent: said, replaced by the next request's events
+ *              = 'unverified'  every other row (older version, imported, a writer outside `insertEvent`): a record, never a fact
+ *   kept(e)    ⟺ field(e) ∈ K ∧ origin(e) ∈ {'server', 'unverified'}       K = the fields the completion keeps
  *
  * A work event is a `type`, a summary and free `details`. An Agent sends events with its finalize, and the server writes
  * its own (where the work began, the fingerprint of the baseline, the HEAD a start record lent, an audit of a
@@ -93,7 +97,11 @@ export function deleteServerFact(db: DatabaseSync, sessionId: string, field: str
   ).run(sessionId, field);
 }
 
-/** Removes every event of the Session except the server facts of the fields kept (a start record completed in place). */
+/**
+ * Removes every event of the Session except those of the fields kept that are not an Agent's (a start record completed in
+ * place): the server's own, and the ones nobody can place (`unverified`: older, imported), which are records and stay.
+ * An event an Agent sent carries NULL and is replaced like the rest.
+ */
 export function deleteEventsExceptServerFacts(
   db: DatabaseSync,
   sessionId: string,
@@ -101,6 +109,6 @@ export function deleteEventsExceptServerFacts(
 ): void {
   db.prepare(
     `DELETE FROM work_events WHERE session_id = ?
-     AND NOT (COALESCE(origin = 'server', 0) AND COALESCE(json_valid(details_json) AND json_extract(details_json, '$.field') IN (SELECT value FROM json_each(?)), 0))`,
+     AND NOT (COALESCE(origin IN ('server', 'unverified'), 0) AND COALESCE(json_valid(details_json) AND json_extract(details_json, '$.field') IN (SELECT value FROM json_each(?)), 0))`,
   ).run(sessionId, JSON.stringify(keptFields));
 }
