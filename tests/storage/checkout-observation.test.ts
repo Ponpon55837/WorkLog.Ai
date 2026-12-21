@@ -45,7 +45,16 @@ function repo(format: "sha1" | "sha256" = "sha1"): string {
 
 function addWorktree(root: string, name: string): string {
   const path = join(tempDirectory("work-intelligence-checkout-wt-"), name);
-  git(root, "worktree", "add", "-q", "-b", name, path);
+  // A branch name has its own limit (a file of refs/heads): a long worktree name gets a short branch.
+  git(
+    root,
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    /^[A-Za-z0-9._-]{1,40}$/.test(name) ? name : `b${name.length}${Math.random().toString(36).slice(2, 8)}`,
+    path,
+  );
   return realpathSync(path);
 }
 
@@ -283,5 +292,148 @@ describe("a SHA-256 repository reached through a worktree", () => {
     expect(locateFolder(worktree).objectIdLength).toBe(64);
     expect(resolveCommit(worktree, head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
     expect(resolveCommit(worktree, head)).toEqual({ ok: true, commitSha: head });
+  });
+});
+
+describe("the boundaries of what a folder is (advice-a §7)", () => {
+  it("a submodule or a repository with its own git dir is a main checkout (1)", () => {
+    const outer = repo();
+    const inner = repo();
+    git(outer, "-c", "protocol.file.allow=always", "submodule", "add", "-q", inner, "sub");
+    expect(locateFolder(join(outer, "sub")).kind).toBe("main");
+    const separate = tempDirectory("work-intelligence-sep-");
+    const gitDir = join(tempDirectory("work-intelligence-sepgit-"), "g");
+    git(separate, "init", "-q", "-b", "main", `--separate-git-dir=${gitDir}`);
+    expect(locateFolder(separate)).toMatchObject({ kind: "main", label: "main" });
+  });
+
+  it("a copied pointer file, or one of a worktree that was removed by hand, is no checkout (2)", () => {
+    const root = repo();
+    const worktree = addWorktree(root, "feature-a");
+    const copy = tempDirectory("work-intelligence-copy-");
+    writeFileSync(join(copy, ".git"), `gitdir: ${join(root, ".git", "worktrees", "feature-a")}\n`);
+    expect(locateFolder(copy).kind).toBeUndefined();
+    rmSync(join(root, ".git", "worktrees", "feature-a"), { recursive: true });
+    expect(locateFolder(worktree).kind).toBeUndefined();
+  });
+
+  it("the container of a bare repository is no checkout, its worktrees are (3)", () => {
+    const source = repo();
+    const bare = join(tempDirectory("work-intelligence-bare-"), "repo.git");
+    execFileSync("git", ["clone", "-q", "--bare", source, bare], { env: gitEnvironment() });
+    expect(locateFolder(bare).kind).toBeUndefined();
+    const path = join(tempDirectory("work-intelligence-bare-wt-"), "w");
+    git(bare, "worktree", "add", "-q", path, "main");
+    expect(locateFolder(realpathSync(path))).toMatchObject({ kind: "linked", label: "linked:w" });
+  });
+
+  it("a worktree directory removed without prune still makes the repository multiple (5)", () => {
+    const root = repo();
+    const worktree = addWorktree(root, "feature-a");
+    rmSync(worktree, { recursive: true, force: true });
+    expect(locateFolder(root).multi).toBe(true);
+    const { finalize } = setup(root);
+    expect(finalize("residue")).toMatchObject({ gitOmitted: "multiple_worktrees" });
+  });
+
+  it("a repository with no commit stores a checkout and no commit (6); a detached HEAD, a commit and no branch (7)", () => {
+    const unborn = tempDirectory("work-intelligence-unborn-");
+    git(unborn, "init", "-q", "-b", "main");
+    const first = setup(unborn);
+    first.finalize("unborn");
+    expect(first.row("unborn")).toMatchObject({ checkout: "main", commit_sha: null });
+    const root = repo();
+    const head = git(root, "rev-parse", "HEAD");
+    git(root, "checkout", "-q", "--detach");
+    const second = setup(root);
+    second.finalize("detached");
+    expect(second.row("detached")).toMatchObject({ checkout: "main", commit_sha: head, git_branch: null });
+  });
+
+  it("worktree names of 64, 65 and 255 characters, a space (git writes it as a dash) and non-ASCII are worktrees, whole in the label (14)", () => {
+    const root = repo();
+    for (const length of [64, 65, 255]) {
+      expect(locateFolder(addWorktree(root, "n".repeat(length))).label).toBe(`linked:${"n".repeat(length)}`);
+    }
+    expect(locateFolder(addWorktree(root, "has space")).label).toBe("linked:has-space");
+    expect(locateFolder(addWorktree(root, "名稱")).label).toBe("linked:名稱");
+  });
+
+  it("more than 256 worktrees, or a pointer file over 64 KiB, fails closed without throwing (19)", () => {
+    const root = repo();
+    const many = join(root, ".git", "worktrees");
+    execFileSync("mkdir", ["-p", ...Array.from({ length: 260 }, (_, index) => join(many, `x${index}`))]);
+    expect(locateFolder(root)).toMatchObject({ kind: "main", multi: true });
+    const big = tempDirectory("work-intelligence-big-");
+    writeFileSync(join(big, ".git"), `gitdir: ${"a".repeat(70_000)}\n`);
+    expect(locateFolder(big).kind).toBeUndefined();
+  });
+});
+
+describe("a start record completed in place: the four cells and the two with git (advice-a §7 item 11)", () => {
+  /** start: observed or not (a second worktree beside it); done: observed or not (the worktree is gone or still there). */
+  for (const [startObserved, doneObserved] of [
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ] as const) {
+    it(`start ${startObserved ? "observed" : "unconfirmed"}, completion ${doneObserved ? "observed" : "unconfirmed"}`, () => {
+      const root = repo();
+      const first = git(root, "rev-parse", "HEAD");
+      const worktree = startObserved ? undefined : addWorktree(root, "side");
+      const { finalize, row, events } = setup(root);
+      finalize("cell", { verification: { status: "in_progress" } });
+      const begun = row("cell");
+      expect(begun.checkout).toBe(startObserved ? "main" : null);
+      expect(events(begun.id, "startSource")).toHaveLength(startObserved ? 1 : 0);
+      if (startObserved && !doneObserved) addWorktree(root, "late");
+      if (!startObserved && doneObserved) git(root, "worktree", "remove", "--force", worktree!);
+      git(root, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "moved");
+      const moved = git(root, "rev-parse", "HEAD");
+      finalize("cell", { verification: { status: "passed" } });
+      expect(row("cell")).toMatchObject(
+        doneObserved ? { checkout: "main", commit_sha: moved } : { checkout: null, commit_sha: null },
+      );
+      const kept = events(begun.id, "startSource");
+      expect(kept).toHaveLength(startObserved ? 1 : 0);
+      if (startObserved) expect(JSON.parse(kept[0]!.details_json)).toMatchObject({ headCommit: first });
+    });
+  }
+
+  it("the completion sends git: its claim is stored whichever way the start went", () => {
+    for (const startObserved of [true, false]) {
+      const root = repo();
+      if (!startObserved) addWorktree(root, "side");
+      const { finalize, row } = setup(root);
+      finalize("sent", { verification: { status: "in_progress" } });
+      addWorktree(root, "late");
+      const claimed = git(root, "rev-parse", "HEAD");
+      finalize("sent", { verification: { status: "passed" }, git: { commitSha: claimed } });
+      expect(row("sent")).toMatchObject({ checkout: null, commit_sha: claimed });
+    }
+  });
+});
+
+describe("a replay and a metadata write that touches no Git (advice-a §7 items 12, 13)", () => {
+  it("a replay writes nothing: the row is the record's own, whatever the checkout now shows", () => {
+    const root = repo();
+    const { finalize, row, db } = setup(root);
+    finalize("replay");
+    const before = JSON.stringify(row("replay"));
+    const revision = db.prepare("SELECT change_seq FROM sessions WHERE idempotency_key = 'replay'").get();
+    git(root, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "moved");
+    addWorktree(root, "side");
+    finalize("replay", { git: { commitSha: git(root, "rev-parse", "HEAD") } });
+    expect(JSON.stringify(row("replay"))).toBe(before);
+    expect(db.prepare("SELECT change_seq FROM sessions WHERE idempotency_key = 'replay'").get()).toEqual(revision);
+  });
+
+  it("a metadata write that sends no git leaves checkout alone", () => {
+    const root = repo();
+    const { store, finalize, row } = setup(root);
+    finalize("untouched");
+    store.updateSessionMetadata({ sessionId: row("untouched").id, changedFiles: ["a.txt"] });
+    expect(row("untouched").checkout).toBe("main");
   });
 });
