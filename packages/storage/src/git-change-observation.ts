@@ -1,23 +1,12 @@
 import type { ChangedFileChange } from "@work-intelligence/core";
-import {
-  baseArguments,
-  DEFAULT_TIMEOUT_MS,
-  MAX_BUFFER_BYTES,
-  runGitProcess,
-  scopeEnvironment,
-  witnessedRest,
-  WITNESS_ARGUMENTS,
-  type ConfirmedScope,
-  type GitRunner,
-  type GitRunnerOptions,
-} from "./git-witness.js";
+import { pinnedGit, witnessGit, type ConfirmedScope } from "./git-witness.js";
 import { changedFileIdentity, isCommitSha } from "./session-record-codecs.js";
 
 /*
- * The changed files of a confirmed checkout, read through the witnessed processes of `git-witness.ts` (the invariant,
- * the three-line witness and the cost are stated there). A read is up to four processes: the base (`merge-base`), the
- * tracked changes, the untracked files, and a `rev-parse` of the witness that runs beside them; a batch whose witness
- * fails is dropped whole, and nothing of it is a fact.
+ * The changed files of a confirmed checkout, read through the processes of `git-witness.ts` (the invariant, the
+ * three-line witness, the pin and the cost are stated there). A read is up to four processes: the witness, which runs
+ * first, then the base (`merge-base`), the tracked changes and the untracked files, each pinned to the repository the
+ * witness reported; a batch whose witness fails runs nothing else, and nothing of it is a fact.
  */
 
 export type GitObservationRequest = {
@@ -33,7 +22,6 @@ export type GitObservedChanges = {
 };
 
 export type GitObservationDependencies = {
-  runGit?: GitRunner;
   timeoutMs?: number;
 };
 
@@ -77,56 +65,33 @@ export async function observeGitChangedFileChanges(
   request: GitObservationRequest,
   dependencies: GitObservationDependencies = {},
 ): Promise<GitObservedChanges | undefined> {
-  const runGit = dependencies.runGit ?? runGitProcess;
-  const options: GitRunnerOptions = {
-    timeoutMs: dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    maxBuffer: MAX_BUFFER_BYTES,
-    env: scopeEnvironment(request.scope),
-  };
+  const limits = { timeoutMs: dependencies.timeoutMs };
   const paths = [...new Set(request.paths)].slice(0, MAX_OBSERVED_PATHS);
   if (paths.length === 0) return undefined;
   const allowed = new Set(paths.map(changedFileIdentity));
-  const prefix = baseArguments(request.scope.root);
 
   try {
+    const witnessed = await witnessGit(request.scope, limits);
+    if (witnessed === undefined) return undefined;
     let base = "HEAD";
     if (request.baseCommit && isCommitSha(request.baseCommit)) {
       try {
-        await runGit([...prefix, "merge-base", "--is-ancestor", request.baseCommit, "HEAD"], options);
+        await pinnedGit(witnessed, ["merge-base", "--is-ancestor", request.baseCommit, "HEAD"], limits);
         base = request.baseCommit.toLowerCase();
       } catch {
         base = "HEAD";
       }
     }
     // Both are awaited even when one fails, so no git process is left running in the project.
-    const [trackedResult, untrackedResult, witnessResult] = await Promise.allSettled([
-      runGit(
-        [
-          ...prefix,
-          "diff",
-          "--no-ext-diff",
-          "--no-color",
-          "--relative",
-          "-M",
-          "--name-status",
-          "-z",
-          base,
-          "--",
-          ...paths,
-        ],
-        options,
+    const [trackedResult, untrackedResult] = await Promise.allSettled([
+      pinnedGit(
+        witnessed,
+        ["diff", "--no-ext-diff", "--no-color", "--relative", "-M", "--name-status", "-z", base, "--", ...paths],
+        limits,
       ),
-      runGit([...prefix, "ls-files", "--others", "--exclude-standard", "-z", "--", ...paths], options),
-      runGit([...prefix, "rev-parse", ...WITNESS_ARGUMENTS], options),
+      pinnedGit(witnessed, ["ls-files", "--others", "--exclude-standard", "-z", "--", ...paths], limits),
     ]);
-    if (
-      trackedResult.status === "rejected" ||
-      untrackedResult.status === "rejected" ||
-      witnessResult.status === "rejected" ||
-      witnessedRest(request.scope, witnessResult.value) === undefined
-    ) {
-      return undefined;
-    }
+    if (trackedResult.status === "rejected" || untrackedResult.status === "rejected") return undefined;
     const tracked = trackedResult.value;
     const untracked = untrackedResult.value;
     const changes = parseNameStatus(tracked, allowed);

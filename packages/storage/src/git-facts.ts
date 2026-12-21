@@ -3,12 +3,10 @@ import { isCommitPrefix, isFullOid } from "@work-intelligence/schema";
 import { isConfirmedLocation, type CheckoutLocation } from "./checkout-location.js";
 import {
   confirmedScope,
-  execGitSync,
   gitScope,
-  witnessedRest,
-  WITNESS_ARGUMENTS,
+  pinnedGitSync,
+  witnessGitSync,
   type ConfirmedScope,
-  type GitSyncRunner,
   type HeadObservation,
 } from "./git-witness.js";
 
@@ -86,11 +84,7 @@ const LISTING_BUFFER = 4096;
  * clone, another machine or a shallow clone can be recorded. What is stored is the id Git listed, never the text sent
  * (in a SHA-256 repository a 40-digit prefix is a prefix, not an id).
  */
-export function resolveCommit(
-  location: CheckoutLocation | undefined,
-  value: string,
-  run: GitSyncRunner = execGitSync,
-): CommitResolution {
+export function resolveCommit(location: CheckoutLocation | undefined, value: string): CommitResolution {
   const prefix = value.toLowerCase();
   if (!isCommitPrefix(prefix)) return rejected("commit_not_found", value);
   if (isFullOid(prefix)) {
@@ -102,19 +96,16 @@ export function resolveCommit(
   if (scope === undefined) return rejected("commit_unresolvable", prefix);
   // The first three lines are the witness (the git dir, the work tree and the common dir Git used). The rest are the
   // objects whose id starts with the prefix.
-  const listed = run(scope, ["rev-parse", ...WITNESS_ARGUMENTS, `--disambiguate=${prefix}`], {
-    maxBuffer: LISTING_BUFFER,
-  });
-  const rest = witnessedRest(scope, listed.stdout);
-  if (rest === undefined) return rejected("commit_unresolvable", prefix);
+  const listed = witnessGitSync(scope, [`--disambiguate=${prefix}`], { maxBuffer: LISTING_BUFFER });
+  if (listed === undefined) return rejected("commit_unresolvable", prefix);
   if (!listed.ok)
     return listed.overflow ? rejected("commit_ambiguous", prefix) : rejected("commit_unresolvable", prefix);
-  const objects = rest.filter((line) => line !== "");
+  const objects = listed.rest.filter((line) => line !== "");
   if (objects.length === 0) return rejected("commit_not_found", prefix);
   if (objects.length > 1) return rejected("commit_ambiguous", prefix);
   const object = objects[0]!.trim();
   if (!isFullOid(object) || !object.toLowerCase().startsWith(prefix)) return rejected("commit_unresolvable", prefix);
-  const type = run(scope, ["cat-file", "-t", object.toLowerCase()]);
+  const type = pinnedGitSync(listed.repository, ["cat-file", "-t", object.toLowerCase()]);
   if (!type.ok) return rejected("commit_unresolvable", prefix);
   return type.stdout.trim() === "commit"
     ? { ok: true, commitSha: object.toLowerCase() as CommitOid }

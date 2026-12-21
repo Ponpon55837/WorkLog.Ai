@@ -130,7 +130,6 @@ import {
   toFullReport,
   type WorkIntelligenceStore,
   type GitObservedChanges,
-  type GitRunner,
   type ObservedCommit,
 } from "@work-intelligence/storage";
 import { agentForm } from "./agent-form.js";
@@ -604,7 +603,6 @@ export function createWorkIntelligenceMcpServer(
   schemaVersion: number,
   startupFailure?: McpStartupFailure,
   getRestartStatus: () => McpRestartStatus = () => ({ restartRequired: false, monitoringAvailable: false }),
-  runGit?: GitRunner,
 ): McpServer {
   if (!storeOrAccess && !startupFailure) {
     throw new Error("An initialized store or a startup failure is required to create the MCP server.");
@@ -707,8 +705,8 @@ export function createWorkIntelligenceMcpServer(
           const [observedChangedFileChanges, baselineFingerprint] =
             isFinalize && !readOnly
               ? await Promise.all([
-                  observeFinalizeChangedFiles(store, parsed.data as FinalizeInput, segmentStart?.headCommit, runGit),
-                  captureFinalizeBaselineFingerprint(store, parsed.data as FinalizeInput, runGit),
+                  observeFinalizeChangedFiles(store, parsed.data as FinalizeInput, segmentStart?.headCommit),
+                  captureFinalizeBaselineFingerprint(store, parsed.data as FinalizeInput),
                 ])
               : [undefined, undefined];
           const previousSaveAt = isFinalize && observedRoot ? segmentObserver.lastSaveAt(observedRoot) : undefined;

@@ -2,11 +2,16 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureBaselineFingerprint } from "../../packages/storage/src/baseline-fingerprint.js";
 import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
-import { witnessedRest } from "../../packages/storage/src/git-witness.js";
+import { witnessGitSync } from "../../packages/storage/src/git-witness.js";
 import { headOf, scopeOf } from "../helpers/git-scope.js";
+import { gitSpawn } from "../helpers/git-spawn.js";
+
+vi.mock("node:child_process", async (importOriginal) =>
+  (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
+);
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 /*
@@ -24,6 +29,7 @@ const directories: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
 
 afterEach(() => {
+  gitSpawn.reset();
   for (const store of stores.splice(0)) store.close();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -222,8 +228,12 @@ describe("a loose HEAD in a `.git` Git does not accept is no fact (#706 A3 r4: M
     const { outer } = outerRepository("plain");
     const scope = scopeOf(outer);
     const { gitDir, realRoot, commonDir } = scope;
-    expect(witnessedRest(scope, `${gitDir}\n${realRoot}\n${commonDir}\nrest\n`)).toEqual(["rest"]);
-    expect(witnessedRest(scope, `${gitDir}\n${realRoot}\n.git\n`)).toEqual([]);
+    const witness = (text: string) => {
+      gitSpawn.answer = () => text;
+      return witnessGitSync(scope, ["rest"]);
+    };
+    expect(witness(`${gitDir}\n${realRoot}\n${commonDir}\nrest\n`)?.rest).toEqual(["rest"]);
+    expect(witness(`${gitDir}\n${realRoot}\n.git\n`)?.rest).toEqual([]);
     for (const [name, text] of [
       ["empty", ""],
       ["a bare repository: git dir only", `${gitDir}\n`],
@@ -233,7 +243,7 @@ describe("a loose HEAD in a `.git` Git does not accept is no fact (#706 A3 r4: M
       ["another common dir", `${gitDir}\n${realRoot}\n${join(outer, "child")}\n`],
       ["blank lines", `\n\n\n`],
     ] as const) {
-      expect(witnessedRest(scope, text), name).toBeUndefined();
+      expect(witness(text), name).toBeUndefined();
     }
   });
 

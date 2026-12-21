@@ -4,19 +4,24 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isCommitPrefix, isFullOid, isValidBranchName, isWorktreeName } from "../../packages/schema/src/git-facts.js";
 import { locateFolder } from "../../packages/storage/src/checkout-location.js";
-import { execGitSync, type GitSyncRunner } from "../../packages/storage/src/git-witness.js";
 import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { importedGitFacts } from "../../packages/storage/src/project-data-stored-lists.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { headOf } from "../helpers/git-scope.js";
+import { gitSpawn, subcommandOf } from "../helpers/git-spawn.js";
+
+vi.mock("node:child_process", async (importOriginal) =>
+  (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
+);
 
 const directories: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
 
 afterEach(() => {
+  gitSpawn.reset();
   for (const store of stores.splice(0)) store.close();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -47,9 +52,13 @@ function repo(format: "sha1" | "sha256" = "sha1"): string {
   return root;
 }
 
-const throwing: GitSyncRunner = () => {
-  throw new Error("a process was started");
-};
+/** `resolveCommit` for a value that must not start a process: no Git process of the product is started by it. */
+function resolvedWithoutProcess(...args: Parameters<typeof resolveCommit>): ReturnType<typeof resolveCommit> {
+  const before = gitSpawn.calls.length;
+  const resolution = resolveCommit(...args);
+  expect(gitSpawn.calls.length).toBe(before);
+  return resolution;
+}
 
 /** Two blob contents whose object ids share the first `length` hex digits, found by counting (about 16^length tries). */
 function collidingBlobs(algorithm: "sha1" | "sha256", length: number): [string, string] {
@@ -76,14 +85,10 @@ describe("resolveCommit on real repositories", () => {
   it("resolves a prefix to the complete id, in two processes", () => {
     const root = repo();
     const head = git(root, "rev-parse", "HEAD");
-    const calls: string[][] = [];
-    const counting: GitSyncRunner = (scope, args, options) => {
-      calls.push([...args]);
-      return execGitSync(scope, args, options);
-    };
-    expect(resolveCommit(locateFolder(root), head.slice(0, 7), counting)).toEqual({ ok: true, commitSha: head });
-    expect(calls).toHaveLength(2);
-    expect(calls.flat().some((argument) => argument.includes("^{commit}"))).toBe(false);
+    expect(resolveCommit(locateFolder(root), head.slice(0, 7))).toEqual({ ok: true, commitSha: head });
+    // The witness (which lists the objects), then one process pinned to it that asks the type.
+    expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness", "cat-file"]);
+    expect(gitSpawn.calls.flatMap((call) => call.args).some((argument) => argument.includes("^{commit}"))).toBe(false);
   });
 
   it("resolves an upper-case prefix and stores lower case", () => {
@@ -95,8 +100,8 @@ describe("resolveCommit on real repositories", () => {
   it("accepts a complete id as a claim with no process, in lower case", () => {
     const root = repo();
     const claim = "ab".repeat(20);
-    expect(resolveCommit(locateFolder(root), claim.toUpperCase(), throwing)).toEqual({ ok: true, commitSha: claim });
-    expect(resolveCommit(undefined, claim, throwing)).toEqual({ ok: true, commitSha: claim });
+    expect(resolvedWithoutProcess(locateFolder(root), claim.toUpperCase())).toEqual({ ok: true, commitSha: claim });
+    expect(resolvedWithoutProcess(undefined, claim)).toEqual({ ok: true, commitSha: claim });
   });
 
   it("does not take a branch named like hex for a commit", () => {
@@ -155,7 +160,7 @@ describe("resolveCommit on real repositories", () => {
     const inner = join(root, "packages", "inner");
     mkdirSync(inner, { recursive: true });
     expect(locateFolder(inner).kind).toBeUndefined();
-    expect(resolveCommit(locateFolder(inner), head.slice(0, 8), throwing)).toMatchObject({
+    expect(resolvedWithoutProcess(locateFolder(inner), head.slice(0, 8))).toMatchObject({
       ok: false,
       rejection: { code: "commit_unresolvable" },
     });
@@ -163,16 +168,24 @@ describe("resolveCommit on real repositories", () => {
 
   it("is unresolvable when git fails", () => {
     const root = repo();
-    const failing: GitSyncRunner = () => ({ ok: false, overflow: false, stdout: "" });
-    expect(resolveCommit(locateFolder(root), "abcdef1", failing)).toMatchObject({
+    const head = git(root, "rev-parse", "HEAD");
+    gitSpawn.answer = () => ({ fail: true, stdout: "" });
+    expect(resolveCommit(locateFolder(root), "abcdef1")).toMatchObject({
+      ok: false,
+      rejection: { code: "commit_unresolvable" },
+    });
+    // The process after the witness fails: the prefix names an object, and its type cannot be asked.
+    gitSpawn.reset();
+    gitSpawn.answer = (call) => (subcommandOf(call) === "cat-file" ? { fail: true } : undefined);
+    expect(resolveCommit(locateFolder(root), head.slice(0, 8))).toMatchObject({
       ok: false,
       rejection: { code: "commit_unresolvable" },
     });
   });
 
   it("never starts git for a value that is not hex (a leading dash is no option)", () => {
-    expect(resolveCommit(locateFolder(repo()), "--output=x", throwing)).toMatchObject({ ok: false });
-    expect(resolveCommit(locateFolder(repo()), "-abcdef1", throwing)).toMatchObject({ ok: false });
+    expect(resolvedWithoutProcess(locateFolder(repo()), "--output=x")).toMatchObject({ ok: false });
+    expect(resolvedWithoutProcess(locateFolder(repo()), "-abcdef1")).toMatchObject({ ok: false });
   });
 
   it("handles a SHA-256 repository: a 40-digit prefix is a prefix, a 64-digit id a claim", () => {
@@ -180,7 +193,7 @@ describe("resolveCommit on real repositories", () => {
     const head = git(root, "rev-parse", "HEAD");
     expect(head).toHaveLength(64);
     expect(resolveCommit(locateFolder(root), head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
-    expect(resolveCommit(locateFolder(root), head.toUpperCase(), throwing)).toEqual({ ok: true, commitSha: head });
+    expect(resolvedWithoutProcess(locateFolder(root), head.toUpperCase())).toEqual({ ok: true, commitSha: head });
     const [first, second] = collidingBlobs("sha256", 7);
     const ids = [writeBlob(root, first), writeBlob(root, second)];
     expect(resolveCommit(locateFolder(root), ids[0]!.slice(0, 7))).toMatchObject({

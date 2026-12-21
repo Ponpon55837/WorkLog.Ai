@@ -5,29 +5,41 @@ import { isConfirmedLocation, real, type CheckoutLocation } from "./checkout-loc
 import type { CommitOid } from "./git-facts.js";
 
 /*
- * The one module that makes a Git fact (#706 A3 r4). A fact is a value some Git process printed, and only when that
- * process proved it ran in the repository `locate` named:
+ * The one module that starts a Git process for a fact (#706 A3 r5). A fact is a value some Git process printed, and only
+ * when every process that printed it ran in the repository `locate` named:
  *
- *   F = { HEAD commit, branch, checkout label, changed files, baseline fingerprint, the complete id of a prefix }
- *   ∀ f ∈ F:  f = parse(rest(P)) for a Git process P, and witness(scope, P)
- *   witness(scope, P) ⟺ real(l1) = scope.gitDir ∧ real(l2) = scope.realRoot ∧ real(resolve(scope.realRoot, l3)) = scope.commonDir
- *                        where l1, l2, l3 are the first three lines of P's `rev-parse --absolute-git-dir --show-toplevel --git-common-dir`
+ *   W = witness(scope)   one Git process P0 that discovers the repository (argv = BASE ++ -C ω ++ rev-parse W1 W2 W3 …)
+ *                        and prints, as its first three lines, the git dir, the work tree and the common dir it used:
+ *                        real(l1) = scope.gitDir ∧ real(l2) = scope.realRoot ∧ real(resolve(scope.realRoot, l3)) = scope.commonDir
+ *   pin(W) = BASE ++ -C T ++ --git-dir=D ++ --work-tree=T       (D = W.scope.gitDir, T = W.scope.realRoot, both from P0)
+ *   ∀ fact f:  f = parse(out(P)) where P = P0 (the lines after the three), or argv(P) = pin(W) ++ sub with sub[0] ∈ Subcommand,
+ *              and P starts only after P0 has passed
  *
- * `locate` reads files and Git discovers a repository again from the folder it starts in; the two can differ (an
- * invalid `.git` inside another repository, `core.worktree`, a link, a path that holds the list separator). The three
- * lines are the three things Git decides: the git dir, the work tree and the common dir. A process that fails them is
- * dropped whole. Nothing that is not the rest of a witnessed process becomes a fact: the types of a fact have one
- * constructor each, in this file, and `tests/storage/git-source-boundary.test.ts` holds the set of files that start Git,
- * read `.git`, or cast to one of them to the one the table of that test names.
- * Cost: no process is added for the changed-file, prefix and fingerprint reads (the three lines are the head of what
- * they already print, one `rev-parse` runs beside the changed-file reads); a HEAD observation is two processes.
- * GIT_CEILING_DIRECTORIES (the folder above ω) keeps Git from running above ω at all; it is a list split at the path
- * separator, so a path that holds one defeats it, which is why the witness, not the ceiling, is the invariant.
+ * `locate` reads files and Git discovers a repository again from the folder it starts in; the two can differ (an invalid
+ * `.git` inside another repository, `core.worktree`, a link, a path that holds the list separator). The three lines are
+ * the three things Git decides, and a process that fails them is dropped whole. Every other process of the observation
+ * does not discover anything: it is told the git dir and the work tree P0 reported, so a `.git` that is swapped for
+ * another between two processes cannot make one observation read two repositories. Git does not check that a git dir
+ * and a work tree belong together, so the pair must come from one P0: `pin` takes only a `Witnessed`, and the one
+ * place that makes one is `admit`. `--git-dir` wins over `GIT_DIR`; `-C` stays (a path spec is relative to it).
+ *
+ * The types of a fact have one constructor each, in this file, and `tests/storage/git-source-boundary.test.ts` holds the
+ * syntax sets that keep it so: the one place a Git process starts (two, one asynchronous and one synchronous), the only
+ * places an argv is made (`discoverArguments`, `pin`), the exports, the casts, the files that read `.git`.
+ * Cost: a HEAD observation is two processes, a prefix two, a fingerprint two, changed files three (four with a base);
+ * the first is always the witness and the others start after it, because a pinned process is not stopped by Git's owner
+ * check and runs the repository's configured filters, so P0 must have passed first.
+ * What is pinned is the path of the git dir, not the directory. If the git dir is moved away and another repository is
+ * put at that path after the witness, the processes that follow read the other one, and Git does not check its owner
+ * again. Nothing here detects that (the same as libgit2 and the prompt tools). GIT_CEILING_DIRECTORIES (the folder above
+ * ω) keeps P0 from running above ω; it is a list split at the path separator, so a path that holds one defeats it,
+ * which is why the witness, not the ceiling, is the invariant.
  */
 declare const gitScopeBrand: unique symbol;
 declare const confirmedScopeBrand: unique symbol;
 declare const observedCommitBrand: unique symbol;
 declare const headObservationBrand: unique symbol;
+declare const witnessedBrand: unique symbol;
 
 export interface GitScope {
   readonly [gitScopeBrand]: true;
@@ -61,6 +73,15 @@ export interface HeadObservation {
   readonly branch?: string;
 }
 
+/**
+ * A scope whose repository a Git process confirmed (the witness): the only value that opens a pinned process. It holds
+ * the scope, and D and T are the scope's `gitDir` and `realRoot`, because the witness is that Git reported exactly them.
+ */
+export interface Witnessed<S extends GitScope = GitScope> {
+  readonly [witnessedBrand]: true;
+  readonly scope: S;
+}
+
 /** The scope of a located checkout, or undefined for a folder that is not one. */
 export function gitScope(location: CheckoutLocation): GitScope | undefined {
   const { kind, label, gitDir, commonDir, realRoot } = location;
@@ -82,29 +103,49 @@ export function confirmedScope(location: CheckoutLocation): ConfirmedScope | und
   return isConfirmedLocation(location) ? (gitScope(location) as ConfirmedScope | undefined) : undefined;
 }
 
-/** What a `rev-parse` must print first for its output to count (the three lines of the witness). */
-export const WITNESS_ARGUMENTS = ["--absolute-git-dir", "--show-toplevel", "--git-common-dir"] as const;
+/** The first word of a pinned process: the Git subcommand, so no global option (`--git-dir=…`) can come before it. */
+type Subcommand = "rev-parse" | "merge-base" | "diff" | "ls-files" | "cat-file";
+const SUBCOMMANDS: ReadonlySet<string> = new Set<Subcommand>([
+  "rev-parse",
+  "merge-base",
+  "diff",
+  "ls-files",
+  "cat-file",
+]);
 
-/**
- * The lines after the witness, when the first three are the git dir, the work tree and the common dir `scope` named;
- * otherwise undefined. Total: fewer than three lines (bare, failure, no output) is undefined. `--git-common-dir` is
- * printed relative to where Git ran, hence the `resolve`. Nothing but this function hands back the output of a process.
- */
-export function witnessedRest(scope: GitScope, stdout: string): string[] | undefined {
-  const lines = stdout.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
-  if (lines[lines.length - 1] === "") lines.pop();
-  if (lines.length < 3) return undefined;
-  const [gitDir, toplevel, common] = lines as [string, string, string];
-  if (gitDir === "" || toplevel === "" || common === "") return undefined;
-  const same =
-    real(gitDir) === scope.gitDir &&
-    real(toplevel) === scope.realRoot &&
-    real(resolve(scope.realRoot, common)) === scope.commonDir;
-  return same ? lines.slice(3) : undefined;
+type Limits = { timeoutMs?: number; maxBuffer?: number };
+
+/** What one synchronous Git process gave: its whole output, or that it failed (`overflow`: it wrote past the buffer). */
+type GitSyncResult = { ok: true; stdout: string } | { ok: false; overflow: boolean; stdout: string };
+
+/** Literal pathspecs, no fsmonitor daemon, raw (unquoted) paths: the head of every argv. */
+const BASE = ["--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false"] as const;
+
+/** What a `rev-parse` must print first for its output to count (the three lines of the witness). */
+const WITNESS_ARGUMENTS = ["--absolute-git-dir", "--show-toplevel", "--git-common-dir"] as const;
+
+const DEFAULT_TIMEOUT_MS = 1_500;
+const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
+
+/** The argv of the process that discovers the repository (the witness), the one that is told nothing. */
+function discoverArguments(scope: GitScope, extra: readonly string[]): string[] {
+  return [...BASE, "-C", scope.root, "rev-parse", ...WITNESS_ARGUMENTS, ...extra];
+}
+
+/** The head of the argv of every other process: the git dir and the work tree the witness reported, no discovery. */
+function pin(witnessed: Witnessed): string[] {
+  const { gitDir, realRoot } = witnessed.scope;
+  return [...BASE, "-C", realRoot, `--git-dir=${gitDir}`, `--work-tree=${realRoot}`];
+}
+
+/** The argv of a pinned process, after its first word has been checked to be a subcommand. */
+function pinnedArguments(witnessed: Witnessed, sub: readonly [Subcommand, ...string[]]): string[] {
+  if (!SUBCOMMANDS.has(sub[0])) throw new Error("A pinned git process starts with a subcommand.");
+  return [...pin(witnessed), ...sub];
 }
 
 /** The environment of every Git process of an observation: no inherited `GIT_*`, and git does not look above ω. */
-export function scopeEnvironment(scope: GitScope): NodeJS.ProcessEnv {
+function environmentOf(scope: GitScope): NodeJS.ProcessEnv {
   return { ...gitEnvironment(), GIT_CEILING_DIRECTORIES: scope.ceiling };
 }
 
@@ -118,79 +159,114 @@ function gitEnvironment(): NodeJS.ProcessEnv {
   return { ...env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
 }
 
-/** Literal pathspecs, no fsmonitor daemon, raw (unquoted) paths, rooted at the project. */
-export function baseArguments(rootPath: string): string[] {
-  return ["--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-C", rootPath];
+/** The options of every Git process: one place, so a caller cannot hand an environment or a stdio in. */
+function optionsOf(scope: GitScope, limits: Limits) {
+  return {
+    encoding: "utf8" as const,
+    windowsHide: true,
+    timeout: limits.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    maxBuffer: limits.maxBuffer ?? MAX_BUFFER_BYTES,
+    env: environmentOf(scope),
+  };
 }
 
-export const DEFAULT_TIMEOUT_MS = 1_500;
-export const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
-
-export type GitRunnerOptions = {
-  timeoutMs: number;
-  maxBuffer: number;
-  env: NodeJS.ProcessEnv;
-};
-
-export type GitRunner = (args: string[], options: GitRunnerOptions) => Promise<string>;
-
-export const runGitProcess: GitRunner = (args, options) =>
-  new Promise((resolvePromise, reject) => {
-    execFile(
-      "git",
-      args,
-      {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: options.timeoutMs,
-        maxBuffer: options.maxBuffer,
-        env: options.env,
-      },
-      (error, stdout) => (error ? reject(error) : resolvePromise(stdout)),
+/** The one place an asynchronous Git process starts. Rejects when the process fails. */
+function startGit(argv: string[], limits: Limits, scope: GitScope): Promise<string> {
+  return new Promise((resolvePromise, reject) => {
+    execFile("git", argv, optionsOf(scope, limits), (error, stdout) =>
+      error ? reject(error) : resolvePromise(stdout),
     );
   });
+}
 
-/**
- * What one synchronous git process gave: its whole output, or that it failed (`overflow`: it wrote past the buffer).
- * A failed process keeps what it printed: `rev-parse <witness> --verify -q` prints the three lines and exits 1 for a
- * repository with no commit.
- */
-type GitSyncResult = { ok: true; stdout: string } | { ok: false; overflow: boolean; stdout: string };
-
-/** One synchronous git process in `scope`, through the same environment, base arguments and limits as the others. */
-export type GitSyncRunner = (
-  scope: GitScope,
-  args: readonly string[],
-  limits?: { timeoutMs?: number; maxBuffer?: number },
-) => GitSyncResult;
-
-/** The one place a synchronous git process starts; the `GIT_*` variables and the base arguments are `gitEnvironment`'s. */
-export const execGitSync: GitSyncRunner = (scope, args, limits = {}) => {
+/** The one place a synchronous Git process starts. A failed process keeps what it printed. */
+function startGitSync(argv: string[], limits: Limits, scope: GitScope): GitSyncResult {
   try {
-    const stdout = execFileSync("git", [...baseArguments(scope.root), ...args], {
-      encoding: "utf8",
-      windowsHide: true,
-      timeout: limits.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      maxBuffer: limits.maxBuffer ?? MAX_BUFFER_BYTES,
-      env: scopeEnvironment(scope),
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    const stdout = execFileSync("git", argv, { ...optionsOf(scope, limits), stdio: ["ignore", "pipe", "ignore"] });
     return { ok: true, stdout };
   } catch (error) {
     const failure = error as NodeJS.ErrnoException & { stdout?: string | Buffer };
     return { ok: false, overflow: failure.code === "ENOBUFS", stdout: failure.stdout?.toString() ?? "" };
   }
-};
+}
+
+/** The lines of an output, without line ends and without the empty line after the last one. */
+function linesOf(stdout: string): string[] {
+  const lines = stdout.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
+/**
+ * The witnessed repository and the lines after the witness, when the first three lines are the git dir, the work tree
+ * and the common dir `scope` named; otherwise undefined. Total: fewer than three lines (bare, failure, no output) is
+ * undefined. `--git-common-dir` is printed relative to where Git ran, hence the `resolve`. The only place a
+ * `Witnessed` is made.
+ */
+function admit<S extends GitScope>(scope: S, stdout: string): { repository: Witnessed<S>; rest: string[] } | undefined {
+  const lines = linesOf(stdout);
+  if (lines.length < 3) return undefined;
+  const [gitDir, toplevel, common] = lines as [string, string, string];
+  if (gitDir === "" || toplevel === "" || common === "") return undefined;
+  const same =
+    real(gitDir) === scope.gitDir &&
+    real(toplevel) === scope.realRoot &&
+    real(resolve(scope.realRoot, common)) === scope.commonDir;
+  return same ? { repository: { scope } as Witnessed<S>, rest: lines.slice(3) } : undefined;
+}
+
+/**
+ * The witness, synchronously: the process that discovers the repository, with `extra` arguments after the three. Its
+ * `rest` are the lines after the witness. A failed process keeps the lines it printed (`rev-parse --verify -q` prints
+ * the three lines and exits 1 for a repository with no commit); `ok` says whether it succeeded.
+ */
+export function witnessGitSync<S extends GitScope>(
+  scope: S,
+  extra: readonly string[] = [],
+  limits: Limits = {},
+): { repository: Witnessed<S>; rest: string[]; ok: boolean; overflow: boolean } | undefined {
+  const result = startGitSync(discoverArguments(scope, extra), limits, scope);
+  const admitted = admit(scope, result.stdout);
+  return admitted && { ...admitted, ok: result.ok, overflow: !result.ok && result.overflow };
+}
+
+/** A process pinned to the witnessed repository, synchronously: `pin(W) ++ sub`. */
+export function pinnedGitSync(
+  witnessed: Witnessed,
+  sub: readonly [Subcommand, ...string[]],
+  limits: Limits = {},
+): GitSyncResult {
+  return startGitSync(pinnedArguments(witnessed, sub), limits, witnessed.scope);
+}
+
+/** The witness, asynchronously: the repository, or undefined when the process fails or does not report `scope`'s. */
+export async function witnessGit<S extends GitScope>(scope: S, limits: Limits = {}): Promise<Witnessed<S> | undefined> {
+  try {
+    return admit(scope, await startGit(discoverArguments(scope, []), limits, scope))?.repository;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A process pinned to the witnessed repository, asynchronously: `pin(W) ++ sub`. Rejects when the process fails. */
+export async function pinnedGit(
+  witnessed: Witnessed,
+  sub: readonly [Subcommand, ...string[]],
+  limits: Limits = {},
+): Promise<string> {
+  return startGit(pinnedArguments(witnessed, sub), limits, witnessed.scope);
+}
 
 const BRANCH_PREFIX = "refs/heads/";
 
 /**
- * What HEAD shows in a confirmed checkout, from two witnessed processes, or undefined when either fails its witness:
+ * What HEAD shows in a confirmed checkout, from two processes (the witness, then one pinned to it), or undefined when
+ * the witness fails:
  *
  *   P1  rev-parse W --symbolic-full-name HEAD       R = `refs/heads/<n>` on a branch, `HEAD` when detached or no commit yet,
  *                                                   nothing when a branch is named HEAD
  *   X   = R when R is `refs/heads/<n>` and <n> is a branch name Git takes, else HEAD
- *   P2  rev-parse W --verify -q X^{commit}          the complete id, or nothing (exit 1) when X names no commit
+ *   P2  pin(W) ++ rev-parse --verify -q X^{commit}  the complete id, or nothing (exit 1) when X names no commit
  *   branch = <n> only when X = R and P2 gave a commit; commit = P2's line, a complete id of the repository's length
  *
  * The commit is resolved from the branch's full ref, not from HEAD, so a branch and a commit are always one pair (a
@@ -199,22 +275,21 @@ const BRANCH_PREFIX = "refs/heads/";
  * fact); a `.git` that Git accepts and whose HEAD names nothing is the same.
  */
 export function observeHead(scope: ConfirmedScope, timeoutMs = DEFAULT_TIMEOUT_MS): HeadObservation | undefined {
-  const named = witnessedRest(
-    scope,
-    execGitSync(scope, ["rev-parse", ...WITNESS_ARGUMENTS, "--symbolic-full-name", "HEAD"], { timeoutMs }).stdout,
-  );
-  if (named === undefined || named.length > 1) return undefined;
-  const ref = named[0];
+  const named = witnessGitSync(scope, ["--symbolic-full-name", "HEAD"], { timeoutMs });
+  if (named === undefined || named.rest.length > 1) return undefined;
+  const ref = named.rest[0];
   const name = ref?.startsWith(BRANCH_PREFIX) ? ref.slice(BRANCH_PREFIX.length) : undefined;
   const onBranch = name !== undefined && isValidBranchName(name);
-  const resolved = execGitSync(
-    scope,
-    ["rev-parse", ...WITNESS_ARGUMENTS, "--verify", "-q", `${onBranch ? ref : "HEAD"}^{commit}`],
-    { timeoutMs },
+  const resolved = pinnedGitSync(
+    named.repository,
+    ["rev-parse", "--verify", "-q", `${onBranch ? ref : "HEAD"}^{commit}`],
+    {
+      timeoutMs,
+    },
   );
-  const rest = witnessedRest(scope, resolved.stdout);
-  if (rest === undefined || rest.length > 1) return undefined;
-  const id = resolved.ok ? rest[0]?.trim() : undefined;
+  const output = linesOf(resolved.stdout);
+  if (output.length > 1) return undefined;
+  const id = resolved.ok ? output[0]?.trim() : undefined;
   const commit =
     id !== undefined && isFullOid(id) && (scope.objectIdLength === undefined || id.length === scope.objectIdLength)
       ? id.toLowerCase()

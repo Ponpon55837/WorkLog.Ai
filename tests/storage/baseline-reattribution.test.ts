@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import {
   captureBaselineFingerprint,
@@ -11,11 +11,17 @@ import {
 import { sanitizeBaselineFingerprint } from "../../packages/storage/src/baseline-reattribution.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { scopeOf } from "../helpers/git-scope.js";
+import { gitSpawn } from "../helpers/git-spawn.js";
+
+vi.mock("node:child_process", async (importOriginal) =>
+  (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
+);
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  gitSpawn.reset();
   for (const store of stores.splice(0)) store.close();
   for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -500,14 +506,8 @@ describe("captureBaselineFingerprint", () => {
     const { root } = setup();
     const many = Array.from({ length: 201 }, (_, index) => `src/file-${index}.ts`);
     expect(await captureBaselineFingerprint({ scope: scopeOf(root), paths: many })).toBeUndefined();
-    const failing = await captureBaselineFingerprint(
-      { scope: scopeOf(root), paths: ["src/a.ts"] },
-      {
-        runGit: async () => {
-          throw new Error("git is unavailable");
-        },
-      },
-    );
+    gitSpawn.answer = () => new Error("git is unavailable");
+    const failing = await captureBaselineFingerprint({ scope: scopeOf(root), paths: ["src/a.ts"] });
     expect(failing).toBeUndefined();
   });
 

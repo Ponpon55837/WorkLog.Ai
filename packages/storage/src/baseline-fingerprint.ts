@@ -3,17 +3,7 @@ import { lstat, readFile } from "node:fs/promises";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { nowIso } from "@work-intelligence/shared";
 import type { GitObservationDependencies } from "./git-change-observation.js";
-import {
-  baseArguments,
-  DEFAULT_TIMEOUT_MS,
-  MAX_BUFFER_BYTES,
-  runGitProcess,
-  scopeEnvironment,
-  witnessedRest,
-  WITNESS_ARGUMENTS,
-  type ConfirmedScope,
-  type GitRunnerOptions,
-} from "./git-witness.js";
+import { pinnedGit, witnessGit, type ConfirmedScope } from "./git-witness.js";
 import { changedFileIdentity } from "./session-record-codecs.js";
 
 export type BaselineFingerprintPath = {
@@ -97,21 +87,14 @@ export async function captureBaselineFingerprint(
     }
     if (candidates.size === 0) return undefined;
 
-    const runGit = dependencies.runGit ?? runGitProcess;
-    const options: GitRunnerOptions = {
-      timeoutMs: dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      maxBuffer: MAX_BUFFER_BYTES,
-      env: scopeEnvironment(plan.scope),
-    };
-    const prefix = baseArguments(plan.scope.root);
-    const [location, indexOutput] = await Promise.all([
-      runGit([...prefix, "rev-parse", ...WITNESS_ARGUMENTS], options),
-      runGit(
-        [...prefix, "ls-files", "-s", "-z", "--", ...[...candidates.values()].map((entry) => entry.path)],
-        options,
-      ),
-    ]);
-    if (witnessedRest(plan.scope, location) === undefined) return undefined;
+    const limits = { timeoutMs: dependencies.timeoutMs };
+    const witnessed = await witnessGit(plan.scope, limits);
+    if (witnessed === undefined) return undefined;
+    const indexOutput = await pinnedGit(
+      witnessed,
+      ["ls-files", "-s", "-z", "--", ...[...candidates.values()].map((entry) => entry.path)],
+      limits,
+    );
     const indexEntries = parseIndexEntries(indexOutput, new Set(candidates.keys()));
 
     const budget = { remaining: MAX_TOTAL_BYTES };

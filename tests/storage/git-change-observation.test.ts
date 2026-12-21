@@ -2,14 +2,19 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
-import type { GitRunner } from "../../packages/storage/src/git-witness.js";
 import { fakeScope, scopeOf, witnessText } from "../helpers/git-scope.js";
+import { gitSpawn, isWitnessCall, subcommandOf } from "../helpers/git-spawn.js";
+
+vi.mock("node:child_process", async (importOriginal) =>
+  (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
+);
 
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  gitSpawn.reset();
   for (const directory of tempDirs.splice(0)) {
     // Windows releases a directory a moment after the git process that used it exits.
     rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -18,29 +23,41 @@ afterEach(() => {
 
 const fake = fakeScope();
 
-/** Answers instead of Git; the witness (the three lines of `rev-parse --absolute-git-dir --show-toplevel --git-common-dir`) is what `locate` named unless told otherwise. */
-function fakeRunner(outputs: {
+/**
+ * Answers instead of Git, where the product starts it (`tests/helpers/git-spawn.ts`); the witness (the three lines of
+ * `rev-parse --absolute-git-dir --show-toplevel --git-common-dir`) is what `locate` named unless told otherwise.
+ */
+function fakeGit(outputs: {
   mergeBase?: string | Error;
   diff?: string | Error;
   others?: string | Error;
   witness?: string | Error;
 }) {
-  const calls: string[][] = [];
-  const runner: GitRunner = async (args) => {
-    calls.push(args);
-    const key = args.includes("merge-base")
-      ? "mergeBase"
-      : args.includes("diff")
-        ? "diff"
-        : args.includes("rev-parse")
-          ? "witness"
-          : "others";
-    const value = outputs[key] ?? (key === "witness" ? fake.witness : "");
-    if (value instanceof Error) throw value;
-    return value;
+  gitSpawn.answer = (call) => {
+    const sub = subcommandOf(call);
+    const key = sub === "witness" ? "witness" : sub === "merge-base" ? "mergeBase" : sub === "diff" ? "diff" : "others";
+    return outputs[key] ?? (key === "witness" ? fake.witness : "");
   };
-  return { runner, calls, listing: () => calls.filter((args) => !args.includes("rev-parse")) };
+  const calls = gitSpawn.calls;
+  return {
+    calls,
+    listing: () => calls.filter((call) => !isWitnessCall(call)),
+    named: (sub: string) => calls.filter((call) => subcommandOf(call) === sub),
+  };
 }
+
+/** The head every process but the witness has: the base arguments, then `-C T --git-dir=D --work-tree=T` (D, T from the witness). */
+const pinOf = (root: string, gitDir: string) => [
+  "--literal-pathspecs",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.quotepath=false",
+  "-C",
+  root,
+  `--git-dir=${gitDir}`,
+  `--work-tree=${root}`,
+];
 
 const request = (paths: string[], baseCommit?: string) => ({ scope: fake.scope, paths, baseCommit });
 
@@ -92,10 +109,10 @@ describe("observeGitChangedFileChanges parsing", () => {
         "M",
         "unrequested.ts",
       ].join("\0") + "\0";
-    const { runner, calls, listing } = fakeRunner({ diff, others: "fresh.ts\0ignored-extra.ts\0" });
+    const { calls, listing } = fakeGit({ diff, others: "fresh.ts\0ignored-extra.ts\0" });
     const paths = ["added.ts", "edit.ts", "type.ts", "removed.ts", "after.ts", "copy.ts", "conflict.ts", "fresh.ts"];
 
-    const observed = await observeGitChangedFileChanges(request(paths), { runGit: runner });
+    const observed = await observeGitChangedFileChanges(request(paths));
 
     expect(observed).toEqual({
       base: "HEAD",
@@ -109,17 +126,11 @@ describe("observeGitChangedFileChanges parsing", () => {
         { path: "fresh.ts", status: "added" },
       ],
     });
+    // The witness first, then the two reads, each pinned to the git dir and work tree the witness reported.
     expect(calls).toHaveLength(3);
-    for (const args of listing()) {
-      expect(args.slice(0, 7)).toEqual([
-        "--literal-pathspecs",
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "core.quotepath=false",
-        "-C",
-        fake.root,
-      ]);
+    expect(isWitnessCall(calls[0]!)).toBe(true);
+    for (const { args } of listing()) {
+      expect(args.slice(0, 9)).toEqual(pinOf(fake.root, fake.gitDir));
       expect(args.slice(args.indexOf("--") + 1)).toEqual(paths);
     }
   });
@@ -127,52 +138,57 @@ describe("observeGitChangedFileChanges parsing", () => {
   it("keeps odd file names intact: spaces, a leading dash, unicode, and a newline", async () => {
     const names = ["with space.ts", "-dash.ts", "資料夾/檔案.ts", "line\nbreak.ts"];
     const diff = names.flatMap((name) => ["M", name]).join("\0") + "\0";
-    const { runner, calls } = fakeRunner({ diff });
+    const { named } = fakeGit({ diff });
 
-    const observed = await observeGitChangedFileChanges(request(names), { runGit: runner });
+    const observed = await observeGitChangedFileChanges(request(names));
 
     expect(observed?.changes.map((change) => change.path)).toEqual(names);
-    const args = calls[0]!;
+    const args = named("diff")[0]!.args;
     expect(args[args.indexOf("--") + 1]).toBe("with space.ts");
     expect(args.indexOf("-dash.ts")).toBeGreaterThan(args.indexOf("--"));
   });
 
   it("uses a valid base commit only while it is an ancestor of HEAD", async () => {
     const base = "a".repeat(40);
-    const ok = fakeRunner({});
-    expect((await observeGitChangedFileChanges(request(["x.ts"], base), { runGit: ok.runner }))?.base).toBe(base);
+    const ok = fakeGit({});
+    expect((await observeGitChangedFileChanges(request(["x.ts"], base)))?.base).toBe(base);
     expect(ok.calls).toHaveLength(4);
-    expect(ok.calls[0]).toContain("--is-ancestor");
-    expect(ok.calls[1]).toContain(base);
+    expect(isWitnessCall(ok.calls[0]!)).toBe(true);
+    expect(ok.calls[1]!.args).toContain("--is-ancestor");
+    expect(ok.calls[2]!.args).toContain(base);
 
-    const rewritten = fakeRunner({ mergeBase: new Error("not an ancestor") });
-    expect((await observeGitChangedFileChanges(request(["x.ts"], base), { runGit: rewritten.runner }))?.base).toBe(
-      "HEAD",
-    );
+    gitSpawn.reset();
+    fakeGit({ mergeBase: new Error("not an ancestor") });
+    expect((await observeGitChangedFileChanges(request(["x.ts"], base)))?.base).toBe("HEAD");
 
-    const invalid = fakeRunner({});
-    expect(
-      (await observeGitChangedFileChanges(request(["x.ts"], "--upload-pack=x"), { runGit: invalid.runner }))?.base,
-    ).toBe("HEAD");
+    gitSpawn.reset();
+    const invalid = fakeGit({});
+    expect((await observeGitChangedFileChanges(request(["x.ts"], "--upload-pack=x")))?.base).toBe("HEAD");
     expect(invalid.calls).toHaveLength(3);
   });
 
   it("returns undefined for failures, truncated output, and no paths, and never throws", async () => {
-    const failing = fakeRunner({ diff: new Error("timeout") });
-    expect(await observeGitChangedFileChanges(request(["x.ts"]), { runGit: failing.runner })).toBeUndefined();
-    const garbage = fakeRunner({ diff: "R100\0only-one-path\0" });
-    expect(await observeGitChangedFileChanges(request(["x.ts"]), { runGit: garbage.runner })).toBeUndefined();
-    const nonZeroOthers = fakeRunner({ others: new Error("exit 128") });
-    expect(await observeGitChangedFileChanges(request(["x.ts"]), { runGit: nonZeroOthers.runner })).toBeUndefined();
-    expect(await observeGitChangedFileChanges(request([]), { runGit: fakeRunner({}).runner })).toBeUndefined();
+    fakeGit({ diff: new Error("timeout") });
+    expect(await observeGitChangedFileChanges(request(["x.ts"]))).toBeUndefined();
+    gitSpawn.reset();
+    fakeGit({ diff: "R100\0only-one-path\0" });
+    expect(await observeGitChangedFileChanges(request(["x.ts"]))).toBeUndefined();
+    gitSpawn.reset();
+    fakeGit({ others: new Error("exit 128") });
+    expect(await observeGitChangedFileChanges(request(["x.ts"]))).toBeUndefined();
+    gitSpawn.reset();
+    const none = fakeGit({});
+    expect(await observeGitChangedFileChanges(request([]))).toBeUndefined();
+    expect(none.calls).toHaveLength(0);
   });
 
-  it("caps the requested paths at 200 and runs at most four processes (the base, two reads, the witness)", async () => {
+  it("caps the requested paths at 200 and runs at most four processes (the witness, the base, two reads)", async () => {
     const paths = Array.from({ length: 250 }, (_, index) => `src/file-${index}.ts`);
-    const { runner, calls } = fakeRunner({});
-    await observeGitChangedFileChanges(request(paths, "b".repeat(64)), { runGit: runner });
+    const { calls, named } = fakeGit({});
+    await observeGitChangedFileChanges(request(paths, "b".repeat(64)));
     expect(calls).toHaveLength(4);
-    expect(calls[1]!.slice(calls[1]!.indexOf("--") + 1)).toHaveLength(200);
+    const diff = named("diff")[0]!.args;
+    expect(diff.slice(diff.indexOf("--") + 1)).toHaveLength(200);
   });
 
   it("drops every inherited GIT_ variable so another repository cannot be targeted", async () => {
@@ -180,17 +196,16 @@ describe("observeGitChangedFileChanges parsing", () => {
     const previous = Object.fromEntries(Object.keys(inherited).map((key) => [key, process.env[key]]));
     Object.assign(process.env, inherited, { GIT_CONFIG_COUNT: "1", FICTIONAL_KEEP: "yes" });
     try {
-      let seen: Parameters<GitRunner>[1] | undefined;
-      const runner: GitRunner = async (_args, options) => {
-        seen = options;
-        return "";
-      };
-      await observeGitChangedFileChanges(request(["x.ts"]), { runGit: runner });
-      const gitKeys = Object.keys(seen?.env ?? {}).filter((key) => key.toUpperCase().startsWith("GIT_"));
-      expect(gitKeys.sort()).toEqual(["GIT_CEILING_DIRECTORIES", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT"]);
-      // The one GIT_ variable a request adds: git does not look in the folder above ω, or in anything above it.
-      expect(seen?.env.GIT_CEILING_DIRECTORIES).toBe(dirname(realpathSync.native(fake.root)));
-      expect(seen?.env.FICTIONAL_KEEP).toBe("yes");
+      const { calls } = fakeGit({});
+      await observeGitChangedFileChanges(request(["x.ts"]));
+      expect(calls.length).toBeGreaterThan(0);
+      for (const call of calls) {
+        const gitKeys = Object.keys(call.env).filter((key) => key.toUpperCase().startsWith("GIT_"));
+        expect(gitKeys.sort()).toEqual(["GIT_CEILING_DIRECTORIES", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT"]);
+        // The one GIT_ variable a request adds: git does not look in the folder above ω, or in anything above it.
+        expect(call.env.GIT_CEILING_DIRECTORIES).toBe(dirname(realpathSync.native(fake.root)));
+        expect(call.env.FICTIONAL_KEEP).toBe("yes");
+      }
     } finally {
       for (const [key, value] of Object.entries(previous)) {
         if (value === undefined) delete process.env[key];
@@ -201,17 +216,16 @@ describe("observeGitChangedFileChanges parsing", () => {
     }
   });
 
-  it("passes the timeout and the no-lock, no-prompt environment to the runner", async () => {
-    let seen: Parameters<GitRunner>[1] | undefined;
-    const runner: GitRunner = async (_args, options) => {
-      seen = options;
-      return "";
-    };
-    await observeGitChangedFileChanges(request(["x.ts"]), { runGit: runner, timeoutMs: 321 });
-    expect(seen?.timeoutMs).toBe(321);
-    expect(seen?.env.GIT_OPTIONAL_LOCKS).toBe("0");
-    expect(seen?.env.GIT_TERMINAL_PROMPT).toBe("0");
-    expect(seen?.maxBuffer).toBeGreaterThan(0);
+  it("passes the timeout and the no-lock, no-prompt environment to every process", async () => {
+    const { calls } = fakeGit({});
+    await observeGitChangedFileChanges(request(["x.ts"]), { timeoutMs: 321 });
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      expect(call.timeout).toBe(321);
+      expect(call.env.GIT_OPTIONAL_LOCKS).toBe("0");
+      expect(call.env.GIT_TERMINAL_PROMPT).toBe("0");
+      expect(call.maxBuffer).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -296,24 +310,23 @@ describe("observeGitChangedFileChanges with a real repository", () => {
     const outer = createRepo();
     writeFileSync(join(root, "fresh.txt"), "new\n");
     const otherGitDir = join(outer, ".git");
-    const lying = fakeRunner({ diff: "A\0fresh.txt\0", witness: witnessText(otherGitDir, fake.root, otherGitDir) });
-    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: lying.runner })).toBeUndefined();
+    const refused = async (witness: string | Error) => {
+      gitSpawn.reset();
+      const { calls } = fakeGit({ diff: "A\0fresh.txt\0", witness });
+      expect(await observeGitChangedFileChanges(request(["fresh.txt"]))).toBeUndefined();
+      // A batch whose witness fails starts nothing else: the processes after it are pinned to a repository nobody confirmed.
+      expect(calls).toHaveLength(1);
+    };
+    await refused(witnessText(otherGitDir, fake.root, otherGitDir));
     // Each line of the witness is its own condition: git dir, work tree (core.worktree), common dir.
-    const elsewhere = fakeRunner({ diff: "A\0fresh.txt\0", witness: witnessText(fake.gitDir, root, fake.gitDir) });
-    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: elsewhere.runner })).toBeUndefined();
-    const otherCommon = fakeRunner({
-      diff: "A\0fresh.txt\0",
-      witness: witnessText(fake.gitDir, fake.root, otherGitDir),
-    });
-    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: otherCommon.runner })).toBeUndefined();
-    const bare = fakeRunner({ diff: "A\0fresh.txt\0", witness: `${fake.gitDir}\n` });
-    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: bare.runner })).toBeUndefined();
-    const silent = fakeRunner({ diff: "A\0fresh.txt\0", witness: "" });
-    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: silent.runner })).toBeUndefined();
-    const failing = fakeRunner({ diff: "A\0fresh.txt\0", witness: new Error("exit 128") });
-    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: failing.runner })).toBeUndefined();
-    const honest = fakeRunner({ diff: "A\0fresh.txt\0" });
-    expect((await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: honest.runner }))?.changes).toEqual([
+    await refused(witnessText(fake.gitDir, root, fake.gitDir));
+    await refused(witnessText(fake.gitDir, fake.root, otherGitDir));
+    await refused(`${fake.gitDir}\n`);
+    await refused("");
+    await refused(new Error("exit 128"));
+    gitSpawn.reset();
+    fakeGit({ diff: "A\0fresh.txt\0" });
+    expect((await observeGitChangedFileChanges(request(["fresh.txt"])))?.changes).toEqual([
       { path: "fresh.txt", status: "added" },
     ]);
   });

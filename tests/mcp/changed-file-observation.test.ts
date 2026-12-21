@@ -5,12 +5,25 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { gitSpawn, subcommandOf, type GitSpawnAnswer } from "../helpers/git-spawn.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
-import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore, type GitRunner } from "../../packages/storage/src/index.js";
+import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+
+vi.mock("node:child_process", async (importOriginal) =>
+  (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
+);
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
+/** The processes that read the changes (the base, the tracked and the untracked files) are answered by `answer`; the witness and HEAD run for real. */
+const READS = new Set(["merge-base", "diff", "ls-files"]);
+function stubReads(answer: GitSpawnAnswer = ""): () => string[][] {
+  gitSpawn.answer = (call) => (READS.has(subcommandOf(call)) ? answer : undefined);
+  return () => gitSpawn.calls.filter((call) => READS.has(subcommandOf(call))).map((call) => [...call.args]);
+}
+
 afterEach(async () => {
+  gitSpawn.reset();
   vi.useRealTimers();
   for (const cleanup of cleanups.splice(0).reverse()) {
     await cleanup();
@@ -25,8 +38,8 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 
-async function connect(options: { tracked?: boolean; repository?: boolean; runGit?: GitRunner } = {}) {
-  const { tracked = true, repository = true, runGit } = options;
+async function connect(options: { tracked?: boolean; repository?: boolean } = {}) {
+  const { tracked = true, repository = true } = options;
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-observe-"));
   if (repository) {
     git(root, "init", "-q");
@@ -39,7 +52,7 @@ async function connect(options: { tracked?: boolean; repository?: boolean; runGi
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Observed git project", root);
   if (tracked) store.updateProject(project.id, { status: "tracked" });
-  const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION, undefined, undefined, runGit);
+  const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
   const client = new Client({ name: "test-client", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -121,34 +134,26 @@ describe("finalize with server-observed Git changes", () => {
   });
 
   it("still finalizes when git fails", async () => {
-    const calls: string[][] = [];
-    const runGit: GitRunner = async (args) => {
-      calls.push(args);
-      throw new Error("git is unavailable");
-    };
-    const { client, store, root } = await connect({ runGit });
+    const reads = stubReads(new Error("git is unavailable"));
+    const { client, store, root } = await connect();
 
     const receipt = await finalize(client, payload(root, "observe-3", ["fresh.ts"]));
 
     expect(receipt.outcome).toBe("finalized");
-    expect(calls.length).toBeGreaterThan(0);
+    expect(reads().length).toBeGreaterThan(0);
     expect(receipt.counts?.serverObservedChanges).toBeUndefined();
     expect(receipt.counts).toMatchObject({ changeStatusMissing: 1 });
     expect(store.getSessionById(receipt.session.id)?.changedFileChanges).toEqual([]);
   });
 
   it("never runs git for an untracked project, a backfill, or a duplicate retry", async () => {
-    const calls: string[][] = [];
-    const runGit: GitRunner = async (args) => {
-      calls.push(args);
-      return "";
-    };
-    const untracked = await connect({ tracked: false, runGit });
+    const reads = stubReads();
+    const untracked = await connect({ tracked: false });
     const skipped = await finalize(untracked.client, payload(untracked.root, "observe-4", ["fresh.ts"]));
     expect(skipped.outcome).toBe("skipped");
-    expect(calls).toHaveLength(0);
+    expect(reads()).toHaveLength(0);
 
-    const tracked = await connect({ runGit });
+    const tracked = await connect();
     await finalize(
       tracked.client,
       payload(tracked.root, "observe-5", ["fresh.ts"], {
@@ -156,22 +161,18 @@ describe("finalize with server-observed Git changes", () => {
         completedAt: "2020-01-01T01:00:00.000Z",
       }),
     );
-    expect(calls).toHaveLength(0);
+    expect(reads()).toHaveLength(0);
 
     await finalize(tracked.client, payload(tracked.root, "observe-6", ["fresh.ts"]));
-    const afterFirst = calls.length;
+    const afterFirst = reads().length;
     expect(afterFirst).toBeGreaterThan(0);
     await finalize(tracked.client, payload(tracked.root, "observe-6", ["fresh.ts"]));
-    expect(calls).toHaveLength(afterFirst);
+    expect(reads()).toHaveLength(afterFirst);
   });
 
   it("compares with the HEAD seen at the start of the segment", async () => {
-    const calls: string[][] = [];
-    const runGit: GitRunner = async (args) => {
-      calls.push(args);
-      return "";
-    };
-    const { client, root } = await connect({ runGit });
+    const reads = stubReads();
+    const { client, root } = await connect();
     const head = git(root, "rev-parse", "HEAD");
     await client.callTool({
       name: "work_read",
@@ -183,8 +184,8 @@ describe("finalize with server-observed Git changes", () => {
 
     await finalize(client, payload(root, "observe-7", ["later.ts"]));
 
-    expect(calls[0]).toContain("--is-ancestor");
-    expect(calls[0]).toContain(head);
+    expect(reads()[0]).toContain("--is-ancestor");
+    expect(reads()[0]).toContain(head);
   });
 
   it("keeps the observed start and HEAD through an in_progress finalize and ends the segment on completion", async () => {
@@ -289,12 +290,8 @@ describe("finalize with server-observed Git changes", () => {
   describe("two start records before either completes", () => {
     async function twoStartRecords() {
       vi.useFakeTimers({ toFake: ["Date"] });
-      const calls: string[][] = [];
-      const runGit: GitRunner = async (args) => {
-        calls.push(args);
-        return "";
-      };
-      const { client, store, root } = await connect({ runGit });
+      const reads = stubReads();
+      const { client, store, root } = await connect();
       const readStatus = () =>
         client.callTool({
           name: "work_read",
@@ -309,9 +306,9 @@ describe("finalize with server-observed Git changes", () => {
         return git(root, "rev-parse", "HEAD");
       };
       const complete = async (key: string, changedFiles: string[]) => {
-        calls.length = 0;
+        gitSpawn.calls.length = 0;
         const receipt = await finalize(client, payload(root, key, changedFiles));
-        return { receipt, ancestorCheck: calls.find((args) => args.includes("--is-ancestor")) };
+        return { receipt, ancestorCheck: reads().find((args) => args.includes("--is-ancestor")) };
       };
       const segmentBaseNotes = (sessionId: string) =>
         (store.getSessionDetail(sessionId)?.events ?? []).filter((event) => event.details?.field === "segmentBase");
