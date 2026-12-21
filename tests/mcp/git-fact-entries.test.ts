@@ -179,3 +179,30 @@ describe("a start record completed at a time the request gave, through a real cl
     expect(FINALIZE_RECEIPT_GUIDE).not.toContain("completedAt given");
   });
 });
+
+// Red team A3 r3 M-A (#706 A3 r5): a `.git` that holds a config, HEAD and a loose ref but no objects, inside a repository.
+// No process reads a loose `.git/HEAD`, so neither repository's HEAD is stored and the receipt says unreadable.
+describe("a folder whose `.git` holds a config, HEAD and a loose ref but no objects, inside a repository", () => {
+  for (const shape of ["loose-ref", "detached-oid"] as const) {
+    it(`${shape}: no HEAD of either repository is stored, and the receipt says unreadable`, async () => {
+      const outer = repo();
+      const child = join(outer, "child");
+      mkdirSync(join(child, ".git", "refs", "heads"), { recursive: true });
+      writeFileSync(join(child, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n");
+      const fake = "1234567890abcdef1234567890abcdef12345678";
+      if (shape === "loose-ref") {
+        writeFileSync(join(child, ".git", "HEAD"), "ref: refs/heads/main\n");
+        writeFileSync(join(child, ".git", "refs", "heads", "main"), `${fake}\n`);
+      } else writeFileSync(join(child, ".git", "HEAD"), `${fake}\n`);
+      writeFileSync(join(outer, "outer-only.txt"), "of the outer repository\n");
+      writeFileSync(join(child, "x.txt"), "child\n");
+      const { db, finalize } = await connect([child]);
+      const receipt = await finalize(child, "nested-fake", { changedFiles: ["x.txt"] });
+      const row = db
+        .prepare("SELECT checkout, commit_sha, git_branch FROM sessions WHERE idempotency_key = 'nested-fake'")
+        .get();
+      expect(receipt).toMatchObject({ outcome: "finalized", gitOmitted: "unreadable" });
+      expect(row).toMatchObject({ checkout: null, commit_sha: null, git_branch: null });
+    });
+  }
+});
