@@ -206,6 +206,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (68, 'session-checkout', 'fixture')",
   ).run();
+  // Migration 69 adds `work_events.origin`, a table these partial fixtures lack; the origin tests cover it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (69, 'work-event-origin', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

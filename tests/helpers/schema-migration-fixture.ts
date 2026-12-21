@@ -99,6 +99,12 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 69) {
+    // The column is its own CHECK's only name, so it can be dropped without touching a trigger.
+    db.exec("ALTER TABLE work_events DROP COLUMN origin");
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   const sql = schemaMigrationSql(version, db);
   if (!sql) throw new RangeError(`Unknown schema migration: ${version}`);
   if (version === 56) {

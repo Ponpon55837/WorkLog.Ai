@@ -425,6 +425,7 @@ import {
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote, type SegmentBase } from "./segment-base.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { locate, type CheckoutLocation } from "./checkout-location.js";
+import { deleteEventsExceptServerFacts, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL, SESSION_BY_KEY } from "./query/single-candidate.js";
@@ -2644,14 +2645,8 @@ export class WorkIntelligenceStore {
           // Where the work began is said once and kept: completing the record does not rewrite it.
           START_SOURCE_FIELD,
         ];
-        this.db
-          .prepare(
-            keptEventFields.length > 0
-              ? `DELETE FROM work_events WHERE session_id = ?
-                 AND NOT COALESCE(json_valid(details_json) AND json_extract(details_json, '$.field') IN (SELECT value FROM json_each(?)), 0)`
-              : "DELETE FROM work_events WHERE session_id = ?",
-          )
-          .run(...(keptEventFields.length > 0 ? [sessionId, JSON.stringify(keptEventFields)] : [sessionId]));
+        // Only a fact the server wrote is kept: an event of the same field that an Agent sent is replaced like the rest.
+        deleteEventsExceptServerFacts(this.db, sessionId, keptEventFields);
         if (sanitizedVerification && !sameVerification(rewritten.verification, sanitizedVerification.value)) {
           this.sessionRecords.insertVerificationUpdate(
             sessionId,
@@ -2722,7 +2717,7 @@ export class WorkIntelligenceStore {
         effectiveStart?.source === "server_observed" && observedCandidate?.at === effectiveStart.value
           ? [
               ...events,
-              {
+              serverFact({
                 type: "note" as const,
                 summary:
                   observedCandidate.tool === "start_record"
@@ -2730,11 +2725,14 @@ export class WorkIntelligenceStore {
                     : `開始時間取自 MCP 伺服器觀察：上次保存後此連線第一次呼叫 ${observedCandidate.tool} 的時間（Agent 未回報 startedAt）。`,
                 details: { field: "startedAt", source: "server_observed", tool: observedCandidate.tool },
                 occurredAt: observedCandidate.at,
-              },
+              }),
             ]
           : events;
       const observedEvents = observedApplication
-        ? [...startedAtEvents, { type: "note" as const, ...observedChangedFileChangesNote(observedApplication) }]
+        ? [
+            ...startedAtEvents,
+            serverFact({ type: "note" as const, ...observedChangedFileChangesNote(observedApplication) }),
+          ]
         : startedAtEvents;
       const startFingerprint =
         startRecordInput && !preservesStartFingerprint
@@ -2764,21 +2762,8 @@ export class WorkIntelligenceStore {
             ]
           : []),
       ];
-      for (const event of storedEvents) {
-        this.db
-          .prepare(
-            `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at)
-             VALUES (@id, @sessionId, @type, @summary, @details, @occurredAt)`,
-          )
-          .run({
-            id: randomUUID(),
-            sessionId,
-            type: event.type,
-            summary: event.summary,
-            details: event.details ? JSON.stringify(event.details) : null,
-            occurredAt: event.occurredAt ?? completedAt,
-          });
-      }
+      // An Agent's events and the server's facts are written by one function, which marks a fact as the server's.
+      for (const event of storedEvents) insertEvent(this.db, sessionId, event, completedAt);
 
       if (capturedHandoff && sanitizedHandoff) {
         if (rewritten) {

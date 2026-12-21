@@ -28,10 +28,10 @@ function schema67(): DatabaseSync {
   db.exec(DATABASE_SCHEMA);
   db.exec(`CREATE TABLE schema_migrations (
     version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL
-  ); INSERT INTO schema_migrations VALUES (68, 'held back', '')`);
+  ); INSERT INTO schema_migrations VALUES (68, 'held back', ''), (69, 'held back too', '')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
-  db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
+  db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
   return db;
 }
 

@@ -46,6 +46,23 @@ export type EventRow = {
   occurred_at: string;
 };
 
+const EVENT_COLUMNS = [
+  "id",
+  "session_id",
+  "type",
+  "summary",
+  "details_json",
+  "occurred_at",
+] as const satisfies readonly (keyof EventRow)[];
+
+/**
+ * The select list of an event read: the columns of `EventRow`. `work_events.origin` (a server mark, never exported) is
+ * not one of them, so a read of the events pays nothing for it (`SELECT e.*` would read it for every row).
+ */
+export function eventColumns(alias: string): string {
+  return EVENT_COLUMNS.map((column) => `${alias}.${column}`).join(", ");
+}
+
 export type SnapshotRow = {
   id: string;
   session_id: string;

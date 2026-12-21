@@ -108,7 +108,7 @@
   },
   "packages/storage/src/query/session-parts.ts": {
     "selectStar": {
-      "count": 7,
+      "count": 6,
       "reason": "children of one Session read by session_id through their Session index, shared by the Session record and the Agent read (Knowledge rows name their columns since #659 U1)"
     }
   },
@@ -120,7 +120,7 @@
   },
   "packages/storage/src/report-service.ts": {
     "selectStar": {
-      "count": 2,
+      "count": 1,
       "reason": "Evidence rows of one frozen report source set"
     },
     "windows": {
@@ -131,7 +131,7 @@
   },
   "packages/storage/src/report-source-evidence.ts": {
     "selectStar": {
-      "count": 2,
+      "count": 1,
       "reason": "Evidence rows of one frozen report source set"
     }
   },

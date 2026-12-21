@@ -31,7 +31,9 @@ function schema66(): DatabaseSync {
   ); INSERT INTO schema_migrations VALUES (67, 'held back', '');
   -- Migration 68 adds a business column to \`sessions\` and generates its guard again; it is marked applied so that this
   -- file keeps testing 67 alone (68 has its own test, checkout-migration.test.ts, on a real 67).
-  INSERT INTO schema_migrations VALUES (68, 'session-checkout', 'fixture')`);
+  INSERT INTO schema_migrations VALUES (68, 'session-checkout', 'fixture');
+  -- Migration 69 adds a column to \`work_events\`, which this file does not test either.
+  INSERT INTO schema_migrations VALUES (69, 'work-event-origin', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");

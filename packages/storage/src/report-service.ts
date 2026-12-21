@@ -49,6 +49,7 @@ import {
   type ReportEventRow,
   type ReportTimelineRow,
 } from "./report-utils.js";
+import { eventColumns } from "./session-record-codecs.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import {
@@ -766,7 +767,7 @@ export class ReportReadService {
 
     return this.db
       .prepare(
-        `SELECT e.*, s.project_id
+        `SELECT ${eventColumns("e")}, s.project_id
          FROM ${SESSION_EVENTS_FROM}
          WHERE ${TRACKED_PROJECT_SQL("s")}
          ORDER BY e.occurred_at ASC, e.id ASC`,

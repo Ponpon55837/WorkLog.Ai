@@ -1,5 +1,5 @@
 import { throughIndex } from "../database-schema.js";
-import { knowledgeColumns } from "../session-record-codecs.js";
+import { eventColumns, knowledgeColumns } from "../session-record-codecs.js";
 import { PROJECT_NAME_SQL } from "./single-candidate.js";
 
 /**
@@ -8,7 +8,7 @@ import { PROJECT_NAME_SQL } from "./single-candidate.js";
  * small (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 export const SESSION_PART_SQL = {
-  events: `SELECT e.* FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = ? ORDER BY e.occurred_at ASC`,
+  events: `SELECT ${eventColumns("e")} FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = ? ORDER BY e.occurred_at ASC`,
   rawSnapshots: `SELECT r.* FROM ${throughIndex("idx_snapshots_session_captured", "r")}
     WHERE r.session_id = ? ORDER BY r.captured_at ASC`,
   evidence: `SELECT e.* FROM ${throughIndex("idx_evidence_session_captured", "e")}

@@ -81,6 +81,14 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "fixture": "99dd5a3ee9f9b750ab95ad1a018daaab",
+        "sessions": 5000
+      },
+      "issue": "#706",
+      "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
     }
   ],
   "getContext (large report source request)": [
@@ -456,6 +464,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "12ce1cdff55bc5b33d3eadd1d58c3b88"
+      },
+      "issue": "#706",
+      "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
     }
   ],
   "exportReportPresentation (snapshot and Markdown)": [
@@ -594,6 +609,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "result": "513ddab0bb65f94a3d780c549b3dd18c"
+      },
+      "issue": "#706",
+      "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
     }
   ],
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": [
@@ -792,6 +814,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "result": "ba5ba2f3f861a3027722eaed321a3d7c"
+      },
+      "issue": "#706",
+      "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
     }
   ],
   "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": [
@@ -860,6 +889,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "result": "6ad1d41d01a83d716784a5a0c841e25e"
+      },
+      "issue": "#706",
+      "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
     }
   ],
   "getSessionProjection (completion, 200 nodes omitted)": [
@@ -928,6 +964,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "result": "9973102feb8313370f01caf553a7fdfd"
+      },
+      "issue": "#706",
+      "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
     }
   ],
   "getSessionProjection (handoff, 200 nodes omitted)": [
@@ -996,6 +1039,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "result": "54d6726ec3d2072c24835dcdfada8c79"
+      },
+      "issue": "#706",
+      "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
     }
   ],
   "getSessionProjection (selected native source)": [
@@ -1064,6 +1114,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "result": "14db2858c373271c5d40391e7b6f840e"
+      },
+      "issue": "#706",
+      "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
     }
   ],
   "listSessionsPage (default)": [
@@ -3534,6 +3591,15 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "rows": 32771,
+        "bytes": 2362925,
+        "vmSteps": 3450107
+      },
+      "issue": "#706",
+      "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
     }
   ],
   "searchKnowledge (staleness)": [

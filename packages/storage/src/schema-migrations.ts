@@ -2165,6 +2165,20 @@ const MIGRATIONS: SchemaMigration[] = [
         UPDATE projects SET follow_worktrees = 0 WHERE id = NEW.id;
       END;`,
   },
+  {
+    version: 69,
+    name: "work-event-origin",
+    // Who wrote a work event (#706 A3 r3, M-3): `work_events.origin` is NULL (an Agent's event, an event of an older
+    // version, an imported one: said by someone, vouched for by nothing) or `'server'` (written by the one function that
+    // writes the server's own facts: where a start record began, its baseline fingerprint, the HEAD it lent). A rule
+    // that reads or keeps such a fact reads the origin, not a key of the event's details, which any writer can fill.
+    // Existing rows keep NULL and no value is rewritten, so every older fact stays what it was: said, not vouched for;
+    // a start record that is still open at the upgrade finishes without the base and the fingerprint it had lent.
+    //
+    // The column is local: an export does not carry it and an import does not write it, so an imported event is never
+    // trusted as one this database wrote (core/project-data-columns.ts).
+    sql: `ALTER TABLE work_events ADD COLUMN origin TEXT CHECK (origin IS NULL OR origin = 'server');`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

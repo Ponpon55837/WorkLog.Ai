@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ReportEvidence, ReportEvidenceKind, ReportSource, WorkSessionRecord } from "@work-intelligence/core";
+import { eventColumns } from "./session-record-codecs.js";
 import { verificationStatusLabel, type ReportEventRow } from "./report-utils.js";
 import {
   byIdList,
@@ -34,7 +35,7 @@ function getSourceReportEvidence(db: DatabaseSync, sessions: WorkSessionRecord[]
   const snapshotsBySession = new Map(snapshots.map((row) => [row.session_id, row]));
   const events = db
     .prepare(
-      `SELECT e.*, s.project_id FROM ${SESSION_EVENTS_FROM}
+      `SELECT ${eventColumns("e")}, s.project_id FROM ${SESSION_EVENTS_FROM}
     WHERE ${TRACKED_PROJECT_SQL("s")} AND e.type IN ('verification', 'note', 'closing')
     ORDER BY e.occurred_at ASC, e.id ASC`,
     )

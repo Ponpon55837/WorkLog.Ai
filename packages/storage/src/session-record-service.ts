@@ -45,6 +45,7 @@ import type {
 import { deleteBaselineFingerprint } from "./baseline-reattribution.js";
 import { readSessionLinks } from "./session-links.js";
 import { deleteSegmentBase } from "./segment-base.js";
+import { insertEvent, serverFact } from "./server-facts.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import {
   normalizeChangedFileChanges,
@@ -626,16 +627,13 @@ export class SessionRecordService {
           demotes: demotes ? 1 : 0,
         });
       if (demotes) {
-        this.db
-          .prepare(
-            `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at)
-             VALUES (?, ?, 'note', ?, ?, ?)`,
-          )
-          .run(
-            randomUUID(),
-            input.sessionId,
-            "Git 資訊被後續的更正取代；原本伺服器觀察到的值保留在此事件，這筆記錄的 Git 資訊改為自述。",
-            JSON.stringify({
+        insertEvent(
+          this.db,
+          input.sessionId,
+          serverFact({
+            type: "note",
+            summary: "Git 資訊被後續的更正取代；原本伺服器觀察到的值保留在此事件，這筆記錄的 Git 資訊改為自述。",
+            details: {
               field: "git",
               observed: {
                 checkout: held.checkout,
@@ -643,9 +641,11 @@ export class SessionRecordService {
                 branch: held.git_branch,
               },
               claimed: { commitSha: sentCommit ?? null, branch: input.git?.branch ?? null },
-            }),
-            updatedAt,
-          );
+            },
+            occurredAt: updatedAt,
+          }),
+          updatedAt,
+        );
       }
       if (verificationWrite?.previous?.status === "in_progress" && verificationWrite.next.status !== "in_progress") {
         deleteBaselineFingerprint(this.db, input.sessionId);
@@ -656,42 +656,40 @@ export class SessionRecordService {
       }
       if (nextCompletedAt !== current.completedAt) {
         this.db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run(nextCompletedAt, input.sessionId);
-        this.db
-          .prepare(
-            `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at)
-             VALUES (?, ?, 'note', ?, ?, ?)`,
-          )
-          .run(
-            randomUUID(),
-            input.sessionId,
-            completedAtFromServerClock
+        insertEvent(
+          this.db,
+          input.sessionId,
+          serverFact({
+            type: "note",
+            summary: completedAtFromServerClock
               ? `完成時間由 ${current.completedAt} 更新為 ${nextCompletedAt}（伺服器時間，工作延續）。`
               : `完成時間由 ${current.completedAt} 更正為 ${nextCompletedAt}。`,
-            JSON.stringify({
+            details: {
               field: "completedAt",
               previous: current.completedAt,
               next: nextCompletedAt,
               ...(completedAtFromServerClock ? { source: "server_clock" } : {}),
-            }),
-            updatedAt,
-          );
+            },
+            occurredAt: updatedAt,
+          }),
+          updatedAt,
+        );
       }
       if (nextStartedAt !== undefined && nextStartedAt !== current.startedAt) {
         this.db.prepare("UPDATE sessions SET started_at = ? WHERE id = ?").run(nextStartedAt, input.sessionId);
-        this.db
-          .prepare(
-            `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at)
-             VALUES (?, ?, 'note', ?, ?, ?)`,
-          )
-          .run(
-            randomUUID(),
-            input.sessionId,
-            current.startedAt
+        insertEvent(
+          this.db,
+          input.sessionId,
+          serverFact({
+            type: "note",
+            summary: current.startedAt
               ? `開始時間由 ${current.startedAt} 更正為 ${nextStartedAt}。`
               : `補上開始時間 ${nextStartedAt}。`,
-            JSON.stringify({ field: "startedAt", previous: current.startedAt ?? null, next: nextStartedAt }),
-            updatedAt,
-          );
+            details: { field: "startedAt", previous: current.startedAt ?? null, next: nextStartedAt },
+            occurredAt: updatedAt,
+          }),
+          updatedAt,
+        );
       }
       const feedback = this.dependencies.applyKnowledgeFeedback(project.id, input.sessionId, nextCompletedAt, input);
       const contentChanged =
@@ -942,12 +940,17 @@ export class SessionRecordService {
       this.db
         .prepare("UPDATE sessions SET title = ?, redaction_count = redaction_count + ? WHERE id = ?")
         .run(title, redactions.total, sessionId);
-      this.db
-        .prepare(
-          `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at)
-           VALUES (?, ?, 'note', ?, ?, ?)`,
-        )
-        .run(randomUUID(), sessionId, "標題已更新。", JSON.stringify(eventDetails.value), updatedAt);
+      insertEvent(
+        this.db,
+        sessionId,
+        serverFact({
+          type: "note",
+          summary: "標題已更新。",
+          details: eventDetails.value as Record<string, unknown>,
+          occurredAt: updatedAt,
+        }),
+        updatedAt,
+      );
       this.touchSession(sessionId, updatedAt, { content: true });
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
     }

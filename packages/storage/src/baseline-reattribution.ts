@@ -5,6 +5,7 @@ import {
   type BaselineFingerprint,
   type BaselineFingerprintPath,
 } from "./baseline-fingerprint.js";
+import { deleteServerFact, readServerFact, serverFact, type ServerFact } from "./server-facts.js";
 import { changedFileIdentity } from "./session-record-codecs.js";
 
 type BaselineSlots = "index" | "worktree" | "both";
@@ -18,13 +19,6 @@ type ReattributedBaselinePath = {
 export type BaselineReattribution = {
   reattributed: Map<string, ReattributedBaselinePath>;
   vetoed: string[];
-};
-
-export type BaselineEvent = {
-  type: "note";
-  summary: string;
-  details: Record<string, unknown>;
-  occurredAt?: string;
 };
 
 export const BASELINE_FINGERPRINT_FIELD = "baselineFingerprint";
@@ -67,31 +61,15 @@ export function sanitizeBaselineFingerprint(
 }
 
 export function readBaselineFingerprint(db: DatabaseSync, sessionId: string): BaselineFingerprint | undefined {
-  const rows = db
-    .prepare(
-      `SELECT details_json FROM work_events
-       WHERE session_id = ? AND json_valid(details_json) AND json_extract(details_json, '$.field') = ?
-       ORDER BY occurred_at ASC LIMIT 1`,
-    )
-    .all(sessionId, BASELINE_FINGERPRINT_FIELD) as Array<{ details_json: string }>;
-  const [row] = rows;
-  if (!row) return undefined;
-  try {
-    return sanitizeBaselineFingerprint(JSON.parse(row.details_json));
-  } catch {
-    return undefined;
-  }
+  return sanitizeBaselineFingerprint(readServerFact(db, sessionId, BASELINE_FINGERPRINT_FIELD));
 }
 
 export function deleteBaselineFingerprint(db: DatabaseSync, sessionId: string): void {
-  db.prepare(
-    `DELETE FROM work_events
-     WHERE session_id = ? AND json_valid(details_json) AND json_extract(details_json, '$.field') = ?`,
-  ).run(sessionId, BASELINE_FINGERPRINT_FIELD);
+  deleteServerFact(db, sessionId, BASELINE_FINGERPRINT_FIELD);
 }
 
-export function baselineFingerprintNote(fingerprint: BaselineFingerprint): BaselineEvent {
-  return {
+export function baselineFingerprintNote(fingerprint: BaselineFingerprint): ServerFact {
+  return serverFact({
     type: "note",
     summary: `已記錄工作開始時的基準檔案狀態（${fingerprint.paths.length} 個路徑）；完成時移除。`,
     details: {
@@ -102,12 +80,12 @@ export function baselineFingerprintNote(fingerprint: BaselineFingerprint): Basel
       paths: fingerprint.paths,
     },
     occurredAt: fingerprint.capturedAt,
-  };
+  });
 }
 
-export function baselineOutcomeNote(reattribution: BaselineReattribution, excludedCount: number): BaselineEvent {
+export function baselineOutcomeNote(reattribution: BaselineReattribution, excludedCount: number): ServerFact {
   const reattributed = [...reattribution.reattributed.values()];
-  return {
+  return serverFact({
     type: "note",
     summary: `基準檔案：${reattributed.length} 個因本次重新修改而保留，${excludedCount} 個排除${
       reattribution.vetoed.length > 0 ? `，${reattribution.vetoed.length} 個因同時段其他 Session 也列出而排除` : ""
@@ -121,7 +99,7 @@ export function baselineOutcomeNote(reattribution: BaselineReattribution, exclud
         ? { vetoed: reattribution.vetoed.map((path) => ({ path, reason: "concurrent_session" })) }
         : {}),
     },
-  };
+  });
 }
 
 function changedSlots(start: BaselineFingerprintPath, current: BaselineFingerprintPath): BaselineSlots | undefined {
