@@ -70,15 +70,16 @@ describe("a read of sessions.checkout", () => {
     expect(JSON.stringify(record("none"))).not.toContain("unknown");
   });
 
-  it("is in the list and leaves the export as the stored column", () => {
+  it("is in the list and is not in the export (it is this computer's own, #706 A3 r4 F2)", () => {
     const { store, ids } = world();
     const listed = new Map(store.listSessions({}).map((session) => [session.id, session]));
     expect("checkout" in listed.get(ids.get("none")!)!).toBe(false);
     expect(listed.get(ids.get("main")!)!.checkout).toBe("main");
     const projectId = [...listed.values()][0]!.projectId;
     const exported = store.exportProjectData({ type: "project", projectId }).tables.sessions;
-    // The export is the stored data: every row says its column, NULL included.
-    expect(exported.map((row) => String(row.checkout)).sort()).toEqual(["linked:feature-x", "main", "null"]);
+    // The export carries the commit and the branch, never where this computer saw them.
+    expect(exported).toHaveLength(3);
+    for (const row of exported) expect(row).not.toHaveProperty("checkout");
   });
 
   it("is in the selected Git of work_get_session, absent for a record without a source", () => {

@@ -34,37 +34,26 @@ describe("the import disposition of Git facts", () => {
   const row = (commit_sha: unknown, git_branch: unknown, checkout: unknown) =>
     ({ id: "s", commit_sha, git_branch, checkout }) as never;
 
-  it("keeps a source beside a complete id (lower-cased) or none, and drops everything else to NULL", () => {
-    expect(importedGitFacts("sessions", row(OID.toUpperCase(), "main", "main"))).toMatchObject({
-      commit_sha: OID,
-      checkout: "main",
-    });
-    expect(importedGitFacts("sessions", row(OID64, "main", "linked:wt"))).toMatchObject({ checkout: "linked:wt" });
-    expect(importedGitFacts("sessions", row(null, null, "main"))).toMatchObject({ checkout: "main" });
-    // A source beside an abbreviation would fail the column CHECK and so the whole file: it becomes a claim instead.
-    expect(importedGitFacts("sessions", row("abc1234", "main", "main"))).toMatchObject({
-      commit_sha: "abc1234",
-      checkout: null,
-    });
-    for (const bad of ["MAIN", "linked:", "linked:a/b", "linked:a\\b", "linked:.", "linked:..", "elsewhere", "", 7]) {
-      expect(importedGitFacts("sessions", row(OID, "main", bad)), String(bad)).toMatchObject({ checkout: null });
-    }
-    // 255 characters is a name, 256 is not (the folder name limit of a worktree).
-    expect(importedGitFacts("sessions", row(OID, "main", `linked:${"n".repeat(255)}`))).toMatchObject({
-      checkout: `linked:${"n".repeat(255)}`,
-    });
-    expect(importedGitFacts("sessions", row(OID, "main", `linked:${"n".repeat(256)}`))).toMatchObject({
-      checkout: null,
-    });
+  it("keeps a complete id (lower-cased) or an abbreviation of 7 or more digits, and drops everything else to NULL", () => {
+    expect(importedGitFacts("sessions", row(OID.toUpperCase(), "main", null))).toMatchObject({ commit_sha: OID });
+    expect(importedGitFacts("sessions", row(OID64, "main", null))).toMatchObject({ commit_sha: OID64 });
+    expect(importedGitFacts("sessions", row("ABC1234", "main", null))).toMatchObject({ commit_sha: "abc1234" });
+    expect(importedGitFacts("sessions", row("Not-A-Sha", "main", null))).toMatchObject({ commit_sha: null });
+    expect(importedGitFacts("sessions", row(OID, ".invalid", null))).toMatchObject({ git_branch: null });
   });
 
-  it("returns a row of an older file, which has no checkout, as it is", () => {
+  it("does not read checkout: where a commit was seen is what this machine saw, a file cannot say it (#706 A3 r4 F2)", () => {
+    // The unit leaves the key alone; what is stored is decided by the columns the import writes (see below).
     const older = { id: "s", commit_sha: OID, git_branch: "main" } as never;
     expect(importedGitFacts("sessions", older)).toBe(older);
+    expect(importedGitFacts("sessions", row(OID, "main", "main"))).toMatchObject({
+      commit_sha: OID,
+      git_branch: "main",
+    });
   });
 });
 
-describe("importing a file with the column", () => {
+describe("importing a file", () => {
   function exported() {
     const source = fixture("source");
     const made = source.store.finalizeSession({
@@ -79,15 +68,20 @@ describe("importing a file with the column", () => {
     const bundle = source.store.exportProjectData({ type: "project", projectId: source.project.id });
     return { source, bundle, id: made.session.id };
   }
+  const storedOf = (store: WorkIntelligenceStore, id: string) =>
+    handle(store).prepare("SELECT commit_sha, git_branch, checkout FROM sessions WHERE id = ?").get(id) as
+      { commit_sha: string | null; git_branch: string | null; checkout: string | null } | undefined;
+  const LATER = "2999-01-01T00:00:00.000Z";
 
-  it("exports checkout and never exports follow_worktrees", () => {
+  it("never exports checkout or follow_worktrees", () => {
     const { source, bundle } = exported();
-    expect(bundle.tables.sessions[0]).toMatchObject({ checkout: "main", commit_sha: OID });
+    expect(bundle.tables.sessions[0]).toMatchObject({ commit_sha: OID, git_branch: "main" });
+    expect(bundle.tables.sessions[0]).not.toHaveProperty("checkout");
     expect(JSON.stringify(bundle)).not.toContain("follow_worktrees");
     expect(source.store.getSessionById(bundle.tables.sessions[0]!.id as string)).toMatchObject({ checkout: "main" });
   });
 
-  it("stores each disposition, never refuses the file, and leaves a project's grant as the machine had it", () => {
+  it("reads a file that carries checkout without refusing it and never stores the value", () => {
     const { source, bundle, id } = exported();
     const template = bundle.tables.sessions[0]!;
     const variants: Array<[string, Record<string, unknown>]> = [
@@ -100,6 +94,7 @@ describe("importing a file with the column", () => {
     ];
     bundle.tables.sessions = variants.map(([name, change], index) => ({
       ...template,
+      checkout: "main",
       ...change,
       id: index === 0 ? id : `imported-${name}`,
       idempotency_key: `import-${name}`,
@@ -119,17 +114,57 @@ describe("importing a file with the column", () => {
         }>
       ).map((entry) => [entry.id, entry]),
     );
-    expect(stored.get(id)).toMatchObject({ commit_sha: OID, checkout: "main" });
+    expect(stored.get(id)).toMatchObject({ commit_sha: OID, checkout: null });
     expect(stored.get("imported-abbrev-with-source")).toMatchObject({ commit_sha: "abc1234", checkout: null });
     expect(stored.get("imported-bad-source")).toMatchObject({ commit_sha: OID, checkout: null });
     expect(stored.get("imported-bad-commit")).toMatchObject({ commit_sha: null, checkout: null });
     expect(stored.get("imported-bad-branch")).toMatchObject({ git_branch: null });
-    expect(stored.get("imported-upper-oid")).toMatchObject({ commit_sha: OID, checkout: "main" });
+    expect(stored.get("imported-upper-oid")).toMatchObject({ commit_sha: OID, checkout: null });
     // The project row came from the file and does not carry the grant: the machine's own value stays. Read by id: the
     // stored root is the real path, which differs from the temporary path on Windows (8.3 short names).
     const follow = handle(target.store)
       .prepare("SELECT follow_worktrees AS f FROM projects WHERE id = ?")
       .get(target.project.id) as { f: number } | undefined;
     expect(follow?.f).toBe(1);
+  });
+
+  describe("a newer row that updates a Session this machine observed (#706 A3 r4: F2)", () => {
+    /** The Session is on the target with `checkout = main`; the file then replaces it with `change`. */
+    function updated(change: Record<string, unknown>) {
+      const { source, bundle, id } = exported();
+      const target = fixture("update");
+      const remap = [{ from: source.root, to: target.root }];
+      target.store.importProjectData({ bundle, remap, strategy: "newer-wins" } as never);
+      handle(target.store).prepare("UPDATE sessions SET checkout = 'main' WHERE id = ?").run(id);
+      expect(storedOf(target.store, id)).toMatchObject({ commit_sha: OID, git_branch: "main", checkout: "main" });
+      const row = { ...bundle.tables.sessions[0]!, updated_at: LATER, content_updated_at: LATER, ...change };
+      target.store.importProjectData({
+        bundle: { ...bundle, tables: { ...bundle.tables, sessions: [row] } },
+        remap,
+        strategy: "newer-wins",
+      } as never);
+      return storedOf(target.store, id);
+    }
+
+    it("clears the source when the file replaces the commit", () => {
+      expect(updated({ commit_sha: "f".repeat(40) })).toMatchObject({ commit_sha: "f".repeat(40), checkout: null });
+    });
+
+    it("clears the source when the file replaces only the branch", () => {
+      expect(updated({ git_branch: "release" })).toMatchObject({
+        commit_sha: OID,
+        git_branch: "release",
+        checkout: null,
+      });
+    });
+
+    it("clears the source when the file drops the commit", () => {
+      expect(updated({ commit_sha: null, git_branch: null })).toMatchObject({ commit_sha: null, checkout: null });
+    });
+
+    it("keeps the source when the file leaves the commit and the branch as they are", () => {
+      const stored = updated({ title: "Another title" });
+      expect(stored).toMatchObject({ commit_sha: OID, git_branch: "main", checkout: "main" });
+    });
   });
 });

@@ -14,7 +14,6 @@ import {
 import {
   isCommitPrefix,
   isFullOid,
-  isWorktreeName,
   isValidBranchName,
   MAX_PROJECT_DATA_VALUE_LENGTH,
   projectDataValueTooLongMessage,
@@ -170,10 +169,10 @@ function compactStoredLists(table: ProjectDataTable, row: ProjectDataRow): Proje
  * writer. The file is not trusted to have been written by this product: a complete commit id and a
  * prefix of at least 7 digits (which older versions stored as sent, kept as the claim it was) are stored in lower case, the
  * one spelling every filter looks for; any other `commit_sha`
- * is stored as NULL. A `git_branch` Git would not take is NULL. `checkout` is kept only as `main` or `linked:` and a
- * worktree name, and only beside a complete commit id or none as the file wrote it (the column's CHECK refuses any other row, and a refused
- * row would fail the whole file); otherwise it is NULL, which makes the commit the claim it is. A value the rule drops
- * does not refuse the file, which is otherwise whole. Other tables and rows without these columns are returned as they
+ * is stored as NULL. A `git_branch` Git would not take is NULL. `checkout` is not read: where a commit was observed is
+ * this machine's own knowledge (a file only says what another machine saw), so an import never writes it, and an update
+ * clears it when the file replaces the commit or the branch. A value the rule drops does not refuse the file, which is
+ * otherwise whole. Other tables and rows without these columns are returned as they
  * are.
  *
  * @internal test-only (the import paths call it through `importedRow`)
@@ -194,21 +193,11 @@ export function importedGitFacts(table: ProjectDataTable, row: ProjectDataRow): 
     branch === undefined || branch === null || (typeof branch === "string" && isValidBranchName(branch))
       ? branch
       : null;
-  const checkout = row.checkout;
-  const checkoutKept =
-    checkout === undefined || checkout === null
-      ? checkout
-      : typeof checkout === "string" &&
-          (checkout === "main" || (checkout.startsWith("linked:") && isWorktreeName(checkout.slice(7)))) &&
-          (commit === undefined || commit === null || (typeof commit === "string" && isFullOid(commit)))
-        ? checkout
-        : null;
-  if (commitKept === commit && branchKept === branch && checkoutKept === checkout) return row;
+  if (commitKept === commit && branchKept === branch) return row;
   return {
     ...row,
     ...(commitKept === undefined ? {} : { commit_sha: commitKept }),
     ...(branchKept === undefined ? {} : { git_branch: branchKept }),
-    ...(checkoutKept === undefined ? {} : { checkout: checkoutKept }),
   };
 }
 

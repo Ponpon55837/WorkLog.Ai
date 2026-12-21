@@ -20,7 +20,6 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "created_at",
     "commit_sha",
     "git_branch",
-    "checkout",
     "changed_files_json",
     "changed_files_provenance_json",
     "changed_file_changes_json",
@@ -396,7 +395,10 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   // Who wrote an event belongs to this database: an export does not carry it and an import never writes it, so an
   // imported event gets the column default (a record nobody can vouch for), never `server`.
   work_events: ["origin"],
-  sessions: ["change_seq", "receipt_revision", "walk_seq"],
+  // Where this machine saw the commit and branch (`main`, `linked:<name>`): a file from another machine cannot say it, and the
+  // import clears it when the file replaces the commit or the branch (`UPDATE` in `importProjectData`). Older files that
+  // carry the column are read and the value is dropped (`PROJECT_DATA_LEGACY_COLUMNS`).
+  sessions: ["change_seq", "checkout", "receipt_revision", "walk_seq"],
   knowledge: ["change_seq", "walk_seq"],
   evidence: ["walk_seq"],
   session_links: ["walk_seq"],

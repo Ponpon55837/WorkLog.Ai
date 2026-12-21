@@ -3134,8 +3134,23 @@ function updatableColumns(table: ProjectDataTable): string[] {
   );
 }
 
+/**
+ * `sessions.checkout` is where this machine saw the commit and the branch, so it stays only while the file leaves both as
+ * they are: `checkout' = checkout if commit' = commit and branch' = branch, else NULL`. One expression in the same
+ * `UPDATE` (it reads the row as it was), O(1) per row, no read of the row first.
+ */
+const CHECKOUT_KEPT_ASSIGNMENT = "checkout = CASE WHEN commit_sha IS ? AND git_branch IS ? THEN checkout ELSE NULL END";
+
 function updateRow(table: ProjectDataTable, row: ProjectDataRow, statement: InsertStatement): void {
-  statement.run(...rowValues(table, hydrateRow(row), updatableColumns(table)), String(row.id));
+  const full = hydrateRow(row);
+  const checkoutGuards =
+    table === "sessions"
+      ? [
+          projectDataColumnValue(table, full, "commit_sha") ?? null,
+          projectDataColumnValue(table, full, "git_branch") ?? null,
+        ]
+      : [];
+  statement.run(...rowValues(table, full, updatableColumns(table)), ...checkoutGuards, String(row.id));
 }
 
 /** Two steps, so no step reuses a number still in use. */
@@ -3269,7 +3284,10 @@ export class ProjectDataTransferService {
           } else if (entry.disposition === "update") {
             let statement = updateStatements.get(table);
             if (!statement) {
-              const assignments = updatableColumns(table).map((column) => `${column} = ?`);
+              const assignments = [
+                ...updatableColumns(table).map((column) => `${column} = ?`),
+                ...(table === "sessions" ? [CHECKOUT_KEPT_ASSIGNMENT] : []),
+              ];
               statement = this.db.prepare(`UPDATE ${table} SET ${assignments.join(", ")} WHERE id = ?`);
               updateStatements.set(table, statement);
             }

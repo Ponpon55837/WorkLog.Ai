@@ -2591,8 +2591,6 @@ export const projectDataColumnDefaults: Partial<
     agent_client: null,
     agent_model: null,
     content_updated_at: null,
-    // A file from before the column holds no source: its commit stays the claim it was.
-    checkout: null,
   },
   // Rows reviewed before Agent review existed carry no attribution and read as reviewed by the user.
   session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null, retired_at: null },
@@ -2662,6 +2660,8 @@ export type ProjectDataRowChecker = (
  */
 export const PROJECT_DATA_LEGACY_COLUMNS: Partial<Record<(typeof PROJECT_DATA_TABLES)[number], readonly string[]>> = {
   report_summaries: ["is_current"],
+  // 1.8 files before the source became this machine's own (#706 A3 r4): read, never stored.
+  sessions: ["checkout"],
 };
 
 // The stored-time columns in the order of the lists that declare them; a group's place is its column's place, so the
