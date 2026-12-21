@@ -75,10 +75,18 @@ case "$(basename "$f")" in
   prompt-research-*inventory*|prompt-research-*exits*|prompt-research-*writes*)
     wi_ok || { echo "擋（連貫 1）：盤點任務書要引用 WI 查詢輸出 S/wi-q/*.out（先用 wi-send.sh 跑 work_get_context）"; fail=1; }
     prior_ok || { echo "擋（連貫 2）：盤點任務書要引用一份存在的前例研究 redesign/research-*.md"; fail=1; } ;;
+  # v11（12-20）：關鍵字猜測漏掉了 A（守全部 Git 入口，卻沒寫「所有出口」等字）。改成明示聲明：
+  # 實作與顧問任務書都要寫「不變式範圍：全部（…）」或「不變式範圍：單點（理由）」。
+  # WI 查詢每份都要（使用者的每 issue 規則：先查 WI）；「全部」再要前例與盤點；聲明「單點」卻命中關鍵字也擋。
   prompt-impl-*|prompt-adv-*)
-    if allx; then
-      wi_ok || { echo "擋（連貫 1）：守「全部…」的任務書要引用 WI 查詢輸出 S/wi-q/*.out"; fail=1; }
-      inv_ok || { echo "擋（連貫 3）：守「全部…」的任務書要先派盤點研究（redesign/research-*-inventory|exits|writes.md）並引用"; fail=1; }
+    scope=$(grep -oE "不變式範圍：(全部|單點)" "$f" | head -1)
+    [ -n "$scope" ] || { echo "缺：「不變式範圍：全部（守的是哪一類的全部）」或「不變式範圍：單點（理由）」"; fail=1; }
+    if [ "$scope" = "不變式範圍：單點" ] && ! grep -qE "不變式範圍：單點（.{6,}）" "$f"; then
+      echo "擋：「不變式範圍：單點」要在括號寫明為什麼只有一處（≥6 字）"; fail=1; fi
+    wi_ok || { echo "擋（連貫 1）：實作與顧問任務書要引用 WI 查詢輸出 S/wi-q/*.out（work_get_context，有省略要補讀）"; fail=1; }
+    if [ "$scope" = "不變式範圍：全部" ]; then
+      prior_ok || { echo "擋（連貫 2）：守全部的任務書要直接引用前例研究 redesign/research-*.md"; fail=1; }
+      inv_ok || { echo "擋（連貫 3）：守全部的任務書要先派盤點研究（redesign/research-*-inventory|exits|writes.md）並引用"; fail=1; }
     fi ;;
 esac
 [ $fail = 0 ] && echo "通過：$f"; exit $fail

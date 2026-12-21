@@ -6,10 +6,11 @@ directory the scripts call `S`), with briefs and reports under `S/redesign/` and
 
 | Script | Enforces |
 |---|---|
-| `check-brief.sh <brief>` | Before an agent is dispatched: principles, prior art, resources, report sections. For a design that guards an "all X" invariant, the chain WI query (with follow-up reads when relevant records were omitted) → prior-art research → inventory research → advisor or implementer brief |
+| `check-brief.sh <brief>` | Before an agent is dispatched: principles, prior art, resources, report sections. Implementer and advisor briefs declare `不變式範圍：全部（…）` or `不變式範圍：單點（reason）`; every one cites a WI query, and for 全部 the chain WI query (with follow-up reads when relevant records were omitted) → prior-art research → inventory research → advisor or implementer brief |
 | `check-review.sh <report>` | Before a report is accepted: the four questions, rerunnable evidence, claim grading, counterexample attempts, and for advisor reports how the design differs from the prior art |
-| `merge-ff.sh <sha> [branch]` | Fast-forward merge only when CI is green and no earlier merge still waits for its CI round |
-| `ci-wait.sh <sha> [branch]` | Waits for every check-run and every push workflow round on that branch, then clears the pending marker |
+| `merge-ff.sh <sha> [branch]` | Fast-forward merge only when CI is green, no earlier merge still waits for its CI round, and every commit it brings in passes prettier on the files it adds or changes |
+| `ci-wait.sh <sha> [branch]` | Waits for every check-run and every push workflow round on that branch, then clears the pending marker; stops at once when the SHA is not on GitHub |
+| `push-stream.sh <worktree> <branch>` | Pushes a stream worktree's HEAD through the local full-clone to GitHub and checks GitHub's branch head is that SHA (a worktree's `origin` is the full-clone, so a plain push stops there) |
 | `wi-send.sh <payload.json>` | Every Work Intelligence call goes through the local broker; refuses a finalize without a full OID or changed files |
 | `gh-comment.sh <n> <file>` | Posts an issue comment; refuses one that contains an email address |
 | `gate-hook.sh` | The PreToolUse hook (installed at `~/.claude/hooks/gate.sh`) that routes WI calls, merges and issue comments through the scripts above and requires a checked brief for long agent messages |
