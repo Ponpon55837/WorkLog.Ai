@@ -12,6 +12,9 @@ base=$(grep -oE "基準：[0-9a-f]{40}" "$inv" | head -1 | grep -oE "[0-9a-f]{40
 head=$(git -C "$wt" rev-parse HEAD)
 git -C "$wt" cat-file -e "$base^{commit}" 2>/dev/null || { echo "inv-refresh: base $base is not in $wt" >&2; exit 2; }
 rows=$(awk '/^```inv/{f=1;next} /^```/{f=0} f && NF' "$inv")
+# v2 (12-21): a row that names a fixed commit reads the past and stays SAME forever; it must read HEAD (or the work tree).
+pinned=$(printf '%s\n' "$rows" | while IFS=$'\t' read -r pid pw pc; do printf '%s' "$pc" | grep -qE '(^|[^0-9a-zA-Z])[0-9a-f]{7,40}([^0-9a-zA-Z]|$)' && echo "$pid"; done)
+[ -z "$pinned" ] || { echo "inv-refresh: rows pin a commit instead of HEAD, so they can never change: $(echo $pinned)" >&2; exit 3; }
 [ -n "$rows" ] || { echo "inv-refresh: $inv has no \`\`\`inv rows" >&2; exit 2; }
 out="${inv%.md}.refresh.out"; changed=0; total=0
 {
