@@ -4,9 +4,9 @@ import {
   mkdtempSync,
   readlinkSync,
   realpathSync,
-  renameSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -219,14 +219,15 @@ describe("a `.git` that is swapped after the witness (deterministic: no timing)"
     const w = join(parent, "w");
     mkdirSync(w);
     writeFileSync(join(w, "f"), "same\n");
-    symlinkSync(join(a, ".git"), join(w, ".git"));
+    symlinkSync(join(a, ".git"), join(w, ".git"), "dir");
     let swapped = 0;
     // The witness has passed; the first process pinned to it is about to start: the link now names the other repository.
     gitSpawn.answer = (call) => {
       if (isPinnedCall(call) && swapped === 0) {
         swapped += 1;
-        symlinkSync(join(b, ".git"), join(w, ".tmp"));
-        renameSync(join(w, ".tmp"), join(w, ".git"));
+        // Not a rename over the link: Windows refuses to replace an existing directory link (EPERM). Remove it, link again.
+        unlinkSync(join(w, ".git"));
+        symlinkSync(join(b, ".git"), join(w, ".git"), "dir");
       }
       return undefined;
     };
