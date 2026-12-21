@@ -6,7 +6,8 @@ directory the scripts call `S`), with briefs and reports under `S/redesign/` and
 
 | Script | Enforces |
 |---|---|
-| `check-brief.sh <brief>` | Before an agent is dispatched: principles, prior art, resources, report sections. Implementer and advisor briefs declare `不變式範圍：全部（…）` or `不變式範圍：單點（reason）`; every one cites a WI query, and for 全部 the chain WI query (with follow-up reads when relevant records were omitted) → prior-art research → inventory research → advisor or implementer brief |
+| `check-brief.sh <brief>` | Before an agent is dispatched: principles, prior art, resources, report sections. Implementer and advisor briefs declare `不變式範圍：全部（…）` or `不變式範圍：單點（reason）`; every one cites a WI query, and for 全部 the chain WI query (with follow-up reads when relevant records were omitted) → prior-art research → inventory research → advisor or implementer brief. A cited inventory that carries an ` ```inv ` block must have been refreshed at the worktree's current HEAD, and every row that changed must be answered in the brief |
+| `inv-refresh.sh <inventory> <worktree>` | An inventory is a query, not a snapshot: re-runs its ` ```inv ` rows at the worktree's HEAD, marks each SAME or CHANGED against its expected count, lists the files it names that changed since its base SHA, and writes `<inventory>.refresh.out` for `check-brief.sh` |
 | `check-review.sh <report>` | Before a report is accepted: the four questions, rerunnable evidence, claim grading, counterexample attempts, and for advisor reports how the design differs from the prior art |
 | `merge-ff.sh <sha> [branch]` | Fast-forward merge only when CI is green, no earlier merge still waits for its CI round, and every commit it brings in passes prettier on the files it adds or changes |
 | `ci-wait.sh <sha> [branch]` | Waits for every check-run and every push workflow round on that branch, then clears the pending marker; stops at once when the SHA is not on GitHub |
