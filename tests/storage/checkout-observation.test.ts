@@ -290,8 +290,8 @@ describe("a SHA-256 repository reached through a worktree", () => {
     const head = git(worktree, "rev-parse", "HEAD");
     expect(head).toHaveLength(64);
     expect(locateFolder(worktree).objectIdLength).toBe(64);
-    expect(resolveCommit(worktree, head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
-    expect(resolveCommit(worktree, head)).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(locateFolder(worktree), head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(locateFolder(worktree), head)).toEqual({ ok: true, commitSha: head });
   });
 });
 

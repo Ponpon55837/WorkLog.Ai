@@ -1,6 +1,6 @@
 import type { ChangedFileChange, ChangedFileProvenance, FinalizeSessionInput } from "@work-intelligence/core";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
-import type { GitObservedChanges } from "./git-change-observation.js";
+import type { GitObservedChanges, GitScope } from "./git-change-observation.js";
 import {
   changedFileIdentity,
   changedFilePathsFromChanges,
@@ -12,7 +12,7 @@ import {
 } from "./session-record-codecs.js";
 
 export type ChangedFileObservationPlan = {
-  rootPath: string;
+  scope: GitScope;
   paths: string[];
   baseCommit?: string;
 };
@@ -27,11 +27,12 @@ export type ObservedChangedFileChangesApplication = {
 };
 
 export function planChangedFileObservation(
-  rootPath: string,
+  scope: GitScope,
   input: FinalizeSessionInput,
   baseCommit: string | undefined,
 ): ChangedFileObservationPlan | undefined {
   try {
+    const rootPath = scope.root;
     const pathResolver = createProjectPathResolver(rootPath);
     const baseline = new Set(
       normalizeChangedFiles(rootPath, input.baselineChangedFiles, undefined, pathResolver).files.map(
@@ -55,7 +56,7 @@ export function planChangedFileObservation(
     const paths = files.filter((file) => !covered.has(changedFileIdentity(file)));
     if (paths.length === 0) return undefined;
     return {
-      rootPath,
+      scope,
       paths,
       ...(baseCommit && isCommitSha(baseCommit) ? { baseCommit: baseCommit.toLowerCase() } : {}),
     };

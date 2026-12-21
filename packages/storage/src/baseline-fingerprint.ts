@@ -8,8 +8,10 @@ import {
   gitEnvironment,
   MAX_BUFFER_BYTES,
   runGitProcess,
+  witnessed,
   type GitObservationDependencies,
   type GitRunnerOptions,
+  type GitScope,
 } from "./git-change-observation.js";
 import { changedFileIdentity } from "./session-record-codecs.js";
 
@@ -29,7 +31,7 @@ export type BaselineFingerprint = {
 };
 
 export type BaselineFingerprintPlan = {
-  rootPath: string;
+  scope: GitScope;
   paths: string[];
 };
 
@@ -86,7 +88,7 @@ export async function captureBaselineFingerprint(
 ): Promise<BaselineFingerprint | undefined> {
   if (plan.paths.length === 0 || plan.paths.length > MAX_BASELINE_FINGERPRINT_PATHS) return undefined;
   try {
-    const resolver = createProjectPathResolver(plan.rootPath);
+    const resolver = createProjectPathResolver(plan.scope.root);
     const candidates = new Map<string, { path: string; absolute: string }>();
     for (const path of plan.paths) {
       const absolute = hasUnsafePathCharacter(path) ? undefined : resolver.safePath(path);
@@ -98,9 +100,9 @@ export async function captureBaselineFingerprint(
     const options: GitRunnerOptions = {
       timeoutMs: dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       maxBuffer: MAX_BUFFER_BYTES,
-      env: gitEnvironment(),
+      env: { ...gitEnvironment(), GIT_CEILING_DIRECTORIES: plan.scope.ceiling },
     };
-    const prefix = baseArguments(plan.rootPath);
+    const prefix = baseArguments(plan.scope.root);
     const [location, indexOutput] = await Promise.all([
       runGit([...prefix, "rev-parse", "--absolute-git-dir", "--show-toplevel"], options),
       runGit(
@@ -109,7 +111,7 @@ export async function captureBaselineFingerprint(
       ),
     ]);
     const lines = location.split("\n").filter(Boolean);
-    if (lines.length !== 2) return undefined;
+    if (lines.length !== 2 || !witnessed(plan.scope, location)) return undefined;
     const indexEntries = parseIndexEntries(indexOutput, new Set(candidates.keys()));
 
     const budget = { remaining: MAX_TOTAL_BYTES };

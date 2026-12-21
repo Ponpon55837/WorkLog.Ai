@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { observeGitChangedFileChanges, type GitRunner } from "../../packages/storage/src/git-change-observation.js";
+import { fakeScope, scopeOf } from "../helpers/git-scope.js";
 
 const tempDirs: string[] = [];
 
@@ -14,19 +15,33 @@ afterEach(() => {
   }
 });
 
-function fakeRunner(outputs: { mergeBase?: string | Error; diff?: string | Error; others?: string | Error }) {
+const fake = fakeScope();
+
+/** Answers instead of Git; the witness (`rev-parse --absolute-git-dir`) is the git dir `locate` named unless told otherwise. */
+function fakeRunner(outputs: {
+  mergeBase?: string | Error;
+  diff?: string | Error;
+  others?: string | Error;
+  witness?: string | Error;
+}) {
   const calls: string[][] = [];
   const runner: GitRunner = async (args) => {
     calls.push(args);
-    const key = args.includes("merge-base") ? "mergeBase" : args.includes("diff") ? "diff" : "others";
-    const value = outputs[key] ?? "";
+    const key = args.includes("merge-base")
+      ? "mergeBase"
+      : args.includes("diff")
+        ? "diff"
+        : args.includes("rev-parse")
+          ? "witness"
+          : "others";
+    const value = outputs[key] ?? (key === "witness" ? `${fake.gitDir}\n` : "");
     if (value instanceof Error) throw value;
     return value;
   };
-  return { runner, calls };
+  return { runner, calls, listing: () => calls.filter((args) => !args.includes("rev-parse")) };
 }
 
-const request = (paths: string[], baseCommit?: string) => ({ rootPath: "/fictional/root", paths, baseCommit });
+const request = (paths: string[], baseCommit?: string) => ({ scope: fake.scope, paths, baseCommit });
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-c", "user.name=Fictional", "-c", "user.email=fictional@example.invalid", ...args], {
@@ -76,7 +91,7 @@ describe("observeGitChangedFileChanges parsing", () => {
         "M",
         "unrequested.ts",
       ].join("\0") + "\0";
-    const { runner, calls } = fakeRunner({ diff, others: "fresh.ts\0ignored-extra.ts\0" });
+    const { runner, calls, listing } = fakeRunner({ diff, others: "fresh.ts\0ignored-extra.ts\0" });
     const paths = ["added.ts", "edit.ts", "type.ts", "removed.ts", "after.ts", "copy.ts", "conflict.ts", "fresh.ts"];
 
     const observed = await observeGitChangedFileChanges(request(paths), { runGit: runner });
@@ -93,8 +108,8 @@ describe("observeGitChangedFileChanges parsing", () => {
         { path: "fresh.ts", status: "added" },
       ],
     });
-    expect(calls).toHaveLength(2);
-    for (const args of calls) {
+    expect(calls).toHaveLength(3);
+    for (const args of listing()) {
       expect(args.slice(0, 7)).toEqual([
         "--literal-pathspecs",
         "-c",
@@ -102,7 +117,7 @@ describe("observeGitChangedFileChanges parsing", () => {
         "-c",
         "core.quotepath=false",
         "-C",
-        "/fictional/root",
+        fake.root,
       ]);
       expect(args.slice(args.indexOf("--") + 1)).toEqual(paths);
     }
@@ -125,7 +140,7 @@ describe("observeGitChangedFileChanges parsing", () => {
     const base = "a".repeat(40);
     const ok = fakeRunner({});
     expect((await observeGitChangedFileChanges(request(["x.ts"], base), { runGit: ok.runner }))?.base).toBe(base);
-    expect(ok.calls).toHaveLength(3);
+    expect(ok.calls).toHaveLength(4);
     expect(ok.calls[0]).toContain("--is-ancestor");
     expect(ok.calls[1]).toContain(base);
 
@@ -138,7 +153,7 @@ describe("observeGitChangedFileChanges parsing", () => {
     expect(
       (await observeGitChangedFileChanges(request(["x.ts"], "--upload-pack=x"), { runGit: invalid.runner }))?.base,
     ).toBe("HEAD");
-    expect(invalid.calls).toHaveLength(2);
+    expect(invalid.calls).toHaveLength(3);
   });
 
   it("returns undefined for failures, truncated output, and no paths, and never throws", async () => {
@@ -151,11 +166,11 @@ describe("observeGitChangedFileChanges parsing", () => {
     expect(await observeGitChangedFileChanges(request([]), { runGit: fakeRunner({}).runner })).toBeUndefined();
   });
 
-  it("caps the requested paths at 200 and runs at most three processes", async () => {
+  it("caps the requested paths at 200 and runs at most four processes (the base, two reads, the witness)", async () => {
     const paths = Array.from({ length: 250 }, (_, index) => `src/file-${index}.ts`);
     const { runner, calls } = fakeRunner({});
     await observeGitChangedFileChanges(request(paths, "b".repeat(64)), { runGit: runner });
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
     expect(calls[1]!.slice(calls[1]!.indexOf("--") + 1)).toHaveLength(200);
   });
 
@@ -171,7 +186,9 @@ describe("observeGitChangedFileChanges parsing", () => {
       };
       await observeGitChangedFileChanges(request(["x.ts"]), { runGit: runner });
       const gitKeys = Object.keys(seen?.env ?? {}).filter((key) => key.toUpperCase().startsWith("GIT_"));
-      expect(gitKeys.sort()).toEqual(["GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT"]);
+      expect(gitKeys.sort()).toEqual(["GIT_CEILING_DIRECTORIES", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT"]);
+      // The one GIT_ variable a request adds: git does not look in the folder above ω, or in anything above it.
+      expect(seen?.env.GIT_CEILING_DIRECTORIES).toBe(dirname(fake.root));
       expect(seen?.env.FICTIONAL_KEEP).toBe("yes");
     } finally {
       for (const [key, value] of Object.entries(previous)) {
@@ -209,7 +226,7 @@ describe("observeGitChangedFileChanges with a real repository", () => {
     git(root, "add", "-A", "old-name.txt", "new-name.txt");
 
     const observed = await observeGitChangedFileChanges({
-      rootPath: root,
+      scope: scopeOf(root),
       paths: ["fresh.txt", "staged.txt", "edit.txt", "gone.txt", "new-name.txt", "old-name.txt", "keep.txt"],
     });
 
@@ -235,7 +252,7 @@ describe("observeGitChangedFileChanges with a real repository", () => {
     git(root, "commit", "-q", "-m", "work in the segment");
 
     const paths = ["later.txt", "edit.txt"];
-    const sinceBase = await observeGitChangedFileChanges({ rootPath: root, paths, baseCommit: base });
+    const sinceBase = await observeGitChangedFileChanges({ scope: scopeOf(root), paths, baseCommit: base });
     expect(sinceBase?.base).toBe(base);
     expect(sinceBase?.changes).toEqual(
       expect.arrayContaining([
@@ -246,7 +263,7 @@ describe("observeGitChangedFileChanges with a real repository", () => {
 
     git(root, "checkout", "-q", "--orphan", "other");
     git(root, "commit", "-q", "-m", "unrelated history", "--allow-empty");
-    const unrelated = await observeGitChangedFileChanges({ rootPath: root, paths, baseCommit: base });
+    const unrelated = await observeGitChangedFileChanges({ scope: scopeOf(root), paths, baseCommit: base });
     expect(unrelated?.base).toBe("HEAD");
   });
 
@@ -254,43 +271,46 @@ describe("observeGitChangedFileChanges with a real repository", () => {
     const plain = mkdtempSync(join(tmpdir(), "work-intelligence-git-observe-plain-"));
     tempDirs.push(plain);
     writeFileSync(join(plain, "a.txt"), "a\n");
-    expect(await observeGitChangedFileChanges({ rootPath: plain, paths: ["a.txt"] })).toBeUndefined();
+    expect(() => scopeOf(plain)).toThrow("is not a checkout");
 
     const empty = mkdtempSync(join(tmpdir(), "work-intelligence-git-observe-empty-"));
     tempDirs.push(empty);
     git(empty, "init", "-q");
     writeFileSync(join(empty, "a.txt"), "a\n");
-    expect(await observeGitChangedFileChanges({ rootPath: empty, paths: ["a.txt"] })).toBeUndefined();
+    expect(await observeGitChangedFileChanges({ scope: scopeOf(empty), paths: ["a.txt"] })).toBeUndefined();
   });
 
-  it("reports paths relative to a project root that is a subdirectory of the repository", async () => {
+  it("a subfolder of a repository is no checkout: it has no scope, so nothing above it is observed (ruling-706-monorepo, ruling-a3-rt §1)", async () => {
     const root = createRepo();
     mkdirSync(join(root, "packages", "ledger"), { recursive: true });
     writeFileSync(join(root, "packages", "ledger", "inner.txt"), "inner\n");
     git(root, "add", ".");
     git(root, "commit", "-q", "-m", "add package");
     writeFileSync(join(root, "packages", "ledger", "inner.txt"), "inner changed\n");
-    writeFileSync(join(root, "packages", "ledger", "extra.txt"), "extra\n");
-    writeFileSync(join(root, "edit.txt"), "outside the project\n");
+    expect(() => scopeOf(join(root, "packages", "ledger"))).toThrow("is not a checkout");
+  });
 
-    const observed = await observeGitChangedFileChanges({
-      rootPath: join(root, "packages", "ledger"),
-      paths: ["inner.txt", "extra.txt"],
-    });
-
-    expect(observed?.changes).toEqual(
-      expect.arrayContaining([
-        { path: "inner.txt", status: "modified" },
-        { path: "extra.txt", status: "added" },
-      ]),
-    );
-    expect(observed?.changes).toHaveLength(2);
+  it("drops a batch whose git dir is not the one locate named, whatever else it printed", async () => {
+    const root = createRepo();
+    const outer = createRepo();
+    writeFileSync(join(root, "fresh.txt"), "new\n");
+    const otherGitDir = join(outer, ".git");
+    const lying = fakeRunner({ diff: "A\0fresh.txt\0", witness: `${otherGitDir}\n` });
+    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: lying.runner })).toBeUndefined();
+    const silent = fakeRunner({ diff: "A\0fresh.txt\0", witness: "" });
+    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: silent.runner })).toBeUndefined();
+    const failing = fakeRunner({ diff: "A\0fresh.txt\0", witness: new Error("exit 128") });
+    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: failing.runner })).toBeUndefined();
+    const honest = fakeRunner({ diff: "A\0fresh.txt\0" });
+    expect((await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: honest.runner }))?.changes).toEqual([
+      { path: "fresh.txt", status: "added" },
+    ]);
   });
 
   it("treats paths literally, so a glob character never matches other files", async () => {
     const root = createRepo();
     writeFileSync(join(root, "a1.txt"), "a\n");
-    const observed = await observeGitChangedFileChanges({ rootPath: root, paths: ["a*.txt"] });
+    const observed = await observeGitChangedFileChanges({ scope: scopeOf(root), paths: ["a*.txt"] });
     expect(observed?.changes).toEqual([]);
   });
 });

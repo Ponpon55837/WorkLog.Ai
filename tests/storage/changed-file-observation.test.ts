@@ -19,9 +19,15 @@ afterEach(() => {
   }
 });
 
-function setup(tracked = true) {
+function setup(tracked = true, repository = true) {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-observed-changes-"));
   tempDirs.push(root);
+  // Git is asked only in a checkout (#706 A3 r3): a project folder that is none has no plan.
+  if (repository) {
+    execFileSync("git", ["-C", root, "init", "-q"], {
+      env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
+    });
+  }
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
   const project = store.addProject("Observed changes", root);
@@ -186,6 +192,14 @@ describe("prepareChangedFileObservation", () => {
 
     const untracked = setup(false);
     expect(untracked.store.prepareChangedFileObservation(untracked.request())).toBeUndefined();
+  });
+
+  it("plans nothing in a folder that is not a checkout, or one whose census could not be read (ruling-706-monorepo, M-2)", () => {
+    const plain = setup(true, false);
+    expect(plain.store.prepareChangedFileObservation(plain.request())).toBeUndefined();
+    const unreadable = setup();
+    rmSync(join(unreadable.root, ".git", "config"));
+    expect(unreadable.store.prepareChangedFileObservation(unreadable.request())).toBeUndefined();
   });
 
   it("plans nothing for a duplicate retry, which adds no second note", () => {

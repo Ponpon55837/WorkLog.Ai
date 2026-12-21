@@ -73,7 +73,8 @@ function readSmall(path: string): string | undefined {
   }
 }
 
-function real(path: string): string | undefined {
+/** real(p): the path as the file system writes it, or undefined when it cannot be resolved. */
+export function real(path: string): string | undefined {
   try {
     return realpathSync.native(path);
   } catch {
@@ -179,7 +180,10 @@ const NOT_A_CHECKOUT = (root: string, realRoot?: string): CheckoutLocation => ({
   objectIdLength: undefined,
 });
 
-/** The location of the folder `root`. Total: a folder that cannot be read, or is not a checkout, has no kind. */
+/**
+ * The location of the folder `root`. Total: a folder that cannot be read, or is not a checkout, has no kind.
+ * @internal test-only: a reader takes `locate(decision)`, which is the one source of ω.
+ */
 export function locateFolder(root: string): CheckoutLocation {
   try {
     const realRoot = real(root);

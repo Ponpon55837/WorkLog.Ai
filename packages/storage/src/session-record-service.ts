@@ -84,7 +84,7 @@ import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-time
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { privateTagWarningsOf } from "./private-tag-warnings.js";
-import { checkoutFolder, resolveCommit, toCommitOid, type CommitOid } from "./git-facts.js";
+import { resolveCommit, toCommitOid, type CommitOid } from "./git-facts.js";
 import {
   combineRedactionSummaries,
   redactAppendedText,
@@ -484,7 +484,8 @@ export class SessionRecordService {
     }
 
     const project = decision.project;
-    const root = locate(decision).root;
+    const location = locate(decision);
+    const root = location.root;
     // A commit prefix is resolved in the project folder before anything is written; one it cannot confirm writes nothing.
     // A prefix of the commit the record already holds is a call repeated, and it answers as it did: the repository is
     // not asked again. What the repository said is carried into the transaction and answered there, where the held
@@ -502,7 +503,7 @@ export class SessionRecordService {
       if (held) {
         sentCommit = held;
       } else {
-        const resolved = resolveCommit(checkoutFolder(root), input.git.commitSha);
+        const resolved = resolveCommit(location, input.git.commitSha);
         if (resolved.ok) {
           sentCommit = resolved.commitSha;
         } else {

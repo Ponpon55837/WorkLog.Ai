@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readGitHeadWithGit } from "../../packages/storage/src/git-change-observation.js";
+import { scopeOf } from "../helpers/git-scope.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -61,7 +62,7 @@ describe("HEAD observation", () => {
     const head = git(root, "rev-parse", "HEAD");
     git(root, "pack-refs", "--all", "--prune");
     expect(trackedStore(root).observeHeadCommit(root)).toBe(head);
-    expect(readGitHeadWithGit(root)).toEqual({ branch: "main", commitSha: head });
+    expect(readGitHeadWithGit(scopeOf(root))).toEqual({ branch: "main", commitSha: head });
   });
 
   it("resolves a linked worktree, whose .git is a file", () => {
@@ -74,7 +75,7 @@ describe("HEAD observation", () => {
     const head = git(worktree, "rev-parse", "HEAD");
     expect(head).not.toBe(git(root, "rev-parse", "HEAD"));
     expect(trackedStore(worktree).observeHeadCommit(worktree)).toBe(head);
-    expect(readGitHeadWithGit(worktree)).toEqual({ branch: "feature/linked", commitSha: head });
+    expect(readGitHeadWithGit(scopeOf(worktree))).toEqual({ branch: "feature/linked", commitSha: head });
   });
 
   it("reports a detached HEAD without a branch and an unborn branch without a commit", () => {
@@ -82,11 +83,11 @@ describe("HEAD observation", () => {
     const head = git(root, "rev-parse", "HEAD");
     git(root, "checkout", "-q", "--detach");
     git(root, "pack-refs", "--all", "--prune");
-    expect(readGitHeadWithGit(root)).toEqual({ branch: undefined, commitSha: head });
+    expect(readGitHeadWithGit(scopeOf(root))).toEqual({ branch: undefined, commitSha: head });
 
     const unborn = tempDir();
     git(unborn, "init", "-q", "-b", "main");
-    expect(readGitHeadWithGit(unborn)).toEqual({ branch: "main", commitSha: undefined });
+    expect(readGitHeadWithGit(scopeOf(unborn))).toEqual({ branch: "main", commitSha: undefined });
     expect(trackedStore(unborn).observeHeadCommit(unborn)).toBeUndefined();
   });
 

@@ -1,7 +1,7 @@
 import type { GitRejectionCode } from "@work-intelligence/core";
 import { isCommitPrefix, isFullOid, isValidBranchName } from "@work-intelligence/schema";
-import { locateFolder } from "./checkout-location.js";
-import { execGitSync, type GitSyncRunner } from "./git-change-observation.js";
+import type { CheckoutLocation } from "./checkout-location.js";
+import { execGitSync, gitScope, witnessed, type GitSyncRunner } from "./git-change-observation.js";
 
 /*
  * The Git facts a Session stores: a commit id, a branch name. What enters the system as text is first a value that
@@ -36,14 +36,6 @@ export function observedGit(head: { branch?: string; commitSha?: string } | unde
   const commitSha = head.commitSha === undefined ? undefined : toCommitOid(head.commitSha);
   const branch = head.branch !== undefined && isValidBranchName(head.branch) ? head.branch : undefined;
   return commitSha || branch ? { ...(branch ? { branch } : {}), ...(commitSha ? { commitSha } : {}) } : undefined;
-}
-
-/**
- * The folder git is asked in: a folder that is a checkout (`locateFolder` gives it a kind), so a plain folder never
- * starts git or reaches the repository above it. `undefined` for any other folder.
- */
-export function checkoutFolder(root: string): string | undefined {
-  return locateFolder(root).kind === undefined ? undefined : root;
 }
 
 /** A commit id the repository cannot confirm, with what to tell the Agent. */
@@ -86,14 +78,15 @@ function rejected(code: GitRejectionCode, prefix: string, notACommit = false): C
 const LISTING_BUFFER = 4096;
 
 /**
- * The complete commit id a claimed commit id names, or why it names none. `folder` is where git is asked (`checkoutFolder`),
- * or `undefined` where nothing can be.
+ * The complete commit id a claimed commit id names, or why it names none. `location` is the checkout git is asked in
+ * (git runs only where `locate` found a checkout, and only its own git dir is believed: the witness), or `undefined`
+ * where nothing can be.
  *
  *   resolve(v) = lower(v)             v a complete id of the repository (its length), no process
  *              = o                    the one object whose id starts with lower(v), when `cat-file -t o` is `commit`
  *              = commit_ambiguous     two or more objects start with it
  *              = commit_not_found     none does, or the one that does is not a commit
- *              = commit_unresolvable  `folder` is undefined, or git fails
+ *              = commit_unresolvable  `location` is no checkout, git fails, or git used another git dir than `locate` named
  *
  * A prefix is a literal prefix of an object id (`rev-parse --disambiguate`, which does not read refs): a branch or tag
  * named like hex never stands for a commit, and a tag's own id never stands for the commit it points at. A prefix costs two
@@ -102,7 +95,7 @@ const LISTING_BUFFER = 4096;
  * (in a SHA-256 repository a 40-digit prefix is a prefix, not an id).
  */
 export function resolveCommit(
-  folder: string | undefined,
+  location: CheckoutLocation | undefined,
   value: string,
   run: GitSyncRunner = execGitSync,
 ): CommitResolution {
@@ -110,19 +103,27 @@ export function resolveCommit(
   if (!isCommitPrefix(prefix)) return rejected("commit_not_found", value);
   if (isFullOid(prefix)) {
     // Through the repository's common directory, so a linked worktree or a submodule of a SHA-256 repository is told too.
-    const length = folder === undefined ? undefined : locateFolder(folder).objectIdLength;
+    const length = location?.objectIdLength;
     if (length === undefined || prefix.length === length) return { ok: true, commitSha: prefix as CommitOid };
   }
-  if (folder === undefined) return rejected("commit_unresolvable", prefix);
-  const listed = run(folder, ["rev-parse", `--disambiguate=${prefix}`], { maxBuffer: LISTING_BUFFER });
+  const scope = location === undefined ? undefined : gitScope(location);
+  if (scope === undefined) return rejected("commit_unresolvable", prefix);
+  // The first line is the witness: the git dir Git used. The rest are the objects whose id starts with the prefix.
+  const listed = run(scope, ["rev-parse", "--absolute-git-dir", `--disambiguate=${prefix}`], {
+    maxBuffer: LISTING_BUFFER,
+  });
+  if (!witnessed(scope, listed.stdout)) return rejected("commit_unresolvable", prefix);
   if (!listed.ok)
     return listed.overflow ? rejected("commit_ambiguous", prefix) : rejected("commit_unresolvable", prefix);
-  const objects = listed.stdout.split("\n").filter((line) => line !== "");
+  const objects = listed.stdout
+    .split("\n")
+    .slice(1)
+    .filter((line) => line !== "");
   if (objects.length === 0) return rejected("commit_not_found", prefix);
   if (objects.length > 1) return rejected("commit_ambiguous", prefix);
   const object = objects[0]!.trim();
   if (!isFullOid(object) || !object.toLowerCase().startsWith(prefix)) return rejected("commit_unresolvable", prefix);
-  const type = run(folder, ["cat-file", "-t", object.toLowerCase()]);
+  const type = run(scope, ["cat-file", "-t", object.toLowerCase()]);
   if (!type.ok) return rejected("commit_unresolvable", prefix);
   return type.stdout.trim() === "commit"
     ? { ok: true, commitSha: object.toLowerCase() as CommitOid }

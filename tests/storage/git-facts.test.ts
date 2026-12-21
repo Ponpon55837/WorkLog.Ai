@@ -6,8 +6,9 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { isCommitPrefix, isFullOid, isValidBranchName, isWorktreeName } from "../../packages/schema/src/git-facts.js";
-import type { GitSyncRunner } from "../../packages/storage/src/git-change-observation.js";
-import { checkoutFolder, observedGit, resolveCommit } from "../../packages/storage/src/git-facts.js";
+import { locateFolder } from "../../packages/storage/src/checkout-location.js";
+import { execGitSync, type GitSyncRunner } from "../../packages/storage/src/git-change-observation.js";
+import { observedGit, resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { importedGitFacts } from "../../packages/storage/src/project-data-stored-lists.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -75,11 +76,11 @@ describe("resolveCommit on real repositories", () => {
     const root = repo();
     const head = git(root, "rev-parse", "HEAD");
     const calls: string[][] = [];
-    const counting: GitSyncRunner = (folder, args, options) => {
+    const counting: GitSyncRunner = (scope, args, options) => {
       calls.push([...args]);
-      return execGit(folder, args, options);
+      return execGitSync(scope, args, options);
     };
-    expect(resolveCommit(root, head.slice(0, 7), counting)).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(locateFolder(root), head.slice(0, 7), counting)).toEqual({ ok: true, commitSha: head });
     expect(calls).toHaveLength(2);
     expect(calls.flat().some((argument) => argument.includes("^{commit}"))).toBe(false);
   });
@@ -87,20 +88,20 @@ describe("resolveCommit on real repositories", () => {
   it("resolves an upper-case prefix and stores lower case", () => {
     const root = repo();
     const head = git(root, "rev-parse", "HEAD");
-    expect(resolveCommit(root, head.slice(0, 9).toUpperCase())).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(locateFolder(root), head.slice(0, 9).toUpperCase())).toEqual({ ok: true, commitSha: head });
   });
 
   it("accepts a complete id as a claim with no process, in lower case", () => {
     const root = repo();
     const claim = "ab".repeat(20);
-    expect(resolveCommit(root, claim.toUpperCase(), throwing)).toEqual({ ok: true, commitSha: claim });
+    expect(resolveCommit(locateFolder(root), claim.toUpperCase(), throwing)).toEqual({ ok: true, commitSha: claim });
     expect(resolveCommit(undefined, claim, throwing)).toEqual({ ok: true, commitSha: claim });
   });
 
   it("does not take a branch named like hex for a commit", () => {
     const root = repo();
     git(root, "branch", "1234567");
-    const result = resolveCommit(root, "1234567");
+    const result = resolveCommit(locateFolder(root), "1234567");
     expect(result).toMatchObject({ ok: false, rejection: { code: "commit_not_found" } });
   });
 
@@ -109,7 +110,7 @@ describe("resolveCommit on real repositories", () => {
     git(root, "tag", "-a", "v1", "-m", "release");
     const tag = git(root, "rev-parse", "v1");
     expect(git(root, "cat-file", "-t", tag)).toBe("tag");
-    const result = resolveCommit(root, tag.slice(0, 10));
+    const result = resolveCommit(locateFolder(root), tag.slice(0, 10));
     expect(result).toMatchObject({ ok: false, rejection: { code: "commit_not_found" } });
     expect(result.ok === false && result.rejection.reason).toContain("not a commit");
   });
@@ -119,7 +120,10 @@ describe("resolveCommit on real repositories", () => {
     const tree = git(root, "rev-parse", "HEAD^{tree}");
     const blob = git(root, "rev-parse", "HEAD:a.txt");
     for (const id of [tree, blob]) {
-      expect(resolveCommit(root, id.slice(0, 8))).toMatchObject({ ok: false, rejection: { code: "commit_not_found" } });
+      expect(resolveCommit(locateFolder(root), id.slice(0, 8))).toMatchObject({
+        ok: false,
+        rejection: { code: "commit_not_found" },
+      });
     }
   });
 
@@ -127,7 +131,10 @@ describe("resolveCommit on real repositories", () => {
     const root = repo();
     const head = git(root, "rev-parse", "HEAD");
     const missing = head.startsWith("0000000") ? "fffffff" : "0000000";
-    expect(resolveCommit(root, missing)).toMatchObject({ ok: false, rejection: { code: "commit_not_found" } });
+    expect(resolveCommit(locateFolder(root), missing)).toMatchObject({
+      ok: false,
+      rejection: { code: "commit_not_found" },
+    });
   });
 
   it("rejects a prefix two objects start with", () => {
@@ -135,7 +142,7 @@ describe("resolveCommit on real repositories", () => {
     const [first, second] = collidingBlobs("sha1", 7);
     const ids = [writeBlob(root, first), writeBlob(root, second)];
     expect(ids[0]!.slice(0, 7)).toBe(ids[1]!.slice(0, 7));
-    expect(resolveCommit(root, ids[0]!.slice(0, 7))).toMatchObject({
+    expect(resolveCommit(locateFolder(root), ids[0]!.slice(0, 7))).toMatchObject({
       ok: false,
       rejection: { code: "commit_ambiguous" },
     });
@@ -146,8 +153,8 @@ describe("resolveCommit on real repositories", () => {
     const head = git(root, "rev-parse", "HEAD");
     const inner = join(root, "packages", "inner");
     mkdirSync(inner, { recursive: true });
-    expect(checkoutFolder(inner)).toBeUndefined();
-    expect(resolveCommit(checkoutFolder(inner), head.slice(0, 8), throwing)).toMatchObject({
+    expect(locateFolder(inner).kind).toBeUndefined();
+    expect(resolveCommit(locateFolder(inner), head.slice(0, 8), throwing)).toMatchObject({
       ok: false,
       rejection: { code: "commit_unresolvable" },
     });
@@ -155,46 +162,32 @@ describe("resolveCommit on real repositories", () => {
 
   it("is unresolvable when git fails", () => {
     const root = repo();
-    const failing: GitSyncRunner = () => ({ ok: false, overflow: false });
-    expect(resolveCommit(root, "abcdef1", failing)).toMatchObject({
+    const failing: GitSyncRunner = () => ({ ok: false, overflow: false, stdout: "" });
+    expect(resolveCommit(locateFolder(root), "abcdef1", failing)).toMatchObject({
       ok: false,
       rejection: { code: "commit_unresolvable" },
     });
   });
 
   it("never starts git for a value that is not hex (a leading dash is no option)", () => {
-    expect(resolveCommit(repo(), "--output=x", throwing)).toMatchObject({ ok: false });
-    expect(resolveCommit(repo(), "-abcdef1", throwing)).toMatchObject({ ok: false });
+    expect(resolveCommit(locateFolder(repo()), "--output=x", throwing)).toMatchObject({ ok: false });
+    expect(resolveCommit(locateFolder(repo()), "-abcdef1", throwing)).toMatchObject({ ok: false });
   });
 
   it("handles a SHA-256 repository: a 40-digit prefix is a prefix, a 64-digit id a claim", () => {
     const root = repo("sha256");
     const head = git(root, "rev-parse", "HEAD");
     expect(head).toHaveLength(64);
-    expect(resolveCommit(root, head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
-    expect(resolveCommit(root, head.toUpperCase(), throwing)).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(locateFolder(root), head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(locateFolder(root), head.toUpperCase(), throwing)).toEqual({ ok: true, commitSha: head });
     const [first, second] = collidingBlobs("sha256", 7);
     const ids = [writeBlob(root, first), writeBlob(root, second)];
-    expect(resolveCommit(root, ids[0]!.slice(0, 7))).toMatchObject({
+    expect(resolveCommit(locateFolder(root), ids[0]!.slice(0, 7))).toMatchObject({
       ok: false,
       rejection: { code: "commit_ambiguous" },
     });
   });
 });
-
-function execGit(folder: string, args: readonly string[], options?: { maxBuffer?: number }) {
-  try {
-    const stdout = execFileSync("git", ["-C", folder, ...args], {
-      encoding: "utf8",
-      env: gitEnvironment(),
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: options?.maxBuffer,
-    });
-    return { ok: true as const, stdout };
-  } catch {
-    return { ok: false as const, overflow: false };
-  }
-}
 
 describe("write entry points", () => {
   function setup() {

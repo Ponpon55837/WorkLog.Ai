@@ -399,15 +399,8 @@ import {
   isCommitSha,
   sameVerification,
 } from "./session-record-codecs.js";
-import { readGitHeadWithGit, type GitObservedChanges } from "./git-change-observation.js";
-import {
-  checkoutFolder,
-  observedGit,
-  resolveCommit,
-  toCommitOid,
-  type GitRejection,
-  type ObservedGit,
-} from "./git-facts.js";
+import { gitScope, readGitHeadWithGit, type GitObservedChanges } from "./git-change-observation.js";
+import { observedGit, resolveCommit, toCommitOid, type GitRejection, type ObservedGit } from "./git-facts.js";
 import {
   applyObservedChangedFileChanges,
   observedChangedFileChangesNote,
@@ -2143,6 +2136,9 @@ export class WorkIntelligenceStore {
     const decision = this.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
     const location = locate(decision);
+    // Git is asked only in a checkout the request is confirmed to name, and only its own git dir is believed.
+    const scope = isConfirmedLocation(location) ? gitScope(location) : undefined;
+    if (!scope) return undefined;
     const existing = this.db
       .prepare(
         `SELECT s.id, s.checkout, COALESCE(json_extract(s.verification_json, '$.status'), '') AS status FROM ${SESSION_BY_KEY}
@@ -2154,7 +2150,7 @@ export class WorkIntelligenceStore {
     // The start's base is lent only to the checkout it was taken in, on this machine and this database.
     const lent = existing && this.lendsSegmentBase(existing.id, existing.checkout, location);
     const baseCommit = (lent ? readSegmentBase(this.db, existing.id)?.headCommit : undefined) ?? context.baseCommit;
-    return planChangedFileObservation(location.root, input, baseCommit);
+    return planChangedFileObservation(scope, input, baseCommit);
   }
 
   /**
@@ -2173,7 +2169,10 @@ export class WorkIntelligenceStore {
     if (input.completedAt || !input.baselineChangedFiles?.length) return undefined;
     const decision = this.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
-    const rootPath = locate(decision).root;
+    const location = locate(decision);
+    const scope = isConfirmedLocation(location) ? gitScope(location) : undefined;
+    if (!scope) return undefined;
+    const rootPath = scope.root;
     const startRecord = input.verification?.status === "in_progress";
     if (!startRecord && !input.baselineReEditedFiles?.length) return undefined;
     const existing = this.db
@@ -2202,7 +2201,7 @@ export class WorkIntelligenceStore {
       const identity = changedFileIdentity(path);
       return (!claimed || claimed.has(identity)) && (!storedIdentities || storedIdentities.has(identity));
     });
-    return paths.length > 0 ? { rootPath, paths } : undefined;
+    return paths.length > 0 ? { scope, paths } : undefined;
   }
 
   public observeHeadCommit(projectRoot: string): string | undefined {
@@ -3248,7 +3247,7 @@ export class WorkIntelligenceStore {
   ): { ok: true; facts: GitFacts } | { ok: false; rejection: GitRejection } {
     let claim: ObservedGit | undefined;
     if (sent?.commitSha !== undefined) {
-      const resolved = resolveCommit(checkoutFolder(location.root), sent.commitSha);
+      const resolved = resolveCommit(location, sent.commitSha);
       if (!resolved.ok) return resolved;
       claim = { commitSha: resolved.commitSha, ...(sent.branch === undefined ? {} : { branch: sent.branch }) };
     } else if (sent?.branch !== undefined) {
@@ -3258,11 +3257,13 @@ export class WorkIntelligenceStore {
     const observed = !backfill && confirmed ? this.readGitMetadata(location) : undefined;
     if (observed && location.label !== undefined) return { ok: true, facts: { checkout: location.label, ...observed } };
     if (claim) return { ok: true, facts: claim };
+    // A checkout the request is confirmed to name whose HEAD could not be read (git failed, timed out, or used another
+    // git dir) has no facts either: unreadable, which is not "nothing to say".
     const omitted = backfill
       ? "backfill"
       : location.kind === "main" && location.census === "multi"
         ? "multiple_worktrees"
-        : location.kind === "main" && location.census === "unknown"
+        : (location.kind === "main" && location.census === "unknown") || confirmed
           ? "unreadable"
           : undefined;
     return { ok: true, facts: omitted ? { omitted } : {} };
@@ -3274,11 +3275,12 @@ export class WorkIntelligenceStore {
    * that fails its predicate, or a read that fails, is no observation; nothing unchecked is returned.
    */
   private readGitMetadata(location: CheckoutLocation): ObservedGit | undefined {
-    if (location.kind === undefined) return undefined;
+    const scope = gitScope(location);
+    if (scope === undefined) return undefined;
     const loose = this.readLooseGitHead(location.root);
     const looseCommit = loose?.commitSha === undefined ? undefined : toCommitOid(loose.commitSha);
     if (looseCommit && (loose?.branch === undefined || isValidBranchName(loose.branch))) return observedGit(loose);
-    return observedGit(readGitHeadWithGit(location.root));
+    return observedGit(readGitHeadWithGit(scope));
   }
 
   private readLooseGitHead(projectRoot: string): GitSummary | undefined {
