@@ -27,7 +27,7 @@ function git(cwd: string, ...args: string[]): string {
   ).trim();
 }
 function directory(prefix: string): string {
-  const path = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const path = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   cleanups.push(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }
@@ -43,7 +43,7 @@ function repo(): string {
 function worktree(root: string, name: string): string {
   const path = join(directory("work-intelligence-receipt-wt-"), name);
   git(root, "worktree", "add", "-q", "-b", `b${name.length}-${name.slice(0, 8)}`, path);
-  return realpathSync(path);
+  return realpathSync.native(path);
 }
 
 type Response = { content: Array<{ text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean };

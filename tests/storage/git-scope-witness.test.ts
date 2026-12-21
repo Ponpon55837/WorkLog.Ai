@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { captureBaselineFingerprint } from "../../packages/storage/src/baseline-fingerprint.js";
 import { observeGitChangedFileChanges, readGitHeadWithGit } from "../../packages/storage/src/git-change-observation.js";
@@ -35,7 +35,7 @@ function git(cwd: string, ...args: string[]): string {
 
 /** An outer repository whose parent folder is named `parentName`, with one commit that holds `child/x.txt`. */
 function outerRepository(parentName: string) {
-  const parent = join(realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-scope-"))), parentName);
+  const parent = join(realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-scope-"))), parentName);
   directories.push(join(parent, ".."));
   const outer = join(parent, "outer");
   mkdirSync(join(outer, "child"), { recursive: true });
@@ -74,7 +74,7 @@ function open(child: string) {
 describe("a folder whose .git is not a repository, inside one that is (RT-1: S1, S9, C1)", () => {
   // A parent folder named with the path separator defeats GIT_CEILING_DIRECTORIES, so only the witness stands.
   for (const [parentName, label] of [
-    ["a:b", "a parent whose name holds a colon (the ceiling does not work)"],
+    [`a${delimiter}b`, "a parent whose name holds the list separator (the ceiling does not work)"],
     ["plain", "an ordinary parent"],
   ] as const) {
     it(`stores no value from the outer repository: ${label}`, async () => {
@@ -180,7 +180,7 @@ describe("the two behaviour changes of ruling-706-monorepo and ruling-a3-rt §1 
 
 describe("the witness does not refuse a repository Git reads as itself (the shapes of advice-a3-r3 §2.6)", () => {
   const fresh = (...initArguments: string[]) => {
-    const root = join(realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-witness-"))), "r");
+    const root = join(realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-witness-"))), "r");
     directories.push(join(root, ".."));
     mkdirSync(root);
     git(root, "init", "-q", "-b", "main", ...initArguments);
@@ -203,7 +203,7 @@ describe("the witness does not refuse a repository Git reads as itself (the shap
 
     const beside = join(main, "..", "beside");
     git(main, "worktree", "add", "-q", "-b", "beside", beside);
-    reads(realpathSync(beside), { branch: "beside", commitSha: head });
+    reads(realpathSync.native(beside), { branch: "beside", commitSha: head });
 
     const separate = fresh(`--separate-git-dir=${join(main, "..", "sep.git")}`);
     reads(separate, { branch: "main" });

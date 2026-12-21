@@ -16,7 +16,7 @@ export function scopeOf(root: string): GitScope {
  * and the git dir a fake runner prints for the witness.
  */
 export function fakeScope(): { scope: GitScope; root: string; gitDir: string } {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-fake-scope-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-fake-scope-")));
   mkdirSync(join(root, ".git"));
   return { scope: scopeOf(root), root, gitDir: join(root, ".git") };
 }

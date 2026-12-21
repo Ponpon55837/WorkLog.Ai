@@ -28,7 +28,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function tempDir(): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-git-head-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-git-head-")));
   tempDirs.push(root);
   return root;
 }

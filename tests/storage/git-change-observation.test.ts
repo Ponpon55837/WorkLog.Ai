@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -188,7 +188,7 @@ describe("observeGitChangedFileChanges parsing", () => {
       const gitKeys = Object.keys(seen?.env ?? {}).filter((key) => key.toUpperCase().startsWith("GIT_"));
       expect(gitKeys.sort()).toEqual(["GIT_CEILING_DIRECTORIES", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT"]);
       // The one GIT_ variable a request adds: git does not look in the folder above ω, or in anything above it.
-      expect(seen?.env.GIT_CEILING_DIRECTORIES).toBe(dirname(fake.root));
+      expect(seen?.env.GIT_CEILING_DIRECTORIES).toBe(dirname(realpathSync.native(fake.root)));
       expect(seen?.env.FICTIONAL_KEEP).toBe("yes");
     } finally {
       for (const [key, value] of Object.entries(previous)) {

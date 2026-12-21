@@ -29,7 +29,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function tempDirectory(prefix: string): string {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   directories.push(directory);
   return directory;
 }
@@ -56,7 +56,7 @@ function addWorktree(root: string, name: string): string {
     /^[A-Za-z0-9._-]{1,40}$/.test(name) ? name : `b${name.length}${Math.random().toString(36).slice(2, 8)}`,
     path,
   );
-  return realpathSync(path);
+  return realpathSync.native(path);
 }
 
 function setup(root: string) {
@@ -336,7 +336,7 @@ describe("the boundaries of what a folder is (advice-a §7)", () => {
     expect(locateFolder(bare).kind).toBeUndefined();
     const path = join(tempDirectory("work-intelligence-bare-wt-"), "w");
     git(bare, "worktree", "add", "-q", path, "main");
-    expect(locateFolder(realpathSync(path))).toMatchObject({ kind: "linked", label: "linked:w" });
+    expect(locateFolder(realpathSync.native(path))).toMatchObject({ kind: "linked", label: "linked:w" });
   });
 
   it("a worktree directory removed without prune still makes the repository multiple (5)", () => {
@@ -551,7 +551,9 @@ describe("the files Git itself reads to find a git dir (#706 L-1, L-2)", () => {
     const holder = tempDirectory("work-intelligence-link-");
     symlinkSync(join(root, ".git"), join(holder, ".git"), "dir");
     expect(locateFolder(holder)).toMatchObject({ kind: "main", label: "main" });
-    expect(git(holder, "rev-parse", "--absolute-git-dir")).toBe(join(root, ".git"));
+    expect(realpathSync.native(git(holder, "rev-parse", "--absolute-git-dir"))).toBe(
+      realpathSync.native(join(root, ".git")),
+    );
     const { finalize, row } = setup(holder);
     finalize("link");
     expect(row("link")).toMatchObject({ checkout: "main", commit_sha: git(root, "rev-parse", "HEAD") });
@@ -562,10 +564,14 @@ describe("the files Git itself reads to find a git dir (#706 L-1, L-2)", () => {
     const folder = join(outer, "folder");
     mkdirSync(folder);
     git(folder, "init", "-q", "-b", "main", `--separate-git-dir=${join(outer, "g")}`);
+    // Git for Windows marks a `.git` file hidden, and Node cannot truncate a hidden file: remove it, then write.
+    rmSync(join(folder, ".git"));
     writeFileSync(join(folder, ".git"), "gitdir: ../g\n");
     const alias = join(tempDirectory("work-intelligence-alias-"), "alias");
     symlinkSync(folder, alias, "dir");
-    expect(git(alias, "rev-parse", "--absolute-git-dir")).toBe(join(outer, "g"));
+    expect(realpathSync.native(git(alias, "rev-parse", "--absolute-git-dir"))).toBe(
+      realpathSync.native(join(outer, "g")),
+    );
     expect(locateFolder(folder)).toMatchObject({ kind: "main", gitDir: join(outer, "g") });
     expect(locateFolder(alias)).toMatchObject({ kind: "main", gitDir: join(outer, "g"), realRoot: folder });
   });

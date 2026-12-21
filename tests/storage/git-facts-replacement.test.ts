@@ -40,7 +40,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function tempDirectory(prefix: string): string {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   directories.push(directory);
   return directory;
 }
@@ -63,7 +63,7 @@ function commit(root: string): string {
 function addWorktree(root: string, name: string): string {
   const path = join(tempDirectory("work-intelligence-g-wt-"), name);
   git(root, "worktree", "add", "-q", "-b", name, path);
-  return realpathSync(path);
+  return realpathSync.native(path);
 }
 
 function setup(root: string) {

@@ -34,7 +34,7 @@ const git = (cwd: string, ...args: string[]) =>
   }).trim();
 
 function project(name: string) {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), `work-intelligence-origin-${name}-`)));
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), `work-intelligence-origin-${name}-`)));
   directories.push(directory);
   const root = join(directory, "orchard");
   mkdirSync(root);
