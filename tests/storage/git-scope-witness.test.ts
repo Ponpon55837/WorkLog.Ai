@@ -124,7 +124,7 @@ describe("a folder whose .git is not a repository, inside one that is (RT-1: S1,
         .prepare("SELECT checkout, commit_sha, git_branch FROM sessions WHERE idempotency_key = 'poisoned-head'")
         .get();
       expect(row).toMatchObject({ checkout: null, commit_sha: null, git_branch: null });
-      expect(store.observeHeadCommit(child)).toBeUndefined();
+      expect(store.observeHeadAt(child)?.commitSha).toBeUndefined();
 
       // A commit prefix: the outer repository does not answer for it.
       expect(store.finalizeSession(input("poisoned-prefix", { git: { commitSha: head.slice(0, 8) } }))).toMatchObject({
@@ -197,7 +197,7 @@ describe("a loose HEAD in a `.git` Git does not accept is no fact (#706 A3 r4: M
       input("poisoned-baseline", { baselineChangedFiles: ["x.txt"], verification: { status: "in_progress" } }),
     );
     const fingerprint = fingerprintPlan === undefined ? undefined : await captureBaselineFingerprint(fingerprintPlan);
-    return { done, row, headCommit: store.observeHeadCommit(child), changes, fingerprint };
+    return { done, row, headCommit: store.observeHeadAt(child)?.commitSha, changes, fingerprint };
   };
 
   // Git does not accept the folder (no objects/): it works in the repository around it, so every reader says nothing.
@@ -307,7 +307,7 @@ describe("the two behaviour changes of ruling-706-monorepo and ruling-a3-rt §1 
     const done = store.finalizeSession(input("sub-head"));
     expect(done).toMatchObject({ outcome: "finalized", position: "none" });
     expect(done).not.toHaveProperty("gitOmitted");
-    expect(store.observeHeadCommit(child)).toBeUndefined();
+    expect(store.observeHeadAt(child)?.commitSha).toBeUndefined();
     expect(head).toHaveLength(40);
   });
 

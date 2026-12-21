@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import {
   captureBaselineFingerprint,
-  type BaselineFingerprint,
+  type CapturedFingerprint,
 } from "../../packages/storage/src/baseline-fingerprint.js";
 import { sanitizeBaselineFingerprint } from "../../packages/storage/src/baseline-reattribution.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -65,11 +65,11 @@ function setup() {
       ...overrides,
     };
   };
-  const fingerprint = async (input: FinalizeSessionInput): Promise<BaselineFingerprint | undefined> => {
+  const fingerprint = async (input: FinalizeSessionInput): Promise<CapturedFingerprint | undefined> => {
     const plan = store.prepareBaselineFingerprint(input);
     return plan ? captureBaselineFingerprint(plan) : undefined;
   };
-  const finalize = async (input: FinalizeSessionInput, baselineFingerprint?: BaselineFingerprint) => {
+  const finalize = async (input: FinalizeSessionInput, baselineFingerprint?: CapturedFingerprint) => {
     const result = store.finalizeSession(input, baselineFingerprint ? { baselineFingerprint } : {});
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
     return result;

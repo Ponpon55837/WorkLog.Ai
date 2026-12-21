@@ -53,14 +53,14 @@ function trackedStore(root: string): WorkIntelligenceStore {
 describe("HEAD observation", () => {
   it("reads a branch whose ref is a loose file (through Git: the files are not read)", () => {
     const root = createRepo();
-    expect(trackedStore(root).observeHeadCommit(root)).toBe(git(root, "rev-parse", "HEAD"));
+    expect(trackedStore(root).observeHeadAt(root)?.commitSha).toBe(git(root, "rev-parse", "HEAD"));
   });
 
   it("resolves a packed ref", () => {
     const root = createRepo();
     const head = git(root, "rev-parse", "HEAD");
     git(root, "pack-refs", "--all", "--prune");
-    expect(trackedStore(root).observeHeadCommit(root)).toBe(head);
+    expect(trackedStore(root).observeHeadAt(root)?.commitSha).toBe(head);
     expect(headOf(root)).toMatchObject({ checkout: "main", branch: "main", commitSha: head });
   });
 
@@ -73,7 +73,7 @@ describe("HEAD observation", () => {
     git(worktree, "commit", "-q", "-m", "linked");
     const head = git(worktree, "rev-parse", "HEAD");
     expect(head).not.toBe(git(root, "rev-parse", "HEAD"));
-    expect(trackedStore(worktree).observeHeadCommit(worktree)).toBe(head);
+    expect(trackedStore(worktree).observeHeadAt(worktree)?.commitSha).toBe(head);
     expect(headOf(worktree)).toMatchObject({ checkout: "linked:linked", branch: "feature/linked", commitSha: head });
   });
 
@@ -90,13 +90,13 @@ describe("HEAD observation", () => {
     // A repository with no commit is observed (a checkout) and has no commit and no branch: the branch name of an
     // unborn HEAD is printed by no witnessed process (`symbolic-ref` has no witness lines), so it is not stored (#706 A3 r4).
     expect(headOf(unborn)).toEqual({ checkout: "main" });
-    expect(trackedStore(unborn).observeHeadCommit(unborn)).toBeUndefined();
+    expect(trackedStore(unborn).observeHeadAt(unborn)?.commitSha).toBeUndefined();
   });
 
   it("never reads a parent repository for a plain folder", () => {
     const root = createRepo();
     const nested = join(root, "nested");
     mkdirSync(nested);
-    expect(trackedStore(nested).observeHeadCommit(nested)).toBeUndefined();
+    expect(trackedStore(nested).observeHeadAt(nested)?.commitSha).toBeUndefined();
   });
 });

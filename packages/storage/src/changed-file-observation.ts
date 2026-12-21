@@ -1,7 +1,7 @@
 import type { ChangedFileChange, ChangedFileProvenance, FinalizeSessionInput } from "@work-intelligence/core";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import type { GitObservedChanges } from "./git-change-observation.js";
-import type { ConfirmedScope } from "./git-witness.js";
+import type { ConfirmedScope, ObservedCommit } from "./git-witness.js";
 import {
   changedFileIdentity,
   changedFilePathsFromChanges,
@@ -15,7 +15,7 @@ import {
 export type ChangedFileObservationPlan = {
   scope: ConfirmedScope;
   paths: string[];
-  baseCommit?: string;
+  baseCommit?: ObservedCommit;
 };
 
 type ChangedFileList = { files: string[]; provenance: ChangedFileProvenance[] };
@@ -30,7 +30,7 @@ export type ObservedChangedFileChangesApplication = {
 export function planChangedFileObservation(
   scope: ConfirmedScope,
   input: FinalizeSessionInput,
-  baseCommit: string | undefined,
+  baseCommit: ObservedCommit | undefined,
 ): ChangedFileObservationPlan | undefined {
   try {
     const rootPath = scope.root;
@@ -59,7 +59,7 @@ export function planChangedFileObservation(
     return {
       scope,
       paths,
-      ...(baseCommit && isCommitSha(baseCommit) ? { baseCommit: baseCommit.toLowerCase() } : {}),
+      ...(baseCommit && isCommitSha(baseCommit) ? { baseCommit } : {}),
     };
   } catch {
     return undefined;

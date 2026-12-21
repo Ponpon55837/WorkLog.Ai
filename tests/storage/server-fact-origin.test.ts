@@ -12,7 +12,7 @@ import { readStartSource } from "../../packages/storage/src/start-source.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
-import { observed } from "../helpers/git-scope.js";
+import { capturedFingerprint, observedHead } from "../helpers/git-scope.js";
 
 /*
  * M-3 (#706 A3 r3): a server fact is a row the server wrote, told by a column no Agent input reaches. A `details.field`
@@ -98,8 +98,8 @@ describe("an Agent's event that names a server field (RT-3)", () => {
     const { root, store, head } = project("forge");
     const db = handle(store);
     const result = store.finalizeSession(start(root, "forge", forged(head)), {
-      baselineFingerprint: { ...FINGERPRINT, capturedAt: "2026-12-21T00:00:00.000Z" },
-      segmentBase: { headCommit: observed(head), observedAt: "2026-12-21T00:00:00.000Z" },
+      baselineFingerprint: capturedFingerprint({ ...FINGERPRINT, capturedAt: "2026-12-21T00:00:00.000Z" }),
+      segmentBase: { head: observedHead(head), observedAt: "2026-12-21T00:00:00.000Z" },
     });
     if (result.outcome !== "finalized") throw new Error("Expected finalized");
     const id = result.session.id;
@@ -168,8 +168,8 @@ describe("an imported event (the origin is local)", () => {
   it("is never a server fact, even when the file came from this same database", () => {
     const source = project("source");
     const opened = source.store.finalizeSession(start(source.root, "import-source"), {
-      baselineFingerprint: FINGERPRINT,
-      segmentBase: { headCommit: observed(source.head), observedAt: "2026-12-21T00:00:00.000Z" },
+      baselineFingerprint: capturedFingerprint(FINGERPRINT),
+      segmentBase: { head: observedHead(source.head), observedAt: "2026-12-21T00:00:00.000Z" },
     });
     if (opened.outcome !== "finalized") throw new Error("Expected finalized");
     const id = opened.session.id;

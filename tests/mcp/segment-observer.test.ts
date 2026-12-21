@@ -170,10 +170,10 @@ describe("segment observer", () => {
     observer.record("/fiction/gamma", "work_recall");
 
     expect(lookups).toBe(1);
-    expect(observer.peek("/fiction/alpha")?.headCommit).toBe("a".repeat(40));
+    expect(observer.peek("/fiction/alpha")?.head).toBe("a".repeat(40));
     expect(observer.peek("/fiction/beta")).toMatchObject({ tool: "work_recall" });
-    expect(observer.peek("/fiction/beta")).not.toHaveProperty("headCommit");
-    expect(observer.peek("/fiction/gamma")).not.toHaveProperty("headCommit");
+    expect(observer.peek("/fiction/beta")).not.toHaveProperty("head");
+    expect(observer.peek("/fiction/gamma")).not.toHaveProperty("head");
   });
 });
 

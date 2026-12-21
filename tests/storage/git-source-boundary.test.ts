@@ -109,7 +109,10 @@ const PATH_CALLS = new Set([
   "readFile",
   "access",
 ]);
-const FACT_TYPES = new Set(["GitScope", "ConfirmedScope", "HeadObservation", "ObservedCommit", "Witnessed"]);
+/** The types only git-witness.ts makes (no other file declares a function that returns one). */
+const WITNESS_TYPES = new Set(["GitScope", "ConfirmedScope", "HeadObservation", "ObservedCommit", "Witnessed"]);
+/** Every type that stands for something a Git process printed, and is written as a fact: a cast to one is a place in a table. */
+const FACT_TYPES = new Set([...WITNESS_TYPES, "GitObservedChanges", "CapturedFingerprint"]);
 const WITNESS_FILE = "packages/storage/src/git-witness.ts";
 const PROCESS_FUNCTIONS = new Set(["witnessGit", "witnessGitSync", "pinnedGit", "pinnedGitSync"]);
 const ARGV_NAMES = new Set(["startGit", "startGitSync", "pin", "pinnedArguments", "discoverArguments", "admit"]);
@@ -130,9 +133,9 @@ const readsGitFiles = (node: ts.Node): boolean => {
   );
 };
 
-const namesFactType = (type: ts.TypeNode): boolean => {
+const namesFactType = (type: ts.TypeNode, names: ReadonlySet<string> = FACT_TYPES): boolean => {
   let found = false;
-  visit(type, (node) => void (found ||= ts.isTypeReferenceNode(node) && FACT_TYPES.has(node.typeName.getText())));
+  visit(type, (node) => void (found ||= ts.isTypeReferenceNode(node) && names.has(node.typeName.getText())));
   return found;
 };
 
@@ -294,11 +297,11 @@ function outsideMakers(): string[] {
     for (const tree of trees) {
       for (const statement of tree.statements) {
         if (ts.isFunctionDeclaration(statement) && statement.name && hasExport(statement)) {
-          if (statement.type !== undefined && namesFactType(statement.type))
+          if (statement.type !== undefined && namesFactType(statement.type, WITNESS_TYPES))
             found.push(`${file}#${statement.name.text}`);
         } else if (ts.isVariableStatement(statement) && hasExport(statement)) {
           for (const declaration of statement.declarationList.declarations)
-            if (declaration.type !== undefined && namesFactType(declaration.type))
+            if (declaration.type !== undefined && namesFactType(declaration.type, WITNESS_TYPES))
               found.push(`${file}#${declaration.name.getText()}`);
         }
       }
@@ -400,9 +403,13 @@ describe("the sources of a Git fact are the declared files (#706 A3 r4: the thir
     expect([...names].sort()).toEqual([".git", "commondir", "config", "gitdir", "worktrees"]);
   });
 
-  it("S6: a value is said to be a fact type in five places of git-witness.ts, and in no other file", () => {
+  it("S6: a value is said to be a fact type in eight places: five in git-witness.ts, one per reader that gives a read", () => {
     expect(castTypes()).toEqual(
       [
+        "packages/storage/src/baseline-fingerprint.ts#captureBaselineFingerprint as CapturedFingerprint",
+        "packages/storage/src/git-change-observation.ts#observeGitChangedFileChanges as GitObservedChanges",
+        // Read back from a note only `origin = 'server'` wrote, which only takes an `ObservedCommit`.
+        "packages/storage/src/segment-base.ts#readSegmentBase as ObservedCommit",
         `${WITNESS_FILE}#admit as Witnessed`,
         `${WITNESS_FILE}#confirmedScope as ConfirmedScope`,
         `${WITNESS_FILE}#gitScope as GitScope`,

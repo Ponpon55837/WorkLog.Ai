@@ -1,5 +1,5 @@
 import type { ChangedFileChange } from "@work-intelligence/core";
-import { pinnedGit, witnessGit, type ConfirmedScope } from "./git-witness.js";
+import { pinnedGit, witnessGit, type ConfirmedScope, type ObservedCommit } from "./git-witness.js";
 import { changedFileIdentity, isCommitSha } from "./session-record-codecs.js";
 
 /*
@@ -13,10 +13,14 @@ export type GitObservationRequest = {
   scope: ConfirmedScope;
   paths: string[];
   /** Used only while it is still an ancestor of HEAD. */
-  baseCommit?: string;
+  baseCommit?: ObservedCommit;
 };
 
+declare const observedChangesBrand: unique symbol;
+
+/** The changed files a witnessed read gave: only `observeGitChangedFileChanges` makes one. */
 export type GitObservedChanges = {
+  readonly [observedChangesBrand]: true;
   base: string;
   changes: ChangedFileChange[];
 };
@@ -103,7 +107,7 @@ export async function observeGitChangedFileChanges(
         changes.push({ path, status: "added" });
       }
     }
-    return { base, changes };
+    return { base, changes } as GitObservedChanges;
   } catch {
     return undefined;
   }

@@ -17,7 +17,7 @@ import { locateFolder } from "../../packages/storage/src/checkout-location.js";
 import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
 import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { pinnedGitSync, witnessGitSync, type GitScope } from "../../packages/storage/src/git-witness.js";
-import { headOf, scopeOf } from "../helpers/git-scope.js";
+import { headOf, observed as observedOid, scopeOf } from "../helpers/git-scope.js";
 import { gitSpawn, isPinnedCall, isWitnessCall, subcommandOf, type GitSpawnCall } from "../helpers/git-spawn.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
@@ -155,7 +155,7 @@ for (const shape of shapes) {
 
       gitSpawn.reset();
       const withBase = watchWitnessEnd();
-      await observeGitChangedFileChanges({ scope, paths: ["g"], baseCommit: head });
+      await observeGitChangedFileChanges({ scope, paths: ["g"], baseCommit: observedOid(head) });
       expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness", "merge-base", "diff", "ls-files"]);
       expect(withBase.startedAtEnd()).toBe(1);
       expectArguments(gitSpawn.calls, scope, root);
@@ -196,7 +196,9 @@ for (const shape of shapes) {
       gitSpawn.reset();
       gitSpawn.answer = () => lie;
       expect(headOf(root)).toBeUndefined();
-      expect(await observeGitChangedFileChanges({ scope, paths: ["g"], baseCommit: head })).toBeUndefined();
+      expect(
+        await observeGitChangedFileChanges({ scope, paths: ["g"], baseCommit: observedOid(head) }),
+      ).toBeUndefined();
       expect(await captureBaselineFingerprint({ scope, paths: ["f"] })).toBeUndefined();
       expect(resolveCommit(location, head.slice(0, 9))).toMatchObject({
         ok: false,

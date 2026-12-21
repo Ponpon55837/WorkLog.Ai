@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
-import { fakeScope, scopeOf, witnessText } from "../helpers/git-scope.js";
+import { fakeScope, observed, scopeOf, witnessText } from "../helpers/git-scope.js";
 import { gitSpawn, isWitnessCall, subcommandOf } from "../helpers/git-spawn.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
@@ -59,7 +59,11 @@ const pinOf = (root: string, gitDir: string) => [
   `--work-tree=${root}`,
 ];
 
-const request = (paths: string[], baseCommit?: string) => ({ scope: fake.scope, paths, baseCommit });
+const request = (paths: string[], baseCommit?: string) => ({
+  scope: fake.scope,
+  paths,
+  baseCommit: baseCommit === undefined ? undefined : observed(baseCommit),
+});
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-c", "user.name=Fictional", "-c", "user.email=fictional@example.invalid", ...args], {
@@ -267,7 +271,7 @@ describe("observeGitChangedFileChanges with a real repository", () => {
     git(root, "commit", "-q", "-m", "work in the segment");
 
     const paths = ["later.txt", "edit.txt"];
-    const sinceBase = await observeGitChangedFileChanges({ scope: scopeOf(root), paths, baseCommit: base });
+    const sinceBase = await observeGitChangedFileChanges({ scope: scopeOf(root), paths, baseCommit: observed(base) });
     expect(sinceBase?.base).toBe(base);
     expect(sinceBase?.changes).toEqual(
       expect.arrayContaining([
@@ -278,7 +282,7 @@ describe("observeGitChangedFileChanges with a real repository", () => {
 
     git(root, "checkout", "-q", "--orphan", "other");
     git(root, "commit", "-q", "-m", "unrelated history", "--allow-empty");
-    const unrelated = await observeGitChangedFileChanges({ scope: scopeOf(root), paths, baseCommit: base });
+    const unrelated = await observeGitChangedFileChanges({ scope: scopeOf(root), paths, baseCommit: observed(base) });
     expect(unrelated?.base).toBe("HEAD");
   });
 

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { HeadObservation } from "./git-witness.js";
 import { readServerFact, serverFact, type ServerFact } from "./server-facts.js";
 import { isCommitSha } from "./session-record-codecs.js";
 
@@ -25,7 +26,14 @@ export function readStartSource(db: DatabaseSync, sessionId: string): StartSourc
   };
 }
 
-export function startSourceNote(source: StartSource): ServerFact {
+/** The note of where the work began: only an observation can be one, so a claim is never written as a start. */
+export function startSourceNote(head: HeadObservation, observedAt: string): ServerFact {
+  const source: StartSource = {
+    ref: head.checkout,
+    ...(head.commitSha === undefined ? {} : { headCommit: head.commitSha }),
+    ...(head.branch === undefined ? {} : { branch: head.branch }),
+    observedAt,
+  };
   return serverFact({
     type: "note",
     summary: "已記錄開工時伺服器觀察到的 checkout 與 Git 起點；完成時保留。",

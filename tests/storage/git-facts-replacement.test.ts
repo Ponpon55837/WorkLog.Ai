@@ -300,9 +300,7 @@ describe("completionFacts: what is asked of Git", () => {
     expect(completionFacts(location, undefined, false, observe)).toEqual({ omitted: "backfill" });
     expect(asked).toBe(0);
     expect(completionFacts(location, undefined, true, observe)).toEqual({
-      checkout: "main",
-      branch: "main",
-      commitSha: git(root, "rev-parse", "HEAD"),
+      observed: { checkout: "main", branch: "main", commitSha: git(root, "rev-parse", "HEAD") },
     });
     expect(asked).toBe(1);
     expect(

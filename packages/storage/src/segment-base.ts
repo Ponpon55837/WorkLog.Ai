@@ -1,9 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { ObservedCommit } from "./git-witness.js";
 import { deleteServerFact, readServerFact, serverFact, type ServerFact } from "./server-facts.js";
 import { isCommitSha } from "./session-record-codecs.js";
 
 export type SegmentBase = {
-  headCommit: string;
+  /** A commit a witnessed process printed: only an observation is stored as a base. */
+  headCommit: ObservedCommit;
   observedAt: string;
   /** The checkout label the start was observed in, and the identity of that checkout in this database. */
   ref?: string;
@@ -18,7 +20,8 @@ export function readSegmentBase(db: DatabaseSync, sessionId: string): SegmentBas
   const { headCommit, observedAt, ref, local } = details;
   return typeof headCommit === "string" && isCommitSha(headCommit) && typeof observedAt === "string"
     ? {
-        headCommit: headCommit.toLowerCase(),
+        // Only `origin = 'server'` notes are read (M-B), and the writer takes only an `ObservedCommit`.
+        headCommit: headCommit.toLowerCase() as ObservedCommit,
         observedAt,
         ...(typeof ref === "string" ? { ref } : {}),
         ...(typeof local === "string" ? { local } : {}),

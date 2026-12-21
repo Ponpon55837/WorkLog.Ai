@@ -7,10 +7,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isCommitPrefix, isFullOid, isValidBranchName, isWorktreeName } from "../../packages/schema/src/git-facts.js";
 import { locateFolder } from "../../packages/storage/src/checkout-location.js";
-import { resolveCommit } from "../../packages/storage/src/git-facts.js";
+import { resolveCommit, storedGitOf, toCommitOid } from "../../packages/storage/src/git-facts.js";
 import { importedGitFacts } from "../../packages/storage/src/project-data-stored-lists.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { headOf } from "../helpers/git-scope.js";
+import { headOf, observedHead } from "../helpers/git-scope.js";
 import { gitSpawn, subcommandOf } from "../helpers/git-spawn.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
@@ -575,5 +575,41 @@ describe("an imported commit prefix", () => {
     };
     expect(found("feed5ee")).toBe(1);
     expect(found("FEED5EE")).toBe(1);
+  });
+});
+
+describe("storedGitOf: the three columns of the three shapes of a Session's Git facts", () => {
+  const commit = "ab".repeat(20);
+
+  it("an observation stores the checkout it was read in, with its commit and branch", () => {
+    expect(storedGitOf({ observed: observedHead(commit, "linked:wt", "feature") })).toEqual({
+      commitSha: commit,
+      branch: "feature",
+      checkout: "linked:wt",
+    });
+    // A repository with no commit yet: the checkout alone.
+    expect(storedGitOf({ observed: observedHead(undefined) })).toEqual({
+      commitSha: null,
+      branch: null,
+      checkout: "main",
+    });
+  });
+
+  it("a claim never has a checkout, whatever it holds", () => {
+    expect(storedGitOf({ claimed: { commitSha: toCommitOid(commit)!, branch: "feature" } })).toEqual({
+      commitSha: commit,
+      branch: "feature",
+      checkout: null,
+    });
+    expect(storedGitOf({ claimed: { branch: "feature" } })).toEqual({
+      commitSha: null,
+      branch: "feature",
+      checkout: null,
+    });
+  });
+
+  it("nothing stored is three NULL columns", () => {
+    expect(storedGitOf({})).toEqual({ commitSha: null, branch: null, checkout: null });
+    expect(storedGitOf({ omitted: "unreadable" })).toEqual({ commitSha: null, branch: null, checkout: null });
   });
 });

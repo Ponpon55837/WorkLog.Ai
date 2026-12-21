@@ -103,7 +103,7 @@ export function confirmedScope(location: CheckoutLocation): ConfirmedScope | und
   return isConfirmedLocation(location) ? (gitScope(location) as ConfirmedScope | undefined) : undefined;
 }
 
-/** The first word of a pinned process: the Git subcommand, so no global option (`--git-dir=…`) can come before it. */
+/** The first word of a pinned process: the Git subcommand, so no global option (a second git dir, a work tree, a `-C`) can come before it. */
 type Subcommand = "rev-parse" | "merge-base" | "diff" | "ls-files" | "cat-file";
 const SUBCOMMANDS: ReadonlySet<string> = new Set<Subcommand>([
   "rev-parse",

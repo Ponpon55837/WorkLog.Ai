@@ -400,8 +400,15 @@ import {
   sameVerification,
 } from "./session-record-codecs.js";
 import type { GitObservedChanges } from "./git-change-observation.js";
-import { confirmedScope, observeHead, type ObservedCommit } from "./git-witness.js";
-import { completionFacts, resolveCommit, type GitFacts, type GitRejection, type SentGit } from "./git-facts.js";
+import { confirmedScope, observeHead, type HeadObservation, type ObservedCommit } from "./git-witness.js";
+import {
+  completionFacts,
+  resolveCommit,
+  storedGitOf,
+  type GitFacts,
+  type GitRejection,
+  type SentGit,
+} from "./git-facts.js";
 import {
   applyObservedChangedFileChanges,
   observedChangedFileChangesNote,
@@ -413,7 +420,7 @@ import { findTransientNextSteps } from "./transient-next-steps.js";
 import { findVerificationGapsHint } from "./verification-gaps-hint.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import { privateTagWarningsOf, unclosedPrivateTags } from "./private-tag-warnings.js";
-import type { BaselineFingerprint, BaselineFingerprintPlan } from "./baseline-fingerprint.js";
+import type { BaselineFingerprintPlan, CapturedFingerprint } from "./baseline-fingerprint.js";
 import {
   baselineFingerprintNote,
   baselineOutcomeNote,
@@ -439,10 +446,10 @@ export type FinalizeSessionContext = {
   previousSaveAt?: string;
   observedStartedAt?: ObservedStart;
   /** The segment start a first-written start record claims, so a later start record cannot inherit it. */
-  segmentBase?: { headCommit: ObservedCommit; observedAt: string };
+  segmentBase?: { head: HeadObservation; observedAt: string };
   observedChangedFileChanges?: GitObservedChanges;
   /** Captured by the caller outside the write lock: the start state for a start record, the current state for a completion. */
-  baselineFingerprint?: BaselineFingerprint;
+  baselineFingerprint?: CapturedFingerprint;
 };
 
 export type TrackedScopeInput = { projectRoot?: string; projectId?: string };
@@ -2180,12 +2187,13 @@ export class WorkIntelligenceStore {
     return paths.length > 0 ? { scope, paths } : undefined;
   }
 
-  public observeHeadCommit(projectRoot: string): ObservedCommit | undefined {
+  /** What HEAD shows in the confirmed checkout of `projectRoot` now, as one observation (the checkout, the commit and the branch together). */
+  public observeHeadAt(projectRoot: string): HeadObservation | undefined {
     const decision = this.checkProjectRoot(projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
     // A start no record can be made of (an unconfirmed checkout) is not a base for anything.
     const scope = confirmedScope(locate(decision));
-    return scope ? observeHead(scope)?.commitSha : undefined;
+    return scope ? observeHead(scope) : undefined;
   }
 
   public finalizeSession(input: FinalizeSessionInput, context: FinalizeSessionContext = {}): FinalizeSessionResult {
@@ -2488,7 +2496,7 @@ export class WorkIntelligenceStore {
             start: storedStartFingerprint,
             current: sanitizeBaselineFingerprint(context.baselineFingerprint, baselineChangedFileIdentities),
             now: createdAt,
-            checkout: facts?.checkout ?? null,
+            checkout: facts ? storedGitOf(facts).checkout : null,
           })
         : { reattributed: new Map(), vetoed: [] };
       const reattributedIdentities = new Set(baselineReattribution.reattributed.keys());
@@ -2560,26 +2568,36 @@ export class WorkIntelligenceStore {
       ];
       const preservesStartFingerprint = startRecordInput && storedStartFingerprint !== undefined;
       // The segment's start is kept only as the HEAD of a checkout the request is confirmed to name, with where that was.
+      // claimed ⟺ a start record that is new, a commit that was observed in a checkout, and that checkout is the one the
+      // request names; `ref` and `headCommit` are one observation, and `local` is the identity of the checkout named now.
+      const segmentHead = context.segmentBase?.head;
       const claimedSegmentBase =
         startRecordInput &&
         !existing &&
         context.segmentBase &&
-        isCommitSha(context.segmentBase.headCommit) &&
+        segmentHead?.commitSha !== undefined &&
+        isCommitSha(segmentHead.commitSha) &&
         isConfirmedLocation(location) &&
-        location.label !== undefined
-          ? { ...context.segmentBase, ref: location.label, local: localIdentityOf(this.db, location) }
+        location.label === segmentHead.checkout
+          ? {
+              headCommit: segmentHead.commitSha,
+              observedAt: context.segmentBase.observedAt,
+              ref: segmentHead.checkout,
+              local: localIdentityOf(this.db, location),
+            }
           : undefined;
       const preservesSegmentBase = startRecordInput && rewritten !== undefined;
       // Git facts are resolved only for a call that writes; a record that appeared after the question was asked has none.
       if (!facts) throw new Error("The record for this idempotencyKey changed while the call was made; send it again.");
+      const storedGit = storedGitOf(facts);
       const sessionColumns = {
         title: sanitizedTitle.value,
         summary: sanitizedSummary.value,
         workSummary: JSON.stringify(sanitizedWorkSummary.value),
         completedAt,
-        commitSha: facts.commitSha ?? null,
-        gitBranch: facts.branch ?? null,
-        checkout: facts.checkout ?? null,
+        commitSha: storedGit.commitSha,
+        gitBranch: storedGit.branch,
+        checkout: storedGit.checkout,
         changedFiles: JSON.stringify(normalizedChangedFiles.files),
         changedFilesConfirmed: input.changedFiles !== undefined || normalizedChangedFiles.files.length > 0 ? 1 : 0,
         changedFilesProvenance: JSON.stringify(normalizedChangedFiles.provenance),
@@ -2716,15 +2734,8 @@ export class WorkIntelligenceStore {
         ...(startFingerprint ? [baselineFingerprintNote(startFingerprint)] : []),
         ...(claimedSegmentBase ? [segmentBaseNote(claimedSegmentBase)] : []),
         // Σ_start' = Σ_start ?? obs, and only a start record can make it: where the work began, as observed.
-        ...(startRecordInput && facts.checkout && !(rewritten && readStartSource(this.db, rewritten.id))
-          ? [
-              startSourceNote({
-                ref: facts.checkout,
-                headCommit: facts.commitSha,
-                branch: facts.branch,
-                observedAt: createdAt,
-              }),
-            ]
+        ...(startRecordInput && "observed" in facts && !(rewritten && readStartSource(this.db, rewritten.id))
+          ? [startSourceNote(facts.observed, createdAt)]
           : []),
         ...(!startRecordInput && claimedBaselineIdentities.size > 0
           ? [
@@ -2802,7 +2813,7 @@ export class WorkIntelligenceStore {
         duplicate: false,
         session,
         ...standing(session.checkout),
-        ...(facts.omitted ? { gitOmitted: facts.omitted } : {}),
+        ...("omitted" in facts && facts.omitted ? { gitOmitted: facts.omitted } : {}),
         ...(effectiveStart ? { startedAtSource: effectiveStart.source satisfies StartedAtSource } : {}),
         redactions: diagramRedactions ? combineRedactionSummaries(redactions, diagramRedactions) : redactions,
         verificationFollowUp: getVerificationFollowUp(session),

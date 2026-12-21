@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { locateFolder } from "../../packages/storage/src/checkout-location.js";
+import type { BaselineFingerprint, CapturedFingerprint } from "../../packages/storage/src/baseline-fingerprint.js";
+import type { GitObservedChanges } from "../../packages/storage/src/git-change-observation.js";
 import {
   confirmedScope,
   gitScope,
@@ -28,8 +30,23 @@ export function headOf(root: string): HeadObservation | undefined {
   return observeHead(scope as ConfirmedScope);
 }
 
-/** A string a test hands where the product wants a commit a witnessed process printed. */
-export const observed = (commit: string): ObservedCommit => commit as ObservedCommit;
+/** A string a test hands where the product wants a commit a witnessed process printed (`observeHead` prints it in lower case). */
+export const observed = (commit: string): ObservedCommit => commit.toLowerCase() as ObservedCommit;
+
+/** What a witnessed read of HEAD in checkout `checkout` shows, for a test that hands the product an observation. */
+export const observedHead = (commit: string | undefined, checkout = "main", branch?: string): HeadObservation =>
+  ({
+    checkout,
+    ...(commit === undefined ? {} : { commitSha: commit }),
+    ...(branch === undefined ? {} : { branch }),
+  }) as HeadObservation;
+
+/** The changed files a witnessed read gave, for a test that hands the product an observation. */
+export const observedChanges = (value: Pick<GitObservedChanges, "base" | "changes">): GitObservedChanges =>
+  value as GitObservedChanges;
+
+/** A fingerprint a witnessed read captured, for a test that hands the product one. */
+export const capturedFingerprint = (value: BaselineFingerprint): CapturedFingerprint => value as CapturedFingerprint;
 
 /** What `git rev-parse --absolute-git-dir --show-toplevel --git-common-dir` prints for a checkout, for a fake runner. */
 export function witnessText(gitDir: string, root: string, commonDir: string = gitDir): string {

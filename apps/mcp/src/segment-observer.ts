@@ -1,11 +1,11 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
-/** `H` is what a head is: the storage's `ObservedCommit` in the server, so a head that was not observed cannot be stored here. */
-export interface ObservedSegmentStart<H extends string = string> {
+/** `H` is what a head is: the storage's `HeadObservation` in the server (the checkout, the commit and the branch of one read), so a head that was not observed cannot be stored here. */
+export interface ObservedSegmentStart<H = unknown> {
   at: string;
   tool: string;
-  headCommit?: H;
+  head?: H;
 }
 
 /** @internal test-only. Only these reads mean an Agent is picking up new work; a write (including a closeout write after the previous task) never opens a segment. */
@@ -47,7 +47,7 @@ function evictOldest(entries: Map<string, unknown>, limit: number): void {
 }
 
 /** One Claude Desktop process may serve several chats, so the observed start can predate the conversation; the store labels and caps it. */
-export class SegmentObserver<H extends string = string> {
+export class SegmentObserver<H = unknown> {
   private readonly starts = new Map<string, ObservedSegmentStart<H>>();
   private readonly lastSaves = new Map<string, string>();
 
@@ -56,17 +56,17 @@ export class SegmentObserver<H extends string = string> {
     private readonly maxProjects: number = MAX_OBSERVED_PROJECTS,
   ) {}
 
-  public record(projectRoot: string, tool: string, headCommit?: () => H | undefined): void {
+  public record(projectRoot: string, tool: string, observeHead?: () => H | undefined): void {
     const key = segmentObserverKey(projectRoot);
     if (this.starts.has(key)) return;
     evictOldest(this.starts, this.maxProjects);
     let head: H | undefined;
     try {
-      head = headCommit?.();
+      head = observeHead?.();
     } catch {
       head = undefined;
     }
-    this.starts.set(key, { at: this.now().toISOString(), tool, ...(head ? { headCommit: head } : {}) });
+    this.starts.set(key, { at: this.now().toISOString(), tool, ...(head ? { head } : {}) });
   }
 
   public peek(projectRoot: string): ObservedSegmentStart<H> | undefined {

@@ -112,14 +112,22 @@ export function resolveCommit(location: CheckoutLocation | undefined, value: str
     : rejected("commit_not_found", prefix, true);
 }
 
-/** The Git facts a Session stores: the values, where they were observed (`checkout`), or why nothing is stored. */
-export type GitFacts = {
-  /** Only an observation has one: `main` or `linked:<name>`. A claim is stored without. */
-  checkout?: string;
-  commitSha?: CommitOid;
-  branch?: string;
-  omitted?: NonNullable<FinalizedSessionResult["gitOmitted"]>;
-};
+/**
+ * The Git facts a Session stores, in three shapes that cannot be mixed: one observation (checkout, commit and branch of
+ * the same read), what an Agent claimed (no checkout), or why nothing is stored. A non-NULL checkout can only come from
+ * a `HeadObservation`, which only `git-witness.ts` makes.
+ */
+export type GitFacts =
+  | { readonly observed: HeadObservation }
+  | { readonly claimed: SentGit }
+  | { readonly omitted?: NonNullable<FinalizedSessionResult["gitOmitted"]> };
+
+/** Why nothing was stored, when `facts` say so. */
+export function gitOmittedOf(
+  facts: GitFacts | undefined,
+): NonNullable<FinalizedSessionResult["gitOmitted"]> | undefined {
+  return facts !== undefined && "omitted" in facts ? facts.omitted : undefined;
+}
 
 /** What a request sent of the Git facts, the commit already a complete id (`resolveCommit`). */
 export interface SentGit {
@@ -132,6 +140,24 @@ export interface StoredGit {
   commitSha: string | null;
   branch: string | null;
   checkout: string | null;
+}
+
+/**
+ * The three columns of a Session's Git facts, the only projection of `GitFacts`:
+ *
+ *   stored(observed o) = (o.commit ?? ⊥, o.branch ?? ⊥, o.checkout)
+ *   stored(claimed c)  = (c.commit ?? ⊥, c.branch ?? ⊥, ⊥)
+ *   stored(omitted)    = (⊥, ⊥, ⊥)
+ */
+export function storedGitOf(facts: GitFacts): StoredGit {
+  if ("observed" in facts) {
+    const { commitSha, branch, checkout } = facts.observed;
+    return { commitSha: commitSha ?? null, branch: branch ?? null, checkout };
+  }
+  if ("claimed" in facts) {
+    return { commitSha: facts.claimed.commitSha ?? null, branch: facts.claimed.branch ?? null, checkout: null };
+  }
+  return { commitSha: null, branch: null, checkout: null };
 }
 
 /**
@@ -172,17 +198,13 @@ export function completionFacts(
   const confirmed = isConfirmedLocation(location);
   const scope = now ? confirmedScope(location) : undefined;
   const observed = scope ? observe(scope) : undefined;
-  if (observed) {
-    return {
-      checkout: observed.checkout,
-      ...(observed.commitSha === undefined ? {} : { commitSha: observed.commitSha }),
-      ...(observed.branch === undefined ? {} : { branch: observed.branch }),
-    };
-  }
+  if (observed) return { observed };
   if (sent && (sent.commitSha !== undefined || sent.branch !== undefined)) {
     return {
-      ...(sent.commitSha === undefined ? {} : { commitSha: sent.commitSha }),
-      ...(sent.branch === undefined ? {} : { branch: sent.branch }),
+      claimed: {
+        ...(sent.commitSha === undefined ? {} : { commitSha: sent.commitSha }),
+        ...(sent.branch === undefined ? {} : { branch: sent.branch }),
+      },
     };
   }
   // A checkout the request is confirmed to name whose HEAD could not be read (git failed, timed out, or used another

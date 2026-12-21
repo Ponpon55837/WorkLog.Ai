@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import type { GitObservedChanges } from "../../packages/storage/src/git-change-observation.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { observed } from "../helpers/git-scope.js";
+import { observed, observedChanges, observedHead } from "../helpers/git-scope.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -47,8 +47,11 @@ function setup(tracked = true, repository = true) {
       ...overrides,
     };
   };
-  const finalize = (input: FinalizeSessionInput, observed?: GitObservedChanges) => {
-    const result = store.finalizeSession(input, observed ? { observedChangedFileChanges: observed } : {});
+  const finalize = (input: FinalizeSessionInput, observed?: Pick<GitObservedChanges, "base" | "changes">) => {
+    const result = store.finalizeSession(
+      input,
+      observed ? { observedChangedFileChanges: observedChanges(observed) } : {},
+    );
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
     return result;
   };
@@ -67,7 +70,7 @@ function setupCheckout() {
 describe("server-observed changed file changes", () => {
   it("fills statuses only for paths the Agent gave none for, and notes it", () => {
     const { store, request, finalize } = setup();
-    const observed: GitObservedChanges = {
+    const observed: Pick<GitObservedChanges, "base" | "changes"> = {
       base: "c".repeat(40),
       changes: [
         { path: "src/a.ts", status: "added" },
@@ -208,7 +211,10 @@ describe("prepareChangedFileObservation", () => {
   it("plans nothing for a duplicate retry, which adds no second note", () => {
     const { store, request, finalize } = setup();
     const input = request();
-    const observed: GitObservedChanges = { base: "HEAD", changes: [{ path: "src/a.ts", status: "added" }] };
+    const observed: Pick<GitObservedChanges, "base" | "changes"> = {
+      base: "HEAD",
+      changes: [{ path: "src/a.ts", status: "added" }],
+    };
     const first = finalize(input, observed);
     expect(store.prepareChangedFileObservation(input)).toBeUndefined();
 
@@ -223,7 +229,7 @@ describe("prepareChangedFileObservation", () => {
 });
 
 describe("start record segment base", () => {
-  const claimed = { headCommit: observed("A".repeat(40)), observedAt: "2030-01-01T10:00:00.000Z" };
+  const claimed = { head: observedHead("A".repeat(40)), observedAt: "2030-01-01T10:00:00.000Z" };
   const startRecord = (request: ReturnType<typeof setup>["request"], overrides: Partial<FinalizeSessionInput> = {}) =>
     request({ changedFiles: [], verification: { status: "in_progress" }, ...overrides });
 
@@ -238,23 +244,41 @@ describe("start record segment base", () => {
     if (first.outcome !== "finalized") throw new Error("Expected finalize");
 
     store.finalizeSession(input, {
-      segmentBase: { headCommit: observed("b".repeat(40)), observedAt: "2030-01-01T11:00:00.000Z" },
+      segmentBase: { head: observedHead("b".repeat(40)), observedAt: "2030-01-01T11:00:00.000Z" },
     });
     store.finalizeSession(
       { ...input, summary: "A rewritten start summary." },
-      { segmentBase: { headCommit: observed("c".repeat(40)), observedAt: "2030-01-01T12:00:00.000Z" } },
+      { segmentBase: { head: observedHead("c".repeat(40)), observedAt: "2030-01-01T12:00:00.000Z" } },
     );
 
     const [note] = segmentBaseEvents(store, first.session.id);
     expect(segmentBaseEvents(store, first.session.id)).toHaveLength(1);
-    expect(note?.details).toMatchObject({ source: "server_observed_git", headCommit: claimed.headCommit });
+    expect(note?.details).toMatchObject({ source: "server_observed_git", headCommit: claimed.head.commitSha });
     expect(note?.occurredAt).toBe(claimed.observedAt);
+  });
+
+  it("keeps the checkout and the commit of one observation: a start observed in another checkout is no base here (#706 A3 r5 L-1)", () => {
+    const { store, request } = setupCheckout();
+    const elsewhere = { head: observedHead("e".repeat(40), "linked:other"), observedAt: claimed.observedAt };
+    const wrong = store.finalizeSession(startRecord(request), { segmentBase: elsewhere });
+    const right = store.finalizeSession(startRecord(request), {
+      segmentBase: { head: observedHead("e".repeat(40), "main"), observedAt: claimed.observedAt },
+    });
+    if (wrong.outcome !== "finalized" || right.outcome !== "finalized") throw new Error("Expected finalize");
+
+    // The label of the request (`main`) is not the label the commit was seen in (`linked:other`): no base at all.
+    expect(segmentBaseEvents(store, wrong.session.id)).toHaveLength(0);
+    // Same checkout: `ref` is the label of the observation, with its commit.
+    expect(segmentBaseEvents(store, right.session.id)[0]?.details).toMatchObject({
+      headCommit: "e".repeat(40),
+      ref: "main",
+    });
   });
 
   it("ignores a claim that is not a commit, and a claim on a completion", () => {
     const { store, request } = setupCheckout();
     const invalid = store.finalizeSession(startRecord(request), {
-      segmentBase: { headCommit: observed("not-a-sha"), observedAt: claimed.observedAt },
+      segmentBase: { head: observedHead("not-a-sha"), observedAt: claimed.observedAt },
     });
     const completed = store.finalizeSession(request(), { segmentBase: claimed });
     if (invalid.outcome !== "finalized" || completed.outcome !== "finalized") throw new Error("Expected finalize");
@@ -300,15 +324,15 @@ describe("start record segment base", () => {
   });
 });
 
-describe("observeHeadCommit", () => {
+describe("observeHeadAt", () => {
   it("reads nothing for an untracked project", () => {
     const { store, root } = setup(false);
-    expect(store.observeHeadCommit(root)).toBeUndefined();
+    expect(store.observeHeadAt(root)?.commitSha).toBeUndefined();
   });
 
   it("returns undefined for a tracked project that is not a repository", () => {
     const { store, root } = setup(true, false);
-    expect(store.observeHeadCommit(root)).toBeUndefined();
+    expect(store.observeHeadAt(root)?.commitSha).toBeUndefined();
   });
 });
 

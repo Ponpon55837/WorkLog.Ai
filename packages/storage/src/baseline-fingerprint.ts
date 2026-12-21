@@ -21,6 +21,11 @@ export type BaselineFingerprint = {
   paths: BaselineFingerprintPath[];
 };
 
+declare const capturedFingerprintBrand: unique symbol;
+
+/** A fingerprint a witnessed read captured: only `captureBaselineFingerprint` makes one. */
+export type CapturedFingerprint = BaselineFingerprint & { readonly [capturedFingerprintBrand]: true };
+
 export type BaselineFingerprintPlan = {
   scope: ConfirmedScope;
   paths: string[];
@@ -76,7 +81,7 @@ async function worktreeSlot(absolutePath: string, budget: { remaining: number })
 export async function captureBaselineFingerprint(
   plan: BaselineFingerprintPlan,
   dependencies: GitObservationDependencies = {},
-): Promise<BaselineFingerprint | undefined> {
+): Promise<CapturedFingerprint | undefined> {
   if (plan.paths.length === 0 || plan.paths.length > MAX_BASELINE_FINGERPRINT_PATHS) return undefined;
   try {
     const resolver = createProjectPathResolver(plan.scope.root);
@@ -105,7 +110,11 @@ export async function captureBaselineFingerprint(
       if (index !== undefined && worktree !== undefined) paths.push({ path, index, worktree });
     }
     return paths.length > 0
-      ? { capturedAt: nowIso(), worktree: sha256(`${plan.scope.gitDir}\n${plan.scope.realRoot}`), paths }
+      ? ({
+          capturedAt: nowIso(),
+          worktree: sha256(`${plan.scope.gitDir}\n${plan.scope.realRoot}`),
+          paths,
+        } as CapturedFingerprint)
       : undefined;
   } catch {
     return undefined;

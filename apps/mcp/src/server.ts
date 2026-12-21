@@ -130,7 +130,7 @@ import {
   toFullReport,
   type WorkIntelligenceStore,
   type GitObservedChanges,
-  type ObservedCommit,
+  type HeadObservation,
 } from "@work-intelligence/storage";
 import { agentForm } from "./agent-form.js";
 import {
@@ -615,7 +615,7 @@ export function createWorkIntelligenceMcpServer(
   const server = new McpServer({ name: "work-intelligence", version }, { instructions });
   registerAgentResources(server);
   const registeredStoreTools = new Map<string, RegisteredStoreTool>();
-  const segmentObserver = new SegmentObserver<ObservedCommit>();
+  const segmentObserver = new SegmentObserver<HeadObservation>();
   const connectionId = randomUUID();
 
   function resolveStore(): StoreResolution {
@@ -699,13 +699,13 @@ export function createWorkIntelligenceMcpServer(
             segmentStart && !finalizeInput.startedAt && !finalizeInput.completedAt ? segmentStart : undefined;
           if (observedRoot && !isFinalize && opensSegment(name)) {
             const root = observedRoot;
-            segmentObserver.record(root, name, () => store.observeHeadCommit(root));
+            segmentObserver.record(root, name, () => store.observeHeadAt(root));
           }
           // Git runs before the write lock is taken, never inside it; any failure only omits the observation.
           const [observedChangedFileChanges, baselineFingerprint] =
             isFinalize && !readOnly
               ? await Promise.all([
-                  observeFinalizeChangedFiles(store, parsed.data as FinalizeInput, segmentStart?.headCommit),
+                  observeFinalizeChangedFiles(store, parsed.data as FinalizeInput, segmentStart?.head?.commitSha),
                   captureFinalizeBaselineFingerprint(store, parsed.data as FinalizeInput),
                 ])
               : [undefined, undefined];
@@ -716,8 +716,8 @@ export function createWorkIntelligenceMcpServer(
             ...(previousSaveAt ? { previousSaveAt } : {}),
             serverStatus: restartStatus,
             ...(observedStartedAt ? { observedStartedAt } : {}),
-            ...(startRecord && segmentStart?.headCommit
-              ? { segmentBase: { headCommit: segmentStart.headCommit, observedAt: segmentStart.at } }
+            ...(startRecord && segmentStart?.head
+              ? { segmentBase: { head: segmentStart.head, observedAt: segmentStart.at } }
               : {}),
             ...(observedChangedFileChanges ? { observedChangedFileChanges } : {}),
             ...(baselineFingerprint ? { baselineFingerprint } : {}),

@@ -22,6 +22,7 @@ export type { ChangedFileObservationPlan } from "./changed-file-observation.js";
 export {
   captureBaselineFingerprint,
   type BaselineFingerprint,
+  type CapturedFingerprint,
   type BaselineFingerprintPath,
   type BaselineFingerprintPlan,
 } from "./baseline-fingerprint.js";

@@ -87,7 +87,9 @@ import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { privateTagWarningsOf } from "./private-tag-warnings.js";
 import {
   completionFacts,
+  gitOmittedOf,
   nextGitFacts,
+  storedGitOf,
   resolveCommit,
   toCommitOid,
   type CommitOid,
@@ -596,7 +598,7 @@ export class SessionRecordService {
       current.verification?.status === "in_progress";
     const headScope = completesNow && completedAtFromServerClock ? confirmedScope(location) : undefined;
     const headBefore = headScope ? this.dependencies.readHead(headScope) : undefined;
-    let completionOmitted: GitFacts["omitted"];
+    let completionOmitted: ReturnType<typeof gitOmittedOf>;
     const written = runImmediateSqlTransaction(this.db, () => {
       if (commitRejection) {
         // Another writer may have stored this commit since the row was read: that is the call repeated, not a refusal.
@@ -647,11 +649,7 @@ export class SessionRecordService {
       let nextGit: StoredGit | undefined = heldGit;
       if (completes) {
         completion = completionFacts(location, sentGit, completedAtFromServerClock, () => headBefore);
-        nextGit = {
-          commitSha: completion.commitSha ?? null,
-          branch: completion.branch ?? null,
-          checkout: completion.checkout ?? null,
-        };
+        nextGit = storedGitOf(completion);
       } else if (heldGit) {
         nextGit = nextGitFacts(heldGit, sentGit);
       }
@@ -701,7 +699,7 @@ export class SessionRecordService {
           updatedAt,
         );
       }
-      completionOmitted = completion?.omitted;
+      completionOmitted = gitOmittedOf(completion);
       if (completes) {
         deleteBaselineFingerprint(this.db, input.sessionId);
         deleteSegmentBase(this.db, input.sessionId);
