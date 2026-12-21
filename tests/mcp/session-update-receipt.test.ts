@@ -49,6 +49,14 @@ const NO_REDACTIONS = { total: 0, byKind: {} };
 const ONE_REDACTION = { total: 1, byKind: { github_token: 1 } };
 
 describe("Session update receipts", () => {
+  it("a metadata update that completed a start record says why no HEAD was stored, as a finalize receipt does (#706 M-4)", () => {
+    const receipt = toSessionMetadataReceipt(
+      {},
+      { outcome: "updated", session: SESSION, redactions: NO_REDACTIONS, gitOmitted: "multiple_worktrees" },
+    ) as Record<string, unknown>;
+    expect(receipt.gitOmitted).toBe("multiple_worktrees");
+  });
+
   it("omits executionStatus and adds a completion hint while verification is in_progress", () => {
     const inProgress: Session = { ...SESSION, verification: { status: "in_progress" } };
     const receipt = toSessionMetadataReceipt(

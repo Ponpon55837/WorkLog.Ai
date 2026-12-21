@@ -400,7 +400,17 @@ import {
   sameVerification,
 } from "./session-record-codecs.js";
 import { gitScope, readGitHeadWithGit, type GitObservedChanges } from "./git-change-observation.js";
-import { observedGit, resolveCommit, toCommitOid, type GitRejection, type ObservedGit } from "./git-facts.js";
+import {
+  completionFacts,
+  isConfirmedLocation,
+  observedGit,
+  resolveCommit,
+  toCommitOid,
+  type GitFacts,
+  type GitRejection,
+  type ObservedGit,
+  type SentGit,
+} from "./git-facts.js";
 import {
   applyObservedChangedFileChanges,
   observedChangedFileChangesNote,
@@ -463,25 +473,6 @@ type HandoffImportPlan = {
   items: HandoffImportPreviewItem[];
   preview: HandoffImportPreview;
 };
-
-/** The Git facts a finalize stores: the values, where they were observed (`checkout`), or why nothing is stored. */
-type GitFacts = {
-  /** Only an observation has one: `main` or `linked:<name>`. A claim is stored without. */
-  checkout?: string;
-  commitSha?: ObservedGit["commitSha"];
-  branch?: string;
-  omitted?: "backfill" | "multiple_worktrees" | "unreadable";
-};
-
-/**
- * confirmed(q) ⟺ kind(ω) = linked ∨ (kind(ω) = main ∧ census(G) = sole). A request in a linked worktree names it: the
- * folder is that worktree. The registered root of a repository with other checkouts does not say which of them the
- * Agent works in, so what its HEAD shows is not taken for the Agent's; and a census that could not be read is not
- * "there is none".
- */
-function isConfirmedLocation(location: CheckoutLocation): boolean {
-  return location.kind === "linked" || (location.kind === "main" && location.census === "sole");
-}
 
 /** local(ω) = sha256(database, real(D(ω)), real(ω)): the same checkout of the same database, and no other. */
 function localIdentityOf(db: DatabaseSync, location: CheckoutLocation): string {
@@ -714,6 +705,7 @@ export class WorkIntelligenceStore {
     });
     this.sessionRecords = new SessionRecordService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
+      readHead: (location) => this.readGitMetadata(location),
       getSessionById: (sessionId) => this.getSessionById(sessionId),
       getProjectById: (projectId) => this.getProjectById(projectId),
       withKnowledgeTrustMany: (knowledge) => this.knowledgeService.withKnowledgeTrustMany(knowledge),
@@ -3230,7 +3222,7 @@ export class WorkIntelligenceStore {
     sent: GitSummary | undefined,
     backfill: boolean,
   ): { ok: true; facts: GitFacts } | { ok: false; rejection: GitRejection } {
-    let claim: ObservedGit | undefined;
+    let claim: SentGit | undefined;
     if (sent?.commitSha !== undefined) {
       const resolved = resolveCommit(location, sent.commitSha);
       if (!resolved.ok) return resolved;
@@ -3238,20 +3230,7 @@ export class WorkIntelligenceStore {
     } else if (sent?.branch !== undefined) {
       claim = { branch: sent.branch };
     }
-    const confirmed = isConfirmedLocation(location);
-    const observed = !backfill && confirmed ? this.readGitMetadata(location) : undefined;
-    if (observed && location.label !== undefined) return { ok: true, facts: { checkout: location.label, ...observed } };
-    if (claim) return { ok: true, facts: claim };
-    // A checkout the request is confirmed to name whose HEAD could not be read (git failed, timed out, or used another
-    // git dir) has no facts either: unreadable, which is not "nothing to say".
-    const omitted = backfill
-      ? "backfill"
-      : location.kind === "main" && location.census === "multi"
-        ? "multiple_worktrees"
-        : (location.kind === "main" && location.census === "unknown") || confirmed
-          ? "unreadable"
-          : undefined;
-    return { ok: true, facts: omitted ? { omitted } : {} };
+    return { ok: true, facts: completionFacts(location, claim, !backfill, (at) => this.readGitMetadata(at)) };
   }
 
   /**

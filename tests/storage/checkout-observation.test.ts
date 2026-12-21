@@ -259,7 +259,7 @@ describe("updateSessionMetadata correcting Git afterwards", () => {
     });
     expect(row("fix")).toMatchObject({ checkout: null, commit_sha: next });
     const [event] = events(id, "git");
-    expect(JSON.parse(event!.details_json)).toMatchObject({ observed: { checkout: "main", commitSha: observed } });
+    expect(JSON.parse(event!.details_json)).toMatchObject({ previous: { checkout: "main", commitSha: observed } });
   });
 
   it("the same commit sent again, in any spelling, changes nothing and adds no event", () => {

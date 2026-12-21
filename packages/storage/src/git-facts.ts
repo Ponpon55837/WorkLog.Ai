@@ -1,4 +1,4 @@
-import type { GitRejectionCode } from "@work-intelligence/core";
+import type { FinalizedSessionResult, GitRejectionCode } from "@work-intelligence/core";
 import { isCommitPrefix, isFullOid, isValidBranchName } from "@work-intelligence/schema";
 import type { CheckoutLocation } from "./checkout-location.js";
 import { execGitSync, gitScope, witnessed, type GitSyncRunner } from "./git-change-observation.js";
@@ -128,4 +128,92 @@ export function resolveCommit(
   return type.stdout.trim() === "commit"
     ? { ok: true, commitSha: object.toLowerCase() as CommitOid }
     : rejected("commit_not_found", prefix, true);
+}
+
+/**
+ * confirmed(q) ⟺ kind(ω) = linked ∨ (kind(ω) = main ∧ census(G) = sole). A request in a linked worktree names it: the
+ * folder is that worktree. The registered root of a repository with other checkouts does not say which of them the
+ * Agent works in, so what its HEAD shows is not taken for the Agent's; and a census that could not be read is not
+ * "there is none".
+ */
+export function isConfirmedLocation(location: CheckoutLocation): boolean {
+  return location.kind === "linked" || (location.kind === "main" && location.census === "sole");
+}
+
+/** The Git facts a Session stores: the values, where they were observed (`checkout`), or why nothing is stored. */
+export type GitFacts = {
+  /** Only an observation has one: `main` or `linked:<name>`. A claim is stored without. */
+  checkout?: string;
+  commitSha?: ObservedGit["commitSha"];
+  branch?: string;
+  omitted?: NonNullable<FinalizedSessionResult["gitOmitted"]>;
+};
+
+/** What a request sent of the Git facts, the commit already a complete id (`resolveCommit`). */
+export interface SentGit {
+  commitSha?: CommitOid;
+  branch?: string;
+}
+
+/** The three columns stored together: one observation or one claim is the whole of it, never a mix. */
+export interface StoredGit {
+  commitSha: string | null;
+  branch: string | null;
+  checkout: string | null;
+}
+
+/**
+ * G = (commit, branch, checkout) is replaced as a whole, never merged column by column:
+ *
+ *   next(G, sent) = G                                      nothing sent, or every value sent equals the stored one
+ *                 = (sent.commit ?? ⊥, sent.branch ?? ⊥, ⊥)   otherwise, whether G was observed or claimed
+ *
+ * so a pair never mixes a commit of one reading with a branch of another, and a claim over an observation says no
+ * checkout saw the pair. O(1).
+ */
+export function nextGitFacts(held: StoredGit, sent: SentGit | undefined): StoredGit {
+  if (sent === undefined || (sent.commitSha === undefined && sent.branch === undefined)) return held;
+  const same =
+    (sent.commitSha === undefined || sent.commitSha === held.commitSha) &&
+    (sent.branch === undefined || sent.branch === held.branch);
+  return same ? held : { commitSha: sent.commitSha ?? null, branch: sent.branch ?? null, checkout: null };
+}
+
+/**
+ * What a Session holds when it passes from in progress to done, for the finalize that completes a start record and the
+ * metadata update that does; one function, so the two cannot disagree:
+ *
+ *   done(ω, sent, now) = obs(ω)                                 Confirmed(ω) ∧ now (the completion time is the server's)
+ *                      = (sent.commit ?? ⊥, sent.branch ?? ⊥)    otherwise, when the request sent one
+ *                      = ⊥, with the reason                     otherwise
+ *
+ * `observe` is asked only for a Confirmed location and a completion that is now: today's HEAD is not the HEAD of a time
+ * that was given, and it is not read for a request that did not ask. A request in another checkout of the repository,
+ * or one whose census could not be read, has no HEAD to take for the Agent's.
+ */
+export function completionFacts(
+  location: CheckoutLocation,
+  sent: SentGit | undefined,
+  now: boolean,
+  observe: (location: CheckoutLocation) => ObservedGit | undefined,
+): GitFacts {
+  const confirmed = isConfirmedLocation(location);
+  const observed = now && confirmed ? observe(location) : undefined;
+  if (observed && location.label !== undefined) return { checkout: location.label, ...observed };
+  if (sent && (sent.commitSha !== undefined || sent.branch !== undefined)) {
+    return {
+      ...(sent.commitSha === undefined ? {} : { commitSha: sent.commitSha }),
+      ...(sent.branch === undefined ? {} : { branch: sent.branch }),
+    };
+  }
+  // A checkout the request is confirmed to name whose HEAD could not be read (git failed, timed out, or used another
+  // git dir) has no facts either: unreadable, which is not "nothing to say".
+  const omitted = !now
+    ? "backfill"
+    : location.kind === "main" && location.census === "multi"
+      ? "multiple_worktrees"
+      : (location.kind === "main" && location.census === "unknown") || confirmed
+        ? "unreadable"
+        : undefined;
+  return omitted ? { omitted } : {};
 }

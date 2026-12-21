@@ -85,7 +85,18 @@ import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-time
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { privateTagWarningsOf } from "./private-tag-warnings.js";
-import { resolveCommit, toCommitOid, type CommitOid } from "./git-facts.js";
+import {
+  completionFacts,
+  nextGitFacts,
+  resolveCommit,
+  toCommitOid,
+  type CommitOid,
+  type GitFacts,
+  type ObservedGit,
+  type SentGit,
+  type StoredGit,
+} from "./git-facts.js";
+import type { CheckoutLocation } from "./checkout-location.js";
 import {
   combineRedactionSummaries,
   redactAppendedText,
@@ -139,6 +150,8 @@ function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): Cha
 
 export interface SessionRecordDependencies {
   checkProjectById(projectId: string): PolicyDecision;
+  /** What the checkout at `location` shows now (a Confirmed one only); the store owns how HEAD is read. */
+  readHead(location: CheckoutLocation): ObservedGit | undefined;
   getSessionById(sessionId: string): WorkSessionRecord | undefined;
   getProjectById(projectId: string): ProjectRecord | undefined;
   withKnowledgeTrustMany(knowledge: KnowledgeRecord[]): KnowledgeRecord[];
@@ -575,6 +588,15 @@ export class SessionRecordService {
       }
     }
     timestampWarnings.push(...segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt));
+    // A start record that this call completes takes the HEAD of the checkout the request names, the way finalize does
+    // (`completionFacts`). Git is asked before the transaction, and only for a call that sets the completion time to
+    // now; a write that finds the record no longer in progress does not use it.
+    const completesNow =
+      input.verification !== undefined &&
+      input.verification.status !== "in_progress" &&
+      current.verification?.status === "in_progress";
+    const headBefore = completesNow && completedAtFromServerClock ? this.dependencies.readHead(location) : undefined;
+    let completionOmitted: GitFacts["omitted"];
     const written = runImmediateSqlTransaction(this.db, () => {
       if (commitRejection) {
         // Another writer may have stored this commit since the row was read: that is the call repeated, not a refusal.
@@ -595,25 +617,57 @@ export class SessionRecordService {
           updatedAt,
         );
       }
-      // A commit or branch that differs from the one the record holds is a claim, however the record's own were
-      // observed: the record then says no checkout saw the pair, and what was observed stays in an event. The same
-      // value sent again changes nothing and is no claim.
-      const held = this.db
-        .prepare("SELECT checkout, commit_sha, git_branch FROM sessions WHERE id = ?")
-        .get(input.sessionId) as { checkout: string | null; commit_sha: string | null; git_branch: string | null };
-      const changesCommit = sentCommit !== undefined && sentCommit !== held.commit_sha;
-      const changesBranch = input.git?.branch !== undefined && input.git.branch !== held.git_branch;
-      const demotes = held.checkout !== null && (changesCommit || changesBranch);
+      // G = (commit, branch, checkout) is one fact, replaced as a whole: a commit or branch that differs from the one the
+      // record holds is a claim (no checkout saw the pair), and the same value sent again changes nothing.
+      const completes =
+        verificationWrite?.previous?.status === "in_progress" && verificationWrite.next.status !== "in_progress";
+      const sentGit: SentGit | undefined =
+        sentCommit === undefined && input.git?.branch === undefined
+          ? undefined
+          : {
+              ...(sentCommit === undefined ? {} : { commitSha: sentCommit }),
+              ...(input.git?.branch === undefined ? {} : { branch: input.git.branch }),
+            };
+      const held =
+        completes || sentGit !== undefined
+          ? (this.db
+              .prepare("SELECT checkout, commit_sha, git_branch FROM sessions WHERE id = ?")
+              .get(input.sessionId) as {
+              checkout: string | null;
+              commit_sha: string | null;
+              git_branch: string | null;
+            })
+          : undefined;
+      const heldGit: StoredGit | undefined = held && {
+        commitSha: held.commit_sha,
+        branch: held.git_branch,
+        checkout: held.checkout,
+      };
+      let completion: GitFacts | undefined;
+      let nextGit: StoredGit | undefined = heldGit;
+      if (completes) {
+        completion = completionFacts(location, sentGit, completedAtFromServerClock, () => headBefore);
+        nextGit = {
+          commitSha: completion.commitSha ?? null,
+          branch: completion.branch ?? null,
+          checkout: completion.checkout ?? null,
+        };
+      } else if (heldGit) {
+        nextGit = nextGitFacts(heldGit, sentGit);
+      }
+      const gitChanged =
+        heldGit !== undefined &&
+        nextGit !== undefined &&
+        (nextGit.commitSha !== heldGit.commitSha ||
+          nextGit.branch !== heldGit.branch ||
+          nextGit.checkout !== heldGit.checkout);
       this.db
         .prepare(
           `UPDATE sessions
            SET changed_files_json = @changedFiles,
                changed_files_confirmed = @changedFilesConfirmed,
                changed_files_provenance_json = @changedFilesProvenance,
-               changed_file_changes_json = @changedFileChanges,
-               commit_sha = COALESCE(@commitSha, commit_sha),
-               git_branch = COALESCE(@gitBranch, git_branch),
-               checkout = CASE WHEN @demotes = 1 THEN NULL ELSE checkout END
+               changed_file_changes_json = @changedFileChanges
            WHERE id = @id`,
         )
         .run({
@@ -622,32 +676,33 @@ export class SessionRecordService {
           changedFilesConfirmed: changedFilesConfirmed ? 1 : 0,
           changedFilesProvenance: JSON.stringify(normalizedChangedFiles.provenance),
           changedFileChanges: JSON.stringify(changedFileChanges),
-          commitSha: sentCommit ?? null,
-          gitBranch: input.git?.branch ?? null,
-          demotes: demotes ? 1 : 0,
         });
-      if (demotes) {
+      if (gitChanged && nextGit) {
+        this.db
+          .prepare("UPDATE sessions SET commit_sha = ?, git_branch = ?, checkout = ? WHERE id = ?")
+          .run(nextGit.commitSha, nextGit.branch, nextGit.checkout, input.sessionId);
+      }
+      // The start record already said what was observed (its start source); a correction that replaces what the
+      // record held says what it replaced.
+      if (gitChanged && !completes && heldGit && nextGit) {
         insertEvent(
           this.db,
           input.sessionId,
           serverFact({
             type: "note",
-            summary: "Git 資訊被後續的更正取代；原本伺服器觀察到的值保留在此事件，這筆記錄的 Git 資訊改為自述。",
+            summary: "Git 資訊被後續的更正取代；原本的值保留在此事件，這筆記錄的 Git 資訊改為自述。",
             details: {
               field: "git",
-              observed: {
-                checkout: held.checkout,
-                commitSha: held.commit_sha,
-                branch: held.git_branch,
-              },
-              claimed: { commitSha: sentCommit ?? null, branch: input.git?.branch ?? null },
+              previous: heldGit,
+              claimed: { commitSha: nextGit.commitSha, branch: nextGit.branch },
             },
             occurredAt: updatedAt,
           }),
           updatedAt,
         );
       }
-      if (verificationWrite?.previous?.status === "in_progress" && verificationWrite.next.status !== "in_progress") {
+      completionOmitted = completion?.omitted;
+      if (completes) {
         deleteBaselineFingerprint(this.db, input.sessionId);
         deleteSegmentBase(this.db, input.sessionId);
         this.db
@@ -698,8 +753,7 @@ export class SessionRecordService {
         (verificationWrite !== undefined && !verificationWrite.unchanged) ||
         nextCompletedAt !== current.completedAt ||
         (nextStartedAt !== undefined && nextStartedAt !== current.startedAt) ||
-        (sentCommit !== undefined && sentCommit !== (current.commitSha ?? null)) ||
-        (input.git?.branch !== undefined && input.git.branch !== (current.gitBranch ?? null));
+        gitChanged;
       this.touchSession(input.sessionId, updatedAt, { content: contentChanged });
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       return feedback;
@@ -726,6 +780,7 @@ export class SessionRecordService {
       ...(changedFileChangesFollowUp ? { changedFileChangesFollowUp } : {}),
       ...(knowledgeFeedback.warnings.length > 0 ? { knowledgeWarnings: knowledgeFeedback.warnings } : {}),
       ...(knowledgeFeedback.counts ? { knowledgeFeedback: knowledgeFeedback.counts } : {}),
+      ...(completionOmitted ? { gitOmitted: completionOmitted } : {}),
     };
   }
 

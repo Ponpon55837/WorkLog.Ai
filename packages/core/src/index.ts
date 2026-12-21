@@ -2509,6 +2509,8 @@ export interface UpdatedSessionMetadataResult {
   changedFileChangesFollowUp?: ChangedFileChangesFollowUp;
   knowledgeWarnings?: string[];
   knowledgeFeedback?: KnowledgeFeedbackCounts;
+  /** Why completing a start record stored no commit or branch, the codes of a finalize receipt (`FinalizedSessionResult`). */
+  gitOmitted?: FinalizedSessionResult["gitOmitted"];
 }
 
 export const SESSION_SUMMARY_UPDATE_MODES = ["replace", "append"] as const;
