@@ -161,7 +161,7 @@ describe("exclusions of the receipt's own keys (R-excl)", () => {
   it("holds for every combination of what a result can carry", () => {
     for (const checkout of stored) {
       for (const duplicate of [true, false]) {
-        for (const gitOmitted of [undefined, "backfill", "multiple_worktrees"] as const) {
+        for (const gitOmitted of [undefined, "backfill", "multiple_worktrees", "unreadable"] as const) {
           for (const elsewhere of [undefined, true as const]) {
             // The store never makes these: nothing is omitted from a record that holds observed facts, and a record
             // with no checkout is no other checkout's.
@@ -202,6 +202,7 @@ describe("the tool description's table (R-guide)", () => {
   it("has one line for each gitOmitted code, and says the checkout is a kind only", () => {
     expect(FINALIZE_RECEIPT_GUIDE).toContain("- backfill:");
     expect(FINALIZE_RECEIPT_GUIDE).toContain("- multiple_worktrees:");
+    expect(FINALIZE_RECEIPT_GUIDE).toContain("- unreadable:");
     expect(FINALIZE_RECEIPT_GUIDE).toContain("`linked:<n>`");
     expect(FINALIZE_RECEIPT_GUIDE).toContain("work_get_session");
   });

@@ -1,25 +1,34 @@
-import { closeSync, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { isWorktreeName } from "@work-intelligence/schema";
 
 /*
  * Where a request stands in a repository, read from the files Git keeps and with no Git process (#706).
  *
- *   D(c)    = c/.git when it is a folder; the folder its `gitdir:` line names (relative to c) when it is a file
- *   G(c)    = D/commondir (relative to D) when that file exists, else D
- *   kind(c) = main        ⟺ D = G ∧ G is not bare
- *           = linked:<n>  ⟺ D = G/worktrees/<n> ∧ valid(n) ∧ real(resolve(D, read(D/gitdir))) = real(c/.git)
- *           = ⊥           otherwise
- *   multi(G) ⟺ (a main checkout ? 1 : 0) + |ls G/worktrees| ≥ 2          an entry Git has not pruned counts
+ *   D(c)      = c/.git when it is a folder (a link to one is followed); the folder its `gitdir: ` line names when it is a
+ *               file (a relative path is taken from real(c), where Git stands)
+ *   G(c)      = D/commondir (relative to D) when that file exists, else D
+ *   kind(c)   = main        ⟺ D = G ∧ G is not bare
+ *             = linked:<n>  ⟺ D = G/worktrees/<n> ∧ valid(n) ∧ real(resolve(D, read(D/gitdir))) = real(c/.git)
+ *             = ⊥           otherwise
+ *   bare(G)   ∈ {true, false, unknown}   unknown: G/config cannot be read, or has no `core.bare` Git could read as a boolean
+ *   peek(G)   ∈ {none, some, unknown}    one step of a walk of G/worktrees: none = absent or empty, some = a first entry
+ *   census(G) = multi     ⟺ bare = false ∧ peek = some         the main checkout and at least one more
+ *             = sole      ⟺ bare = false ∧ peek = none
+ *             = unknown   otherwise                            a read that failed is not "there is none"
  *
- * The back-pointer is what a repository itself says of the folder: a copied pointer file or a worktree moved by hand
- * is ⊥, so it is not observed. A submodule or a `--separate-git-dir` checkout is `main` (D = G), so it reads its HEAD
- * as before. Only small files are read (64 KiB each, 256 worktrees), and any read that fails makes the folder ⊥: the
+ * Only a `main` checkout has a census (the checkout it counts is ω itself), and it never looks at a folder's name: a
+ * submodule or a `--separate-git-dir` checkout is `main` (D = G) and is counted like any other. An entry Git has not
+ * pruned counts. The back-pointer is what a repository itself says of the folder: a copied pointer file or a worktree
+ * moved by hand is ⊥, so it is not observed. Only small files are read (64 KiB each), the walk stops at the first entry
+ * (O(1), whatever the number of worktrees), and any read that fails makes the folder ⊥ or the census unknown: the
  * function does not throw, whatever the folder holds.
  */
 
 const MAX_FILE_BYTES = 64 * 1024;
-const MAX_WORKTREES = 256;
+
+/** What is known of the other checkouts of a repository whose main checkout is ω. */
+type Census = "sole" | "multi" | "unknown";
 
 /** `main`, `linked`, or `undefined` for a folder that is not a checkout (the receipt's `position` writes it `none`). */
 type CheckoutKind = "main" | "linked";
@@ -33,8 +42,10 @@ export interface CheckoutLocation {
   /** D(ω) and G(ω), when ω is a checkout. */
   readonly gitDir: string | undefined;
   readonly commonDir: string | undefined;
-  /** The repository has a second checkout: the main one and a linked one, or two linked ones. */
-  readonly multi: boolean;
+  /** real(ω), the folder Git stands in: undefined when ω cannot be resolved. */
+  readonly realRoot: string | undefined;
+  /** Whether the main checkout ω is the only one (`sole`), is not (`multi`), or that could not be told. Only `main` has one. */
+  readonly census: Census;
   /** The length of an object id in the repository: 64 when its config names `sha256`, 40 when it does not, undefined when unread. */
   readonly objectIdLength: 40 | 64 | undefined;
 }
@@ -79,8 +90,16 @@ function isFolder(path: string): boolean {
 }
 
 interface RepositoryConfig {
-  bare: boolean;
+  /** `undefined` when the file names no `core.bare` Git would read as a boolean. */
+  bare: boolean | undefined;
   objectIdLength: 40 | 64;
+}
+
+/** Git's reading of a boolean value, or undefined. */
+function configBoolean(value: string): boolean | undefined {
+  if (/^(true|yes|on|1)$/.test(value)) return true;
+  if (/^(false|no|off|0)$/.test(value)) return false;
+  return undefined;
 }
 
 /** `core.bare` and `extensions.objectformat` of `<common dir>/config`; undefined when the file cannot be read. */
@@ -88,7 +107,7 @@ function readConfig(commonDir: string): RepositoryConfig | undefined {
   const text = readSmall(join(commonDir, "config"));
   if (text === undefined) return undefined;
   let section = "";
-  let bare = false;
+  let bare: boolean | undefined;
   let objectIdLength: 40 | 64 = 40;
   for (const line of text.split(/\r?\n/)) {
     const header = /^\s*\[\s*([A-Za-z0-9.-]+)/.exec(line);
@@ -97,51 +116,99 @@ function readConfig(commonDir: string): RepositoryConfig | undefined {
       continue;
     }
     const entry = /^\s*([A-Za-z]+)\s*=\s*"?([A-Za-z0-9]+)"?\s*(?:[#;].*)?$/.exec(line);
-    if (!entry) continue;
+    if (!entry) {
+      // A key with no `=` is `true` for Git.
+      if (section === "core" && /^\s*bare\s*(?:[#;].*)?$/i.test(line)) bare = true;
+      continue;
+    }
     const key = entry[1]!.toLowerCase();
     const value = entry[2]!.toLowerCase();
-    if (section === "core" && key === "bare") bare = value === "true";
+    if (section === "core" && key === "bare") bare = configBoolean(value);
     if (section === "extensions" && key === "objectformat") objectIdLength = value === "sha256" ? 64 : 40;
   }
   return { bare, objectIdLength };
 }
 
-const NOT_A_CHECKOUT = (root: string): CheckoutLocation => ({
+/** What a walk of `<common dir>/worktrees` found: at most `limit` names, whether there were more, whether the walk failed. */
+interface WorktreeNames {
+  readonly names: string[];
+  readonly more: boolean;
+  readonly failed: boolean;
+}
+
+/**
+ * The entries of `<common dir>/worktrees`, read one at a time and stopped at `limit + 1`: an early-terminating walk,
+ * O(limit) whatever the folder holds. An absent folder is none; any other failure is `failed`, which is not none.
+ * @internal test-only until A4, whose `entries(G)` reads the same walk with a larger limit.
+ */
+export function worktreeNames(commonDir: string, limit: number): WorktreeNames {
+  let directory;
+  try {
+    directory = opendirSync(join(commonDir, "worktrees"));
+  } catch (error) {
+    const absent = (error as NodeJS.ErrnoException).code === "ENOENT";
+    return { names: [], more: false, failed: !absent };
+  }
+  const names: string[] = [];
+  try {
+    for (;;) {
+      const entry = directory.readSync();
+      if (entry === null) return { names, more: false, failed: false };
+      if (names.length === limit) return { names, more: true, failed: false };
+      names.push(entry.name);
+    }
+  } catch {
+    return { names: [], more: false, failed: true };
+  } finally {
+    try {
+      directory.closeSync();
+    } catch {
+      // Nothing is left to read.
+    }
+  }
+}
+
+const NOT_A_CHECKOUT = (root: string, realRoot?: string): CheckoutLocation => ({
   root,
   kind: undefined,
   label: undefined,
   gitDir: undefined,
   commonDir: undefined,
-  multi: false,
+  realRoot,
+  census: "unknown",
   objectIdLength: undefined,
 });
 
 /** The location of the folder `root`. Total: a folder that cannot be read, or is not a checkout, has no kind. */
 export function locateFolder(root: string): CheckoutLocation {
   try {
+    const realRoot = real(root);
+    if (realRoot === undefined) return NOT_A_CHECKOUT(root);
     const dotGit = join(root, ".git");
     let gitDir: string | undefined;
     let status;
     try {
-      status = lstatSync(dotGit);
+      // A link is followed, as Git does: `.git` may be a link to a folder or to a pointer file.
+      status = statSync(dotGit);
     } catch {
-      return NOT_A_CHECKOUT(root);
+      return NOT_A_CHECKOUT(root, realRoot);
     }
     if (status.isDirectory()) {
       gitDir = dotGit;
     } else if (status.isFile()) {
-      const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(readSmall(dotGit) ?? "");
-      if (!pointer) return NOT_A_CHECKOUT(root);
-      gitDir = resolve(root, pointer[1]!);
+      // Git's own reading: the line starts with `gitdir: `, and only the line end is dropped from the path.
+      const pointer = /^gitdir: ([^\r\n]+)[\r\n]*$/.exec(readSmall(dotGit) ?? "");
+      if (!pointer) return NOT_A_CHECKOUT(root, realRoot);
+      gitDir = resolve(realRoot, pointer[1]!);
     } else {
-      return NOT_A_CHECKOUT(root);
+      return NOT_A_CHECKOUT(root, realRoot);
     }
     const realGitDir = real(gitDir);
-    if (realGitDir === undefined || !isFolder(realGitDir)) return NOT_A_CHECKOUT(root);
+    if (realGitDir === undefined || !isFolder(realGitDir)) return NOT_A_CHECKOUT(root, realRoot);
 
     const commondirText = readSmall(join(realGitDir, "commondir"));
     const realCommon = commondirText === undefined ? realGitDir : real(resolve(realGitDir, commondirText.trim()));
-    if (realCommon === undefined) return NOT_A_CHECKOUT(root);
+    if (realCommon === undefined) return NOT_A_CHECKOUT(root, realRoot);
     const config = readConfig(realCommon);
 
     let kind: CheckoutKind | undefined;
@@ -165,23 +232,21 @@ export function locateFolder(root: string): CheckoutLocation {
         label = `linked:${name}`;
       }
     }
-    if (kind === undefined) return { ...NOT_A_CHECKOUT(root), objectIdLength: config?.objectIdLength };
+    if (kind === undefined) return { ...NOT_A_CHECKOUT(root, realRoot), objectIdLength: config?.objectIdLength };
 
-    let entries = 0;
-    try {
-      entries = readdirSync(join(realCommon, "worktrees")).length;
-    } catch {
-      entries = 0;
+    let census: Census = "unknown";
+    if (kind === "main" && config?.bare === false) {
+      const peek = worktreeNames(realCommon, 1);
+      census = peek.failed ? "unknown" : peek.names.length > 0 || peek.more ? "multi" : "sole";
     }
-    const hasMain = basename(realCommon) === ".git" && config?.bare !== true;
-    const multi = entries > MAX_WORKTREES || (hasMain ? 1 : 0) + entries >= 2;
     return {
       root,
       kind,
       label,
       gitDir: realGitDir,
       commonDir: realCommon,
-      multi,
+      realRoot,
+      census,
       objectIdLength: config?.objectIdLength,
     };
   } catch {

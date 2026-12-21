@@ -130,12 +130,24 @@ const COUNT_KEYS = Object.keys(COUNT_MEANINGS) as CountKey[];
 /** What to do about a `git.commitSha` the server could not resolve: one text for the three codes, which name why. */
 const COMMIT_ACTION = "git.commitSha did not name one commit here: send the full id or omit it";
 
-/** Why no Git facts were stored although you sent none (the receipt's `gitOmitted`): what to do, for the same table. */
-const GIT_OMITTED_ACTIONS = {
-  backfill: "completedAt given, HEAD not read; send git via work_update_session_metadata",
-  multiple_worktrees: "other worktrees exist, none confirmed as yours: finalize from your worktree folder, or send git",
-} as const;
-const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED_ACTIONS) as Array<keyof typeof GIT_OMITTED_ACTIONS>;
+/** Every reason the store gives for storing no Git facts when the request sent none (the receipt's `gitOmitted`). */
+type GitOmittedCode = NonNullable<FinalizedResult["gitOmitted"]>;
+
+/**
+ * What to do when no HEAD was stored, written once for every cause: the one tool and the one argument that make the
+ * Agent's own claim of its checkout, and why each cause left it unstored. The guide lines are made from this table, and
+ * a cause the store can give but this table lacks does not compile.
+ */
+const GIT_OMITTED = {
+  tool: "work_update_session_metadata",
+  send: "git.commitSha",
+  causes: {
+    backfill: "completedAt given",
+    multiple_worktrees: "other worktrees, yours unconfirmed",
+    unreadable: "checkout or HEAD not proven",
+  },
+} as const satisfies { tool: string; send: string; causes: Record<GitOmittedCode, string> };
+const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED.causes) as GitOmittedCode[];
 
 /** A rejected request wrote nothing: what to change before sending it again with the same idempotencyKey. */
 const REJECTION_ACTIONS = {
@@ -194,7 +206,7 @@ const FINALIZED: Shape = {
   outcome: oneOf("finalized"),
   duplicate: BOOL,
   position: oneOf("main", "linked", "none"),
-  gitOmitted: oneOf("backfill", "multiple_worktrees"),
+  gitOmitted: oneOf(...GIT_OMITTED_CODES),
   session: {
     id: ID,
     idOmitted: oneOf("too_wide"),
@@ -324,9 +336,9 @@ export const FINALIZE_RECEIPT_GUIDE = [
   ...NEXT_CODES.map((code) => `- ${code}: ${NEXT_ACTIONS[code]}`),
   "Receipt `counts` (when above 0):",
   ...COUNT_KEYS.map((key) => `- ${key}: ${COUNT_MEANINGS[key]}`),
-  "Receipt `gitOmitted` (no Git facts stored):",
-  ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED_ACTIONS[code]}`),
-  "`session.checkout` is the kind only (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: made in another checkout than `position`.",
+  `Receipt \`gitOmitted\` (no HEAD stored; send your checkout's full HEAD as ${GIT_OMITTED.send} via ${GIT_OMITTED.tool}):`,
+  ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED.causes[code]}`),
+  "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ.",
   "A `rejected` code (nothing was written; fix, then resend with the same idempotencyKey):",
   ...[...new Set(REJECTION_CODES.map((code) => REJECTION_ACTIONS[code]))].map(
     (action) => `- ${REJECTION_CODES.filter((code) => REJECTION_ACTIONS[code] === action).join(", ")}: ${action}`,

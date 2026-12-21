@@ -476,16 +476,17 @@ type GitFacts = {
   checkout?: string;
   commitSha?: ObservedGit["commitSha"];
   branch?: string;
-  omitted?: "backfill" | "multiple_worktrees";
+  omitted?: "backfill" | "multiple_worktrees" | "unreadable";
 };
 
 /**
- * confirmed(q) ⟺ kind(ω) ≠ ⊥ ∧ (ω is a linked worktree ∨ the repository has no second checkout). A request in a linked
- * worktree names it: the folder is that worktree. The registered root of a repository with other checkouts does not say
- * which of them the Agent works in, so what its HEAD shows is not taken for the Agent's.
+ * confirmed(q) ⟺ kind(ω) = linked ∨ (kind(ω) = main ∧ census(G) = sole). A request in a linked worktree names it: the
+ * folder is that worktree. The registered root of a repository with other checkouts does not say which of them the
+ * Agent works in, so what its HEAD shows is not taken for the Agent's; and a census that could not be read is not
+ * "there is none".
  */
 function isConfirmedLocation(location: CheckoutLocation): boolean {
-  return location.kind === "linked" || (location.kind === "main" && !location.multi);
+  return location.kind === "linked" || (location.kind === "main" && location.census === "sole");
 }
 
 /** local(ω) = sha256(database, real(D(ω)), real(ω)): the same checkout of the same database, and no other. */
@@ -3259,9 +3260,11 @@ export class WorkIntelligenceStore {
     if (claim) return { ok: true, facts: claim };
     const omitted = backfill
       ? "backfill"
-      : location.kind !== undefined && !confirmed
+      : location.kind === "main" && location.census === "multi"
         ? "multiple_worktrees"
-        : undefined;
+        : location.kind === "main" && location.census === "unknown"
+          ? "unreadable"
+          : undefined;
     return { ok: true, facts: omitted ? { omitted } : {} };
   }
 

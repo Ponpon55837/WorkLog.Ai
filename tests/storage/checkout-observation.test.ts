@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { locateFolder } from "../../packages/storage/src/checkout-location.js";
+import { locateFolder, worktreeNames } from "../../packages/storage/src/checkout-location.js";
 import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -94,19 +94,19 @@ describe("the checkout a request names (kind of a folder)", () => {
     const root = repo();
     const worktree = addWorktree(root, "feature-a");
     const plain = tempDirectory("work-intelligence-plain-");
-    expect(locateFolder(root)).toMatchObject({ kind: "main", label: "main", multi: true });
-    expect(locateFolder(worktree)).toMatchObject({ kind: "linked", label: "linked:feature-a", multi: true });
+    expect(locateFolder(root)).toMatchObject({ kind: "main", label: "main", census: "multi" });
+    expect(locateFolder(worktree)).toMatchObject({ kind: "linked", label: "linked:feature-a" });
     expect(locateFolder(plain).kind).toBeUndefined();
     expect(locateFolder(join(plain, "missing")).kind).toBeUndefined();
   });
 
   it("a repository with one checkout is not multiple, and a removed worktree leaves it so again", () => {
     const root = repo();
-    expect(locateFolder(root).multi).toBe(false);
+    expect(locateFolder(root).census).toBe("sole");
     const worktree = addWorktree(root, "gone");
-    expect(locateFolder(root).multi).toBe(true);
+    expect(locateFolder(root).census).toBe("multi");
     git(root, "worktree", "remove", "--force", worktree);
-    expect(locateFolder(root).multi).toBe(false);
+    expect(locateFolder(root).census).toBe("sole");
   });
 });
 
@@ -331,7 +331,7 @@ describe("the boundaries of what a folder is (advice-a §7)", () => {
     const root = repo();
     const worktree = addWorktree(root, "feature-a");
     rmSync(worktree, { recursive: true, force: true });
-    expect(locateFolder(root).multi).toBe(true);
+    expect(locateFolder(root).census).toBe("multi");
     const { finalize } = setup(root);
     expect(finalize("residue")).toMatchObject({ gitOmitted: "multiple_worktrees" });
   });
@@ -363,7 +363,7 @@ describe("the boundaries of what a folder is (advice-a §7)", () => {
     const root = repo();
     const many = join(root, ".git", "worktrees");
     execFileSync("mkdir", ["-p", ...Array.from({ length: 260 }, (_, index) => join(many, `x${index}`))]);
-    expect(locateFolder(root)).toMatchObject({ kind: "main", multi: true });
+    expect(locateFolder(root)).toMatchObject({ kind: "main", census: "multi" });
     const big = tempDirectory("work-intelligence-big-");
     writeFileSync(join(big, ".git"), `gitdir: ${"a".repeat(70_000)}\n`);
     expect(locateFolder(big).kind).toBeUndefined();
@@ -435,5 +435,107 @@ describe("a replay and a metadata write that touches no Git (advice-a §7 items 
     finalize("untouched");
     store.updateSessionMetadata({ sessionId: row("untouched").id, changedFiles: ["a.txt"] });
     expect(row("untouched").checkout).toBe("main");
+  });
+});
+
+describe("whether a main checkout is the only one is a fact read from files, and a read that failed is not 'none' (#706 M-2)", () => {
+  const commonDirOf = (root: string) => git(root, "rev-parse", "--path-format=absolute", "--git-common-dir");
+
+  it("a --separate-git-dir checkout and a submodule count their worktrees, not the name of their git dir (E3, E4)", () => {
+    const separate = tempDirectory("work-intelligence-sep-");
+    const gitDir = join(tempDirectory("work-intelligence-sepgit-"), "g");
+    git(separate, "init", "-q", "-b", "main", `--separate-git-dir=${gitDir}`);
+    writeFileSync(join(separate, "a.txt"), "a\n");
+    git(separate, "add", ".");
+    git(separate, "commit", "-q", "-m", "first");
+    expect(locateFolder(separate)).toMatchObject({ kind: "main", census: "sole" });
+    const linked = addWorktree(separate, "beside");
+    expect(locateFolder(separate)).toMatchObject({ kind: "main", census: "multi" });
+    expect(locateFolder(linked)).toMatchObject({ kind: "linked", label: "linked:beside" });
+
+    const outer = repo();
+    const inner = repo();
+    git(outer, "-c", "protocol.file.allow=always", "submodule", "add", "-q", inner, "sub");
+    const sub = join(outer, "sub");
+    expect(locateFolder(sub)).toMatchObject({ kind: "main", census: "sole" });
+    git(sub, "worktree", "add", "-q", "-b", "b1", join(tempDirectory("work-intelligence-subwt-"), "w"));
+    expect(locateFolder(sub)).toMatchObject({ kind: "main", census: "multi" });
+  });
+
+  it("a config that cannot be read, or says nothing of core.bare, leaves the census unknown, and the finalize stores no HEAD (E1)", () => {
+    for (const damage of ["directory", "no-bare"] as const) {
+      const root = repo();
+      const config = join(commonDirOf(root), "config");
+      if (damage === "directory") {
+        rmSync(config);
+        mkdirSync(config);
+      } else {
+        writeFileSync(config, readFileSync(config, "utf8").replace(/^\s*bare\s*=.*$/m, ""));
+      }
+      expect(locateFolder(root)).toMatchObject({ kind: "main", census: "unknown" });
+      const { finalize, row } = setup(root);
+      expect(finalize(`damaged-${damage}`)).toMatchObject({ gitOmitted: "unreadable" });
+      expect(row(`damaged-${damage}`)).toMatchObject({ checkout: null, commit_sha: null, git_branch: null });
+    }
+  });
+
+  it("a worktrees entry that is not a folder is a read that failed (unknown), not an absent one (sole) (E1b)", () => {
+    const root = repo();
+    writeFileSync(join(commonDirOf(root), "worktrees"), "not a folder\n");
+    expect(locateFolder(root)).toMatchObject({ kind: "main", census: "unknown" });
+    expect(worktreeNames(commonDirOf(root), 1)).toMatchObject({ names: [], failed: true });
+  });
+
+  it("the walk stops at the entry after the limit, whatever the folder holds (O(limit), L-4)", () => {
+    const root = repo();
+    const many = join(commonDirOf(root), "worktrees");
+    for (let index = 0; index < 600; index += 1) mkdirSync(join(many, `x${index}`), { recursive: true });
+    expect(worktreeNames(commonDirOf(root), 1)).toMatchObject({ failed: false, more: true });
+    expect(worktreeNames(commonDirOf(root), 1).names).toHaveLength(1);
+    expect(worktreeNames(commonDirOf(root), 600)).toMatchObject({ failed: false, more: false });
+    expect(worktreeNames(join(root, "no-such-folder"), 1)).toEqual({ names: [], more: false, failed: false });
+  });
+});
+
+describe("the files Git itself reads to find a git dir (#706 L-1, L-2)", () => {
+  it("a .git that is a link to the git dir, or to a pointer file, names that repository, and its HEAD is read (E10)", () => {
+    const root = repo();
+    const holder = tempDirectory("work-intelligence-link-");
+    symlinkSync(join(root, ".git"), join(holder, ".git"), "dir");
+    expect(locateFolder(holder)).toMatchObject({ kind: "main", label: "main" });
+    expect(git(holder, "rev-parse", "--absolute-git-dir")).toBe(join(root, ".git"));
+    const { finalize, row } = setup(holder);
+    finalize("link");
+    expect(row("link")).toMatchObject({ checkout: "main", commit_sha: git(root, "rev-parse", "HEAD") });
+  });
+
+  it("a relative gitdir is taken from the real folder, so a folder registered through a link names the same repository (E9)", () => {
+    const outer = tempDirectory("work-intelligence-relroot-");
+    const folder = join(outer, "folder");
+    mkdirSync(folder);
+    git(folder, "init", "-q", "-b", "main", `--separate-git-dir=${join(outer, "g")}`);
+    writeFileSync(join(folder, ".git"), "gitdir: ../g\n");
+    const alias = join(tempDirectory("work-intelligence-alias-"), "alias");
+    symlinkSync(folder, alias, "dir");
+    expect(git(alias, "rev-parse", "--absolute-git-dir")).toBe(join(outer, "g"));
+    expect(locateFolder(folder)).toMatchObject({ kind: "main", gitDir: join(outer, "g") });
+    expect(locateFolder(alias)).toMatchObject({ kind: "main", gitDir: join(outer, "g"), realRoot: folder });
+  });
+
+  it("a pointer file is read as Git reads it: `gitdir: ` and the path, CRLF dropped, no other spelling (E5, E6, E8)", () => {
+    const root = repo();
+    const target = join(root, ".git");
+    const at = (text: string) => {
+      const folder = tempDirectory("work-intelligence-pointer-");
+      writeFileSync(join(folder, ".git"), text);
+      return locateFolder(folder).kind;
+    };
+    expect(at(`gitdir: ${target}\n`)).toBe("main");
+    expect(at(`gitdir: ${target}\r\n`)).toBe("main");
+    expect(at(`gitdir:${target}\n`)).toBeUndefined();
+    expect(at(`gitdir:  ${target}\n`)).toBeUndefined();
+    expect(at(`gitdir: ${target} \n`)).toBeUndefined();
+    expect(at(`# comment\ngitdir: ${target}\n`)).toBeUndefined();
+    expect(at(`GITDIR: ${target}\n`)).toBeUndefined();
   });
 });

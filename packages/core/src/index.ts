@@ -2043,7 +2043,7 @@ export interface FinalizedSessionResult {
   /** The record is stored as made in another checkout than the one this request named. */
   elsewhere?: true;
   /** Why no Git facts were stored when the request sent none (never on a replay, never when facts were stored). */
-  gitOmitted?: "backfill" | "multiple_worktrees";
+  gitOmitted?: "backfill" | "multiple_worktrees" | "unreadable";
   startedAtSource?: "reported" | "events" | "server_observed";
   redactions?: RedactionSummary;
   verificationFollowUp?: VerificationFollowUp;
