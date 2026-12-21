@@ -7,10 +7,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { isCommitPrefix, isFullOid, isValidBranchName, isWorktreeName } from "../../packages/schema/src/git-facts.js";
 import { locateFolder } from "../../packages/storage/src/checkout-location.js";
-import { execGitSync, type GitSyncRunner } from "../../packages/storage/src/git-change-observation.js";
-import { observedGit, resolveCommit } from "../../packages/storage/src/git-facts.js";
+import { execGitSync, type GitSyncRunner } from "../../packages/storage/src/git-witness.js";
+import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { importedGitFacts } from "../../packages/storage/src/project-data-stored-lists.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { headOf } from "../helpers/git-scope.js";
 
 const directories: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -494,11 +495,14 @@ describe("predicates", () => {
       expect(isWorktreeName(bad)).toBe(false);
   });
 
-  it("observedGit keeps only values that pass", () => {
-    expect(observedGit({ branch: ".invalid", commitSha: "abc" })).toBeUndefined();
-    expect(observedGit({ branch: "main", commitSha: "A".repeat(40) })).toEqual({
-      branch: "main",
-      commitSha: "a".repeat(40),
+  it("a read of HEAD gives a lower-case complete id and a branch Git takes, and a branch only with its commit", () => {
+    const root = repo();
+    git(root, "branch", "feature/Upper");
+    git(root, "checkout", "-q", "feature/Upper");
+    expect(headOf(root)).toEqual({
+      checkout: "main",
+      branch: "feature/Upper",
+      commitSha: git(root, "rev-parse", "HEAD"),
     });
   });
 });

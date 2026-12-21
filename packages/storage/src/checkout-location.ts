@@ -266,3 +266,13 @@ export function locateFolder(root: string): CheckoutLocation {
 export function locate(decision: LocatedDecision): CheckoutLocation {
   return locateFolder(decision.canonicalRoot ?? decision.project?.rootPath ?? "");
 }
+
+/**
+ * confirmed(q) ⟺ kind(ω) = linked ∨ (kind(ω) = main ∧ census(G) = sole). A request in a linked worktree names it: the
+ * folder is that worktree. The registered root of a repository with other checkouts does not say which of them the
+ * Agent works in, so what its HEAD shows is not taken for the Agent's; and a census that could not be read is not
+ * "there is none".
+ */
+export function isConfirmedLocation(location: CheckoutLocation): boolean {
+  return location.kind === "linked" || (location.kind === "main" && location.census === "sole");
+}

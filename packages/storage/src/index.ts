@@ -16,9 +16,8 @@ export {
   type GitObservationDependencies,
   type GitObservationRequest,
   type GitObservedChanges,
-  type GitRunner,
-  type GitRunnerOptions,
 } from "./git-change-observation.js";
+export type { GitRunner, GitRunnerOptions, ObservedCommit } from "./git-witness.js";
 export type { ChangedFileObservationPlan } from "./changed-file-observation.js";
 export {
   captureBaselineFingerprint,

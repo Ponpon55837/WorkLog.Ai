@@ -3,8 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { readGitHeadWithGit } from "../../packages/storage/src/git-change-observation.js";
-import { scopeOf } from "../helpers/git-scope.js";
+import { headOf } from "../helpers/git-scope.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -52,7 +51,7 @@ function trackedStore(root: string): WorkIntelligenceStore {
 }
 
 describe("HEAD observation", () => {
-  it("reads a loose ref without asking git", () => {
+  it("reads a branch whose ref is a loose file (through Git: the files are not read)", () => {
     const root = createRepo();
     expect(trackedStore(root).observeHeadCommit(root)).toBe(git(root, "rev-parse", "HEAD"));
   });
@@ -62,7 +61,7 @@ describe("HEAD observation", () => {
     const head = git(root, "rev-parse", "HEAD");
     git(root, "pack-refs", "--all", "--prune");
     expect(trackedStore(root).observeHeadCommit(root)).toBe(head);
-    expect(readGitHeadWithGit(scopeOf(root))).toEqual({ branch: "main", commitSha: head });
+    expect(headOf(root)).toMatchObject({ checkout: "main", branch: "main", commitSha: head });
   });
 
   it("resolves a linked worktree, whose .git is a file", () => {
@@ -75,7 +74,7 @@ describe("HEAD observation", () => {
     const head = git(worktree, "rev-parse", "HEAD");
     expect(head).not.toBe(git(root, "rev-parse", "HEAD"));
     expect(trackedStore(worktree).observeHeadCommit(worktree)).toBe(head);
-    expect(readGitHeadWithGit(scopeOf(worktree))).toEqual({ branch: "feature/linked", commitSha: head });
+    expect(headOf(worktree)).toMatchObject({ checkout: "linked:linked", branch: "feature/linked", commitSha: head });
   });
 
   it("reports a detached HEAD without a branch and an unborn branch without a commit", () => {
@@ -83,11 +82,14 @@ describe("HEAD observation", () => {
     const head = git(root, "rev-parse", "HEAD");
     git(root, "checkout", "-q", "--detach");
     git(root, "pack-refs", "--all", "--prune");
-    expect(readGitHeadWithGit(scopeOf(root))).toEqual({ branch: undefined, commitSha: head });
+    expect(headOf(root)).toMatchObject({ checkout: "main", commitSha: head });
+    expect(headOf(root)).not.toHaveProperty("branch");
 
     const unborn = tempDir();
     git(unborn, "init", "-q", "-b", "main");
-    expect(readGitHeadWithGit(scopeOf(unborn))).toEqual({ branch: "main", commitSha: undefined });
+    // A repository with no commit is observed (a checkout) and has no commit and no branch: the branch name of an
+    // unborn HEAD is printed by no witnessed process (`symbolic-ref` has no witness lines), so it is not stored (#706 A3 r4).
+    expect(headOf(unborn)).toEqual({ checkout: "main" });
     expect(trackedStore(unborn).observeHeadCommit(unborn)).toBeUndefined();
   });
 

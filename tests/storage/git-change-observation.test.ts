@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { observeGitChangedFileChanges, type GitRunner } from "../../packages/storage/src/git-change-observation.js";
-import { fakeScope, scopeOf } from "../helpers/git-scope.js";
+import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
+import type { GitRunner } from "../../packages/storage/src/git-witness.js";
+import { fakeScope, scopeOf, witnessText } from "../helpers/git-scope.js";
 
 const tempDirs: string[] = [];
 
@@ -17,7 +18,7 @@ afterEach(() => {
 
 const fake = fakeScope();
 
-/** Answers instead of Git; the witness (`rev-parse --absolute-git-dir`) is the git dir `locate` named unless told otherwise. */
+/** Answers instead of Git; the witness (the three lines of `rev-parse --absolute-git-dir --show-toplevel --git-common-dir`) is what `locate` named unless told otherwise. */
 function fakeRunner(outputs: {
   mergeBase?: string | Error;
   diff?: string | Error;
@@ -34,7 +35,7 @@ function fakeRunner(outputs: {
         : args.includes("rev-parse")
           ? "witness"
           : "others";
-    const value = outputs[key] ?? (key === "witness" ? `${fake.gitDir}\n` : "");
+    const value = outputs[key] ?? (key === "witness" ? fake.witness : "");
     if (value instanceof Error) throw value;
     return value;
   };
@@ -290,13 +291,23 @@ describe("observeGitChangedFileChanges with a real repository", () => {
     expect(() => scopeOf(join(root, "packages", "ledger"))).toThrow("is not a checkout");
   });
 
-  it("drops a batch whose git dir is not the one locate named, whatever else it printed", async () => {
+  it("drops a batch whose git dir, work tree or common dir is not the one locate named, whatever else it printed", async () => {
     const root = createRepo();
     const outer = createRepo();
     writeFileSync(join(root, "fresh.txt"), "new\n");
     const otherGitDir = join(outer, ".git");
-    const lying = fakeRunner({ diff: "A\0fresh.txt\0", witness: `${otherGitDir}\n` });
+    const lying = fakeRunner({ diff: "A\0fresh.txt\0", witness: witnessText(otherGitDir, fake.root, otherGitDir) });
     expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: lying.runner })).toBeUndefined();
+    // Each line of the witness is its own condition: git dir, work tree (core.worktree), common dir.
+    const elsewhere = fakeRunner({ diff: "A\0fresh.txt\0", witness: witnessText(fake.gitDir, root, fake.gitDir) });
+    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: elsewhere.runner })).toBeUndefined();
+    const otherCommon = fakeRunner({
+      diff: "A\0fresh.txt\0",
+      witness: witnessText(fake.gitDir, fake.root, otherGitDir),
+    });
+    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: otherCommon.runner })).toBeUndefined();
+    const bare = fakeRunner({ diff: "A\0fresh.txt\0", witness: `${fake.gitDir}\n` });
+    expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: bare.runner })).toBeUndefined();
     const silent = fakeRunner({ diff: "A\0fresh.txt\0", witness: "" });
     expect(await observeGitChangedFileChanges(request(["fresh.txt"]), { runGit: silent.runner })).toBeUndefined();
     const failing = fakeRunner({ diff: "A\0fresh.txt\0", witness: new Error("exit 128") });

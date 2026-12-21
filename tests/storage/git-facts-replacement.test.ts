@@ -13,6 +13,7 @@ import {
   type StoredGit,
 } from "../../packages/storage/src/git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { headOf } from "../helpers/git-scope.js";
 
 /*
  * G = (commit, branch, checkout) is replaced as a whole (#706 A3 round 3, M-4; ruling-a3-rt.md section 2):
@@ -294,11 +295,15 @@ describe("completionFacts: what is asked of Git", () => {
     let asked = 0;
     const observe = () => {
       asked += 1;
-      return { branch: "main" };
+      return headOf(root);
     };
     expect(completionFacts(location, undefined, false, observe)).toEqual({ omitted: "backfill" });
     expect(asked).toBe(0);
-    expect(completionFacts(location, undefined, true, observe)).toEqual({ checkout: "main", branch: "main" });
+    expect(completionFacts(location, undefined, true, observe)).toEqual({
+      checkout: "main",
+      branch: "main",
+      commitSha: git(root, "rev-parse", "HEAD"),
+    });
     expect(asked).toBe(1);
     expect(
       completionFacts(locateFolder(tempDirectory("work-intelligence-g-plain-")), undefined, true, observe),

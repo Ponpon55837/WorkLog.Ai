@@ -1,6 +1,7 @@
 import type { ChangedFileChange, ChangedFileProvenance, FinalizeSessionInput } from "@work-intelligence/core";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
-import type { GitObservedChanges, GitScope } from "./git-change-observation.js";
+import type { GitObservedChanges } from "./git-change-observation.js";
+import type { ConfirmedScope } from "./git-witness.js";
 import {
   changedFileIdentity,
   changedFilePathsFromChanges,
@@ -12,7 +13,7 @@ import {
 } from "./session-record-codecs.js";
 
 export type ChangedFileObservationPlan = {
-  scope: GitScope;
+  scope: ConfirmedScope;
   paths: string[];
   baseCommit?: string;
 };
@@ -27,7 +28,7 @@ export type ObservedChangedFileChangesApplication = {
 };
 
 export function planChangedFileObservation(
-  scope: GitScope,
+  scope: ConfirmedScope,
   input: FinalizeSessionInput,
   baseCommit: string | undefined,
 ): ChangedFileObservationPlan | undefined {

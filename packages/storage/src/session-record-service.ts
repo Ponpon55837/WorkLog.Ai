@@ -92,11 +92,10 @@ import {
   toCommitOid,
   type CommitOid,
   type GitFacts,
-  type ObservedGit,
   type SentGit,
   type StoredGit,
 } from "./git-facts.js";
-import type { CheckoutLocation } from "./checkout-location.js";
+import { confirmedScope, type HeadObservation, type ConfirmedScope } from "./git-witness.js";
 import {
   combineRedactionSummaries,
   redactAppendedText,
@@ -150,8 +149,8 @@ function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): Cha
 
 export interface SessionRecordDependencies {
   checkProjectById(projectId: string): PolicyDecision;
-  /** What the checkout at `location` shows now (a Confirmed one only); the store owns how HEAD is read. */
-  readHead(location: CheckoutLocation): ObservedGit | undefined;
+  /** What the confirmed checkout at `scope` shows now; the store owns how HEAD is read. */
+  readHead(scope: ConfirmedScope): HeadObservation | undefined;
   getSessionById(sessionId: string): WorkSessionRecord | undefined;
   getProjectById(projectId: string): ProjectRecord | undefined;
   withKnowledgeTrustMany(knowledge: KnowledgeRecord[]): KnowledgeRecord[];
@@ -595,7 +594,8 @@ export class SessionRecordService {
       input.verification !== undefined &&
       input.verification.status !== "in_progress" &&
       current.verification?.status === "in_progress";
-    const headBefore = completesNow && completedAtFromServerClock ? this.dependencies.readHead(location) : undefined;
+    const headScope = completesNow && completedAtFromServerClock ? confirmedScope(location) : undefined;
+    const headBefore = headScope ? this.dependencies.readHead(headScope) : undefined;
     let completionOmitted: GitFacts["omitted"];
     const written = runImmediateSqlTransaction(this.db, () => {
       if (commitRejection) {

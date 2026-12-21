@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import type { GitObservedChanges } from "../../packages/storage/src/git-change-observation.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { observed } from "../helpers/git-scope.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -173,10 +174,12 @@ describe("prepareChangedFileObservation", () => {
         baselineChangedFiles: ["src/c.ts"],
         changedFilesProvenance: [{ path: "src/d.ts", sources: ["git"] }],
       }),
-      { baseCommit: "D".repeat(40) },
+      { baseCommit: observed("D".repeat(40)) },
     );
     expect(plan).toMatchObject({ paths: ["src/b.ts", "src/d.ts"], baseCommit: "d".repeat(40) });
-    expect(store.prepareChangedFileObservation(request(), { baseCommit: "not-a-sha" })?.baseCommit).toBeUndefined();
+    expect(
+      store.prepareChangedFileObservation(request(), { baseCommit: observed("not-a-sha") })?.baseCommit,
+    ).toBeUndefined();
   });
 
   it("plans nothing for backfills, untracked projects, no paths, covered paths, or invalid paths", () => {
@@ -220,7 +223,7 @@ describe("prepareChangedFileObservation", () => {
 });
 
 describe("start record segment base", () => {
-  const claimed = { headCommit: "A".repeat(40), observedAt: "2030-01-01T10:00:00.000Z" };
+  const claimed = { headCommit: observed("A".repeat(40)), observedAt: "2030-01-01T10:00:00.000Z" };
   const startRecord = (request: ReturnType<typeof setup>["request"], overrides: Partial<FinalizeSessionInput> = {}) =>
     request({ changedFiles: [], verification: { status: "in_progress" }, ...overrides });
 
@@ -235,11 +238,11 @@ describe("start record segment base", () => {
     if (first.outcome !== "finalized") throw new Error("Expected finalize");
 
     store.finalizeSession(input, {
-      segmentBase: { headCommit: "b".repeat(40), observedAt: "2030-01-01T11:00:00.000Z" },
+      segmentBase: { headCommit: observed("b".repeat(40)), observedAt: "2030-01-01T11:00:00.000Z" },
     });
     store.finalizeSession(
       { ...input, summary: "A rewritten start summary." },
-      { segmentBase: { headCommit: "c".repeat(40), observedAt: "2030-01-01T12:00:00.000Z" } },
+      { segmentBase: { headCommit: observed("c".repeat(40)), observedAt: "2030-01-01T12:00:00.000Z" } },
     );
 
     const [note] = segmentBaseEvents(store, first.session.id);
@@ -251,7 +254,7 @@ describe("start record segment base", () => {
   it("ignores a claim that is not a commit, and a claim on a completion", () => {
     const { store, request } = setupCheckout();
     const invalid = store.finalizeSession(startRecord(request), {
-      segmentBase: { headCommit: "not-a-sha", observedAt: claimed.observedAt },
+      segmentBase: { headCommit: observed("not-a-sha"), observedAt: claimed.observedAt },
     });
     const completed = store.finalizeSession(request(), { segmentBase: claimed });
     if (invalid.outcome !== "finalized" || completed.outcome !== "finalized") throw new Error("Expected finalize");
@@ -269,14 +272,16 @@ describe("start record segment base", () => {
     const completion = (key: string) => request({ idempotencyKey: key, changedFiles: ["src/a.ts"] });
 
     expect(
-      store.prepareChangedFileObservation(completion(input.idempotencyKey), { baseCommit: "d".repeat(40) })?.baseCommit,
+      store.prepareChangedFileObservation(completion(input.idempotencyKey), { baseCommit: observed("d".repeat(40)) })
+        ?.baseCommit,
     ).toBe("a".repeat(40));
     expect(
-      store.prepareChangedFileObservation(completion(legacy.idempotencyKey), { baseCommit: "d".repeat(40) })
+      store.prepareChangedFileObservation(completion(legacy.idempotencyKey), { baseCommit: observed("d".repeat(40)) })
         ?.baseCommit,
     ).toBe("d".repeat(40));
     expect(
-      store.prepareChangedFileObservation(completion("never-started"), { baseCommit: "d".repeat(40) })?.baseCommit,
+      store.prepareChangedFileObservation(completion("never-started"), { baseCommit: observed("d".repeat(40)) })
+        ?.baseCommit,
     ).toBe("d".repeat(40));
   });
 

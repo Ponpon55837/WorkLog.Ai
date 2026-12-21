@@ -4,6 +4,7 @@ import {
   type BaselineFingerprint,
   type GitObservedChanges,
   type GitRunner,
+  type ObservedCommit,
   type WorkIntelligenceStore,
 } from "@work-intelligence/storage";
 
@@ -12,7 +13,7 @@ export type FinalizeInput = Parameters<WorkIntelligenceStore["finalizeSession"]>
 export async function observeFinalizeChangedFiles(
   store: WorkIntelligenceStore,
   input: FinalizeInput,
-  baseCommit: string | undefined,
+  baseCommit: ObservedCommit | undefined,
   runGit?: GitRunner,
 ): Promise<GitObservedChanges | undefined> {
   try {

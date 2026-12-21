@@ -1,13 +1,23 @@
 import type { FinalizedSessionResult, GitRejectionCode } from "@work-intelligence/core";
-import { isCommitPrefix, isFullOid, isValidBranchName } from "@work-intelligence/schema";
-import type { CheckoutLocation } from "./checkout-location.js";
-import { execGitSync, gitScope, witnessed, type GitSyncRunner } from "./git-change-observation.js";
+import { isCommitPrefix, isFullOid } from "@work-intelligence/schema";
+import { isConfirmedLocation, type CheckoutLocation } from "./checkout-location.js";
+import {
+  confirmedScope,
+  execGitSync,
+  gitScope,
+  witnessedRest,
+  WITNESS_ARGUMENTS,
+  type ConfirmedScope,
+  type GitSyncRunner,
+  type HeadObservation,
+} from "./git-witness.js";
 
 /*
  * The Git facts a Session stores: a commit id, a branch name. What enters the system as text is first a value that
  * passed the predicates of `packages/schema/src/git-facts.ts`; a commit id that is only a prefix is then asked of the
  * repository, here. The one type a stored commit id can have is `CommitOid`, and only these functions make one, so a
- * writer that is handed a bare string does not compile.
+ * writer that is handed a bare string does not compile. An observation is another type: `ObservedCommit` and
+ * `HeadObservation` (git-witness.ts) only come out of a witnessed Git process, so a claim is never taken for one.
  */
 
 declare const commitOidBrand: unique symbol;
@@ -18,24 +28,6 @@ export type CommitOid = string & { readonly [commitOidBrand]: true };
 /** The complete id `value` is (lower-cased), or undefined when it is not one. */
 export function toCommitOid(value: string): CommitOid | undefined {
   return isFullOid(value) ? (value.toLowerCase() as CommitOid) : undefined;
-}
-
-/** A branch and a commit as Git showed them, each only when it passed its predicate. */
-export interface ObservedGit {
-  branch?: string;
-  commitSha?: CommitOid;
-}
-
-/**
- * What a read of the checkout's HEAD gave, kept to the values the predicates accept: a branch that Git would not take
- * and a commit that is not a complete id are not facts, so they are not returned, and a read that has neither is
- * `undefined`.
- */
-export function observedGit(head: { branch?: string; commitSha?: string } | undefined): ObservedGit | undefined {
-  if (!head) return undefined;
-  const commitSha = head.commitSha === undefined ? undefined : toCommitOid(head.commitSha);
-  const branch = head.branch !== undefined && isValidBranchName(head.branch) ? head.branch : undefined;
-  return commitSha || branch ? { ...(branch ? { branch } : {}), ...(commitSha ? { commitSha } : {}) } : undefined;
 }
 
 /** A commit id the repository cannot confirm, with what to tell the Agent. */
@@ -108,17 +100,16 @@ export function resolveCommit(
   }
   const scope = location === undefined ? undefined : gitScope(location);
   if (scope === undefined) return rejected("commit_unresolvable", prefix);
-  // The first line is the witness: the git dir Git used. The rest are the objects whose id starts with the prefix.
-  const listed = run(scope, ["rev-parse", "--absolute-git-dir", `--disambiguate=${prefix}`], {
+  // The first three lines are the witness (the git dir, the work tree and the common dir Git used). The rest are the
+  // objects whose id starts with the prefix.
+  const listed = run(scope, ["rev-parse", ...WITNESS_ARGUMENTS, `--disambiguate=${prefix}`], {
     maxBuffer: LISTING_BUFFER,
   });
-  if (!witnessed(scope, listed.stdout)) return rejected("commit_unresolvable", prefix);
+  const rest = witnessedRest(scope, listed.stdout);
+  if (rest === undefined) return rejected("commit_unresolvable", prefix);
   if (!listed.ok)
     return listed.overflow ? rejected("commit_ambiguous", prefix) : rejected("commit_unresolvable", prefix);
-  const objects = listed.stdout
-    .split("\n")
-    .slice(1)
-    .filter((line) => line !== "");
+  const objects = rest.filter((line) => line !== "");
   if (objects.length === 0) return rejected("commit_not_found", prefix);
   if (objects.length > 1) return rejected("commit_ambiguous", prefix);
   const object = objects[0]!.trim();
@@ -130,21 +121,11 @@ export function resolveCommit(
     : rejected("commit_not_found", prefix, true);
 }
 
-/**
- * confirmed(q) ⟺ kind(ω) = linked ∨ (kind(ω) = main ∧ census(G) = sole). A request in a linked worktree names it: the
- * folder is that worktree. The registered root of a repository with other checkouts does not say which of them the
- * Agent works in, so what its HEAD shows is not taken for the Agent's; and a census that could not be read is not
- * "there is none".
- */
-export function isConfirmedLocation(location: CheckoutLocation): boolean {
-  return location.kind === "linked" || (location.kind === "main" && location.census === "sole");
-}
-
 /** The Git facts a Session stores: the values, where they were observed (`checkout`), or why nothing is stored. */
 export type GitFacts = {
   /** Only an observation has one: `main` or `linked:<name>`. A claim is stored without. */
   checkout?: string;
-  commitSha?: ObservedGit["commitSha"];
+  commitSha?: CommitOid;
   branch?: string;
   omitted?: NonNullable<FinalizedSessionResult["gitOmitted"]>;
 };
@@ -183,7 +164,7 @@ export function nextGitFacts(held: StoredGit, sent: SentGit | undefined): Stored
  * What a Session holds when it passes from in progress to done, for the finalize that completes a start record and the
  * metadata update that does; one function, so the two cannot disagree:
  *
- *   done(ω, sent, now) = obs(ω)                                 Confirmed(ω) ∧ now (the completion time is the server's)
+ *   done(ω, sent, now) = obs(ω)                                 Confirmed(ω) ∧ now (the completion time is the server's), a witnessed read
  *                      = (sent.commit ?? ⊥, sent.branch ?? ⊥)    otherwise, when the request sent one
  *                      = ⊥, with the reason                     otherwise
  *
@@ -195,11 +176,18 @@ export function completionFacts(
   location: CheckoutLocation,
   sent: SentGit | undefined,
   now: boolean,
-  observe: (location: CheckoutLocation) => ObservedGit | undefined,
+  observe: (scope: ConfirmedScope) => HeadObservation | undefined,
 ): GitFacts {
   const confirmed = isConfirmedLocation(location);
-  const observed = now && confirmed ? observe(location) : undefined;
-  if (observed && location.label !== undefined) return { checkout: location.label, ...observed };
+  const scope = now ? confirmedScope(location) : undefined;
+  const observed = scope ? observe(scope) : undefined;
+  if (observed) {
+    return {
+      checkout: observed.checkout,
+      ...(observed.commitSha === undefined ? {} : { commitSha: observed.commitSha }),
+      ...(observed.branch === undefined ? {} : { branch: observed.branch }),
+    };
+  }
   if (sent && (sent.commitSha !== undefined || sent.branch !== undefined)) {
     return {
       ...(sent.commitSha === undefined ? {} : { commitSha: sent.commitSha }),
@@ -207,7 +195,7 @@ export function completionFacts(
     };
   }
   // A checkout the request is confirmed to name whose HEAD could not be read (git failed, timed out, or used another
-  // git dir) has no facts either: unreadable, which is not "nothing to say".
+  // repository than `locate` named) has no facts either: unreadable, which is not "nothing to say".
   const omitted = !now
     ? "backfill"
     : location.kind === "main" && location.census === "multi"

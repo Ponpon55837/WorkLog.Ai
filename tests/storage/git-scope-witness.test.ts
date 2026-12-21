@@ -1,14 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { captureBaselineFingerprint } from "../../packages/storage/src/baseline-fingerprint.js";
-import { observeGitChangedFileChanges, readGitHeadWithGit } from "../../packages/storage/src/git-change-observation.js";
-import { scopeOf } from "../helpers/git-scope.js";
+import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
+import { witnessedRest } from "../../packages/storage/src/git-witness.js";
+import { headOf, scopeOf } from "../helpers/git-scope.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 /*
+ * M-A (#706 A3 r4): every reader of a Git fact is witnessed, the ones that read files too. The poisoned `.git` of the
+ * samples below (p1..p4 of advice-a3-r4 §3.1) is what `locate` takes for a checkout and Git does not, or accepts and
+ * finds nothing in; a loose-file reader of HEAD stored a commit Git does not have. The four readers of the facts are
+ * asked of each: the HEAD of a finalize, `observeHeadCommit`, the changed files and the baseline fingerprint.
+ *
  * M-1 (#706 A3 r3): Git is asked in the folder `locate` found, and only the git dir `locate` named is believed. The
  * poisoned root is a project folder whose `.git` holds a config and a HEAD but is no repository: `locate` finds a main
  * checkout (one checkout, bare = false), Git finds that it is not one and discovers the repository around it.
@@ -48,11 +54,33 @@ function outerRepository(parentName: string) {
 }
 
 /** A `.git` that `locate` takes for a checkout (a readable config, bare = false, a HEAD) and Git does not. */
-function poison(child: string, variant: "config-and-head" | "empty") {
+const MISSING_OID = "1234567890abcdef1234567890abcdef12345678";
+
+type PoisonVariant =
+  "config-and-head" | "empty" | "detached-oid" | "loose-ref" | "objects-missing-oid" | "objects-tree-oid";
+
+function poison(child: string, variant: PoisonVariant, outer?: string) {
   mkdirSync(join(child, ".git"));
   if (variant === "empty") return;
   writeFileSync(join(child, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n");
+  if (variant === "config-and-head") {
+    writeFileSync(join(child, ".git", "HEAD"), "ref: refs/heads/main\n");
+    return;
+  }
+  if (variant === "detached-oid") {
+    writeFileSync(join(child, ".git", "HEAD"), `${MISSING_OID}\n`);
+    return;
+  }
+  mkdirSync(join(child, ".git", "refs", "heads"), { recursive: true });
   writeFileSync(join(child, ".git", "HEAD"), "ref: refs/heads/main\n");
+  if (variant === "objects-tree-oid") {
+    // The objects of the outer repository, and a loose ref that names its tree: an object that exists and is no commit.
+    cpSync(join(outer!, ".git", "objects"), join(child, ".git", "objects"), { recursive: true });
+    writeFileSync(join(child, ".git", "refs", "heads", "main"), `${git(outer!, "rev-parse", "HEAD^{tree}")}\n`);
+    return;
+  }
+  writeFileSync(join(child, ".git", "refs", "heads", "main"), `${MISSING_OID}\n`);
+  if (variant === "objects-missing-oid") mkdirSync(join(child, ".git", "objects"));
 }
 
 function open(child: string) {
@@ -147,6 +175,114 @@ describe("a folder whose .git is not a repository, inside one that is (RT-1: S1,
   );
 });
 
+describe("a loose HEAD in a `.git` Git does not accept is no fact (#706 A3 r4: M-A, ruling-a3-rt section 1)", () => {
+  const readers = async (variant: PoisonVariant, parentName: string) => {
+    const { outer, child } = outerRepository(parentName);
+    writeFileSync(join(child, "x.txt"), "two, changed\n");
+    poison(child, variant, outer);
+    const { store, input } = open(child);
+    const done = store.finalizeSession(input("poisoned"));
+    const row = (store as unknown as { db: import("node:sqlite").DatabaseSync }).db
+      .prepare("SELECT checkout, commit_sha, git_branch FROM sessions WHERE idempotency_key = 'poisoned'")
+      .get();
+    const plan = store.prepareChangedFileObservation(input("poisoned-changes"));
+    const changes = plan === undefined ? undefined : await observeGitChangedFileChanges(plan);
+    const fingerprintPlan = store.prepareBaselineFingerprint(
+      input("poisoned-baseline", { baselineChangedFiles: ["x.txt"], verification: { status: "in_progress" } }),
+    );
+    const fingerprint = fingerprintPlan === undefined ? undefined : await captureBaselineFingerprint(fingerprintPlan);
+    return { done, row, headCommit: store.observeHeadCommit(child), changes, fingerprint };
+  };
+
+  // Git does not accept the folder (no objects/): it works in the repository around it, so every reader says nothing.
+  for (const variant of ["detached-oid", "loose-ref"] as const) {
+    for (const parentName of ["plain", `a${delimiter}b`]) {
+      it(`${variant}, no objects: nothing is stored whatever the parent is named (${parentName})`, async () => {
+        const seen = await readers(variant, parentName);
+        expect(seen.done).toMatchObject({ outcome: "finalized", gitOmitted: "unreadable" });
+        expect(seen.row).toEqual({ checkout: null, commit_sha: null, git_branch: null });
+        expect(seen.headCommit).toBeUndefined();
+        expect(seen.changes).toBeUndefined();
+        expect(seen.fingerprint).toBeUndefined();
+      });
+    }
+  }
+
+  // Git accepts the folder (it has objects/) and finds no commit there: a checkout, no commit and no branch.
+  for (const variant of ["objects-missing-oid", "objects-tree-oid"] as const) {
+    it(`${variant}: the checkout is Git's own, and no commit or branch is invented`, async () => {
+      const seen = await readers(variant, "plain");
+      expect(seen.row).toEqual({ checkout: "main", commit_sha: null, git_branch: null });
+      expect(seen.done).not.toHaveProperty("gitOmitted");
+      expect(seen.headCommit).toBeUndefined();
+    });
+  }
+
+  it("the witness is three lines, each its own condition, and is total (a bare repository prints one line and fails)", () => {
+    const { outer } = outerRepository("plain");
+    const scope = scopeOf(outer);
+    const { gitDir, realRoot, commonDir } = scope;
+    expect(witnessedRest(scope, `${gitDir}\n${realRoot}\n${commonDir}\nrest\n`)).toEqual(["rest"]);
+    expect(witnessedRest(scope, `${gitDir}\n${realRoot}\n.git\n`)).toEqual([]);
+    for (const [name, text] of [
+      ["empty", ""],
+      ["a bare repository: git dir only", `${gitDir}\n`],
+      ["no common dir", `${gitDir}\n${realRoot}\n`],
+      ["another git dir", `${join(outer, "..")}\n${realRoot}\n${commonDir}\n`],
+      ["another work tree (core.worktree)", `${gitDir}\n${join(outer, "child")}\n${commonDir}\n`],
+      ["another common dir", `${gitDir}\n${realRoot}\n${join(outer, "child")}\n`],
+      ["blank lines", `\n\n\n`],
+    ] as const) {
+      expect(witnessedRest(scope, text), name).toBeUndefined();
+    }
+  });
+
+  it("core.worktree pointing elsewhere: the work tree Git reports is not ω, so no file of that folder is observed", async () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-core-worktree-")));
+    directories.push(base);
+    const root = join(base, "project");
+    const other = join(base, "other");
+    mkdirSync(root);
+    mkdirSync(other);
+    git(root, "init", "-q", "-b", "main");
+    git(root, "commit", "-q", "--allow-empty", "-m", "first");
+    git(root, "config", "core.worktree", other);
+    writeFileSync(join(other, "secret.txt"), "from another folder\n");
+    const { store, input } = open(root);
+    const plan = store.prepareChangedFileObservation(input("elsewhere", { changedFiles: ["secret.txt"] }));
+    expect(plan).toBeDefined();
+    expect(await observeGitChangedFileChanges(plan!)).toBeUndefined();
+    expect(headOf(root)).toBeUndefined();
+  });
+
+  it("a branch and a tag with one name: the branch's own commit, and the branch name is `main`", () => {
+    const root = join(realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-same-name-"))), "r");
+    directories.push(join(root, ".."));
+    mkdirSync(root);
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "commit.gpgsign", "false");
+    git(root, "commit", "-q", "--allow-empty", "-m", "one");
+    git(root, "tag", "main");
+    git(root, "commit", "-q", "--allow-empty", "-m", "two");
+    expect(headOf(root)).toEqual({ checkout: "main", branch: "main", commitSha: git(root, "rev-parse", "HEAD") });
+  });
+
+  it("HEAD naming a ref outside refs/heads, or a branch called HEAD: a commit and no branch", () => {
+    const root = join(realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-odd-head-"))), "r");
+    directories.push(join(root, ".."));
+    mkdirSync(root);
+    git(root, "init", "-q", "-b", "main");
+    git(root, "commit", "-q", "--allow-empty", "-m", "one");
+    const head = git(root, "rev-parse", "HEAD");
+    git(root, "update-ref", "refs/foo/bar", "HEAD");
+    git(root, "symbolic-ref", "HEAD", "refs/foo/bar");
+    expect(headOf(root)).toEqual({ checkout: "main", commitSha: head });
+    git(root, "update-ref", "refs/heads/HEAD", "HEAD");
+    git(root, "symbolic-ref", "HEAD", "refs/heads/HEAD");
+    expect(headOf(root)).toEqual({ checkout: "main", commitSha: head });
+  });
+});
+
 describe("the two behaviour changes of ruling-706-monorepo and ruling-a3-rt §1 (user choice A, 12-21)", () => {
   it("a monorepo subfolder with no .git of its own no longer reads the repository above it", async () => {
     const { child, head } = outerRepository("plain");
@@ -193,8 +329,13 @@ describe("the witness does not refuse a repository Git reads as itself (the shap
     git(root, "commit", "-q", "-m", "first");
     return git(root, "rev-parse", "HEAD");
   };
-  const reads = (root: string, expected: { branch?: string; commitSha?: string }) =>
-    expect(readGitHeadWithGit(scopeOf(root))).toEqual({ branch: expected.branch, commitSha: expected.commitSha });
+  // The whole observation, so a branch or a commit that should be absent must be.
+  const reads = (root: string, expected: { checkout?: string; branch?: string; commitSha?: string }) =>
+    expect(headOf(root)).toEqual({
+      checkout: expected.checkout ?? "main",
+      ...(expected.branch === undefined ? {} : { branch: expected.branch }),
+      ...(expected.commitSha === undefined ? {} : { commitSha: expected.commitSha }),
+    });
 
   it("main, linked, separate git dir, submodule, SHA-256, no commit, detached: each reads its own HEAD", () => {
     const main = fresh();
@@ -203,10 +344,10 @@ describe("the witness does not refuse a repository Git reads as itself (the shap
 
     const beside = join(main, "..", "beside");
     git(main, "worktree", "add", "-q", "-b", "beside", beside);
-    reads(realpathSync.native(beside), { branch: "beside", commitSha: head });
+    reads(realpathSync.native(beside), { checkout: "linked:beside", branch: "beside", commitSha: head });
 
     const separate = fresh(`--separate-git-dir=${join(main, "..", "sep.git")}`);
-    reads(separate, { branch: "main" });
+    reads(separate, {});
     const separateHead = commit(separate);
     reads(separate, { branch: "main", commitSha: separateHead });
 
@@ -218,7 +359,7 @@ describe("the witness does not refuse a repository Git reads as itself (the shap
     expect(wideHead).toHaveLength(64);
     reads(wide, { branch: "main", commitSha: wideHead });
 
-    reads(fresh(), { branch: "main" });
+    reads(fresh(), {});
     git(main, "checkout", "-q", "--detach");
     reads(main, { commitSha: head });
   });

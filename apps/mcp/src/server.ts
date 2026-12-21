@@ -131,6 +131,7 @@ import {
   type WorkIntelligenceStore,
   type GitObservedChanges,
   type GitRunner,
+  type ObservedCommit,
 } from "@work-intelligence/storage";
 import { agentForm } from "./agent-form.js";
 import {
@@ -616,7 +617,7 @@ export function createWorkIntelligenceMcpServer(
   const server = new McpServer({ name: "work-intelligence", version }, { instructions });
   registerAgentResources(server);
   const registeredStoreTools = new Map<string, RegisteredStoreTool>();
-  const segmentObserver = new SegmentObserver();
+  const segmentObserver = new SegmentObserver<ObservedCommit>();
   const connectionId = randomUUID();
 
   function resolveStore(): StoreResolution {

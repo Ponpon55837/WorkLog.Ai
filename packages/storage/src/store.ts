@@ -243,7 +243,7 @@ import type {
 } from "@work-intelligence/core";
 import { nowIso, serverClock, truncateText } from "@work-intelligence/shared";
 import { createProjectPathResolver, ProjectPolicyGate, safeProjectPath } from "@work-intelligence/project-policy";
-import { isValidBranchName, sessionDetailQuerySchema } from "@work-intelligence/schema";
+import { sessionDetailQuerySchema } from "@work-intelligence/schema";
 import {
   backupDatabase,
   databaseBackupList,
@@ -399,18 +399,9 @@ import {
   isCommitSha,
   sameVerification,
 } from "./session-record-codecs.js";
-import { gitScope, readGitHeadWithGit, type GitObservedChanges } from "./git-change-observation.js";
-import {
-  completionFacts,
-  isConfirmedLocation,
-  observedGit,
-  resolveCommit,
-  toCommitOid,
-  type GitFacts,
-  type GitRejection,
-  type ObservedGit,
-  type SentGit,
-} from "./git-facts.js";
+import type { GitObservedChanges } from "./git-change-observation.js";
+import { confirmedScope, observeHead, type ObservedCommit } from "./git-witness.js";
+import { completionFacts, resolveCommit, type GitFacts, type GitRejection, type SentGit } from "./git-facts.js";
 import {
   applyObservedChangedFileChanges,
   observedChangedFileChangesNote,
@@ -432,9 +423,9 @@ import {
   type BaselineReattribution,
   sanitizeBaselineFingerprint,
 } from "./baseline-reattribution.js";
-import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote, type SegmentBase } from "./segment-base.js";
+import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import { locate, type CheckoutLocation } from "./checkout-location.js";
+import { isConfirmedLocation, locate, type CheckoutLocation } from "./checkout-location.js";
 import { deleteEventsExceptServerFacts, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
@@ -448,7 +439,7 @@ export type FinalizeSessionContext = {
   previousSaveAt?: string;
   observedStartedAt?: ObservedStart;
   /** The segment start a first-written start record claims, so a later start record cannot inherit it. */
-  segmentBase?: SegmentBase;
+  segmentBase?: { headCommit: ObservedCommit; observedAt: string };
   observedChangedFileChanges?: GitObservedChanges;
   /** Captured by the caller outside the write lock: the start state for a start record, the current state for a completion. */
   baselineFingerprint?: BaselineFingerprint;
@@ -496,14 +487,6 @@ function normalizeHandoffSelectionPath(projectRoot: string, value: string): stri
     throw new Error(`Handoff path must identify a file inside the tracked project root: ${value}`);
   }
   return normalized;
-}
-
-// A loose Git file sits in the project folder, so anything but a small regular file is ignored instead of read.
-const MAX_GIT_METADATA_FILE_BYTES = 4_096;
-
-function readGitMetadataFile(path: string): string | undefined {
-  const file = readRegularFileUtf8(path, MAX_GIT_METADATA_FILE_BYTES);
-  return file.kind === "read" ? file.text.trim() : undefined;
 }
 
 function toHandoffPreviewItem(
@@ -705,7 +688,7 @@ export class WorkIntelligenceStore {
     });
     this.sessionRecords = new SessionRecordService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      readHead: (location) => this.readGitMetadata(location),
+      readHead: (scope) => observeHead(scope),
       getSessionById: (sessionId) => this.getSessionById(sessionId),
       getProjectById: (projectId) => this.getProjectById(projectId),
       withKnowledgeTrustMany: (knowledge) => this.knowledgeService.withKnowledgeTrustMany(knowledge),
@@ -2123,14 +2106,14 @@ export class WorkIntelligenceStore {
   /** Cheap and synchronous; the caller runs Git outside any write lock. */
   public prepareChangedFileObservation(
     input: FinalizeSessionInput,
-    context: { baseCommit?: string } = {},
+    context: { baseCommit?: ObservedCommit } = {},
   ): ChangedFileObservationPlan | undefined {
     if (input.completedAt) return undefined;
     const decision = this.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
     const location = locate(decision);
     // Git is asked only in a checkout the request is confirmed to name, and only its own git dir is believed.
-    const scope = isConfirmedLocation(location) ? gitScope(location) : undefined;
+    const scope = confirmedScope(location);
     if (!scope) return undefined;
     const existing = this.db
       .prepare(
@@ -2163,7 +2146,7 @@ export class WorkIntelligenceStore {
     const decision = this.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
     const location = locate(decision);
-    const scope = isConfirmedLocation(location) ? gitScope(location) : undefined;
+    const scope = confirmedScope(location);
     if (!scope) return undefined;
     const rootPath = scope.root;
     const startRecord = input.verification?.status === "in_progress";
@@ -2197,12 +2180,12 @@ export class WorkIntelligenceStore {
     return paths.length > 0 ? { scope, paths } : undefined;
   }
 
-  public observeHeadCommit(projectRoot: string): string | undefined {
+  public observeHeadCommit(projectRoot: string): ObservedCommit | undefined {
     const decision = this.checkProjectRoot(projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
-    const location = locate(decision);
     // A start no record can be made of (an unconfirmed checkout) is not a base for anything.
-    return isConfirmedLocation(location) ? this.readGitMetadata(location)?.commitSha : undefined;
+    const scope = confirmedScope(locate(decision));
+    return scope ? observeHead(scope)?.commitSha : undefined;
   }
 
   public finalizeSession(input: FinalizeSessionInput, context: FinalizeSessionContext = {}): FinalizeSessionResult {
@@ -3228,48 +3211,6 @@ export class WorkIntelligenceStore {
     } else if (sent?.branch !== undefined) {
       claim = { branch: sent.branch };
     }
-    return { ok: true, facts: completionFacts(location, claim, !backfill, (at) => this.readGitMetadata(at)) };
-  }
-
-  /**
-   * What the checkout at `location` shows, each part only as a fact (`observedGit`): the loose files when they hold a
-   * complete commit and a branch Git would take, else Git itself, asked only in a folder that is a checkout. A value
-   * that fails its predicate, or a read that fails, is no observation; nothing unchecked is returned.
-   */
-  private readGitMetadata(location: CheckoutLocation): ObservedGit | undefined {
-    const scope = gitScope(location);
-    if (scope === undefined) return undefined;
-    const loose = this.readLooseGitHead(location.root);
-    const looseCommit = loose?.commitSha === undefined ? undefined : toCommitOid(loose.commitSha);
-    if (looseCommit && (loose?.branch === undefined || isValidBranchName(loose.branch))) return observedGit(loose);
-    return observedGit(readGitHeadWithGit(scope));
-  }
-
-  private readLooseGitHead(projectRoot: string): GitSummary | undefined {
-    try {
-      const headPath = safeExistingProjectPath(projectRoot, ".git/HEAD");
-      if (!headPath) {
-        return undefined;
-      }
-
-      const head = readGitMetadataFile(headPath);
-      if (head === undefined) {
-        return undefined;
-      }
-      if (head.startsWith("ref: ")) {
-        const ref = head.slice("ref: ".length);
-        let commitSha: string | undefined;
-        try {
-          const refPath = safeExistingProjectPath(projectRoot, `.git/${ref}`);
-          commitSha = refPath ? readGitMetadataFile(refPath) || undefined : undefined;
-        } catch {
-          commitSha = undefined;
-        }
-        return { branch: ref.replace(/^refs\/heads\//, ""), commitSha };
-      }
-      return { commitSha: head || undefined };
-    } catch {
-      return undefined;
-    }
+    return { ok: true, facts: completionFacts(location, claim, !backfill, (at) => observeHead(at)) };
   }
 }

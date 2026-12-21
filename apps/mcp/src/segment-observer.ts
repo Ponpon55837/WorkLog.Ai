@@ -1,10 +1,11 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
-export interface ObservedSegmentStart {
+/** `H` is what a head is: the storage's `ObservedCommit` in the server, so a head that was not observed cannot be stored here. */
+export interface ObservedSegmentStart<H extends string = string> {
   at: string;
   tool: string;
-  headCommit?: string;
+  headCommit?: H;
 }
 
 /** @internal test-only. Only these reads mean an Agent is picking up new work; a write (including a closeout write after the previous task) never opens a segment. */
@@ -46,8 +47,8 @@ function evictOldest(entries: Map<string, unknown>, limit: number): void {
 }
 
 /** One Claude Desktop process may serve several chats, so the observed start can predate the conversation; the store labels and caps it. */
-export class SegmentObserver {
-  private readonly starts = new Map<string, ObservedSegmentStart>();
+export class SegmentObserver<H extends string = string> {
+  private readonly starts = new Map<string, ObservedSegmentStart<H>>();
   private readonly lastSaves = new Map<string, string>();
 
   public constructor(
@@ -55,11 +56,11 @@ export class SegmentObserver {
     private readonly maxProjects: number = MAX_OBSERVED_PROJECTS,
   ) {}
 
-  public record(projectRoot: string, tool: string, headCommit?: () => string | undefined): void {
+  public record(projectRoot: string, tool: string, headCommit?: () => H | undefined): void {
     const key = segmentObserverKey(projectRoot);
     if (this.starts.has(key)) return;
     evictOldest(this.starts, this.maxProjects);
-    let head: string | undefined;
+    let head: H | undefined;
     try {
       head = headCommit?.();
     } catch {
@@ -68,7 +69,7 @@ export class SegmentObserver {
     this.starts.set(key, { at: this.now().toISOString(), tool, ...(head ? { headCommit: head } : {}) });
   }
 
-  public peek(projectRoot: string): ObservedSegmentStart | undefined {
+  public peek(projectRoot: string): ObservedSegmentStart<H> | undefined {
     return this.starts.get(segmentObserverKey(projectRoot));
   }
 

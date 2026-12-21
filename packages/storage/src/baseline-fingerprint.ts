@@ -2,17 +2,18 @@ import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { nowIso } from "@work-intelligence/shared";
+import type { GitObservationDependencies } from "./git-change-observation.js";
 import {
   baseArguments,
   DEFAULT_TIMEOUT_MS,
-  gitEnvironment,
   MAX_BUFFER_BYTES,
   runGitProcess,
-  witnessed,
-  type GitObservationDependencies,
+  scopeEnvironment,
+  witnessedRest,
+  WITNESS_ARGUMENTS,
+  type ConfirmedScope,
   type GitRunnerOptions,
-  type GitScope,
-} from "./git-change-observation.js";
+} from "./git-witness.js";
 import { changedFileIdentity } from "./session-record-codecs.js";
 
 export type BaselineFingerprintPath = {
@@ -31,7 +32,7 @@ export type BaselineFingerprint = {
 };
 
 export type BaselineFingerprintPlan = {
-  scope: GitScope;
+  scope: ConfirmedScope;
   paths: string[];
 };
 
@@ -100,18 +101,17 @@ export async function captureBaselineFingerprint(
     const options: GitRunnerOptions = {
       timeoutMs: dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       maxBuffer: MAX_BUFFER_BYTES,
-      env: { ...gitEnvironment(), GIT_CEILING_DIRECTORIES: plan.scope.ceiling },
+      env: scopeEnvironment(plan.scope),
     };
     const prefix = baseArguments(plan.scope.root);
     const [location, indexOutput] = await Promise.all([
-      runGit([...prefix, "rev-parse", "--absolute-git-dir", "--show-toplevel"], options),
+      runGit([...prefix, "rev-parse", ...WITNESS_ARGUMENTS], options),
       runGit(
         [...prefix, "ls-files", "-s", "-z", "--", ...[...candidates.values()].map((entry) => entry.path)],
         options,
       ),
     ]);
-    const lines = location.split("\n").filter(Boolean);
-    if (lines.length !== 2 || !witnessed(plan.scope, location)) return undefined;
+    if (witnessedRest(plan.scope, location) === undefined) return undefined;
     const indexEntries = parseIndexEntries(indexOutput, new Set(candidates.keys()));
 
     const budget = { remaining: MAX_TOTAL_BYTES };
@@ -121,7 +121,9 @@ export async function captureBaselineFingerprint(
       const worktree = index === undefined ? undefined : await worktreeSlot(absolute, budget);
       if (index !== undefined && worktree !== undefined) paths.push({ path, index, worktree });
     }
-    return paths.length > 0 ? { capturedAt: nowIso(), worktree: sha256(lines.join("\n")), paths } : undefined;
+    return paths.length > 0
+      ? { capturedAt: nowIso(), worktree: sha256(`${plan.scope.gitDir}\n${plan.scope.realRoot}`), paths }
+      : undefined;
   } catch {
     return undefined;
   }
