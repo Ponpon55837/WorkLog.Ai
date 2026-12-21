@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { locateFolder, worktreeNames } from "../../packages/storage/src/checkout-location.js";
+import { isWorktreeName } from "../../packages/schema/src/index.js";
 import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -361,13 +362,49 @@ describe("the boundaries of what a folder is (advice-a §7)", () => {
     expect(second.row("detached")).toMatchObject({ checkout: "main", commit_sha: head, git_branch: null });
   });
 
-  it("worktree names of 64, 65 and 255 characters, a space (git writes it as a dash) and non-ASCII are worktrees, whole in the label (14)", () => {
+  it("worktree names of 64 and 65 characters, a space (git writes it as a dash) and non-ASCII are worktrees, whole in the label (14)", () => {
     const root = repo();
-    for (const length of [64, 65, 255]) {
+    for (const length of [64, 65]) {
       expect(locateFolder(addWorktree(root, "n".repeat(length))).label).toBe(`linked:${"n".repeat(length)}`);
     }
     expect(locateFolder(addWorktree(root, "has space")).label).toBe("linked:has-space");
     expect(locateFolder(addWorktree(root, "名稱")).label).toBe("linked:名稱");
+  });
+
+  it("the 255-character boundary is the predicate's and the column's on every platform", () => {
+    expect(isWorktreeName("n".repeat(255))).toBe(true);
+    expect(isWorktreeName("n".repeat(256))).toBe(false);
+    const { db, finalize, row } = setup(repo());
+    finalize("limit");
+    const set = (name: string) =>
+      db.prepare("UPDATE sessions SET checkout = ? WHERE idempotency_key = 'limit'").run(`linked:${name}`);
+    set("n".repeat(255));
+    expect(row("limit").checkout).toBe(`linked:${"n".repeat(255)}`);
+    expect(() => set("n".repeat(256))).toThrow(/CHECK/);
+  });
+
+  it("the longest name this platform can create as a worktree is a worktree, whole in the label (14)", () => {
+    const root = repo();
+    const created = (length: number): string | undefined => {
+      try {
+        return addWorktree(root, "n".repeat(length));
+      } catch {
+        return undefined;
+      }
+    };
+    // The creatable lengths end somewhere (a path limit of the platform): find the end by bisection, not by a constant.
+    let low = 65;
+    let high = 255;
+    expect(created(low)).toBeDefined();
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (created(middle) === undefined) high = middle - 1;
+      else low = middle;
+    }
+    expect(low).toBeGreaterThanOrEqual(65);
+    // Git on a platform with no such limit makes the whole 255 (Windows may stop earlier: judged by CI).
+    if (process.platform !== "win32") expect(low).toBe(255);
+    expect(locateFolder(addWorktree(root, "m".repeat(low))).label).toBe(`linked:${"m".repeat(low)}`);
   });
 
   it("more than 256 worktrees, or a pointer file over 64 KiB, fails closed without throwing (19)", () => {

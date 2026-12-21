@@ -302,7 +302,7 @@ describe("observeHeadCommit", () => {
   });
 
   it("returns undefined for a tracked project that is not a repository", () => {
-    const { store, root } = setupCheckout();
+    const { store, root } = setup(true, false);
     expect(store.observeHeadCommit(root)).toBeUndefined();
   });
 });

@@ -104,15 +104,6 @@ describe("the receipt names the kind of checkout, never the name of a worktree (
       expect(JSON.stringify(read)).toContain("linked:");
     });
   }
-
-  it("a name no worktree may have gives no kind and no name", async () => {
-    const root = repo();
-    const path = worktree(root, "ok");
-    // A 65-character name fits no worktree: the folder is then no checkout this server names.
-    const { finalize } = await connect([path]);
-    const { text } = await finalize(path, "name-65");
-    expect(JSON.stringify(text)).not.toContain(path);
-  });
 });
 
 describe("position and elsewhere (R-pos, R-else)", () => {

@@ -23,16 +23,20 @@ export function opensSegment(tool: string): boolean {
 /** Oldest project is dropped first so a long-lived process stays bounded. */
 const MAX_OBSERVED_PROJECTS = 64;
 
-/** @internal test-only */
+/**
+ * The key of a checkout's segment: its real path, as the file system spells it (`realpathSync.native`), so a link, a
+ * trailing separator and, on a file system that ignores case, another spelling of the case are one key, and two
+ * folders that differ only in case on a file system that keeps it are two. A folder that cannot be resolved keeps its
+ * absolute path. The case is never changed here: whether two spellings are one folder is the file system's to say.
+ * @internal test-only
+ */
 export function segmentObserverKey(projectRoot: string): string {
-  // The same checkout is one segment however the folder is spelled (a link, a trailing slash): its real path is the key.
-  let key = resolve(projectRoot);
+  const absolute = resolve(projectRoot);
   try {
-    key = realpathSync(key);
+    return realpathSync.native(absolute);
   } catch {
-    // A folder that cannot be resolved keeps its absolute path as the key.
+    return absolute;
   }
-  return process.platform === "win32" ? key.toLowerCase() : key;
 }
 
 function evictOldest(entries: Map<string, unknown>, limit: number): void {

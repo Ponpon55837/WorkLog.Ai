@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -31,6 +32,54 @@ describe("a checkout is one segment however its folder is spelled", () => {
       symlinkSync(join(base, "real"), join(base, "link"));
       expect(segmentObserverKey(join(base, "link"))).toBe(segmentObserverKey(join(base, "real")));
       expect(segmentObserverKey(join(base, "real"))).toBe(join(base, "real"));
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a segment's key is the file system's own spelling of the folder (Windows key)", () => {
+  it("two different folders have two keys", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-segment-key-")));
+    try {
+      mkdirSync(join(base, "alpha"));
+      mkdirSync(join(base, "beta"));
+      expect(segmentObserverKey(join(base, "alpha"))).not.toBe(segmentObserverKey(join(base, "beta")));
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("another spelling of the case is one key exactly when the file system says it is one folder", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-segment-key-")));
+    try {
+      mkdirSync(join(base, "Real"));
+      const other = join(base, "real");
+      const sameFolder = existsSync(other);
+      expect(segmentObserverKey(other) === segmentObserverKey(join(base, "Real"))).toBe(sameFolder);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("a folder that is not there keeps its absolute path, in the case it was written", () => {
+    const missing = join(tmpdir(), "work-intelligence-segment-key-missing", "MixedCase");
+    expect(segmentObserverKey(missing)).toBe(resolve(missing));
+  });
+
+  // Windows only: a case-sensitive folder (fsutil) holds `A` and `a` as two folders; judged by CI, skipped where it cannot be made.
+  it.skipIf(process.platform !== "win32")("two folders that differ only in case are two keys", (context) => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-segment-key-")));
+    try {
+      try {
+        execFileSync("fsutil.exe", ["file", "setCaseSensitiveInfo", base, "enable"], { stdio: "ignore" });
+      } catch {
+        context.skip();
+        return;
+      }
+      mkdirSync(join(base, "A"));
+      mkdirSync(join(base, "a"));
+      expect(segmentObserverKey(join(base, "A"))).not.toBe(segmentObserverKey(join(base, "a")));
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
