@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# push-stream.sh <worktree> <branch>: push a stream worktree's HEAD all the way to GitHub and prove it arrived.
+# Worktrees under S/ have the local full-clone as origin, so `git push origin` there stops at full-clone (12-20: 9922d4f1
+# looked pushed by ls-remote while GitHub still held 87e4e2ea). This pushes both hops and checks GitHub's branch head.
+set -u
+S=$(cd "$(dirname "$0")" && pwd); wt=$1; br=$2
+sha=$(git -C "$wt" rev-parse HEAD) || exit 2
+git -C "$wt" push -q origin "HEAD:refs/heads/$br" || { echo "push-stream: hop 1 (worktree -> full-clone) failed" >&2; exit 3; }
+for i in 1 2 3 4; do git -C "$S/full-clone" push -q origin "$sha:refs/heads/$br" && break; sleep $((i*5)); done
+for i in 1 2 3; do
+  got=$(gh api "repos/ponpon55837/worklog.ai/branches/$(printf %s "$br" | sed 's|/|%2F|g')" --jq .commit.sha 2>/dev/null)
+  [ "$got" = "$sha" ] && { echo "push-stream: GitHub $br = $sha"; exit 0; }; sleep 5; done
+echo "push-stream: GitHub $br is ${got:-unreadable}, not $sha" >&2; exit 4

@@ -8,6 +8,8 @@
 #   integration-branch round (Scale L, red). On completion it clears S/ci-pending/<sha>, which merge-ff.sh v3 requires.
 sha=$1; br=$2; S=$(cd "$(dirname "$0")" && pwd)
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "ci-wait: need the full 40-hex SHA (git rev-parse <ref>), got '$sha'" >&2; exit 2; }
+# v5 (12-20): a SHA pushed only to the local full-clone is not on GitHub; say so and how to push, instead of 3 API errors.
+gh api "repos/Ponpon55837/WorkLog.Ai/commits/$sha" --jq .sha >/dev/null 2>&1 || { echo "ci-wait: $sha is not on GitHub; push with: bash $S/push-stream.sh <worktree> <branch>" >&2; exit 5; }
 api() { gh api "repos/Ponpon55837/WorkLog.Ai/commits/$sha/check-runs?per_page=100" "$@"; }
 runs() { gh api "repos/Ponpon55837/WorkLog.Ai/actions/runs?head_sha=$sha&event=push&per_page=50" --jq "[.workflow_runs[]|select(.head_branch==\"$br\")]|(length),([.[]|select(.status!=\"completed\")]|length)"; }
 sleep 90
