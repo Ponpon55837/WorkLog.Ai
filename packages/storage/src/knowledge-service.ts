@@ -197,36 +197,105 @@ const SUCCESSORS_CTE = `WITH RECURSIVE later(id) AS (
     WHERE k.project_id = @projectId
 )`;
 
-/**
- * The active transitive predecessors of `@knowledgeId`. A row that is also a successor, or the row itself, is part of
- * a cycle, where nothing says which version replaced which, and is left as it is.
- */
-const ACTIVE_PREDECESSORS_SQL = `${SUCCESSORS_CTE}, earlier(id) AS (
-  SELECT k.supersedes_id FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
-    WHERE k.id = @knowledgeId AND k.project_id = @projectId AND k.supersedes_id IS NOT NULL
-  UNION
-  SELECT k.supersedes_id FROM earlier CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = earlier.id
-    WHERE k.project_id = @projectId AND k.supersedes_id IS NOT NULL
-)
-SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
-FROM earlier CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = earlier.id
-WHERE k.project_id = @projectId AND k.status = 'active'
-  AND k.id <> @knowledgeId AND k.id NOT IN (SELECT id FROM later)`;
+/** What the supersede rule reads of a Knowledge row. */
+export interface ChainRow {
+  id: string;
+  projectId: string;
+  status: string;
+  supersedesId: string | null;
+}
+
+const CHAIN_COLUMNS = "k.id, k.project_id AS projectId, k.status, k.supersedes_id AS supersedesId";
 
 /**
- * Archives every active transitive predecessor of an active item, so that one version of a rule stays active: each
- * loses its convention mark and gets an audit row.
+ * The one supersede rule, for a write as planned or as stored: every active item that an active item outside any cycle
+ * reaches along `supersedes_id` is superseded, so one version of a rule stays active. `planned` is laid over the stored
+ * rows, and only the chains of `writtenIds` are walked: level by level over the primary key and
+ * idx_knowledge_supersedes, O(rows of those chains) with one query per level.
  */
-function archivePredecessors(
+export function supersededKnowledge(
   db: DatabaseSync,
-  projectId: string,
-  knowledgeId: string,
+  writtenIds: readonly string[],
+  planned: ReadonlyMap<string, ChainRow> = new Map(),
+): string[] {
+  if (writtenIds.length === 0) return [];
+  const byId = db.prepare(`SELECT ${CHAIN_COLUMNS} FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")}
+    ON k.id = ids.value`);
+  const bySuperseded = db.prepare(`SELECT ${CHAIN_COLUMNS} FROM json_each(?) ids
+    CROSS JOIN ${throughIndex("idx_knowledge_supersedes", "k")} ON k.supersedes_id = ids.value`);
+  const chain = new Map<string, ChainRow>(planned);
+  const load = (ids: string[]) => {
+    const missing = ids.filter((id) => !chain.has(id));
+    if (missing.length === 0) return;
+    for (const row of byId.all(JSON.stringify(missing)) as unknown as ChainRow[]) chain.set(row.id, row);
+  };
+  const plannedSuccessors = new Map<string, ChainRow[]>();
+  for (const row of planned.values()) {
+    if (row.supersedesId === null) continue;
+    const list = plannedSuccessors.get(row.supersedesId);
+    if (list) list.push(row);
+    else plannedSuccessors.set(row.supersedesId, [row]);
+  }
+  const previous = (id: string): string | undefined => {
+    const row = chain.get(id)!;
+    const earlier = row.supersedesId === null ? undefined : chain.get(row.supersedesId);
+    return earlier?.projectId === row.projectId ? earlier.id : undefined;
+  };
+
+  load([...writtenIds]);
+  const later = new Set(writtenIds.filter((id) => chain.has(id)));
+  for (let level = [...later]; level.length > 0;) {
+    const successors = [
+      ...level.flatMap((id) => plannedSuccessors.get(id) ?? []),
+      ...(bySuperseded.all(JSON.stringify(level)) as unknown as ChainRow[]).filter((row) => !planned.has(row.id)),
+    ];
+    level = [];
+    for (const row of successors) {
+      if (later.has(row.id) || row.projectId !== chain.get(row.supersedesId!)!.projectId) continue;
+      if (!chain.has(row.id)) chain.set(row.id, row);
+      later.add(row.id);
+      level.push(row.id);
+    }
+  }
+  const heads = [...later].filter((id) => chain.get(id)!.status === "active");
+  const reached = new Set(heads);
+  for (let level = heads; level.length > 0;) {
+    const earlier = level.flatMap((id) => chain.get(id)!.supersedesId ?? []);
+    load(earlier);
+    level = [...new Set(earlier)].filter((id) => chain.has(id) && !reached.has(id));
+    for (const id of level) reached.add(id);
+  }
+
+  // Nothing says which version of a cycle replaced which, so a head on one archives nothing.
+  const cyclic = new Set<string>();
+  const checked = new Set<string>();
+  for (const start of chain.keys()) {
+    const path = new Map<string, number>();
+    let id: string | undefined = start;
+    for (; id !== undefined && !checked.has(id) && !path.has(id); id = previous(id)) path.set(id, path.size);
+    const loop = id === undefined ? undefined : path.get(id);
+    for (const [member, position] of path) {
+      checked.add(member);
+      if (loop !== undefined && position >= loop) cyclic.add(member);
+    }
+  }
+  const behind = new Set<string>();
+  for (const head of heads) {
+    if (cyclic.has(head)) continue;
+    for (let id = previous(head); id !== undefined && !behind.has(id); id = previous(id)) behind.add(id);
+  }
+  return [...behind].filter((id) => chain.get(id)!.status === "active").sort();
+}
+
+/** Archives superseded items: each loses its convention mark and gets an audit row. */
+export function archiveKnowledge(
+  db: DatabaseSync,
+  ids: readonly string[],
   at: string,
-): { ids: string[]; conventionsWithdrawn: number } {
-  const rows = db.prepare(ACTIVE_PREDECESSORS_SQL).all({ knowledgeId, projectId }) as unknown as KnowledgeRow[];
+): { conventionsWithdrawn: number } {
   let conventionsWithdrawn = 0;
-  for (const row of rows) {
-    const before = toKnowledge(row);
+  for (const id of ids) {
+    const before = toKnowledge(knowledgeRowById(db, id)!);
     const after: KnowledgeRecord = { ...before, status: "archived" };
     const conventionWithdrawn = withdrawConvention(after, "superseded", "system", at);
     if (conventionWithdrawn) conventionsWithdrawn += 1;
@@ -251,44 +320,7 @@ function archivePredecessors(
       occurredAt: at,
     });
   }
-  return { ids: rows.map((row) => row.id), conventionsWithdrawn };
-}
-
-/**
- * The tail of an import: in the chains of the Knowledge it wrote, each active item archives its active predecessors.
- * Only those chains are read: the written rows, their successors and the predecessors of the active ones.
- */
-export function settleSupersededKnowledge(
-  db: DatabaseSync,
-  writtenIds: readonly string[],
-  at: string,
-): { ids: string[]; conventionsWithdrawn: number } {
-  const settled = { ids: [] as string[], conventionsWithdrawn: 0 };
-  if (writtenIds.length === 0) return settled;
-  const heads = db
-    .prepare(
-      `WITH RECURSIVE down(id, project_id) AS (
-         SELECT k.id, k.project_id FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
-         UNION
-         SELECT k.id, k.project_id FROM down
-           CROSS JOIN ${throughIndex("idx_knowledge_supersedes", "k")} ON k.supersedes_id = down.id
-           WHERE k.project_id = down.project_id
-       )
-       SELECT k.id, k.project_id FROM down
-       CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = down.id
-       WHERE k.status = 'active' ORDER BY k.created_at DESC, k.id`,
-    )
-    .all(JSON.stringify([...new Set(writtenIds)])) as Array<{ id: string; project_id: string }>;
-  const archived = new Set<string>();
-  for (const head of heads) {
-    // Archived by a newer head, which walked everything behind it.
-    if (archived.has(head.id)) continue;
-    const result = archivePredecessors(db, head.project_id, head.id, at);
-    for (const id of result.ids) archived.add(id);
-    settled.conventionsWithdrawn += result.conventionsWithdrawn;
-  }
-  settled.ids = [...archived];
-  return settled;
+  return { conventionsWithdrawn };
 }
 
 function withdrawConvention(
@@ -1244,7 +1276,7 @@ export class KnowledgeService {
           occurredAt: createdAt,
         });
         if (superseded) {
-          const archived = archivePredecessors(this.db, project.id, knowledge.id, createdAt);
+          const archived = archiveKnowledge(this.db, supersededKnowledge(this.db, [knowledge.id]), createdAt);
           if (archived.conventionsWithdrawn > 0) warnings.push(CONVENTION_WITHDRAWN_WARNING);
         }
 
@@ -1409,7 +1441,7 @@ export class KnowledgeService {
         }
         const restored = current.status !== "active" && next.status === "active";
         const predecessorConventions = restored
-          ? archivePredecessors(this.db, project.id, next.id, updatedAt).conventionsWithdrawn
+          ? archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt).conventionsWithdrawn
           : 0;
 
         const updated: UpdatedKnowledgeResult = {
