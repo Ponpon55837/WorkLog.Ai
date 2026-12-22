@@ -2,6 +2,8 @@
 
 起始 SHA `bfda28b`（`claude/backend-redesign-1.8`）。資料全部虛構。只測現行指引，沒有第二個臂。
 
+結果：沒有錯誤取代或錯誤合併。見 [`2026-12-knowledge-scope-conflict.md`](../../decisions/2026-12-knowledge-scope-conflict.md)，逐次數字在 `results.json`。
+
 | 檔案 | 用途 |
 |---|---|
 | `fixture.mjs` | 包裹取件櫃專案「Locket」：知識頁、3 筆 Knowledge、來源 Session |
