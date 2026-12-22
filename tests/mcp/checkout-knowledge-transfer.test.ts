@@ -290,7 +290,7 @@ describe("one project, followed into two linked worktrees", () => {
 
   it("a repository with more worktrees than are looked at is not followed", async () => {
     const { top, wtA, store } = await world();
-    expect(gate(store, wtA)).toMatchObject({ allowed: true, member: true });
+    expect(gate(store, wtA)).toMatchObject({ allowed: true, member: expect.any(Array) });
     for (let index = 0; index <= 256; index += 1) mkdirSync(join(top, ".git", "worktrees", `filler-${index}`));
     expect(gate(store, wtA)).toMatchObject({ allowed: false });
     expect(gate(store, top)).toMatchObject({ allowed: true });

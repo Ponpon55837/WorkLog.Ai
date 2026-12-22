@@ -19,6 +19,7 @@ import type {
   ReportPresentationHistoryResult,
   ReportPresentationState,
   AttachEvidenceInput,
+  RepositoryCheckouts,
   ChangedFileChange,
   RedactionSummary,
   AttachEvidenceResult,
@@ -1064,7 +1065,7 @@ export class WorkIntelligenceStore {
   }
 
   /** For the policy gate, when a folder is not registered: the registered checkouts of its repository. */
-  public readRepositoryProjects(rootPath: string): GrantedProject[] {
+  public readRepositoryProjects(rootPath: string): RepositoryCheckouts {
     return repositoryProjects(this.projects, rootPath);
   }
 
@@ -1086,10 +1087,11 @@ export class WorkIntelligenceStore {
   }
 
   public matchingProjects(projectRoot: string): MatchingProject[] {
-    const repository = this.readRepositoryProjects(canonicalizeProjectRoot(projectRoot)).flatMap(({ project }) =>
-      project.status === "tracked" || project.status === "paused"
-        ? [{ name: project.name, rootPath: project.rootPath, status: project.status }]
-        : [],
+    const repository = this.readRepositoryProjects(canonicalizeProjectRoot(projectRoot)).projects.flatMap(
+      ({ project }) =>
+        project.status === "tracked" || project.status === "paused"
+          ? [{ name: project.name, rootPath: project.rootPath, status: project.status }]
+          : [],
     );
     return this.projects.matchingAfter(projectRoot, repository);
   }

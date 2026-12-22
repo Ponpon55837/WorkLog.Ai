@@ -288,18 +288,18 @@ describe("ProjectPolicyGate membership", () => {
   const check = (members: ReturnType<typeof member>[]) =>
     new ProjectPolicyGate({
       readProjectByRootPath: () => undefined,
-      readRepositoryProjects: () => members,
+      readRepositoryProjects: () => ({ checkouts: ["/fictional/other"], projects: members }),
     }).check("C:/work/worktree");
 
   it("gives the folder to the one follower, as that project's status says", () => {
     expect(check([member("a", "tracked", true), member("b", "tracked", false)])).toMatchObject({
       allowed: true,
-      member: true,
+      member: ["/fictional/other"],
       project: { id: "a" },
     });
     expect(check([member("a", "paused", true)])).toMatchObject({
       allowed: false,
-      member: true,
+      member: ["/fictional/other"],
       projectStatus: "paused",
     });
   });

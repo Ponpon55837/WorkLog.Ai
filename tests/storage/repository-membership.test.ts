@@ -1,0 +1,194 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import type { FinalizeSessionInput, PolicyDecision, ProjectStatus } from "../../packages/core/src/index.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+
+/*
+ *   Member(c, G) ⟺ real(c) ∈ Verified(G)      Verified(G) = the entries of G that are proven checkouts of G
+ *   Commit(s → p) ⟹ Decide(ω, F_txn) = Allowed(p) ∧ stamp(p) unchanged
+ */
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
+
+const gitEnvironment = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-C", cwd, "-c", "user.name=Fictional", "-c", "user.email=f@example.invalid", ...args], {
+    env: gitEnvironment(),
+    stdio: "ignore",
+  });
+
+type Private = {
+  db: DatabaseSync;
+  checkProjectRoot: (projectRoot: string) => PolicyDecision;
+};
+
+/** A main checkout with a project that follows its worktrees, and one linked worktree. */
+function world() {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-membership-")));
+  cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const main = join(base, "main");
+  const worktree = join(base, "w");
+  mkdirSync(main);
+  git(main, "init", "-q", "-b", "main");
+  git(main, "commit", "-q", "--allow-empty", "-m", "first");
+  git(main, "worktree", "add", "-q", worktree);
+  const store = new WorkIntelligenceStore(":memory:");
+  cleanups.push(() => store.close());
+  const inner = store as unknown as Private;
+  const add = (name: string, root: string, follow: boolean, status: ProjectStatus = "tracked"): string => {
+    const { id } = store.addProject(name, root);
+    store.updateProject(id, { status });
+    if (follow) inner.db.prepare("UPDATE projects SET follow_worktrees = 1 WHERE id = ?").run(id);
+    return id;
+  };
+  const project = add("Main", main, true);
+  const decide = (folder: string) => inner.checkProjectRoot(folder);
+  /** A folder that is no checkout of the repository but whose `.git` is a link to the `.git` of one that is. */
+  const forged = (name: string, target: string): string => {
+    const folder = join(base, name);
+    mkdirSync(folder);
+    symlinkSync(target, join(folder, ".git"));
+    return folder;
+  };
+  const count = (table: string): number =>
+    Number((inner.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
+  return { base, main, worktree, store, inner, add, project, decide, forged, count };
+}
+
+type World = ReturnType<typeof world>;
+
+const request = (projectRoot: string): FinalizeSessionInput => ({
+  projectRoot,
+  idempotencyKey: "membership",
+  title: "Session",
+  summary: "Membership summary.",
+  workSummary: {
+    outcomes: [],
+    scope: [],
+    decisions: [{ text: "Keep one picker.", origin: "agent_autonomous" }],
+    verification: [],
+    nextSteps: [],
+  },
+  changedFiles: [],
+  verification: { status: "not_run" },
+});
+
+/** Runs `change` right after the next decision the store takes: between a write's decision and its transaction. */
+function afterDecision({ inner }: World, change: () => void): void {
+  const decide = inner.checkProjectRoot;
+  inner.checkProjectRoot = (projectRoot) => {
+    const decision = decide.call(inner, projectRoot);
+    inner.checkProjectRoot = decide;
+    change();
+    return decision;
+  };
+}
+
+const unregistered = {
+  allowed: false,
+  projectStatus: "unregistered",
+  reason: expect.stringContaining("not registered"),
+};
+
+describe("a member folder is a checkout the repository itself names", () => {
+  it("takes a linked worktree into the project that follows", () => {
+    const { worktree, project, decide } = world();
+    expect(decide(worktree)).toMatchObject({ allowed: true, project: { id: project }, member: [expect.any(String)] });
+  });
+
+  it.skipIf(process.platform === "win32")("does not take a folder whose .git links to a worktree's .git", () => {
+    const { worktree, decide, forged } = world();
+    const decision = decide(forged("copy-of-w", join(worktree, ".git")));
+    expect(decision).toMatchObject(unregistered);
+    expect(decision.cause).toBeUndefined();
+  });
+
+  it("does not take a folder whose .git links to the main checkout's .git", () => {
+    const { main, decide, forged } = world();
+    const decision = decide(forged("copy-of-main", join(main, ".git")));
+    expect(decision).toMatchObject(unregistered);
+    expect(decision.cause).toBeUndefined();
+  });
+
+  it("decides such a folder by its own registration when it has one", () => {
+    const { main, decide, forged, add } = world();
+    const folder = forged("registered-copy", join(main, ".git"));
+    const own = add("Copy", folder, false);
+    expect(decide(folder)).toMatchObject({ allowed: true, project: { id: own } });
+    expect(decide(folder).member).toBeUndefined();
+  });
+});
+
+/** What a registry may become between a write's decision and its transaction. */
+const CHANGES: Array<[string, (made: World) => void, arrange?: (made: World) => void]> = [
+  ["the folder is registered as ignored", (w) => void w.add("W", w.worktree, false, "ignored")],
+  ["the folder is registered as paused", (w) => void w.add("W", w.worktree, false, "paused")],
+  ["the folder is registered as tracked", (w) => void w.add("W", w.worktree, false)],
+  [
+    "a second project of the repository follows",
+    (w) => void w.add("Second", join(w.base, "second"), true),
+    // The checkout is there when the write is decided: the second decision reads the checkouts the first one verified.
+    (w) => git(w.main, "worktree", "add", "-q", join(w.base, "second")),
+  ],
+  [
+    "the project stops following",
+    (w) => void w.inner.db.prepare("UPDATE projects SET follow_worktrees = 0 WHERE id = ?").run(w.project),
+  ],
+];
+
+/** The three shapes of a write for a member folder: finalize, the decision review and a `writeFor` caller. */
+const WRITES: Array<[string, (made: World) => () => unknown, table: string]> = [
+  ["finalize", (w) => () => w.store.finalizeSession(request(w.worktree)), "sessions"],
+  [
+    "a decision review",
+    (w) => {
+      const made = w.store.finalizeSession({ ...request(w.main), idempotencyKey: "reviewed" });
+      if (made.outcome !== "finalized") throw new Error("Expected finalize");
+      const listed = w.store.listSessionDecisions({ projectRoot: w.main });
+      if (!("items" in listed)) throw new Error("Expected decisions");
+      const decisionId = listed.items[0]!.id;
+      return () => w.store.reviewSessionDecision({ projectRoot: w.worktree, decisionId, reviewStatus: "confirmed" });
+    },
+    "session_decisions WHERE review_status = 'confirmed'",
+  ],
+  [
+    "a Knowledge record",
+    (w) => () =>
+      w.store.recordKnowledge({
+        projectRoot: w.worktree,
+        idempotencyKey: "limit",
+        kind: "gotcha",
+        title: "Orchard ladder limit",
+        body: "The orchard ladder holds one picker.",
+      }),
+    "knowledge",
+  ],
+];
+
+describe.each(WRITES)("%s from a member folder asks again inside its write", (_name, prepare, table) => {
+  it("writes when nothing changed", () => {
+    const made = world();
+    const write = prepare(made);
+    const before = made.count(table);
+    expect(write()).not.toMatchObject({ outcome: "skipped" });
+    expect(made.count(table)).toBe(before + 1);
+  });
+
+  it.each(CHANGES)("writes nothing when %s", (_change, change, arrange) => {
+    const made = world();
+    arrange?.(made);
+    const write = prepare(made);
+    const before = made.count(table);
+    afterDecision(made, () => change(made));
+    expect(write()).toMatchObject({ outcome: "skipped" });
+    expect(made.count(table)).toBe(before);
+  });
+});

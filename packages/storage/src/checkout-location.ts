@@ -302,7 +302,14 @@ export function locateFolder(root: string): CheckoutLocation {
  *   entries(G)     = ( provenMain(G) ? { dirname(G) } : ∅ ) ∪ { path(n) : n ∈ worktreeNames(G, 256) }
  *                    undefined when the walk failed or holds more than 256 names: it fails closed, never a partial set
  *
- * No Git process is started; at most 256 names and one small file each are read.
+ *   Verified(G)    = { real(e) : e ∈ entries(G) ∧ kind(e) ≠ ⊥ ∧ G(e) = G }
+ *   Member(c, G)   ⟺ real(c) ∈ Verified(G)
+ *
+ * That Git can read a folder as a checkout does not make the folder one the repository names: a folder whose `.git`
+ * links to the `.git` of a worktree, or of the main checkout, passes `locateFolder` and is in no entry. A main checkout
+ * whose git dir is kept elsewhere is no entry either, so it is not a member unless it is registered itself.
+ *
+ * No Git process is started; at most 256 names and, for each, the small files of one checkout are read.
  */
 
 const MAX_WORKTREES = 256;
@@ -324,33 +331,28 @@ function entriesOf(commonDir: string): string[] | undefined {
   return paths;
 }
 
-/** The other checkouts of the repository that the folder `root` is a checkout of, and that repository's common dir. */
+/** The other verified checkouts, as real paths, of the repository `root` is one of, and that repository's common dir. */
 export interface Repository {
   readonly commonDir: string;
   readonly others: string[];
 }
 
-/** `undefined` when `root` is not a proven checkout or the entries of its repository cannot all be told. */
+/** `undefined` when `root` is not a member of a repository or the entries of that repository cannot all be told. */
 export function repositoryOf(root: string): Repository | undefined {
   const { commonDir, realRoot, kind } = locateFolder(root);
   if (commonDir === undefined || kind === undefined) return undefined;
-  const entries = entriesOf(commonDir);
-  return entries && { commonDir, others: entries.filter((entry) => real(entry) !== realRoot) };
-}
-
-/** proven(r) ∧ G(r) = G: whether the registered folder `root` is a checkout of the repository of `commonDir`. */
-export function isCheckoutOf(root: string, commonDir: string): boolean {
-  const location = locateFolder(root);
-  return location.kind !== undefined && location.commonDir === commonDir;
+  const verified = entriesOf(commonDir)?.flatMap((entry) => {
+    const location = locateFolder(entry);
+    return location.kind !== undefined && location.commonDir === commonDir ? [location.realRoot!] : [];
+  });
+  if (!verified?.includes(realRoot!)) return undefined;
+  return { commonDir, others: verified.filter((entry) => entry !== realRoot) };
 }
 
 /** The other checkout of the repository of `root` that carries `label` (`main` or `linked:<n>`), while one does. */
 function folderOfLabel(root: string, label: string): string | undefined {
   const repository = repositoryOf(root);
-  return repository?.others.find((entry) => {
-    const location = locateFolder(entry);
-    return location.label === label && location.commonDir === repository.commonDir;
-  });
+  return repository?.others.find((entry) => locateFolder(entry).label === label);
 }
 
 /**

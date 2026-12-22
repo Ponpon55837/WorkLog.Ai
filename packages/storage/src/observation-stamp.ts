@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { PolicyDecision, ProjectGrant, ProjectRecord } from "@work-intelligence/core";
+import { ProjectPolicyGate } from "@work-intelligence/project-policy";
 import { refusal, type Refusal } from "./policy-helper.js";
+import { ProjectRepository } from "./project-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 /*
@@ -38,6 +40,8 @@ export type Held<T> = T & { readonly [held]: true };
 
 export type Holds = <T extends Stamped>(observation: T | undefined) => Held<T> | undefined;
 
+type MemberDecision = Pick<PolicyDecision, "member" | "project" | "grant" | "canonicalRoot">;
+
 type StampRow = {
   root_path: string;
   status: ProjectRecord["status"];
@@ -62,23 +66,30 @@ function readRow(db: DatabaseSync, projectId: string): { status: ProjectRecord["
 }
 
 /*
- *   write(s → p) ⟹ p was decided by its registered folder ∨ stamp_gate(p) = stamp_txn(p)
+ *   Commit(s → p) ⟹ p was decided by its registered folder ∨ ( Decide(ω, F_txn) = Allowed(p) ∧ stamp_gate(p) = stamp_txn(p) )
  *
- * Which project a member folder records in is itself read from what can change (the repository's checkouts and the
- * project's follow grant), so a write for it compares the row again inside its transaction and writes nothing when it
- * differs. A registered folder is what the request says, so it reads nothing here.
+ * Which project a member folder records in is read from what can change (the repository's checkouts, what is registered
+ * at them and the follow grants), and registering the folder itself or a second follower changes the answer without
+ * touching p's row. So a write for a member folder takes the gate's own decision again inside its transaction, over the
+ * database as it is then and the checkouts the first decision verified: no Git and no file is read, and the cost is one
+ * read by the folder and one indexed batch of at most 256 paths. A registered folder is what the request says, so it
+ * reads nothing here.
  */
 
 /** The refusal to answer with when the membership a decision rests on no longer holds; for use inside the transaction. */
 export function movedOn(
   db: DatabaseSync,
-  { member, project, grant }: Pick<PolicyDecision, "member" | "project" | "grant">,
+  { member, project, grant, canonicalRoot }: MemberDecision,
 ): Pick<PolicyDecision, "projectStatus" | "reason"> | undefined {
   if (!member || !project || !grant) return undefined;
-  const now = readRow(db, project.id);
-  if (now && now.stamp === stampOf(project, grant)) return undefined;
+  const projects = new ProjectRepository(db);
+  const now = new ProjectPolicyGate({
+    readProjectByRootPath: (root) => projects.readByRootPath(root),
+    readRepositoryProjects: () => ({ checkouts: member, projects: projects.readByRootPaths(member) }),
+  }).checkCanonical(canonicalRoot);
+  if (now.allowed && stampOf(now.project!, now.grant!) === stampOf(project, grant)) return undefined;
   return {
-    projectStatus: now?.status ?? "unregistered",
+    projectStatus: readRow(db, project.id)?.status ?? "unregistered",
     reason: "The project's settings changed while this request ran. No work data was stored.",
   };
 }
@@ -99,7 +110,7 @@ export function heldObservations(db: DatabaseSync, projectId: string): Holds {
  */
 export function writeFor<Written>(
   db: DatabaseSync,
-  decision: (Pick<PolicyDecision, "member" | "project" | "grant"> & { canonicalRoot: string }) | undefined,
+  decision: MemberDecision | undefined,
   write: () => Written,
 ): Written | Refusal<{ projectRoot: string }> {
   if (!decision?.member) return write();

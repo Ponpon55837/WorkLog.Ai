@@ -2055,10 +2055,11 @@ export interface PolicyDecision {
   /** With a refusal of a folder that is not itself registered. */
   cause?: RefusalCause;
   /**
-   * The folder is not registered: the project is the one that follows the worktrees of this repository. A write for it
-   * compares the project's row again inside its transaction.
+   * The folder is not registered: the project is the one that follows the worktrees of this repository. The other
+   * checkouts of the repository, verified when the decision was made: a write for the folder takes the same decision
+   * again inside its transaction, over these paths. For the store's own use: no answer carries it.
    */
-  member?: true;
+  member?: readonly string[];
 }
 
 export type TransientNextStepCategory =
@@ -4413,13 +4414,16 @@ export interface SkippedProjectContextResult extends SkippedContextResult {
 
 export type ContextQueryResult = ContextResult | SkippedProjectContextResult;
 
+/** The other checkouts of a folder's repository, and the registered projects at them. */
+export interface RepositoryCheckouts {
+  checkouts: readonly string[];
+  projects: GrantedProject[];
+}
+
 export interface ProjectReader {
   readProjectByRootPath(rootPath: string): GrantedProject | undefined;
-  /**
-   * The registered projects that are checkouts of the repository the folder is a checkout of; none when the folder is
-   * not a checkout or the repository's checkouts cannot all be told.
-   */
-  readRepositoryProjects?(rootPath: string): GrantedProject[];
+  /** Both are empty when the folder is not a member of a repository or its checkouts cannot all be told. */
+  readRepositoryProjects?(rootPath: string): RepositoryCheckouts;
 }
 
 export * from "./insights.js";

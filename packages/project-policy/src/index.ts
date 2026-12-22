@@ -109,7 +109,14 @@ export class ProjectPolicyGate {
   public constructor(private readonly reader: ProjectReader) {}
 
   public check(projectRoot: string): PolicyDecision {
-    const canonicalRoot = canonicalizeProjectRoot(projectRoot);
+    return this.checkCanonical(canonicalizeProjectRoot(projectRoot));
+  }
+
+  /**
+   * `check` of a folder already canonical. It reads the reader and nothing else, so with a reader of the database it
+   * can be asked inside a write transaction.
+   */
+  public checkCanonical(canonicalRoot: string): PolicyDecision {
     const found = this.reader.readProjectByRootPath(canonicalRoot);
 
     if (!found) return this.checkMember(canonicalRoot);
@@ -146,7 +153,8 @@ export class ProjectPolicyGate {
    *   otherwise                      not registered
    */
   private checkMember(canonicalRoot: string): PolicyDecision {
-    const members = this.reader.readRepositoryProjects?.(canonicalRoot) ?? [];
+    const repository = this.reader.readRepositoryProjects?.(canonicalRoot);
+    const members = repository?.projects ?? [];
     const followers = members.filter(followed);
     const refused = (cause: RefusalCause, reason: string): PolicyDecision => ({
       allowed: false,
@@ -155,7 +163,9 @@ export class ProjectPolicyGate {
       reason,
       cause,
     });
-    if (followers.length === 1) return { ...this.decide(canonicalRoot, followers[0]!), member: true };
+    if (followers.length === 1) {
+      return { ...this.decide(canonicalRoot, followers[0]!), member: repository!.checkouts };
+    }
     if (followers.length > 1) {
       return refused(
         "ambiguous_checkout",

@@ -1,16 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { GrantedProject } from "@work-intelligence/core";
+import type { RepositoryCheckouts } from "@work-intelligence/core";
 import { canonicalizeProjectRoot, ProjectPolicyGate } from "@work-intelligence/project-policy";
-import { checkoutAbove, isCheckoutOf, repositoryOf } from "./checkout-location.js";
+import { checkoutAbove, repositoryOf } from "./checkout-location.js";
 import { ProjectRepository } from "./project-repository.js";
 
-/** Mem(ω): the projects registered at another checkout of the repository that `rootPath` is a checkout of. */
-export function repositoryProjects(projects: ProjectRepository, rootPath: string): GrantedProject[] {
-  const repository = repositoryOf(rootPath);
-  if (!repository?.others.length) return [];
-  return projects
-    .readByRootPaths(repository.others.map((entry) => canonicalizeProjectRoot(entry)))
-    .filter(({ project }) => isCheckoutOf(project.rootPath, repository.commonDir));
+/** The other verified checkouts of the repository `rootPath` is one of, and Mem(ω): the projects registered at them. */
+export function repositoryProjects(projects: ProjectRepository, rootPath: string): RepositoryCheckouts {
+  const checkouts = repositoryOf(rootPath)?.others.map((entry) => canonicalizeProjectRoot(entry)) ?? [];
+  return { checkouts, projects: checkouts.length > 0 ? projects.readByRootPaths(checkouts) : [] };
 }
 
 /**
