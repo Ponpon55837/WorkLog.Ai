@@ -162,7 +162,7 @@ watch(
       </div>
     </div>
     <template #footer>
-      <UiButton :disabled="saving" @click="close">{{ t("common.close") }}</UiButton>
+      <UiButton :loading="saving" @click="close">{{ t("common.close") }}</UiButton>
     </template>
   </UiDialog>
 </template>

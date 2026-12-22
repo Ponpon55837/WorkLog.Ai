@@ -191,10 +191,10 @@ test("a folder that became a checkout while the dialog was open can be followed"
 
 test("an untracked plain folder is not read, and following it is refused", async ({ page }) => {
   await page.goto("/projects");
-  await expect((await rowOf(page, names.untracked)).getByTestId("project-git-source")).toHaveText(
-    tt("projects.gitStateUntracked"),
-  );
+  // The status label already says it is not tracked, so the row adds no line; the dialog says why nothing is read.
+  await expect((await rowOf(page, names.untracked)).getByTestId("project-git-source")).toHaveCount(0);
   const { dialog } = await openGitSource(page, names.untracked);
+  await expect(dialog.getByTestId("git-source-status")).toContainText(tt("projects.gitStateUntracked"));
   const follow = dialog.getByRole("checkbox", { name: tt("projects.gitFollowWorktrees") });
 
   await follow.click();
@@ -301,7 +301,9 @@ test("@cross-browser a slow save cannot be closed and keeps Tab in the dialog", 
   await expectTabStaysIn(page, dialog);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: tt("common.close"), exact: true })).toBeDisabled();
+  const closeButton = dialog.getByRole("button", { name: tt("common.close"), exact: true });
+  await expect(closeButton).toBeDisabled();
+  await expect(closeButton).toHaveAttribute("aria-busy", "true");
 
   release();
   await expect(follow).toBeEnabled();
@@ -326,4 +328,51 @@ test("@cross-browser Esc closes only the dialog on top", async ({ page }) => {
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+});
+
+/** What `var(--attention)` paints, to tell a highlighted line from ordinary text. */
+async function attentionColor(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement("span"));
+    probe.style.color = "var(--attention)";
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  });
+}
+
+test("a checkout that cannot be used is highlighted in the row and in the dialog", async ({ page }) => {
+  await page.route("**/api/projects", async (route) => {
+    const response = await route.fetch();
+    const list = (await response.json()) as { name: string; gitSource: object }[];
+    const invalid = { state: "invalid", checkoutRoot: "/gone", followWorktrees: false };
+    await route.fulfill({
+      response,
+      json: list.map((item) => (item.name === names.own ? { ...item, gitSource: invalid } : item)),
+    });
+  });
+  await page.goto("/projects");
+  const attention = await attentionColor(page);
+  await expect((await rowOf(page, names.own)).getByTestId("project-git-source")).toHaveCSS("color", attention);
+
+  const { dialog } = await openGitSource(page, names.own);
+
+  await expect(dialog.getByText(tt("projects.gitStateInvalid"))).toHaveCSS("color", attention);
+});
+
+test("the chosen folder fills the field, and neither it nor an error follows to another project", async ({ page }) => {
+  await page.route("**/api/system/pick-folder", (route) => route.fulfill({ json: pickedFolder }));
+  await page.goto("/projects");
+  const { dialog } = await openGitSource(page, names.own);
+  await dialog.getByRole("button", { name: tt("projects.chooseFolder") }).click();
+  await expect(dialog.getByRole("textbox")).toHaveValue(pickedFolder.path);
+  await useFolder(dialog, plainFolder);
+  await expect(dialog).toContainText(tt("format.gitSourceNotCheckout"));
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await openGitSource(page, names.subfolder);
+
+  await expect(dialog.getByRole("textbox")).toHaveValue("");
+  await expect(dialog).not.toContainText(tt("format.gitSourceNotCheckout"));
 });

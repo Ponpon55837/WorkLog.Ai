@@ -227,7 +227,7 @@
     "gitSourceNotCheckout": "選擇的位置不是可辨識的 Git checkout。",
     "gitSourceNotContaining": "專案資料夾不在選擇的 Git checkout 之內。",
     "gitSourceNotWitnessed": "Git 在專案資料夾回報的不是選擇的 checkout，設定沒有變更。請確認專案資料夾沒有自己的 repository。",
-    "followRequiresOwnCheckout": "專案資料夾本身必須是 Git checkout，才能跟隨其他 worktree。"
+    "followRequiresOwnCheckout": "要跟隨其他 worktree，專案資料夾必須是有自己 git 目錄的 Git checkout，不能是 submodule 或把 git 目錄放在別處。"
   },
   "graph": {
     "allDataInTheCurrent": "目前範圍的資料已完整載入。",
@@ -1168,7 +1168,7 @@
     "gitFollowOn": "跟隨其他 worktree",
     "gitFollowWorktrees": "跟隨 worktree",
     "gitSource": "Git 來源",
-    "gitSourceDescription": "設定「{value}」的 Git 資訊從哪裡讀取。設定只留在這台電腦。",
+    "gitSourceDescription": "設定「{value}」的 Git 資訊從哪裡讀取。匯出專案資料時不會包含這項設定。",
     "gitSourceUpdated": "已更新「{name}」的 Git 來源設定。",
     "gitStateGranted": "讀取包含專案的 Git checkout",
     "gitStateInvalid": "需要處理：指定的 Git checkout 目前無法使用",

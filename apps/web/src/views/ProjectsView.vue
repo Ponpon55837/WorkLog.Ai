@@ -294,7 +294,10 @@ onBeforeUnmount(() => {
                 >{{ t("projects.cannotCheckTheFolder") }}</span
               >
               <span
-                v-if="project.gitSource.state !== 'own' || project.gitSource.followWorktrees"
+                v-if="
+                  project.gitSource.state !== undefined &&
+                  (project.gitSource.state !== 'own' || project.gitSource.followWorktrees)
+                "
                 :class="[
                   'projects__git-source',
                   { 'projects__git-source--invalid': project.gitSource.state === 'invalid' },

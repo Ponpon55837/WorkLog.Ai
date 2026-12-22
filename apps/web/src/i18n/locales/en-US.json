@@ -227,7 +227,7 @@
     "gitSourceNotCheckout": "The chosen folder is not a Git checkout that can be read.",
     "gitSourceNotContaining": "The project folder is not inside the chosen Git checkout.",
     "gitSourceNotWitnessed": "Git reports another checkout for the project folder, so nothing was changed. Make sure the project folder has no repository of its own.",
-    "followRequiresOwnCheckout": "The project folder must itself be a Git checkout to follow other worktrees."
+    "followRequiresOwnCheckout": "To follow other worktrees, the project folder must be a Git checkout with its own git directory: not a submodule, and not one that keeps it elsewhere."
   },
   "graph": {
     "allDataInTheCurrent": "All data in the current range is loaded.",
@@ -1168,7 +1168,7 @@
     "gitFollowOn": "Following other worktrees",
     "gitFollowWorktrees": "Follow worktrees",
     "gitSource": "Git source",
-    "gitSourceDescription": "Choose where Git information for {value} is read from. The setting stays on this computer.",
+    "gitSourceDescription": "Choose where Git information for {value} is read from. Project data exports do not include this setting.",
     "gitSourceUpdated": "Updated the Git source of {name}.",
     "gitStateGranted": "Reading the Git checkout that contains the project",
     "gitStateInvalid": "Needs attention: the chosen Git checkout cannot be used right now",
