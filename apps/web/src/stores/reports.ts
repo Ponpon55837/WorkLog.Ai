@@ -164,11 +164,12 @@ export const useReportsStore = defineStore("reports", () => {
     },
   });
 
+  // A failed reload is the report view's to show: rejecting here would report a saved write as failed.
   const createSynthesisMutation = useMutation({
     mutation: (input: ReportSynthesisInput) => useApi().client.createReportSynthesisRequest(input),
     onSuccess: async (result) => {
       if (result.outcome !== "report_synthesis_request") return;
-      await Promise.all([
+      await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.reports.synthesis }),
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
       ]);
@@ -178,7 +179,7 @@ export const useReportsStore = defineStore("reports", () => {
     mutation: (requestId: string) => useApi().client.retryReportSynthesisRequest(requestId),
     onSuccess: async (result) => {
       if (result.outcome !== "report_synthesis_request_retried") return;
-      await Promise.all([
+      await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.reports.synthesis }),
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
       ]);
@@ -188,7 +189,7 @@ export const useReportsStore = defineStore("reports", () => {
     mutation: (requestId: string) => useApi().client.cancelReportSynthesisRequest(requestId),
     onSuccess: async (result) => {
       if (result.outcome !== "report_synthesis_request_cancelled") return;
-      await Promise.all([
+      await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.reports.synthesis }),
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
       ]);
@@ -198,7 +199,7 @@ export const useReportsStore = defineStore("reports", () => {
     mutation: (summaryId: string) => useApi().client.deleteReportSummary(summaryId),
     onSuccess: async (result) => {
       if (result.outcome !== "report_summary_deleted") return;
-      await queryCache.invalidateQueries({ key: queryKeys.reports.synthesis });
+      await Promise.allSettled([queryCache.invalidateQueries({ key: queryKeys.reports.synthesis })]);
     },
   });
 

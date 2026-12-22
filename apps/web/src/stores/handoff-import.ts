@@ -51,7 +51,7 @@ export const useHandoffImportStore = defineStore("handoff-import", () => {
   const selectedHandoffCount = computed(() => handoffImportSelection.value.length);
 
   async function invalidateImportedHandoffQueries(): Promise<void> {
-    await Promise.all([
+    await Promise.allSettled([
       queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard.overview, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),

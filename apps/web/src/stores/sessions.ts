@@ -269,7 +269,9 @@ export const useSessionsStore = defineStore("sessions", () => {
     mutation: ({ sessionId: _sessionId, ...input }: DiagramVoidMutationInput) => useApi().client.setDiagramVoid(input),
     onSuccess: async (result, input) => {
       if (result.outcome !== "diagram_void_updated") return;
-      await queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true });
+      await Promise.allSettled([
+        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
+      ]);
     },
   });
   const setEvidenceVoidMutation = useMutation({

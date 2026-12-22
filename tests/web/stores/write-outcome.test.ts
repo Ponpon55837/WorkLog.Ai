@@ -4,6 +4,9 @@ import type { ProjectGitSource, ProjectListRecord } from "@work-intelligence/cor
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
+import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
+import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
+import { useHandoffImportStore } from "../../../apps/web/src/stores/handoff-import.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn() }));
@@ -25,12 +28,30 @@ const followed: ProjectGitSource = { state: "own", followWorktrees: true };
 let harness: ReturnType<typeof createStoreHarness>;
 /** Set once the views have their data: every read from then on fails, while writes still succeed. */
 let readsFail: boolean;
+let requestStatus: string;
 
 function respond({ url, method }: StoreRequest): unknown {
   const path = url.pathname;
   if (method === "GET") {
     if (readsFail) return jsonResponse({ error: "Fictional outage" }, 503);
     if (path === "/api/projects") return [project];
+    if (path === "/api/reports") {
+      return { outcome: "report", period: "week", range: { from: "2031-01-06", to: "2031-01-12" }, evidence: [] };
+    }
+    if (path === "/api/reports/synthesis-state") {
+      return {
+        outcome: "report_synthesis_state",
+        calendarKey: "c1:viewer",
+        request: { id: "request-1", status: requestStatus },
+        otherSummaries: [],
+      };
+    }
+    if (path === "/api/reports/summaries") return { outcome: "report_summaries", summaries: [] };
+    if (path === "/api/sessions/session-1") return { session: { id: "session-1", title: "First" } };
+    if (path === "/api/imports/handoffs/preview") {
+      return { outcome: "preview", project, handoffDirectory: "/work/alpha/.handoffs", items: [] };
+    }
+    if (path === "/api/sessions") return { items: [], pageInfo: { page: 1, pageSize: 10, total: 0 } };
     return {};
   }
   if (path === "/api/system/pick-folder") return { outcome: "folder_picked", path: "/work/moved", name: "moved" };
@@ -40,6 +61,14 @@ function respond({ url, method }: StoreRequest): unknown {
     return { outcome: "project_deleted", projectId: "project-1", backupFileName: "backup.sqlite" };
   }
   if (path.startsWith("/api/projects")) return project;
+  if (path === "/api/reports/synthesis-requests") return { outcome: "report_synthesis_request" };
+  if (path.endsWith("/retry")) return { outcome: "report_synthesis_request_retried" };
+  if (path.endsWith("/cancel")) return { outcome: "report_synthesis_request_cancelled" };
+  if (path.startsWith("/api/reports/summaries/")) return { outcome: "report_summary_deleted" };
+  if (path === "/api/diagrams/diagram-1/void") return { outcome: "diagram_void_updated" };
+  if (path === "/api/imports/handoffs") {
+    return { outcome: "imported", imported: [], skipped: [], failures: [] };
+  }
   return {};
 }
 
@@ -47,6 +76,7 @@ const tones = () => mocks.showToast.mock.calls.map((call) => call[1]);
 
 beforeEach(() => {
   readsFail = false;
+  requestStatus = "failed";
   mocks.showToast.mockClear();
   harness = createStoreHarness(respond);
 });
@@ -105,5 +135,51 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(store.projects[0]?.gitSource).toEqual(followed);
+  });
+
+  it.each<[string, string, (store: ReturnType<typeof useReportsStore>) => Promise<void>]>([
+    ["request", "completed", (store) => store.createReportSynthesisRequest()],
+    ["retry", "failed", (store) => store.retryReportSynthesisRequest()],
+    ["cancel", "processing", (store) => store.cancelReportSynthesisRequest()],
+    [
+      "version removal",
+      "completed",
+      (store) => store.deleteReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never),
+    ],
+  ])("report synthesis %s", async (_name, status, write) => {
+    requestStatus = status;
+    const store = useReportsStore();
+    store.loadReport();
+    await vi.waitFor(() => expect(store.reportSynthesisLoaded).toBe(true));
+    readsFail = true;
+
+    await write(store);
+
+    expect(mocks.showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it("diagram void", async () => {
+    const store = useSessionsStore();
+    await store.openSessionDetail("session-1");
+    readsFail = true;
+
+    await expect(
+      store.setDiagramVoid({ diagramId: "diagram-1", sessionId: "session-1", voided: true, reason: "Outdated" }),
+    ).resolves.toEqual({ outcome: "diagram_void_updated" });
+    expect(harness.count("/api/sessions/session-1")).toBeGreaterThan(1);
+  });
+
+  it("handoff import", async () => {
+    const projects = useProjectsStore();
+    await projects.loadProjects();
+    const store = useHandoffImportStore();
+    await store.previewHandoffs(project);
+    store.toggleHandoffSelection({ sourcePath: "done.md", decision: "eligible" } as never);
+    readsFail = true;
+
+    await store.applyHandoffImport();
+
+    expect(harness.count("/api/projects")).toBeGreaterThan(1);
+    expect(store.handoffImportError).toBe("");
   });
 });
