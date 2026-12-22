@@ -69,19 +69,18 @@ const zhTW: MaintenanceMessages = {
   check: "檢查完整性",
   checking: "正在檢查…",
   agentsRunning: "請先關閉 Claude Code / Codex 等 Agent 再整理。它們開著時可能仍在使用資料庫，整理不會開始。",
-  cancelled: "已取消，沒有變更任何資料。",
+  cancelled: "已取消。",
   noDatabase: "尚未設定資料庫，無法整理。",
-  inUse: "資料庫正被其他程式使用，整理沒有開始。請關閉會讀取它的程式後再試。原本的資料庫沒有任何變更。",
+  inUse: "資料庫正被其他程式使用，整理沒有開始。請關閉會讀取它的程式後再試。",
   missing: "找不到資料庫檔案，整理沒有開始。",
-  invalid: "這個檔案無法讀取，或不是 Work Intelligence 的資料庫。沒有變更任何資料。",
+  invalid: "這個檔案無法讀取，或不是 Work Intelligence 的資料庫。",
   readOnly:
-    "目前的使用者不能寫入這個資料庫檔案，整理沒有開始，也沒有建立備份。請確認檔案與所在資料夾可以寫入（未設為唯讀、不在唯讀磁碟上）後再試。",
+    "目前的使用者不能寫入這個資料庫檔案，整理沒有開始。請確認檔案與所在資料夾可以寫入（未設為唯讀、不在唯讀磁碟上）後再試。",
   integrityFailed: "資料庫完整性檢查沒有通過，整理已停止。請從備份還原。",
-  backupFailed: "整理前的備份失敗，所以整理沒有開始。請確認備份資料夾可以寫入且空間足夠。原本的資料庫沒有任何變更。",
+  backupFailed: "整理前的備份失敗，所以整理沒有開始。請確認備份資料夾可以寫入且空間足夠。",
   needsRecovery:
-    "資料庫旁有一筆沒有完成的變更，整理和檢查都要等它處理完才能進行，App 沒有寫入任何東西。請先照「資料庫」卡片的說明處理它，或從備份還原。",
-  needsMigration:
-    "資料庫還沒有更新到目前版本，整理不會替你更新，也沒有變更任何資料或建立備份。請先完成資料庫更新，再整理。",
+    "資料庫旁有一筆沒有完成的變更，整理和檢查都要等它處理完才能進行。請先照「資料庫」卡片的說明處理它，或從備份還原。",
+  needsMigration: "資料庫需要先更新或修正，整理沒有開始。如果「狀態」分頁顯示需要更新，請先完成更新；否則請再試一次。",
   failed: "整理沒有完成，原因不明。整理前的備份仍保留在備份資料夾。",
   stopped: {
     DATABASE_SCHEMA_VERSION_TOO_NEW: "資料庫來自較新版本的 Work Intelligence，這個版本不能整理它。請先更新 App。",
@@ -136,21 +135,20 @@ const en: MaintenanceMessages = {
   checking: "Checking…",
   agentsRunning:
     "Close Claude Code, Codex and other Agents before maintaining. While they are open they may still be using the database, so maintenance will not start.",
-  cancelled: "Cancelled. Nothing was changed.",
+  cancelled: "Cancelled.",
   noDatabase: "No database is set up yet, so there is nothing to maintain.",
-  inUse:
-    "Another program is using the database, so maintenance did not start. Close whatever reads it and try again. The original database was not changed.",
+  inUse: "Another program is using the database, so maintenance did not start. Close whatever reads it and try again.",
   missing: "The database file was not found, so maintenance did not start.",
-  invalid: "This file could not be read or is not a Work Intelligence database. Nothing was changed.",
+  invalid: "This file could not be read or is not a Work Intelligence database.",
   readOnly:
-    "The current user cannot write to this database file, so maintenance did not start and no backup was made. Make sure the file and its folder are writable (not set read-only, not on a read-only disk), then try again.",
+    "The current user cannot write to this database file, so maintenance did not start. Make sure the file and its folder are writable (not set read-only, not on a read-only disk), then try again.",
   integrityFailed: "The database failed its integrity check, so maintenance stopped. Restore from a backup.",
   backupFailed:
-    "The backup before maintenance failed, so maintenance did not start. Make sure the backup folder is writable and has space. The original database was not changed.",
+    "The backup before maintenance failed, so maintenance did not start. Make sure the backup folder is writable and has space.",
   needsRecovery:
-    "An unfinished change is beside the database. Maintenance and the integrity check wait until it is dealt with, and the App has written nothing. Deal with it as the Database card describes first, or restore from a backup.",
+    "An unfinished change is beside the database. Maintenance and the integrity check wait until it is dealt with. Deal with it as the Database card describes first, or restore from a backup.",
   needsMigration:
-    "The database has not been updated to the current version yet. Maintenance does not update it, so nothing was changed and no backup was made. Update the database first, then maintain it.",
+    "The database needs an update or a repair first, so maintenance did not start. If the Status tab says an update is needed, complete it; otherwise try again.",
   failed:
     "Maintenance did not finish and the cause is unknown. The backup made before it is still in the backup folder.",
   stopped: {
@@ -282,12 +280,10 @@ export function maintenanceFailureText(
 ): string {
   if (result.reason === "busy") return busyText(restoreMessages(locale), result.busy);
   const tail = result.backendRunning || result.reason === "start-failed" ? "" : ` ${messages.notRunning}`;
-  const untouched = result.dataIntact && (result.reason === "agents-running" || result.reason === "cancelled");
-  if (isStop(messages, result.reason)) {
-    const intact = result.dataIntact ? ` ${messages.dataIntact}` : "";
-    return `${messages.stopped[result.reason]}${intact}${tail}`;
-  }
-  return `${reasonText(messages, result.reason)}${untouched && result.reason === "agents-running" ? ` ${messages.dataIntact}` : ""}${tail}`;
+  const cause = isStop(messages, result.reason) ? messages.stopped[result.reason] : reasonText(messages, result.reason);
+  // This one sentence is the only place that says nothing changed.
+  const intact = result.dataIntact ? ` ${messages.dataIntact}` : "";
+  return `${cause}${intact}${tail}`;
 }
 
 export function maintenanceSuccessText(

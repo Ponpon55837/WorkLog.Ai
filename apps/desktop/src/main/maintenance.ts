@@ -1,4 +1,3 @@
-import { statSync } from "node:fs";
 import {
   busyDetailOf,
   type BackendSupervisor,
@@ -14,6 +13,7 @@ import {
 } from "@work-intelligence/desktop-core";
 import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import type { BackendController } from "./backend.js";
+import { databaseFingerprint } from "./database-fingerprint.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";
 
@@ -44,15 +44,6 @@ export interface MaintenanceController {
 class MaintenanceStepFailure extends Error {
   constructor(readonly reason: MaintenanceFailureReason | DatabaseInitializationErrorCode) {
     super(`maintenance refused: ${reason}`);
-  }
-}
-
-function fileFingerprint(path: string): string | null {
-  try {
-    const stat = statSync(path);
-    return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
-  } catch {
-    return null;
   }
 }
 
@@ -95,7 +86,7 @@ export function maintenanceFailureOf(
 export function createMaintenance(options: MaintenanceOptions): MaintenanceController {
   const { state, coordinator, supervisor, backend, log } = options;
   const now = options.clock ?? Date.now;
-  const fingerprintOf = options.fingerprint ?? fileFingerprint;
+  const fingerprintOf = options.fingerprint ?? databaseFingerprint;
   let hint: {
     readonly at: number;
     readonly report: Awaited<ReturnType<BackendSupervisor["queryMaintenanceHint"]>>;
@@ -143,7 +134,7 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
     return busyDetailOf({ current: coordinator.current(), pageAction: state.busy, activity });
   }
 
-  /** The step failed or never ran: the original database is as it was, so the backend goes back to it. */
+  /** The step failed or never ran: the backend goes back to the database. */
   async function bringBack(): Promise<boolean> {
     if (supervisor.running !== undefined) return true;
     const restored: RestartOutcome = await backend
@@ -157,7 +148,13 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
     return false;
   }
 
+  /** The only ground for saying that a failed run changed nothing. */
+  function shownUnchanged(databasePath: string, before: string | null | undefined): boolean {
+    return before != null && fingerprintOf(databasePath) === before;
+  }
+
   async function runCheck(databasePath: string): Promise<MaintenanceRunResult> {
+    const before = fingerprintOf(databasePath);
     const backupDirectory = state.backupDirectory() ?? undefined;
     const outcome = await supervisor.maintainDatabase({
       mode: "check",
@@ -170,7 +167,10 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
       return { ok: true, mode: "check" };
     }
     if (reason === "integrity-failed") check = { ok: false, at: new Date(now()).toISOString() };
-    return failure("check", reason);
+    // A damaged file is not reassured about, unchanged or not.
+    return failure("check", reason, {
+      dataIntact: reason !== "integrity-failed" && shownUnchanged(databasePath, before),
+    });
   }
 
   async function execute(databasePath: string): Promise<MaintenanceRunResult> {
@@ -227,29 +227,14 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
       });
     }
     let reason = child ? (maintenanceFailureOf(child) ?? "failed") : "failed";
-    if (reason === "outcome-unknown") {
-      // No verdict: only a file that is provably the same one it was may be called unchanged.
-      const after = fingerprintOf(databasePath);
-      if (seen.before != null && after === seen.before) reason = "failed";
-      else {
-        log("[shell] maintenance gave no verdict and the database could not be shown unchanged");
-        const running = await bringBack();
-        return failure("maintain", "outcome-unknown", { dataIntact: false, backendRunning: running });
-      }
-    }
+    // No verdict: only a file that is provably the same one it was may be called unchanged.
+    if (reason === "outcome-unknown" && shownUnchanged(databasePath, seen.before)) reason = "failed";
     log(`[shell] database maintenance did not finish (${reason})`);
     const running = await bringBack();
-    if (!seen.entered) {
-      // The work never began (a refused start, a runtime that could not be prepared, a service that would not stop): the
-      // database was not touched, whatever the reason says.
-      return failure("maintain", reason, { dataIntact: true, backendRunning: running });
-    }
-    // A refusal before the compaction (in use, missing, invalid, integrity, backup) leaves the file as it was; a failure during it does not claim that.
-    // A storage stop can follow a commit (the switch to WAL), so only the file itself can show it unchanged.
-    const unproven = reason === "failed" || (child?.outcome === "checked" && child.result.status === "stopped");
-    const untouched = !unproven && reason !== "integrity-failed";
+    // Compared after the restart, which may repair the file. A step that never ran touched nothing.
+    const dataIntact = !seen.entered || (reason !== "integrity-failed" && shownUnchanged(databasePath, seen.before));
     return failure("maintain", reason, {
-      dataIntact: untouched || (unproven && seen.before != null && fingerprintOf(databasePath) === seen.before),
+      dataIntact,
       backendRunning: running,
       ...(backupFileName ? { backupFileName } : {}),
     });
@@ -257,7 +242,7 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
 
   async function run(mode: MaintenanceMode): Promise<MaintenanceRunResult> {
     const databasePath = state.databasePath();
-    if (databasePath === null) return failure(mode, "no-database");
+    if (databasePath === null) return failure(mode, "no-database", { dataIntact: false });
     const early = await busyNow();
     if (early) return failure(mode, "busy", { busy: early });
     if (await options.agentsRunning().catch(() => false)) return failure(mode, "agents-running");

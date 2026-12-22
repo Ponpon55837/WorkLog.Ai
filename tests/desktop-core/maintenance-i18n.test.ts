@@ -43,7 +43,7 @@ describe("maintenance texts", () => {
     ] as const) {
       const result = { ok: false, mode: "maintain", reason: "needs-migration" } as const;
       const text = maintenanceFailureText(messages, locale, { ...result, dataIntact: true, backendRunning: true });
-      expect(text).toBe(messages.needsMigration);
+      expect(text).toBe(`${messages.needsMigration} ${messages.dataIntact}`);
       expect(text).not.toContain(messages.invalid);
     }
   });

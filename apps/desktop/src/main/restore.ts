@@ -27,6 +27,7 @@ import {
 } from "@work-intelligence/desktop-core";
 import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import type { BackendController } from "./backend.js";
+import { databaseFingerprint } from "./database-fingerprint.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";
 
@@ -91,15 +92,6 @@ function modifiedAt(path: string): string | null {
   }
 }
 
-function fileFingerprint(path: string): string | null {
-  try {
-    const stat = statSync(path);
-    return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
-  } catch {
-    return null;
-  }
-}
-
 function describeTime(locale: string, iso: string | null, unknown: string): string {
   if (iso === null) return unknown;
   const date = new Date(iso);
@@ -116,7 +108,7 @@ function keptOf(child: DatabaseRestoreOutcome | undefined): { previousKeptAs?: s
 
 export function createRestore(options: RestoreOptions): RestoreController {
   const { state, coordinator, supervisor, backend, log } = options;
-  const fingerprintOf = options.fingerprint ?? fileFingerprint;
+  const fingerprintOf = options.fingerprint ?? databaseFingerprint;
   const directoryExists =
     options.directoryExists ??
     ((folder: string) =>

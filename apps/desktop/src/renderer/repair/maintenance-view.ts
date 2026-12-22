@@ -39,16 +39,20 @@ async function run(host: MaintenanceViewHost, mode: MaintenanceMode): Promise<vo
   working = mode;
   answer = null;
   host.rerender();
-  const result = await host.api
-    .runMaintenance(mode)
-    .catch((): MaintenanceRunResult => ({ ok: false, mode, reason: "failed", dataIntact: true, backendRunning: true }));
+  const result = await host.api.runMaintenance(mode).catch((): MaintenanceRunResult => ({
+    ok: false,
+    mode,
+    reason: "failed",
+    dataIntact: false,
+    backendRunning: true,
+  }));
   working = null;
   if (result.ok) answer = { text: maintenanceSuccessText(text, result), ok: true };
   else {
     answer = {
       text: maintenanceFailureText(text, host.locale, {
         ...result,
-        dataIntact: result.dataIntact ?? true,
+        dataIntact: result.dataIntact ?? false,
         backendRunning: result.backendRunning ?? true,
       }),
       ok: false,
