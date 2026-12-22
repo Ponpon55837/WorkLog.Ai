@@ -10,6 +10,7 @@ import { dirname, resolve } from "node:path";
 import process from "node:process";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { exitUnlessSupportedNode, readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 
 export interface McpSupervisorOptions {
   entryPath: string;
@@ -548,6 +549,9 @@ async function main(): Promise<void> {
   const launcherPath = realpathSync(fileURLToPath(import.meta.url));
   const entryPath = resolve(dirname(launcherPath), "index.js");
   const repositoryRoot = resolve(dirname(launcherPath), "../../..");
+  // The server this would start refuses an unsupported Node.js too, but then the Agent only sees "exited, restarted".
+  // The range is read from the checkout (a built-ins-only file, so the launcher's identity stays its own bytes).
+  exitUnlessSupportedNode(readEnginesNode(resolve(repositoryRoot, "package.json")));
   const supervisor = new McpSupervisor({
     entryPath,
     readBuildId: createBuildIdReader(repositoryRoot, entryPath),

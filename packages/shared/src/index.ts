@@ -1,3 +1,4 @@
+import { readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 export * from "./backup-name.js";
 export { boundedEditDistance } from "./edit-distance.js";
 export { portFailureCode, type PortFailureCode } from "./port-failure.js";
@@ -11,10 +12,18 @@ export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";
 export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
 
 /**
- * The Node.js the desktop App bundles (Electron 45.5.0 also runs on it). Its SQLite (3.54.1) has the WAL-reset fix, and
- * its `node:sqlite` binds the `?NNN` parameters the code uses (from 24.7.0, nodejs/node#59350).
+ * The supported Node.js range, read from the package.json three levels above this file: the root package.json in a
+ * checkout, and the one the builds write beside a bundle (with `engines.node` copied from the root). It is written in one
+ * place, the root `engines.node`. Empty when unreadable, which unsupportedNodeMessage refuses for every version. The entry points check the same
+ * value in their shells (plugins/work-intelligence/scripts/node-range.mjs) before this module loads.
  */
-export const MINIMUM_NODE_VERSION = "24.22.3";
+export const SUPPORTED_NODE_RANGE: string = readEnginesNode(new URL("../../../package.json", import.meta.url)) ?? "";
+
+/**
+ * The lower bound of the oldest supported line in SUPPORTED_NODE_RANGE, for the store's check at database open. The range
+ * starts with it (`>=X.Y.Z`); empty when unreadable, which that check throws on.
+ */
+export const MINIMUM_NODE_VERSION: string = /^>=\s*(\d+\.\d+\.\d+)/.exec(SUPPORTED_NODE_RANGE)?.[1] ?? "";
 
 export function nowIso(): string {
   return new Date().toISOString();

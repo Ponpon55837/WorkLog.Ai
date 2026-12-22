@@ -32,6 +32,38 @@ All notable changes to Work Intelligence are documented here. The project follow
 - A call repeated with the same `idempotencyKey`, or one that names a key another project holds, is now answered as `duplicate` or `idempotency_conflict` even when Git cannot confirm the commit prefix it sends (the repository's refusal is decided last, inside the write transaction, so two such calls racing each other agree). `work_update_session_metadata` takes a commit another writer stored in the meantime as the call repeated.
 - `pnpm doctor`, the database commands (`pnpm db:*`), the service commands and `pnpm eval:recall` did nothing and exited 0 when the checkout was started through a symlinked path. The check for "started from the command line" now compares real paths.
 
+## [1.7.35] - 2026-12-19
+
+[繁體中文更新說明](docs/releases/1.7.35.md).
+
+### Security
+
+- The desktop App is built with Electron 45.8.2 (was 45.6.0), whose main process embeds Node.js 24.24.0, inside the supported range. In 1.7.34 the App's backend runtime was already 24.24.0, but the Electron main process still embedded 24.23.0. The runtime spike and the desktop smoke now pin the Electron that `apps/desktop` ships, and a test checks that they agree.
+
+## [1.7.34] - 2026-12-18
+
+[繁體中文更新說明](docs/releases/1.7.34.md).
+
+### Security
+
+- The supported Node.js range is now `>=24.24.0 <25 || >=26.15.1` (`engines.node`). The Node.js security releases of December 2026 fix 17 CVEs on the 24 line in 24.24.0 and a Critical JSON.parse memory corruption on the 26 line in 26.15.1 (CVE-2026-143945, https://nodejs.org/en/blog/vulnerability); its attack scenario is a minimal HTTP application, which Work Intelligence is. The desktop App's bundled runtime is Node.js 24.24.0 (SHA-256 values from the signed SHASUMS256.txt). The Electron the App is built with stays at 45.6.0 in this release, so the Node.js embedded in the App's Electron main process stays 24.23.0, below the range, until Electron 45.8.2 (embedding Node.js 24.24.0) ships in 1.7.35.
+- Below the range, the HTTP server (`pnpm start`, the login service), the CLI and `service-cli`, the MCP server and its launcher, `pnpm bootstrap`, the standalone package and the hooks refuse to run, before a database opens or a port listens. There is no switch to skip the check. `pnpm check` and `pnpm service:status` also check the Node.js the installed login service is pinned to. After such a refusal the service runner writes the reason to the log once and waits instead of exiting, so launchd and systemd units written before 1.7.34 do not restart it every few seconds. A missing, blank or unreadable range is refused at every check, through the one function that decides.
+
+### Removed
+
+- **Breaking:** Node.js 22 and 25 are no longer supported (23 never was), and neither are 24.x below 24.24.0 and 26.x below 26.15.1. This removes a supported line in a patch release, which Semantic Versioning would call a major change; it is a deliberate exception to ship the security floor at once.
+
+### Fixed
+
+- The release gate judges the newest CI push run on main, not an older green one (#704).
+
+### Changed
+
+- All workflows pin `node-version` to 24.24.0 or 26.15.1 (a test requires each to be a lower bound of `engines.node`); the Electron cache key follows `apps/desktop/package.json`.
+- The Node.js range is written once (`engines.node`); the three copies and two hand-written comparisons are gone, and a prerelease (`26.15.1-pre`) counts as older than its release.
+
+After upgrading Node.js, run `pnpm service:install` again: the login service keeps the Node.js path it was installed with. No API, MCP or schema change (schema stays 46).
+
 ## [1.7.33] - 2026-12-15
 
 [繁體中文更新說明](docs/releases/1.7.33.md).

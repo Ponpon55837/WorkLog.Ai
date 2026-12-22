@@ -18,7 +18,7 @@ pnpm service:install
 
 服務使用目前工作目錄中的專案與 production build。預設共用 `data/work-intelligence.sqlite`，備份放在同一資料夾下的 `backups/`。如果安裝時設定 `WORK_INTELLIGENCE_DB` 或 `WORK_INTELLIGENCE_BACKUP_DIR`，預覽會顯示解析後的完整路徑，服務會沿用該資料庫與備份位置。Web、MCP、CLI 與自動啟動服務因此可共用同一份記錄。
 
-安裝時會保存當下找到的 Node.js 與 pnpm 絕對路徑，之後服務一直用這個 Node.js 執行。因此 `service:install` 需要在 Node.js 24.22.3 以上的終端機執行；版本較舊時會直接結束，不寫入設定、也不建立資料夾。若搬移 repo、更新 Node.js／pnpm 安裝位置，或更改資料庫環境變數，請重新執行 `pnpm service:install` 並確認新的預覽。
+安裝時會保存當下找到的 Node.js 與 pnpm 絕對路徑，之後服務一直用這個 Node.js 執行。因此 `service:install` 需要在支援範圍內的 Node.js 終端機執行；版本不符時會直接結束，不寫入設定、也不建立資料夾。若搬移 repo、更新 Node.js／pnpm 安裝位置，或更改資料庫環境變數，請重新執行 `pnpm service:install` 並確認新的預覽。升級 Node.js 後一定要重新執行：服務保存的是安裝當時的 Node.js 路徑，用 nvm、fnm、volta 升級後舊版本通常還在，服務會繼續用舊版啟動；舊版不在 `engines.node` 內時，service runner 在啟動 server 之前就把原因寫進日誌並以結束碼 0 結束（1.8 以前安裝的 macOS LaunchAgent 除外，見[架構說明](architecture.md)）；升級 Node.js 後重新執行 `pnpm service:install`。`pnpm check` 與 `pnpm service:status` 會對服務設定檔裡的 Node.js 執行 `--version`，並用同一個範圍判斷。
 
 Linux 有兩點要注意：
 

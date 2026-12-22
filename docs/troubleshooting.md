@@ -243,11 +243,19 @@ MCP 的工具清單在 Agent 建立 stdio 連線時載入。更新後：
 1. checkout 目錄已執行 `pnpm build`，所需的 `apps/mcp/dist/` 腳本存在。
 2. 設定指向這個 checkout 腳本的**絕對路徑**，並位於全域設定檔（Claude Code 的 `~/.claude/settings.json`，Codex 的 `~/.codex/hooks.json`）。
 3. Codex 請輸入 `/hooks`，確認 hook 已載入並完成信任；未信任的 hook 會被略過。
-4. 確認 Agent 的 `PATH` 找得到 `node`；找不到時，把 hook 指令中的 `node` 改成 Node.js 執行檔的絕對路徑。
+4. 確認 Agent 的 `PATH` 找得到 `node`，而且版本符合 `package.json` 的 `engines.node`（24.24.0 以上的 24.x，或 26.15.1 以上）。`pnpm setup:agents` 寫入的 hook 指令是 `node <腳本>`，用的是 Agent 當下 `PATH` 裡的 Node.js，不是安裝時的那一個。版本太舊時 hook 不會阻擋 Agent（結束碼仍是 0），但會在 SessionStart、UserPromptSubmit 與 PreCompact 把原因交給 Agent（Stop 保持安靜，因為每一輪的 UserPromptSubmit 已經說過，再阻擋只會多強迫續跑一輪）；找不到 `node` 時，把 hook 指令中的 `node` 改成 Node.js 執行檔的絕對路徑，升級 Node.js 後再重新執行 `pnpm setup:agents` 確認。
 5. 出現 `hook timed out` 時，把 hook 的 `timeout` 調成 `10`。Windows 上防毒掃描可能讓每次啟動 `node` 超過 3 秒。
 6. 只用 Bash 改檔不會觸發 Codex 的改檔標記。
 
 hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態時會放行。`pnpm check` 只讀取全域設定與 hook 檔案，不會修改任何 Agent 設定。
+
+### Node.js 版本太舊，啟動時被拒絕
+
+訊息是「Work Intelligence 需要 Node.js >=24.24.0 <25 || >=26.15.1，目前是 …」。從 1.7.34 起，`pnpm start`、登入啟動服務、MCP server、備份與資料庫命令、`pnpm bootstrap` 與獨立套件在範圍之外的 Node.js 上都直接拒絕，沒有略過的開關；原因是 2026-12 的 Node.js 安全公告（24 線要 24.24.0，26 線的 JSON.parse 記憶體破壞漏洞要 26.15.1）。
+
+1. 執行 `node --version`，升級到 24.24.0 以上的 24.x，或 26.15.1 以上。22、23、25 不支援。
+2. 升級後重新執行 `pnpm service:install`（服務保存安裝當時的 Node.js 路徑），再執行 `pnpm check`：它會檢查終端機的 Node.js 與服務設定檔裡的 Node.js。
+3. Agent 啟動的 MCP 與 hook 用的是 Agent 自己 `PATH` 裡的 `node`，不一定和終端機相同；同一個終端機升級後，仍要確認 Agent 讀到的版本。
 
 ## 資料與時間
 

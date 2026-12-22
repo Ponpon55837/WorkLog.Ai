@@ -95,6 +95,9 @@ jobs:
           fetch-depth: 0
           # The write-scoped token is supplied only to the git commands below, never stored in .git/config.
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
       - name: Require CI success, a free tag name, then create and push the annotated tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,11 +108,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The CI workflow is ci.yml (name: CI). Its latest completed push run on main for this exact commit must be green.
-          run_id=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&status=completed&per_page=100" \
-            | jq -r '[.workflow_runs[] | select(.head_sha == env.SHA and .head_branch == "main" and .event == "push" and .conclusion == "success" and .head_repository.full_name == env.REPO)] | sort_by(.run_number) | last | .id // empty')
-          if [ -z "$run_id" ]; then
-            echo "No successful CI run on main for $SHA; refusing to create $TAG." >&2
+          # The CI workflow is ci.yml (name: CI). Its newest push run on main for this exact commit (largest run_number,
+          # scripts/release-gate.mjs) must be completed and green; any other state refuses. No status filter in the query:
+          # a newer run that is still going must stay visible. A failed gh call becomes empty input = query-failed.
+          body=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=100") || body=""
+          # No `||` here: a non-zero exit means the gate script itself is broken and must fail this job.
+          gate=$(printf '%s' "$body" | node scripts/release-gate.mjs)
+          # The answer's whole grammar: a run state with an integer run id, or no-run/query-failed with "-". Anything else
+          # means the gate script is broken, so the job fails instead of guessing.
+          if ! [[ "$gate" =~ ^((green|pending|not-green)\ [0-9]+|(no-run|query-failed)\ -)$ ]]; then
+            echo "scripts/release-gate.mjs printed an unexpected answer: '$gate'" >&2
+            exit 1
+          fi
+          read -r state run_id <<< "$gate"
+          if [ "$state" != "green" ]; then
+            echo "The newest CI push run on main for $SHA is not green (state: $state); refusing to create $TAG." >&2
+            echo "Recover: wait for or re-run the newest CI run of this commit (the one with the largest run number) until it succeeds, then run this workflow again; or push the $TAG tag yourself." >&2
             exit 1
           fi
           echo "CI run $run_id succeeded for $SHA."
@@ -148,6 +162,19 @@ jobs:
     outputs:
       verified: ${{ steps.lookup.outputs.verified }}
     steps:
+      # Expected behavior: if this checkout (or setup-node) fails, verify fails and the release stops. It does not fall
+      # back to the full checks; re-run the failed job to recover.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          sparse-checkout: |
+            scripts/release-gate.mjs
+            scripts/main-module.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
       - name: Look up a successful CI run for this exact commit
         id: lookup
         env:
@@ -158,11 +185,23 @@ jobs:
         run: |
           set -uo pipefail
           echo "verified=false" >> "$GITHUB_OUTPUT"
-          # Latest completed CI run for this commit, pushed to main, concluded success.
-          run_id=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&status=completed&per_page=100" \
-            | jq -r '[.workflow_runs[] | select(.head_sha == env.SHA and .head_branch == "main" and .event == "push" and .conclusion == "success" and .head_repository.full_name == env.REPO)] | sort_by(.run_number) | last | .id // empty') || run_id=""
-          if [ -z "$run_id" ]; then
-            echo "No successful CI run on main for $SHA; running the full checks."
+          # Newest CI push run on main for this commit (largest run_number). Only a completed, green one may skip the
+          # duplicate checks; every other state, including a failed query, runs the full checks.
+          body=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=100") || body=""
+          # A non-zero exit means the gate script itself is broken: fail this job, never fall back silently.
+          if ! gate=$(printf '%s' "$body" | node scripts/release-gate.mjs); then
+            echo "scripts/release-gate.mjs failed; stopping the release." >&2
+            exit 1
+          fi
+          # The answer's whole grammar: a run state with an integer run id, or no-run/query-failed with "-". Anything else
+          # means the gate script is broken, so the job fails instead of guessing.
+          if ! [[ "$gate" =~ ^((green|pending|not-green)\ [0-9]+|(no-run|query-failed)\ -)$ ]]; then
+            echo "scripts/release-gate.mjs printed an unexpected answer: '$gate'" >&2
+            exit 1
+          fi
+          read -r state run_id <<< "$gate"
+          if [ "$state" != "green" ]; then
+            echo "Newest CI push run on main for $SHA is not green (state: $state); running the full checks."
             exit 0
           fi
           # Every job that covers a release check must itself have succeeded in that run.
@@ -192,7 +231,7 @@ jobs:
           version: 11.16.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --prod --audit-level high
@@ -218,7 +257,7 @@ jobs:
           version: 11.16.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Production dependency audit
@@ -269,7 +308,7 @@ jobs:
           version: 11.16.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The install's apt step can stall on a mirror for half an hour. A timeout fails the job and keeps the step's log;
@@ -359,7 +398,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # No dependency cache in the publishing job: a poisoned cache must not reach release artifacts.
-          node-version: 24.22.3
+          node-version: 24.24.0
       - run: pnpm install --frozen-lockfile
       - name: Build the plugin and Claude Desktop extension
         run: pnpm build:plugin

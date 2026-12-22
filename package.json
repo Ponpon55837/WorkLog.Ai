@@ -1,12 +1,12 @@
 {
   "name": "work-intelligence",
-  "version": "1.7.33",
+  "version": "1.7.35",
   "license": "MIT",
   "private": true,
   "description": "Local-first developer work intelligence MVP",
   "type": "module",
   "engines": {
-    "node": ">=24.22.3",
+    "node": ">=24.24.0 <25 || >=26.15.1",
     "pnpm": ">=11.16.0"
   },
   "scripts": {

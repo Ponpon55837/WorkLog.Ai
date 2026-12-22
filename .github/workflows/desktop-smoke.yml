@@ -62,7 +62,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: pnpm
 
       # The Electron postinstall is disabled in pnpm-workspace.yaml, so this downloads no binary.
@@ -73,7 +73,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.os == 'Windows' && '~/AppData/Local/electron/Cache' || runner.os == 'macOS' && '~/Library/Caches/electron' || '~/.cache/electron' }}
-          key: electron-${{ runner.os }}-45.3.2
+          key: electron-${{ runner.os }}-${{ hashFiles('apps/desktop/package.json') }}
 
       # The runtime builder packages the built server and Web UI.
       - run: pnpm build

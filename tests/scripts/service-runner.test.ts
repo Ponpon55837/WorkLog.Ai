@@ -1,9 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
+import { UNSUPPORTED_NODE_EXIT_CODE } from "../../plugins/work-intelligence/scripts/node-range.mjs";
 
 const RUNNER = join(__dirname, "..", "..", "scripts", "service-runner.mjs");
 // Every character here is legal in a file name on all three platforms and split or rewritten by cmd.exe or PowerShell.
@@ -57,6 +58,46 @@ describe("service runner", () => {
     expect(log).toContain("fake start ran");
     expect(log).toContain("The server stopped (code=0");
   });
+
+  // Signals cannot be caught on Windows, where the scheduler ends the runner's process tree instead.
+  it.skipIf(process.platform === "win32")(
+    "after the server refuses this Node.js, says so once and waits for the service manager instead of exiting",
+    async () => {
+      const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-service-runner-")));
+      directories.push(root);
+      mkdirSync(join(root, "scripts"), { recursive: true });
+      writeFileSync(join(root, "scripts", "start.mjs"), `process.exit(${UNSUPPORTED_NODE_EXIT_CODE});\n`);
+      const logPath = join(root, "logs", "server.log");
+      const runner = spawn(
+        process.execPath,
+        [RUNNER, root, join(root, "db.sqlite"), join(root, "backups"), "pnpm", logPath],
+        {
+          stdio: "ignore",
+        },
+      );
+      const exited = new Promise<number | null>((resolve) => runner.once("exit", (code) => resolve(code)));
+      const deadline = Date.now() + 20_000;
+      const readLog = (): string => {
+        try {
+          return readFileSync(logPath, "utf8");
+        } catch {
+          return "";
+        }
+      };
+      while (!readLog().includes("Not restarting") && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      // Still running after the refusal: a service manager sees no exit to restart on.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(runner.exitCode, readLog()).toBeNull();
+      runner.kill("SIGTERM");
+      expect(await exited).toBe(0);
+      const log = readLog();
+      expect(log).toContain(`The server stopped (code=${UNSUPPORTED_NODE_EXIT_CODE}`);
+      expect(log.match(/Not restarting/g)).toHaveLength(1);
+    },
+    30_000,
+  );
 
   it("refuses a configuration with a missing argument", () => {
     const result = spawnSync(process.execPath, [RUNNER, "only-one"], { encoding: "utf8", timeout: 30_000 });

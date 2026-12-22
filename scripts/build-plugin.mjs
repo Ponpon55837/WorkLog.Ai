@@ -15,6 +15,7 @@ export const DESKTOP_INTEGRATION_SCRIPT = join(
   repositoryRoot,
   "plugins/work-intelligence/scripts/desktop-integration.mjs",
 );
+export const NODE_RANGE_SCRIPT = join(repositoryRoot, "plugins/work-intelligence/scripts/node-range.mjs");
 const ENTRY_POINTS = ["index", "finalize-reminder", "codex-finalize-reminder"];
 /** Copied beside the bundle at the paths apps/mcp/src/agent-resources.ts reads. */
 export const AGENT_RESOURCES = [
@@ -33,7 +34,7 @@ export const AGENT_RESOURCES = [
   ".agents/skills/worklog-report-writing/references/zh-TW.md",
 ];
 
-/** The repository's own engines.node, so the .mcpb manifest never drifts from it. */
+/** The one range, from the root package.json: the `.mcpb` manifest declares it, and a test keeps packages/shared equal. */
 export const SUPPORTED_NODE_RANGE = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")).engines.node;
 
 function readJson(path) {
@@ -60,6 +61,8 @@ export const workspaceSources = {
 
 export const bundleOptions = {
   bundle: true,
+  // Splitting keeps every dynamic import() of a shell a separate file, so a shell links only its own few lines.
+  splitting: true,
   platform: "node",
   format: "esm",
   target: "node24",
@@ -80,9 +83,10 @@ async function buildServer(target, version) {
     entryPoints: ENTRY_POINTS.map((name) => join(repositoryRoot, `apps/mcp/src/${name}.ts`)),
     outdir: join(server, "apps/mcp/dist"),
   });
+  // engines.node is read by every entry shell in the bundle (node-range.mjs, three levels above apps/mcp/dist).
   writeFileSync(
     join(server, "package.json"),
-    `${JSON.stringify({ name: "work-intelligence-server", version, private: true, type: "module" }, null, 2)}\n`,
+    `${JSON.stringify({ name: "work-intelligence-server", version, private: true, type: "module", engines: { node: SUPPORTED_NODE_RANGE } }, null, 2)}\n`,
   );
   for (const file of AGENT_RESOURCES) {
     mkdirSync(dirname(join(server, file)), { recursive: true });

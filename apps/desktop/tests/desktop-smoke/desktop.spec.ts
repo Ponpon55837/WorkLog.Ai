@@ -4,6 +4,8 @@ import { formatMessage } from "@work-intelligence/desktop-core/shell/i18n";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { realpathSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { satisfiesNodeRange } from "../../../../plugins/work-intelligence/scripts/node-range.mjs";
 import {
   attachLog,
   closeQuietly,
@@ -288,6 +290,21 @@ test("--quit with nothing running exits 0 at once and starts nothing", async () 
   expect({ code: quit.code, signal: quit.signal }, `--quit stderr:\n${quit.stderr}`).toEqual({ code: 0, signal: null });
   expect(await portIsFree(sandbox.port)).toBe(true);
   expect(readMainLog(sandbox)).not.toMatch(/backend started/);
+});
+
+test("the Node.js inside Electron is in the supported range", async () => {
+  sandbox = await createSandbox({ withDatabase: true });
+  app = await launchApp(sandbox);
+  await waitForManagedSnapshot(app);
+  // The main process runs this Node.js (the bundled backend runtime is checked by the packaging gates). The range is
+  // the one in the root package.json; the packaged App is built from the same pinned Electron.
+  const range = (
+    JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../package.json"), "utf8")) as {
+      engines: { node: string };
+    }
+  ).engines.node;
+  const node = await app.evaluate(() => process.versions.node);
+  expect(satisfiesNodeRange(range, node), `Electron's Node.js ${node} is outside ${range}`).toBe(true);
 });
 
 test("starts without any Node on the PATH and runs the bundled runtime", async () => {

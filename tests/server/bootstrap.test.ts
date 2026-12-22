@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import {
   defaultBootstrapDependencies,
   runBootstrap,
@@ -24,8 +24,8 @@ function createHarness(
   const questions: string[] = [];
   const answers = [...(options.answers ?? [])];
   const dependencies: BootstrapDependencies = {
-    nodeVersion: "24.22.3",
-    requiredNode: `>=${MINIMUM_NODE_VERSION}`,
+    nodeVersion: "24.24.0",
+    requiredNode: SUPPORTED_NODE_RANGE,
     pnpmVersion: () => "11.16.0",
     requiredPnpm: "11.16.0",
     interactive: true,
@@ -47,8 +47,8 @@ function createHarness(
 }
 
 describe("pnpm bootstrap", () => {
-  it("reads the Node.js minimum from package.json engines", () => {
-    expect(defaultBootstrapDependencies().requiredNode).toBe(`>=${MINIMUM_NODE_VERSION}`);
+  it("reads the Node.js range from package.json engines", () => {
+    expect(defaultBootstrapDependencies().requiredNode).toBe(SUPPORTED_NODE_RANGE);
   });
 
   it("runs install, build, setup:agents and doctor in order after one confirmation", async () => {
@@ -69,14 +69,30 @@ describe("pnpm bootstrap", () => {
     expect(output).not.toContain("在 Agent 重新連線 MCP");
   });
 
-  it.each(["22.23.5", "24.6.0", "24.22.2"])("stops before running anything on Node.js %s", async (nodeVersion) => {
+  it.each([
+    "22.23.5",
+    "23.11.0",
+    "24.6.0",
+    "24.22.2",
+    "24.22.3",
+    "24.23.9",
+    "25.9.0",
+    "26.14.0",
+    "26.15.0",
+    "26.15.1-pre",
+  ])("stops before running anything on Node.js %s, which is outside engines.node", async (nodeVersion) => {
     const harness = createHarness({ nodeVersion });
     expect(await runBootstrap(["--yes"], harness.dependencies)).toBe(1);
     expect(harness.steps).toEqual([]);
-    expect(harness.errors).toEqual([
-      `Node.js 版本不支援：目前 ${nodeVersion}，需要 Node.js ${MINIMUM_NODE_VERSION} 以上。`,
-      `請升級到 Node.js ${MINIMUM_NODE_VERSION} 以上，再重新執行 pnpm bootstrap。`,
-    ]);
+    const errors = harness.errors.join("\n");
+    expect(errors).toContain(SUPPORTED_NODE_RANGE);
+    expect(errors).toContain(nodeVersion);
+    expect(errors).toContain("24.24.0");
+  });
+
+  it.each(["24.24.0", "24.99.1", "26.15.1", "v26.16.0"])("runs on the supported Node.js %s", async (nodeVersion) => {
+    const harness = createHarness({ nodeVersion });
+    expect(await runBootstrap(["--yes"], harness.dependencies)).toBe(0);
   });
 
   it("stops when pnpm is older than the repository requires", async () => {

@@ -1,2 +1,1 @@
-export declare function minimumNodeVersion(range: string): string;
-export declare function satisfiesNodeRange(range: string, version: string): boolean;
+export * from "../../plugins/work-intelligence/scripts/node-range.mjs";

@@ -65,6 +65,8 @@ function collectDoctorFindings(options: Parameters<typeof collectDoctorFindingsF
     ...options,
     environment: { WORK_INTELLIGENCE_PORT: UNUSED_PORT, ...(options.environment ?? process.env) },
     userServiceStatus: options.userServiceStatus ?? isolatedUserServiceStatus(directory),
+    // Never read the real login service's configuration.
+    userServiceNode: options.userServiceNode ?? null,
   });
 }
 
@@ -224,7 +226,7 @@ describe("pnpm doctor read-only checks", () => {
   });
 
   it.each([
-    [{ executable: "/opt/node-24.14.0/bin/node", version: "24.14.0", supported: false }, "是 24.14.0"],
+    [{ executable: "/opt/node-24.22.3/bin/node", version: "24.22.3", supported: false }, "是 24.22.3"],
     [{ executable: "/opt/removed/bin/node", version: null, supported: false }, "無法執行"],
   ])("reports a login service pinned to a Node.js it cannot run on (%o)", async (userServiceNode, found) => {
     const directory = temporaryDirectory();

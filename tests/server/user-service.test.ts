@@ -5,7 +5,7 @@ import { basename, delimiter, dirname, join, posix, win32 } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import {
   configuredNodeExecutable,
   createUserServicePlan,
@@ -15,10 +15,10 @@ import {
   getUserServiceStatusAsync,
   installUserServiceWithConfirmation,
   readUserServiceNode,
+  userServiceNodeProblem,
   resolveUserServiceTarget,
   restartUserService,
   uninstallUserService,
-  userServiceNodeProblem,
   type UserServicePlatform,
 } from "../../apps/server/src/user-service.js";
 
@@ -129,6 +129,8 @@ describe("user-level login service definitions", () => {
     } else if (platform === "linux") {
       expect(contents).toContain("WantedBy=default.target");
       expect(contents).toContain("Restart=on-failure");
+      // 78: the Node.js gate's refusal is permanent, so systemd must not retry it every 5 seconds.
+      expect(contents).toContain("RestartPreventExitStatus=78");
       expect(contents).toContain("ExecStart=");
     } else {
       expect(contents).toContain("<LogonTrigger>");
@@ -658,7 +660,7 @@ describe("the Node.js a login service runs on", () => {
   );
 
   it.runIf(process.platform !== "win32")(
-    "reports a service installed on a Node.js below the minimum, or on one that no longer runs",
+    "asks the Node.js the installed configuration names and judges it with the one range",
     () => {
       const root = temporaryDirectory();
       const options = {
@@ -670,7 +672,7 @@ describe("the Node.js a login service runs on", () => {
       expect(readUserServiceNode(options)).toBeUndefined();
       const plan = createUserServicePlan({
         ...options,
-        nodeExecutable: "/opt/node-24.14.0/bin/node",
+        nodeExecutable: "/opt/node-24.22.3/bin/node",
         packageManagerExecutable: "/usr/bin/pnpm",
       });
       mkdirSync(dirname(plan.configPath), { recursive: true });
@@ -680,14 +682,12 @@ describe("the Node.js a login service runs on", () => {
         ...options,
         runCommand: (command, args) => {
           asked.push([command, ...args]);
-          return "v24.14.0\n";
+          return "v24.22.3\n";
         },
       });
-      expect(asked).toEqual([["/opt/node-24.14.0/bin/node", "--version"]]);
-      expect(old).toEqual({ executable: "/opt/node-24.14.0/bin/node", version: "24.14.0", supported: false });
-      expect(userServiceNodeProblem(old, "pnpm service:install")).toContain(
-        `需要 Node.js ${MINIMUM_NODE_VERSION} 以上`,
-      );
+      expect(asked).toEqual([["/opt/node-24.22.3/bin/node", "--version"]]);
+      expect(old).toEqual({ executable: "/opt/node-24.22.3/bin/node", version: "24.22.3", supported: false });
+      expect(userServiceNodeProblem(old, "pnpm service:install")).toContain(">=24.24.0 <25 || >=26.15.1");
       const gone = readUserServiceNode({
         ...options,
         runCommand: () => {
@@ -696,13 +696,35 @@ describe("the Node.js a login service runs on", () => {
       });
       expect(gone).toMatchObject({ version: null, supported: false });
       expect(userServiceNodeProblem(gone, "pnpm service:install")).toContain("無法執行");
-      const current = readUserServiceNode({ ...options, runCommand: () => `v${MINIMUM_NODE_VERSION}\n` });
-      expect(current?.supported).toBe(true);
-      expect(userServiceNodeProblem(current, "pnpm service:install")).toBeUndefined();
+      for (const version of ["26.14.0", "25.9.0", "22.23.5", "26.15.1-pre"]) {
+        expect(readUserServiceNode({ ...options, runCommand: () => `v${version}\n` })?.supported, version).toBe(false);
+      }
+      for (const version of ["24.24.0", "26.15.1"]) {
+        const current = readUserServiceNode({ ...options, runCommand: () => `v${version}\n` });
+        expect(current?.supported, version).toBe(true);
+        expect(userServiceNodeProblem(current, "pnpm service:install")).toBeUndefined();
+      }
     },
   );
 
-  it("stops the runner before the server starts on a Node.js below the minimum, with the status no manager restarts", () => {
+  it("adds the Node.js and the problem to the status text", () => {
+    const status = getUserServiceStatus({
+      platform: "unsupported",
+      homeDirectory: "/tmp/work-intelligence-unsupported",
+      repositoryRoot: "/workspace/WorkLog.Ai",
+      environment: { HOME: "/tmp/work-intelligence-unsupported" },
+    });
+    const text = formatUserServiceStatus(status, {
+      executable: "/opt/n/bin/node",
+      version: "26.14.0",
+      supported: false,
+    });
+    expect(text).toContain("Node.js：/opt/n/bin/node（26.14.0）");
+    expect(text).toContain("注意：");
+    expect(formatUserServiceStatus(status)).not.toContain("注意：");
+  });
+
+  it("stops the runner before the server starts on a Node.js out of range, with the status no manager restarts", () => {
     const root = temporaryDirectory();
     const logPath = join(root, "logs", "server.log");
     mkdirSync(dirname(logPath));
@@ -717,7 +739,7 @@ describe("the Node.js a login service runs on", () => {
       '--import=data:text/javascript,Object.defineProperty(process.versions,"node",{value:"24.22.2"})',
     ]);
     expect(refused.status).toBe(0);
-    expect(refused.stderr).toContain(`needs Node.js ${MINIMUM_NODE_VERSION} or later`);
+    expect(refused.stderr).toContain(`需要 Node.js ${SUPPORTED_NODE_RANGE}`);
     const log = readFileSync(logPath, "utf8");
     expect(log).toContain("24.22.2");
     expect(log).not.toContain("Starting the server");

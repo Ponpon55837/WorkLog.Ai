@@ -1,9 +1,14 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import process from "node:process";
+import { clearInterval, setInterval } from "node:timers";
 import { URL } from "node:url";
-import { minimumNodeVersion, satisfiesNodeRange } from "./standalone/node-range.mjs";
+import {
+  readEnginesNode,
+  unsupportedNodeMessage,
+  UNSUPPORTED_NODE_EXIT_CODE,
+} from "../plugins/work-intelligence/scripts/node-range.mjs";
 
 // The fourth argument is the pnpm path. It is still accepted so service configs written by 1.7.31 and earlier keep
 // starting, and the desktop App still recognises them, but it is no longer run: `pnpm start` is only
@@ -11,18 +16,18 @@ import { minimumNodeVersion, satisfiesNodeRange } from "./standalone/node-range.
 // PowerShell or cmd.exe in between to split on `&`, `^`, parentheses or typographic apostrophes.
 const [repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, logPath] = process.argv.slice(2);
 
-/** engines.node, the range bootstrap and the standalone launcher check, compared the same way. */
-function unsupportedNodeMessage() {
-  const required = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).engines?.node;
-  if (!required || satisfiesNodeRange(required, process.versions.node)) return undefined;
+/** The refusal every entry point gives (engines.node), with what to do about a service pinned to this Node.js. */
+function serviceNodeProblem() {
+  const range = readEnginesNode(new URL("../package.json", import.meta.url));
+  const message = unsupportedNodeMessage(range, process.versions.node);
+  if (message === undefined) return undefined;
   return (
-    `Work Intelligence needs Node.js ${minimumNodeVersion(required)} or later, but this service runs on Node.js ` +
-    `${process.versions.node} (${process.execPath}), the one it was installed with. Run pnpm service:install again ` +
-    "from a terminal on a supported Node.js. The service stops here instead of restarting.\n"
+    `${message}這是登入啟動服務安裝時的 Node.js（${process.execPath}）；請在符合的 Node.js 終端機重新執行 ` +
+    "pnpm service:install。服務停在這裡，不會重啟。\n"
   );
 }
 
-const nodeProblem = unsupportedNodeMessage();
+const nodeProblem = serviceNodeProblem();
 
 if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, logPath].every(Boolean)) {
   process.stderr.write("Work Intelligence service runner received an invalid configuration.\n");
@@ -65,8 +70,16 @@ if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, l
       stdio: ["ignore", logDescriptor, logDescriptor],
     });
 
+    let idle;
     for (const signal of ["SIGINT", "SIGTERM"]) {
-      process.once(signal, () => child.kill(signal));
+      process.once(signal, () => {
+        if (idle === undefined) {
+          child.kill(signal);
+          return;
+        }
+        clearInterval(idle);
+        process.exitCode = 0;
+      });
     }
 
     child.once("error", (error) => {
@@ -77,6 +90,18 @@ if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, l
         logDescriptor,
         `[${new Date().toISOString()}] The server stopped (code=${code ?? "null"}, signal=${signal ?? "none"}).\n`,
       );
+      if (code === UNSUPPORTED_NODE_EXIT_CODE) {
+        // The server refused this Node.js (the reason is in the log above). Exiting would have launchd, and systemd
+        // units written before 1.7.34, start it again every few seconds and grow the log with the same refusal, so the
+        // runner says why once and waits until the service manager stops it.
+        writeSync(
+          logDescriptor,
+          `[${new Date().toISOString()}] Not restarting: this Node.js is not supported. Upgrade Node.js, then run pnpm service:install.\n`,
+        );
+        closeSync(logDescriptor);
+        idle = setInterval(() => {}, 2 ** 31 - 1);
+        return;
+      }
       closeSync(logDescriptor);
       process.exitCode = code ?? 1;
     });
