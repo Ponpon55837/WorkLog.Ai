@@ -2,6 +2,7 @@ import type { SessionDetail } from "@work-intelligence/core";
 import { t } from "../i18n";
 import { formatDate } from "./format";
 import { workSummarySectionLabels } from "./labels";
+import { sessionGitSource } from "./session-git";
 import { sessionVerificationVisual } from "./status";
 
 const MAX_LISTED_FILES = 20;
@@ -13,7 +14,8 @@ export function sessionMarkdown(detail: SessionDetail): string {
 
   const verification = sessionVerificationVisual(session).label;
   const verificationSummary = session.verification?.summary?.trim();
-  const git = [session.gitBranch, session.commitSha?.slice(0, SHORT_SHA_LENGTH)].filter(Boolean).join(" @ ");
+  const values = [session.gitBranch, session.commitSha?.slice(0, SHORT_SHA_LENGTH)].filter(Boolean).join(" @ ");
+  const git = values || session.checkout ? [values, sessionGitSource(session)].filter(Boolean).join(" — ") : "";
   const agent = [session.agentClient, session.agentModel].filter(Boolean).join(" · ");
   const meta = [
     `- ${t("common.project")}: ${project.name}`,

@@ -127,3 +127,35 @@ describe("a Session opened at the attachment a report selected", () => {
     }
   });
 });
+
+describe("SessionPanelActivity Git section", () => {
+  beforeAll(() => loadCatalog(locale.value));
+
+  async function gitSection(git: Partial<Record<string, string>>): Promise<string> {
+    const withGit = detail([]);
+    Object.assign(withGit.session, git);
+    const app = createSSRApp({ render: () => h(SessionPanelActivity, { detail: withGit }) });
+    app.use(createPinia());
+    const html = await renderToString(app);
+    const start = html.indexOf('data-testid="session-git-source"');
+    return start < 0 ? "" : html.slice(start);
+  }
+
+  it.each([
+    { git: { gitBranch: "feat/a" }, key: "session.gitNotObserved" as const },
+    { git: { gitBranch: "feat/a", checkout: "main" }, key: "session.gitObservedMain" as const },
+    { git: { checkout: "main" }, key: "session.gitObservedMain" as const },
+  ])("states the source of $git", async ({ git, key }) => {
+    expect(await gitSection(git)).toContain(t(key));
+  });
+
+  it("names the linked worktree", async () => {
+    expect(await gitSection({ checkout: "linked:feature-x" })).toContain(
+      t("session.gitObservedLinked", { name: "feature-x" }),
+    );
+  });
+
+  it("is absent when nothing was recorded", async () => {
+    expect(await gitSection({})).toBe("");
+  });
+});
