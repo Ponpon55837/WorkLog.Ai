@@ -2794,7 +2794,7 @@ function makePlan(
         .all() as Array<{ project_id: string; total: number }>
     ).map((entry) => [entry.project_id, entry.total]),
   );
-  let conventionsWithdrawn = 0;
+  const conventionsWithdrawn: string[] = [];
   const pendingConventionAdds: Array<{ row: ProjectDataRow; projectId: string }> = [];
   const parentOwners = collectParentOwners(db, selectedBundle.tables, projectIds);
   const deletedPageIds = deletedKnowledgePageIds(db, selectedBundle.tables);
@@ -2917,8 +2917,8 @@ function makePlan(
             addPlan(rowTable, plannedRow, moved && disposition === "skip" ? "update" : disposition, reason, category);
           },
           importedSessionCompletedAt,
-          (_id, projectId) => {
-            conventionsWithdrawn += 1;
+          (itemId, projectId) => {
+            conventionsWithdrawn.push(itemId);
             const taken = conventionCounts.get(projectId) ?? 0;
             if (taken > 0) conventionCounts.set(projectId, taken - 1);
           },
@@ -2960,7 +2960,7 @@ function makePlan(
                 : undefined;
           if (withdrawnReason) {
             withdrawImportedConvention(row, withdrawnReason);
-            conventionsWithdrawn += 1;
+            conventionsWithdrawn.push(id);
           } else {
             pendingConventionAdds.push({
               row,
@@ -2984,7 +2984,7 @@ function makePlan(
   for (const effect of tail.effects) {
     if (effect.archived || effect.conventionWithdrawn) takesNoPlace.add(effect.id);
     if (!effect.conventionWithdrawn) continue;
-    conventionsWithdrawn += 1;
+    conventionsWithdrawn.push(effect.id);
     if (effect.releases !== undefined) {
       conventionCounts.set(effect.releases, conventionCounts.get(effect.releases)! - 1);
     }
@@ -3000,7 +3000,7 @@ function makePlan(
     const taken = conventionCounts.get(projectId) ?? 0;
     if (taken >= KNOWLEDGE_CONVENTION_LIMIT) {
       withdrawImportedConvention(row, "import_cap");
-      conventionsWithdrawn += 1;
+      conventionsWithdrawn.push(String(row.id));
     } else {
       conventionCounts.set(projectId, taken + 1);
     }
@@ -3043,6 +3043,8 @@ function makePlan(
       removedDecisions: [...decisionSets.removeIds].sort(),
       retiredDecisions: [...decisionSets.retireIds.keys()].sort(),
       knowledgeTail: tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
+      // Conventions never move a version, so only the names of the withdrawn ones make a preview stale.
+      conventionsWithdrawn: [...conventionsWithdrawn].sort(),
     },
   });
   return {
@@ -3067,7 +3069,7 @@ function makePlan(
       decisionSets.removeIds.length + decisionSets.retireIds.size > 0
         ? { session_decisions: decisionSets.removeIds.length + decisionSets.retireIds.size }
         : {},
-    conventionsWithdrawn,
+    conventionsWithdrawn: conventionsWithdrawn.length,
     instantsRewritten: validated.instantsRewritten,
     knowledgeSessionCleared: rows.knowledge.filter(({ row, disposition }) =>
       takesCitation(citationsEmptied.get(String(row.id)), disposition, existingRowsById.knowledge.get(String(row.id))),
@@ -3157,7 +3159,6 @@ function planWritesData(plan: TransferPlan): boolean {
   return (
     plan.pageVersionRenumbers.length > 0 ||
     decisionSetsWrite(plan.decisionSets) ||
-    plan.reversedConfirmations.length > 0 ||
     TABLE_ORDER.some((table) =>
       plan.rows[table].some((entry) => entry.disposition === "add" || entry.disposition === "update"),
     )
