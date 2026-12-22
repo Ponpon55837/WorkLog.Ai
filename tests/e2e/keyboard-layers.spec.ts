@@ -70,3 +70,37 @@ test("@cross-browser Tab goes back to the dialog after focus moved into the pane
 
   expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
 });
+
+test("@cross-browser Esc closes the palette over a menu and leaves the menu open", async ({ page }) => {
+  await page.goto("/sessions");
+  const trigger = page.locator('button[aria-haspopup="menu"]').filter({ hasText: tt("common.void") });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: tt("common.searchOrJumpToA") });
+  await expect(palette.getByRole("combobox")).toBeFocused();
+
+  await page.keyboard.press("Escape");
+
+  await expect(palette).toBeHidden();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
+});
+
+test("@cross-browser Esc closes the date menu after Tab moved to the next filter", async ({ page }) => {
+  await page.goto("/sessions");
+  const trigger = page.locator('button[aria-haspopup="dialog"]').filter({ hasText: tt("ui.date") });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Tab");
+  await expect(page.locator('button[aria-haspopup="menu"]').filter({ hasText: tt("common.void") })).toBeFocused();
+
+  await page.keyboard.press("Escape");
+
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
+});

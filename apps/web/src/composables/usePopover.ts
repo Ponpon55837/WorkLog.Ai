@@ -1,4 +1,5 @@
 import { nextTick, onBeforeUnmount, ref, watch, type Ref } from "vue";
+import { pushKeyLayer, removeKeyLayer, type KeyLayer } from "./useFocusTrap";
 
 type Align = "start" | "end";
 
@@ -46,15 +47,18 @@ export function usePopover(options: { align?: Ref<Align> | Align; width?: number
     }
   }
 
+  // No element: an open popover answers Esc wherever the target is, unless a layer above holds it.
+  const layer: KeyLayer = { onKeydown: handleKeydown, outside: true };
+
   function listen(active: boolean): void {
     if (active) {
       document.addEventListener("pointerdown", handlePointer, true);
-      document.addEventListener("keydown", handleKeydown);
+      pushKeyLayer(layer);
       window.addEventListener("resize", position);
       window.addEventListener("scroll", position, true);
     } else {
       document.removeEventListener("pointerdown", handlePointer, true);
-      document.removeEventListener("keydown", handleKeydown);
+      removeKeyLayer(layer);
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", position, true);
     }

@@ -10,7 +10,7 @@ const focusableSelector = [
 ].join(",");
 
 /** `outside`: also takes keys whose target is not in the layer on top. A layer without an element contains no target. */
-type KeyLayer = { element?: HTMLElement; onKeydown: (event: KeyboardEvent) => void; outside: boolean };
+export type KeyLayer = { element?: HTMLElement; onKeydown: (event: KeyboardEvent) => void; outside: boolean };
 
 let scrollLocks = 0;
 /** Open layers, the latest last: it covers the others. */
@@ -31,11 +31,11 @@ function dispatchKeydown(event: KeyboardEvent): void {
   layer?.onKeydown(event);
 }
 
-function pushKeyLayer(layer: KeyLayer): void {
+export function pushKeyLayer(layer: KeyLayer): void {
   if (layers.push(layer) === 1) document.addEventListener("keydown", dispatchKeydown);
 }
 
-function removeKeyLayer(layer: KeyLayer | null): void {
+export function removeKeyLayer(layer: KeyLayer | null): void {
   const index = layer ? layers.indexOf(layer) : -1;
   if (index < 0) return;
   layers.splice(index, 1);
