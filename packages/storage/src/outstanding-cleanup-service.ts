@@ -39,6 +39,7 @@ import {
 } from "@work-intelligence/core";
 import { CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT, CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { advancedAtSql } from "./version-rank.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { createPageInfo } from "./pagination.js";
 import { throughIndex } from "./database-schema.js";
@@ -859,7 +860,8 @@ export class OutstandingCleanupService {
         (id, proposal_id, project_id, session_id, session_updated_at, session_fingerprint, session_completed_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`);
       const updateItem = this.db.prepare(
-        "UPDATE outstanding_items SET status = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
+        `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")}
+         WHERE id = ? AND status = 'pending'`,
       );
       const insertEvent = this.db.prepare(`INSERT INTO outstanding_item_events
         (id, item_id, project_id, from_status, to_status, source, actor_session_id, created_at, cleanup_request_id, cleanup_proposal_id)
@@ -895,7 +897,7 @@ export class OutstandingCleanupService {
             source.completed_at,
           );
         }
-        if (Number(updateItem.run(targetStatus, at, proposal.itemId).changes) !== 1)
+        if (Number(updateItem.run({ now: at }, targetStatus, proposal.itemId).changes) !== 1)
           throw new Error("Cleanup item changed during submission");
         insertEvent.run(randomUUID(), proposal.itemId, current.project_id, targetStatus, at, current.id, proposalId);
       }

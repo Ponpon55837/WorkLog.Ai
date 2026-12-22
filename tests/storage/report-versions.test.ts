@@ -695,7 +695,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
   });
 
   // Gate B13 (stated limit of the format-1 conversion).
-  it("imports a 1.7 file again after its legacy-open request was retried, reporting one content conflict (stated limit)", () => {
+  it("imports a 1.7 file again after its legacy-open request was retried, keeping the retried row without a conflict", () => {
     const root = join(workspace(), "p");
     const a = machine(root);
     clock(T0);
@@ -717,8 +717,8 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     const again = b.store.importProjectData({ bundle });
     expect(again.outcome).toBe("project_data_imported");
     if (again.outcome !== "project_data_imported") throw new Error("Expected an import.");
-    expect(again.conflicts.report_synthesis_requests).toBe(1);
-    expect(JSON.stringify(again)).toContain("content");
+    expect(again.conflicts.report_synthesis_requests).toBe(0);
+    expect(b.store.getReportSynthesisRequest(open)).toMatchObject({ request: { status: "cancelled" } });
     expect(JSON.stringify(b.db.prepare("SELECT * FROM report_synthesis_requests WHERE id = ?").get(open))).toBe(before);
   });
 

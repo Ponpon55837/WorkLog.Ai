@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { advancedAtSql } from "./version-rank.js";
+import { advancedAtSql, rankSql } from "./version-rank.js";
 import type {
   AgentReviewLaterSession,
   FinalizeSessionInput,
@@ -579,7 +579,7 @@ function revertConfirmation(
         .prepare("SELECT 1 AS found FROM sessions WHERE id = ? AND project_id = ?")
         .get(before.lastConfirmedSessionId, projectId)
     : undefined;
-  const next: KnowledgeRecord = { ...current, updatedAt };
+  const next: KnowledgeRecord = { ...current };
   delete next.lastConfirmedAt;
   delete next.lastConfirmedSessionId;
   // A Session's confirmation comes back only with its Session: its time alone would read as a manual confirmation.
@@ -590,20 +590,23 @@ function revertConfirmation(
   if (!current.review && before.review) next.review = before.review;
   const conventionWithdrawn =
     !current.review && next.review !== undefined && withdrawConvention(next, "needs_review", "system", updatedAt);
-  db.prepare(
-    `UPDATE knowledge SET updated_at = ?, last_confirmed_at = ?, last_confirmed_session_id = ?, review_json = ?,
-       convention_confirmed_at = ?, convention_withdrawal_json = ?
-     WHERE id = ? AND project_id = ?`,
-  ).run(
-    updatedAt,
-    next.lastConfirmedAt ?? null,
-    next.lastConfirmedSessionId ?? null,
-    next.review ? JSON.stringify(next.review) : null,
-    next.conventionConfirmedAt ?? null,
-    next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
-    current.id,
-    projectId,
-  );
+  const written = db
+    .prepare(
+      `UPDATE knowledge SET updated_at = ${advancedAtSql("knowledge", "@now")}, last_confirmed_at = ?,
+         last_confirmed_session_id = ?, review_json = ?, convention_confirmed_at = ?, convention_withdrawal_json = ?
+       WHERE id = ? AND project_id = ? RETURNING updated_at`,
+    )
+    .get(
+      { now: updatedAt },
+      next.lastConfirmedAt ?? null,
+      next.lastConfirmedSessionId ?? null,
+      next.review ? JSON.stringify(next.review) : null,
+      next.conventionConfirmedAt ?? null,
+      next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
+      current.id,
+      projectId,
+    ) as { updated_at: string };
+  next.updatedAt = written.updated_at;
   db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
   insertKnowledgeAuditRow(db, {
     knowledge: next,
@@ -734,20 +737,27 @@ export class KnowledgeService {
         delete after.review;
       }
       const conventionWithdrawn = reviewMoves && withdrawConvention(after, "needs_review", "system", completedAt);
-      this.db
+      // A change another machine must see needs a higher rank; a confirmation time past the old rank gives it one.
+      const changed = confirmationMoves || reviewClears || reviewMoves;
+      const written = this.db
         .prepare(
-          `UPDATE knowledge SET last_confirmed_at = ?, last_confirmed_session_id = ?, review_json = ?,
+          `UPDATE knowledge SET updated_at = CASE
+               WHEN @changed AND NOT COALESCE(@confirmedAt > ${rankSql("knowledge")}, 0)
+               THEN ${advancedAtSql("knowledge", "@now")} ELSE updated_at END,
+             last_confirmed_at = ?, last_confirmed_session_id = ?, review_json = ?,
              convention_confirmed_at = ?, convention_withdrawal_json = ?
-           WHERE id = ?`,
+           WHERE id = ? RETURNING updated_at`,
         )
-        .run(
+        .get(
+          { now: nowIso(), changed: changed ? 1 : 0, confirmedAt: after.lastConfirmedAt ?? null },
           after.lastConfirmedAt ?? null,
           after.lastConfirmedSessionId ?? null,
           after.review ? JSON.stringify(after.review) : null,
           after.conventionConfirmedAt ?? null,
           after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
           id,
-        );
+        ) as { updated_at: string };
+      after.updatedAt = written.updated_at;
       const auditId = this.insertKnowledgeAudit({
         knowledge: after,
         before,
@@ -1350,7 +1360,7 @@ export class KnowledgeService {
         const action: KnowledgeAuditAction =
           current.status !== next.status ? (next.status === "archived" ? "archived" : "restored") : "updated";
 
-        this.db
+        const written = this.db
           .prepare(
             `UPDATE knowledge
            SET kind = @kind,
@@ -1359,16 +1369,16 @@ export class KnowledgeService {
                tags_json = @tags,
                references_json = @references,
                status = @status,
-               updated_at = @updatedAt,
+               updated_at = ${advancedAtSql("knowledge", "@updatedAt")},
                applies_to_json = @appliesTo,
                last_confirmed_at = @lastConfirmedAt,
                last_confirmed_session_id = @lastConfirmedSessionId,
                review_json = @review,
                convention_confirmed_at = @conventionConfirmedAt,
                convention_withdrawal_json = @conventionWithdrawal
-           WHERE id = @id AND project_id = @projectId`,
+           WHERE id = @id AND project_id = @projectId RETURNING updated_at`,
           )
-          .run({
+          .get({
             id: next.id,
             projectId: next.projectId,
             kind: next.kind,
@@ -1384,7 +1394,8 @@ export class KnowledgeService {
             review: next.review ? JSON.stringify(next.review) : null,
             conventionConfirmedAt: next.conventionConfirmedAt ?? null,
             conventionWithdrawal: next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
-          });
+          }) as { updated_at: string };
+        next.updatedAt = written.updated_at;
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
         const auditId = this.insertKnowledgeAudit({
           knowledge: next,

@@ -30,6 +30,7 @@ import type {
 import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { advancedAtSql } from "./version-rank.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
@@ -690,10 +691,11 @@ export class MetadataBackfillService {
       this.db
         .prepare(
           `UPDATE metadata_backfill_requests
-         SET status = 'cancelled', failure_reason = ?, completed_at = NULL
+         SET status = 'cancelled', failure_reason = ?,
+           completed_at = ${advancedAtSql("metadata_backfill_requests", "@now")}
          WHERE id = ? AND status IN ('pending', 'processing')`,
         )
-        .run("使用者取消這次 metadata 回補；Session 原有資料保留。", requestId),
+        .run({ now: nowIso() }, "使用者取消這次 metadata 回補；Session 原有資料保留。", requestId),
     );
     const nextRow = this.db
       .prepare(

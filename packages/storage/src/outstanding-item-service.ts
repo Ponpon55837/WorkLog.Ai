@@ -43,6 +43,7 @@ import {
   spansOverlap,
   type RelatedPendingCandidate,
 } from "./outstanding-item-relevance.js";
+import { advancedAtSql } from "./version-rank.js";
 import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
 import { openFirst, pairRewordedItems, pairSameWords } from "./outstanding-item-matching.js";
 import { normalizePath, parseQueryWords } from "./search-text.js";
@@ -702,15 +703,16 @@ export class OutstandingItemService {
         expectedStatus === undefined ? [] : rows.filter((row) => row.status !== expectedStatus).map((row) => row.id);
       if (conflicts.length) return { outcome: "rejected", reason: "status_conflict", invalidItemIds: conflicts };
       const updatedAt = nowIso();
-      const update = this.db.prepare("UPDATE outstanding_items SET status = ?, updated_at = ? WHERE id = ?");
+      const update = this.db.prepare(
+        `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ?`,
+      );
       const updatedItemIds: string[] = [];
       for (const id of itemIds) {
         const row = byId.get(id)!;
         if (row.status === status) continue;
-        update.run(status, updatedAt, id);
+        update.run({ now: updatedAt }, status, id);
         appendEvent(this.db, id, row.project_id, row.status, status, "web", undefined, updatedAt);
         row.status = status;
-        row.updated_at = updatedAt;
         updatedItemIds.push(id);
       }
       // Re-read so closedBy reflects the events just appended.
@@ -757,8 +759,10 @@ export class OutstandingItemService {
       if (!duplicate) {
         const updatedAt = nowIso();
         this.db
-          .prepare("UPDATE outstanding_items SET status = ?, updated_at = ? WHERE id = ?")
-          .run(status, updatedAt, itemId);
+          .prepare(
+            `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ?`,
+          )
+          .run({ now: updatedAt }, status, itemId);
         appendEvent(this.db, itemId, row.project_id, row.status, status, source, undefined, updatedAt);
       }
       const updated = this.getRow(itemId);
@@ -804,9 +808,12 @@ export class OutstandingItemService {
             ).map((row) => row.item_id),
           )
         : new Set<string>();
-    const updatePosition = this.db.prepare("UPDATE outstanding_items SET position = ?, updated_at = ? WHERE id = ?");
+    // The events keep the business time; the row's version only moves forward.
+    const updatePosition = this.db.prepare(
+      `UPDATE outstanding_items SET position = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ?`,
+    );
     const updateReworded = this.db.prepare(
-      "UPDATE outstanding_items SET text = ?, position = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
+      `UPDATE outstanding_items SET text = ?, position = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? AND status = 'pending'`,
     );
     const insert = this.db.prepare(
       `INSERT INTO outstanding_items
@@ -817,15 +824,17 @@ export class OutstandingItemService {
     const retained = new Set<string>();
     const unmatched: Array<{ index: number; text: string }> = [];
     // Hiding is not rewording: the row keeps its id and its status whatever that is, and takes the stored text.
-    const hide = this.db.prepare("UPDATE outstanding_items SET text = ? WHERE id = ?");
+    const hide = this.db.prepare(
+      `UPDATE outstanding_items SET text = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ?`,
+    );
     const pairs = pairSameWords(asSent, existing, openFirst);
     asSent.forEach((text, position) => {
       const previous = pairs[position];
       if (previous) {
         retained.add(previous.id);
         summary.retained += 1;
-        if (previous.position !== position) updatePosition.run(position, updatedAt, previous.id);
-        if (nextSteps[position] !== text) hide.run(nextSteps[position]!, previous.id);
+        if (previous.position !== position) updatePosition.run({ now: updatedAt }, position, previous.id);
+        if (nextSteps[position] !== text) hide.run({ now: updatedAt }, nextSteps[position]!, previous.id);
         return;
       }
       unmatched.push({ index: position, text });
@@ -836,7 +845,7 @@ export class OutstandingItemService {
     const paired = new Set<number>();
     for (const pair of pairRewordedItems(rewordCandidates, unmatched)) {
       const text = nextSteps[pair.index]!;
-      updateReworded.run(text, pair.index, updatedAt, pair.id);
+      updateReworded.run({ now: updatedAt }, text, pair.index, pair.id);
       retained.add(pair.id);
       paired.add(pair.index);
       summary.reworded += 1;
@@ -849,11 +858,11 @@ export class OutstandingItemService {
       summary.created += 1;
     }
     const markNotNeeded = this.db.prepare(
-      "UPDATE outstanding_items SET status = 'not_needed', updated_at = ? WHERE id = ? AND status = 'pending'",
+      `UPDATE outstanding_items SET status = 'not_needed', updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? AND status = 'pending'`,
     );
     for (const row of existing) {
       if (retained.has(row.id) || heldIds.has(row.id) || row.status !== "pending") continue;
-      markNotNeeded.run(updatedAt, row.id);
+      markNotNeeded.run({ now: updatedAt }, row.id);
       appendEvent(this.db, row.id, projectId, "pending", "not_needed", source, actorSessionId, updatedAt);
       summary.closed += 1;
     }
@@ -1173,7 +1182,7 @@ export class OutstandingItemService {
       )
       .all(projectId, ...laterParams, ...requestedIds) as Array<{ id: string }>;
     const update = this.db.prepare(
-      `UPDATE outstanding_items SET status = ?, updated_at = ?
+      `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")}
        WHERE id = ? AND status = 'pending' AND project_id = ?
          AND EXISTS (
            SELECT 1 FROM sessions s
@@ -1183,7 +1192,7 @@ export class OutstandingItemService {
          )`,
     );
     for (const { id } of pending) {
-      update.run(status, updatedAt, id, projectId);
+      update.run({ now: updatedAt }, status, id, projectId);
       appendEvent(this.db, id, projectId, "pending", status, "agent", actorSessionId, updatedAt);
     }
     const resolvedIds = pending.map(({ id }) => id);

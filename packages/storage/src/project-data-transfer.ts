@@ -3163,7 +3163,7 @@ function completeRequestsOfSummaries(db: DatabaseSync, summaryIds: readonly stri
   db.prepare(
     `UPDATE report_synthesis_requests
      SET status = 'completed', failure_reason = NULL,
-       completed_at = COALESCE(completed_at,
+       completed_at = COALESCE(CASE WHEN status <> 'cancelled' THEN completed_at END,
          (SELECT MIN(s.created_at) FROM report_summaries s WHERE s.request_id = report_synthesis_requests.id))
      WHERE status <> 'completed'
        AND id IN (SELECT request_id FROM report_summaries WHERE id IN (SELECT value FROM json_each(?)))`,

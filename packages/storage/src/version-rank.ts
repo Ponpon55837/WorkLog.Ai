@@ -47,6 +47,15 @@ export function versionRank(table: ProjectDataTable, row: ProjectDataRow): numbe
   return latest;
 }
 
+/** `rank(row)` as SQL, read from the row as it was; '' when none of its time columns is set. */
+export function rankSql(table: ProjectDataTable): string {
+  const fields = VERSION_TIME_FIELDS[table];
+  if (!fields) throw new Error(`${table} has no version time columns.`);
+  const columns = fields.map((field) => `COALESCE(${field}, '')`);
+  // A one-argument MAX is the aggregate function.
+  return columns.length > 1 ? `MAX(${columns.join(", ")})` : columns[0]!;
+}
+
 /**
  * The value `max(now, rank(row) + 1 ms)` as SQL for a `SET` of an `UPDATE <table>`: it reads the row as it was, so a
  * write that changes portable columns ranks above the row it replaced, in the same statement, O(1) per row. `now` is
@@ -54,10 +63,6 @@ export function versionRank(table: ProjectDataTable, row: ProjectDataRow): numbe
  * (`abs` of the minimum integer overflows) instead of storing NULL or an unreadable time.
  */
 export function advancedAtSql(table: ProjectDataTable, now = "?1"): string {
-  const fields = VERSION_TIME_FIELDS[table];
-  if (!fields) throw new Error(`${table} has no version time columns.`);
-  const columns = fields.map((field) => `COALESCE(${field}, '')`);
-  // A one-argument MAX is the aggregate function.
-  const rank = columns.length > 1 ? `MAX(${columns.join(", ")})` : columns[0]!;
+  const rank = rankSql(table);
   return `(SELECT CASE WHEN ${now} > r THEN ${now} ELSE COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', r, '+0.001 seconds'), abs(-9223372036854775808)) END FROM (SELECT ${rank} AS r))`;
 }

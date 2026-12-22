@@ -48,6 +48,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
@@ -871,11 +872,12 @@ export class ReportSynthesisService {
       const superseded = this.db
         .prepare(
           `UPDATE report_synthesis_requests
-           SET status = 'cancelled', failure_reason = ?
+           SET status = 'cancelled', failure_reason = ?,
+             completed_at = ${advancedAtSql("report_synthesis_requests", "@now")}
            WHERE id = ? AND status IN ('failed', 'cancelled')
              AND NOT EXISTS (SELECT 1 FROM report_synthesis_requests WHERE idempotency_key = ?)`,
         )
-        .run(`Superseded by retry request ${nextId}.`, row.id, retryKey);
+        .run({ now: nowIso() }, `Superseded by retry request ${nextId}.`, row.id, retryKey);
       if (Number(superseded.changes) === 0) {
         const earlier = this.readRequestByKey(retryKey);
         if (
@@ -956,10 +958,11 @@ export class ReportSynthesisService {
       this.db
         .prepare(
           `UPDATE report_synthesis_requests
-         SET status = 'cancelled', failure_reason = ?, completed_at = NULL
+         SET status = 'cancelled', failure_reason = ?,
+           completed_at = ${advancedAtSql("report_synthesis_requests", "@now")}
          WHERE id = ? AND status IN ('pending', 'processing')`,
         )
-        .run("使用者取消這次報告提煉；既有摘要與歷史版本保留。", requestId),
+        .run({ now: nowIso() }, "使用者取消這次報告提煉；既有摘要與歷史版本保留。", requestId),
     );
     const nextRow = this.db
       .prepare(
