@@ -81,18 +81,23 @@ function setup() {
 
 type Fixture = ReturnType<typeof setup>;
 
+/** Why a write has no idempotent resend: sent again it is one more write, and it advances. */
+const UNKEYED = "no idempotency key, so the second call is one more write";
+
 /**
  * Runs `write` and holds it to the invariant: a row whose portable columns changed ranks above what it replaced,
  * and the tables the write is for did change. `sameInstant` keeps the clock still, so that only a version that
- * moves forward from the row's own passes; the other writes take the clock's time, a minute later. A `replay`
- * write is one a caller may send again: a minute later it leaves every ranked row as it was.
+ * moves forward from the row's own passes; the other writes take the clock's time, a minute later.
+ *
+ * The same call is then sent again a minute later. It must leave every portable column as it was, whether it is
+ * answered as a duplicate or refused; `writesAgain` names why a write has no such resend, and is checked too.
  */
 function step(
   fixture: Fixture,
   name: string,
   tables: ProjectDataTable[],
   write: () => unknown,
-  { sameInstant = false, replay = false } = {},
+  { sameInstant = false, writesAgain }: { sameInstant?: boolean; writesAgain?: string } = {},
 ) {
   if (!sameInstant) tick();
   const before = snapshotRanked(fixture.db);
@@ -103,11 +108,21 @@ function step(
     violations: [],
     missing: [],
   });
-  if (!replay) return;
   const written = snapshotRanked(fixture.db);
   tick();
-  write();
-  expect({ name, rows: snapshotRanked(fixture.db) }).toEqual({ name, rows: written });
+  try {
+    write();
+  } catch (error) {
+    // A refused resend fails `expectOutcome`; what matters is the rows.
+    if (!(error instanceof Error)) throw error;
+  }
+  const again = compareRanks(written, snapshotRanked(fixture.db));
+  expect({ name, violations: again.violations }).toEqual({ name, violations: [] });
+  expect({ name, writtenAgain: again.changed.length > 0, writesAgain }).toEqual({
+    name,
+    writtenAgain: writesAgain !== undefined,
+    writesAgain,
+  });
 }
 
 /** A decision, a candidate and a stale Knowledge entry an Agent reviewed, so that each can be overturned. */
@@ -164,6 +179,13 @@ describe("every public write ranks the rows it changes above what they replace",
     const requestId = items.open();
     step(
       fixture,
+      "read review context",
+      ["agent_review_requests"],
+      () => fixture.store.getAgentReviewContext({ requestId }),
+      { writesAgain: "each read re-stamps when the Agent started" },
+    );
+    step(
+      fixture,
       "submit verdicts",
       ["session_decisions", "knowledge_candidates", "knowledge", "agent_review_requests", "agent_review_request_items"],
       () => items.submit(requestId),
@@ -197,23 +219,26 @@ describe("every public write ranks the rows it changes above what they replace",
     const fixture = setup();
     const { store, root } = fixture;
     const same = { sameInstant: true };
+    const unkeyed = { ...same, writesAgain: UNKEYED };
     const id = fixture.record("Orchard rule", ["src/orchard/**"]);
     const update = (input: object) => () =>
       expectOutcome(store.updateKnowledge({ projectRoot: root, knowledgeId: id, ...input }), "knowledge_updated");
-    step(fixture, "edit", ["knowledge"], update({ body: "Edited." }), same);
-    step(fixture, "archive for replay", ["knowledge"], update({ status: "archived" }), same);
-    step(fixture, "restore for replay", ["knowledge"], update({ status: "active" }), same);
-    step(fixture, "confirm", ["knowledge"], update({ confirm: true }), same);
+    step(fixture, "edit", ["knowledge"], update({ body: "Edited." }), unkeyed);
+    step(fixture, "archive for replay", ["knowledge"], update({ status: "archived" }), unkeyed);
+    step(fixture, "restore for replay", ["knowledge"], update({ status: "active" }), unkeyed);
+    step(fixture, "confirm", ["knowledge"], update({ confirm: true }), unkeyed);
     step(fixture, "set convention", [], () =>
       store.setKnowledgeConvention({ projectRoot: root, knowledgeId: id, confirmed: true }),
     );
-    step(fixture, "archive", ["knowledge"], update({ status: "archived" }), same);
-    step(fixture, "restore", ["knowledge"], update({ status: "active" }), same);
+    step(fixture, "archive", ["knowledge"], update({ status: "archived" }), unkeyed);
+    step(fixture, "restore", ["knowledge"], update({ status: "active" }), unkeyed);
     tick();
     step(fixture, "feedback contradicted", ["knowledge"], () =>
-      fixture.finalize([], [], [], { contradictedKnowledgeIds: [id] }),
+      fixture.finalize([], [], [], { idempotencyKey: "contradicted", contradictedKnowledgeIds: [id] }),
     );
-    step(fixture, "feedback applied", ["knowledge"], () => fixture.finalize([], [], [], { appliedKnowledgeIds: [id] }));
+    step(fixture, "feedback applied", ["knowledge"], () =>
+      fixture.finalize([], [], [], { idempotencyKey: "applied", appliedKnowledgeIds: [id] }),
+    );
     step(
       fixture,
       "supersede",
@@ -261,9 +286,17 @@ describe("every public write ranks the rows it changes above what they replace",
     step(fixture, "reword", ["outstanding_items", "sessions"], () =>
       store.updateSessionWorkSummary({
         sessionId,
-        idempotencyKey: fixture.key(),
+        idempotencyKey: "reword",
         mode: "patch",
         workSummary: { nextSteps: ["Prune the pears", "Water the figs", "Mend the fence", "Order two nets"] },
+      }),
+    );
+    step(fixture, "reorder", ["outstanding_items", "sessions"], () =>
+      store.updateSessionWorkSummary({
+        sessionId,
+        idempotencyKey: "reorder",
+        mode: "patch",
+        workSummary: { nextSteps: ["Water the figs", "Prune the pears", "Mend the fence", "Order two nets"] },
       }),
     );
     step(fixture, "void Session", ["sessions"], () =>
@@ -277,14 +310,18 @@ describe("every public write ranks the rows it changes above what they replace",
     const { store, root } = fixture;
     const sessionId = fixture.finalize(["Prune the pears"], ["Keep the nets"]);
     const other = fixture.finalize();
-    step(fixture, "metadata", ["sessions"], () =>
-      store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] }),
+    step(
+      fixture,
+      "metadata",
+      ["sessions"],
+      () => store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] }),
+      { writesAgain: UNKEYED },
     );
     step(fixture, "verification", ["sessions"], () =>
       store.updateSessionVerification(sessionId, { status: "failed", summary: "Fictional." }),
     );
     step(fixture, "summary", ["sessions"], () =>
-      store.updateSessionSummary({ sessionId, idempotencyKey: fixture.key(), summary: "Another summary." }),
+      store.updateSessionSummary({ sessionId, idempotencyKey: "summary", summary: "Another summary." }),
     );
     step(fixture, "title", ["sessions"], () => store.updateSessionTitle({ sessionId, title: "Another title" }));
     step(fixture, "link", ["sessions"], () =>
@@ -295,6 +332,50 @@ describe("every public write ranks the rows it changes above what they replace",
         decisionId: store.getSessionDetail(sessionId)!.decisions![0]!.id,
         projectRoot: root,
         reviewStatus: "confirmed",
+      }),
+    );
+    step(
+      fixture,
+      "git metadata",
+      ["sessions"],
+      () =>
+        store.updateSessionMetadata({
+          sessionId,
+          git: { commitSha: "0123456789abcdef0123456789abcdef01234567", branch: "main" },
+          startedAt: "2029-12-31T23:00:00.000Z",
+          completedAt: "2030-01-01T00:00:30.000Z",
+        }),
+      { writesAgain: UNKEYED },
+    );
+    const link = (linked: boolean) => () =>
+      store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked });
+    step(fixture, "unlink", [], link(false));
+    step(fixture, "relink", [], link(true));
+    const job = (status: "in_progress" | "passed", nextSteps: string[], decisions: string[]) => () =>
+      fixture.finalize(nextSteps, decisions, [], {
+        idempotencyKey: "job",
+        summary: `Job ${status}.`,
+        verification: { status },
+      });
+    job("in_progress", ["Sow the rye", "Turn the soil"], ["Plant in rows", "Water at dawn"])();
+    step(
+      fixture,
+      "finalize in place",
+      ["sessions", "outstanding_items"],
+      job("passed", ["Turn the soil twice"], ["Water at dusk", "Plant in rows"]),
+    );
+    const jobId = job("passed", ["Turn the soil twice"], ["Water at dusk", "Plant in rows"])();
+    step(fixture, "rewrite decisions", ["sessions"], () =>
+      store.updateSessionWorkSummary({
+        sessionId: jobId,
+        idempotencyKey: "decisions",
+        mode: "patch",
+        workSummary: {
+          decisions: [
+            { text: "Water at noon", origin: "agent_autonomous" },
+            { text: "Water at dusk", origin: "agent_autonomous" },
+          ],
+        },
       }),
     );
     const evidence = expectOutcome(
@@ -318,35 +399,76 @@ describe("every public write ranks the rows it changes above what they replace",
     step(fixture, "void diagram", [], () =>
       store.setDiagramVoid({ diagramId: diagram.id, voided: true, reason: "Fictional." }),
     );
-    const save = (content: string) => () => {
+    /** One save as an Agent sends it; calling the result again resends it. */
+    const save = (content: string, idempotencyKey: string) => {
       const read = expectOutcome(
         store.getKnowledgePageContext({ projectRoot: root, slug: "build" }),
         "knowledge_page_context",
       );
-      expectOutcome(
-        store.saveKnowledgePage({
-          projectRoot: root,
-          slug: "build",
-          idempotencyKey: fixture.key(),
-          sections: [{ heading: "Build", content, sourceSessionIds: [sessionId] }],
-          reviewToken: read.reviewToken,
-        }),
-        "knowledge_page_saved",
-      );
+      return () =>
+        expectOutcome(
+          store.saveKnowledgePage({
+            projectRoot: root,
+            slug: "build",
+            idempotencyKey,
+            sections: [{ heading: "Build", content, sourceSessionIds: [sessionId] }],
+            reviewToken: read.reviewToken,
+          }),
+          "knowledge_page_saved",
+        );
     };
-    step(fixture, "request page", [], () =>
-      expectOutcome(
-        store.requestKnowledgePageUpdate({
-          projectRoot: root,
-          slug: "build",
-          title: "Build",
-          question: "How is the orchard built?",
-        }),
-        "knowledge_page_update_requested",
-      ),
+    step(
+      fixture,
+      "request page",
+      [],
+      () =>
+        expectOutcome(
+          store.requestKnowledgePageUpdate({
+            projectRoot: root,
+            slug: "build",
+            title: "Build",
+            question: "How is the orchard built?",
+          }),
+          "knowledge_page_update_requested",
+        ),
+      { writesAgain: "each request is a new request on the page" },
     );
-    step(fixture, "save page", ["knowledge_pages"], save("First."));
-    step(fixture, "save page again", ["knowledge_pages"], save("Second."));
+    step(fixture, "save page", ["knowledge_pages"], save("First.", "page-1"));
+    step(fixture, "save page again", ["knowledge_pages"], save("Second.", "page-2"));
+    const patch = () => {
+      const read = expectOutcome(
+        store.getKnowledgePageContext({ projectRoot: root, slug: "build" }),
+        "knowledge_page_context",
+      );
+      return () =>
+        expectOutcome(
+          store.saveKnowledgePage({
+            projectRoot: root,
+            slug: "build",
+            idempotencyKey: "page-section",
+            upsertSections: [{ heading: "Harvest", content: "In autumn.", sourceSessionIds: [sessionId] }],
+            reviewToken: read.reviewToken,
+          }),
+          "knowledge_page_saved",
+        );
+    };
+    step(fixture, "save page section", ["knowledge_pages"], patch());
+    step(
+      fixture,
+      "request page again",
+      ["knowledge_pages"],
+      () =>
+        expectOutcome(
+          store.requestKnowledgePageUpdate({
+            projectRoot: root,
+            slug: "build",
+            title: "Build",
+            question: "How is the orchard built now?",
+          }),
+          "knowledge_page_update_requested",
+        ),
+      { writesAgain: "each request is a new request on the page" },
+    );
   });
 
   it("requests: report and backfill cancellation and retry", () => {
@@ -393,20 +515,21 @@ describe("the remaining public writes", () => {
     const sessionId = fixture.finalize([], ["Use the shared crate cache"]);
     const open = () => expectOutcome(store.requestKnowledgeCandidates(root), "knowledge_candidate_request").request.id;
     const first = open();
-    step(
-      fixture,
-      "cancel candidate request",
-      ["knowledge_candidate_requests"],
-      () => store.cancelKnowledgeCandidateRequest(first),
-      { replay: true },
+    step(fixture, "cancel candidate request", ["knowledge_candidate_requests"], () =>
+      store.cancelKnowledgeCandidateRequest(first),
     );
     const second = open();
-    step(fixture, "read candidate context", ["knowledge_candidate_requests"], () =>
-      store.getKnowledgeCandidateContext({ requestId: second }),
+    step(
+      fixture,
+      "read candidate context",
+      ["knowledge_candidate_requests"],
+      () => store.getKnowledgeCandidateContext({ requestId: second }),
+      { writesAgain: "each read re-stamps when the Agent started" },
     );
     let candidateId = "";
+    let rejectedId = "";
     step(fixture, "submit candidates", ["knowledge_candidate_requests"], () => {
-      candidateId = expectOutcome(
+      const submitted = expectOutcome(
         store.submitKnowledgeCandidates({
           requestId: second,
           candidates: [
@@ -417,17 +540,24 @@ describe("the remaining public writes", () => {
               body: "Fictional body.",
               rationale: "The handoff describes the failure.",
             },
+            {
+              sourceSessionId: sessionId,
+              kind: "gotcha",
+              title: "The nets tear in wind",
+              body: "Another fictional body.",
+              rationale: "The handoff describes the damage.",
+            },
           ],
         }),
         "knowledge_candidates_submitted",
-      ).candidates[0]!.id;
+      );
+      [candidateId, rejectedId] = submitted.candidates.map((candidate) => candidate.id) as [string, string];
     });
-    step(
-      fixture,
-      "accept candidate",
-      ["knowledge_candidates"],
-      () => store.decideKnowledgeCandidate({ candidateId, decision: "accept" }),
-      { replay: true },
+    step(fixture, "accept candidate", ["knowledge_candidates"], () =>
+      store.decideKnowledgeCandidate({ candidateId, decision: "accept" }),
+    );
+    step(fixture, "reject candidate", ["knowledge_candidates"], () =>
+      store.decideKnowledgeCandidate({ candidateId: rejectedId, decision: "reject" }),
     );
   });
 
@@ -450,11 +580,16 @@ describe("the remaining public writes", () => {
       }),
       "knowledge_page_saved",
     );
-    step(fixture, "edit page", ["knowledge_pages"], () =>
-      store.updateKnowledgePage({
-        pageId: saved.page.id,
-        sections: [{ heading: "Build", content: "Edited by hand.", sourceSessionIds: [sessionId] }],
-      }),
+    step(
+      fixture,
+      "edit page",
+      ["knowledge_pages"],
+      () =>
+        store.updateKnowledgePage({
+          pageId: saved.page.id,
+          sections: [{ heading: "Build", content: "Edited by hand.", sourceSessionIds: [sessionId] }],
+        }),
+      { writesAgain: UNKEYED },
     );
     const later = fixture.finalize();
     step(fixture, "mark page checked", [], () =>
@@ -468,19 +603,20 @@ describe("the remaining public writes", () => {
       const suppressed = store.getAttention({ projectId, kind: "decision", view: "suppressed" });
       return result.items[0] ?? expectOutcome(suppressed, "attention").items[0]!;
     };
-    const prefer = (action: "hide" | "restore") => () => {
+    const prefer = (action: "hide" | "restore") => {
       const current = item();
-      store.updateAttentionPreference({
+      const intent = {
         projectId,
         kind: current.kind,
         sourceId: current.sourceId,
         sourceRevision: current.sourceRevision,
         expectedRevision: current.preference!.revision,
         action,
-      });
+      };
+      return () => store.updateAttentionPreference(intent);
     };
     step(fixture, "hide pointer", [], prefer("hide"));
-    step(fixture, "restore pointer", ["attention_preferences"], prefer("restore"), { sameInstant: false });
+    step(fixture, "restore pointer", ["attention_preferences"], prefer("restore"));
   });
 
   it("backfill read and apply, report read and save", () => {
@@ -492,14 +628,21 @@ describe("the remaining public writes", () => {
     step(fixture, "read backfill", ["metadata_backfill_requests"], () =>
       store.getMetadataBackfillContext({ requestId: backfill }),
     );
-    step(fixture, "apply backfill", ["sessions"], () =>
-      expectOutcome(
-        store.applyMetadataBackfill({
-          requestId: backfill,
-          updates: [{ sessionId, changedFiles: ["src/a.ts"], verification: { status: "passed", summary: "Checked." } }],
-        }),
-        "backfill_applied",
-      ),
+    step(
+      fixture,
+      "apply backfill",
+      ["sessions"],
+      () =>
+        expectOutcome(
+          store.applyMetadataBackfill({
+            requestId: backfill,
+            updates: [
+              { sessionId, changedFiles: ["src/a.ts"], verification: { status: "passed", summary: "Checked." } },
+            ],
+          }),
+          "backfill_applied",
+        ),
+      { writesAgain: UNKEYED },
     );
     const report = expectOutcome(
       store.createReportSynthesisRequest({ period: "day", date: "2030-01-01", projectId, idempotencyKey: "report" }),
@@ -538,31 +681,20 @@ describe("the remaining public writes", () => {
         "outstanding_cleanup_request_created",
       ).request.id;
     const first = create();
-    step(
-      fixture,
-      "cancel cleanup",
-      ["outstanding_cleanup_requests"],
-      () => store.cancelOutstandingCleanupRequest(first),
-      {
-        replay: true,
-      },
+    step(fixture, "cancel cleanup", ["outstanding_cleanup_requests"], () =>
+      store.cancelOutstandingCleanupRequest(first),
     );
     const second = create();
-    step(
-      fixture,
-      "submit cleanup",
-      ["outstanding_items", "outstanding_cleanup_requests"],
-      () =>
-        expectOutcome(
-          store.submitOutstandingCleanupProposals({
-            requestId: second,
-            idempotencyKey: "cleanup-result",
-            examinedItemIds: [items[0]!.id],
-            proposals: [{ itemId: items[0]!.id, status: "acknowledged", reason: "Fictional.", evidenceSessionIds: [] }],
-          }),
-          "outstanding_cleanup_proposals_submitted",
-        ),
-      { replay: true },
+    step(fixture, "submit cleanup", ["outstanding_items", "outstanding_cleanup_requests"], () =>
+      expectOutcome(
+        store.submitOutstandingCleanupProposals({
+          requestId: second,
+          idempotencyKey: "cleanup-result",
+          examinedItemIds: [items[0]!.id],
+          proposals: [{ itemId: items[0]!.id, status: "acknowledged", reason: "Fictional.", evidenceSessionIds: [] }],
+        }),
+        "outstanding_cleanup_proposals_submitted",
+      ),
     );
   });
 });
