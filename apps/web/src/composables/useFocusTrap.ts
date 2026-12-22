@@ -9,11 +9,36 @@ const focusableSelector = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
+type Trap = { element: HTMLElement; onKeydown: (event: KeyboardEvent) => void; modal: boolean };
+
 let scrollLocks = 0;
+/** Open traps, the latest last: it covers the others, so only it answers keys. */
+const traps: Trap[] = [];
 
 function lockScroll(lock: boolean): void {
   scrollLocks = Math.max(0, scrollLocks + (lock ? 1 : -1));
   document.body.classList.toggle("modal-open", scrollLocks > 0);
+}
+
+/**
+ * Listens on the document because a control that is disabled or removed while focused drops focus to the body, outside
+ * every container. Those keys belong to the topmost modal; a non-modal panel only ever takes keys from inside it.
+ */
+function dispatchKeydown(event: KeyboardEvent): void {
+  const top = traps.at(-1);
+  const trap = top?.element.contains(event.target as Node)
+    ? top
+    : event.target === document.body
+      ? [...traps].reverse().find((item) => item.modal)
+      : undefined;
+  trap?.onKeydown(event);
+}
+
+function removeTrap(trap: Trap | null): void {
+  const index = trap ? traps.indexOf(trap) : -1;
+  if (index < 0) return;
+  traps.splice(index, 1);
+  if (traps.length === 0) document.removeEventListener("keydown", dispatchKeydown);
 }
 
 export function useFocusTrap(
@@ -23,6 +48,7 @@ export function useFocusTrap(
 ): void {
   let previousFocus: HTMLElement | null = null;
   let locked = false;
+  let trap: Trap | null = null;
 
   function focusables(): HTMLElement[] {
     return Array.from(container.value?.querySelectorAll<HTMLElement>(focusableSelector) ?? []).filter(
@@ -46,10 +72,13 @@ export function useFocusTrap(
       event.preventDefault();
       return;
     }
-    if (event.shiftKey && document.activeElement === first) {
+    const current = document.activeElement;
+    // A control disabled a moment ago can still hold focus, and Tab would walk from it past the container's end.
+    const outside = !current || !container.value?.contains(current) || current.matches(":disabled");
+    if (event.shiftKey && (outside || current === first || current === container.value)) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
+    } else if (!event.shiftKey && (outside || current === last)) {
       event.preventDefault();
       first.focus();
     }
@@ -68,13 +97,18 @@ export function useFocusTrap(
     setLocked(true);
     await nextTick();
     const element = container.value;
-    element?.addEventListener("keydown", handleKeydown);
-    const autofocus = element?.querySelector<HTMLElement>("[autofocus]");
-    (autofocus ?? focusables()[0] ?? element)?.focus();
+    // Closed again before it rendered: there is nothing to trap.
+    if (!active.value || !element) return;
+    removeTrap(trap);
+    trap = { element, onKeydown: handleKeydown, modal: options.trapTab !== false };
+    if (traps.push(trap) === 1) document.addEventListener("keydown", dispatchKeydown);
+    const autofocus = element.querySelector<HTMLElement>("[autofocus]");
+    (autofocus ?? focusables()[0] ?? element).focus();
   }
 
   function deactivate(): void {
-    container.value?.removeEventListener("keydown", handleKeydown);
+    removeTrap(trap);
+    trap = null;
     setLocked(false);
     if (previousFocus?.isConnected) {
       previousFocus.focus();

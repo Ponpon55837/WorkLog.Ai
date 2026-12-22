@@ -72,7 +72,7 @@ Location: `apps/web/src/components/ui/` (generic, `Ui*`), `components/layout/` (
 | `UiConfirmHost` / `confirmAction(options)` | Promise<boolean>; `title`, `message`, `confirmLabel`, `cancelLabel`, `danger`. Cancel is focused by default. |
 | `CommandPalette` (domain) | `v-model:open`. Pages, Sessions and Knowledge search via existing APIs. |
 
-All overlays use `useFocusTrap` (focus in, Tab trapped, Esc closes, scroll lock, focus restored). Popovers use `usePopover` (teleported, fixed-positioned, never clipped by a Box).
+All overlays use `useFocusTrap` (focus in, Tab trapped, Esc closes, scroll lock, focus restored). It listens on the document and only the topmost overlay answers; a modal also answers keys from `body`, where focus lands when the focused control is disabled or removed, so a dialog needs no focus workaround for Esc or Tab. A `modal=false` panel only takes keys from inside itself. Popovers use `usePopover` (teleported, fixed-positioned, never clipped by a Box).
 
 ## Domain components
 

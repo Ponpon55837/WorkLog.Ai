@@ -24,7 +24,6 @@ const following = ref(false);
 const saving = ref(false);
 const pickingFolder = ref(false);
 const error = ref("");
-const content = ref<HTMLElement | null>(null);
 /** Moves on when the dialog closes or turns to another project, so a folder picked before that is dropped. */
 let dialogSession = 0;
 
@@ -42,16 +41,14 @@ function close(): void {
 }
 
 /**
- * A control that is disabled or removed while a task runs drops focus to the page, out of reach of the dialog's Esc and
- * Tab handling; focus goes back to it, or to the dialog's content when it is gone.
+ * A control disabled while its task runs drops focus to the page. The focus trap keeps Esc and Tab working; this puts
+ * focus back on the control the user was on.
  */
 async function keepingFocus(task: () => Promise<void>): Promise<void> {
   const origin = typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null);
   await task();
   await nextTick();
-  if (!origin || !content.value || content.value.contains(document.activeElement)) return;
-  if (origin.isConnected && !origin.matches(":disabled")) origin.focus();
-  else content.value.focus();
+  if (origin?.isConnected && document.activeElement === document.body && !origin.matches(":disabled")) origin.focus();
 }
 
 async function save(change: ProjectGitSourceChange): Promise<void> {
@@ -112,7 +109,7 @@ watch(
     :busy="saving"
     @close="close"
   >
-    <div v-if="source" ref="content" class="git-source" tabindex="-1">
+    <div v-if="source" class="git-source">
       <UiFlash v-if="error" tone="danger">{{ error }}</UiFlash>
       <div class="git-source__status" data-testid="git-source-status">
         <p :class="{ 'git-source__invalid': source.state === 'invalid' }">{{ projectGitSourceText(source) }}</p>
@@ -175,10 +172,6 @@ watch(
 .git-source__form {
   display: grid;
   gap: var(--space-4);
-}
-
-.git-source:focus:not(:focus-visible) {
-  outline: none;
 }
 
 .git-source__status {

@@ -257,3 +257,73 @@ test("a project removed while its dialog is open does not reopen it when it come
   await expect(await rowOf(page, names.own)).toBeVisible();
   await expect(dialog).toBeHidden();
 });
+
+/** Tab from wherever focus is left must land in the dialog, not on the page behind it. */
+async function expectTabStaysIn(page: Page, dialog: Locator): Promise<void> {
+  for (const key of ["Tab", "Shift+Tab"]) {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press(key);
+    expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  }
+}
+
+test("@cross-browser keys stay with the dialog while the folder picker is open", async ({ page }) => {
+  const release = await holdFolderPicker(page);
+  await page.goto("/projects");
+  const { button, dialog } = await openGitSource(page, names.own);
+  const choose = dialog.getByRole("button", { name: tt("projects.chooseFolder") });
+  await choose.focus();
+  await page.keyboard.press("Enter");
+  await expect(choose).toBeDisabled();
+
+  await page.keyboard.press("Tab");
+  expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  await expectTabStaysIn(page, dialog);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Escape");
+
+  await expect(dialog).toBeHidden();
+  await expect(button).toBeFocused();
+  release();
+});
+
+test("@cross-browser a slow save cannot be closed and keeps Tab in the dialog", async ({ page }) => {
+  const release = await hold(page, "**/git-source", (route) => route.abort());
+  await page.goto("/projects");
+  const { dialog } = await openGitSource(page, names.own);
+  const follow = dialog.getByRole("checkbox", { name: tt("projects.gitFollowWorktrees") });
+  await follow.focus();
+  await page.keyboard.press("Space");
+  await expect(follow).toBeDisabled();
+
+  await page.keyboard.press("Tab");
+  expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  await expectTabStaysIn(page, dialog);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: tt("common.close"), exact: true })).toBeDisabled();
+
+  release();
+  await expect(follow).toBeEnabled();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("@cross-browser Esc closes only the dialog on top", async ({ page }) => {
+  await page.goto("/projects");
+  const { dialog } = await openGitSource(page, names.own);
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: tt("common.searchOrJumpToA") });
+  await expect(palette.getByRole("combobox")).toBeFocused();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+  await page.keyboard.press("Escape");
+
+  await expect(palette).toBeHidden();
+  // A dialog that is closing stays visible while it fades, so look once no fade is left.
+  await expect(page.locator(".ui-dialog-leave-active")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
