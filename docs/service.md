@@ -37,7 +37,7 @@ Windows 有三點要注意：
 pnpm service:restart
 ```
 
-`git pull` 並執行 `pnpm bootstrap`（或 `pnpm build`）之後，用 `service:restart` 讓新版生效。它不改寫服務設定，只停止舊的 server 再啟動，並等待 `/api/health` 回報這個 checkout 的版本；30 秒內沒有回應、或回報的版本不同時會以錯誤結束並指出日誌位置。如果服務保存的 Node.js 低於 24.22.3 或已經不存在，`service:restart` 不會重啟，會請你重新執行 `pnpm service:install`。服務設定無法被服務管理器載入時（Linux 上 1.7.30 以前寫入的設定檔），`service:restart` 也會拒絕並以錯誤結束，請改執行 `pnpm service:install` 重新寫入。`pnpm bootstrap` 偵測到服務已安裝時只會提醒，不會自動重啟。
+`git pull` 並執行 `pnpm bootstrap`（或 `pnpm build`）之後，用 `service:restart` 讓新版生效。它不改寫服務設定，只停止舊的 server 再啟動，並等待 `/api/health` 回報這個 checkout 的版本；30 秒內沒有回應、或回報的版本不同時會以錯誤結束並指出日誌位置。如果服務保存的 Node.js 不在支援範圍（24.24.0 以上的 24.x，或 26.15.1 以上）或已經不存在，`service:restart` 不會重啟，會請你重新執行 `pnpm service:install`。服務設定無法被服務管理器載入時（Linux 上 1.7.30 以前寫入的設定檔），`service:restart` 也會拒絕並以錯誤結束，請改執行 `pnpm service:install` 重新寫入。`pnpm bootstrap` 偵測到服務已安裝時只會提醒，不會自動重啟。
 
 Windows 的工作排程器「結束」只會停止工作本身的 conhost，底下的 service runner 與 server 仍會占用連接埠，新版因此無法啟動、舊版繼續服務。`service:restart`、`service:install` 與 `service:uninstall` 停止工作後，會另外結束這個 repo 的 `scripts/service-runner.mjs` 程序樹，只比對這個 repo 的 runner 路徑，不會動到手動執行的 `pnpm start`。
 
