@@ -1,4 +1,9 @@
-import { DatabaseInitializationError, DatabaseMaintenanceError, maintainDatabase } from "@work-intelligence/storage";
+import {
+  DatabaseInitializationError,
+  DatabaseMaintenanceError,
+  maintainDatabase,
+  type DatabaseMaintenanceErrorCode,
+} from "@work-intelligence/storage";
 import type {
   DatabaseInitializationErrorCode,
   DesktopMaintainResultMessage,
@@ -22,6 +27,19 @@ const STOPS_WITH_A_STATUS: Partial<
   DATABASE_FILE_MISSING: "missing",
   DATABASE_NEEDS_RECOVERY: "needs-recovery",
 };
+
+// Every code has a row, so a new one fails the build. The time-reading codes belong to the repair command alone.
+const MAINTENANCE_ERROR_STATUS = {
+  DATABASE_MISSING: "missing",
+  DATABASE_IN_USE: "in-use",
+  DATABASE_INVALID: "invalid",
+  DATABASE_INTEGRITY_FAILED: "integrity-failed",
+  DATABASE_BACKUP_FAILED: "backup-failed",
+  DATABASE_MAINTENANCE_FAILED: "failed",
+  TIME_READING_NOT_LISTED: "failed",
+  TIME_READING_INVALID: "failed",
+  TIME_READING_CONFLICT: "failed",
+} as const satisfies Record<DatabaseMaintenanceErrorCode, string>;
 
 export async function maintainForApp(request: {
   readonly mode: "maintain" | "check";
@@ -54,22 +72,7 @@ export async function maintainForApp(request: {
       ...(before !== undefined && after !== undefined && before > after ? { reclaimedBytes: before - after } : {}),
     };
   } catch (error) {
-    if (error instanceof DatabaseMaintenanceError) {
-      switch (error.code) {
-        case "DATABASE_MISSING":
-          return { mode, status: "missing" };
-        case "DATABASE_IN_USE":
-          return { mode, status: "in-use" };
-        case "DATABASE_INVALID":
-          return { mode, status: "invalid" };
-        case "DATABASE_INTEGRITY_FAILED":
-          return { mode, status: "integrity-failed" };
-        case "DATABASE_BACKUP_FAILED":
-          return { mode, status: "backup-failed" };
-        default:
-          return { mode, status: "failed" };
-      }
-    }
+    if (error instanceof DatabaseMaintenanceError) return { mode, status: MAINTENANCE_ERROR_STATUS[error.code] };
     if (error instanceof DatabaseInitializationError) {
       const status = STOPS_WITH_A_STATUS[error.code];
       return status ? { mode, status } : { mode, status: "stopped", code: error.code };

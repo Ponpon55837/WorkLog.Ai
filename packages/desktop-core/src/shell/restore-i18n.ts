@@ -431,7 +431,8 @@ export function runFailureText(messages: RestoreMessages, result: Extract<Restor
             { kept: result.previousKeptAs },
           )
         : formatMessage(messages.startFailed, { safety: result.safetyBackup ?? "" });
-    default:
+    case "failed":
+    case "invalid":
       return `${messages.failed}${tail}`;
   }
 }

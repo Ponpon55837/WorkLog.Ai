@@ -79,7 +79,7 @@ const zhTW: MaintenanceMessages = {
   backupFailed: "整理前的備份失敗，所以整理沒有開始。請確認備份資料夾可以寫入且空間足夠。原本的資料庫沒有任何變更。",
   needsRecovery:
     "資料庫旁有一筆沒有完成的變更，整理和檢查都要等它處理完才能進行，App 沒有寫入任何東西。請先照「資料庫」卡片的說明處理它，或從備份還原。",
-  failed: "整理沒有完成。整理前的備份仍保留在備份資料夾。",
+  failed: "整理沒有完成，原因不明。整理前的備份仍保留在備份資料夾。",
   stopped: {
     DATABASE_SCHEMA_VERSION_TOO_NEW: "資料庫來自較新版本的 Work Intelligence，這個版本不能整理它。請先更新 App。",
     DATABASE_SCHEMA_VERSION_INVALID: "資料庫的版本記錄無效，無法整理。請從備份還原。",
@@ -146,7 +146,8 @@ const en: MaintenanceMessages = {
     "The backup before maintenance failed, so maintenance did not start. Make sure the backup folder is writable and has space. The original database was not changed.",
   needsRecovery:
     "An unfinished change is beside the database. Maintenance and the integrity check wait until it is dealt with, and the App has written nothing. Deal with it as the Database card describes first, or restore from a backup.",
-  failed: "Maintenance did not finish. The backup made before it is still in the backup folder.",
+  failed:
+    "Maintenance did not finish and the cause is unknown. The backup made before it is still in the backup folder.",
   stopped: {
     DATABASE_SCHEMA_VERSION_TOO_NEW:
       "The database comes from a newer version of Work Intelligence, so this version cannot maintain it. Update the App first.",
@@ -236,7 +237,7 @@ function isStop(
   return Object.hasOwn(messages.stopped, reason);
 }
 
-function reasonText(messages: MaintenanceMessages, reason: MaintenanceFailureReason): string {
+function reasonText(messages: MaintenanceMessages, reason: Exclude<MaintenanceFailureReason, "busy">): string {
   switch (reason) {
     case "agents-running":
       return messages.agentsRunning;
@@ -262,7 +263,7 @@ function reasonText(messages: MaintenanceMessages, reason: MaintenanceFailureRea
       return messages.startFailed;
     case "outcome-unknown":
       return messages.outcomeUnknown;
-    default:
+    case "failed":
       return messages.failed;
   }
 }

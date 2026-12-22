@@ -56,6 +56,22 @@ function fileFingerprint(path: string): string | null {
   }
 }
 
+// A status the protocol gains without a row here fails the build.
+const FAILURE_OF_STATUS: Record<
+  Exclude<Extract<DatabaseMaintainOutcome, { outcome: "checked" }>["result"]["status"], "stopped">,
+  MaintenanceFailureReason | null
+> = {
+  ok: null,
+  "in-use": "in-use",
+  missing: "missing",
+  invalid: "invalid",
+  "read-only": "read-only",
+  "integrity-failed": "integrity-failed",
+  "backup-failed": "backup-failed",
+  "needs-recovery": "needs-recovery",
+  failed: "failed",
+};
+
 /**
  * The reason a maintenance child answer did not finish the work, or null when it did.
  * @internal test-only
@@ -65,28 +81,8 @@ export function maintenanceFailureOf(
 ): MaintenanceFailureReason | DatabaseInitializationErrorCode | null {
   if (outcome.outcome === "unknown") return "outcome-unknown";
   if (outcome.outcome === "failed") return "failed";
-  switch (outcome.result.status) {
-    case "ok":
-      return null;
-    case "in-use":
-      return "in-use";
-    case "missing":
-      return "missing";
-    case "invalid":
-      return "invalid";
-    case "read-only":
-      return "read-only";
-    case "integrity-failed":
-      return "integrity-failed";
-    case "backup-failed":
-      return "backup-failed";
-    case "needs-recovery":
-      return "needs-recovery";
-    case "stopped":
-      return outcome.result.code;
-    default:
-      return "failed";
-  }
+  if (outcome.result.status === "stopped") return outcome.result.code;
+  return FAILURE_OF_STATUS[outcome.result.status];
 }
 
 /**

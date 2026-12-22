@@ -18,6 +18,24 @@ export interface RestoreEntry {
   readonly view: Omit<RestoreBackupView, "backupId">;
 }
 
+// A status the protocol gains without a row here fails the build.
+const FAILURE_OF_STATUS: Record<
+  Exclude<Extract<DatabaseRestoreOutcome, { outcome: "checked" }>["result"]["status"], "stopped">,
+  RestoreFailureReason | null
+> = {
+  ok: null,
+  "in-use": "agents-running",
+  locked: "locked",
+  "no-space": "no-space",
+  "newer-schema": "newer-schema",
+  "not-database": "not-database",
+  corrupt: "corrupt",
+  "verify-failed": "verify-failed",
+  missing: "missing",
+  "same-file": "same-file",
+  failed: "failed",
+};
+
 export function problemOf(item: Pick<DesktopInspectedBackup, "status">): BackupProblem | null {
   return item.status === "ok" ? null : item.status;
 }
@@ -48,27 +66,8 @@ export function restoreFailureOf(
 ): RestoreFailureReason | DatabaseInitializationErrorCode | null {
   if (outcome.outcome === "unknown") return "outcome-unknown";
   if (outcome.outcome === "failed") return "failed";
-  switch (outcome.result.status) {
-    case "ok":
-      return null;
-    case "in-use":
-      return "agents-running";
-    case "locked":
-      return "locked";
-    case "no-space":
-      return "no-space";
-    case "newer-schema":
-    case "not-database":
-    case "corrupt":
-    case "verify-failed":
-    case "missing":
-    case "same-file":
-      return outcome.result.status;
-    case "stopped":
-      return outcome.result.code;
-    default:
-      return "failed";
-  }
+  if (outcome.result.status === "stopped") return outcome.result.code;
+  return FAILURE_OF_STATUS[outcome.result.status];
 }
 
 export function busyDetailOf(inputs: {
