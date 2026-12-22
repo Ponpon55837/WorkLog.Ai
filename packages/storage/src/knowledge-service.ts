@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { advancedAtSql } from "./version-rank.js";
 import type {
   AgentReviewLaterSession,
   FinalizeSessionInput,
@@ -183,6 +184,112 @@ const ACTIVE_SUCCESSOR_SQL = (alias: string) => `SELECT 1 FROM ${throughIndex("i
 
 export const CONVENTION_WITHDRAWN_WARNING =
   "This Knowledge was a user-confirmed project convention and this change withdrew it. Tell the user; they can confirm it again in the Web UI.";
+
+/**
+ * `later(id)`: the transitive successors of `@knowledgeId` in `@projectId`, nearest first. `UNION` walks each row
+ * once, so a cycle ends; O(rows of the chain) index probes.
+ */
+const SUCCESSORS_CTE = `WITH RECURSIVE later(id) AS (
+  SELECT k.id FROM ${throughIndex("idx_knowledge_supersedes", "k")}
+    WHERE k.supersedes_id = @knowledgeId AND k.project_id = @projectId
+  UNION
+  SELECT k.id FROM later CROSS JOIN ${throughIndex("idx_knowledge_supersedes", "k")} ON k.supersedes_id = later.id
+    WHERE k.project_id = @projectId
+)`;
+
+/**
+ * The active transitive predecessors of `@knowledgeId`. A row that is also a successor, or the row itself, is part of
+ * a cycle, where nothing says which version replaced which, and is left as it is.
+ */
+const ACTIVE_PREDECESSORS_SQL = `${SUCCESSORS_CTE}, earlier(id) AS (
+  SELECT k.supersedes_id FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
+    WHERE k.id = @knowledgeId AND k.project_id = @projectId AND k.supersedes_id IS NOT NULL
+  UNION
+  SELECT k.supersedes_id FROM earlier CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = earlier.id
+    WHERE k.project_id = @projectId AND k.supersedes_id IS NOT NULL
+)
+SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
+FROM earlier CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = earlier.id
+WHERE k.project_id = @projectId AND k.status = 'active'
+  AND k.id <> @knowledgeId AND k.id NOT IN (SELECT id FROM later)`;
+
+/**
+ * Archives every active transitive predecessor of an active item, so that one version of a rule stays active: each
+ * loses its convention mark and gets an audit row.
+ */
+function archivePredecessors(
+  db: DatabaseSync,
+  projectId: string,
+  knowledgeId: string,
+  at: string,
+): { ids: string[]; conventionsWithdrawn: number } {
+  const rows = db.prepare(ACTIVE_PREDECESSORS_SQL).all({ knowledgeId, projectId }) as unknown as KnowledgeRow[];
+  let conventionsWithdrawn = 0;
+  for (const row of rows) {
+    const before = toKnowledge(row);
+    const after: KnowledgeRecord = { ...before, status: "archived" };
+    const conventionWithdrawn = withdrawConvention(after, "superseded", "system", at);
+    if (conventionWithdrawn) conventionsWithdrawn += 1;
+    const written = db
+      .prepare(
+        `UPDATE knowledge SET status = 'archived', updated_at = ${advancedAtSql("knowledge", "@now")},
+           convention_confirmed_at = ?, convention_withdrawal_json = ?
+         WHERE id = ? RETURNING updated_at`,
+      )
+      .get(
+        { now: at },
+        after.conventionConfirmedAt ?? null,
+        after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
+        before.id,
+      ) as { updated_at: string };
+    after.updatedAt = written.updated_at;
+    insertKnowledgeAuditRow(db, {
+      knowledge: after,
+      before,
+      action: "archived",
+      changedFields: ["status", ...(conventionWithdrawn ? ["convention"] : [])],
+      occurredAt: at,
+    });
+  }
+  return { ids: rows.map((row) => row.id), conventionsWithdrawn };
+}
+
+/**
+ * The tail of an import: in the chains of the Knowledge it wrote, each active item archives its active predecessors.
+ * Only those chains are read: the written rows, their successors and the predecessors of the active ones.
+ */
+export function settleSupersededKnowledge(
+  db: DatabaseSync,
+  writtenIds: readonly string[],
+  at: string,
+): { ids: string[]; conventionsWithdrawn: number } {
+  const settled = { ids: [] as string[], conventionsWithdrawn: 0 };
+  if (writtenIds.length === 0) return settled;
+  const heads = db
+    .prepare(
+      `WITH RECURSIVE down(id, project_id) AS (
+         SELECT k.id, k.project_id FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         UNION
+         SELECT k.id, k.project_id FROM down
+           CROSS JOIN ${throughIndex("idx_knowledge_supersedes", "k")} ON k.supersedes_id = down.id
+           WHERE k.project_id = down.project_id
+       )
+       SELECT k.id, k.project_id FROM down
+       CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = down.id
+       WHERE k.status = 'active' ORDER BY k.created_at DESC, k.id`,
+    )
+    .all(JSON.stringify([...new Set(writtenIds)])) as Array<{ id: string; project_id: string }>;
+  const archived = new Set<string>();
+  for (const head of heads) {
+    // Archived by a newer head, which walked everything behind it.
+    if (archived.has(head.id)) continue;
+    const result = archivePredecessors(db, head.project_id, head.id, at);
+    for (const id of result.ids) archived.add(id);
+    settled.conventionsWithdrawn += result.conventionsWithdrawn;
+  }
+  settled.ids = [...archived];
+  return settled;
+}
 
 function withdrawConvention(
   record: KnowledgeRecord,
@@ -1126,30 +1233,9 @@ export class KnowledgeService {
           ],
           occurredAt: createdAt,
         });
-        if (superseded && superseded.status === "active") {
-          const before = toKnowledge(superseded);
-          const after: KnowledgeRecord = { ...before, status: "archived", updatedAt: createdAt };
-          const conventionWithdrawn = withdrawConvention(after, "superseded", "system", createdAt);
-          if (conventionWithdrawn) warnings.push(CONVENTION_WITHDRAWN_WARNING);
-          this.db
-            .prepare(
-              `UPDATE knowledge SET status = 'archived', updated_at = ?,
-               convention_confirmed_at = ?, convention_withdrawal_json = ?
-             WHERE id = ?`,
-            )
-            .run(
-              createdAt,
-              after.conventionConfirmedAt ?? null,
-              after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
-              before.id,
-            );
-          this.insertKnowledgeAudit({
-            knowledge: after,
-            before,
-            action: "archived",
-            changedFields: ["status", ...(conventionWithdrawn ? ["convention"] : [])],
-            occurredAt: createdAt,
-          });
+        if (superseded) {
+          const archived = archivePredecessors(this.db, project.id, knowledge.id, createdAt);
+          if (archived.conventionsWithdrawn > 0) warnings.push(CONVENTION_WITHDRAWN_WARNING);
         }
 
         const recorded: RecordedKnowledgeResult = {
@@ -1188,10 +1274,11 @@ export class KnowledgeService {
         if (input.status === "active" && row.status !== "active") {
           const successor = this.db
             .prepare(
-              `SELECT id FROM ${throughIndex("idx_knowledge_supersedes", "k")}
-             WHERE k.supersedes_id = ? AND k.project_id = ? AND k.status = 'active' ORDER BY k.created_at DESC, k.id ASC LIMIT 1`,
+              `${SUCCESSORS_CTE}
+             SELECT later.id FROM later CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = later.id
+             WHERE k.status = 'active' AND k.id <> @knowledgeId LIMIT 1`,
             )
-            .get(input.knowledgeId, project.id) as { id: string } | undefined;
+            .get({ knowledgeId: input.knowledgeId, projectId: project.id }) as { id: string } | undefined;
           if (successor) {
             return {
               outcome: "rejected",
@@ -1309,12 +1396,18 @@ export class KnowledgeService {
         if (input.confirm) {
           this.insertFeedback(auditId, next, "manual_confirm", updatedAt);
         }
+        const restored = current.status !== "active" && next.status === "active";
+        const predecessorConventions = restored
+          ? archivePredecessors(this.db, project.id, next.id, updatedAt).conventionsWithdrawn
+          : 0;
 
         const updated: UpdatedKnowledgeResult = {
           outcome: "knowledge_updated",
           knowledge: this.withKnowledgeTrust(next),
           redactions,
-          ...(conventionWithdrawn && actor === "agent" ? { warnings: [CONVENTION_WITHDRAWN_WARNING] } : {}),
+          ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
+            ? { warnings: [CONVENTION_WITHDRAWN_WARNING] }
+            : {}),
         };
         if (changedFields.includes("appliesTo") && next.status === "active") {
           this.addBreadthAfterCommit(updated, project, next.appliesTo);

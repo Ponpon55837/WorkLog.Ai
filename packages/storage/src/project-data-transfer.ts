@@ -73,7 +73,7 @@ import { compareSqlText } from "./sql-text-order.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
-import { settleReversedConfirmations } from "./knowledge-service.js";
+import { settleReversedConfirmations, settleSupersededKnowledge } from "./knowledge-service.js";
 import { VERSION_TIME_FIELDS, versionRank } from "./version-rank.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -3299,7 +3299,19 @@ export class ProjectDataTransferService {
           written(table).flatMap((entry) => (created.has(String(entry.row.project_id)) ? [String(entry.row.id)] : [])),
         spelledAsBundled(plan),
       );
+      const superseded = settleSupersededKnowledge(
+        this.db,
+        written("knowledge").map((entry) => String(entry.row.id)),
+        nowIso(),
+      );
       const preview = previewFromPlan(plan);
+      // Stored rows the import archived without writing them from the file count as updates.
+      const fromFile = new Set(written("knowledge").map((entry) => String(entry.row.id)));
+      preview.updates.knowledge =
+        (preview.updates.knowledge ?? 0) + superseded.ids.filter((id) => !fromFile.has(id)).length;
+      if (superseded.conventionsWithdrawn > 0) {
+        preview.conventionsWithdrawn = (preview.conventionsWithdrawn ?? 0) + superseded.conventionsWithdrawn;
+      }
       const importedAt = nowIso();
       // Counts only: the audit never stores paths or row contents.
       const remapCounts = JSON.stringify({
