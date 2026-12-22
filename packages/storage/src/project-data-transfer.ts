@@ -286,6 +286,7 @@ const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加
 const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
 const UNPROVABLE_VOID_ORDER_REASON = "無法判斷作廢與還原的先後，保留本機狀態。";
 const AGENT_REVIEW_OPEN_STATUSES: readonly string[] = ["pending", "processing", "failed"];
+const BACKFILL_OPEN_STATUSES: readonly string[] = ["pending", "processing"];
 
 function firstIssueMessage(issues: Parameters<typeof validationIssueMessage>[0][]): string {
   return validationIssueMessage(issues[0]) ?? "欄位驗證失敗。";
@@ -877,6 +878,10 @@ function plannedUniqueKeysForRow(table: ProjectDataTable, row: ProjectDataRow): 
     const openProjectKey = uniqueIndexKey(["project_id"], row);
     if (openProjectKey) keys.push(openProjectKey);
   }
+  // A request of no project is one scope of its own, which a key built from the columns would leave out.
+  if (table === "metadata_backfill_requests" && BACKFILL_OPEN_STATUSES.includes(String(row.status))) {
+    keys.push(JSON.stringify(["metadata_backfill_scope", row.project_id ?? ""]));
+  }
   return keys;
 }
 
@@ -1046,6 +1051,15 @@ function existingUniqueRow(
       `SELECT ${columns} FROM agent_review_requests
          WHERE project_id = ? AND status IN ('pending', 'processing', 'failed')`,
     ).get(row.project_id) as ProjectDataRow | undefined;
+    if (found && String(found.id) !== exceptId) return found;
+  }
+  if (table === "metadata_backfill_requests" && BACKFILL_OPEN_STATUSES.includes(String(row.status))) {
+    const columns = projectDataExportTableColumns[table].join(", ");
+    const found = cachedStatement(
+      db,
+      `SELECT ${columns} FROM metadata_backfill_requests
+         WHERE COALESCE(project_id, '') = ? AND status IN ('pending', 'processing')`,
+    ).get(String(row.project_id ?? "")) as ProjectDataRow | undefined;
     if (found && String(found.id) !== exceptId) return found;
   }
   return undefined;
