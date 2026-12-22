@@ -878,3 +878,27 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
     expect(stored("held")).toMatchObject({ commit_sha: older });
   });
 });
+
+describe("sameFolder, the comparison of the folders Git is run in", () => {
+  it("follows the file system: another case is one folder exactly when it says so, and two folders are never one", () => {
+    const base = mkdtempSync(join(tmpdir(), "work-intelligence-same-folder-"));
+    try {
+      const real = join(base, "Real");
+      const other = join(base, "real");
+      mkdirSync(real);
+      mkdirSync(join(base, "Elsewhere"));
+
+      expect(sameFolder(join(real, "."), real)).toBe(true);
+      expect(sameFolder(join(base, "Elsewhere"), real)).toBe(false);
+      expect(() => sameFolder(join(base, "Absent"), real)).toThrow();
+      if (existsSync(other)) {
+        expect(sameFolder(other, real)).toBe(true);
+      } else {
+        mkdirSync(other);
+        expect(sameFolder(other, real)).toBe(false);
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+});

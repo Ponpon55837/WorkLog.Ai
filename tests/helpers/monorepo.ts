@@ -63,8 +63,10 @@ export function createMonorepo(): Monorepo {
 }
 
 /**
- * Whether two writings name one folder as the product compares them (`canonicalizeProjectRoot`): on Windows a registered
- * root is lower-cased and a resolved path keeps the disk's casing, elsewhere the text is the same.
+ * Whether two paths name one folder: the folder the file system reports is compared, not the text (`realpathSync.native`,
+ * the identity `checkout-location.ts` compares by). On Windows a registered root is lower-cased while a resolved path
+ * keeps the disk's casing, and a case-sensitive directory holds `A` and `a` as two folders, so no case is folded here.
+ * A path that does not exist throws.
  */
 export const sameFolder = (actual: string, expected: string): boolean =>
-  canonicalizeProjectRoot(actual) === canonicalizeProjectRoot(expected);
+  realpathSync.native(actual) === realpathSync.native(expected);
