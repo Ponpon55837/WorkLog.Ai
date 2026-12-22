@@ -1,12 +1,85 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataRow } from "../../packages/core/src/index.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { advancedAtSql, VERSION_TIME_FIELDS, versionRank } from "../../packages/storage/src/version-rank.js";
+import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { RANKED_TABLES } from "../helpers/version-rank.js";
 
 const NOW = "2030-01-01T00:00:00.000Z";
 const LATER = "2031-01-01T00:00:00.000Z";
 const LAST = "9999-12-31T23:59:59.999Z";
+
+interface Machine {
+  store: WorkIntelligenceStore;
+  db: DatabaseSync;
+  root: string;
+  projectId: string;
+}
+
+const stores: WorkIntelligenceStore[] = [];
+const tempDirs: string[] = [];
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.UTC(2030, 0, 1, 12));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  for (const store of stores.splice(0)) store.close();
+  for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+function tick(): string {
+  vi.setSystemTime(Date.now() + 60_000);
+  return new Date().toISOString();
+}
+
+/** A machine with one tracked project; a second machine takes the project from the first one's export. */
+function machine(name: string, projectId?: string): Machine {
+  const parent = mkdtempSync(join(tmpdir(), "wi-version-rank-"));
+  tempDirs.push(parent);
+  const root = join(parent, name);
+  mkdirSync(root);
+  const store = new WorkIntelligenceStore(":memory:");
+  stores.push(store);
+  const db = (store as unknown as { db: DatabaseSync }).db;
+  if (projectId) return { store, db, root, projectId };
+  const project = store.addProject("Rank fixture", root);
+  store.updateProject(project.id, { status: "tracked" });
+  return { store, db, root, projectId: project.id };
+}
+
+function exportOf(m: Machine) {
+  return m.store.exportProjectData({ type: "project", projectId: m.projectId });
+}
+
+function importInto(to: Machine, from: Machine, path: ImportPath, bundle = exportOf(from)) {
+  const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
+  const result = importThrough(path, to.store, bundle, { remap, strategy: "newer-wins" });
+  to.store.updateProject(to.projectId, { status: "tracked" });
+  return result;
+}
+
+function finalize(m: Machine, key: string, extra: { completedAt?: string; nextSteps?: string[] } = {}) {
+  const result = m.store.finalizeSession({
+    projectRoot: m.root,
+    idempotencyKey: key,
+    title: `Session ${key}`,
+    summary: `Fictional summary of ${key}.`,
+    workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: extra.nextSteps ?? [] },
+    changedFiles: [],
+    verification: { status: "passed" },
+    ...(extra.completedAt ? { completedAt: extra.completedAt } : {}),
+  });
+  if (result.outcome !== "finalized") throw new Error(`Expected a finalized Session, got ${result.outcome}.`);
+  return result.session.id;
+}
 
 function advance(table: (typeof RANKED_TABLES)[number], values: (string | null)[]): string {
   const db = new DatabaseSync(":memory:");
@@ -55,4 +128,26 @@ describe("the advanced version time", () => {
       expect(() => advance(table, values)).toThrow(/integer overflow/);
     },
   );
+});
+
+describe("a corrected completion time", () => {
+  it.each(IMPORT_PATHS)("is not undone by an older copy, and travels to the other machine (%s path)", (path) => {
+    const a = machine("a");
+    const ahead = new Date(Date.now() + 4 * 60_000).toISOString();
+    const sessionId = finalize(a, "ahead", { completedAt: ahead });
+    const b = machine("b", a.projectId);
+    importInto(b, a, path);
+    const older = exportOf(b);
+    tick();
+    const corrected = new Date(Date.parse(ahead) - 3_600_000).toISOString();
+    a.store.updateSessionMetadata({ sessionId, completedAt: corrected });
+
+    importInto(a, b, path, older);
+    expect(a.store.getSessionById(sessionId)?.completedAt).toBe(corrected);
+    importInto(b, a, path);
+    expect(b.store.getSessionById(sessionId)?.completedAt).toBe(corrected);
+    for (const m of [a, b]) {
+      expect(() => m.store.getReport({ projectId: m.projectId, period: "day" })).not.toThrow();
+    }
+  });
 });

@@ -2,7 +2,8 @@ import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
 
 /** Tables not listed are append-only history: a differing copy with the same ID stays a conflict. */
 export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  sessions: ["created_at", "completed_at", "updated_at", "voided_at"],
+  // completed_at is when the work finished, which a correction may move back: not a version.
+  sessions: ["created_at", "updated_at", "voided_at"],
   evidence: ["captured_at", "voided_at", "state_changed_at"],
   knowledge: ["created_at", "updated_at", "last_confirmed_at"],
   session_decisions: ["reviewed_at"],

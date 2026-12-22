@@ -211,6 +211,8 @@ const PATH_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = { raw
 const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   void_audit: ["occurred_at", "action"],
   knowledge_pages: ["update_requested_at"],
+  // A page merge compares its cursor's Session by completion time.
+  sessions: ["completed_at"],
   knowledge_page_versions: ["created_at"],
   session_decisions: ["retired_at"],
   knowledge_feedback: ["reversed_at"],
