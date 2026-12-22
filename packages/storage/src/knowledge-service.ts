@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
+import { storedKnowledgeSnapshotSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { advancedAtSql, rankSql } from "./version-rank.js";
 import type {
+  ProjectDataRow,
+  ProjectDataValue,
   AgentReviewLaterSession,
   FinalizeSessionInput,
   KnowledgeAuditAction,
@@ -66,7 +70,7 @@ import { cleanList, knowledgeColumns, parseJson, toKnowledge } from "./session-r
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
-import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { isLiveFeedback, LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import {
   byIdList,
@@ -183,6 +187,144 @@ const ACTIVE_SUCCESSOR_SQL = (alias: string) => `SELECT 1 FROM ${throughIndex("i
 
 export const CONVENTION_WITHDRAWN_WARNING =
   "This Knowledge was a user-confirmed project convention and this change withdrew it. Tell the user; they can confirm it again in the Web UI.";
+
+/**
+ * `later(id)`: the transitive successors of `@knowledgeId` in `@projectId`, nearest first. `UNION` walks each row
+ * once, so a cycle ends; O(rows of the chain) index probes.
+ */
+const SUCCESSORS_CTE = `WITH RECURSIVE later(id) AS (
+  SELECT k.id FROM ${throughIndex("idx_knowledge_supersedes", "k")}
+    WHERE k.supersedes_id = @knowledgeId AND k.project_id = @projectId
+  UNION
+  SELECT k.id FROM later CROSS JOIN ${throughIndex("idx_knowledge_supersedes", "k")} ON k.supersedes_id = later.id
+    WHERE k.project_id = @projectId
+)`;
+
+/** What the supersede rule reads of a Knowledge row. */
+export interface ChainRow {
+  id: string;
+  projectId: string;
+  status: string;
+  supersedesId: string | null;
+}
+
+const CHAIN_COLUMNS = "k.id, k.project_id AS projectId, k.status, k.supersedes_id AS supersedesId";
+
+/**
+ * The one supersede rule, for a write as planned or as stored: every active item that an active item outside any cycle
+ * reaches along `supersedes_id` is superseded, so one version of a rule stays active. `planned` is laid over the stored
+ * rows, and only the chains of `writtenIds` are walked: level by level over the primary key and
+ * idx_knowledge_supersedes, O(rows of those chains) with one query per level.
+ */
+export function supersededKnowledge(
+  db: DatabaseSync,
+  writtenIds: readonly string[],
+  planned: ReadonlyMap<string, ChainRow> = new Map(),
+): string[] {
+  if (writtenIds.length === 0) return [];
+  const byId = db.prepare(`SELECT ${CHAIN_COLUMNS} FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")}
+    ON k.id = ids.value`);
+  const bySuperseded = db.prepare(`SELECT ${CHAIN_COLUMNS} FROM json_each(?) ids
+    CROSS JOIN ${throughIndex("idx_knowledge_supersedes", "k")} ON k.supersedes_id = ids.value`);
+  const chain = new Map<string, ChainRow>(planned);
+  const load = (ids: string[]) => {
+    const missing = ids.filter((id) => !chain.has(id));
+    if (missing.length === 0) return;
+    for (const row of byId.all(JSON.stringify(missing)) as unknown as ChainRow[]) chain.set(row.id, row);
+  };
+  const plannedSuccessors = new Map<string, ChainRow[]>();
+  for (const row of planned.values()) {
+    if (row.supersedesId === null) continue;
+    const list = plannedSuccessors.get(row.supersedesId);
+    if (list) list.push(row);
+    else plannedSuccessors.set(row.supersedesId, [row]);
+  }
+  const previous = (id: string): string | undefined => {
+    const row = chain.get(id)!;
+    const earlier = row.supersedesId === null ? undefined : chain.get(row.supersedesId);
+    return earlier?.projectId === row.projectId ? earlier.id : undefined;
+  };
+
+  load([...writtenIds]);
+  const later = new Set(writtenIds.filter((id) => chain.has(id)));
+  for (let level = [...later]; level.length > 0;) {
+    const successors = [
+      ...level.flatMap((id) => plannedSuccessors.get(id) ?? []),
+      ...(bySuperseded.all(JSON.stringify(level)) as unknown as ChainRow[]).filter((row) => !planned.has(row.id)),
+    ];
+    level = [];
+    for (const row of successors) {
+      if (later.has(row.id) || row.projectId !== chain.get(row.supersedesId!)!.projectId) continue;
+      if (!chain.has(row.id)) chain.set(row.id, row);
+      later.add(row.id);
+      level.push(row.id);
+    }
+  }
+  const heads = [...later].filter((id) => chain.get(id)!.status === "active");
+  const reached = new Set(heads);
+  for (let level = heads; level.length > 0;) {
+    const earlier = level.flatMap((id) => chain.get(id)!.supersedesId ?? []);
+    load(earlier);
+    level = [...new Set(earlier)].filter((id) => chain.has(id) && !reached.has(id));
+    for (const id of level) reached.add(id);
+  }
+
+  // Nothing says which version of a cycle replaced which, so a head on one archives nothing.
+  const cyclic = new Set<string>();
+  const checked = new Set<string>();
+  for (const start of chain.keys()) {
+    const path = new Map<string, number>();
+    let id: string | undefined = start;
+    for (; id !== undefined && !checked.has(id) && !path.has(id); id = previous(id)) path.set(id, path.size);
+    const loop = id === undefined ? undefined : path.get(id);
+    for (const [member, position] of path) {
+      checked.add(member);
+      if (loop !== undefined && position >= loop) cyclic.add(member);
+    }
+  }
+  const behind = new Set<string>();
+  for (const head of heads) {
+    if (cyclic.has(head)) continue;
+    for (let id = previous(head); id !== undefined && !behind.has(id); id = previous(id)) behind.add(id);
+  }
+  return [...behind].filter((id) => chain.get(id)!.status === "active").sort();
+}
+
+/** Archives superseded items: each loses its convention mark and gets an audit row. */
+export function archiveKnowledge(
+  db: DatabaseSync,
+  ids: readonly string[],
+  at: string,
+): { conventionsWithdrawn: number } {
+  let conventionsWithdrawn = 0;
+  for (const id of ids) {
+    const before = toKnowledge(knowledgeRowById(db, id)!);
+    const after: KnowledgeRecord = { ...before, status: "archived" };
+    const conventionWithdrawn = withdrawConvention(after, "superseded", "system", at);
+    if (conventionWithdrawn) conventionsWithdrawn += 1;
+    const written = db
+      .prepare(
+        `UPDATE knowledge SET status = 'archived', updated_at = ${advancedAtSql("knowledge", "@now")},
+           convention_confirmed_at = ?, convention_withdrawal_json = ?
+         WHERE id = ? RETURNING updated_at`,
+      )
+      .get(
+        { now: at },
+        after.conventionConfirmedAt ?? null,
+        after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
+        before.id,
+      ) as { updated_at: string };
+    after.updatedAt = written.updated_at;
+    insertKnowledgeAuditRow(db, {
+      knowledge: after,
+      before,
+      action: "archived",
+      changedFields: ["status", ...(conventionWithdrawn ? ["convention"] : [])],
+      occurredAt: at,
+    });
+  }
+  return { conventionsWithdrawn };
+}
 
 function withdrawConvention(
   record: KnowledgeRecord,
@@ -458,21 +600,39 @@ function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow |
     .get(knowledgeId) as KnowledgeRow | undefined;
 }
 
+const priorConfirmationSchema = storedKnowledgeSnapshotSchema.pick({
+  lastConfirmedAt: true,
+  lastConfirmedSessionId: true,
+  review: true,
+});
+/** What an audit row's `before_json` says of the confirmation before the change. */
+export type PriorConfirmation = Pick<KnowledgeRecord, "lastConfirmedAt" | "lastConfirmedSessionId" | "review">;
+
+/**
+ * prior(t) = the confirmation fields of t ⟺ t is a stored Knowledge snapshot in those fields; undefined otherwise.
+ *
+ * A file can carry any JSON here. It is read once, by this function, so the plan of an import and its writes cannot
+ * read it differently; a text that is no snapshot says nothing of the state before, and the confirmation stays.
+ */
+function priorConfirmation(beforeJson: ProjectDataValue | undefined): PriorConfirmation | undefined {
+  if (typeof beforeJson !== "string") return undefined;
+  return priorConfirmationSchema.safeParse(parseJson<unknown>(beforeJson, null)).data;
+}
+
 /** Puts back the confirmation state a manual confirmation's audit row recorded before it, and audits the change. */
 function revertConfirmation(
   db: DatabaseSync,
   current: KnowledgeRecord,
-  beforeJson: string,
+  before: PriorConfirmation,
   updatedAt: string,
 ): KnowledgeRecord {
   const projectId = current.projectId;
-  const before = JSON.parse(beforeJson) as KnowledgeRecord;
   const baselineSession = before.lastConfirmedSessionId
     ? db
         .prepare("SELECT 1 AS found FROM sessions WHERE id = ? AND project_id = ?")
         .get(before.lastConfirmedSessionId, projectId)
     : undefined;
-  const next: KnowledgeRecord = { ...current, updatedAt };
+  const next: KnowledgeRecord = { ...current };
   delete next.lastConfirmedAt;
   delete next.lastConfirmedSessionId;
   // A Session's confirmation comes back only with its Session: its time alone would read as a manual confirmation.
@@ -483,20 +643,23 @@ function revertConfirmation(
   if (!current.review && before.review) next.review = before.review;
   const conventionWithdrawn =
     !current.review && next.review !== undefined && withdrawConvention(next, "needs_review", "system", updatedAt);
-  db.prepare(
-    `UPDATE knowledge SET updated_at = ?, last_confirmed_at = ?, last_confirmed_session_id = ?, review_json = ?,
-       convention_confirmed_at = ?, convention_withdrawal_json = ?
-     WHERE id = ? AND project_id = ?`,
-  ).run(
-    updatedAt,
-    next.lastConfirmedAt ?? null,
-    next.lastConfirmedSessionId ?? null,
-    next.review ? JSON.stringify(next.review) : null,
-    next.conventionConfirmedAt ?? null,
-    next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
-    current.id,
-    projectId,
-  );
+  const written = db
+    .prepare(
+      `UPDATE knowledge SET updated_at = ${advancedAtSql("knowledge", "@now")}, last_confirmed_at = ?,
+         last_confirmed_session_id = ?, review_json = ?, convention_confirmed_at = ?, convention_withdrawal_json = ?
+       WHERE id = ? AND project_id = ? RETURNING updated_at`,
+    )
+    .get(
+      { now: updatedAt },
+      next.lastConfirmedAt ?? null,
+      next.lastConfirmedSessionId ?? null,
+      next.review ? JSON.stringify(next.review) : null,
+      next.conventionConfirmedAt ?? null,
+      next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
+      current.id,
+      projectId,
+    ) as { updated_at: string };
+  next.updatedAt = written.updated_at;
   db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
   insertKnowledgeAuditRow(db, {
     knowledge: next,
@@ -512,38 +675,92 @@ function revertConfirmation(
   return next;
 }
 
+/** The rows an import writes, by ID, with every column: laid over the stored ones. */
+export interface PlannedConfirmationRows {
+  knowledge: ReadonlyMap<string, ProjectDataRow>;
+  feedback: ReadonlyMap<string, ProjectDataRow>;
+  audit: ReadonlyMap<string, ProjectDataRow>;
+}
+
+/** The columns the withdrawn-confirmation rule reads of a Knowledge row and of a report on it. */
+type ConfirmationSubject = Partial<Record<"id" | "last_confirmed_at" | "last_confirmed_session_id", ProjectDataValue>>;
+type ConfirmationReport = Partial<
+  Record<"id" | "knowledge_id" | "kind" | "occurred_at" | "reversed_at", ProjectDataValue>
+>;
+
 /**
- * After an import: a Knowledge row can win the newer-wins comparison while the confirmation it shows was withdrawn on
- * the other computer. Such a Knowledge goes back to its state before that confirmation, as a withdrawal does.
- * Returns how many Knowledge items changed.
+ * A Knowledge row can win the newer-wins comparison while the confirmation it shows was withdrawn on the other
+ * computer. Such a row goes back to its state before that confirmation, as a withdrawal does: answered here, per ID,
+ * with that state, over the rows as the import will leave them.
  */
-export function settleReversedConfirmations(db: DatabaseSync, knowledgeIds: readonly string[], now: string): number {
-  if (knowledgeIds.length === 0) return 0;
-  const rows = db
-    .prepare(
-      `SELECT k.id, a.before_json
-       FROM knowledge k
-       JOIN knowledge_feedback f
-         ON f.knowledge_id = k.id AND f.kind = 'manual_confirm' AND f.reversed_at IS NOT NULL
-        AND f.occurred_at = k.last_confirmed_at
-       JOIN knowledge_audit a ON a.id = f.id AND a.before_json IS NOT NULL
-       WHERE k.id IN (SELECT value FROM json_each(?)) AND k.last_confirmed_session_id IS NULL
-         AND NOT EXISTS (
-           SELECT 1 FROM knowledge_feedback later
-           WHERE later.knowledge_id = k.id AND later.kind <> 'contradicted' AND ${LIVE_FEEDBACK_SQL("later")}
-             AND later.occurred_at >= f.occurred_at
-         )
-       ORDER BY k.id`,
-    )
-    .all(JSON.stringify([...new Set(knowledgeIds)])) as Array<{ id: string; before_json: string }>;
-  const settled = new Set<string>();
-  for (const row of rows) {
-    if (settled.has(row.id)) continue;
-    settled.add(row.id);
-    const knowledge = knowledgeRowById(db, row.id);
-    if (knowledge) revertConfirmation(db, toKnowledge(knowledge), row.before_json, now);
+export function reversedConfirmations(
+  db: DatabaseSync,
+  knowledgeIds: readonly string[],
+  planned: PlannedConfirmationRows,
+): Array<{ id: string; before: PriorConfirmation }> {
+  if (knowledgeIds.length === 0) return [];
+  const ids = [...new Set(knowledgeIds)].sort();
+  const json = JSON.stringify(ids);
+  const byId = <T extends { id?: ProjectDataValue }>(rows: T[]) => new Map(rows.map((row) => [String(row.id), row]));
+  const stored = byId(
+    db
+      .prepare(
+        `SELECT k.id, k.last_confirmed_at, k.last_confirmed_session_id
+         FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
+      )
+      .all(json) as ConfirmationSubject[],
+  );
+  const feedback = byId<ConfirmationReport>(
+    db
+      .prepare(
+        `SELECT f.id, f.knowledge_id, f.kind, f.occurred_at, f.reversed_at FROM json_each(?) ids
+         CROSS JOIN ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value`,
+      )
+      .all(json) as ConfirmationReport[],
+  );
+  for (const [id, row] of planned.feedback) feedback.set(id, row);
+  const byKnowledge = new Map<string, ConfirmationReport[]>();
+  for (const row of feedback.values()) {
+    const list = byKnowledge.get(String(row.knowledge_id));
+    if (list) list.push(row);
+    else byKnowledge.set(String(row.knowledge_id), [row]);
   }
-  return settled.size;
+  const storedBefore = db.prepare("SELECT before_json FROM knowledge_audit WHERE id = ?");
+  const beforeOf = (id: string) =>
+    (planned.audit.get(id) ?? (storedBefore.get(id) as ProjectDataRow | undefined))?.before_json;
+
+  return ids.flatMap((id) => {
+    const current = planned.knowledge.get(id) ?? stored.get(id);
+    if (!current || typeof current.last_confirmed_session_id === "string") return [];
+    const reports = byKnowledge.get(id) ?? [];
+    const withdrawn = reports
+      .filter(
+        (report) =>
+          report.kind === "manual_confirm" &&
+          !isLiveFeedback(report) &&
+          report.occurred_at === current.last_confirmed_at &&
+          !reports.some(
+            (later) =>
+              later.kind !== "contradicted" &&
+              isLiveFeedback(later) &&
+              String(later.occurred_at) >= String(report.occurred_at),
+          ),
+      )
+      .map((report) => priorConfirmation(beforeOf(String(report.id))))
+      .find((before) => before !== undefined);
+    return withdrawn === undefined ? [] : [{ id, before: withdrawn }];
+  });
+}
+
+/** Puts each planned row back to its state before the withdrawn confirmation. */
+export function revertConfirmations(
+  db: DatabaseSync,
+  reversed: ReadonlyArray<{ id: string; before: PriorConfirmation }>,
+  now: string,
+): void {
+  for (const { id, before } of reversed) {
+    revertConfirmation(db, toKnowledge(knowledgeRowById(db, id)!), before, now);
+  }
 }
 
 export class KnowledgeService {
@@ -627,20 +844,27 @@ export class KnowledgeService {
         delete after.review;
       }
       const conventionWithdrawn = reviewMoves && withdrawConvention(after, "needs_review", "system", completedAt);
-      this.db
+      // A change another machine must see needs a higher rank; a confirmation time past the old rank gives it one.
+      const changed = confirmationMoves || reviewClears || reviewMoves;
+      const written = this.db
         .prepare(
-          `UPDATE knowledge SET last_confirmed_at = ?, last_confirmed_session_id = ?, review_json = ?,
+          `UPDATE knowledge SET updated_at = CASE
+               WHEN @changed AND NOT COALESCE(@confirmedAt > ${rankSql("knowledge")}, 0)
+               THEN ${advancedAtSql("knowledge", "@now")} ELSE updated_at END,
+             last_confirmed_at = ?, last_confirmed_session_id = ?, review_json = ?,
              convention_confirmed_at = ?, convention_withdrawal_json = ?
-           WHERE id = ?`,
+           WHERE id = ? RETURNING updated_at`,
         )
-        .run(
+        .get(
+          { now: nowIso(), changed: changed ? 1 : 0, confirmedAt: after.lastConfirmedAt ?? null },
           after.lastConfirmedAt ?? null,
           after.lastConfirmedSessionId ?? null,
           after.review ? JSON.stringify(after.review) : null,
           after.conventionConfirmedAt ?? null,
           after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
           id,
-        );
+        ) as { updated_at: string };
+      after.updatedAt = written.updated_at;
       const auditId = this.insertKnowledgeAudit({
         knowledge: after,
         before,
@@ -1126,30 +1350,9 @@ export class KnowledgeService {
           ],
           occurredAt: createdAt,
         });
-        if (superseded && superseded.status === "active") {
-          const before = toKnowledge(superseded);
-          const after: KnowledgeRecord = { ...before, status: "archived", updatedAt: createdAt };
-          const conventionWithdrawn = withdrawConvention(after, "superseded", "system", createdAt);
-          if (conventionWithdrawn) warnings.push(CONVENTION_WITHDRAWN_WARNING);
-          this.db
-            .prepare(
-              `UPDATE knowledge SET status = 'archived', updated_at = ?,
-               convention_confirmed_at = ?, convention_withdrawal_json = ?
-             WHERE id = ?`,
-            )
-            .run(
-              createdAt,
-              after.conventionConfirmedAt ?? null,
-              after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
-              before.id,
-            );
-          this.insertKnowledgeAudit({
-            knowledge: after,
-            before,
-            action: "archived",
-            changedFields: ["status", ...(conventionWithdrawn ? ["convention"] : [])],
-            occurredAt: createdAt,
-          });
+        if (superseded) {
+          const archived = archiveKnowledge(this.db, supersededKnowledge(this.db, [knowledge.id]), createdAt);
+          if (archived.conventionsWithdrawn > 0) warnings.push(CONVENTION_WITHDRAWN_WARNING);
         }
 
         const recorded: RecordedKnowledgeResult = {
@@ -1188,10 +1391,11 @@ export class KnowledgeService {
         if (input.status === "active" && row.status !== "active") {
           const successor = this.db
             .prepare(
-              `SELECT id FROM ${throughIndex("idx_knowledge_supersedes", "k")}
-             WHERE k.supersedes_id = ? AND k.project_id = ? AND k.status = 'active' ORDER BY k.created_at DESC, k.id ASC LIMIT 1`,
+              `${SUCCESSORS_CTE}
+             SELECT later.id FROM later CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = later.id
+             WHERE k.status = 'active' AND k.id <> @knowledgeId LIMIT 1`,
             )
-            .get(input.knowledgeId, project.id) as { id: string } | undefined;
+            .get({ knowledgeId: input.knowledgeId, projectId: project.id }) as { id: string } | undefined;
           if (successor) {
             return {
               outcome: "rejected",
@@ -1263,7 +1467,7 @@ export class KnowledgeService {
         const action: KnowledgeAuditAction =
           current.status !== next.status ? (next.status === "archived" ? "archived" : "restored") : "updated";
 
-        this.db
+        const written = this.db
           .prepare(
             `UPDATE knowledge
            SET kind = @kind,
@@ -1272,16 +1476,16 @@ export class KnowledgeService {
                tags_json = @tags,
                references_json = @references,
                status = @status,
-               updated_at = @updatedAt,
+               updated_at = ${advancedAtSql("knowledge", "@updatedAt")},
                applies_to_json = @appliesTo,
                last_confirmed_at = @lastConfirmedAt,
                last_confirmed_session_id = @lastConfirmedSessionId,
                review_json = @review,
                convention_confirmed_at = @conventionConfirmedAt,
                convention_withdrawal_json = @conventionWithdrawal
-           WHERE id = @id AND project_id = @projectId`,
+           WHERE id = @id AND project_id = @projectId RETURNING updated_at`,
           )
-          .run({
+          .get({
             id: next.id,
             projectId: next.projectId,
             kind: next.kind,
@@ -1297,7 +1501,8 @@ export class KnowledgeService {
             review: next.review ? JSON.stringify(next.review) : null,
             conventionConfirmedAt: next.conventionConfirmedAt ?? null,
             conventionWithdrawal: next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
-          });
+          }) as { updated_at: string };
+        next.updatedAt = written.updated_at;
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
         const auditId = this.insertKnowledgeAudit({
           knowledge: next,
@@ -1309,12 +1514,18 @@ export class KnowledgeService {
         if (input.confirm) {
           this.insertFeedback(auditId, next, "manual_confirm", updatedAt);
         }
+        const restored = current.status !== "active" && next.status === "active";
+        const predecessorConventions = restored
+          ? archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt).conventionsWithdrawn
+          : 0;
 
         const updated: UpdatedKnowledgeResult = {
           outcome: "knowledge_updated",
           knowledge: this.withKnowledgeTrust(next),
           redactions,
-          ...(conventionWithdrawn && actor === "agent" ? { warnings: [CONVENTION_WITHDRAWN_WARNING] } : {}),
+          ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
+            ? { warnings: [CONVENTION_WITHDRAWN_WARNING] }
+            : {}),
         };
         if (changedFields.includes("appliesTo") && next.status === "active") {
           this.addBreadthAfterCommit(updated, project, next.appliesTo);
@@ -1441,16 +1652,17 @@ export class KnowledgeService {
         )
         .get(knowledgeId, confirmedSince) as
         { id: string; occurred_at: string; before_json: string | null; confirmed_again: number } | undefined;
+      const before = priorConfirmation(confirmation?.before_json);
       const stillLatest =
-        confirmation?.before_json &&
+        confirmation !== undefined &&
         !confirmation.confirmed_again &&
         !current.lastConfirmedSessionId &&
         current.lastConfirmedAt === confirmation.occurred_at;
-      if (!confirmation?.before_json || !stillLatest) {
+      if (!before || !stillLatest) {
         return { knowledge: this.withKnowledgeTrust(current), withdrawn: false };
       }
       const updatedAt = nowIso();
-      const next = revertConfirmation(this.db, current, confirmation.before_json, updatedAt);
+      const next = revertConfirmation(this.db, current, before, updatedAt);
       // The row stays as reversed so an import from another computer cannot bring the confirmation back.
       this.db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(updatedAt, confirmation.id);
       return { knowledge: this.withKnowledgeTrust(next), withdrawn: true };

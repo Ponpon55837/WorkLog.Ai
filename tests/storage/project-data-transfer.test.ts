@@ -175,7 +175,12 @@ function createSource(): {
       }),
     );
 
-    const knowledgeValues = (id: string, title: string, supersedesId: string | null): ProjectDataRow =>
+    const knowledgeValues = (
+      id: string,
+      title: string,
+      supersedesId: string | null,
+      status = "active",
+    ): ProjectDataRow =>
       row("knowledge", {
         id,
         project_id: project.id,
@@ -186,7 +191,7 @@ function createSource(): {
         body: "以明確資料表維持匯入順序。",
         tags_json: JSON.stringify(["storage"]),
         references_json: JSON.stringify(["tests/storage/project-data-transfer.test.ts"]),
-        status: "active",
+        status,
         created_at: "2026-09-21T11:04:00.000Z",
         updated_at: "2026-09-21T11:04:00.000Z",
         applies_to_json: JSON.stringify(["packages/storage/**"]),
@@ -195,7 +200,7 @@ function createSource(): {
         supersedes_id: supersedesId,
         review_json: null,
       });
-    insertRow(db, "knowledge", knowledgeValues("knowledge-old", "舊 Knowledge", null));
+    insertRow(db, "knowledge", knowledgeValues("knowledge-old", "舊 Knowledge", null, "archived"));
     insertRow(db, "knowledge", knowledgeValues("knowledge-new", "新 Knowledge", "knowledge-old"));
     insertRow(
       db,

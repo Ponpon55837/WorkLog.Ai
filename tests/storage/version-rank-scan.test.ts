@@ -1,0 +1,186 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { RANKED_TABLES } from "../helpers/version-rank.js";
+
+/**
+ * Every statement in storage that can change a stored row of an exported table is accounted for here, in source
+ * order: either by the property-table steps (version-rank-writes) that run it, or by why the invariant does not
+ * reach it. A new statement, or one moved to another table or first column, fails until it is classified.
+ */
+const STORAGE = fileURLToPath(new URL("../../packages/storage/src/", import.meta.url));
+const PROPERTY_TABLE = readFileSync(fileURLToPath(new URL("./version-rank-writes.test.ts", import.meta.url)), "utf8");
+
+type Classification =
+  /** The statement moves the row's version forward from the row's own (`advancedAtSql`). */
+  | { advances: string[] }
+  /** The write's version is this server's clock: only a skewed clock or the same millisecond can break it (accepted). */
+  | { now: string[] }
+  | { exempt: string };
+
+const advances = (...steps: string[]): Classification => ({ advances: steps });
+const now = (...steps: string[]): Classification => ({ now: steps });
+const exempt = (why: string): Classification => ({ exempt: why });
+const times = (count: number, classification: Classification) => Array<Classification>(count).fill(classification);
+
+const UPGRADE = exempt("schema upgrade: runs once, before any copy of this schema can be exported");
+const IMPORT = exempt("import: the row takes the imported or merged version, not a new one");
+const MASKING = exempt("redaction and stored-time repair rewrite values in place, deliberately without a new version");
+const DELETION = exempt("permanent deletion clearing references to what was deleted");
+const STALE = exempt("stale timeout: recovered alike on every machine, so it must not carry this machine's time");
+const LOCAL = exempt("only this machine's own columns, which no export compares");
+const DECISION_PLACE = exempt("a decision's words and place follow its Session's version (ORDERED_ELSEWHERE)");
+const CURSOR = exempt("review cursor: an import keeps the further Session, whatever the versions say");
+
+const LEDGER: Record<string, Classification[]> = {
+  "agent-review-service.ts agent_review_requests status": [
+    now("read review context"),
+    now("cancel review"),
+    now("submit verdicts"),
+    STALE,
+  ],
+  "agent-review-service.ts agent_review_request_items overturned_at": [
+    advances("overturn decision", "overturn candidate", "overturn Knowledge"),
+  ],
+  "agent-review-service.ts agent_review_request_items submission_id": [now("submit verdicts")],
+  "agent-review-service.ts session_decisions review_status": [advances("overturn decision"), now("submit verdicts")],
+  "agent-review-service.ts knowledge_candidates status": [advances("overturn candidate"), now("submit verdicts")],
+  "attention-service.ts attention_preferences source_revision": [now("hide pointer", "restore pointer")],
+  "backup.ts ${table} $": [MASKING],
+  "database-redaction.ts ${read.table} $": [MASKING],
+  "database-redaction.ts ${table} $": [MASKING],
+  "database-redaction.ts sessions redaction_count": [LOCAL],
+  "diagram-service.ts session_diagrams voided_at": [now("void diagram")],
+  "knowledge-candidates.ts knowledge_candidate_requests status": [
+    now("read candidate context"),
+    now("submit candidates"),
+    now("cancel candidate request"),
+    STALE,
+  ],
+  "knowledge-candidates.ts knowledge_candidates status": [now("reject candidate"), now("accept candidate")],
+  "knowledge-page-service.ts knowledge_pages title": [
+    now("request page again"),
+    now("save page", "save page again", "edit page"),
+  ],
+  "knowledge-page-service.ts knowledge_pages sections_json": [now("save page section")],
+  "knowledge-page-service.ts knowledge_pages checked_through_session_id": times(3, CURSOR),
+  "knowledge-service.ts knowledge status": [advances("supersede")],
+  "knowledge-service.ts knowledge updated_at": [
+    advances("overturn Knowledge"),
+    advances("feedback contradicted", "feedback applied"),
+  ],
+  "knowledge-service.ts knowledge kind": [advances("edit", "archive", "restore", "confirm")],
+  "knowledge-service.ts knowledge convention_confirmed_at": [LOCAL],
+  "metadata-backfill-repository.ts metadata_backfill_requests status": [STALE],
+  "metadata-backfill-service.ts metadata_backfill_requests status": [
+    advances("cancel backfill"),
+    now("read backfill"),
+    now("apply backfill"),
+    now("apply backfill"),
+  ],
+  "outstanding-cleanup-service.ts outstanding_items status": [advances("submit cleanup")],
+  "outstanding-cleanup-service.ts outstanding_cleanup_requests status": [now("cancel cleanup"), now("submit cleanup")],
+  // In order: one item, a batch, an item a handoff dropped, and items a later Session resolved.
+  "outstanding-item-service.ts outstanding_items status": [
+    advances("status"),
+    advances("batch"),
+    advances("finalize in place"),
+    advances("resolve"),
+  ],
+  "outstanding-item-service.ts outstanding_items position": [advances("reorder")],
+  "outstanding-item-service.ts outstanding_items text": [advances("reword"), advances("finalize in place")],
+  "project-data-decision-sets.ts attention_preferences source_id": [IMPORT],
+  "project-data-decision-sets.ts session_decisions position": times(3, IMPORT),
+  "project-data-transfer.ts knowledge_pages version": [IMPORT],
+  "project-data-transfer.ts knowledge_pages reviewed_through_revision": [IMPORT],
+  "project-data-transfer.ts report_synthesis_requests status": [IMPORT],
+  "project-data-transfer.ts ${table} $": [IMPORT],
+  "report-synthesis-request-repository.ts report_synthesis_requests status": [STALE],
+  "report-synthesis-service.ts report_synthesis_requests status": [
+    advances("cancel report"),
+    advances("retry report"),
+    now("read report"),
+    now("save report"),
+  ],
+  "schema-migrations.ts ${table} walk_seq": [UPGRADE],
+  "schema-migrations.ts ${table} $": [UPGRADE],
+  "schema-migrations.ts ${table} change_seq": [UPGRADE],
+  "schema-migrations.ts sessions change_seq": [UPGRADE],
+  "schema-migrations.ts sessions started_at": [UPGRADE],
+  "schema-migrations.ts sessions updated_at": [UPGRADE],
+  "schema-migrations.ts sessions changed_files_confirmed": [UPGRADE],
+  "schema-migrations.ts sessions content_updated_at": [UPGRADE],
+  "schema-migrations.ts outstanding_cleanup_proposals review_status": [UPGRADE],
+  "schema-migrations.ts outstanding_cleanup_requests status": [UPGRADE],
+  "schema-migrations.ts evidence state_changed_at": [UPGRADE],
+  "schema-migrations.ts session_diagrams state_changed_at": [UPGRADE],
+  "schema-migrations.ts knowledge_candidates decided_at": [UPGRADE],
+  "schema-migrations.ts report_synthesis_requests time_zone": times(2, UPGRADE),
+  "schema-migrations.ts agent_review_request_items decision_sequence": [UPGRADE],
+  "schema-migrations.ts knowledge session_id": [UPGRADE],
+  "session-decision-service.ts session_decisions position": times(3, DECISION_PLACE),
+  "session-decision-service.ts session_decisions text": [DECISION_PLACE],
+  "session-decision-service.ts session_decisions review_status": [now("review decision")],
+  "session-deletion-service.ts knowledge last_confirmed_session_id": [DELETION],
+  "session-deletion-service.ts knowledge session_id": [DELETION],
+  "session-deletion-service.ts knowledge_candidates session_id": [DELETION],
+  "session-deletion-service.ts knowledge_pages checked_through_session_id": [DELETION],
+  "session-record-service.ts sessions verification_json": [now("verification")],
+  "session-record-service.ts session_links removed_at": [now("unlink")],
+  "session-record-service.ts session_links relation": [now("relink"), now("link")],
+  "session-record-service.ts sessions updated_at": [now("title", "summary", "verification", "metadata")],
+  "session-record-service.ts sessions content_updated_at": [now("link", "void diagram", "void evidence")],
+  "session-record-service.ts sessions changed_files_json": [now("metadata")],
+  "session-record-service.ts sessions commit_sha": [now("git metadata")],
+  "session-record-service.ts sessions receipt_revision": [LOCAL],
+  "session-record-service.ts sessions completed_at": [now("git metadata")],
+  "session-record-service.ts sessions started_at": [now("git metadata")],
+  "session-record-service.ts sessions summary": [now("summary")],
+  "session-record-service.ts sessions title": [now("title")],
+  "session-record-service.ts sessions work_summary_json": [now("reword")],
+  "session-record-service.ts sessions voided_at": [now("void Session", "restore Session")],
+  "session-record-service.ts evidence voided_at": [now("void evidence")],
+  "session-record-service.ts sessions redaction_count": [LOCAL],
+  "store.ts sessions redaction_count": [LOCAL],
+  "store.ts sessions title": [now("finalize in place")],
+  "stored-time-hashes.ts attention_preferences source_revision": [MASKING],
+  "stored-time-hashes.ts agent_review_request_items fingerprint": [MASKING],
+  "stored-time-hashes.ts ${quoteIdentifier(table)} $": [MASKING],
+  "stored-times.ts ${quoteIdentifier(copy.table)} $": [MASKING],
+  "stored-times.ts ${target} $": [MASKING],
+  "stored-times.ts ${quoteIdentifier(table)} $": [MASKING],
+};
+
+/** `UPDATE t SET column` and the upsert form, over line breaks; `t` may be a template hole, and `$` stands for a column that is one. */
+const STATEMENT =
+  /\bUPDATE\s+(?:OR\s+\w+\s+)?(\$\{[^}]+\}|\w+)\s+SET\s+(\$|\w+)|\bINSERT\s+INTO\s+(\w+)[^`]*?\bDO\s+UPDATE\s+SET\s+(\w+)/g;
+
+function statements(): Record<string, number> {
+  const found: Record<string, number> = {};
+  const files = readdirSync(STORAGE, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"));
+  for (const file of files.sort()) {
+    for (const match of readFileSync(join(STORAGE, file), "utf8").matchAll(STATEMENT)) {
+      const table = match[1] ?? match[3]!;
+      if (!table.startsWith("$") && !(RANKED_TABLES as string[]).includes(table)) continue;
+      const key = `${file} ${table} ${match[2] ?? match[4]!}`;
+      found[key] = (found[key] ?? 0) + 1;
+    }
+  }
+  return found;
+}
+
+describe("every statement that changes an exported row", () => {
+  it("is in the ledger", () => {
+    expect(statements()).toEqual(
+      Object.fromEntries(Object.entries(LEDGER).map(([key, classifications]) => [key, classifications.length])),
+    );
+  });
+
+  it("names property-table steps that exist", () => {
+    const named = Object.values(LEDGER)
+      .flat()
+      .flatMap((entry) => ("exempt" in entry ? [] : "now" in entry ? entry.now : entry.advances));
+    expect([...new Set(named)].filter((step) => !PROPERTY_TABLE.includes(`"${step}"`))).toEqual([]);
+  });
+});

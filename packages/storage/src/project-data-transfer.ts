@@ -73,7 +73,14 @@ import { compareSqlText } from "./sql-text-order.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
-import { settleReversedConfirmations } from "./knowledge-service.js";
+import {
+  archiveKnowledge,
+  reversedConfirmations,
+  revertConfirmations,
+  supersededKnowledge,
+  type PriorConfirmation,
+} from "./knowledge-service.js";
+import { VERSION_TIME_FIELDS, versionRank } from "./version-rank.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { carryTimeHashesOverRespelling, type SpelledValue } from "./stored-time-hashes.js";
@@ -158,7 +165,8 @@ export const OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION = 31;
 const CONFLICT_DETAIL_LIMIT = 100;
 const MAX_CONFLICT_ID_LENGTH = 200;
 
-const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
+/** Columns an import never compares: each side derives or chooses its own. Exported for tests: @internal test-only. */
+export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // content_updated_at only differs by the backfill; an update still takes the imported value (see keptLocalFields).
   sessions: ["redaction_count", "content_updated_at"],
   // Import always resets hide/snooze, so the local choice is kept.
@@ -190,29 +198,6 @@ const CLEARABLE_REPLAY_FIELDS: Partial<Record<ProjectDataTable, readonly string[
 };
 const PRUNED_REPLAY_VALUE = "{}";
 
-/** Tables not listed are append-only history: a differing copy with the same ID stays a conflict. */
-const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  sessions: ["created_at", "completed_at", "updated_at", "voided_at"],
-  evidence: ["captured_at", "voided_at", "state_changed_at"],
-  knowledge: ["created_at", "updated_at", "last_confirmed_at"],
-  session_decisions: ["reviewed_at"],
-  knowledge_pages: ["created_at", "updated_at"],
-  session_diagrams: ["created_at", "voided_at", "state_changed_at"],
-  knowledge_candidate_requests: ["requested_at", "started_at", "completed_at"],
-  knowledge_candidates: ["created_at", "decided_at"],
-  report_synthesis_requests: ["requested_at", "started_at", "completed_at"],
-  report_summaries: ["created_at"],
-  attention_preferences: ["updated_at"],
-  metadata_backfill_requests: ["requested_at", "started_at", "completed_at"],
-  outstanding_items: ["created_at", "updated_at"],
-  outstanding_cleanup_requests: ["requested_at", "completed_at"],
-  outstanding_cleanup_proposals: ["created_at", "decided_at"],
-  agent_review_requests: ["requested_at", "started_at", "completed_at"],
-  agent_review_request_items: ["decided_at", "overturned_at"],
-  // A link or unlink sets changed_at; a row never changed since it was created is as old as created_at.
-  session_links: ["created_at", "changed_at"],
-};
-
 /** Columns the product itself rewrites (knowledge.session_id, knowledge_candidates.knowledge_id) are deliberately absent. */
 const IMMUTABLE_PARENT_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   evidence: ["session_id"],
@@ -233,6 +218,8 @@ const PATH_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = { raw
 const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   void_audit: ["occurred_at", "action"],
   knowledge_pages: ["update_requested_at"],
+  // A page merge compares its cursor's Session by completion time.
+  sessions: ["completed_at"],
   knowledge_page_versions: ["created_at"],
   session_decisions: ["retired_at"],
   knowledge_feedback: ["reversed_at"],
@@ -305,7 +292,14 @@ const MISSING_SUMMARY_REASON = "報告呈現的原始版本不在匯入檔中。
 const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加回。";
 const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
 const UNPROVABLE_VOID_ORDER_REASON = "無法判斷作廢與還原的先後，保留本機狀態。";
-const AGENT_REVIEW_OPEN_STATUSES: readonly string[] = ["pending", "processing", "failed"];
+const UNIQUE_TAKEN_REASON = "唯一識別值已被另一筆資料使用。";
+const DUPLICATE_IN_FILE_REASON = "匯入檔內有重複的唯一識別值。";
+/** The statuses that keep a request open; a scope (a project, or none) holds one open request of each table. */
+const OPEN_REQUEST_STATUSES: Partial<Record<ProjectDataTable, readonly string[]>> = {
+  outstanding_cleanup_requests: ["pending", "awaiting_review"],
+  agent_review_requests: ["pending", "processing", "failed"],
+  metadata_backfill_requests: ["pending", "processing"],
+};
 
 function firstIssueMessage(issues: Parameters<typeof validationIssueMessage>[0][]): string {
   return validationIssueMessage(issues[0]) ?? "欄位驗證失敗。";
@@ -492,6 +486,9 @@ interface TransferPlan {
   renumbered: ProjectDataCounts;
   decisionSets: DecisionSetPlan;
   replacedLocal: ProjectDataCounts;
+  /** The Knowledge the tail changes beyond the planned rows; the write phase decides nothing of its own. */
+  supersededKnowledge: string[];
+  reversedConfirmations: Array<{ id: string; before: PriorConfirmation }>;
   conventionsWithdrawn: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
@@ -886,18 +883,9 @@ function uniqueIndexKey(fields: readonly string[], row: ProjectDataRow): string 
 }
 
 function plannedUniqueKeysForRow(table: ProjectDataTable, row: ProjectDataRow): string[] {
-  const keys = (UNIQUE_FIELDS[table] ?? [])
+  return (UNIQUE_FIELDS[table] ?? [])
     .map((fields) => uniqueIndexKey(fields, row))
     .filter((key): key is string => key !== undefined);
-  if (table === "outstanding_cleanup_requests" && (row.status === "pending" || row.status === "awaiting_review")) {
-    const activeProjectKey = uniqueIndexKey(["project_id"], row);
-    if (activeProjectKey) keys.push(activeProjectKey);
-  }
-  if (table === "agent_review_requests" && AGENT_REVIEW_OPEN_STATUSES.includes(String(row.status))) {
-    const openProjectKey = uniqueIndexKey(["project_id"], row);
-    if (openProjectKey) keys.push(openProjectKey);
-  }
-  return keys;
 }
 
 function normalizeUnorderedJson(value: ProjectDataValue | undefined): ProjectDataValue | undefined {
@@ -997,29 +985,6 @@ function equalRows(
   );
 }
 
-function versionRank(table: ProjectDataTable, row: ProjectDataRow): number | undefined {
-  if (table === "outstanding_cleanup_request_items") {
-    return typeof row.examined_submission_id === "string" ? 1 : 0;
-  }
-  const fields = VERSION_TIME_FIELDS[table];
-  if (!fields) {
-    return undefined;
-  }
-  let latest = Number.NEGATIVE_INFINITY;
-  for (const field of fields) {
-    const value = row[field];
-    if (typeof value !== "string") {
-      continue;
-    }
-    const time = Date.parse(value);
-    if (Number.isFinite(time) && time > latest) {
-      latest = time;
-    }
-  }
-  // A mutable row with none of its time columns set has never changed: any dated copy is newer.
-  return latest;
-}
-
 const statementCache = new WeakMap<DatabaseSync, Map<string, InsertStatement>>();
 
 function cachedStatement(db: DatabaseSync, sql: string): InsertStatement {
@@ -1065,33 +1030,62 @@ function existingUniqueRow(
       return found;
     }
   }
-  if (
-    table === "outstanding_cleanup_requests" &&
-    (row.status === "pending" || row.status === "awaiting_review") &&
-    typeof row.project_id === "string"
-  ) {
-    const columns = projectDataExportTableColumns[table].join(", ");
-    const found = cachedStatement(
-      db,
-      `SELECT ${columns} FROM outstanding_cleanup_requests
-         WHERE project_id = ? AND status IN ('pending', 'awaiting_review')`,
-    ).get(row.project_id) as ProjectDataRow | undefined;
-    if (found && String(found.id) !== exceptId) return found;
-  }
-  if (
-    table === "agent_review_requests" &&
-    AGENT_REVIEW_OPEN_STATUSES.includes(String(row.status)) &&
-    typeof row.project_id === "string"
-  ) {
-    const columns = projectDataExportTableColumns[table].join(", ");
-    const found = cachedStatement(
-      db,
-      `SELECT ${columns} FROM agent_review_requests
-         WHERE project_id = ? AND status IN ('pending', 'processing', 'failed')`,
-    ).get(row.project_id) as ProjectDataRow | undefined;
-    if (found && String(found.id) !== exceptId) return found;
-  }
   return undefined;
+}
+
+function openScope(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
+  return row && OPEN_REQUEST_STATUSES[table]?.includes(String(row.status)) ? String(row.project_id ?? "") : undefined;
+}
+
+/** The open requests of each scope as the plan leaves them: the stored ones, then every planned write applied. */
+class OpenRequests {
+  /** Per table and scope, the ids that hold it and whether the file put them there. */
+  private readonly held = new Map<string, Map<string, boolean>>();
+
+  constructor(db: DatabaseSync) {
+    for (const [table, statuses] of Object.entries(OPEN_REQUEST_STATUSES) as Array<[ProjectDataTable, string[]]>) {
+      // Literal statuses, as the partial unique indexes spell them: a bound list could not use those indexes.
+      const open = db
+        .prepare(`SELECT id, project_id, status FROM ${table} WHERE status IN ('${statuses.join("', '")}')`)
+        .all() as ProjectDataRow[];
+      for (const row of open) this.take(table, row, false);
+    }
+  }
+
+  /** Why the write cannot open its request: another one holds the scope. One already open there keeps its place. */
+  conflict(table: ProjectDataTable, current: ProjectDataRow | undefined, row: ProjectDataRow): string | undefined {
+    const scope = openScope(table, row);
+    if (scope === undefined || scope === openScope(table, current)) return undefined;
+    const holders = [...(this.held.get(`${table} ${scope}`)?.values() ?? [])];
+    if (holders.length === 0) return undefined;
+    return holders.every((fromFile) => fromFile) ? DUPLICATE_IN_FILE_REASON : UNIQUE_TAKEN_REASON;
+  }
+
+  write(table: ProjectDataTable, current: ProjectDataRow | undefined, row: ProjectDataRow): void {
+    const before = openScope(table, current);
+    if (before !== undefined && before === openScope(table, row)) return;
+    if (before !== undefined) this.held.get(`${table} ${before}`)?.delete(String(row.id));
+    this.take(table, row, true);
+  }
+
+  private take(table: ProjectDataTable, row: ProjectDataRow, fromFile: boolean): void {
+    const scope = openScope(table, row);
+    if (scope === undefined) return;
+    const key = `${table} ${scope}`;
+    const holders = this.held.get(key) ?? new Map<string, boolean>();
+    this.held.set(key, holders.set(String(row.id), fromFile));
+  }
+}
+
+/** Rows that leave a scope come before those that take one, and stored requests before new ones, in the write order too. */
+function orderOpenRequests(
+  table: ProjectDataTable,
+  rows: ProjectDataRow[],
+  stored: ReadonlyMap<string, ProjectDataRow>,
+): ProjectDataRow[] {
+  if (!OPEN_REQUEST_STATUSES[table]) return rows;
+  const place = (row: ProjectDataRow) => (openScope(table, row) === undefined ? 0 : stored.has(String(row.id)) ? 1 : 2);
+  return [0, 1, 2].flatMap((turn) => rows.filter((row) => place(row) === turn));
 }
 
 function countPlan(plan: TransferPlan): Record<PlannedRow["disposition"], ProjectDataCounts> {
@@ -2220,7 +2214,8 @@ function planExistingRow(
   strategy: ProjectDataImportStrategy,
   addPlan: AddPlan,
   importedSessionCompletedAt: ReadonlyMap<string, string>,
-  onConventionWithdrawn: (projectId: string) => void,
+  onConventionWithdrawn: (id: string, projectId: string) => void,
+  openRequests: OpenRequests,
   releasedIds: ReadonlySet<string> = NO_IDS,
   followsSession = false,
   importedPageVersions: ReadonlyMap<string, readonly ProjectDataRow[]> = new Map(),
@@ -2301,15 +2296,18 @@ function planExistingRow(
       addPlan(table, row, "conflict", "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。", "dependency");
       return;
     }
-    if (existingUniqueRow(db, table, row, String(row.id), releasedIds)) {
-      addPlan(table, row, "conflict", "唯一識別值已被另一筆資料使用。", "unique");
+    const taken = existingUniqueRow(db, table, row, String(row.id), releasedIds)
+      ? UNIQUE_TAKEN_REASON
+      : openRequests.conflict(table, current, row);
+    if (taken) {
+      addPlan(table, row, "conflict", taken, "unique");
       return;
     }
     for (const field of keptLocalFields(table)) {
       row[field] = projectDataColumnValue(table, current, field) ?? null;
     }
     if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
-      onConventionWithdrawn(String(current.project_id));
+      onConventionWithdrawn(String(row.id), String(current.project_id));
     }
     addPlan(table, row, "update");
     return;
@@ -2482,6 +2480,24 @@ function makePlan(
   const plannedUniqueKeys = Object.fromEntries(
     PROJECT_DATA_TABLES.map((table) => [table, new Set<string>()]),
   ) as Record<ProjectDataTable, Set<string>>;
+  const existingIds = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, getRows(db, table)])) as Record<
+    ProjectDataTable,
+    Set<string>
+  >;
+  const existingRowsById = Object.fromEntries(
+    PROJECT_DATA_TABLES.map((table) => [
+      table,
+      new Map(
+        rowsByIds(
+          db,
+          table,
+          "id",
+          selectedBundle.tables[table].map((row) => String(row.id)),
+        ).map((row) => [String(row.id), row]),
+      ),
+    ]),
+  ) as Record<ProjectDataTable, Map<string, ProjectDataRow>>;
+  const openRequests = new OpenRequests(db);
   const conflicts: ProjectDataImportConflict[] = [];
   const conflictGroups = new Map<string, ProjectDataImportConflictGroup>();
   let conflictDetailsTruncated = false;
@@ -2518,29 +2534,15 @@ function makePlan(
         conflictGroups.set(groupKey, { category, table, reason: message, count: 1, sampleIds: [id] });
       }
     } else {
+      if (disposition === "add" || disposition === "update") {
+        openRequests.write(table, existingRowsById[table].get(String(row.id)), row);
+      }
       for (const key of plannedUniqueKeysForRow(table, row)) {
         plannedUniqueKeys[table].add(key);
       }
     }
   };
 
-  const existingIds = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, getRows(db, table)])) as Record<
-    ProjectDataTable,
-    Set<string>
-  >;
-  const existingRowsById = Object.fromEntries(
-    PROJECT_DATA_TABLES.map((table) => [
-      table,
-      new Map(
-        rowsByIds(
-          db,
-          table,
-          "id",
-          selectedBundle.tables[table].map((row) => String(row.id)),
-        ).map((row) => [String(row.id), row]),
-      ),
-    ]),
-  ) as Record<ProjectDataTable, Map<string, ProjectDataRow>>;
   const selectedIds = Object.fromEntries(
     PROJECT_DATA_TABLES.map((table) => [table, new Set(selectedBundle.tables[table].map((row) => String(row.id)))]),
   ) as Record<ProjectDataTable, Set<string>>;
@@ -2794,7 +2796,7 @@ function makePlan(
         .all() as Array<{ project_id: string; total: number }>
     ).map((entry) => [entry.project_id, entry.total]),
   );
-  let conventionsWithdrawn = 0;
+  const conventionsWithdrawn: string[] = [];
   const pendingConventionAdds: Array<{ row: ProjectDataRow; projectId: string }> = [];
   const parentOwners = collectParentOwners(db, selectedBundle.tables, projectIds);
   const deletedPageIds = deletedKnowledgePageIds(db, selectedBundle.tables);
@@ -2854,7 +2856,9 @@ function makePlan(
       );
     }
     const sourceRows =
-      table === "knowledge" ? orderKnowledgeRows(selectedBundle.tables.knowledge) : selectedBundle.tables[table];
+      table === "knowledge"
+        ? orderKnowledgeRows(selectedBundle.tables.knowledge)
+        : orderOpenRequests(table, selectedBundle.tables[table], existingRowsById[table]);
     for (const sourceRow of sourceRows) {
       const row = { ...sourceRow };
       const dependencyError = issueOf(table, row);
@@ -2915,11 +2919,12 @@ function makePlan(
             addPlan(rowTable, plannedRow, moved && disposition === "skip" ? "update" : disposition, reason, category);
           },
           importedSessionCompletedAt,
-          (projectId) => {
-            conventionsWithdrawn += 1;
+          (itemId, projectId) => {
+            conventionsWithdrawn.push(itemId);
             const taken = conventionCounts.get(projectId) ?? 0;
             if (taken > 0) conventionCounts.set(projectId, taken - 1);
           },
+          openRequests,
           decisionSets.releasedLocalIds,
           (table === "session_decisions" && decisionSets.followUpdateIds.has(id)) || linkTie === "update",
           importedPageVersions,
@@ -2932,13 +2937,15 @@ function makePlan(
         if (table === "session_links" && unique.relation === hydrateRow(row).relation) {
           addPlan(table, row, "skip");
         } else {
-          addPlan(table, row, "conflict", "唯一識別值已被另一筆資料使用。", "unique");
+          addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
         }
         continue;
       }
-      const hasPlannedUnique = plannedUniqueKeysForRow(table, row).some((key) => plannedUniqueKeys[table].has(key));
-      if (hasPlannedUnique) {
-        addPlan(table, row, "conflict", "匯入檔內有重複的唯一識別值。", "unique");
+      const taken = plannedUniqueKeysForRow(table, row).some((key) => plannedUniqueKeys[table].has(key))
+        ? DUPLICATE_IN_FILE_REASON
+        : openRequests.conflict(table, undefined, row);
+      if (taken) {
+        addPlan(table, row, "conflict", taken, "unique");
         continue;
       }
       existingIds[table].add(id);
@@ -2955,7 +2962,7 @@ function makePlan(
                 : undefined;
           if (withdrawnReason) {
             withdrawImportedConvention(row, withdrawnReason);
-            conventionsWithdrawn += 1;
+            conventionsWithdrawn.push(id);
           } else {
             pendingConventionAdds.push({
               row,
@@ -2973,16 +2980,29 @@ function makePlan(
     return makePlan(db, validated, new Set([...abandonedDecisionSessions, ...failedSessions]));
   }
 
+  // Before the convention limit: a mark the tail withdraws gives its place back, or takes none.
+  const tail = planKnowledgeTail(db, rows);
+  const takesNoPlace = new Set<string>();
+  for (const effect of tail.effects) {
+    if (effect.archived || effect.conventionWithdrawn) takesNoPlace.add(effect.id);
+    if (!effect.conventionWithdrawn) continue;
+    conventionsWithdrawn.push(effect.id);
+    if (effect.releases !== undefined) {
+      conventionCounts.set(effect.releases, conventionCounts.get(effect.releases)! - 1);
+    }
+  }
+
   pendingConventionAdds.sort(
     (left, right) =>
       String(left.row.convention_confirmed_at).localeCompare(String(right.row.convention_confirmed_at)) ||
       String(left.row.id).localeCompare(String(right.row.id)),
   );
   for (const { row, projectId } of pendingConventionAdds) {
+    if (takesNoPlace.has(String(row.id))) continue;
     const taken = conventionCounts.get(projectId) ?? 0;
     if (taken >= KNOWLEDGE_CONVENTION_LIMIT) {
       withdrawImportedConvention(row, "import_cap");
-      conventionsWithdrawn += 1;
+      conventionsWithdrawn.push(String(row.id));
     } else {
       conventionCounts.set(projectId, taken + 1);
     }
@@ -3024,6 +3044,9 @@ function makePlan(
       pageVersionRenumbers: renumbering.localRenumbers,
       removedDecisions: [...decisionSets.removeIds].sort(),
       retiredDecisions: [...decisionSets.retireIds.keys()].sort(),
+      knowledgeTail: tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
+      // Conventions never move a version, so only the names of the withdrawn ones make a preview stale.
+      conventionsWithdrawn: [...conventionsWithdrawn].sort(),
     },
   });
   return {
@@ -3042,17 +3065,75 @@ function makePlan(
     pageVersionRenumbers: renumbering.localRenumbers,
     renumbered: renumbering.count > 0 ? { knowledge_page_versions: renumbering.count } : {},
     decisionSets,
+    supersededKnowledge: tail.superseded,
+    reversedConfirmations: tail.reversed,
     replacedLocal:
       decisionSets.removeIds.length + decisionSets.retireIds.size > 0
         ? { session_decisions: decisionSets.removeIds.length + decisionSets.retireIds.size }
         : {},
-    conventionsWithdrawn,
+    conventionsWithdrawn: conventionsWithdrawn.length,
     instantsRewritten: validated.instantsRewritten,
     knowledgeSessionCleared: rows.knowledge.filter(({ row, disposition }) =>
       takesCitation(citationsEmptied.get(String(row.id)), disposition, existingRowsById.knowledge.get(String(row.id))),
     ).length,
     respelledTimes: validated.respelledTimes,
   };
+}
+
+/**
+ * What the import's tail does to Knowledge beyond the planned rows, by the rules it shares with the other writes:
+ * confirmations withdrawn elsewhere (`reversedConfirmations`) and superseded items (`supersededKnowledge`), both over
+ * the plan. `releases` names the project whose live convention that frees, and `localVersion` puts a stored row in
+ * the digest.
+ */
+function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
+  const writtenRows = (table: ProjectDataTable) =>
+    rows[table].filter(({ disposition }) => disposition === "add" || disposition === "update").map(({ row }) => row);
+  const hydrated = (table: ProjectDataTable) =>
+    new Map(writtenRows(table).map((row) => [String(row.id), hydrateRow(row)]));
+  const written = hydrated("knowledge");
+  const feedback = hydrated("knowledge_feedback");
+  const reversed = reversedConfirmations(
+    db,
+    [...written.keys(), ...[...feedback.values()].map((row) => String(row.knowledge_id))],
+    { knowledge: written, feedback, audit: hydrated("knowledge_audit") },
+  );
+  const planned = new Map(
+    [...written].map(([id, row]) => [
+      id,
+      {
+        id,
+        projectId: String(row.project_id),
+        status: String(row.status),
+        supersedesId: typeof row.supersedes_id === "string" ? row.supersedes_id : null,
+      },
+    ]),
+  );
+  const superseded = supersededKnowledge(db, [...written.keys()], planned);
+
+  const reversedIds = new Map(reversed.map((entry) => [entry.id, entry]));
+  const ids = [...new Set([...superseded, ...reversedIds.keys()])].sort();
+  const stored = new Map(rowsByIds(db, "knowledge", "id", ids).map((row) => [String(row.id), row]));
+  const marked = (row: ProjectDataRow) =>
+    typeof row.convention_confirmed_at === "string" && row.convention_confirmed_at !== "";
+  const supersededIds = new Set(superseded);
+  const effects = ids.map((id) => {
+    const current = stored.get(id);
+    const after = written.get(id) ?? current!;
+    const revert = reversedIds.get(id);
+    // A withdrawn confirmation that brings a review back takes the convention with it.
+    const putInDoubt = after.review_json === null && revert?.before.review !== undefined;
+    const conventionWithdrawn = marked(after) && (supersededIds.has(id) || putInDoubt);
+    const live = current && marked(current) && current.status === "active" && current.review_json === null;
+    return {
+      id,
+      archived: supersededIds.has(id),
+      conventionWithdrawn,
+      releases: conventionWithdrawn && live ? String(current.project_id) : undefined,
+      localVersion: localVersion("knowledge", current) ?? null,
+    };
+  });
+  return { superseded, reversed, effects };
 }
 
 function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
@@ -3087,6 +3168,14 @@ function planWritesData(plan: TransferPlan): boolean {
 
 function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
   const counts = countPlan(plan);
+  // The tail writes stored rows the file may have left alone, so each counts as updated; a conflict stays reported too.
+  const fromFile = new Map(plan.rows.knowledge.map(({ row, disposition }) => [String(row.id), disposition]));
+  for (const id of new Set([...plan.supersededKnowledge, ...plan.reversedConfirmations.map((entry) => entry.id)])) {
+    const disposition = fromFile.get(id);
+    if (disposition === "add" || disposition === "update") continue;
+    if (disposition === "skip" || disposition === "keep") counts[disposition].knowledge! -= 1;
+    counts.update.knowledge = (counts.update.knowledge ?? 0) + 1;
+  }
   return {
     outcome: "project_data_import_preview",
     planDigest: plan.digest,
@@ -3192,7 +3281,7 @@ function completeRequestsOfSummaries(db: DatabaseSync, summaryIds: readonly stri
   db.prepare(
     `UPDATE report_synthesis_requests
      SET status = 'completed', failure_reason = NULL,
-       completed_at = COALESCE(completed_at,
+       completed_at = COALESCE(CASE WHEN status <> 'cancelled' THEN completed_at END,
          (SELECT MIN(s.created_at) FROM report_summaries s WHERE s.request_id = report_synthesis_requests.id))
      WHERE status <> 'completed'
        AND id IN (SELECT request_id FROM report_summaries WHERE id IN (SELECT value FROM json_each(?)))`,
@@ -3307,14 +3396,7 @@ export class ProjectDataTransferService {
         this.db,
         written("report_summaries").map((entry) => String(entry.row.id)),
       );
-      settleReversedConfirmations(
-        this.db,
-        [
-          ...written("knowledge").map((entry) => String(entry.row.id)),
-          ...written("knowledge_feedback").map((entry) => String(entry.row.knowledge_id)),
-        ],
-        nowIso(),
-      );
+      revertConfirmations(this.db, plan.reversedConfirmations, nowIso());
       markAddedPagesReviewed(
         this.db,
         plan.rows.knowledge_pages.filter((entry) => entry.disposition === "add").map((entry) => String(entry.row.id)),
@@ -3328,6 +3410,7 @@ export class ProjectDataTransferService {
           written(table).flatMap((entry) => (created.has(String(entry.row.project_id)) ? [String(entry.row.id)] : [])),
         spelledAsBundled(plan),
       );
+      archiveKnowledge(this.db, plan.supersededKnowledge, nowIso());
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();
       // Counts only: the audit never stores paths or row contents.

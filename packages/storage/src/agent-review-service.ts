@@ -69,6 +69,7 @@ import {
   parseStoredOverlaps,
   resolveStoredOverlaps,
 } from "./knowledge-candidate-overlap.js";
+import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
@@ -701,7 +702,12 @@ export class AgentReviewService {
             ? this.undoKnowledgeVerdict(projectId, projectRoot, named)
             : this.undoItemVerdict(projectId, projectRoot, named);
         if ("outcome" in undone) return undone;
-        this.db.prepare("UPDATE agent_review_request_items SET overturned_at = ? WHERE id = ?").run(nowIso(), named.id);
+        this.db
+          .prepare(
+            `UPDATE agent_review_request_items
+             SET overturned_at = ${advancedAtSql("agent_review_request_items", "@now")} WHERE id = ?`,
+          )
+          .run({ now: nowIso() }, named.id);
         return this.overturnAnswer(projectId, input.itemKind, input.itemId, undone);
       });
     };
@@ -773,20 +779,20 @@ export class AgentReviewService {
       this.db
         .prepare(
           `UPDATE session_decisions
-           SET review_status = 'pending', reviewed_at = NULL, knowledge_id = NULL, reviewed_by = NULL,
-               review_reason = NULL, review_request_id = NULL
+           SET review_status = 'pending', reviewed_at = ${advancedAtSql("session_decisions", "@now")},
+               knowledge_id = NULL, reviewed_by = NULL, review_reason = NULL, review_request_id = NULL
            WHERE id = ?`,
         )
-        .run(decision.item_id);
+        .run({ now: nowIso() }, decision.item_id);
     } else {
       this.db
         .prepare(
           `UPDATE knowledge_candidates
-           SET status = 'proposed', decided_at = NULL, knowledge_id = NULL, reviewed_by = NULL,
-               review_reason = NULL, review_request_id = NULL
+           SET status = 'proposed', decided_at = ${advancedAtSql("knowledge_candidates", "@now")},
+               knowledge_id = NULL, reviewed_by = NULL, review_reason = NULL, review_request_id = NULL
            WHERE id = ?`,
         )
-        .run(decision.item_id);
+        .run({ now: nowIso() }, decision.item_id);
     }
     return knowledge ? { knowledge } : {};
   }

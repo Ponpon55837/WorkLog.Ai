@@ -33,6 +33,11 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- An older export file no longer undoes a later change when it is imported. Overriding a review, cancelling a request, and updating a Knowledge item or an open item now always store a version later than the one they replace; correcting a Session to an earlier completion time no longer makes its record look older than the file's. Sending the same report again changes nothing.
+- One chain of superseded Knowledge has at most one active item. Restoring an item while a later one of its chain is active is refused and names that item; an import archives the earlier ones. Two items that two computers each made to replace the same one both stay active.
+- The import preview counts the Knowledge the import will archive and the confirmations and conventions it will withdraw, and the plan digest names them: a change to them after the preview, such as a convention added since, is refused with nothing written and asks for a new preview. Importing the same file again changes nothing. Whole-file and streamed imports agree.
+- An import leaves at most one open metadata backfill, Agent review and cleanup request in a scope, judged by the state after the import; importing the same file again adds none.
+- An import preview no longer fails when a Knowledge audit in the file holds the content `"null"`. A decision that waits for confirmation no longer returns `reviewedAt`.
 - A call repeated with the same `idempotencyKey`, or one that names a key another project holds, is now answered as `duplicate` or `idempotency_conflict` even when Git cannot confirm the commit prefix it sends (the repository's refusal is decided last, inside the write transaction, so two such calls racing each other agree). `work_update_session_metadata` takes a commit another writer stored in the meantime as the call repeated.
 - `pnpm doctor`, the database commands (`pnpm db:*`), the service commands and `pnpm eval:recall` did nothing and exited 0 when the checkout was started through a symlinked path. The check for "started from the command line" now compares real paths.
 

@@ -712,7 +712,7 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 }
 ```
 
-恢復（`status: "active"`）已被取代的 Knowledge 時，若已有 active 的後繼版本（`supersedesId` 指向它），更新會被拒絕，回傳 `{ "outcome": "rejected", "reason": "superseded_by_active", "knowledgeId", "successorId" }`，不寫入任何變更；請改更新後繼版本，或先封存它。這項檢查在寫入鎖內重查。更新現在也在單一交易內完成。
+恢復（`status: "active"`）已被取代的 Knowledge 時，若取代鏈上任何一層後繼版本仍是 active（`supersedesId` 直接或逐層指向它），更新會被拒絕，回傳 `{ "outcome": "rejected", "reason": "superseded_by_active", "knowledgeId", "successorId" }`，不寫入任何變更；請改更新後繼版本，或先封存它。這項檢查在寫入鎖內重查。更新現在也在單一交易內完成。
 
 「工作知識」頁提供同樣的編輯、封存與恢復操作；預設只顯示 active Knowledge，切換狀態篩選即可查看已封存內容。
 
