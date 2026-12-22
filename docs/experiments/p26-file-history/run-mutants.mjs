@@ -68,6 +68,22 @@ const MUTANTS = [
     "after = members.filter((row) => newestFirst(row, { completedAt, walkSeq }) <= 0).length;",
     "after = completedAt + 0 * (walkSeq ?? 0);",
   ],
+  [
+    "pathKey without its second NFC",
+    "import { pathExact, pathKey } from",
+    "import { pathExact } from",
+    "const ATTENTION_SHOWN = 3;",
+    'const ATTENTION_SHOWN = 3;\nconst pathKey = (exact) => exact.normalize("NFC").toLowerCase();',
+  ],
+  [
+    "pathExact cuts ./ before it joins //",
+    "import { pathExact, pathKey } from",
+    "import { pathKey } from",
+    "const ATTENTION_SHOWN = 3;",
+    `const ATTENTION_SHOWN = 3;
+const pathExact = (stored) =>
+  stored.replaceAll("\\\\", "/").replace(/^(\\.\\/)+/, "").replace(/\\/+/g, "/").replace(/\\/$/, "");`,
+  ],
   ["an edit leaves the old rows", "    this.#unindex(session);\n    session.files", "    session.files"],
 ];
 const SEEDS = [1, 2, 3, 4, 5, 6];

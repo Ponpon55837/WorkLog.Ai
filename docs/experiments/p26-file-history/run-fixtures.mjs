@@ -1,16 +1,18 @@
 // node docs/experiments/p26-file-history/run-fixtures.mjs
-// Path vectors, the hand-written cases on the reference model, the hint budget, and what the contract leaves open.
+// Path vectors, idempotence of both path functions, the hand-written cases on the reference model, the hint budget.
 import assert from "node:assert/strict";
 import console from "node:console";
 import process from "node:process";
 import { FIXTURES } from "./fixtures.mjs";
 import { ReferenceModel } from "./reference-model.mjs";
 import { runCases } from "./run-cases.mjs";
-import { pathExact, pathKey, rowsOf } from "./truth.mjs";
+import { pathExact, pathKey } from "./truth.mjs";
 
 const EXACT_VECTORS = [
   ["src\\Lamp.ts", "src/Lamp.ts"],
   ["./src/a.ts", "src/a.ts"],
+  ["././a.ts", "a.ts"],
+  [".//a.ts", "a.ts"],
   ["src//x///a.ts", "src/x/a.ts"],
   ["src/a/", "src/a"],
   ["src/../a.ts", "src/../a.ts"],
@@ -18,6 +20,8 @@ const EXACT_VECTORS = [
   ["src/cafe\u0301.ts", "src/cafe\u0301.ts"],
 ];
 const KEY_VECTORS = [
+  ["src/J\u030c.ts", "src/\u01f0.ts"],
+  ["src/\u01f0.ts", "src/\u01f0.ts"],
   ["src/CAFE\u0301.ts", "src/caf\u00e9.ts"],
   ["src/\u0130.ts", "src/i\u0307.ts"],
   ["src/I.ts", "src/i.ts"],
@@ -29,6 +33,11 @@ const KEY_VECTORS = [
 for (const [stored, expected] of EXACT_VECTORS) assert.equal(pathExact(stored), expected);
 for (const [exact, expected] of KEY_VECTORS) assert.equal(pathKey(exact), expected);
 console.log(`path vectors: ${EXACT_VECTORS.length + KEY_VECTORS.length} pass`);
+
+const keys = searchKeys();
+const exacts = searchExacts();
+assert.deepEqual([keys.changed, exacts.changed], [0, 0]);
+console.log(`idempotent: pathKey on ${keys.inputs} strings, pathExact on ${exacts.inputs} strings`);
 
 const results = runCases(() => new ReferenceModel());
 const failed = results.filter((result) => result.problems.length > 0);
@@ -46,38 +55,23 @@ assert.deepEqual(page.items[0].hint, { omitted: true });
 assert.equal(page.totals.sessions, 1);
 console.log("hint budget: a hint that does not fit is reported as omitted, and the member stays");
 
-console.log("\ncontract gaps (reported, not decided here):");
-const caron = "J\u030c.ts";
-console.log(`- pathKey is not idempotent: key(J+U+030C)=${JSON.stringify(escape(pathKey(caron)))}`);
-console.log(`  key(key(J+U+030C))=${JSON.stringify(escape(pathKey(pathKey(caron))))}`);
-console.log(`- pathExact is not idempotent: "././a.ts" -> "${pathExact("././a.ts")}" -> "${pathExact("./a.ts")}"`);
-console.log(`- ".//a.ts" -> "${pathExact(".//a.ts")}", which looks absolute`);
-const both = { filesJson: "[]", changesJson: JSON.stringify([edge("a", "b"), edge("x", "a")]) };
-console.log(`- a->b with x->a gives one row "a" two directions: ${[...rowsOf(both).get("a")].join(", ")}`);
-const search = searchKeys();
-console.log(`- searched ${search.inputs} strings: ${search.open} change under a second pathKey;`);
-console.log(`  with a second NFC after toLowerCase: ${search.closed}`);
-
-function edge(from, to) {
-  return { path: to, previousPath: from, status: "renamed" };
-}
-
-function escape(text) {
-  return [...text].map((char) => (char < "\u007f" ? char : `<${char.codePointAt(0).toString(16)}>`)).join("");
+/** Counts the inputs that a second pass changes. */
+function counter(once) {
+  const counts = { inputs: 0, changed: 0 };
+  return {
+    counts,
+    visit: (text) => {
+      counts.inputs += 1;
+      if (once(once(text)) !== once(text)) counts.changed += 1;
+    },
+  };
 }
 
 /** Every code point, and every letter that lowercasing changes followed by every nonspacing mark. */
 function searchKeys() {
-  const closedKey = (text) => pathKey(text).normalize("NFC");
+  const { counts, visit } = counter(pathKey);
   const marks = [];
   const letters = [];
-  const counts = { inputs: 0, open: 0, closed: 0 };
-  const visit = (text) => {
-    counts.inputs += 1;
-    const once = pathKey(text);
-    if (pathKey(once) !== once) counts.open += 1;
-    if (closedKey(closedKey(text)) !== closedKey(text)) counts.closed += 1;
-  };
   for (let code = 0; code < 0x110000; code += 1) {
     if (code >= 0xd800 && code < 0xe000) continue;
     const char = String.fromCodePoint(code);
@@ -86,5 +80,16 @@ function searchKeys() {
     if (/\p{Changes_When_Lowercased}/u.test(char)) letters.push(char);
   }
   for (const letter of letters) for (const mark of marks) visit(letter + mark);
+  return counts;
+}
+
+/** Every string of up to 8 characters over the ones the rules name and one they do not. */
+function searchExacts() {
+  const { counts, visit } = counter(pathExact);
+  let texts = [""];
+  for (let length = 1; length <= 8; length += 1) {
+    texts = texts.flatMap((text) => ["a", ".", "/", "\\"].map((char) => text + char));
+    texts.forEach(visit);
+  }
   return counts;
 }

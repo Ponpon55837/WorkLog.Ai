@@ -21,18 +21,18 @@ node docs/experiments/p26-file-history/run-current-product.mjs
 node docs/experiments/p26-file-history/run-sequences.mjs --driver product
 ```
 
-## 契約的漏洞（未改契約，需要決定）
+## 已決定的契約
 
-1. **`pathKey` 不是冪等。** `J` + U+030C 沒有組合字元，轉小寫後的 `j` + U+030C 卻有（U+01F0），所以 `key(key(x)) ≠ key(x)`。`J̌.ts` 和 `ǰ.ts` 因此是兩個鍵。搜尋 4,175,856 個字串，433 個不冪等；`toLowerCase()` 之後再做一次 NFC，同一批是 0 個。
-2. **`pathExact` 不是冪等。** `././a.ts` → `./a.ts` → `a.ts`；`.//a.ts` → `/a.ts`，看起來像絕對路徑。
-3. **一列只帶一個方向不夠。** 同一 Session 有 a→b 和 x→a 時，`a` 同時是舊端與新端，但（Session, pathExact）只有一列。真值把方向記成集合。
-
-契約沒寫、這裡採用的解釋：
-
-- 路徑列數是去重後的列數，不是兩個 JSON 的項目數相加。600 個檔案都改名且兩端都列在 `changedFiles` 時，兩種算法差一倍。
-- 改名線索的「方向不明」：指向這個路徑的改名，和同一 Session 的另一筆改名共用檔案（a→b、x→a）。
-- 已作廢的超量 Session 不影響答案，不使專案變成不完整。
-- 無法解析的 JSON 當成空清單（現行行為），正規化後是空字串的路徑不成列。
+- `pathExact`：反斜線改 `/`；連續 `/` 併成一個；去掉所有開頭的 `./`；去掉結尾 `/`。`././a.ts` 與 `.//a.ts` 都是 `a.ts`。
+- `pathKey(x) = NFC(toLowerCase(NFC(x)))`。第二次 NFC 讓它冪等：`J` + U+030C 沒有組合字元，轉小寫後卻有（U+01F0），所以 `J̌.ts` 與 `ǰ.ts` 是同一個鍵。
+- 兩個函式都冪等，`run-fixtures.mjs` 會窮舉檢查。
+- 一列同時有 `rename_from_path` 與 `rename_to_path` 兩欄，可以同時是兩端（同一 Session 有 a→b 和 x→a 時的 `a`）。真值把方向記成集合，意思相同。
+- 同一 Session 有多個來源時不加欄位：線索由當頁 Session 自己的改名清單算出，並標不確定。
+- 指向這個路徑的改名，和同一 Session 的另一筆改名共用檔案時（a→b、x→a），線索標不確定。
+- K 算去重後的路徑列數，不是兩個 JSON 的項目數相加。
+- 已作廢的超量 Session 不影響完整度。
+- 無法解析的 JSON 當成空清單。正規化後是空字串的路徑不成列。
+- 不去掉行號後綴與專案名前綴。
 
 ## 對照表
 
@@ -73,4 +73,4 @@ node docs/experiments/p26-file-history/run-sequences.mjs --driver product
 2. `read` 的 `unsupported` 留空，`complete`、`spellings`、`hint` 就會被比對。放不進預算的線索回 `{ omitted: true }`。
 3. K 要能由建構參數傳入：手寫測資用 800，序列用 40 才會常常跨過上限。
 4. `run-current-product.mjs` 第 3 類修好後會報「declared difference is gone」，這時刪掉測資上的 `product` 標記。
-5. 行號後綴與專案名前綴改用 `pathKey` 後，舊資料的查詢結果會變少，要先決定是否接受。
+5. 已決定：行號後綴與專案名前綴不另外處理。改用 `pathKey` 後，查詢不再收進帶這些後綴、前綴的舊紀錄，結果變少是可接受的。

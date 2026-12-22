@@ -3,17 +3,18 @@
 // Facts: { projects: [{ name, status }], outstanding: [{ session, status }],
 //   sessions: [{ id, project, completedAt, walkSeq, voided, status, filesJson, changesJson }] }
 
-/** Backslashes to `/`, one leading `./` off, runs of `/` to one, trailing `/` off. In this order, as the contract lists them. */
+/** Backslashes to `/`, runs of `/` to one, every leading `./` off, trailing `/` off. The order makes it idempotent. */
 export function pathExact(stored) {
   let path = stored.split("\\").join("/");
-  if (path.startsWith("./")) path = path.slice(2);
   while (path.includes("//")) path = path.split("//").join("/");
+  while (path.startsWith("./")) path = path.slice(2);
   while (path.endsWith("/")) path = path.slice(0, -1);
   return path;
 }
 
+/** The second NFC: lowercasing can make a composable pair (J + U+030C has no composed letter, j + U+030C has one). */
 export function pathKey(exact) {
-  return exact.normalize("NFC").toLowerCase();
+  return exact.normalize("NFC").toLowerCase().normalize("NFC");
 }
 
 function parseList(json) {

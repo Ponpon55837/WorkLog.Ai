@@ -5,7 +5,7 @@ import { canonical, checkCursorBinding, checkList } from "./check.mjs";
 import { truthOf } from "./truth.mjs";
 
 const HOT = ["src/lamp.ts", "src/Lamp.ts", "src/beam.ts", "SRC/beam.ts", "src/lens.ts", "docs/readme.md"];
-const UNICODE = ["src/caf\u00e9.ts", "src/cafe\u0301.ts", "src/lamp.ts:12"];
+const UNICODE = ["src/caf\u00e9.ts", "src/cafe\u0301.ts", "src/lamp.ts:12", "src/J\u030c.ts", "src/\u01f0.ts"];
 const STATUSES = ["passed", "failed", "not_run", "in_progress"];
 const PROJECTS = ["alpha", "beta"];
 
