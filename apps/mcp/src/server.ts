@@ -1730,7 +1730,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_metadata_backfill_context", {
     title: "Get metadata backfill context",
     description:
-      "Obtain the request's saved Sessions that still have a gap, with their current metadata, in the order the request saved them, before inspecting their worktree, diff, or handoff evidence. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every Session that keeps a gap is listed exactly once while others are filled. The request carries sourceSessionCount. A page with a gap advances a pending request to processing; a read from the start that finds none completes it. Do not infer changed files from the returned counts or text. " +
+      "Obtain the request's saved Sessions that still have a gap, with their current metadata, in the order the request saved them, before inspecting their worktree, diff, or handoff evidence. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every Session that keeps a gap is listed exactly once while others are filled. The request carries sourceSessionCount. A read advances a pending request to processing; a read from the start completes it once none of its Sessions keeps a gap. An empty list does not mean completed: a paused project's Sessions are not listed and keep the request open. Do not infer changed files from the returned counts or text. " +
       implementationDetail +
       " " +
       metadataBackfillContract,

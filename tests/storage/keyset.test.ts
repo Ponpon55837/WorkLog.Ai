@@ -204,6 +204,32 @@ describe("keyset helper", () => {
     expect(new Set(rows.map((row) => row.id)).size).toBe(60);
   });
 
+  it("cuts budget pages inside a group of equal times, each the longest prefix, joined in full key order", () => {
+    const db = setup(60, 60);
+    const expected = db.prepare("SELECT id FROM sessions ORDER BY completed_at DESC, seq DESC").all() as {
+      id: string;
+    }[];
+    const budget = { capacity: 17, weigh: (row: Row) => 1 + (Number(row.id.slice(1)) % 7) };
+    const pages: Row[][] = [];
+    let cursor: string | undefined;
+    do {
+      const page = runKeyset<Row>(db, makeSpec({ maxLimit: 60 }), { cursor, limit: 60, filter: FILTER, budget }, build);
+      if ("outcome" in page) throw new Error(`refused: ${page.reason}`);
+      pages.push(page.items);
+      cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
+    } while (cursor && pages.length <= 60);
+
+    expect(pages.flat().map((row) => row.id)).toEqual(expected.map((row) => row.id));
+    expect(pages.slice(1).some((page, index) => page[0]!.completed_at === pages[index]!.at(-1)!.completed_at)).toBe(
+      true,
+    );
+    for (const [index, page] of pages.slice(0, -1).entries()) {
+      const used = page.reduce((sum, row) => sum + budget.weigh(row), 0);
+      expect(used).toBeLessThanOrEqual(budget.capacity);
+      expect(used + budget.weigh(pages[index + 1]![0]!)).toBeGreaterThan(budget.capacity);
+    }
+  });
+
   it("keeps rows present throughout exactly once while others are deleted and inserted", () => {
     const db = setup(200);
     const rows = walk(db, makeSpec(), 10, (page) => {

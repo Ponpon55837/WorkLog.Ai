@@ -317,6 +317,8 @@ Schema 33 只新增可為空的欄位與索引，不改寫既有資料列。`kno
 
 Processing 中的 report synthesis 與 metadata backfill 請求超過 30 分鐘會標記為 `failed`，保留原始資料並允許後續 Agent／UI 重新處理。更新 Session metadata、verification 與 summary 時，Session 與 Project timestamp 會一起原子更新。
 
+Metadata 回補請求的範圍是單一專案或「全部專案」，每個範圍最多一筆進行中（pending 或 processing）；completed、failed、cancelled 是終止狀態，之後同一批缺口可以再建立新請求。建立在一個 `BEGIN IMMEDIATE` transaction 內依序處理：呼叫端給的 `idempotencyKey` 已存在時回那一筆（不論狀態；範圍不同回 `idempotency_conflict`）、範圍內有進行中的請求時回最新那一筆、否則以隨機 key 新建（沒有缺口則不建立）。讀取 context 一律把 pending 推進為 processing，所以沒有可處理項目的請求也會逾時。完成的條件只有一個：來源中未作廢、仍有缺口的 Session 為 0 筆，不套用專案是否暫停的過濾；它在從頭讀取或套用 updates 時判定。pending 請求沒有逾時，要等 Agent 讀取或使用者取消。
+
 REST API 只接受 loopback `Host`（`127.0.0.1`、`localhost`、`[::1]`）加上 server 實際監聽的 port，以及 `WORK_INTELLIGENCE_ALLOWED_ORIGINS` 內 origin 完全相同的主機與 port，其他一律回 421，避免 DNS rebinding 的網頁在同源情況下讀取資料；帶 `Origin` 的請求還必須在 origin 白名單內。
 
 REST 路由依領域分成 `apps/server/src/routes/` 下的路由表（system、reports、projects、knowledge、insights、sessions、backfill）。固定路徑以雜湊表比對，帶參數的路徑依序比對；`validatedRoute` 統一處理 Zod 驗證與錯誤回應。

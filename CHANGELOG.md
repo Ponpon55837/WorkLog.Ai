@@ -33,6 +33,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A scope (one project, or all) keeps at most one open metadata backfill request: creating again answers with the open one, and a completed, failed or cancelled one no longer blocks a new request for the same gaps. The page shows the request the create answered with (#659).
+- A metadata backfill request completes only when none of its Sessions keeps a gap. One whose project was paused completed as soon as its list came back empty (#659).
 - Hiding a selected block that runs across several list items (`nextSteps`, decisions) now also hides its parts in the items, cleanup requests and decision records kept from earlier lists, whatever their order and also when only some of them are left (#718). Copies that overlap are covered by one marker.
 - Rewriting a decision list keeps the row in use ahead of a retired one with the same words, so an old verdict no longer takes its place (#718).
 - An older export file no longer undoes a later change when it is imported. Overriding a review, cancelling a request, and updating a Knowledge item or an open item now always store a version later than the one they replace; correcting a Session to an earlier completion time no longer makes its record look older than the file's. Sending the same report again changes nothing.
