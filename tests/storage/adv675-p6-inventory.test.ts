@@ -24,6 +24,7 @@ const ENTRIES: Record<string, "new" | "append" | "update" | "stored"> = {
   redactJsonText: "stored",
   redactStoredCopy: "stored",
   redactStoredDiagramSource: "stored",
+  ruledItems: "stored",
   redactArchitectureDiagramSource: "stored",
 };
 const DEFINING = new Set([
@@ -51,6 +52,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
   "project-data-export.ts": { redactStoredText: 2, redactJsonText: 1 }, // re-read (export and import share redactRow)
   "report-presentation-service.ts": { redactFields: 1, redactStored: 1 }, // Wn: the presentation state is replaced whole
   "report-synthesis-service.ts": { redactFields: 1 }, // new: a synthesis result
+  "session-text-writes.ts": { ruledItems: 1 }, // the content rules alone: a hidden block as its copies hold it
   "session-record-service.ts": {
     redactAppendedText: 1, // append
     redactUpdatedText: 5,

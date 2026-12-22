@@ -767,3 +767,24 @@ describe("a hidden block leaves no copy whatever rule covers its edges", () => {
     w.store.close();
   });
 });
+
+describe("a copy inside a JSON document is found however the tags are spelled", () => {
+  it("hides an upper-case block holding quotes from the earlier title", () => {
+    const w = world();
+    const s = w.complete("case", { title: 'T <PRIVATE>say "tango"</PRIVATE>' });
+    w.store.updateSessionTitle({ sessionId: s.id, idempotencyKey: "rename", title: "T2" } as never);
+    w.store.updateSessionTitle({ sessionId: s.id, idempotencyKey: "back", title: s.title } as never);
+    expect(scan(w.dbPath, "tango")).toContain("work_events.details_json");
+    const now = w.store.getSessionById(s.id) as Any;
+    const saved = w.store.saveSessionEdits({
+      sessionId: s.id,
+      idempotencyKey: "hide",
+      baseVersion: now.writeRevision,
+      title: now.title,
+      privateBlocks: privateBlocksOf(now.title).map((block) => ({ field: "title", ...block })),
+    } as never) as Any;
+    expect(saved.outcome).toBe("session_edits_saved");
+    expect(scan(w.dbPath, "tango")).toEqual([]);
+    w.store.close();
+  });
+});

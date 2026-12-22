@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { listTextOf, privateBlocksOf } from "../../packages/core/src/index.js";
 import { blockStretches, hideSessionCopies } from "../../packages/storage/src/database-redaction.js";
 import { pairSameWords } from "../../packages/storage/src/outstanding-item-matching.js";
+import { hiddenBlocks } from "../../packages/storage/src/session-text-writes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 type Any = Record<string, any>;
@@ -511,5 +512,34 @@ describe("the two formulas, alone", () => {
     ).toEqual(["q", "r"]);
     // Equal texts, no rank: the first rows by position.
     expect(pairSameWords(["x"], [row("p", 5, "x"), row("q", 2, "x")]).map((r) => r?.id)).toEqual(["q"]);
+  });
+});
+
+describe("a hidden block is read as the field it came from is stored", () => {
+  const CREDENTIAL = ["Qz8", "kTm2", "Lp9xWv4"].join("");
+  const literalOf = (field: "title" | "workSummary.nextSteps", text: string) =>
+    hiddenBlocks(
+      field,
+      [text],
+      privateBlocksOf(text).map((block) => [block.start, block.end] as const),
+    ).map((hidden) => hidden.literal);
+  const BLOCK = "<private>tango words</private>";
+
+  it("moves the edges by what every marker before them saved", () => {
+    const lead = `?access_token=${CREDENTIAL} then ?access_token=${CREDENTIAL} and `;
+    expect(literalOf("title", `${lead}${BLOCK}`)).toEqual([BLOCK]);
+  });
+
+  it("leaves a marker that ends where the block starts outside the block", () => {
+    expect(literalOf("title", `https://h.example/p?access_token=${CREDENTIAL}${BLOCK}`)).toEqual([BLOCK]);
+  });
+
+  it("reads a title as one text of its own", () => {
+    expect(literalOf("title", `password: "${CREDENTIAL}${BLOCK}`)).toEqual([BLOCK]);
+  });
+
+  it("reads a list as the document it is stored in", () => {
+    const text = `password: "${CREDENTIAL}\n<private>"q" tango</private>`;
+    expect(literalOf("workSummary.nextSteps", text)).toEqual([`[REDACTED:environment_secret]"q" tango</private>`]);
   });
 });
