@@ -111,6 +111,7 @@ export { ProjectDeletionError, type ProjectDeletionErrorCode } from "./project-d
 export { SessionDeletionError, type SessionDeletionErrorCode } from "./session-deletion-service.js";
 export { KnowledgePageDeletionError, type KnowledgePageDeletionErrorCode } from "./knowledge-page-deletion-service.js";
 export { ProjectLocationError, type ProjectLocationErrorCode } from "./project-location-service.js";
+export { ProjectGitSourceError } from "./project-git-source-service.js";
 export {
   DatabaseMaintenanceError,
   maintainDatabase,

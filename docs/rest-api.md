@@ -357,6 +357,8 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - `GET /api/projects` 會附上衍生欄位 `folderStatus`：`found`、`missing` 或 `unavailable`。Server 僅檢查路徑是否為本機絕對路徑及 `stat` 資料夾狀態，不讀取資料夾內容。
 - 可攜式匯入預覽會在每個 `selectedProjects` 項目附上 `sourceRootPath`（匯出時路徑）與 `folderStatus`；`rootPath` 是 remap 後的目標路徑。這些資料僅供本機 UI／CLI 預覽，不會用來開啟或讀取資料夾。
 - `PATCH /api/projects/:id/location` 接受 `{ "rootPath": "<新資料夾>", "confirmedTrackedScope": true }`。新位置須存在且為目錄；tracked 專案需要 `confirmedTrackedScope: true`，並在一個交易內更新 registry 路徑、同專案 raw snapshot 的路徑前綴與不含路徑的稽核資料。與其他專案根目錄重疊時回 409；需要確認、位置無效與專案不存在分別回傳安全錯誤碼。
+- `GET /api/projects` 也附上 `gitSource`：`followWorktrees`、使用者指定的 `checkoutRoot`（有設定時）與 `state`。`own` 是專案資料夾本身就是 Git checkout；`granted` 是使用者指定了包含它的 checkout，`subtree` 是專案在其中的相對位置；`invalid` 是有設定、但目前不成立；`none` 是兩者都沒有。狀態只由 `.git` 下的小檔案判斷，不啟動 Git，每次觀察時會再由 Git 確認。未追蹤的專案不讀取資料夾，因此沒有 `state`。這些資料只在 REST 提供，MCP 不回傳、也沒有工具能修改。
+- `PATCH /api/projects/:projectId/git-source` 一次設定一項：`{ "checkoutRoot": "<包含專案的 Git checkout>" }`（`null` 解除），或 `{ "followWorktrees": true }`。成功回傳專案加上 `gitSource`。設定 `checkoutRoot` 時會在專案資料夾執行一次 `git rev-parse` 確認。錯誤代碼：404 `project_not_found`；409 `git_source_not_checkout`（位置不是 checkout）、`git_source_not_containing`（專案不在其中，或就是專案本身）、`git_source_not_witnessed`（Git 在專案資料夾回報的是別的 repository）、`follow_requires_own_checkout`（專案資料夾本身不是 checkout，或已指定 `checkoutRoot`）、`conflict`（檢查期間專案搬移或設定改變）。專案位置改變時兩項設定都會解除；`checkoutRoot` 改變時 `followWorktrees` 會解除。兩項設定只屬於這台電腦，不匯出，匯入也不寫入。
 - `POST /api/import/preview` 與 `POST /api/import` 的 remap 行為相同；匯入本身仍不會讀取 remap 指向的檔案或資料夾。`POST /api/import` 失敗時的錯誤代碼同 preview，另加 503 `project_backup_failed`（見「備份與匯出」）。MCP 沒有重新指定專案位置或刪除工具。
 
 ## 即時更新串流

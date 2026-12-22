@@ -1,0 +1,204 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
+import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
+import { applySchemaMigrations, restoreStoredTimeTriggers } from "../../packages/storage/src/schema-migrations.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { counterOf, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
+
+// Migration 70 adds `projects.git_checkout_root`, the checkout a user lets Git be read in for a project inside it
+// (#706 A4). A grant belongs to a (project, root) pair, and the grant to follow worktrees to a (project, root,
+// checkout) triple: two triggers hold that for every writer. The column is this machine's: no export carries it and no
+// import writes it. The migration tests start from a database that really is at schema 69 and holds rows.
+
+const databases: DatabaseSync[] = [];
+const cleanups: Array<() => void> = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) db.close();
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
+
+const rowsOf = (db: DatabaseSync, sql: string) => db.prepare(sql).all() as Array<Record<string, unknown>>;
+
+function world69(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  databases.push(db);
+  db.exec(DATABASE_SCHEMA);
+  db.exec(`CREATE TABLE schema_migrations (
+    version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL
+  ); INSERT INTO schema_migrations VALUES (70, 'held back', '')`);
+  applySchemaMigrations(db, { timeHashes: null });
+  restoreStoredTimeTriggers(db, { timeHashes: null });
+  db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
+  seedSessionStampWorld(db);
+  return db;
+}
+
+function upgrade(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  applySchemaMigrations(db, { timeHashes: null });
+  db.exec("COMMIT");
+}
+
+const schemaOf = (db: DatabaseSync) =>
+  new Map(
+    rowsOf(db, "SELECT type, name, sql FROM sqlite_master WHERE name <> 'schema_migrations' AND sql IS NOT NULL").map(
+      ({ type, name, sql }) => [`${type} ${name}`, String(sql).replace(/\s+/g, " ").trim()],
+    ),
+  );
+
+describe("migration 70 on a database with rows", () => {
+  it("keeps every value of every project, a grant to follow included, and no project has a checkout", () => {
+    const db = world69();
+    db.exec("UPDATE projects SET follow_worktrees = 1 WHERE id = 'p1'");
+    const projects = rowsOf(db, "SELECT * FROM projects ORDER BY id");
+    const sessions = rowsOf(db, "SELECT * FROM sessions ORDER BY id");
+    const counter = counterOf(db);
+    expect(projects.map((row) => row.follow_worktrees)).toContain(1);
+    upgrade(db);
+    expect(rowsOf(db, "SELECT * FROM projects ORDER BY id")).toEqual(
+      projects.map((row) => ({ ...row, git_checkout_root: null })),
+    );
+    expect(rowsOf(db, "SELECT * FROM sessions ORDER BY id")).toEqual(sessions);
+    expect(counterOf(db)).toBe(counter);
+  });
+
+  it("undone, gives the schema of a real 69, its root trigger word for word, and keeps the rows", () => {
+    const real = world69();
+    const undone = new DatabaseSync(":memory:");
+    databases.push(undone);
+    initializeWorkIntelligenceDatabase(undone, ":memory:");
+    seedSessionStampWorld(undone);
+    undoMigrationsAfter(undone, 69);
+    const wanted = schemaOf(real);
+    expect(wanted.has("trigger trg_projects_follow_root")).toBe(true);
+    expect([...schemaOf(undone)].sort()).toEqual([...wanted].sort());
+    expect(rowsOf(undone, "SELECT * FROM projects ORDER BY id")).toEqual(
+      rowsOf(real, "SELECT * FROM projects ORDER BY id"),
+    );
+  });
+});
+
+describe("the grants of a project end with what they were given for (M10)", () => {
+  const latest = () => {
+    const db = world69();
+    upgrade(db);
+    return db;
+  };
+  const grants = (db: DatabaseSync) => ({
+    ...rowsOf(db, "SELECT follow_worktrees AS follow, git_checkout_root AS root FROM projects WHERE id = 'p1'")[0],
+  });
+
+  it("a changed root ends both, by any statement; the same root written again, or another column, ends none", () => {
+    const db = latest();
+    db.exec("UPDATE projects SET git_checkout_root = '/fictional' WHERE id = 'p1'");
+    db.exec("UPDATE projects SET follow_worktrees = 1 WHERE id = 'p1'");
+    expect(grants(db)).toEqual({ follow: 1, root: "/fictional" });
+    db.exec("UPDATE projects SET root_path = root_path, name = 'Renamed' WHERE id = 'p1'");
+    expect(grants(db)).toEqual({ follow: 1, root: "/fictional" });
+    db.exec("UPDATE projects SET root_path = '/fictional/moved' WHERE id = 'p1'");
+    expect(grants(db)).toEqual({ follow: 0, root: null });
+    // The statement that moves the project cannot also grant.
+    db.exec(
+      "UPDATE projects SET root_path = '/fictional/again', git_checkout_root = '/fictional', follow_worktrees = 1 WHERE id = 'p1'",
+    );
+    expect(grants(db)).toEqual({ follow: 0, root: null });
+  });
+
+  it("a changed checkout ends the grant to follow, whether it is given, replaced or ended", () => {
+    const db = latest();
+    for (const next of ["'/fictional'", "'/other'", "NULL"]) {
+      db.exec("UPDATE projects SET follow_worktrees = 1 WHERE id = 'p1'");
+      db.exec(`UPDATE projects SET git_checkout_root = ${next} WHERE id = 'p1'`);
+      expect(grants(db), next).toMatchObject({ follow: 0 });
+    }
+  });
+
+  it("holds with recursive triggers on, and an empty path is not a grant", () => {
+    const db = latest();
+    db.exec("PRAGMA recursive_triggers = ON");
+    db.exec("UPDATE projects SET git_checkout_root = '/fictional' WHERE id = 'p1'");
+    db.exec("UPDATE projects SET follow_worktrees = 1 WHERE id = 'p1'");
+    db.exec("UPDATE projects SET root_path = '/fictional/moved' WHERE id = 'p1'");
+    expect(grants(db)).toEqual({ follow: 0, root: null });
+    expect(() => db.exec("UPDATE projects SET git_checkout_root = '' WHERE id = 'p1'")).toThrow(
+      /CHECK constraint failed/,
+    );
+  });
+});
+
+describe("a grant is this machine's: export and import (M17)", () => {
+  const GRANTED = "/fictional/parent-of-many";
+  const handle = (store: WorkIntelligenceStore) => (store as unknown as { db: DatabaseSync }).db;
+
+  function machine(name: string) {
+    const directory = mkdtempSync(join(tmpdir(), `work-intelligence-grant-${name}-`));
+    cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
+    const root = join(directory, "orchard");
+    mkdirSync(root);
+    const store = new WorkIntelligenceStore(join(directory, "work.sqlite"));
+    cleanups.push(() => store.close());
+    return { root, store };
+  }
+  const grant = (store: WorkIntelligenceStore) =>
+    handle(store).exec(
+      `UPDATE projects SET git_checkout_root = '${GRANTED}'; UPDATE projects SET follow_worktrees = 1;`,
+    );
+  const stored = (store: WorkIntelligenceStore) =>
+    handle(store).prepare("SELECT status, git_checkout_root AS root, follow_worktrees AS follow FROM projects").all();
+
+  function exported() {
+    const source = machine("source");
+    const project = source.store.addProject("Orchard", source.root);
+    source.store.updateProject(project.id, { status: "tracked" });
+    grant(source.store);
+    expect(stored(source.store)).toEqual([{ status: "tracked", root: GRANTED, follow: 1 }]);
+    return { source, project, bundle: source.store.exportProjectData({ type: "project", projectId: project.id }) };
+  }
+
+  it("(a) an export names neither grant", () => {
+    const { bundle } = exported();
+    expect(bundle.tables.projects).toHaveLength(1);
+    expect(JSON.stringify(bundle)).not.toMatch(/git_checkout_root|follow_worktrees|parent-of-many/);
+  });
+
+  it("(b), (c) an imported project is paused with no grant, also from a file someone wrote the grants into", () => {
+    const { source, bundle } = exported();
+    for (const forged of [{}, { git_checkout_root: GRANTED, follow_worktrees: 1 }]) {
+      const target = machine("target");
+      const tables = { ...bundle.tables, projects: bundle.tables.projects.map((row) => ({ ...row, ...forged })) };
+      const run = () =>
+        target.store.importProjectData({
+          bundle: { ...bundle, tables },
+          remap: [{ from: source.root, to: target.root }],
+          strategy: "newer-wins",
+        } as never);
+      if ("git_checkout_root" in forged) {
+        // The file is either refused or read without the two keys; in both cases no grant is stored.
+        try {
+          run();
+        } catch {
+          expect(stored(target.store)).toEqual([]);
+          continue;
+        }
+      } else run();
+      expect(stored(target.store)).toEqual([{ status: "paused", root: null, follow: 0 }]);
+    }
+  });
+
+  it("(d) an import into a database that has the project leaves its grants as they were", () => {
+    const { source, bundle } = exported();
+    bundle.tables.projects = bundle.tables.projects.map((row) => ({
+      ...row,
+      name: "Orchard renamed",
+      updated_at: "2999-01-01T00:00:00.000Z",
+    }));
+    source.store.importProjectData({ bundle, remap: [], strategy: "newer-wins" } as never);
+    expect(stored(source.store)).toEqual([{ status: "tracked", root: GRANTED, follow: 1 }]);
+  });
+});

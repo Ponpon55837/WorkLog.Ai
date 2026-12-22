@@ -202,7 +202,12 @@ describe("migration 68 on a real sample", () => {
     const fixture = upgradable.at(-1)!;
     const location = copyFixture(fixture);
     const held = new DatabaseSync(location.databasePath);
-    held.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (68, 'held back', '')").run();
+    // 70 replaces a trigger 68 makes, so it is held back with it.
+    held
+      .prepare(
+        "INSERT INTO schema_migrations (version, name, applied_at) VALUES (68, 'held back', ''), (70, 'held back', '')",
+      )
+      .run();
     held.close();
     openStore(location).close();
     const read = () =>
@@ -314,18 +319,22 @@ describe("upgrading committed samples", () => {
       });
 
       // Migration 68 (#706), on the data of a release that never had it: no Session has a source, no project follows
-      // worktrees, the root-change trigger is there, and every older commit is still the claim it was.
+      // worktrees, and every older commit is still the claim it was. Migration 70: no project was granted a checkout, and
+      // its two triggers took the place of the one 68 made.
       withDatabase(location.databasePath, (db) => {
         const count = (sql: string) => (db.prepare(sql).get() as { count: number }).count;
         expect(count("SELECT COUNT(*) AS count FROM sessions WHERE checkout IS NOT NULL")).toBe(0);
         expect(count("SELECT COUNT(*) AS count FROM sessions")).toBeGreaterThan(0);
         expect(count("SELECT COUNT(*) AS count FROM projects WHERE follow_worktrees <> 0")).toBe(0);
+        expect(count("SELECT COUNT(*) AS count FROM projects WHERE git_checkout_root IS NOT NULL")).toBe(0);
         expect(count("SELECT COUNT(*) AS count FROM projects")).toBeGreaterThan(0);
         expect(
-          count(
-            "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_projects_follow_root'",
-          ),
-        ).toBe(1);
+          db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'projects' ORDER BY name")
+            .all()
+            .map(({ name }) => name)
+            .filter((name) => /follow|grant/.test(String(name))),
+        ).toEqual(["trg_projects_grant_checkout", "trg_projects_grant_root"]);
       });
 
       // Migration 69 (#706 A3 r3, r4), on the data of a release that never had it: no event is the server's (the rows

@@ -17,7 +17,25 @@ export type ProjectRow = {
   repository_url?: string | null;
 };
 
+/** What a user allowed Git to be read for a project (#706 A4). It leaves the store only as `gitSource`, in a REST answer. */
+export interface ProjectGrant {
+  /** The checkout around the project's folder, or null when Git is read only in the folder itself. */
+  checkoutRoot: string | null;
+  followWorktrees: boolean;
+}
+
+export interface GrantedProject {
+  project: ProjectRecord;
+  grant: ProjectGrant;
+}
+
+type GrantedProjectRow = ProjectRow & { git_checkout_root: string | null; follow_worktrees: number };
+
 const MATCHING_PROJECT_LIMIT = 5;
+
+/** The columns of a `ProjectRecord`, named: a new column is read by who names it, and costs the others nothing. */
+const PROJECT_COLUMNS = "id, name, root_path, status, created_at, updated_at, last_ingested_at, repository_url";
+const GRANT_COLUMNS = "git_checkout_root, follow_worktrees";
 
 export function toProject(row: ProjectRow): ProjectRecord {
   return {
@@ -32,6 +50,13 @@ export function toProject(row: ProjectRow): ProjectRecord {
   };
 }
 
+function toGrantedProject(row: GrantedProjectRow): GrantedProject {
+  return {
+    project: toProject(row),
+    grant: { checkoutRoot: row.git_checkout_root, followWorktrees: row.follow_worktrees === 1 },
+  };
+}
+
 export interface ProjectUpdate {
   name?: string;
   status?: ProjectStatus;
@@ -42,26 +67,46 @@ export class ProjectRepository {
   public constructor(private readonly db: DatabaseSync) {}
 
   public getByRootPath(rootPath: string): ProjectRecord | undefined {
-    const row = this.db.prepare("SELECT * FROM projects WHERE root_path = ?").get(canonicalizeProjectRoot(rootPath)) as
+    const row = this.db
+      .prepare(`SELECT ${PROJECT_COLUMNS} FROM projects WHERE root_path = ?`)
+      .get(canonicalizeProjectRoot(rootPath)) as ProjectRow | undefined;
+    return row ? toProject(row) : undefined;
+  }
+
+  /** The project at a root with its grants. */
+  public readByRootPath(rootPath: string): GrantedProject | undefined {
+    const row = this.db
+      .prepare(`SELECT ${PROJECT_COLUMNS}, ${GRANT_COLUMNS} FROM projects WHERE root_path = ?`)
+      .get(canonicalizeProjectRoot(rootPath)) as GrantedProjectRow | undefined;
+    return row ? toGrantedProject(row) : undefined;
+  }
+
+  public getById(projectId: string): ProjectRecord | undefined {
+    const row = this.db.prepare(`SELECT ${PROJECT_COLUMNS} FROM projects WHERE id = ?`).get(projectId) as
       ProjectRow | undefined;
     return row ? toProject(row) : undefined;
   }
 
-  public getById(projectId: string): ProjectRecord | undefined {
-    const row = this.db.prepare("SELECT * FROM projects WHERE id = ?").get(projectId) as ProjectRow | undefined;
-    return row ? toProject(row) : undefined;
+  public list(): ProjectRecord[] {
+    const rows = this.db
+      .prepare(`SELECT ${PROJECT_COLUMNS} FROM projects ORDER BY updated_at DESC, name ASC`)
+      .all() as ProjectRow[];
+    return rows.map(toProject);
   }
 
-  public list(): ProjectRecord[] {
-    const rows = this.db.prepare("SELECT * FROM projects ORDER BY updated_at DESC, name ASC").all() as ProjectRow[];
-    return rows.map(toProject);
+  /** Every project with its grants, in the order of `list`. */
+  public listGranted(): GrantedProject[] {
+    const rows = this.db
+      .prepare(`SELECT ${PROJECT_COLUMNS}, ${GRANT_COLUMNS} FROM projects ORDER BY updated_at DESC, name ASC`)
+      .all() as GrantedProjectRow[];
+    return rows.map(toGrantedProject);
   }
 
   /** The tracked projects, in the order of `list`: one index-ordered range of idx_projects_status_updated. */
   public listTracked(): ProjectRecord[] {
     const rows = this.db
       .prepare(
-        `SELECT id, name, root_path, status, created_at, updated_at, last_ingested_at, repository_url
+        `SELECT ${PROJECT_COLUMNS}
          FROM ${throughIndex("idx_projects_status_updated", "p")} WHERE p.status = 'tracked'
          ORDER BY p.updated_at DESC, p.name ASC`,
       )
@@ -104,6 +149,16 @@ export class ProjectRepository {
     if (!updated) {
       throw new Error("Project disappeared during a location update.");
     }
+    return updated;
+  }
+
+  public updateGrant(project: ProjectRecord, grant: ProjectGrant, updatedAt: string): GrantedProject {
+    this.db
+      .prepare("UPDATE projects SET git_checkout_root = ?, follow_worktrees = ?, updated_at = ? WHERE id = ?")
+      .run(grant.checkoutRoot, grant.followWorktrees ? 1 : 0, updatedAt, project.id);
+    // Read back: a trigger ends the grant to follow when the checkout changes.
+    const updated = this.readByRootPath(project.rootPath);
+    if (!updated) throw new Error("Project disappeared during a Git source update.");
     return updated;
   }
 

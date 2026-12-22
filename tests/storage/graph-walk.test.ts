@@ -673,8 +673,9 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
     // Migration 68 (#706) gives every existing Session no source (`checkout` NULL) and every project no grant to follow
     // worktrees (0): contract change of this test's expectation, naming the new columns' defaults; what it asserts, that
     // an upgrade changes nothing but the citations, is kept, and it now also covers 68's defaults on old rows.
+    // Migration 70 gives every existing project no granted checkout (NULL), the same kind of change.
     before.sessions = before.sessions!.map((row) => ({ ...row, change_seq: 0, checkout: null }));
-    before.projects = before.projects!.map((row) => ({ ...row, follow_worktrees: 0 }));
+    before.projects = before.projects!.map((row) => ({ ...row, follow_worktrees: 0, git_checkout_root: null }));
     f.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(f.db, { timeHashes: null });
     f.db.exec("COMMIT");

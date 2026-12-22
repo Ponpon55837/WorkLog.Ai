@@ -33,7 +33,9 @@ function schema66(): DatabaseSync {
   -- file keeps testing 67 alone (68 has its own test, checkout-migration.test.ts, on a real 67).
   INSERT INTO schema_migrations VALUES (68, 'session-checkout', 'fixture');
   -- Migration 69 adds a column to \`work_events\`, which this file does not test either.
-  INSERT INTO schema_migrations VALUES (69, 'work-event-origin', 'fixture')`);
+  INSERT INTO schema_migrations VALUES (69, 'work-event-origin', 'fixture');
+  -- Migration 70 replaces a trigger of 68, which is not made here.
+  INSERT INTO schema_migrations VALUES (70, 'project-git-checkout-root', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");

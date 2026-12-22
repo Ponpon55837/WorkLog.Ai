@@ -28,7 +28,8 @@ function schema67(): DatabaseSync {
   db.exec(DATABASE_SCHEMA);
   db.exec(`CREATE TABLE schema_migrations (
     version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL
-  ); INSERT INTO schema_migrations VALUES (68, 'held back', ''), (69, 'held back too', '')`);
+  ); INSERT INTO schema_migrations VALUES (68, 'held back', ''), (69, 'held back too', ''),
+    (70, 'held back also', '')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
@@ -42,7 +43,9 @@ function world67(): DatabaseSync {
   return db;
 }
 
+/** To schema 69: migration 70 replaces the root trigger this file tests, and has its own test (git-checkout-root.test.ts). */
 function upgrade(db: DatabaseSync): void {
+  db.exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (70, 'held back', '')");
   db.exec("BEGIN IMMEDIATE");
   applySchemaMigrations(db, { timeHashes: null });
   db.exec("COMMIT");

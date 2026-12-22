@@ -97,6 +97,14 @@
       },
       "issue": "#706",
       "reason": "Migration 69 gives work_events.origin the default 'unverified' (M-B, #706 A3 r4 c3), so every seeded event row reads 'unverified' instead of NULL: the seeded data hash changes, no measured value does"
+    },
+    {
+      "to": {
+        "fixture": "ae1e5f12d041f20f0863281327f240e7",
+        "sessions": 5000
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getContext (large report source request)": [
@@ -170,6 +178,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "bytes": 932675
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "report fixed-source context page": [
@@ -266,6 +281,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "bytes": 97903
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "report Agent context budget": [
@@ -347,6 +369,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 386299
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "report Agent context later page": [
@@ -435,6 +464,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 97899
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getAttention (suppressed preferences)": [
@@ -479,6 +515,14 @@
       },
       "issue": "#706",
       "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
+    },
+    {
+      "to": {
+        "bytes": 910,
+        "result": "261d9969724b6ed714267eaca6fce762"
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "exportReportPresentation (snapshot and Markdown)": [
@@ -624,6 +668,14 @@
       },
       "issue": "#706",
       "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
+    },
+    {
+      "to": {
+        "bytes": 536874,
+        "result": "1049758f40dbf01f6d184b868785beb3"
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": [
@@ -693,6 +745,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 1999962
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getSessionDetail (200 architecture nodes)": [
@@ -754,6 +813,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "bytes": 24220
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getSessionDetailForAgent (full + revision, 200 nodes)": [
@@ -829,6 +895,14 @@
       },
       "issue": "#706",
       "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
+    },
+    {
+      "to": {
+        "bytes": 24962,
+        "result": "e86bebe93924924b98847deb2450f2ee"
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": [
@@ -904,6 +978,14 @@
       },
       "issue": "#706",
       "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
+    },
+    {
+      "to": {
+        "bytes": 24962,
+        "result": "7f746a30e59ffeab13cb4723e4f165a8"
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getSessionProjection (completion, 200 nodes omitted)": [
@@ -979,6 +1061,14 @@
       },
       "issue": "#706",
       "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
+    },
+    {
+      "to": {
+        "bytes": 24919,
+        "result": "677b006bdf9bb7fd4aefc1be26ef65ff"
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getSessionProjection (handoff, 200 nodes omitted)": [
@@ -1054,6 +1144,14 @@
       },
       "issue": "#706",
       "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
+    },
+    {
+      "to": {
+        "bytes": 24933,
+        "result": "810798efcfdc38a69dc2421cc2820633"
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getSessionProjection (selected native source)": [
@@ -1129,6 +1227,14 @@
       },
       "issue": "#706",
       "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
+    },
+    {
+      "to": {
+        "bytes": 48381,
+        "result": "6040735f24b5935726825b5c57a307b7"
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "listSessionsPage (default)": [
@@ -1588,6 +1694,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "bytes": 60239
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getReport month": [
@@ -1764,6 +1877,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "bytes": 593285
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "metadata follow-up counts": [
@@ -1854,6 +1974,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 341193
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getContext with knowledge backlog (cold token)": [
@@ -1942,6 +2069,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "bytes": 932675
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getContext with knowledge backlog (warm token)": [
@@ -2022,6 +2156,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "bytes": 932675
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getContext (project with pages)": [
@@ -2095,6 +2236,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "bytes": 932675
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getContext (related pending items)": [
@@ -2182,6 +2330,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 2319846
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -2254,6 +2409,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 2199938
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -2384,6 +2546,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 1966959
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -2471,6 +2640,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 2311183
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -2567,6 +2743,13 @@
       },
       "issue": "#706",
       "reason": "A3: finalize's answer carries position, gitOmitted and session.checkout; the observed Git is stored with its checkout (answer shape, no extra reads)"
+    },
+    {
+      "to": {
+        "bytes": 305733
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -2648,6 +2831,13 @@
       },
       "issue": "#706",
       "reason": "A3: finalize's answer carries position, gitOmitted and session.checkout; the observed Git is stored with its checkout (answer shape, no extra reads)"
+    },
+    {
+      "to": {
+        "bytes": 606123
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -2746,6 +2936,13 @@
       },
       "issue": "#706",
       "reason": "A3: finalize's answer carries position, gitOmitted and session.checkout; the observed Git is stored with its checkout (answer shape, no extra reads)"
+    },
+    {
+      "to": {
+        "bytes": 305284
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -2820,6 +3017,13 @@
       },
       "issue": "#706",
       "reason": "A3: finalize's answer carries position, gitOmitted and session.checkout; the observed Git is stored with its checkout (answer shape, no extra reads)"
+    },
+    {
+      "to": {
+        "bytes": 305404
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -2894,6 +3098,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 181216
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getKnowledgePageContext (review-only)": [
@@ -2923,6 +3134,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 199400
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getKnowledgePageContext (not_found diagnostics)": [
@@ -2961,6 +3179,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 401
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "listSessionDecisions (pending)": [
@@ -3026,6 +3251,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 5565
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "listOutstandingItems (source date range)": [
@@ -3070,6 +3302,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 5567
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "listOutstandingCleanupRequests (page 5)": [
@@ -3099,6 +3338,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 1288
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "listOutstandingCleanupProposals (page 100)": [
@@ -3128,6 +3374,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 103214
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "search": [
@@ -3265,6 +3518,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 834693
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "recall (paths, appliesTo)": [
@@ -3308,6 +3568,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 683207
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "recall (paths, appliesTo, after a write)": [
@@ -3608,6 +3875,14 @@
       },
       "issue": "#706",
       "reason": "migration 69 (#706 A3 round 3): work_events.origin adds a column every SELECT * and table_info reads (+1 row, +8 bytes), one more migration row adds one logical clock read (+1 ms on every seeded instant); ablation: the migration alone and the whole change give the identical failing list (redesign/impl-a3-r3/work-c3-*.fails)"
+    },
+    {
+      "to": {
+        "rows": 32774,
+        "bytes": 2362797
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -3651,6 +3926,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 345575
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "searchKnowledgeForAgent (relaxed fallback)": [
@@ -3703,6 +3985,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 636336
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "matchingProjects (unregistered subfolder)": [
@@ -3942,6 +4231,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 3396
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getTimeline (month)": [
@@ -4133,6 +4429,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 36830
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "appliesTo glob (star-heavy pattern, 500-char paths)": [
@@ -4291,6 +4594,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 154337
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "agentReview (200 possibly stale Knowledge: snapshot, first context page)": [
@@ -4397,6 +4707,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 385397
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": [
@@ -4442,6 +4759,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 135932
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "listAgentReviewedKnowledge (200 standing verdicts)": [
@@ -4487,6 +4811,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 135160
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)": [
@@ -4530,6 +4861,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 1517182
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)": [
@@ -4575,6 +4913,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 15465
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "knowledgeToReview (200 candidates, 5,000 later Sessions)": [
@@ -4677,6 +5022,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 10688989
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth)": [
@@ -4713,6 +5065,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 426332
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write)": [
@@ -4770,6 +5129,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 10347138
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)": [
@@ -4806,6 +5172,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 2003818
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "summarizeAgentReads (5,000 rows)": [
@@ -4915,6 +5288,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 2609
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)": [
@@ -4994,6 +5374,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 15652
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out)": [
@@ -5103,6 +5490,13 @@
       },
       "issue": "#706",
       "reason": "migration 68 (#706): sessions.checkout and projects.follow_worktrees add columns every SELECT * reads, the Session record and digest carry checkout, one more migration row adds one logical clock read; attribution in impl-a1.md A2 ledger section"
+    },
+    {
+      "to": {
+        "bytes": 79218
+      },
+      "issue": "#706",
+      "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
     }
   ],
   "getGraph (default 180 nodes)": [

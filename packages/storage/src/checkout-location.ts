@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isWorktreeName } from "@work-intelligence/schema";
 
 /*
@@ -54,11 +54,12 @@ interface CheckoutLocation {
 export type CheckoutFacts = Omit<CheckoutLocation, "root">;
 
 /**
- * Where a request stands (the only constructor is `locate`):
+ * Where a request stands (the only constructor is `standIn`):
  *
  *   root      ω: the folder the request names. The base of every path, of the handoff discovery and of the gate.
  *   realRoot  real(ω): the folder Git stands in (`stand`).
- *   subtree   S = posix(relative(real(C), real(ω))): "" when ω is the checkout itself; undefined when ω cannot be resolved.
+ *   subtree   S = posix(relative(real(C), real(ω))): "" when ω is the checkout itself; undefined when ω or C cannot be
+ *             resolved, or ω is not in C.
  *   checkout  what `locateFolder(C)` found: kind, label, census, git dir, common dir, real(C) (`top`), object id length.
  *
  * ω and C are two values with two types: a reader of a checkout fact must write `standing.checkout.*`, and a path
@@ -280,27 +281,44 @@ export function locateFolder(root: string): CheckoutLocation {
 }
 
 /**
+ * inside(x) ⟺ x ≠ "" ∧ x is relative ∧ no segment of x is ".." or empty. By segments, not by text: `..foo` is a name,
+ * and a folder whose name starts like another's is not in it.
+ */
+function inside(path: string): boolean {
+  return !isAbsolute(path) && path.split("/").every((segment) => segment !== "" && segment !== "..");
+}
+
+/** S, or undefined. Both ends are real paths, so a link that leaves the checkout is outside it (Windows: another drive too). */
+function subtreeOf(top: string | undefined, stand: string | undefined): string | undefined {
+  if (top === undefined || stand === undefined) return undefined;
+  const path = relative(top, stand).replaceAll(sep, "/");
+  return path === "" || inside(path) ? path : undefined;
+}
+
+/**
+ * ownsGitDir(c) ⟺ kind(c) = linked ∨ G(c) = real(c)/.git: the repository's worktrees are this folder's to speak for. A
+ * submodule and a `--separate-git-dir` checkout are `main` and keep their git dir somewhere else.
+ */
+export function ownsGitDir({ kind, commonDir, realRoot }: CheckoutFacts): boolean {
+  if (kind === "linked") return true;
+  return commonDir !== undefined && basename(commonDir) === ".git" && dirname(commonDir) === realRoot;
+}
+
+/** Where a request that names `root` (ω) stands when its checkout is `checkoutRoot` (C). */
+export function standIn(root: string, checkoutRoot: string): Standing {
+  const { root: _asked, ...checkout } = locateFolder(checkoutRoot);
+  const realRoot = checkoutRoot === root ? checkout.realRoot : real(root);
+  return { root, realRoot, subtree: subtreeOf(checkout.realRoot, realRoot), checkout };
+}
+
+/**
  * ω for a request that passed the policy gate, and where it stands. The one source of the folder every observation
  * reads: a reader takes `locate(decision).root`, never the registered root of the project. (Until a worktree can be
  * attributed to a project by membership, ω is the registered root, and the checkout is ω itself.)
  */
 export function locate(decision: LocatedDecision): Standing {
   const root = decision.canonicalRoot ?? decision.project?.rootPath ?? "";
-  const folder = locateFolder(root);
-  return {
-    root,
-    realRoot: folder.realRoot,
-    subtree: folder.realRoot === undefined ? undefined : "",
-    checkout: {
-      kind: folder.kind,
-      label: folder.label,
-      gitDir: folder.gitDir,
-      commonDir: folder.commonDir,
-      realRoot: folder.realRoot,
-      census: folder.census,
-      objectIdLength: folder.objectIdLength,
-    },
-  };
+  return standIn(root, root);
 }
 
 /**

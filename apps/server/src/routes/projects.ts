@@ -1,11 +1,12 @@
 import {
   createProjectInputSchema,
   deleteProjectInputSchema,
+  updateProjectGitSourceInputSchema,
   updateProjectInputSchema,
   updateProjectLocationInputSchema,
   flattenInputError,
 } from "@work-intelligence/schema";
-import { ProjectDeletionError, ProjectLocationError } from "@work-intelligence/storage";
+import { ProjectDeletionError, ProjectGitSourceError, ProjectLocationError } from "@work-intelligence/storage";
 import { inspectProjectFolder, readJsonBody, sendError, sendJson, withProjectFolderStatus } from "../http.js";
 import { parseRequestInput, validatedRoute, type Route, type RouteContext } from "./router.js";
 
@@ -90,6 +91,46 @@ async function updateLocation({ store, request, response, params }: RouteContext
   }
 }
 
+async function updateGitSource({ store, request, response, params }: RouteContext): Promise<void> {
+  const parsed = parseRequestInput(updateProjectGitSourceInputSchema, await readJsonBody(request));
+  if (!parsed.success) {
+    sendError(response, 400, "設定專案 Git 來源的資料無效。", flattenInputError(parsed.error));
+    return;
+  }
+  const projectId = params.projectId!;
+  try {
+    sendJson(
+      response,
+      200,
+      "checkoutRoot" in parsed.data
+        ? await store.setProjectCheckoutRoot(projectId, parsed.data.checkoutRoot)
+        : await store.setProjectFollowWorktrees(projectId, parsed.data.followWorktrees),
+    );
+  } catch (error) {
+    if (!(error instanceof ProjectGitSourceError)) throw error;
+    switch (error.code) {
+      case "project_not_found":
+        sendError(response, 404, "找不到指定專案。", undefined, error.code);
+        return;
+      case "git_source_not_checkout":
+        sendError(response, 409, "選擇的位置不是可辨識的 Git checkout。", undefined, error.code);
+        return;
+      case "git_source_not_containing":
+        sendError(response, 409, "專案資料夾不在選擇的 Git checkout 之內。", undefined, error.code);
+        return;
+      case "git_source_not_witnessed":
+        sendError(response, 409, "Git 在專案資料夾回報的不是選擇的 checkout，沒有變更設定。", undefined, error.code);
+        return;
+      case "follow_requires_own_checkout":
+        sendError(response, 409, "專案資料夾本身必須是 Git checkout，才能跟隨其他 worktree。", undefined, error.code);
+        return;
+      case "conflict":
+        sendError(response, 409, "專案設定在檢查期間變更，請重新整理後再試。", undefined, error.code);
+        return;
+    }
+  }
+}
+
 async function updateProject({ store, request, response, params }: RouteContext): Promise<void> {
   const parsed = parseRequestInput(updateProjectInputSchema, await readJsonBody(request));
   if (!parsed.success) {
@@ -108,7 +149,8 @@ export const projectRoutes: Route[] = [
   {
     method: "GET",
     pattern: "/api/projects",
-    handler: ({ store, response }) => sendJson(response, 200, store.listProjects().map(withProjectFolderStatus)),
+    handler: ({ store, response }) =>
+      sendJson(response, 200, store.listProjectsWithGitSource().map(withProjectFolderStatus)),
   },
   {
     method: "GET",
@@ -128,5 +170,6 @@ export const projectRoutes: Route[] = [
   },
   { method: "DELETE", pattern: "/api/projects/:projectId", handler: deleteProject },
   { method: "PATCH", pattern: "/api/projects/:projectId/location", handler: updateLocation },
+  { method: "PATCH", pattern: "/api/projects/:projectId/git-source", handler: updateGitSource },
   { method: "PATCH", pattern: "/api/projects/:projectId", handler: updateProject },
 ];

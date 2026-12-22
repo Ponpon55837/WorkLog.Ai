@@ -100,12 +100,6 @@
       "reason": "Web page-number list (class B); Phase 1 adds cursor mode"
     }
   },
-  "packages/storage/src/project-repository.ts": {
-    "selectStar": {
-      "count": 3,
-      "reason": "projects table: a handful of rows, read whole"
-    }
-  },
   "packages/storage/src/query/session-parts.ts": {
     "selectStar": {
       "count": 6,

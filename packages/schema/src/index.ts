@@ -245,6 +245,12 @@ export const updateProjectLocationInputSchema = z.object({
   confirmedTrackedScope: z.boolean().optional().default(false),
 });
 
+/** One grant at a time: the checkout around the project (null ends it), or whether its linked worktrees are followed. */
+export const updateProjectGitSourceInputSchema = z.union([
+  z.strictObject({ checkoutRoot: z.string().trim().min(1).max(1_000).nullable() }),
+  z.strictObject({ followWorktrees: z.boolean() }),
+]);
+
 export const deleteProjectInputSchema = z.object({
   confirmationName: z.string().trim().min(1).max(120),
 });

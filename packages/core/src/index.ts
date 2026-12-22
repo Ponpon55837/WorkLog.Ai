@@ -44,6 +44,10 @@ export const API_ERROR_CODES = [
   "project_location_confirmation_required",
   "project_location_conflict",
   "project_location_invalid",
+  "git_source_not_checkout",
+  "git_source_not_containing",
+  "git_source_not_witnessed",
+  "follow_requires_own_checkout",
   "backup_unavailable",
   "backup_worker_out_of_memory",
   "database_busy",
@@ -167,9 +171,23 @@ export function isSafeRepositoryUrl(value: string): boolean {
 
 export type ProjectFolderStatus = "found" | "missing" | "unavailable";
 
-/** Derived by the local API with stat-only checks; this value is never persisted or exported. */
+/**
+ * Where the Git facts of a project come from, for the user who grants it (REST only: no answer to an Agent has it).
+ * `own`: the project's folder is a checkout. `granted`: it is inside the checkout the user named, `subtree` says where,
+ * as the files showed it just now (Git itself is asked at each observation). `invalid`: the grant is stored and does not
+ * hold now. `none`: no checkout and no grant. A project that is not tracked has no `state`: its folder is not read.
+ */
+export interface ProjectGitSource {
+  state?: "own" | "granted" | "invalid" | "none";
+  checkoutRoot?: string;
+  subtree?: string;
+  followWorktrees: boolean;
+}
+
+/** Derived by the local API from `stat` and small files under `.git`; never persisted or exported. */
 export interface ProjectListRecord extends ProjectRecord {
   folderStatus: ProjectFolderStatus;
+  gitSource: ProjectGitSource;
 }
 
 export interface ProjectDeletionCounts {

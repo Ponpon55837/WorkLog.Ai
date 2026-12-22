@@ -390,7 +390,7 @@ describe("the sources of a Git fact are the declared files (#706 A3 r4: the thir
     );
   });
 
-  it("S5: the functions that start a process are used by the three readers, each by its own pair, and by nobody else", () => {
+  it("S5: the functions that start a process are used by the three readers, each by its own pair, and by the check of a grant", () => {
     expect(processCallers()).toEqual([
       "packages/storage/src/baseline-fingerprint.ts#pinnedGit",
       "packages/storage/src/baseline-fingerprint.ts#witnessGit",
@@ -398,6 +398,8 @@ describe("the sources of a Git fact are the declared files (#706 A3 r4: the thir
       "packages/storage/src/git-change-observation.ts#witnessGit",
       "packages/storage/src/git-facts.ts#pinnedGitSync",
       "packages/storage/src/git-facts.ts#witnessGitSync",
+      // The user's grant of a checkout is checked by the witness alone; it reads no fact.
+      "packages/storage/src/project-git-source-service.ts#witnessGit",
     ]);
   });
 

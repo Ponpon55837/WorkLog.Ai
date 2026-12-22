@@ -223,7 +223,11 @@
     "couldNotBackUpBeforeSessionDeletion": "Could not create and verify the pre-deletion backup, so the Session was not deleted. Make sure the database is writable and try again.",
     "sessionDeletionDidNotFinish": "The deletion did not finish; the Session is kept and the pre-deletion backup still exists.",
     "knowledgePageNotFoundRefresh": "This Knowledge page was not found. Refresh and try again.",
-    "defaultKnowledgePagesCannotBeDeleted": "Default Knowledge pages cannot be deleted."
+    "defaultKnowledgePagesCannotBeDeleted": "Default Knowledge pages cannot be deleted.",
+    "gitSourceNotCheckout": "The chosen folder is not a Git checkout that can be read.",
+    "gitSourceNotContaining": "The project folder is not inside the chosen Git checkout.",
+    "gitSourceNotWitnessed": "Git reports another checkout for the project folder, so nothing was changed. Make sure the project folder has no repository of its own.",
+    "followRequiresOwnCheckout": "The project folder must itself be a Git checkout to follow other worktrees."
   },
   "graph": {
     "allDataInTheCurrent": "All data in the current range is loaded.",

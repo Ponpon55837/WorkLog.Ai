@@ -390,8 +390,9 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
 
 /** Columns of a project data table that belong to this machine: never exported, and an import never overwrites them. */
 export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  // A grant to follow worktrees belongs to this machine's folders: it is never exported and an import never writes it.
-  projects: ["follow_worktrees"],
+  // The two grants of a project (follow its worktrees, read Git in the checkout around it) belong to this machine's
+  // folders: they are never exported and an import never writes them.
+  projects: ["follow_worktrees", "git_checkout_root"],
   // Who wrote an event belongs to this database: an export does not carry it and an import never writes it, so an
   // imported event gets the column default (a record nobody can vouch for), never `server`.
   work_events: ["origin"],

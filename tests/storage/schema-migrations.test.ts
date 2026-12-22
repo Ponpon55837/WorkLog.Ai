@@ -210,6 +210,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (69, 'work-event-origin', 'fixture')",
   ).run();
+  // Migration 70 adds `projects.git_checkout_root` and replaces a trigger of 68; git-checkout-root.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (70, 'project-git-checkout-root', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

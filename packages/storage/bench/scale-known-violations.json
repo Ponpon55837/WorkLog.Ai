@@ -2668,6 +2668,13 @@
             },
             "issue": "#706",
             "reason": "session.detail: migration 68 adds projects.follow_worktrees, an 8-byte integer the detail's SELECT * returns for its project row (+8 bytes at M)"
+          },
+          {
+            "to": {
+              "bytes": 16888
+            },
+            "issue": "#706",
+            "reason": "The reads of projects name their columns (#706 A4): session.detail no longer reads follow_worktrees, one 8-byte integer of its project row"
           }
         ],
         "L": [
@@ -2721,6 +2728,13 @@
             },
             "issue": "#706",
             "reason": "session.detail: migration 68 adds projects.follow_worktrees, an 8-byte integer the detail's SELECT * returns for its project row (+8 bytes at L, the same cause as the +8 at M; measured by the Scale tiers S and L job of CI run 50686503668 on 87e4e2ea, rows and statements equal)"
+          },
+          {
+            "to": {
+              "bytes": 112070
+            },
+            "issue": "#706",
+            "reason": "The reads of projects name their columns (#706 A4): session.detail no longer reads follow_worktrees, one 8-byte integer of its project row"
           }
         ]
       }

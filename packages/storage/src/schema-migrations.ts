@@ -2187,6 +2187,30 @@ const MIGRATIONS: SchemaMigration[] = [
     // The column is local: an export does not carry it and an import does not write it (core/project-data-columns.ts).
     sql: `ALTER TABLE work_events ADD COLUMN origin TEXT DEFAULT 'unverified' CHECK (origin IS NULL OR origin IN ('server', 'unverified'));`,
   },
+  {
+    version: 70,
+    name: "project-git-checkout-root",
+    // The checkout a user lets Git be read in for a project that is a folder inside it (#706 A4): NULL (Git is read only
+    // in the project's own folder) or the path of the checkout, written as `root_path` is. It is local, as
+    // `follow_worktrees` is: an export does not carry it and an import does not write it. Existing rows keep NULL, so an
+    // upgrade grants nothing.
+    //
+    // A grant belongs to what it was given for, so it ends with it, whoever writes the row: both grants belong to a
+    // (project, root) pair, and the one to follow worktrees to a (project, root, checkout) triple. The first trigger
+    // replaces the one of migration 68, which ended only the grant that existed then. The UPDATE inside it changes the
+    // checkout too, but `follow_worktrees` is 0 by then, so the second trigger does not run.
+    sql: `ALTER TABLE projects ADD COLUMN git_checkout_root TEXT
+        CHECK (git_checkout_root IS NULL OR git_checkout_root <> '');
+      DROP TRIGGER trg_projects_follow_root;
+      CREATE TRIGGER trg_projects_grant_root AFTER UPDATE OF root_path ON projects
+        WHEN NEW.root_path IS NOT OLD.root_path AND (NEW.follow_worktrees <> 0 OR NEW.git_checkout_root IS NOT NULL) BEGIN
+        UPDATE projects SET follow_worktrees = 0, git_checkout_root = NULL WHERE id = NEW.id;
+      END;
+      CREATE TRIGGER trg_projects_grant_checkout AFTER UPDATE OF git_checkout_root ON projects
+        WHEN NEW.git_checkout_root IS NOT OLD.git_checkout_root AND NEW.follow_worktrees <> 0 BEGIN
+        UPDATE projects SET follow_worktrees = 0 WHERE id = NEW.id;
+      END;`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

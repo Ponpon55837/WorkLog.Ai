@@ -277,6 +277,7 @@ import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
+import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
 import { MetadataBackfillService } from "./metadata-backfill-service.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { ReportReadService, type ReportReadOptions } from "./report-service.js";
@@ -612,6 +613,7 @@ export class WorkIntelligenceStore {
   private readonly sessionDeletionService: SessionDeletionService;
   private readonly agentReadAudit: AgentReadAuditService;
   private readonly projectLocationService: ProjectLocationService;
+  private readonly projectGitSources: ProjectGitSourceService;
   private readonly knowledgeCandidates: KnowledgeCandidateService;
   private readonly agentReviews: AgentReviewService;
   private readonly policyGate: ProjectPolicyGate;
@@ -680,6 +682,7 @@ export class WorkIntelligenceStore {
     this.projectDataTransfer = new ProjectDataTransferService(this.db, databasePath, this.backupOptions);
     this.projects = new ProjectRepository(this.db);
     this.projectLocationService = new ProjectLocationService(this.db, this.projects);
+    this.projectGitSources = new ProjectGitSourceService(this.db, this.projects);
     this.sessions = new SessionRepository(this.db, toSession, createPageInfo);
     this.diagrams = new DiagramService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
@@ -1029,6 +1032,19 @@ export class WorkIntelligenceStore {
 
   public updateProjectLocation(projectId: string, rootPath: string, confirmedTrackedScope = false): ProjectRecord {
     return this.projectLocationService.updateLocation(projectId, rootPath, confirmedTrackedScope);
+  }
+
+  /** Every project with where its Git facts come from: for the user (REST), never for an Agent. */
+  public listProjectsWithGitSource(): ProjectWithGitSource[] {
+    return this.projectGitSources.list();
+  }
+
+  public setProjectCheckoutRoot(projectId: string, checkoutRoot: string | null): Promise<ProjectWithGitSource> {
+    return this.projectGitSources.setCheckoutRoot(projectId, checkoutRoot);
+  }
+
+  public setProjectFollowWorktrees(projectId: string, followWorktrees: boolean): Promise<ProjectWithGitSource> {
+    return this.projectGitSources.setFollowWorktrees(projectId, followWorktrees);
   }
 
   public recordAgentRead(input: RecordAgentReadInput): void {

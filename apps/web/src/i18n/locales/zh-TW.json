@@ -223,7 +223,11 @@
     "couldNotBackUpBeforeSessionDeletion": "無法建立並檢查刪除前備份，Session 尚未刪除。請確認資料庫可寫入後再試。",
     "sessionDeletionDidNotFinish": "刪除作業未完成，Session 已保留；刪除前備份仍在。",
     "knowledgePageNotFoundRefresh": "找不到這個知識頁，請重新整理後再試。",
-    "defaultKnowledgePagesCannotBeDeleted": "預設知識頁無法刪除。"
+    "defaultKnowledgePagesCannotBeDeleted": "預設知識頁無法刪除。",
+    "gitSourceNotCheckout": "選擇的位置不是可辨識的 Git checkout。",
+    "gitSourceNotContaining": "專案資料夾不在選擇的 Git checkout 之內。",
+    "gitSourceNotWitnessed": "Git 在專案資料夾回報的不是選擇的 checkout，設定沒有變更。請確認專案資料夾沒有自己的 repository。",
+    "followRequiresOwnCheckout": "專案資料夾本身必須是 Git checkout，才能跟隨其他 worktree。"
   },
   "graph": {
     "allDataInTheCurrent": "目前範圍的資料已完整載入。",
