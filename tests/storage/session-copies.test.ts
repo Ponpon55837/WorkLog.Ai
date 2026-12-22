@@ -722,3 +722,48 @@ describe("every entry that takes a selection hides the copies and asks for the v
     w.store.close();
   });
 });
+
+describe("a hidden block leaves no copy whatever rule covers its edges", () => {
+  const CREDENTIAL = ["Qz8", "kTm2", "Lp9xWv4"].join("");
+
+  it.each([
+    ["a URL query parameter", `https://h.example/p?access_token=${CREDENTIAL}`],
+    ["a key and value", `password: ${CREDENTIAL}`],
+    ["plain text", "note "],
+  ])("after %s", (_name, lead) => {
+    const w = world();
+    const text = `${lead}<private>tango words</private>`;
+    const s = w.complete("edge", { title: `T ${text}`, workSummary: { nextSteps: [text] } });
+    const projectId = w.store.listProjects()[0]!.id;
+    w.store.createOutstandingCleanupRequest({ projectId, idempotencyKey: "cleanup" } as never);
+    w.store.updateSessionTitle({ sessionId: s.id, idempotencyKey: "rename", title: "T2" } as never);
+    w.store.updateSessionTitle({ sessionId: s.id, idempotencyKey: "back", title: s.title } as never);
+    const db = new DatabaseSync(w.dbPath);
+    db.prepare(
+      "INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, source, created_at) VALUES ('d', ?, ?, 'd', 'd', 'mermaid', ?, '2030-01-01T00:00:00.000Z')",
+    ).run(s.id, projectId, `flowchart LR\n A["${text}"]`);
+    db.close();
+    const before = scan(w.dbPath, "tango");
+    expect(before).toEqual(
+      expect.arrayContaining(["outstanding_cleanup_request_items.text", "session_diagrams.source"]),
+    );
+    expect(before).toContain("work_events.details_json");
+    const now = w.store.getSessionById(s.id) as Any;
+    const blocks = [
+      ["title", now.title],
+      ["workSummary.nextSteps", listTextOf(now.workSummary.nextSteps)],
+    ].flatMap(([field, value]) => privateBlocksOf(value!).map((block) => ({ field, ...block })));
+    expect(blocks).toHaveLength(2);
+    const saved = w.store.saveSessionEdits({
+      sessionId: s.id,
+      idempotencyKey: "hide",
+      baseVersion: now.writeRevision,
+      title: now.title,
+      workSummary: { nextSteps: now.workSummary.nextSteps },
+      privateBlocks: blocks,
+    } as never) as Any;
+    expect(saved.outcome).toBe("session_edits_saved");
+    expect(scan(w.dbPath, "tango")).toEqual([]);
+    w.store.close();
+  });
+});

@@ -2330,7 +2330,9 @@ const wholeSpans = (stretches: ReturnType<CopiedBlocks>[number]): AuthorizedSpan
 export function redactStoredText(stored: string, limit?: number, blocks: boolean | CopiedBlocks = false): RedactedText {
   if (typeof blocks === "function") {
     const spans = wholeSpans(blocks([stored])[0]!);
-    const { value, redactions } = maskText(stored, spans.length === 0 ? undefined : spans, limit);
+    // No stretch is no authority to rewrite the cell, not even by the content rules.
+    if (spans.length === 0) return { value: stored, redactions: emptyRedactions() };
+    const { value, redactions } = maskText(stored, spans, limit);
     return { value, redactions };
   }
   const spans = blocks ? [{ group: 0, start: 0, end: stored.length }] : undefined;
@@ -2799,17 +2801,15 @@ export function redactJsonText(
     }
   }
   glue.push(unspaced(input.slice(cursor)));
+  const copied = copies ? copiedSpans(texts, lists, blocks) : undefined;
+  if (copied && !copied.some(Boolean)) return { value: input, redactions: emptyRedactions() };
   const result = maskStream({
     glue,
     texts,
     keyOf,
     named,
     // The explicit cleanup authorises each string whole, as `redactStoredText` does.
-    ...(copies
-      ? { authorized: copiedSpans(texts, lists, blocks) }
-      : blocks
-        ? {}
-        : { authorized: texts.map(() => undefined) }),
+    ...(copied ? { authorized: copied } : blocks ? {} : { authorized: texts.map(() => undefined) }),
   });
   if (!result) return { value: input, redactions: emptyRedactions() };
   let output = "";

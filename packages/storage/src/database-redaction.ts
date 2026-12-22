@@ -268,8 +268,6 @@ function sessionCopyReads(database: DatabaseSync): SessionCopyRead[] {
   return reads;
 }
 
-const HIDDEN_BLOCK_MARKER = "[REDACTED:private_block]";
-
 /** Overlapping ranges become one; ranges that only touch stay apart. Sorted in place: O(m log m) for m ranges. */
 function unionOf(ranges: Array<[number, number]>): Array<[number, number]> {
   ranges.sort((left, right) => left[0] - right[0]);
@@ -425,7 +423,7 @@ export function hideSessionCopies(
     const across = hidden.flatMap((block) => (block.field === read.source && block.parts ? [block.parts] : []));
     const masked = new Map<Record<string, unknown>, Map<string, string>>();
     const mask = (row: Record<string, unknown>, field: string, value: string): void => {
-      if (value === row[field] || !value.includes(HIDDEN_BLOCK_MARKER)) return;
+      if (value === row[field]) return;
       const cells = masked.get(row) ?? new Map<string, string>();
       cells.set(field, value);
       masked.set(row, cells);
