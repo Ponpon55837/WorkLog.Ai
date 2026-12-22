@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   CountedSources,
@@ -35,7 +35,7 @@ import { DataRevisionCache } from "./data-revision-cache.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
-import { throughIndex } from "./database-schema.js";
+import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
 import { keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
 import { OPEN_REQUEST_STATUSES, readRequestPage, type RequestListScope } from "./request-lists.js";
@@ -288,6 +288,21 @@ export class MetadataBackfillService {
     this.followUpCounts = new DataRevisionCache(db);
   }
 
+  /** The first request `where` finds through `index`, with its project's name. */
+  private readRequest(
+    index: NamedReadIndex,
+    where: string,
+    value: string | null,
+  ): MetadataBackfillRequestRow | undefined {
+    return this.db
+      .prepare(
+        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+         FROM ${throughIndex(index, "r")}
+         WHERE ${where} LIMIT 1`,
+      )
+      .get(value) as MetadataBackfillRequestRow | undefined;
+  }
+
   private toMetadataBackfillItem(row: MetadataBackfillRow): MetadataBackfillItem {
     return toMetadataBackfillItem(row, (sessionRow) => this.store.toSession(sessionRow));
   }
@@ -452,80 +467,40 @@ export class MetadataBackfillService {
       return preview;
     }
     const sourceSessionIds = preview.items.map((item) => item.sessionId);
-    if (sourceSessionIds.length === 0) {
-      return {
-        outcome: "metadata_backfill_not_needed",
-        scannedSessions: preview.scannedSessions,
-        reason: "目前沒有需要回補的 metadata。",
-      };
-    }
-
     const scopeType = project ? "project" : "all";
-    const idempotencyKey =
-      input.idempotencyKey?.trim() ||
-      `metadata-backfill-${createHash("sha256")
-        .update(`${scopeType}:${project?.id ?? "all"}:${sourceSessionIds.join(",")}`)
-        .digest("hex")}`;
+    const projectId = project?.id ?? null;
+    const givenKey = input.idempotencyKey?.trim();
+    // A resent key, then the scope's open request, then a new one, under one write lock: one open request per scope.
     return runImmediateSqlTransaction(this.db, () => {
-      const existingRow = this.db
-        .prepare(
-          `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-           FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_2", "r")}
-           WHERE r.idempotency_key = ?`,
-        )
-        .get(idempotencyKey) as MetadataBackfillRequestRow | undefined;
-      if (existingRow) {
+      const named = givenKey
+        ? this.readRequest("sqlite_autoindex_metadata_backfill_requests_2", "r.idempotency_key = ?", givenKey)
+        : undefined;
+      if (named) {
         // A key names a request of one scope; another scope's request is neither returned nor treated as a duplicate.
-        if (existingRow.project_id !== (project?.id ?? null)) {
+        if (named.project_id !== projectId) {
           return {
             outcome: "idempotency_conflict",
-            idempotencyKey,
+            idempotencyKey: named.idempotency_key,
             reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
           };
         }
-        if (existingRow.status === "cancelled") {
-          // A cancelled request must not block a later scan with the same deterministic source set.
-          const retryIdempotencyKey = `${idempotencyKey}:retry:${randomUUID()}`;
-          const requestedAt = nowIso();
-          const id = randomUUID();
-          this.db
-            .prepare(
-              `INSERT INTO metadata_backfill_requests (
-                 id, idempotency_key, scope_type, project_id, status, requested_at, source_session_ids_json
-               ) VALUES (@id, @idempotencyKey, @scopeType, @projectId, 'pending', @requestedAt, @sourceSessionIds)`,
-            )
-            .run({
-              id,
-              idempotencyKey: retryIdempotencyKey,
-              scopeType,
-              projectId: project?.id ?? null,
-              requestedAt,
-              sourceSessionIds: JSON.stringify(sourceSessionIds),
-            });
-          const retryRow = this.db
-            .prepare(
-              `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-               FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
-               WHERE r.id = ?`,
-            )
-            .get(id) as MetadataBackfillRequestRow | undefined;
-          if (!retryRow) {
-            throw new Error("Metadata backfill retry request was inserted but could not be loaded.");
-          }
-          return {
-            outcome: "metadata_backfill_request",
-            duplicate: false,
-            request: toMetadataBackfillRequest(retryRow),
-          };
-        }
+        return { outcome: "metadata_backfill_request", duplicate: true, request: toMetadataBackfillRequest(named) };
+      }
+      const open = this.readRequest(
+        "idx_metadata_backfill_requests_scope",
+        "r.project_id IS ? AND r.status IN ('pending', 'processing') ORDER BY r.requested_at DESC, r.walk_seq DESC",
+        projectId,
+      );
+      if (open) {
+        return { outcome: "metadata_backfill_request", duplicate: true, request: toMetadataBackfillRequest(open) };
+      }
+      if (sourceSessionIds.length === 0) {
         return {
-          outcome: "metadata_backfill_request",
-          duplicate: true,
-          request: toMetadataBackfillRequest(existingRow),
+          outcome: "metadata_backfill_not_needed",
+          scannedSessions: preview.scannedSessions,
+          reason: "目前沒有需要回補的 metadata。",
         };
       }
-
-      const requestedAt = nowIso();
       const id = randomUUID();
       this.db
         .prepare(
@@ -535,27 +510,17 @@ export class MetadataBackfillService {
         )
         .run({
           id,
-          idempotencyKey,
+          idempotencyKey: givenKey || `metadata-backfill-${randomUUID()}`,
           scopeType,
-          projectId: project?.id ?? null,
-          requestedAt,
+          projectId,
+          requestedAt: nowIso(),
           sourceSessionIds: JSON.stringify(sourceSessionIds),
         });
-      const row = this.db
-        .prepare(
-          `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-           FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")}
-           WHERE r.id = ?`,
-        )
-        .get(id) as MetadataBackfillRequestRow | undefined;
+      const row = this.readRequest("sqlite_autoindex_metadata_backfill_requests_1", "r.id = ?", id);
       if (!row) {
         throw new Error("Metadata backfill request was inserted but could not be loaded.");
       }
-      return {
-        outcome: "metadata_backfill_request",
-        duplicate: false,
-        request: toMetadataBackfillRequest(row),
-      };
+      return { outcome: "metadata_backfill_request", duplicate: false, request: toMetadataBackfillRequest(row) };
     });
   }
 
