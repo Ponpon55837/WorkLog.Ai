@@ -4,6 +4,7 @@ import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { advancedAtSql, rankSql } from "./version-rank.js";
 import type {
+  ProjectDataRow,
   AgentReviewLaterSession,
   FinalizeSessionInput,
   KnowledgeAuditAction,
@@ -67,7 +68,7 @@ import { cleanList, knowledgeColumns, parseJson, toKnowledge } from "./session-r
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
-import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { isLiveFeedback, LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import {
   byIdList,
@@ -654,38 +655,80 @@ function revertConfirmation(
   return next;
 }
 
+/** The rows an import writes, by ID, with every column: laid over the stored ones. */
+export interface PlannedConfirmationRows {
+  knowledge: ReadonlyMap<string, ProjectDataRow>;
+  feedback: ReadonlyMap<string, ProjectDataRow>;
+  audit: ReadonlyMap<string, ProjectDataRow>;
+}
+
 /**
- * After an import: a Knowledge row can win the newer-wins comparison while the confirmation it shows was withdrawn on
- * the other computer. Such a Knowledge goes back to its state before that confirmation, as a withdrawal does.
- * Returns how many Knowledge items changed.
+ * A Knowledge row can win the newer-wins comparison while the confirmation it shows was withdrawn on the other
+ * computer. Such a row goes back to its state before that confirmation, as a withdrawal does: answered here, per ID,
+ * with that state, over the rows as the import will leave them.
  */
-export function settleReversedConfirmations(db: DatabaseSync, knowledgeIds: readonly string[], now: string): number {
-  if (knowledgeIds.length === 0) return 0;
-  const rows = db
-    .prepare(
-      `SELECT k.id, a.before_json
-       FROM knowledge k
-       JOIN knowledge_feedback f
-         ON f.knowledge_id = k.id AND f.kind = 'manual_confirm' AND f.reversed_at IS NOT NULL
-        AND f.occurred_at = k.last_confirmed_at
-       JOIN knowledge_audit a ON a.id = f.id AND a.before_json IS NOT NULL
-       WHERE k.id IN (SELECT value FROM json_each(?)) AND k.last_confirmed_session_id IS NULL
-         AND NOT EXISTS (
-           SELECT 1 FROM knowledge_feedback later
-           WHERE later.knowledge_id = k.id AND later.kind <> 'contradicted' AND ${LIVE_FEEDBACK_SQL("later")}
-             AND later.occurred_at >= f.occurred_at
-         )
-       ORDER BY k.id`,
-    )
-    .all(JSON.stringify([...new Set(knowledgeIds)])) as Array<{ id: string; before_json: string }>;
-  const settled = new Set<string>();
-  for (const row of rows) {
-    if (settled.has(row.id)) continue;
-    settled.add(row.id);
-    const knowledge = knowledgeRowById(db, row.id);
-    if (knowledge) revertConfirmation(db, toKnowledge(knowledge), row.before_json, now);
+export function reversedConfirmations(
+  db: DatabaseSync,
+  knowledgeIds: readonly string[],
+  planned: PlannedConfirmationRows,
+): Array<{ id: string; current: ProjectDataRow; beforeJson: string }> {
+  if (knowledgeIds.length === 0) return [];
+  const ids = [...new Set(knowledgeIds)].sort();
+  const json = JSON.stringify(ids);
+  const byId = <T>(rows: T[]) => new Map(rows.map((row) => [String((row as ProjectDataRow).id), row]));
+  const stored = byId(
+    db
+      .prepare(`SELECT k.* FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`)
+      .all(json) as ProjectDataRow[],
+  );
+  const feedback = byId(
+    db
+      .prepare("SELECT * FROM knowledge_feedback WHERE knowledge_id IN (SELECT value FROM json_each(?))")
+      .all(json) as ProjectDataRow[],
+  );
+  for (const [id, row] of planned.feedback) feedback.set(id, row);
+  const byKnowledge = new Map<string, ProjectDataRow[]>();
+  for (const row of feedback.values()) {
+    const list = byKnowledge.get(String(row.knowledge_id));
+    if (list) list.push(row);
+    else byKnowledge.set(String(row.knowledge_id), [row]);
   }
-  return settled.size;
+  const storedBefore = db.prepare("SELECT before_json FROM knowledge_audit WHERE id = ?");
+  const beforeOf = (id: string) =>
+    (planned.audit.get(id) ?? (storedBefore.get(id) as ProjectDataRow | undefined))?.before_json;
+
+  return ids.flatMap((id) => {
+    const current = planned.knowledge.get(id) ?? stored.get(id);
+    if (!current || typeof current.last_confirmed_session_id === "string") return [];
+    const reports = byKnowledge.get(id) ?? [];
+    const withdrawn = reports
+      .filter(
+        (report) =>
+          report.kind === "manual_confirm" &&
+          !isLiveFeedback(report) &&
+          report.occurred_at === current.last_confirmed_at &&
+          !reports.some(
+            (later) =>
+              later.kind !== "contradicted" &&
+              isLiveFeedback(later) &&
+              String(later.occurred_at) >= String(report.occurred_at),
+          ),
+      )
+      .map((report) => beforeOf(String(report.id)))
+      .find((before) => typeof before === "string");
+    return typeof withdrawn === "string" ? [{ id, current, beforeJson: withdrawn }] : [];
+  });
+}
+
+/** Puts each planned row back to its state before the withdrawn confirmation. */
+export function revertConfirmations(
+  db: DatabaseSync,
+  reversed: ReadonlyArray<{ id: string; beforeJson: string }>,
+  now: string,
+): void {
+  for (const { id, beforeJson } of reversed) {
+    revertConfirmation(db, toKnowledge(knowledgeRowById(db, id)!), beforeJson, now);
+  }
 }
 
 export class KnowledgeService {

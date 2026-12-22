@@ -323,3 +323,62 @@ describe.each(IMPORT_PATHS)("the preview of an import that archives superseded K
     }
   });
 });
+
+describe.each(IMPORT_PATHS)("the preview of an import that withdraws a confirmation (%s path)", (path) => {
+  /** `a` confirmed, `b` took it over and edited the item, then `a` withdrew the confirmation. */
+  function withdrawn(contradictedFirst = false) {
+    const a = machine("a");
+    const id = record(a, "Rule");
+    const b = machine("b", a.projectId);
+    if (contradictedFirst) {
+      tick();
+      a.store.finalizeSession({
+        projectRoot: a.root,
+        idempotencyKey: `plan-${(keys += 1)}`,
+        title: "Fictional Session",
+        summary: "Fictional summary.",
+        changedFiles: [],
+        verification: { status: "passed" },
+        contradictedKnowledgeIds: [id],
+      });
+    }
+    tick();
+    a.store.updateKnowledge({ projectRoot: a.root, knowledgeId: id, confirm: true });
+    sync(b, a, path);
+    tick();
+    const service = a.store as unknown as {
+      knowledgeService: { withdrawConfirmation(projectId: string, knowledgeId: string, since: string): unknown };
+    };
+    service.knowledgeService.withdrawConfirmation(a.projectId, id, "");
+    edit(b, id, { body: "Edited on the other machine." });
+    return { a, b, id };
+  }
+  const confirmedAt = (m: Machine, id: string) =>
+    (m.db.prepare("SELECT last_confirmed_at FROM knowledge WHERE id = ?").get(id) as { last_confirmed_at: unknown })
+      .last_confirmed_at;
+
+  it("counts the row the file keeps as updated", () => {
+    const { a, b, id } = withdrawn();
+    expect(confirmedAt(b, id)).not.toBeNull();
+    const { preview } = importAsPreviewed(b, a, path);
+    expect(preview).toMatchObject({ updates: { knowledge: 1 }, keptLocal: { knowledge: 0 }, writesData: true });
+    expect(confirmedAt(b, id)).toBeNull();
+    const again = importAsPreviewed(b, a, path);
+    expect(again.preview.writesData).toBe(false);
+  });
+
+  it("counts the convention a restored review takes, and refuses a digest taken before the mark was set", () => {
+    const { a, b, id } = withdrawn(true);
+    tick();
+    const bundle = bundleOf(a);
+    const planDigest = b.store.previewProjectDataImport(inputFor(b, a, path, bundle)).planDigest;
+    convention(b, id);
+    const before = rows(b, "knowledge");
+    expect(() => b.store.importProjectData(inputFor(b, a, path, bundle, planDigest))).toThrowError(
+      expect.objectContaining({ code: "import_plan_changed" }),
+    );
+    expect(rows(b, "knowledge")).toEqual(before);
+    const { preview } = importAsPreviewed(b, a, path, bundle);
+    expect(preview.conventionsWithdrawn).toBe(1);
+  });
+});

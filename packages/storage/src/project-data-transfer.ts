@@ -73,7 +73,12 @@ import { compareSqlText } from "./sql-text-order.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
-import { archiveKnowledge, settleReversedConfirmations, supersededKnowledge } from "./knowledge-service.js";
+import {
+  archiveKnowledge,
+  reversedConfirmations,
+  revertConfirmations,
+  supersededKnowledge,
+} from "./knowledge-service.js";
 import { VERSION_TIME_FIELDS, versionRank } from "./version-rank.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -473,8 +478,9 @@ interface TransferPlan {
   renumbered: ProjectDataCounts;
   decisionSets: DecisionSetPlan;
   replacedLocal: ProjectDataCounts;
-  /** The Knowledge the write archives as superseded; the write phase derives nothing of its own. */
+  /** The Knowledge the tail changes beyond the planned rows; the write phase decides nothing of its own. */
   supersededKnowledge: string[];
+  reversedConfirmations: Array<{ id: string; beforeJson: string }>;
   conventionsWithdrawn: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
@@ -2946,16 +2952,17 @@ function makePlan(
     return makePlan(db, validated, new Set([...abandonedDecisionSessions, ...failedSessions]));
   }
 
-  // Before the convention limit: an archived item gives its place back, and one from the file takes none.
-  const superseded = planSupersededKnowledge(db, rows.knowledge);
-  for (const entry of superseded) {
-    if (!entry.conventionWithdrawn) continue;
+  // Before the convention limit: a mark the tail withdraws gives its place back, or takes none.
+  const tail = planKnowledgeTail(db, rows);
+  const takesNoPlace = new Set<string>();
+  for (const effect of tail.effects) {
+    if (effect.archived || effect.conventionWithdrawn) takesNoPlace.add(effect.id);
+    if (!effect.conventionWithdrawn) continue;
     conventionsWithdrawn += 1;
-    if (entry.releases !== undefined) {
-      conventionCounts.set(entry.releases, conventionCounts.get(entry.releases)! - 1);
+    if (effect.releases !== undefined) {
+      conventionCounts.set(effect.releases, conventionCounts.get(effect.releases)! - 1);
     }
   }
-  const supersededIds = new Set(superseded.map((entry) => entry.id));
 
   pendingConventionAdds.sort(
     (left, right) =>
@@ -2963,7 +2970,7 @@ function makePlan(
       String(left.row.id).localeCompare(String(right.row.id)),
   );
   for (const { row, projectId } of pendingConventionAdds) {
-    if (supersededIds.has(String(row.id))) continue;
+    if (takesNoPlace.has(String(row.id))) continue;
     const taken = conventionCounts.get(projectId) ?? 0;
     if (taken >= KNOWLEDGE_CONVENTION_LIMIT) {
       withdrawImportedConvention(row, "import_cap");
@@ -3009,7 +3016,7 @@ function makePlan(
       pageVersionRenumbers: renumbering.localRenumbers,
       removedDecisions: [...decisionSets.removeIds].sort(),
       retiredDecisions: [...decisionSets.retireIds.keys()].sort(),
-      supersededKnowledge: superseded.map((entry) => [entry.id, entry.conventionWithdrawn, entry.localVersion]),
+      knowledgeTail: tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
     },
   });
   return {
@@ -3028,7 +3035,8 @@ function makePlan(
     pageVersionRenumbers: renumbering.localRenumbers,
     renumbered: renumbering.count > 0 ? { knowledge_page_versions: renumbering.count } : {},
     decisionSets,
-    supersededKnowledge: superseded.map((entry) => entry.id),
+    supersededKnowledge: tail.superseded,
+    reversedConfirmations: tail.reversed,
     replacedLocal:
       decisionSets.removeIds.length + decisionSets.retireIds.size > 0
         ? { session_decisions: decisionSets.removeIds.length + decisionSets.retireIds.size }
@@ -3043,14 +3051,22 @@ function makePlan(
 }
 
 /**
- * The Knowledge the planned writes leave superseded, by `supersededKnowledge` over the plan. `releases` names the
- * project whose live convention the archiving frees, and `localVersion` puts a stored row in the digest.
+ * What the import's tail does to Knowledge beyond the planned rows, by the rules it shares with the other writes:
+ * confirmations withdrawn elsewhere (`reversedConfirmations`) and superseded items (`supersededKnowledge`), both over
+ * the plan. `releases` names the project whose live convention that frees, and `localVersion` puts a stored row in
+ * the digest.
  */
-function planSupersededKnowledge(db: DatabaseSync, entries: readonly PlannedRow[]) {
-  const written = new Map(
-    entries
-      .filter(({ disposition }) => disposition === "add" || disposition === "update")
-      .map(({ row }) => [String(row.id), row]),
+function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
+  const writtenRows = (table: ProjectDataTable) =>
+    rows[table].filter(({ disposition }) => disposition === "add" || disposition === "update").map(({ row }) => row);
+  const hydrated = (table: ProjectDataTable) =>
+    new Map(writtenRows(table).map((row) => [String(row.id), hydrateRow(row)]));
+  const written = hydrated("knowledge");
+  const feedback = hydrated("knowledge_feedback");
+  const reversed = reversedConfirmations(
+    db,
+    [...written.keys(), ...[...feedback.values()].map((row) => String(row.knowledge_id))],
+    { knowledge: written, feedback, audit: hydrated("knowledge_audit") },
   );
   const planned = new Map(
     [...written].map(([id, row]) => [
@@ -3063,20 +3079,32 @@ function planSupersededKnowledge(db: DatabaseSync, entries: readonly PlannedRow[
       },
     ]),
   );
-  const ids = supersededKnowledge(db, [...written.keys()], planned);
+  const superseded = supersededKnowledge(db, [...written.keys()], planned);
+
+  const reversedIds = new Map(reversed.map((entry) => [entry.id, entry]));
+  const ids = [...new Set([...superseded, ...reversedIds.keys()])].sort();
   const stored = new Map(rowsByIds(db, "knowledge", "id", ids).map((row) => [String(row.id), row]));
   const marked = (row: ProjectDataRow) =>
     typeof row.convention_confirmed_at === "string" && row.convention_confirmed_at !== "";
-  return ids.map((id) => {
+  const supersededIds = new Set(superseded);
+  const effects = ids.map((id) => {
     const current = stored.get(id);
+    const after = written.get(id) ?? current!;
+    const revert = reversedIds.get(id);
+    // A withdrawn confirmation that brings a review back takes the convention with it.
+    const putInDoubt =
+      revert !== undefined && after.review_json === null && JSON.parse(revert.beforeJson).review !== undefined;
+    const conventionWithdrawn = marked(after) && (supersededIds.has(id) || putInDoubt);
     const live = current && marked(current) && current.status === "active" && current.review_json === null;
     return {
       id,
-      conventionWithdrawn: marked(written.get(id) ?? current!),
-      releases: live ? String(current.project_id) : undefined,
+      archived: supersededIds.has(id),
+      conventionWithdrawn,
+      releases: conventionWithdrawn && live ? String(current.project_id) : undefined,
       localVersion: localVersion("knowledge", current) ?? null,
     };
   });
+  return { superseded, reversed: reversed.map(({ id, beforeJson }) => ({ id, beforeJson })), effects };
 }
 
 function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
@@ -3103,6 +3131,7 @@ function planWritesData(plan: TransferPlan): boolean {
   return (
     plan.pageVersionRenumbers.length > 0 ||
     decisionSetsWrite(plan.decisionSets) ||
+    plan.reversedConfirmations.length > 0 ||
     TABLE_ORDER.some((table) =>
       plan.rows[table].some((entry) => entry.disposition === "add" || entry.disposition === "update"),
     )
@@ -3111,9 +3140,9 @@ function planWritesData(plan: TransferPlan): boolean {
 
 function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
   const counts = countPlan(plan);
-  // Archiving writes a stored row the file added nothing to, so it counts as updated; a conflict stays reported too.
+  // The tail writes stored rows the file may have left alone, so each counts as updated; a conflict stays reported too.
   const fromFile = new Map(plan.rows.knowledge.map(({ row, disposition }) => [String(row.id), disposition]));
-  for (const id of plan.supersededKnowledge) {
+  for (const id of new Set([...plan.supersededKnowledge, ...plan.reversedConfirmations.map((entry) => entry.id)])) {
     const disposition = fromFile.get(id);
     if (disposition === "add" || disposition === "update") continue;
     if (disposition === "skip" || disposition === "keep") counts[disposition].knowledge! -= 1;
@@ -3339,14 +3368,7 @@ export class ProjectDataTransferService {
         this.db,
         written("report_summaries").map((entry) => String(entry.row.id)),
       );
-      settleReversedConfirmations(
-        this.db,
-        [
-          ...written("knowledge").map((entry) => String(entry.row.id)),
-          ...written("knowledge_feedback").map((entry) => String(entry.row.knowledge_id)),
-        ],
-        nowIso(),
-      );
+      revertConfirmations(this.db, plan.reversedConfirmations, nowIso());
       markAddedPagesReviewed(
         this.db,
         plan.rows.knowledge_pages.filter((entry) => entry.disposition === "add").map((entry) => String(entry.row.id)),
