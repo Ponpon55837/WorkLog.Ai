@@ -5,6 +5,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { advancedAtSql, rankSql } from "./version-rank.js";
 import type {
   ProjectDataRow,
+  ProjectDataValue,
   AgentReviewLaterSession,
   FinalizeSessionInput,
   KnowledgeAuditAction,
@@ -662,6 +663,12 @@ export interface PlannedConfirmationRows {
   audit: ReadonlyMap<string, ProjectDataRow>;
 }
 
+/** The columns the withdrawn-confirmation rule reads of a Knowledge row and of a report on it. */
+type ConfirmationSubject = Partial<Record<"id" | "last_confirmed_at" | "last_confirmed_session_id", ProjectDataValue>>;
+type ConfirmationReport = Partial<
+  Record<"id" | "knowledge_id" | "kind" | "occurred_at" | "reversed_at", ProjectDataValue>
+>;
+
 /**
  * A Knowledge row can win the newer-wins comparison while the confirmation it shows was withdrawn on the other
  * computer. Such a row goes back to its state before that confirmation, as a withdrawal does: answered here, per ID,
@@ -671,23 +678,29 @@ export function reversedConfirmations(
   db: DatabaseSync,
   knowledgeIds: readonly string[],
   planned: PlannedConfirmationRows,
-): Array<{ id: string; current: ProjectDataRow; beforeJson: string }> {
+): Array<{ id: string; beforeJson: string }> {
   if (knowledgeIds.length === 0) return [];
   const ids = [...new Set(knowledgeIds)].sort();
   const json = JSON.stringify(ids);
-  const byId = <T>(rows: T[]) => new Map(rows.map((row) => [String((row as ProjectDataRow).id), row]));
+  const byId = <T extends { id?: ProjectDataValue }>(rows: T[]) => new Map(rows.map((row) => [String(row.id), row]));
   const stored = byId(
     db
-      .prepare(`SELECT k.* FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`)
-      .all(json) as ProjectDataRow[],
+      .prepare(
+        `SELECT k.id, k.last_confirmed_at, k.last_confirmed_session_id
+         FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
+      )
+      .all(json) as ConfirmationSubject[],
   );
-  const feedback = byId(
+  const feedback = byId<ConfirmationReport>(
     db
-      .prepare("SELECT * FROM knowledge_feedback WHERE knowledge_id IN (SELECT value FROM json_each(?))")
-      .all(json) as ProjectDataRow[],
+      .prepare(
+        `SELECT f.id, f.knowledge_id, f.kind, f.occurred_at, f.reversed_at FROM json_each(?) ids
+         CROSS JOIN ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value`,
+      )
+      .all(json) as ConfirmationReport[],
   );
   for (const [id, row] of planned.feedback) feedback.set(id, row);
-  const byKnowledge = new Map<string, ProjectDataRow[]>();
+  const byKnowledge = new Map<string, ConfirmationReport[]>();
   for (const row of feedback.values()) {
     const list = byKnowledge.get(String(row.knowledge_id));
     if (list) list.push(row);
@@ -716,7 +729,7 @@ export function reversedConfirmations(
       )
       .map((report) => beforeOf(String(report.id)))
       .find((before) => typeof before === "string");
-    return typeof withdrawn === "string" ? [{ id, current, beforeJson: withdrawn }] : [];
+    return typeof withdrawn === "string" ? [{ id, beforeJson: withdrawn }] : [];
   });
 }
 

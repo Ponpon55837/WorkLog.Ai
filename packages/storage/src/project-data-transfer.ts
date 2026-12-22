@@ -3104,7 +3104,7 @@ function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
       localVersion: localVersion("knowledge", current) ?? null,
     };
   });
-  return { superseded, reversed: reversed.map(({ id, beforeJson }) => ({ id, beforeJson })), effects };
+  return { superseded, reversed, effects };
 }
 
 function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
