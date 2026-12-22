@@ -49,6 +49,38 @@ export const mcpAliases = [
     replacement: fileURLToPath(new URL("../../packages/shared/src/mcp-runtime.ts", import.meta.url)),
   },
   {
+    find: "@work-intelligence/shared/instance-proof",
+    replacement: fileURLToPath(new URL("../../packages/shared/src/instance-proof.ts", import.meta.url)),
+  },
+  {
+    find: "@work-intelligence/shared/loopback-port",
+    replacement: fileURLToPath(new URL("../../packages/shared/src/loopback-port.ts", import.meta.url)),
+  },
+  {
+    find: "@work-intelligence/shared/sqlite-version",
+    replacement: fileURLToPath(new URL("../../packages/shared/src/sqlite-version.ts", import.meta.url)),
+  },
+  {
+    find: "@work-intelligence/shared/sqlite-side-files",
+    replacement: fileURLToPath(new URL("../../packages/shared/src/sqlite-side-files.ts", import.meta.url)),
+  },
+  {
+    find: "@work-intelligence/shared/port-failure",
+    replacement: fileURLToPath(new URL("../../packages/shared/src/port-failure.ts", import.meta.url)),
+  },
+  {
+    find: "@work-intelligence/shared/agent-observations",
+    replacement: fileURLToPath(new URL("../../packages/shared/src/agent-observations.ts", import.meta.url)),
+  },
+  {
+    find: "@work-intelligence/shared/agent-usage",
+    replacement: fileURLToPath(new URL("../../packages/shared/src/agent-usage/index.ts", import.meta.url)),
+  },
+  {
+    find: "@work-intelligence/agent-setup",
+    replacement: fileURLToPath(new URL("../../packages/agent-setup/src/index.ts", import.meta.url)),
+  },
+  {
     find: "@work-intelligence/shared",
     replacement: fileURLToPath(new URL("../../packages/shared/src/index.ts", import.meta.url)),
   },

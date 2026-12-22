@@ -37,8 +37,10 @@ describe("canonicalizeProjectRoot platform", () => {
 });
 
 describe("ProjectPolicyGate", () => {
+  const grant = { checkoutRoot: null, followWorktrees: false };
+
   it("denies unknown projects before any project data access", () => {
-    const gate = new ProjectPolicyGate({ getProjectByRootPath: () => undefined });
+    const gate = new ProjectPolicyGate({ readProjectByRootPath: () => undefined });
     const decision = gate.check("C:/work/unknown");
 
     expect(decision.allowed).toBe(false);
@@ -48,14 +50,14 @@ describe("ProjectPolicyGate", () => {
 
   it.each(["unregistered", "paused", "ignored"] as const)("denies %s projects", (status) => {
     const record = project(status);
-    const gate = new ProjectPolicyGate({ getProjectByRootPath: () => record });
+    const gate = new ProjectPolicyGate({ readProjectByRootPath: () => ({ project: record, grant }) });
 
     expect(gate.check(record.rootPath)).toMatchObject({ allowed: false, projectStatus: status });
   });
 
   it("allows only tracked projects and keeps source paths inside the root", () => {
     const record = project("tracked");
-    const gate = new ProjectPolicyGate({ getProjectByRootPath: () => record });
+    const gate = new ProjectPolicyGate({ readProjectByRootPath: () => ({ project: record, grant }) });
 
     expect(gate.check(record.rootPath)).toMatchObject({ allowed: true, projectStatus: "tracked" });
     expect(isPathWithinProject(record.rootPath, "handoffs/closing.md")).toBe(true);

@@ -38,8 +38,10 @@ describe("a copy of a committed sample", () => {
       expect(copied.map((project) => project.id)).toEqual(recorded.map((project) => project.id));
       expect([...copy.roots.keys()].sort()).toEqual(recorded.map((project) => project.root_path).sort());
       const gate = new ProjectPolicyGate({
-        getProjectByRootPath: (root) =>
-          copied.find((project) => project.root_path === root) as unknown as ProjectRecord | undefined,
+        readProjectByRootPath: (root) => {
+          const project = copied.find(({ root_path }) => root_path === root) as unknown as ProjectRecord | undefined;
+          return project && { project, grant: { checkoutRoot: null, followWorktrees: false } };
+        },
       });
       const home = canonicalizeProjectRoot(copy.directory);
       for (const project of copied) {

@@ -2,11 +2,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import type { GitObservedChanges } from "../../packages/storage/src/git-change-observation.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { observed, observedChanges, observedHead } from "../helpers/git-scope.js";
+import { observedChanges, observedHead, readFor } from "../helpers/git-scope.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -50,12 +51,14 @@ function setup(tracked = true, repository = true) {
   const finalize = (input: FinalizeSessionInput, observed?: Pick<GitObservedChanges, "base" | "changes">) => {
     const result = store.finalizeSession(
       input,
-      observed ? { observedChangedFileChanges: observedChanges(observed) } : {},
+      observed ? { observedChangedFileChanges: readFor(store, root, observedChanges(observed)) } : {},
     );
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
     return result;
   };
-  return { store, root, request, finalize };
+  /** A HEAD that was read for the project as its row is now. */
+  const headSeen = (commit: string, checkout?: string) => readFor(store, root, observedHead(commit, checkout));
+  return { store, root, request, finalize, headSeen };
 }
 
 /** A start is the HEAD of a checkout: the folder is one (a repository with one checkout), as a real work folder is. */
@@ -170,19 +173,32 @@ describe("server-observed changed file changes", () => {
 
 describe("prepareChangedFileObservation", () => {
   it("plans only the paths without a supplied status, minus the baseline", () => {
-    const { store, request } = setup();
+    const { store, request, headSeen } = setup();
     const plan = store.prepareChangedFileObservation(
       request({
         changedFileChanges: [{ path: "src/a.ts", status: "added" }],
         baselineChangedFiles: ["src/c.ts"],
         changedFilesProvenance: [{ path: "src/d.ts", sources: ["git"] }],
       }),
-      { baseCommit: observed("D".repeat(40)) },
+      { base: headSeen("d".repeat(40)) },
     );
     expect(plan).toMatchObject({ paths: ["src/b.ts", "src/d.ts"], baseCommit: "d".repeat(40) });
-    expect(
-      store.prepareChangedFileObservation(request(), { baseCommit: observed("not-a-sha") })?.baseCommit,
-    ).toBeUndefined();
+    expect(store.prepareChangedFileObservation(request(), { base: headSeen("not-a-sha") })?.baseCommit).toBeUndefined();
+  });
+
+  it("takes the remembered start only while the project's row says what it said when that start was read (#706 A4)", () => {
+    const { store, root, request, headSeen } = setup();
+    const base = headSeen("d".repeat(40));
+    const planned = (remembered: typeof base) =>
+      store.prepareChangedFileObservation(request(), { base: remembered })?.baseCommit;
+    expect(planned(base)).toBe("d".repeat(40));
+    expect(planned({ ...base, stamp: undefined })).toBeUndefined();
+    const { id } = store.getProjectByRootPath(root)!;
+    (store as unknown as { db: DatabaseSync }).db
+      .prepare("UPDATE projects SET follow_worktrees = 1 - follow_worktrees WHERE id = ?")
+      .run(id);
+    expect(planned(base)).toBeUndefined();
+    expect(planned(headSeen("d".repeat(40)))).toBe("d".repeat(40));
   });
 
   it("plans nothing for backfills, untracked projects, no paths, covered paths, or invalid paths", () => {
@@ -229,7 +245,11 @@ describe("prepareChangedFileObservation", () => {
 });
 
 describe("start record segment base", () => {
-  const claimed = { head: observedHead("A".repeat(40)), observedAt: "2030-01-01T10:00:00.000Z" };
+  const claimed = { commit: "A".repeat(40), observedAt: "2030-01-01T10:00:00.000Z" };
+  const claim = (headSeen: ReturnType<typeof setup>["headSeen"]) => ({
+    head: headSeen(claimed.commit),
+    observedAt: claimed.observedAt,
+  });
   const startRecord = (request: ReturnType<typeof setup>["request"], overrides: Partial<FinalizeSessionInput> = {}) =>
     request({ changedFiles: [], verification: { status: "in_progress" }, ...overrides });
 
@@ -238,31 +258,31 @@ describe("start record segment base", () => {
   }
 
   it("stores the claimed head commit once, on the first write of the key", () => {
-    const { store, request } = setupCheckout();
+    const { store, request, headSeen } = setupCheckout();
     const input = startRecord(request);
-    const first = store.finalizeSession(input, { segmentBase: claimed });
+    const first = store.finalizeSession(input, { segmentBase: claim(headSeen) });
     if (first.outcome !== "finalized") throw new Error("Expected finalize");
 
     store.finalizeSession(input, {
-      segmentBase: { head: observedHead("b".repeat(40)), observedAt: "2030-01-01T11:00:00.000Z" },
+      segmentBase: { head: headSeen("b".repeat(40)), observedAt: "2030-01-01T11:00:00.000Z" },
     });
     store.finalizeSession(
       { ...input, summary: "A rewritten start summary." },
-      { segmentBase: { head: observedHead("c".repeat(40)), observedAt: "2030-01-01T12:00:00.000Z" } },
+      { segmentBase: { head: headSeen("c".repeat(40)), observedAt: "2030-01-01T12:00:00.000Z" } },
     );
 
     const [note] = segmentBaseEvents(store, first.session.id);
     expect(segmentBaseEvents(store, first.session.id)).toHaveLength(1);
-    expect(note?.details).toMatchObject({ source: "server_observed_git", headCommit: claimed.head.commitSha });
+    expect(note?.details).toMatchObject({ source: "server_observed_git", headCommit: claimed.commit });
     expect(note?.occurredAt).toBe(claimed.observedAt);
   });
 
   it("keeps the checkout and the commit of one observation: a start observed in another checkout is no base here (#706 A3 r5 L-1)", () => {
-    const { store, request } = setupCheckout();
-    const elsewhere = { head: observedHead("e".repeat(40), "linked:other"), observedAt: claimed.observedAt };
+    const { store, request, headSeen } = setupCheckout();
+    const elsewhere = { head: headSeen("e".repeat(40), "linked:other"), observedAt: claimed.observedAt };
     const wrong = store.finalizeSession(startRecord(request), { segmentBase: elsewhere });
     const right = store.finalizeSession(startRecord(request), {
-      segmentBase: { head: observedHead("e".repeat(40), "main"), observedAt: claimed.observedAt },
+      segmentBase: { head: headSeen("e".repeat(40), "main"), observedAt: claimed.observedAt },
     });
     if (wrong.outcome !== "finalized" || right.outcome !== "finalized") throw new Error("Expected finalize");
 
@@ -276,11 +296,11 @@ describe("start record segment base", () => {
   });
 
   it("ignores a claim that is not a commit, and a claim on a completion", () => {
-    const { store, request } = setupCheckout();
+    const { store, request, headSeen } = setupCheckout();
     const invalid = store.finalizeSession(startRecord(request), {
-      segmentBase: { head: observedHead("not-a-sha"), observedAt: claimed.observedAt },
+      segmentBase: { head: headSeen("not-a-sha"), observedAt: claimed.observedAt },
     });
-    const completed = store.finalizeSession(request(), { segmentBase: claimed });
+    const completed = store.finalizeSession(request(), { segmentBase: claim(headSeen) });
     if (invalid.outcome !== "finalized" || completed.outcome !== "finalized") throw new Error("Expected finalize");
 
     expect(segmentBaseEvents(store, invalid.session.id)).toHaveLength(0);
@@ -288,32 +308,31 @@ describe("start record segment base", () => {
   });
 
   it("plans the completion against the claimed head commit, falling back to the supplied one", () => {
-    const { store, request } = setupCheckout();
+    const { store, request, headSeen } = setupCheckout();
     const input = startRecord(request);
-    store.finalizeSession(input, { segmentBase: claimed });
+    store.finalizeSession(input, { segmentBase: claim(headSeen) });
     const legacy = startRecord(request);
     store.finalizeSession(legacy);
     const completion = (key: string) => request({ idempotencyKey: key, changedFiles: ["src/a.ts"] });
 
     expect(
-      store.prepareChangedFileObservation(completion(input.idempotencyKey), { baseCommit: observed("d".repeat(40)) })
+      store.prepareChangedFileObservation(completion(input.idempotencyKey), { base: headSeen("d".repeat(40)) })
         ?.baseCommit,
     ).toBe("a".repeat(40));
     expect(
-      store.prepareChangedFileObservation(completion(legacy.idempotencyKey), { baseCommit: observed("d".repeat(40)) })
+      store.prepareChangedFileObservation(completion(legacy.idempotencyKey), { base: headSeen("d".repeat(40)) })
         ?.baseCommit,
     ).toBe("d".repeat(40));
     expect(
-      store.prepareChangedFileObservation(completion("never-started"), { baseCommit: observed("d".repeat(40)) })
-        ?.baseCommit,
+      store.prepareChangedFileObservation(completion("never-started"), { base: headSeen("d".repeat(40)) })?.baseCommit,
     ).toBe("d".repeat(40));
   });
 
   it("removes the claim when the start record completes, by finalize or by a metadata update", () => {
-    const { store, request } = setupCheckout();
+    const { store, request, headSeen } = setupCheckout();
     const byFinalize = startRecord(request);
-    const first = store.finalizeSession(byFinalize, { segmentBase: claimed });
-    const second = store.finalizeSession(startRecord(request), { segmentBase: claimed });
+    const first = store.finalizeSession(byFinalize, { segmentBase: claim(headSeen) });
+    const second = store.finalizeSession(startRecord(request), { segmentBase: claim(headSeen) });
     if (first.outcome !== "finalized" || second.outcome !== "finalized") throw new Error("Expected finalize");
 
     store.finalizeSession({ ...byFinalize, verification: { status: "passed" } });

@@ -94,8 +94,7 @@ export function resolveCommit(standing: Standing | undefined, value: string): Co
   }
   const scope = standing === undefined ? undefined : gitScope(standing);
   if (scope === undefined) return rejected("commit_unresolvable", prefix);
-  // The first three lines are the witness (the git dir, the work tree and the common dir Git used). The rest are the
-  // objects whose id starts with the prefix.
+  // The first lines are the witness. The rest are the objects whose id starts with the prefix.
   const listed = witnessGitSync(scope, [`--disambiguate=${prefix}`], { maxBuffer: LISTING_BUFFER });
   if (listed === undefined) return rejected("commit_unresolvable", prefix);
   if (!listed.ok)

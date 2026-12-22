@@ -97,6 +97,7 @@ import {
   type SentGit,
   type StoredGit,
 } from "./git-facts.js";
+import { heldObservations } from "./observation-stamp.js";
 import { confirmedScope, type HeadObservation, type ConfirmedScope } from "./git-witness.js";
 import {
   combineRedactionSummaries,
@@ -598,6 +599,7 @@ export class SessionRecordService {
       current.verification?.status === "in_progress";
     const headScope = completesNow && completedAtFromServerClock ? confirmedScope(standing) : undefined;
     const headBefore = headScope ? this.dependencies.readHead(headScope) : undefined;
+    const holds = heldObservations(this.db, project.id);
     let completionOmitted: ReturnType<typeof gitOmittedOf>;
     const written = runImmediateSqlTransaction(this.db, () => {
       if (commitRejection) {
@@ -648,7 +650,7 @@ export class SessionRecordService {
       let completion: GitFacts | undefined;
       let nextGit: StoredGit | undefined = heldGit;
       if (completes) {
-        completion = completionFacts(standing, sentGit, completedAtFromServerClock, () => headBefore);
+        completion = completionFacts(standing, sentGit, completedAtFromServerClock, () => holds(headBefore));
         nextGit = storedGitOf(completion);
       } else if (heldGit) {
         nextGit = nextGitFacts(heldGit, sentGit);

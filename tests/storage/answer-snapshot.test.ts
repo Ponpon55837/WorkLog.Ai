@@ -125,6 +125,14 @@ const NOT_EACH: Record<string, ["whole" | "adjacent" | "fixed", string]> = {
   "sessions.walk_seq": ["fixed", "key: the tail of the list key, set once when the row is inserted"],
   "sessions.status": ["fixed", "one value in the product ('finalized'): no statement of the product updates it"],
   "sessions.execution_status": ["fixed", "one value in this world; follow-up card"],
+  "projects.git_checkout_root": [
+    "fixed",
+    "none in this world: only the user's own setting writes it (#706 A4), and no statement this world runs does",
+  ],
+  "projects.follow_worktrees": [
+    "fixed",
+    "0 in this world: only the user's own setting writes it, and this world never does",
+  ],
   "sessions.checkout": [
     "fixed",
     "set when the row is seeded (main or linked:w by the row's walk_seq): the observed Git's source is written by finalize only, never by a statement this world runs, so the answers carry it unchanged (#706 A3)",

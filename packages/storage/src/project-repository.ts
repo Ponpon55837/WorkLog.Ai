@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { MatchingProject, ProjectRecord, ProjectStatus } from "@work-intelligence/core";
+import type {
+  GrantedProject,
+  MatchingProject,
+  ProjectGrant,
+  ProjectRecord,
+  ProjectStatus,
+} from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { canonicalizeProjectRoot, matchRegisteredRoots } from "@work-intelligence/project-policy";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -17,25 +23,14 @@ export type ProjectRow = {
   repository_url?: string | null;
 };
 
-/** What a user allowed Git to be read for a project (#706 A4). It leaves the store only as `gitSource`, in a REST answer. */
-export interface ProjectGrant {
-  /** The checkout around the project's folder, or null when Git is read only in the folder itself. */
-  checkoutRoot: string | null;
-  followWorktrees: boolean;
-}
-
-export interface GrantedProject {
-  project: ProjectRecord;
-  grant: ProjectGrant;
-}
-
-type GrantedProjectRow = ProjectRow & { git_checkout_root: string | null; follow_worktrees: number };
+type GrantedProjectRow = ProjectRow & { git_checkout_root: string | null; follow_worktrees: number | null };
 
 const MATCHING_PROJECT_LIMIT = 5;
 
 /** The columns of a `ProjectRecord`, named: a new column is read by who names it, and costs the others nothing. */
 const PROJECT_COLUMNS = "id, name, root_path, status, created_at, updated_at, last_ingested_at, repository_url";
-const GRANT_COLUMNS = "git_checkout_root, follow_worktrees";
+/** A grant that was not given is NULL, so the policy gate reads no byte for it. */
+const GRANT_COLUMNS = "git_checkout_root, NULLIF(follow_worktrees, 0) AS follow_worktrees";
 
 export function toProject(row: ProjectRow): ProjectRecord {
   return {

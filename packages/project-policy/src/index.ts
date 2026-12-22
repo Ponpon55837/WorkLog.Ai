@@ -102,9 +102,9 @@ export class ProjectPolicyGate {
 
   public check(projectRoot: string): PolicyDecision {
     const canonicalRoot = canonicalizeProjectRoot(projectRoot);
-    const project = this.reader.getProjectByRootPath(canonicalRoot);
+    const found = this.reader.readProjectByRootPath(canonicalRoot);
 
-    if (!project) {
+    if (!found) {
       return {
         allowed: false,
         projectStatus: "unregistered",
@@ -113,6 +113,7 @@ export class ProjectPolicyGate {
       };
     }
 
+    const { project, grant } = found;
     if (project.status !== "tracked") {
       return {
         allowed: false,
@@ -126,6 +127,7 @@ export class ProjectPolicyGate {
     return {
       allowed: true,
       project,
+      grant,
       projectStatus: project.status,
       canonicalRoot,
     };

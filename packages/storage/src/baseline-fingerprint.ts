@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { nowIso } from "@work-intelligence/shared";
-import type { GitObservationDependencies } from "./git-change-observation.js";
+import { insidePath, type GitObservationDependencies } from "./git-change-observation.js";
 import { pinnedGit, witnessGit, type ConfirmedScope } from "./git-witness.js";
+import type { Stamped } from "./observation-stamp.js";
 import { changedFileIdentity } from "./session-record-codecs.js";
 
 export type BaselineFingerprintPath = {
@@ -16,7 +17,7 @@ export type BaselineFingerprintPath = {
 
 export type BaselineFingerprint = {
   readonly capturedAt: string;
-  /** sha256 of the git dir and top level; the raw paths are never kept. */
+  /** The identity of where it was read (`localIdentityOf`); the raw paths are never kept. */
   readonly worktree: string;
   readonly paths: readonly BaselineFingerprintPath[];
 };
@@ -24,12 +25,14 @@ export type BaselineFingerprint = {
 declare const capturedFingerprintBrand: unique symbol;
 
 /** A fingerprint a witnessed read captured: only `captureBaselineFingerprint` makes one. */
-export type CapturedFingerprint = BaselineFingerprint & { readonly [capturedFingerprintBrand]: true };
+export type CapturedFingerprint = BaselineFingerprint & Stamped & { readonly [capturedFingerprintBrand]: true };
 
 export type BaselineFingerprintPlan = {
   scope: ConfirmedScope;
   /** ω: the base of the paths (`scope` says where Git reads). */
   root: string;
+  /** local(q): what a fingerprint must share with another to be compared with it. */
+  identity: string;
   paths: string[];
 };
 
@@ -54,7 +57,7 @@ function parseIndexEntries(output: string, wanted: Set<string>): Map<string, str
     const tab = record.indexOf("\t");
     if (tab < 0) throw new Error("Malformed git ls-files output.");
     const [mode, sha, stage] = record.slice(0, tab).split(" ");
-    const identity = changedFileIdentity(record.slice(tab + 1));
+    const identity = changedFileIdentity(insidePath(record.slice(tab + 1)));
     if (!wanted.has(identity)) continue;
     entries.set(
       identity,
@@ -112,10 +115,12 @@ export async function captureBaselineFingerprint(
       if (index !== undefined && worktree !== undefined) paths.push({ path, index, worktree });
     }
     if (paths.length === 0) return undefined;
-    const captured: BaselineFingerprint = {
+    const { stamp } = plan.scope;
+    const captured: BaselineFingerprint & Stamped = {
       capturedAt: nowIso(),
-      worktree: sha256(`${plan.scope.gitDir}\n${plan.scope.top}`),
+      worktree: plan.identity,
       paths,
+      ...(stamp === undefined ? {} : { stamp }),
     };
     return captured as CapturedFingerprint;
   } catch {

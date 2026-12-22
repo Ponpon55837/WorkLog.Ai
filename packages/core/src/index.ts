@@ -2016,9 +2016,23 @@ export interface UpdateSessionVerificationInput {
   verification: VerificationSummary;
 }
 
+/** What a user allowed Git to be read for a project (#706 A4). It leaves the store only as `gitSource`, in a REST answer. */
+export interface ProjectGrant {
+  /** The checkout around the project's folder, or null when Git is read only in the folder itself. */
+  checkoutRoot: string | null;
+  followWorktrees: boolean;
+}
+
+export interface GrantedProject {
+  project: ProjectRecord;
+  grant: ProjectGrant;
+}
+
 export interface PolicyDecision {
   allowed: boolean;
   project?: ProjectRecord;
+  /** Present with `allowed`. For the store's own readers of Git: no answer carries it. */
+  grant?: ProjectGrant;
   projectStatus: PolicyStatus;
   canonicalRoot: string;
   reason?: string;
@@ -4375,7 +4389,7 @@ export interface SkippedProjectContextResult extends SkippedContextResult {
 export type ContextQueryResult = ContextResult | SkippedProjectContextResult;
 
 export interface ProjectReader {
-  getProjectByRootPath(rootPath: string): ProjectRecord | undefined;
+  readProjectByRootPath(rootPath: string): GrantedProject | undefined;
 }
 
 export * from "./insights.js";

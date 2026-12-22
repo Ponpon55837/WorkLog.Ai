@@ -132,6 +132,7 @@ import type {
   ProjectIdSkippedResult,
   FinalizeSessionInput,
   FinalizeSessionResult,
+  GrantedProject,
   GitSummary,
   ProjectRecord,
   RecordKnowledgeInput,
@@ -275,6 +276,7 @@ import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
+import { heldObservations } from "./observation-stamp.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
@@ -401,7 +403,7 @@ import {
   sameVerification,
 } from "./session-record-codecs.js";
 import type { GitObservedChanges } from "./git-change-observation.js";
-import { confirmedScope, observeHead, type HeadObservation, type ObservedCommit } from "./git-witness.js";
+import { confirmedScope, observeHead, type HeadObservation } from "./git-witness.js";
 import {
   completionFacts,
   resolveCommit,
@@ -473,11 +475,16 @@ type HandoffImportPlan = {
   preview: HandoffImportPreview;
 };
 
-/** local(ω) = sha256(database, real(D(ω)), ω): the same checkout of the same database, and no other. */
-function localIdentityOf(db: DatabaseSync, standing: Standing): string {
-  return createHash("sha256")
-    .update(`${readConnectionDatabaseId(db)}\n${standing.checkout.gitDir ?? ""}\n${standing.root}`)
-    .digest("hex");
+/**
+ * local(q) = sha256(JSON([2, database, project, real(D(C)), real(C), S])): the same folder of the same checkout, for the
+ * same project of the same database, and no other. A segment base and a baseline fingerprint are lent only between
+ * equal identities. Two projects in one checkout differ by S; a project registered at the place another one left, by the
+ * project; one project moved inside its checkout, by S. The list is JSON because a path may hold a line end. A value of
+ * the older formula equals none of these, so a record begun before it lends nothing.
+ */
+function localIdentityOf(db: DatabaseSync, projectId: string, { checkout, subtree }: Standing): string {
+  const place = [2, readConnectionDatabaseId(db), projectId, checkout.gitDir, checkout.realRoot, subtree];
+  return createHash("sha256").update(JSON.stringify(place)).digest("hex");
 }
 
 function handoffImportIdempotencyKey(projectId: string, sourcePath: string): string {
@@ -1004,6 +1011,11 @@ export class WorkIntelligenceStore {
 
   public getProjectByRootPath(rootPath: string): ProjectRecord | undefined {
     return this.projects.getByRootPath(rootPath);
+  }
+
+  /** For the policy gate: the grant goes to the store's own readers of Git, never into an answer. */
+  public readProjectByRootPath(rootPath: string): GrantedProject | undefined {
+    return this.projects.readByRootPath(rootPath);
   }
 
   public getProjectById(projectId: string): ProjectRecord | undefined {
@@ -2129,7 +2141,7 @@ export class WorkIntelligenceStore {
   /** Cheap and synchronous; the caller runs Git outside any write lock. */
   public prepareChangedFileObservation(
     input: FinalizeSessionInput,
-    context: { baseCommit?: ObservedCommit } = {},
+    context: { base?: HeadObservation } = {},
   ): ChangedFileObservationPlan | undefined {
     if (input.completedAt) return undefined;
     const decision = this.checkProjectRoot(input.projectRoot);
@@ -2146,21 +2158,24 @@ export class WorkIntelligenceStore {
       .get(input.idempotencyKey, decision.project.id) as
       { id: string; checkout: string | null; status: string } | undefined;
     if (existing && existing.status !== "in_progress") return undefined;
-    // The start's base is lent only to the checkout it was taken in, on this machine and this database.
-    const lent = existing && this.lendsSegmentBase(existing.id, existing.checkout, standing);
-    const baseCommit = (lent ? readSegmentBase(this.db, existing.id)?.headCommit : undefined) ?? context.baseCommit;
+    // The start's base is lent only to the folder it was taken in, on this machine and this database, and the one the
+    // caller remembers only while the project's row still says what it said then.
+    const lent = existing && this.lendsSegmentBase(existing.id, decision.project.id, existing.checkout, standing);
+    const remembered =
+      context.base?.stamp !== undefined && context.base.stamp === standing.stamp ? context.base.commitSha : undefined;
+    const baseCommit = (lent ? readSegmentBase(this.db, existing.id)?.headCommit : undefined) ?? remembered;
     return planChangedFileObservation(scope, standing.root, input, baseCommit);
   }
 
   /**
-   * lend(s, q) ⟺ confirmed(q) ∧ stored(s) ≠ NULL ∧ stored(s) = kind(ω) ∧ segmentBase(s).local = local(ω): the start's
+   * lend(s, q) ⟺ confirmed(q) ∧ stored(s) ≠ NULL ∧ stored(s) = kind(C) ∧ segmentBase(s).local = local(q): the start's
    * HEAD is a base for this request only when it was observed in the checkout the request names, which no record of an
    * older version, of an import, of another checkout, of an unconfirmed start or of another database can say.
    */
-  private lendsSegmentBase(sessionId: string, stored: string | null, standing: Standing): boolean {
+  private lendsSegmentBase(sessionId: string, projectId: string, stored: string | null, standing: Standing): boolean {
     if (!isConfirmedLocation(standing.checkout) || stored === null || stored !== standing.checkout.label) return false;
     const local = readSegmentBase(this.db, sessionId)?.local;
-    return local !== undefined && local === localIdentityOf(this.db, standing);
+    return local !== undefined && local === localIdentityOf(this.db, projectId, standing);
   }
 
   /** Cheap and synchronous; the caller reads Git and files outside any write lock. */
@@ -2200,7 +2215,8 @@ export class WorkIntelligenceStore {
       const identity = changedFileIdentity(path);
       return (!claimed || claimed.has(identity)) && (!storedIdentities || storedIdentities.has(identity));
     });
-    return paths.length > 0 ? { scope, root: rootPath, paths } : undefined;
+    if (paths.length === 0) return undefined;
+    return { scope, root: rootPath, identity: localIdentityOf(this.db, decision.project.id, standing), paths };
   }
 
   /** What HEAD shows in the confirmed checkout of `projectRoot` now, as one observation (the checkout, the commit and the branch together). */
@@ -2399,7 +2415,6 @@ export class WorkIntelligenceStore {
             fix: gitFacts.rejection.fix,
           } as const)
         : undefined;
-    const facts = gitFacts?.ok ? gitFacts.facts : undefined;
     // What the receipt says of where this request stands: the kind of checkout it names, and whether the record is
     // stored as having been made in another one (a record of `linked:a` answered to a request in `linked:b`).
     const placement = (stored: string | undefined) => ({
@@ -2502,6 +2517,15 @@ export class WorkIntelligenceStore {
       // The commit the repository could not confirm is refused here, after every answer the record's own state gives.
       if (gitRejection) return gitRejection;
 
+      // Git was read before this transaction. What it showed is stored only while the project's row still says what it
+      // said then; otherwise the call is stored with what the Agent sent, as if Git could not be read.
+      const holds = heldObservations(this.db, project.id);
+      const read = gitFacts?.ok ? gitFacts : undefined;
+      const facts = read?.facts.observed && !holds(read.facts.observed) ? read.unobserved : read?.facts;
+      const observedChanges = holds(context.observedChangedFileChanges);
+      const capturedFingerprint = holds(context.baselineFingerprint);
+      const segmentHead = holds(context.segmentBase?.head);
+
       const storedStartFingerprint = rewritten ? readBaselineFingerprint(this.db, rewritten.id) : undefined;
       const baselineReattribution: BaselineReattribution = completingInput
         ? resolveBaselineReattribution(this.db, {
@@ -2510,7 +2534,7 @@ export class WorkIntelligenceStore {
             baselineIdentities: baselineChangedFileIdentities,
             claimedIdentities: claimedBaselineIdentities,
             start: storedStartFingerprint,
-            current: sanitizeBaselineFingerprint(context.baselineFingerprint, baselineChangedFileIdentities),
+            current: sanitizeBaselineFingerprint(capturedFingerprint, baselineChangedFileIdentities),
             now: createdAt,
             checkout: facts ? storedGitOf(facts).checkout : null,
           })
@@ -2558,7 +2582,7 @@ export class WorkIntelligenceStore {
         normalizedChangedFileChanges,
         baselineChangedFileIdentities,
         excludedIdentities,
-        context.observedChangedFileChanges,
+        observedChanges,
       );
       const normalizedChangedFiles = observedApplication?.files ?? suppliedChangedFiles;
       const storedChangedFileChanges = observedApplication?.changes ?? normalizedChangedFileChanges;
@@ -2586,7 +2610,6 @@ export class WorkIntelligenceStore {
       // The segment's start is kept only as the HEAD of a checkout the request is confirmed to name, with where that was.
       // claimed ⟺ a start record that is new, a commit that was observed in a checkout, and that checkout is the one the
       // request names; `ref` and `headCommit` are one observation, and `local` is the identity of the checkout named now.
-      const segmentHead = context.segmentBase?.head;
       const claimedSegmentBase =
         startRecordInput &&
         !existing &&
@@ -2599,7 +2622,7 @@ export class WorkIntelligenceStore {
               headCommit: segmentHead.commitSha,
               observedAt: context.segmentBase.observedAt,
               ref: segmentHead.checkout,
-              local: localIdentityOf(this.db, standing),
+              local: localIdentityOf(this.db, project.id, standing),
             }
           : undefined;
       const preservesSegmentBase = startRecordInput && rewritten !== undefined;
@@ -2743,7 +2766,7 @@ export class WorkIntelligenceStore {
         : startedAtEvents;
       const startFingerprint =
         startRecordInput && !preservesStartFingerprint
-          ? sanitizeBaselineFingerprint(context.baselineFingerprint, baselineChangedFileIdentities)
+          ? sanitizeBaselineFingerprint(capturedFingerprint, baselineChangedFileIdentities)
           : undefined;
       const storedEvents = [
         ...observedEvents,
@@ -3224,12 +3247,14 @@ export class WorkIntelligenceStore {
    * commit id the repository cannot confirm stores nothing. `omitted` says why nothing was stored when the request
    * sent nothing: a backfill (today's HEAD is not that of the time it describes) or a repository with other checkouts
    * and nothing to say which one the request is in.
+   *
+   * `unobserved` is Σ_done with obs = ⊥: what is stored when the observation no longer holds inside the transaction.
    */
   private gitFactsOf(
     standing: Standing,
     sent: GitSummary | undefined,
     backfill: boolean,
-  ): { ok: true; facts: GitFacts } | { ok: false; rejection: GitRejection } {
+  ): { ok: true; facts: GitFacts; unobserved: GitFacts } | { ok: false; rejection: GitRejection } {
     let claim: SentGit | undefined;
     if (sent?.commitSha !== undefined) {
       const resolved = resolveCommit(standing, sent.commitSha);
@@ -3238,6 +3263,7 @@ export class WorkIntelligenceStore {
     } else if (sent?.branch !== undefined) {
       claim = { branch: sent.branch };
     }
-    return { ok: true, facts: completionFacts(standing, claim, !backfill, (at) => observeHead(at)) };
+    const factsBy = (observe: typeof observeHead) => completionFacts(standing, claim, !backfill, observe);
+    return { ok: true, facts: factsBy((at) => observeHead(at)), unobserved: factsBy(() => undefined) };
   }
 }

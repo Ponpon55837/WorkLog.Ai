@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
 import { headOf } from "../helpers/git-scope.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -98,5 +99,27 @@ describe("HEAD observation", () => {
     const nested = join(root, "nested");
     mkdirSync(nested);
     expect(trackedStore(nested).observeHeadAt(nested)?.commitSha).toBeUndefined();
+  });
+
+  it("reports paths relative to the project when the user granted the repository around it", async () => {
+    const root = createRepo();
+    const nested = join(root, "nested");
+    mkdirSync(nested);
+    writeFileSync(join(nested, "a.txt"), "nested\n");
+    writeFileSync(join(root, "beside.txt"), "beside\n");
+    const store = trackedStore(nested);
+    const plan = () =>
+      store.prepareChangedFileObservation({
+        projectRoot: nested,
+        idempotencyKey: "granted",
+        title: "Granted",
+        summary: "Granted.",
+        changedFiles: ["a.txt", "beside.txt"],
+      });
+    expect(plan()).toBeUndefined();
+    await store.setProjectCheckoutRoot(store.getProjectByRootPath(nested)!.id, root);
+    expect(store.observeHeadAt(nested)?.commitSha).toBe(git(root, "rev-parse", "HEAD"));
+    // The repository's own a.txt is unchanged, and beside.txt is not in the project.
+    expect((await observeGitChangedFileChanges(plan()!))?.changes).toEqual([{ path: "a.txt", status: "added" }]);
   });
 });

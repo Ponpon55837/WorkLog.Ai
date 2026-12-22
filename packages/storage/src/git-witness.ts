@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { isFullOid, isValidBranchName } from "@work-intelligence/schema";
 import { isConfirmedLocation, real, type Standing } from "./checkout-location.js";
 import type { CommitOid } from "./git-facts.js";
+import type { Stamped } from "./observation-stamp.js";
 
 /*
  * The one module that starts a Git process for a fact (#706 A3 r5, A4). A fact is a value some Git process printed, and
@@ -45,7 +46,7 @@ declare const observedCommitBrand: unique symbol;
 declare const headObservationBrand: unique symbol;
 declare const witnessedBrand: unique symbol;
 
-export interface GitScope {
+export interface GitScope extends Stamped {
   readonly [gitScopeBrand]: true;
   /** ω: the folder the witness is started in (`-C`). */
   readonly start: string;
@@ -72,7 +73,7 @@ export type ConfirmedScope = GitScope & { readonly [confirmedScopeBrand]: true }
 export type ObservedCommit = CommitOid & { readonly [observedCommitBrand]: true };
 
 /** What a witnessed read of HEAD gave: where it was read (`checkout`), and a commit with the branch that names it. */
-export interface HeadObservation {
+export interface HeadObservation extends Stamped {
   readonly [headObservationBrand]: true;
   readonly checkout: string;
   readonly commitSha?: ObservedCommit;
@@ -102,6 +103,7 @@ export function gitScope(standing: Standing): GitScope | undefined {
     label,
     objectIdLength,
     ceiling: dirname(top),
+    stamp: standing.stamp,
   } as GitScope;
 }
 
@@ -303,9 +305,10 @@ export function observeHead(scope: ConfirmedScope, timeoutMs = DEFAULT_TIMEOUT_M
     id !== undefined && isFullOid(id) && (scope.objectIdLength === undefined || id.length === scope.objectIdLength)
       ? id.toLowerCase()
       : undefined;
-  if (commit === undefined) return { checkout: scope.label } as HeadObservation;
+  const seen = { checkout: scope.label, ...(scope.stamp === undefined ? {} : { stamp: scope.stamp }) };
+  if (commit === undefined) return seen as HeadObservation;
   return {
-    checkout: scope.label,
+    ...seen,
     commitSha: commit as ObservedCommit,
     ...(onBranch ? { branch: name } : {}),
   } as HeadObservation;

@@ -8,6 +8,8 @@ import type {
   CapturedFingerprint,
 } from "../../packages/storage/src/baseline-fingerprint.js";
 import type { GitObservedChanges } from "../../packages/storage/src/git-change-observation.js";
+import { stampOf, type Stamped } from "../../packages/storage/src/observation-stamp.js";
+import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import {
   confirmedScope,
   gitScope,
@@ -24,6 +26,7 @@ export const standingOf = (folder: string): Standing => locate({ canonicalRoot: 
 export const fingerprintPlan = (scope: ConfirmedScope, paths: string[]): BaselineFingerprintPlan => ({
   scope,
   root: scope.start,
+  identity: "0".repeat(64),
   paths,
 });
 
@@ -61,6 +64,17 @@ export const observedChanges = (value: Pick<GitObservedChanges, "base" | "change
 
 /** A fingerprint a witnessed read captured, for a test that hands the product one. */
 export const capturedFingerprint = (value: BaselineFingerprint): CapturedFingerprint => value as CapturedFingerprint;
+
+/** `observation` as one read for the project at `projectRoot`, whose row says now what it said when Git was read. */
+export function readFor<T extends object>(
+  store: WorkIntelligenceStore,
+  projectRoot: string,
+  observation: T,
+): T & Stamped {
+  const found = store.readProjectByRootPath(projectRoot);
+  if (!found) throw new Error(`${projectRoot} is not a project`);
+  return { ...observation, stamp: stampOf(found.project, found.grant) };
+}
 
 /**
  * What `git rev-parse --absolute-git-dir --show-toplevel --git-common-dir --show-prefix` prints for a checkout, for a fake

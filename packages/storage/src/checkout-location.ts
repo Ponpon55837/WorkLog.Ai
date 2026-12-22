@@ -1,6 +1,8 @@
 import { closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { ProjectGrant, ProjectRecord } from "@work-intelligence/core";
 import { isWorktreeName } from "@work-intelligence/schema";
+import { stampOf, type Stamped } from "./observation-stamp.js";
 
 /*
  * Where a request stands in a repository, read from the files Git keeps and with no Git process (#706).
@@ -65,17 +67,18 @@ export type CheckoutFacts = Omit<CheckoutLocation, "root">;
  * ω and C are two values with two types: a reader of a checkout fact must write `standing.checkout.*`, and a path
  * function that is handed `standing.checkout.realRoot` by mistake is the one thing the types do not stop.
  */
-export interface Standing {
+export interface Standing extends Stamped {
   readonly root: string;
   readonly realRoot: string | undefined;
   readonly subtree: string | undefined;
   readonly checkout: CheckoutFacts;
 }
 
-/** What `locate` reads of a policy decision: the folder the request named, else the project's registered root. */
+/** What `locate` reads of a policy decision: the folder the request named, and the checkout the user granted its project. */
 export interface LocatedDecision {
-  canonicalRoot?: string;
-  project?: { rootPath: string };
+  canonicalRoot: string;
+  project?: ProjectRecord;
+  grant?: ProjectGrant;
 }
 
 /** The text of a small regular file, or undefined. */
@@ -284,7 +287,7 @@ export function locateFolder(root: string): CheckoutLocation {
  * inside(x) ⟺ x ≠ "" ∧ x is relative ∧ no segment of x is ".." or empty. By segments, not by text: `..foo` is a name,
  * and a folder whose name starts like another's is not in it.
  */
-function inside(path: string): boolean {
+export function inside(path: string): boolean {
   return !isAbsolute(path) && path.split("/").every((segment) => segment !== "" && segment !== "..");
 }
 
@@ -312,13 +315,17 @@ export function standIn(root: string, checkoutRoot: string): Standing {
 }
 
 /**
- * ω for a request that passed the policy gate, and where it stands. The one source of the folder every observation
- * reads: a reader takes `locate(decision).root`, never the registered root of the project. (Until a worktree can be
- * attributed to a project by membership, ω is the registered root, and the checkout is ω itself.)
+ * Where a request that passed the policy gate stands. The one source of the folder every observation reads:
+ *
+ *   ω = the folder the request names     C = grant.checkoutRoot ?? ω
+ *
+ * ω stays the base of every path; only what Git is read in changes with a grant. A reader takes `locate(decision)`, never
+ * the registered root of the project. A project registered through a Windows junction is not observed: Git does not
+ * resolve the junction it is started in, so the witness does not match and the facts are `unreadable`.
  */
-export function locate(decision: LocatedDecision): Standing {
-  const root = decision.canonicalRoot ?? decision.project?.rootPath ?? "";
-  return standIn(root, root);
+export function locate({ canonicalRoot, project, grant }: LocatedDecision): Standing {
+  const standing = standIn(canonicalRoot, grant?.checkoutRoot ?? canonicalRoot);
+  return project && grant ? { ...standing, stamp: stampOf(project, grant) } : standing;
 }
 
 /**

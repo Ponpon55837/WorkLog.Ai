@@ -1,11 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { isAbsolute } from "node:path";
-import type { ProjectGitSource, ProjectRecord } from "@work-intelligence/core";
+import type { GrantedProject, ProjectGitSource, ProjectGrant, ProjectRecord } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 import { ownsGitDir, standIn, type Standing } from "./checkout-location.js";
 import { gitScope, witnessGit } from "./git-witness.js";
-import type { GrantedProject, ProjectGrant, ProjectRepository } from "./project-repository.js";
+import type { ProjectRepository } from "./project-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 /*

@@ -705,7 +705,7 @@ export function createWorkIntelligenceMcpServer(
           const [observedChangedFileChanges, baselineFingerprint] =
             isFinalize && !readOnly
               ? await Promise.all([
-                  observeFinalizeChangedFiles(store, parsed.data as FinalizeInput, segmentStart?.head?.commitSha),
+                  observeFinalizeChangedFiles(store, parsed.data as FinalizeInput, segmentStart?.head),
                   captureFinalizeBaselineFingerprint(store, parsed.data as FinalizeInput),
                 ])
               : [undefined, undefined];

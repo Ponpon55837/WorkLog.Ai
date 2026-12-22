@@ -1,12 +1,20 @@
 import type { ChangedFileChange } from "@work-intelligence/core";
+import { inside } from "./checkout-location.js";
 import { pinnedGit, witnessGit, type ConfirmedScope, type ObservedCommit } from "./git-witness.js";
+import type { Stamped } from "./observation-stamp.js";
 import { changedFileIdentity, isCommitSha } from "./session-record-codecs.js";
 
 /*
  * The changed files of a confirmed checkout, read through the processes of `git-witness.ts` (the invariant, the
- * three-line witness, the pin and the cost are stated there). A read is up to four processes: the witness, which runs
+ * witness, the pin and the cost are stated there). A read is up to four processes: the witness, which runs
  * first, then the base (`merge-base`), the tracked changes and the untracked files, each pinned to the repository the
  * witness reported; a batch whose witness fails runs nothing else, and nothing of it is a fact.
+ *
+ *   ∀ path o a process prints (both ends of a rename, every listed entry): inside(o), or the whole observation is dropped
+ *
+ * Git stands in ω, so its paths are relative to ω already. `diff --relative` prints none that leaves it, and a rename
+ * with one end outside is an addition or a deletion; `ls-files` prints `../` for a path spec that asks for it.
+ * O(k + L) for k paths of L characters in all.
  */
 
 export type GitObservationRequest = {
@@ -19,7 +27,7 @@ export type GitObservationRequest = {
 declare const observedChangesBrand: unique symbol;
 
 /** The changed files a witnessed read gave: only `observeGitChangedFileChanges` makes one. */
-export type GitObservedChanges = {
+export type GitObservedChanges = Stamped & {
   readonly [observedChangesBrand]: true;
   readonly base: string;
   readonly changes: readonly ChangedFileChange[];
@@ -31,6 +39,12 @@ export type GitObservationDependencies = {
 
 /** Matches the changedFileChanges schema maximum. */
 const MAX_OBSERVED_PATHS = 200;
+
+/** `path`, or a throw that drops the whole observation. Git writes a repository inside ω as `name/`. */
+export function insidePath(path: string): string {
+  if (!inside(path.endsWith("/") ? path.slice(0, -1) : path)) throw new Error("Git printed a path outside the folder.");
+  return path;
+}
 
 /** Throws on a truncated record so the caller drops the whole observation. */
 function parseNameStatus(output: string, allowed: Set<string>): ChangedFileChange[] {
@@ -46,13 +60,13 @@ function parseNameStatus(output: string, allowed: Set<string>): ChangedFileChang
   while (index < tokens.length) {
     const code = next()[0];
     if (code === "R" || code === "C") {
-      const from = next();
-      const to = next();
+      const from = insidePath(next());
+      const to = insidePath(next());
       if (!allowed.has(changedFileIdentity(to))) continue;
       changes.push(code === "R" ? { path: to, status: "renamed", previousPath: from } : { path: to, status: "added" });
       continue;
     }
-    const path = next();
+    const path = insidePath(next());
     const status =
       code === "A" ? "added" : code === "M" || code === "T" ? "modified" : code === "D" ? "deleted" : undefined;
     if (status && allowed.has(changedFileIdentity(path))) changes.push({ path, status });
@@ -61,7 +75,7 @@ function parseNameStatus(output: string, allowed: Set<string>): ChangedFileChang
 }
 
 function parseNulList(output: string): string[] {
-  return output.split("\0").filter(Boolean);
+  return output.split("\0").filter(Boolean).map(insidePath);
 }
 
 /** Callers must only pass paths of a project that policy already allows; a `ConfirmedScope` is a confirmed checkout. */
@@ -107,7 +121,12 @@ export async function observeGitChangedFileChanges(
         changes.push({ path, status: "added" });
       }
     }
-    const observed: Pick<GitObservedChanges, "base" | "changes"> = { base, changes };
+    const { stamp } = request.scope;
+    const observed: Pick<GitObservedChanges, "base" | "changes" | "stamp"> = {
+      base,
+      changes,
+      ...(stamp === undefined ? {} : { stamp }),
+    };
     return observed as GitObservedChanges;
   } catch {
     return undefined;

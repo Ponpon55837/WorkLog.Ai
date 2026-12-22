@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { locateFolder, type Standing } from "../../packages/storage/src/checkout-location.js";
+import { standIn } from "../../packages/storage/src/checkout-location.js";
+import { captureBaselineFingerprint } from "../../packages/storage/src/baseline-fingerprint.js";
 import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
 import {
   confirmedScope,
@@ -12,7 +13,7 @@ import {
   witnessGitSync,
   type ConfirmedScope,
 } from "../../packages/storage/src/git-witness.js";
-import { observed } from "../helpers/git-scope.js";
+import { fingerprintPlan, observed } from "../helpers/git-scope.js";
 import { gitSpawn, isPinnedCall, isWitnessCall, subcommandOf } from "../helpers/git-spawn.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
@@ -21,8 +22,8 @@ vi.mock("node:child_process", async (importOriginal) =>
 
 /*
  * The witness and the pin where ω is a folder inside the checkout C (S = relative(real(C), real(ω)) is not ""), the case
- * the grant of a parent checkout makes (#706 A4). Nothing here grants anything: the `Standing` is built by hand from
- * what `locateFolder(C)` found, which is what `locate` will do once C can differ from ω.
+ * the grant of a parent checkout makes (#706 A4). The grant itself is tested in tests/mcp/monorepo-source.test.ts; here
+ * ω and C are given to `standIn`, as `locate` gives them.
  *
  *   stand = real(ω)   top = real(C)   witness: -C ω … rev-parse W1 W2 W3 W4      (l4 = S + "/")
  *   admit ⟺ real(l1) = D ∧ real(l2) = top ∧ real(resolve(stand, l3)) = G ∧ real(resolve(top, l4)) = stand
@@ -65,13 +66,8 @@ function monorepo(): { top: string; sub: string } {
   return { top, sub: join(top, "DevTools") };
 }
 
-/** Where a request that names `sub` stands when the checkout is `top`: what `locate` will build once a grant names `top`. */
-function standingIn(top: string, sub: string): Standing {
-  return { root: sub, realRoot: realpathSync.native(sub), subtree: "DevTools", checkout: locateFolder(top) };
-}
-
 function scopeIn(top: string, sub: string): ConfirmedScope {
-  const scope = confirmedScope(standingIn(top, sub));
+  const scope = confirmedScope(standIn(sub, top));
   if (!scope) throw new Error("not confirmed");
   return scope;
 }
@@ -176,10 +172,44 @@ describe("ω inside the checkout: the witness says where Git stands, and the pin
     }
   });
 
+  it("∀ path o Git prints: inside(o), or nothing of the observation is kept", async () => {
+    const { top, sub } = monorepo();
+    writeFileSync(join(sub, "fresh.txt"), "new\n");
+    const scope = scopeIn(top, sub);
+    const paths = ["a.txt", "fresh.txt"];
+    const blob = "1".repeat(40);
+    const observe = async (subcommand: string, output?: string) => {
+      let forged = 0;
+      gitSpawn.answer = (call) => {
+        if (output === undefined || subcommandOf(call) !== subcommand) return undefined;
+        forged += 1;
+        return output;
+      };
+      const changes = await observeGitChangedFileChanges({ scope, paths });
+      const fingerprint = await captureBaselineFingerprint(fingerprintPlan(scope, paths));
+      expect(forged > 0).toBe(output !== undefined);
+      return { changes: changes?.changes.length, fingerprint: fingerprint?.paths.length };
+    };
+    // As Git answers, and with an output of the same form whose every path is inside: something is observed.
+    expect(await observe("none")).toEqual({ changes: 2, fingerprint: 2 });
+    expect(await observe("diff", "R100\0a.txt\0fresh.txt\0")).toMatchObject({ changes: 1 });
+    // A name that only starts with two dots is a name.
+    expect(await observe("diff", "M\0..a/b.txt\0M\0a.txt\0")).toMatchObject({ changes: 2 });
+    for (const outside of ["../Assistant/a.txt", "/a.txt", "x/../../a.txt", ""]) {
+      for (const output of [`M\0${outside}\0M\0a.txt\0`, `R100\0${outside}\0a.txt\0`, `R100\0a.txt\0${outside}\0`]) {
+        expect((await observe("diff", output)).changes, JSON.stringify(output)).toBeUndefined();
+      }
+      if (outside === "") continue; // An empty entry of a list is its end.
+      const listed = await observe("ls-files", `100644 ${blob} 0\t${outside}\x00100644 ${blob} 0\ta.txt\0`);
+      expect(listed.fingerprint, outside).toBeUndefined();
+      expect((await observe("ls-files", `${outside}\0fresh.txt\0`)).changes, outside).toBeUndefined();
+    }
+  });
+
   it("a folder that is not inside the checkout has no scope", () => {
     const { top } = monorepo();
     const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-subtree-out-")));
     directories.push(outside);
-    expect(gitScope({ ...standingIn(top, outside), subtree: undefined })).toBeUndefined();
+    expect(gitScope(standIn(outside, top))).toBeUndefined();
   });
 });
