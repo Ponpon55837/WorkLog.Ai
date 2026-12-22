@@ -16,7 +16,7 @@ Use this skill when asked to save or correct a Work Intelligence record, retriev
 - `unregistered`, `paused`, and `ignored` are quiet skips. Do not create a Session, event, snapshot, metadata, evidence, Knowledge, or report source from them. Ask to enable tracking only to explain why no record was made. If an unregistered answer lists `matchingProjects`, ask the user whether one is meant; never switch to it.
 - When the user says something must not be stored, wrap it in `<private>…</private>` in any text you write, always with the closing tag. A new record hides the block. Text replacing a stored field hides only blocks its `privateSelection` names: read the `private-content` guide, and never send private content there without a valid selection.
 - Never put secrets, tokens, or personal data in a record, a diagram, or Knowledge.
-- Prefer MCP operations that enforce the policy gate. Honor every skipped result; never retry through direct filesystem access.
+- Prefer MCP operations that enforce the policy gate. Honor every skipped result; never retry through direct filesystem access. Tell the user its `cause`.
 - Do not substitute an unrestricted repository scan for missing recorded context; if nothing relevant is recorded, say so briefly and continue.
 
 ## MCP calls

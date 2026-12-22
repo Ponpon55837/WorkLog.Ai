@@ -77,6 +77,7 @@ import {
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { refusal } from "./policy-helper.js";
+import { writeFor } from "./observation-stamp.js";
 
 export interface KnowledgeFeedbackResult {
   warnings: string[];
@@ -1021,146 +1022,148 @@ export class KnowledgeService {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
-
     const project = decision.project;
-    const sanitizedContent = redactFields({
-      title: input.title.trim(),
-      body: input.body.trim(),
-      tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
-      references: [...new Set((input.references ?? []).map((reference) => reference.trim()).filter(Boolean))],
-      appliesTo: cleanList(input.appliesTo),
-    });
-    return runImmediateSqlTransaction(this.db, () => {
-      if (input.sessionId) {
-        const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
-          { project_id?: string } | undefined;
-        if (!session || session.project_id !== project.id) {
-          return { outcome: "not_found", sessionId: input.sessionId };
+    const write = (): RecordKnowledgeResult => {
+      const sanitizedContent = redactFields({
+        title: input.title.trim(),
+        body: input.body.trim(),
+        tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
+        references: [...new Set((input.references ?? []).map((reference) => reference.trim()).filter(Boolean))],
+        appliesTo: cleanList(input.appliesTo),
+      });
+      return runImmediateSqlTransaction(this.db, () => {
+        if (input.sessionId) {
+          const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
+            { project_id?: string } | undefined;
+          if (!session || session.project_id !== project.id) {
+            return { outcome: "not_found", sessionId: input.sessionId };
+          }
         }
-      }
 
-      const existing = this.db
-        .prepare(
-          `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
+        const existing = this.db
+          .prepare(
+            `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
            FROM ${throughIndex("sqlite_autoindex_knowledge_2", "k")}
            WHERE k.project_id = ? AND k.idempotency_key = ?`,
-        )
-        .get(project.id, input.idempotencyKey) as KnowledgeRow | undefined;
-      if (existing) {
-        return {
-          outcome: "knowledge_recorded",
-          duplicate: true,
-          knowledge: this.withKnowledgeTrust(toKnowledge(existing)),
-          redactions: sanitizedContent.redactions,
+          )
+          .get(project.id, input.idempotencyKey) as KnowledgeRow | undefined;
+        if (existing) {
+          return {
+            outcome: "knowledge_recorded",
+            duplicate: true,
+            knowledge: this.withKnowledgeTrust(toKnowledge(existing)),
+            redactions: sanitizedContent.redactions,
+          };
+        }
+
+        const createdAt = nowIso();
+        const knowledge: KnowledgeRecord = {
+          id: randomUUID(),
+          projectId: project.id,
+          projectName: project.name,
+          sessionId: input.sessionId,
+          idempotencyKey: input.idempotencyKey,
+          kind: input.kind,
+          title: sanitizedContent.value.title,
+          body: sanitizedContent.value.body,
+          tags: sanitizedContent.value.tags,
+          references: sanitizedContent.value.references,
+          status: "active",
+          createdAt,
+          updatedAt: createdAt,
+          appliesTo: sanitizedContent.value.appliesTo,
         };
-      }
+        const warnings: string[] = [];
+        const superseded = input.supersedesId
+          ? (this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.supersedesId, project.id) as KnowledgeRow | undefined)
+          : undefined;
+        if (input.supersedesId && !superseded) {
+          warnings.push(`supersedesId ${input.supersedesId} was not found in this project.`);
+        }
+        if (superseded) {
+          knowledge.supersedesId = superseded.id;
+        }
 
-      const createdAt = nowIso();
-      const knowledge: KnowledgeRecord = {
-        id: randomUUID(),
-        projectId: project.id,
-        projectName: project.name,
-        sessionId: input.sessionId,
-        idempotencyKey: input.idempotencyKey,
-        kind: input.kind,
-        title: sanitizedContent.value.title,
-        body: sanitizedContent.value.body,
-        tags: sanitizedContent.value.tags,
-        references: sanitizedContent.value.references,
-        status: "active",
-        createdAt,
-        updatedAt: createdAt,
-        appliesTo: sanitizedContent.value.appliesTo,
-      };
-      const warnings: string[] = [];
-      const superseded = input.supersedesId
-        ? (this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.supersedesId, project.id) as KnowledgeRow | undefined)
-        : undefined;
-      if (input.supersedesId && !superseded) {
-        warnings.push(`supersedesId ${input.supersedesId} was not found in this project.`);
-      }
-      if (superseded) {
-        knowledge.supersedesId = superseded.id;
-      }
-
-      this.db
-        .prepare(
-          `INSERT INTO knowledge (
+        this.db
+          .prepare(
+            `INSERT INTO knowledge (
              id, project_id, session_id, idempotency_key, kind, title, body,
              tags_json, references_json, status, created_at, updated_at, applies_to_json, supersedes_id
            ) VALUES (
              @id, @projectId, @sessionId, @idempotencyKey, @kind, @title, @body,
              @tags, @references, @status, @createdAt, @updatedAt, @appliesTo, @supersedesId
            )`,
-        )
-        .run({
-          id: knowledge.id,
-          projectId: knowledge.projectId,
-          sessionId: knowledge.sessionId ?? null,
-          idempotencyKey: knowledge.idempotencyKey,
-          kind: knowledge.kind,
-          title: knowledge.title,
-          body: knowledge.body,
-          tags: JSON.stringify(knowledge.tags),
-          references: JSON.stringify(knowledge.references),
-          status: knowledge.status,
-          createdAt: knowledge.createdAt,
-          updatedAt: knowledge.updatedAt,
-          appliesTo: JSON.stringify(knowledge.appliesTo),
-          supersedesId: knowledge.supersedesId ?? null,
-        });
-      this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, project.id);
-      this.insertKnowledgeAudit({
-        knowledge,
-        action: "created",
-        changedFields: [
-          "kind",
-          "title",
-          "body",
-          "tags",
-          "references",
-          "status",
-          ...(knowledge.appliesTo.length > 0 ? ["appliesTo"] : []),
-          ...(knowledge.supersedesId ? ["supersedesId"] : []),
-        ],
-        occurredAt: createdAt,
-      });
-      if (superseded && superseded.status === "active") {
-        const before = toKnowledge(superseded);
-        const after: KnowledgeRecord = { ...before, status: "archived", updatedAt: createdAt };
-        const conventionWithdrawn = withdrawConvention(after, "superseded", "system", createdAt);
-        if (conventionWithdrawn) warnings.push(CONVENTION_WITHDRAWN_WARNING);
-        this.db
-          .prepare(
-            `UPDATE knowledge SET status = 'archived', updated_at = ?,
-               convention_confirmed_at = ?, convention_withdrawal_json = ?
-             WHERE id = ?`,
           )
-          .run(
-            createdAt,
-            after.conventionConfirmedAt ?? null,
-            after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
-            before.id,
-          );
+          .run({
+            id: knowledge.id,
+            projectId: knowledge.projectId,
+            sessionId: knowledge.sessionId ?? null,
+            idempotencyKey: knowledge.idempotencyKey,
+            kind: knowledge.kind,
+            title: knowledge.title,
+            body: knowledge.body,
+            tags: JSON.stringify(knowledge.tags),
+            references: JSON.stringify(knowledge.references),
+            status: knowledge.status,
+            createdAt: knowledge.createdAt,
+            updatedAt: knowledge.updatedAt,
+            appliesTo: JSON.stringify(knowledge.appliesTo),
+            supersedesId: knowledge.supersedesId ?? null,
+          });
+        this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, project.id);
         this.insertKnowledgeAudit({
-          knowledge: after,
-          before,
-          action: "archived",
-          changedFields: ["status", ...(conventionWithdrawn ? ["convention"] : [])],
+          knowledge,
+          action: "created",
+          changedFields: [
+            "kind",
+            "title",
+            "body",
+            "tags",
+            "references",
+            "status",
+            ...(knowledge.appliesTo.length > 0 ? ["appliesTo"] : []),
+            ...(knowledge.supersedesId ? ["supersedesId"] : []),
+          ],
           occurredAt: createdAt,
         });
-      }
+        if (superseded && superseded.status === "active") {
+          const before = toKnowledge(superseded);
+          const after: KnowledgeRecord = { ...before, status: "archived", updatedAt: createdAt };
+          const conventionWithdrawn = withdrawConvention(after, "superseded", "system", createdAt);
+          if (conventionWithdrawn) warnings.push(CONVENTION_WITHDRAWN_WARNING);
+          this.db
+            .prepare(
+              `UPDATE knowledge SET status = 'archived', updated_at = ?,
+               convention_confirmed_at = ?, convention_withdrawal_json = ?
+             WHERE id = ?`,
+            )
+            .run(
+              createdAt,
+              after.conventionConfirmedAt ?? null,
+              after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
+              before.id,
+            );
+          this.insertKnowledgeAudit({
+            knowledge: after,
+            before,
+            action: "archived",
+            changedFields: ["status", ...(conventionWithdrawn ? ["convention"] : [])],
+            occurredAt: createdAt,
+          });
+        }
 
-      const recorded: RecordedKnowledgeResult = {
-        outcome: "knowledge_recorded",
-        duplicate: false,
-        knowledge: this.withKnowledgeTrust(knowledge),
-        ...(warnings.length > 0 ? { warnings } : {}),
-        redactions: sanitizedContent.redactions,
-      };
-      this.addBreadthAfterCommit(recorded, project, knowledge.appliesTo);
-      return recorded;
-    });
+        const recorded: RecordedKnowledgeResult = {
+          outcome: "knowledge_recorded",
+          duplicate: false,
+          knowledge: this.withKnowledgeTrust(knowledge),
+          ...(warnings.length > 0 ? { warnings } : {}),
+          redactions: sanitizedContent.redactions,
+        };
+        this.addBreadthAfterCommit(recorded, project, knowledge.appliesTo);
+        return recorded;
+      });
+    };
+    return writeFor(this.db, decision, write);
   }
 
   public updateKnowledge(
@@ -1171,98 +1174,98 @@ export class KnowledgeService {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
-
     const project = decision.project;
-    return runImmediateSqlTransaction(this.db, (): UpdateKnowledgeResult => {
-      const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
-        KnowledgeRow | undefined;
-      if (!row) {
-        return { outcome: "not_found", knowledgeId: input.knowledgeId };
-      }
-
-      // Restoring a replaced item would leave two active versions of one rule. Checked here, under the write lock,
-      // because the successor may have been recorded since the caller last looked.
-      if (input.status === "active" && row.status !== "active") {
-        const successor = this.db
-          .prepare(
-            `SELECT id FROM ${throughIndex("idx_knowledge_supersedes", "k")}
-             WHERE k.supersedes_id = ? AND k.project_id = ? AND k.status = 'active' ORDER BY k.created_at DESC, k.id ASC LIMIT 1`,
-          )
-          .get(input.knowledgeId, project.id) as { id: string } | undefined;
-        if (successor) {
-          return {
-            outcome: "rejected",
-            reason: "superseded_by_active",
-            knowledgeId: input.knowledgeId,
-            successorId: successor.id,
-          };
+    const write = (): UpdateKnowledgeResult => {
+      return runImmediateSqlTransaction(this.db, (): UpdateKnowledgeResult => {
+        const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
+          KnowledgeRow | undefined;
+        if (!row) {
+          return { outcome: "not_found", knowledgeId: input.knowledgeId };
         }
-      }
 
-      const current = toKnowledge(row);
-      const currentSanitized = redactFields({
-        title: current.title,
-        body: current.body,
-        tags: current.tags,
-        references: current.references,
-        appliesTo: current.appliesTo,
-      });
-      const inputSanitized = redactFields({
-        title: input.title?.trim(),
-        body: input.body?.trim(),
-        tags: input.tags?.map((tag) => tag.trim()).filter(Boolean),
-        references: input.references?.map((reference) => reference.trim()).filter(Boolean),
-        appliesTo: input.appliesTo ? cleanList(input.appliesTo) : undefined,
-      });
-      const redactions = combineRedactionSummaries(currentSanitized.redactions, inputSanitized.redactions);
-      const cleanCurrent = { ...current, ...currentSanitized.value };
-      const updatedAt = nowIso();
-      const next: KnowledgeRecord = {
-        ...cleanCurrent,
-        kind: input.kind ?? current.kind,
-        title: inputSanitized.value.title || cleanCurrent.title,
-        body: inputSanitized.value.body || cleanCurrent.body,
-        tags: input.tags ? [...new Set(inputSanitized.value.tags ?? [])] : cleanCurrent.tags,
-        references: input.references ? [...new Set(inputSanitized.value.references ?? [])] : cleanCurrent.references,
-        status: input.status ?? current.status,
-        updatedAt,
-        appliesTo: input.appliesTo ? (inputSanitized.value.appliesTo ?? []) : cleanCurrent.appliesTo,
-        ...(input.confirm ? { lastConfirmedAt: updatedAt } : {}),
-      };
-      if (input.confirm) {
-        delete next.lastConfirmedSessionId;
-        delete next.review;
-      }
-      const textEdited =
-        (input.title !== undefined && next.title !== cleanCurrent.title) ||
-        (input.body !== undefined && next.body !== cleanCurrent.body);
-      const conventionReason: KnowledgeConventionWithdrawalReason | undefined =
-        next.status === "archived" && current.status !== "archived"
-          ? "archived"
-          : actor === "agent" && textEdited
-            ? "agent_edit"
-            : undefined;
-      const conventionWithdrawn = conventionReason
-        ? withdrawConvention(next, conventionReason, actor, updatedAt)
-        : false;
-      const changedFields = [
-        ...(current.kind !== next.kind ? ["kind"] : []),
-        ...(current.title !== next.title ? ["title"] : []),
-        ...(current.body !== next.body ? ["body"] : []),
-        ...(JSON.stringify(current.tags) !== JSON.stringify(next.tags) ? ["tags"] : []),
-        ...(JSON.stringify(current.references) !== JSON.stringify(next.references) ? ["references"] : []),
-        ...(current.status !== next.status ? ["status"] : []),
-        ...(JSON.stringify(current.appliesTo) !== JSON.stringify(next.appliesTo) ? ["appliesTo"] : []),
-        ...(input.confirm ? ["lastConfirmedAt"] : []),
-        ...(input.confirm && current.review ? ["review"] : []),
-        ...(conventionWithdrawn ? ["convention"] : []),
-      ];
-      const action: KnowledgeAuditAction =
-        current.status !== next.status ? (next.status === "archived" ? "archived" : "restored") : "updated";
+        // Restoring a replaced item would leave two active versions of one rule. Checked here, under the write lock,
+        // because the successor may have been recorded since the caller last looked.
+        if (input.status === "active" && row.status !== "active") {
+          const successor = this.db
+            .prepare(
+              `SELECT id FROM ${throughIndex("idx_knowledge_supersedes", "k")}
+             WHERE k.supersedes_id = ? AND k.project_id = ? AND k.status = 'active' ORDER BY k.created_at DESC, k.id ASC LIMIT 1`,
+            )
+            .get(input.knowledgeId, project.id) as { id: string } | undefined;
+          if (successor) {
+            return {
+              outcome: "rejected",
+              reason: "superseded_by_active",
+              knowledgeId: input.knowledgeId,
+              successorId: successor.id,
+            };
+          }
+        }
 
-      this.db
-        .prepare(
-          `UPDATE knowledge
+        const current = toKnowledge(row);
+        const currentSanitized = redactFields({
+          title: current.title,
+          body: current.body,
+          tags: current.tags,
+          references: current.references,
+          appliesTo: current.appliesTo,
+        });
+        const inputSanitized = redactFields({
+          title: input.title?.trim(),
+          body: input.body?.trim(),
+          tags: input.tags?.map((tag) => tag.trim()).filter(Boolean),
+          references: input.references?.map((reference) => reference.trim()).filter(Boolean),
+          appliesTo: input.appliesTo ? cleanList(input.appliesTo) : undefined,
+        });
+        const redactions = combineRedactionSummaries(currentSanitized.redactions, inputSanitized.redactions);
+        const cleanCurrent = { ...current, ...currentSanitized.value };
+        const updatedAt = nowIso();
+        const next: KnowledgeRecord = {
+          ...cleanCurrent,
+          kind: input.kind ?? current.kind,
+          title: inputSanitized.value.title || cleanCurrent.title,
+          body: inputSanitized.value.body || cleanCurrent.body,
+          tags: input.tags ? [...new Set(inputSanitized.value.tags ?? [])] : cleanCurrent.tags,
+          references: input.references ? [...new Set(inputSanitized.value.references ?? [])] : cleanCurrent.references,
+          status: input.status ?? current.status,
+          updatedAt,
+          appliesTo: input.appliesTo ? (inputSanitized.value.appliesTo ?? []) : cleanCurrent.appliesTo,
+          ...(input.confirm ? { lastConfirmedAt: updatedAt } : {}),
+        };
+        if (input.confirm) {
+          delete next.lastConfirmedSessionId;
+          delete next.review;
+        }
+        const textEdited =
+          (input.title !== undefined && next.title !== cleanCurrent.title) ||
+          (input.body !== undefined && next.body !== cleanCurrent.body);
+        const conventionReason: KnowledgeConventionWithdrawalReason | undefined =
+          next.status === "archived" && current.status !== "archived"
+            ? "archived"
+            : actor === "agent" && textEdited
+              ? "agent_edit"
+              : undefined;
+        const conventionWithdrawn = conventionReason
+          ? withdrawConvention(next, conventionReason, actor, updatedAt)
+          : false;
+        const changedFields = [
+          ...(current.kind !== next.kind ? ["kind"] : []),
+          ...(current.title !== next.title ? ["title"] : []),
+          ...(current.body !== next.body ? ["body"] : []),
+          ...(JSON.stringify(current.tags) !== JSON.stringify(next.tags) ? ["tags"] : []),
+          ...(JSON.stringify(current.references) !== JSON.stringify(next.references) ? ["references"] : []),
+          ...(current.status !== next.status ? ["status"] : []),
+          ...(JSON.stringify(current.appliesTo) !== JSON.stringify(next.appliesTo) ? ["appliesTo"] : []),
+          ...(input.confirm ? ["lastConfirmedAt"] : []),
+          ...(input.confirm && current.review ? ["review"] : []),
+          ...(conventionWithdrawn ? ["convention"] : []),
+        ];
+        const action: KnowledgeAuditAction =
+          current.status !== next.status ? (next.status === "archived" ? "archived" : "restored") : "updated";
+
+        this.db
+          .prepare(
+            `UPDATE knowledge
            SET kind = @kind,
                title = @title,
                body = @body,
@@ -1277,47 +1280,49 @@ export class KnowledgeService {
                convention_confirmed_at = @conventionConfirmedAt,
                convention_withdrawal_json = @conventionWithdrawal
            WHERE id = @id AND project_id = @projectId`,
-        )
-        .run({
-          id: next.id,
-          projectId: next.projectId,
-          kind: next.kind,
-          title: next.title,
-          body: next.body,
-          tags: JSON.stringify(next.tags),
-          references: JSON.stringify(next.references),
-          status: next.status,
-          updatedAt: next.updatedAt,
-          appliesTo: JSON.stringify(next.appliesTo),
-          lastConfirmedAt: next.lastConfirmedAt ?? null,
-          lastConfirmedSessionId: next.lastConfirmedSessionId ?? null,
-          review: next.review ? JSON.stringify(next.review) : null,
-          conventionConfirmedAt: next.conventionConfirmedAt ?? null,
-          conventionWithdrawal: next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
+          )
+          .run({
+            id: next.id,
+            projectId: next.projectId,
+            kind: next.kind,
+            title: next.title,
+            body: next.body,
+            tags: JSON.stringify(next.tags),
+            references: JSON.stringify(next.references),
+            status: next.status,
+            updatedAt: next.updatedAt,
+            appliesTo: JSON.stringify(next.appliesTo),
+            lastConfirmedAt: next.lastConfirmedAt ?? null,
+            lastConfirmedSessionId: next.lastConfirmedSessionId ?? null,
+            review: next.review ? JSON.stringify(next.review) : null,
+            conventionConfirmedAt: next.conventionConfirmedAt ?? null,
+            conventionWithdrawal: next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
+          });
+        this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
+        const auditId = this.insertKnowledgeAudit({
+          knowledge: next,
+          before: cleanCurrent,
+          action,
+          changedFields,
+          occurredAt: updatedAt,
         });
-      this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
-      const auditId = this.insertKnowledgeAudit({
-        knowledge: next,
-        before: cleanCurrent,
-        action,
-        changedFields,
-        occurredAt: updatedAt,
-      });
-      if (input.confirm) {
-        this.insertFeedback(auditId, next, "manual_confirm", updatedAt);
-      }
+        if (input.confirm) {
+          this.insertFeedback(auditId, next, "manual_confirm", updatedAt);
+        }
 
-      const updated: UpdatedKnowledgeResult = {
-        outcome: "knowledge_updated",
-        knowledge: this.withKnowledgeTrust(next),
-        redactions,
-        ...(conventionWithdrawn && actor === "agent" ? { warnings: [CONVENTION_WITHDRAWN_WARNING] } : {}),
-      };
-      if (changedFields.includes("appliesTo") && next.status === "active") {
-        this.addBreadthAfterCommit(updated, project, next.appliesTo);
-      }
-      return updated;
-    });
+        const updated: UpdatedKnowledgeResult = {
+          outcome: "knowledge_updated",
+          knowledge: this.withKnowledgeTrust(next),
+          redactions,
+          ...(conventionWithdrawn && actor === "agent" ? { warnings: [CONVENTION_WITHDRAWN_WARNING] } : {}),
+        };
+        if (changedFields.includes("appliesTo") && next.status === "active") {
+          this.addBreadthAfterCommit(updated, project, next.appliesTo);
+        }
+        return updated;
+      });
+    };
+    return writeFor(this.db, decision, write);
   }
 
   public setKnowledgeConvention(input: {
@@ -1329,74 +1334,76 @@ export class KnowledgeService {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
-
     const project = decision.project;
-    return runImmediateSqlTransaction(this.db, (): Exclude<SetKnowledgeConventionResult, KnowledgeSkippedResult> => {
-      const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
-        KnowledgeRow | undefined;
-      if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
+    const write = (): SetKnowledgeConventionResult => {
+      return runImmediateSqlTransaction(this.db, (): Exclude<SetKnowledgeConventionResult, KnowledgeSkippedResult> => {
+        const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
+          KnowledgeRow | undefined;
+        if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
 
-      const before = toKnowledge(row);
-      const countConventions = () =>
-        (
-          this.db
-            .prepare(
-              `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+        const before = toKnowledge(row);
+        const countConventions = () =>
+          (
+            this.db
+              .prepare(
+                `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
                WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
                  AND k.convention_confirmed_at <> '' AND k.review_json IS NULL`,
-            )
-            .get(project.id) as { total: number }
-        ).total;
-      if (input.confirmed === Boolean(before.conventionConfirmedAt)) {
+              )
+              .get(project.id) as { total: number }
+          ).total;
+        if (input.confirmed === Boolean(before.conventionConfirmedAt)) {
+          return {
+            outcome: "knowledge_updated",
+            knowledge: this.withKnowledgeTrust(before),
+            conventionCount: countConventions(),
+          };
+        }
+        if (input.confirmed) {
+          if (before.status !== "active") {
+            return { outcome: "rejected", reason: "not_active", knowledgeId: before.id };
+          }
+          if (before.review) {
+            return { outcome: "rejected", reason: "needs_review", knowledgeId: before.id };
+          }
+          if (countConventions() >= KNOWLEDGE_CONVENTION_LIMIT) {
+            return { outcome: "rejected", reason: "convention_limit_reached", knowledgeId: before.id };
+          }
+        }
+
+        const at = nowIso();
+        const after: KnowledgeRecord = { ...before };
+        if (input.confirmed) {
+          after.conventionConfirmedAt = at;
+          delete after.conventionWithdrawal;
+        } else {
+          withdrawConvention(after, "unmarked", "user", at);
+        }
+        this.db
+          .prepare(
+            "UPDATE knowledge SET convention_confirmed_at = ?, convention_withdrawal_json = ? WHERE id = ? AND project_id = ?",
+          )
+          .run(
+            after.conventionConfirmedAt ?? null,
+            after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
+            after.id,
+            project.id,
+          );
+        this.insertKnowledgeAudit({
+          knowledge: after,
+          before,
+          action: "updated",
+          changedFields: ["convention"],
+          occurredAt: at,
+        });
         return {
           outcome: "knowledge_updated",
-          knowledge: this.withKnowledgeTrust(before),
+          knowledge: this.withKnowledgeTrust(after),
           conventionCount: countConventions(),
         };
-      }
-      if (input.confirmed) {
-        if (before.status !== "active") {
-          return { outcome: "rejected", reason: "not_active", knowledgeId: before.id };
-        }
-        if (before.review) {
-          return { outcome: "rejected", reason: "needs_review", knowledgeId: before.id };
-        }
-        if (countConventions() >= KNOWLEDGE_CONVENTION_LIMIT) {
-          return { outcome: "rejected", reason: "convention_limit_reached", knowledgeId: before.id };
-        }
-      }
-
-      const at = nowIso();
-      const after: KnowledgeRecord = { ...before };
-      if (input.confirmed) {
-        after.conventionConfirmedAt = at;
-        delete after.conventionWithdrawal;
-      } else {
-        withdrawConvention(after, "unmarked", "user", at);
-      }
-      this.db
-        .prepare(
-          "UPDATE knowledge SET convention_confirmed_at = ?, convention_withdrawal_json = ? WHERE id = ? AND project_id = ?",
-        )
-        .run(
-          after.conventionConfirmedAt ?? null,
-          after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
-          after.id,
-          project.id,
-        );
-      this.insertKnowledgeAudit({
-        knowledge: after,
-        before,
-        action: "updated",
-        changedFields: ["convention"],
-        occurredAt: at,
       });
-      return {
-        outcome: "knowledge_updated",
-        knowledge: this.withKnowledgeTrust(after),
-        conventionCount: countConventions(),
-      };
-    });
+    };
+    return writeFor(this.db, decision, write);
   }
 
   public listConventionPointers(projectId: string): Array<{ id: string; title: string }> {

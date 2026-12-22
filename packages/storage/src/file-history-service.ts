@@ -223,7 +223,12 @@ export class FileHistoryService {
       return skippedByRoot(decision);
     }
     const project = decision.project;
-    const contexts: PathContext[] = [{ name: project.name, rootPath: project.rootPath }];
+    // A path the request writes in full is written under the folder it names, which a followed worktree is not the
+    // registered root of; the stored paths are relative to whichever folder made them.
+    const contexts: PathContext[] = [
+      ...(decision.member ? [{ name: project.name, rootPath: decision.canonicalRoot }] : []),
+      { name: project.name, rootPath: project.rootPath },
+    ];
     this.dependencies.syncIndex();
 
     const requested = new Map<string, string>();

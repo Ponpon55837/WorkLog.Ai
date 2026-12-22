@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectGrant, ProjectRecord } from "@work-intelligence/core";
+import type { PolicyDecision, ProjectGrant, ProjectRecord } from "@work-intelligence/core";
+import { refusal, type Refusal } from "./policy-helper.js";
+import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 /*
  * What a project's row said when Git was read for it (#706 A4):
@@ -43,17 +45,42 @@ type StampRow = {
   follow_worktrees: number;
 };
 
-function readStamp(db: DatabaseSync, projectId: string): string | undefined {
+/** The project's status and stamp as its row says now. */
+function readRow(db: DatabaseSync, projectId: string): { status: ProjectRecord["status"]; stamp: string } | undefined {
   const row = db
     .prepare("SELECT root_path, status, git_checkout_root, follow_worktrees FROM projects WHERE id = ?")
     .get(projectId) as StampRow | undefined;
   return (
-    row &&
-    stampOf(
-      { id: projectId, rootPath: row.root_path, status: row.status },
-      { checkoutRoot: row.git_checkout_root, followWorktrees: row.follow_worktrees === 1 },
-    )
+    row && {
+      status: row.status,
+      stamp: stampOf(
+        { id: projectId, rootPath: row.root_path, status: row.status },
+        { checkoutRoot: row.git_checkout_root, followWorktrees: row.follow_worktrees === 1 },
+      ),
+    }
   );
+}
+
+/*
+ *   write(s → p) ⟹ p was decided by its registered folder ∨ stamp_gate(p) = stamp_txn(p)
+ *
+ * Which project a member folder records in is itself read from what can change (the repository's checkouts and the
+ * project's follow grant), so a write for it compares the row again inside its transaction and writes nothing when it
+ * differs. A registered folder is what the request says, so it reads nothing here.
+ */
+
+/** The refusal to answer with when the membership a decision rests on no longer holds; for use inside the transaction. */
+export function movedOn(
+  db: DatabaseSync,
+  { member, project, grant }: Pick<PolicyDecision, "member" | "project" | "grant">,
+): Pick<PolicyDecision, "projectStatus" | "reason"> | undefined {
+  if (!member || !project || !grant) return undefined;
+  const now = readRow(db, project.id);
+  if (now && now.stamp === stampOf(project, grant)) return undefined;
+  return {
+    projectStatus: now?.status ?? "unregistered",
+    reason: "The project's settings changed while this request ran. No work data was stored.",
+  };
 }
 
 /** Lets an observation through while it is held; for use inside the write transaction. */
@@ -61,7 +88,23 @@ export function heldObservations(db: DatabaseSync, projectId: string): Holds {
   let current: { stamp: string | undefined } | undefined;
   return <T extends Stamped>(observation: T | undefined): Held<T> | undefined => {
     if (observation?.stamp === undefined) return undefined;
-    current ??= { stamp: readStamp(db, projectId) };
+    current ??= { stamp: readRow(db, projectId)?.stamp };
     return observation.stamp === current.stamp ? (observation as Held<T>) : undefined;
   };
+}
+
+/**
+ * Runs a write of a request that names a project by a folder: as it is when the folder is the registered one (no added
+ * read), and for a member folder in one transaction that first asks `movedOn`, answering `refuse` with nothing written.
+ */
+export function writeFor<Written>(
+  db: DatabaseSync,
+  decision: (Pick<PolicyDecision, "member" | "project" | "grant"> & { canonicalRoot: string }) | undefined,
+  write: () => Written,
+): Written | Refusal<{ projectRoot: string }> {
+  if (!decision?.member) return write();
+  return runImmediateTransaction(db, () => {
+    const moved = movedOn(db, decision);
+    return moved ? refusal(moved, { projectRoot: decision.canonicalRoot }) : write();
+  });
 }

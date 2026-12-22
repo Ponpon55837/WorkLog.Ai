@@ -80,7 +80,7 @@ import type {
   VerificationUpdateRow,
   VoidAuditRow,
 } from "./session-record-codecs.js";
-import { createProjectPathResolver } from "@work-intelligence/project-policy";
+import { canonicalizeProjectRoot, createProjectPathResolver } from "@work-intelligence/project-policy";
 import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-timestamps.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
@@ -113,7 +113,7 @@ import {
   redactValue,
   type UnpairedTags,
 } from "./secret-redaction.js";
-import { locate } from "./checkout-location.js";
+import { folderOfRecord, locate, unobservedAt } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { hideSessionCopies } from "./database-redaction.js";
@@ -488,7 +488,15 @@ export class SessionRecordService {
     }
 
     const project = decision.project;
-    const standing = locate(decision);
+    // ω is the folder the record was made in, not the registered root: with followed worktrees they can differ, and
+    // the paths, the HEAD and the commit prefix of this call are those of the record's own folder.
+    const folder = folderOfRecord(project.rootPath, row.checkout ?? null, decision.grant?.checkoutRoot ?? null);
+    const standing =
+      folder === undefined
+        ? unobservedAt(decision.canonicalRoot)
+        : locate(
+            folder === project.rootPath ? decision : { ...decision, canonicalRoot: canonicalizeProjectRoot(folder) },
+          );
     const root = standing.root;
     // A commit prefix is resolved in the project folder before anything is written; one it cannot confirm writes nothing.
     // A prefix of the commit the record already holds is a call repeated, and it answers as it did: the repository is

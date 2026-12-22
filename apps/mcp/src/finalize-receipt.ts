@@ -80,6 +80,8 @@ const TRUE: Leaf = { width: 4 };
 const BOOL: Leaf = { width: 5 };
 /** An id whose JSON text is at most this wide (a UUID's is 38; a 64-character id without escapes fits). Never cut. */
 const ID: Leaf = { width: 66 };
+/** A project's id: this product makes it with `randomUUID`, 36 characters. */
+const PROJECT_ID: Leaf = { width: 38 };
 /** A full object id: 40 or 64 hexadecimal digits. */
 const OID: Leaf = { width: 66 };
 const INSTANT: Leaf = { width: 26 };
@@ -143,7 +145,7 @@ const GIT_OMITTED = {
   send: "git.commitSha",
   causes: {
     backfill: "not completed now",
-    multiple_worktrees: "other worktrees, yours unconfirmed",
+    multiple_worktrees: "other worktrees, yours unconfirmed; a followed worktree: finalize from its folder",
     unreadable: "checkout or HEAD not proven",
   },
 } as const satisfies { tool: string; send: string; causes: Record<GitOmittedCode, string> };
@@ -210,6 +212,8 @@ const FINALIZED: Shape = {
   session: {
     id: ID,
     idOmitted: oneOf("too_wide"),
+    // Only for a folder that is not registered itself: which project the record went to.
+    projectId: PROJECT_ID,
     executionStatus: oneOf(...EXECUTION_STATUSES),
     completedAt: INSTANT,
     updatedAt: INSTANT,
@@ -242,6 +246,7 @@ const SHAPES = {
     outcome: oneOf("skipped"),
     projectStatus: oneOf("tracked", "paused", "ignored", "unregistered"),
     matchingProjects: COUNT,
+    cause: oneOf("ambiguous_checkout", "worktree_not_followed"),
     server: SERVER,
   },
   private_selection_rejected: {
@@ -338,7 +343,7 @@ export const FINALIZE_RECEIPT_GUIDE = [
   ...COUNT_KEYS.map((key) => `- ${key}: ${COUNT_MEANINGS[key]}`),
   `Receipt \`gitOmitted\` (no HEAD stored; send your checkout's full HEAD as ${GIT_OMITTED.send} via ${GIT_OMITTED.tool}):`,
   ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED.causes[code]}`),
-  "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ.",
+  "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ. `session.projectId`: stored here through a followed worktree.",
   "A `rejected` code (nothing was written; fix, then resend with the same idempotencyKey):",
   ...[...new Set(REJECTION_CODES.map((code) => REJECTION_ACTIONS[code]))].map(
     (action) => `- ${REJECTION_CODES.filter((code) => REJECTION_ACTIONS[code] === action).join(", ")}: ${action}`,
@@ -512,6 +517,7 @@ function finalizedReceipt(
   const stored = session.checkout;
   receipt.put("session.checkout", stored === undefined ? "unknown" : stored === "main" ? "main" : "linked");
   if (result.elsewhere) receipt.put("session.elsewhere", true);
+  if (result.attributed) receipt.put("session.projectId", session.projectId);
   // A HEAD is shown only as a full object id of a checkout that observed it; a claim or any other text is not shown.
   if (stored !== undefined && typeof session.commitSha === "string" && isCommitSha(session.commitSha)) {
     receipt.put("session.commitSha", session.commitSha);
@@ -617,6 +623,7 @@ export function toFinalizeReceipt(
   if (result.outcome === "skipped") {
     receipt.put("projectStatus", result.projectStatus);
     if (count(around.matchingProjects) > 0) receipt.put("matchingProjects", count(around.matchingProjects));
+    if (result.cause) receipt.put("cause", result.cause);
   } else if (result.outcome === "idempotency_conflict") {
     // A key held by another project names no Session: nothing of that record is disclosed.
     receipt.put("cause", result.sessionId === undefined ? "key_held_elsewhere" : "content_differs");

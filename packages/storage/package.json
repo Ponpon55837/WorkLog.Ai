@@ -18,6 +18,10 @@
     "./database-open": {
       "types": "./dist/database-open.d.ts",
       "import": "./dist/database-open.js"
+    },
+    "./followed-checkout": {
+      "types": "./dist/repository-projects.d.ts",
+      "import": "./dist/repository-projects.js"
     }
   },
   "dependencies": {

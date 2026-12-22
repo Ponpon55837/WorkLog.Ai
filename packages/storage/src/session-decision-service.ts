@@ -19,6 +19,7 @@ import { perTrackedProject } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { refusal } from "./policy-helper.js";
+import { movedOn } from "./observation-stamp.js";
 
 export interface SessionDecisionDraft {
   text: string;
@@ -305,43 +306,49 @@ export class SessionDecisionService {
     if (!policy.allowed || !policy.project) {
       return refusal(policy, { decisionId: input.decisionId });
     }
-    const projectId = policy.project.id;
-    return runImmediateTransaction(this.db, () => {
-      const row = this.db
-        .prepare("SELECT * FROM session_decisions WHERE id = ? AND project_id = ?")
-        .get(input.decisionId, projectId) as SessionDecisionRow | undefined;
-      if (!row || row.origin !== "agent_autonomous") {
-        return { outcome: "not_found", decisionId: input.decisionId };
-      }
-      if (input.reviewStatus === "promoted") {
-        const knowledge = this.db
-          .prepare("SELECT id FROM knowledge WHERE id = ? AND project_id = ? AND session_id = ?")
-          .get(input.knowledgeId, row.project_id, row.session_id);
-        if (!knowledge) {
+    const project = policy.project;
+    const write = (): ReviewSessionDecisionResult => {
+      const projectId = project.id;
+      return runImmediateTransaction(this.db, () => {
+        const moved = movedOn(this.db, policy);
+        if (moved) return refusal(moved, { decisionId: input.decisionId });
+        const row = this.db
+          .prepare("SELECT * FROM session_decisions WHERE id = ? AND project_id = ?")
+          .get(input.decisionId, projectId) as SessionDecisionRow | undefined;
+        if (!row || row.origin !== "agent_autonomous") {
           return { outcome: "not_found", decisionId: input.decisionId };
         }
-      }
-      const nextKnowledgeId = input.reviewStatus === "promoted" ? input.knowledgeId : null;
-      if (
-        row.review_status === input.reviewStatus &&
-        row.knowledge_id === nextKnowledgeId &&
-        row.reviewed_by !== "agent"
-      ) {
-        return { outcome: "session_decision_reviewed", decision: toDecision(row), duplicate: true };
-      }
-      const reviewedAt = nowIso();
-      this.db
-        .prepare(
-          `UPDATE session_decisions
+        if (input.reviewStatus === "promoted") {
+          const knowledge = this.db
+            .prepare("SELECT id FROM knowledge WHERE id = ? AND project_id = ? AND session_id = ?")
+            .get(input.knowledgeId, row.project_id, row.session_id);
+          if (!knowledge) {
+            return { outcome: "not_found", decisionId: input.decisionId };
+          }
+        }
+        const nextKnowledgeId = input.reviewStatus === "promoted" ? input.knowledgeId : null;
+        if (
+          row.review_status === input.reviewStatus &&
+          row.knowledge_id === nextKnowledgeId &&
+          row.reviewed_by !== "agent"
+        ) {
+          return { outcome: "session_decision_reviewed", decision: toDecision(row), duplicate: true };
+        }
+        const reviewedAt = nowIso();
+        this.db
+          .prepare(
+            `UPDATE session_decisions
            SET review_status = ?, reviewed_at = ?, knowledge_id = ?, reviewed_by = 'user',
                review_reason = NULL, review_request_id = NULL
            WHERE id = ?`,
-        )
-        .run(input.reviewStatus, reviewedAt, nextKnowledgeId ?? null, input.decisionId);
-      const updated = this.db.prepare("SELECT * FROM session_decisions WHERE id = ?").get(input.decisionId) as
-        SessionDecisionRow | undefined;
-      if (!updated) return { outcome: "not_found", decisionId: input.decisionId };
-      return { outcome: "session_decision_reviewed", decision: toDecision(updated), duplicate: false };
-    });
+          )
+          .run(input.reviewStatus, reviewedAt, nextKnowledgeId ?? null, input.decisionId);
+        const updated = this.db.prepare("SELECT * FROM session_decisions WHERE id = ?").get(input.decisionId) as
+          SessionDecisionRow | undefined;
+        if (!updated) return { outcome: "not_found", decisionId: input.decisionId };
+        return { outcome: "session_decision_reviewed", decision: toDecision(updated), duplicate: false };
+      });
+    };
+    return write();
   }
 }

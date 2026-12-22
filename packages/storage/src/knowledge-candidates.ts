@@ -52,6 +52,7 @@ import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { refusal } from "./policy-helper.js";
+import { writeFor } from "./observation-stamp.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -408,44 +409,52 @@ export class KnowledgeCandidateService {
       return skipped(decision);
     }
     const project = decision.project;
-    this.recoverStale();
-    return runImmediateTransaction(this.db, () => {
-      const open = this.openRequestOf(project.id);
-      if (open) {
-        return { outcome: "knowledge_candidate_request", duplicate: true, request: toRequest(open) };
-      }
-      const created = this.createRequest(project.id, false);
-      if (!created) {
+    const write = (): RequestKnowledgeCandidatesResult => {
+      this.recoverStale();
+      return runImmediateTransaction(this.db, () => {
+        const open = this.openRequestOf(project.id);
+        if (open) {
+          return { outcome: "knowledge_candidate_request", duplicate: true, request: toRequest(open) };
+        }
+        const created = this.createRequest(project.id, false);
+        if (!created) {
+          return {
+            outcome: "knowledge_candidates_not_needed",
+            reason: "這個專案沒有尚未整理的 Session。",
+          };
+        }
         return {
-          outcome: "knowledge_candidates_not_needed",
-          reason: "這個專案沒有尚未整理的 Session。",
+          outcome: "knowledge_candidate_request",
+          duplicate: false,
+          request: created.request,
+          remaining: created.remaining,
         };
-      }
-      return {
-        outcome: "knowledge_candidate_request",
-        duplicate: false,
-        request: created.request,
-        remaining: created.remaining,
-      };
-    });
+      });
+    };
+    return writeFor(this.db, decision, write);
   }
 
   public context(input: { requestId?: string; projectRoot?: string }): KnowledgeCandidateContextResult {
     this.recoverStale();
-    const request = this.resolveRequest(input);
+    let asked: PolicyDecision | undefined;
+    const request = this.resolveRequest(input, (decision) => (asked = decision));
     if ("outcome" in request) {
       return request;
     }
     if (!OPEN_STATUSES.includes(request.status)) {
       return { outcome: "request_not_open", request, reason: "This request is already completed or cancelled." };
     }
-    runImmediateTransaction(this.db, () =>
-      this.db
-        .prepare(
-          "UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL WHERE id = ?",
-        )
-        .run(nowIso(), request.id),
-    );
+    const claim = (): undefined => {
+      runImmediateTransaction(this.db, () =>
+        this.db
+          .prepare(
+            "UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL WHERE id = ?",
+          )
+          .run(nowIso(), request.id),
+      );
+    };
+    const moved = writeFor(this.db, asked, claim);
+    if (moved) return moved;
     const perSessionBudget = Math.floor(HANDOFF_BUDGET / Math.max(request.sourceSessionIds.length, 1));
     const sessions = request.sourceSessionIds.flatMap((sessionId) => {
       const row = this.db
@@ -844,10 +853,10 @@ export class KnowledgeCandidateService {
     );
   }
 
-  private resolveRequest(input: {
-    requestId?: string;
-    projectRoot?: string;
-  }):
+  private resolveRequest(
+    input: { requestId?: string; projectRoot?: string },
+    asked: (decision: PolicyDecision) => void = () => {},
+  ):
     | KnowledgeCandidateRequest
     | Exclude<KnowledgeCandidateContextResult, { outcome: "knowledge_candidate_context" | "request_not_open" }> {
     let request: KnowledgeCandidateRequest | undefined;
@@ -858,6 +867,7 @@ export class KnowledgeCandidateService {
       if (!decision.allowed || !decision.project) {
         return skipped(decision);
       }
+      asked(decision);
       const row = this.openRequestOf(decision.project.id);
       request = row ? toRequest(row) : undefined;
     }

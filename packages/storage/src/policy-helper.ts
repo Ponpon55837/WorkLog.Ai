@@ -11,7 +11,8 @@ import type { ProjectPolicyGate } from "@work-intelligence/project-policy";
 
 type Refusing = Pick<PolicyDecision, "projectStatus" | "reason" | "cause">;
 
-type Refusal<Identity> = Identity & Refused & { outcome: "skipped"; projectStatus: PolicyStatus; reason: string };
+export type Refusal<Identity> = Identity &
+  Refused & { outcome: "skipped"; projectStatus: PolicyStatus; reason: string };
 
 export interface ProjectByIdReader extends ProjectReader {
   getProjectById(projectId: string): ProjectRecord | undefined;

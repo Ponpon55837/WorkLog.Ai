@@ -1,6 +1,6 @@
 import { existsSync, promises as fsPromises, realpathSync } from "node:fs";
 import { dirname, posix, relative, resolve, sep, win32 } from "node:path";
-import type { PolicyDecision, ProjectReader } from "@work-intelligence/core";
+import type { GrantedProject, PolicyDecision, ProjectReader, RefusalCause } from "@work-intelligence/core";
 
 export interface RegisteredRootCandidate {
   name: string;
@@ -97,6 +97,14 @@ export function matchRegisteredRoots<T extends RegisteredRootCandidate>(
     .map((match) => match.candidate);
 }
 
+/**
+ * followed(p) ⟺ follow_worktrees(p) = 1 ∧ git_checkout_root(p) IS NULL: the one place a decision reads the follow grant.
+ * A project that is a folder inside a checkout follows nothing.
+ */
+function followed({ grant }: GrantedProject): boolean {
+  return grant.followWorktrees && grant.checkoutRoot === null;
+}
+
 export class ProjectPolicyGate {
   public constructor(private readonly reader: ProjectReader) {}
 
@@ -104,16 +112,11 @@ export class ProjectPolicyGate {
     const canonicalRoot = canonicalizeProjectRoot(projectRoot);
     const found = this.reader.readProjectByRootPath(canonicalRoot);
 
-    if (!found) {
-      return {
-        allowed: false,
-        projectStatus: "unregistered",
-        canonicalRoot,
-        reason: "Project is not registered. No work data was read or stored.",
-      };
-    }
+    if (!found) return this.checkMember(canonicalRoot);
+    return this.decide(canonicalRoot, found);
+  }
 
-    const { project, grant } = found;
+  private decide(canonicalRoot: string, { project, grant }: GrantedProject): PolicyDecision {
     if (project.status !== "tracked") {
       return {
         allowed: false,
@@ -130,6 +133,46 @@ export class ProjectPolicyGate {
       grant,
       projectStatus: project.status,
       canonicalRoot,
+    };
+  }
+
+  /**
+   * A folder that is not registered, as a checkout of a repository with registered checkouts Mem(ω) and followers
+   * Cl(ω) = { p ∈ Mem(ω) : followed(p) }:
+   *
+   *   |Cl| = 1                       the follower, as its own status says; ω stays the folder of the request
+   *   |Cl| ≥ 2                       refused, `ambiguous_checkout`
+   *   |Cl| = 0 ∧ ∃p ∈ Mem: not ignored   refused, `worktree_not_followed`
+   *   otherwise                      not registered
+   */
+  private checkMember(canonicalRoot: string): PolicyDecision {
+    const members = this.reader.readRepositoryProjects?.(canonicalRoot) ?? [];
+    const followers = members.filter(followed);
+    const refused = (cause: RefusalCause, reason: string): PolicyDecision => ({
+      allowed: false,
+      projectStatus: "unregistered",
+      canonicalRoot,
+      reason,
+      cause,
+    });
+    if (followers.length === 1) return { ...this.decide(canonicalRoot, followers[0]!), member: true };
+    if (followers.length > 1) {
+      return refused(
+        "ambiguous_checkout",
+        "Several registered projects follow this repository's worktrees. No work data was read or stored.",
+      );
+    }
+    if (members.some((member) => member.project.status !== "ignored")) {
+      return refused(
+        "worktree_not_followed",
+        "This folder is a worktree of a registered project that does not follow its worktrees. No work data was read or stored.",
+      );
+    }
+    return {
+      allowed: false,
+      projectStatus: "unregistered",
+      canonicalRoot,
+      reason: "Project is not registered. No work data was read or stored.",
     };
   }
 }

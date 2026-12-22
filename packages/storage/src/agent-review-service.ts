@@ -95,6 +95,7 @@ import {
   trackedPendingDecisionsSql,
 } from "./query/pending-decisions.js";
 import { refusal } from "./policy-helper.js";
+import { writeFor } from "./observation-stamp.js";
 
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -568,12 +569,17 @@ export class AgentReviewService {
   public requestForRoot(input: RequestAgentReviewInput): RequestAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) return skippedByRoot(policy);
-    return this.open(policy.project.id, input.idempotencyKey ?? randomUUID());
+    const project = policy.project;
+    const write = (): RequestAgentReviewResult => {
+      return this.open(project.id, input.idempotencyKey ?? randomUUID());
+    };
+    return writeFor(this.db, policy, write);
   }
 
   public context(input: AgentReviewContextQuery): AgentReviewContextResult {
     this.recoverStale();
-    const resolved = this.resolve(input);
+    let asked: PolicyDecision | undefined;
+    const resolved = this.resolve(input, (decision) => (asked = decision));
     if ("outcome" in resolved) return resolved;
     const requestRow = resolved;
     if (!isOpen(requestRow.status)) {
@@ -583,14 +589,18 @@ export class AgentReviewService {
         reason: "This request is already completed or cancelled.",
       };
     }
-    runImmediateTransaction(this.db, () =>
-      this.db
-        .prepare(
-          `UPDATE agent_review_requests SET status = 'processing', started_at = ?, failure_reason = NULL
-           WHERE id = ? AND status IN ${OPEN_STATUSES}`,
-        )
-        .run(nowIso(), requestRow.id),
-    );
+    const claim = (): undefined => {
+      runImmediateTransaction(this.db, () =>
+        this.db
+          .prepare(
+            `UPDATE agent_review_requests SET status = 'processing', started_at = ?, failure_reason = NULL
+             WHERE id = ? AND status IN ${OPEN_STATUSES}`,
+          )
+          .run(nowIso(), requestRow.id),
+      );
+    };
+    const moved = writeFor(this.db, asked, claim);
+    if (moved) return moved;
     const request = this.request(requestRow.id)!;
     return this.contextPage(request, input.cursor);
   }
@@ -659,38 +669,43 @@ export class AgentReviewService {
   public overturn(input: OverturnAgentReviewInput): OverturnAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) return skippedByRoot(policy);
-    const projectId = policy.project.id;
-    const projectRoot = policy.project.rootPath;
-    return runImmediateTransaction(this.db, (): OverturnAgentReviewResult => {
-      if (!this.itemExists(projectId, input.itemKind, input.itemId))
-        return { outcome: "not_found", itemId: input.itemId };
-      const named = this.db
-        .prepare(
-          `SELECT * FROM agent_review_request_items
+    const project = policy.project;
+    const write = (): OverturnAgentReviewResult => {
+      const projectId = project.id;
+      const projectRoot = project.rootPath;
+      return runImmediateTransaction(this.db, (): OverturnAgentReviewResult => {
+        if (!this.itemExists(projectId, input.itemKind, input.itemId))
+          return { outcome: "not_found", itemId: input.itemId };
+        const named = this.db
+          .prepare(
+            `SELECT * FROM agent_review_request_items
            WHERE request_id = ? AND item_kind = ? AND item_id = ? AND project_id = ?`,
-        )
-        .get(input.expectedRequestId, input.itemKind, input.itemId, projectId) as ItemRow | undefined;
-      if (!named || named.outcome !== "applied") return { outcome: "rejected", reason: "not_agent_reviewed" };
-      if (named.overturned_at) return this.overturnAnswer(projectId, input.itemKind, input.itemId, { duplicate: true });
-      const effective = readEffectiveDecision<ItemRow>(this.db, projectId, input.itemKind, input.itemId);
-      if (effective?.id !== named.id)
-        return {
-          outcome: "rejected",
-          reason: "decision_changed",
-          ...(effective ? { requestId: effective.request_id } : {}),
-        };
-      if (input.itemKind === "knowledge") {
-        if (readKnowledgeRevision(this.db, input.itemId) !== input.expectedKnowledgeRevision)
-          return { outcome: "rejected", reason: "knowledge_changed", requestId: named.request_id };
-      }
-      const undone =
-        input.itemKind === "knowledge"
-          ? this.undoKnowledgeVerdict(projectId, projectRoot, named)
-          : this.undoItemVerdict(projectId, projectRoot, named);
-      if ("outcome" in undone) return undone;
-      this.db.prepare("UPDATE agent_review_request_items SET overturned_at = ? WHERE id = ?").run(nowIso(), named.id);
-      return this.overturnAnswer(projectId, input.itemKind, input.itemId, undone);
-    });
+          )
+          .get(input.expectedRequestId, input.itemKind, input.itemId, projectId) as ItemRow | undefined;
+        if (!named || named.outcome !== "applied") return { outcome: "rejected", reason: "not_agent_reviewed" };
+        if (named.overturned_at)
+          return this.overturnAnswer(projectId, input.itemKind, input.itemId, { duplicate: true });
+        const effective = readEffectiveDecision<ItemRow>(this.db, projectId, input.itemKind, input.itemId);
+        if (effective?.id !== named.id)
+          return {
+            outcome: "rejected",
+            reason: "decision_changed",
+            ...(effective ? { requestId: effective.request_id } : {}),
+          };
+        if (input.itemKind === "knowledge") {
+          if (readKnowledgeRevision(this.db, input.itemId) !== input.expectedKnowledgeRevision)
+            return { outcome: "rejected", reason: "knowledge_changed", requestId: named.request_id };
+        }
+        const undone =
+          input.itemKind === "knowledge"
+            ? this.undoKnowledgeVerdict(projectId, projectRoot, named)
+            : this.undoItemVerdict(projectId, projectRoot, named);
+        if ("outcome" in undone) return undone;
+        this.db.prepare("UPDATE agent_review_request_items SET overturned_at = ? WHERE id = ?").run(nowIso(), named.id);
+        return this.overturnAnswer(projectId, input.itemKind, input.itemId, undone);
+      });
+    };
+    return writeFor(this.db, policy, write);
   }
 
   /** The answer of an overturn: the item as it is now and the Agent decision that stands on it. */
@@ -1653,8 +1668,10 @@ export class AgentReviewService {
       CandidateRow | undefined;
   }
 
+  /** The request a context call names; `asked` hands out the decision of a folder that picked it. */
   private resolve(
     input: AgentReviewContextQuery,
+    asked: (decision: PolicyDecision) => void,
   ): RequestRow | Extract<AgentReviewContextResult, { outcome: "not_found" | "skipped" }> {
     let row: RequestRow | undefined;
     if (input.requestId) {
@@ -1662,6 +1679,7 @@ export class AgentReviewService {
     } else if (input.projectRoot) {
       const policy = this.dependencies.checkProjectRoot(input.projectRoot);
       if (!policy.allowed || !policy.project) return skippedByRoot(policy);
+      asked(policy);
       row = this.db
         .prepare(
           `${requestSelect(throughIndex("idx_agent_review_requests_open_project", "r"))}

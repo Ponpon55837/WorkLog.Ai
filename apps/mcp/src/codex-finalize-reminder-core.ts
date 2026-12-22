@@ -121,7 +121,8 @@ function removeMarker(path: string): void {
 
 function isTrackedWorkspace(cwd: string): boolean {
   try {
-    return Boolean(findTrackedRoot(realpathSync(cwd), readTrackedRoots()));
+    const real = realpathSync(cwd);
+    return Boolean(findTrackedRoot(real, readTrackedRoots(real)));
   } catch {
     return false;
   }
@@ -309,7 +310,7 @@ const defaultDeps: CodexReminderDeps = {
   isTrackedWorkspace,
   hasTrackedFiles: (cwd, filePaths) => {
     try {
-      const roots = readTrackedRoots();
+      const roots = readTrackedRoots(cwd);
       return filePaths.some((filePath) => isFileInTrackedRoots(filePath, cwd, roots, realpathSync));
     } catch {
       return false;

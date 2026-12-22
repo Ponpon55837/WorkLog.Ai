@@ -5,6 +5,7 @@ import { basename, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readInstant } from "@work-intelligence/core";
 import { openAttached } from "@work-intelligence/storage/database-open";
+import { followedCheckout } from "@work-intelligence/storage/followed-checkout";
 import { databasePathFor } from "./database-location.js";
 import { readRegularTextFile } from "./regular-file-read.js";
 
@@ -327,7 +328,8 @@ export function findTrackedRoot(
 
 export interface ReminderDeps {
   readTranscript: (path: string) => string;
-  trackedRoots: () => string[];
+  /** The registered roots of tracked projects, and the checkout `cwd` is in when a followed project takes it. */
+  trackedRoots: (cwd?: string) => string[];
   realpath: (path: string) => string;
   markOnce: (key: string) => boolean;
 }
@@ -339,7 +341,7 @@ export function unsavedWorkFor(input: StopHookInput, deps: Omit<ReminderDeps, "m
   }
   try {
     const cwd = deps.realpath(input.cwd);
-    const roots = deps.trackedRoots();
+    const roots = deps.trackedRoots(cwd);
     if (!findTrackedRoot(cwd, roots)) {
       return null;
     }
@@ -384,7 +386,7 @@ export function preToolUseDenial(input: StopHookInput, deps: ReminderDeps): stri
   }
   try {
     const cwd = deps.realpath(input.cwd);
-    if (!findTrackedRoot(cwd, deps.trackedRoots())) {
+    if (!findTrackedRoot(cwd, deps.trackedRoots(cwd))) {
       return null;
     }
     const { lastFinalize, segmentStartedAt } = summarizeTranscript(deps.readTranscript(input.transcript_path));
@@ -467,18 +469,21 @@ export function databasePath(): string {
   return databasePathFor(resolve(dirname(fileURLToPath(import.meta.url)), "../../.."));
 }
 
-export function readTrackedRoots(): string[] {
+export function readTrackedRoots(cwd?: string): string[] {
   const path = databasePath();
   if (!existsSync(path)) {
     return [];
   }
   const db = openAttached(path, { readOnly: true });
   try {
-    return (
+    const roots = (
       db.prepare("SELECT root_path FROM projects WHERE status = 'tracked'").all() as Array<{
         root_path: string;
       }>
     ).map((row) => row.root_path);
+    // A worktree is under no registered root: whether it records into a project is the policy gate's answer.
+    const followed = cwd === undefined || findTrackedRoot(cwd, roots) ? undefined : followedCheckout(db, cwd);
+    return followed === undefined ? roots : [...roots, followed];
   } finally {
     db.close();
   }

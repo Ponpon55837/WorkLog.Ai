@@ -10,7 +10,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 // Budgets in UTF-16 code units; lower them whenever the contracts or skills shrink. The fixed reading is the measurement
 // rounded up to hundreds, and the test fails when the reading shrinks by 100 or more without the budget following it.
 const CORE_SKILL_CHARACTER_BUDGET = 9_800;
-const FIXED_READING_CHARACTER_BUDGET = 36_700;
+const FIXED_READING_CHARACTER_BUDGET = 36_900;
 const FIXED_READING_SLACK = 100;
 const FORMAT_RESOURCE_CHARACTER_BUDGET = 8_500;
 const GUIDE_CHARACTER_BUDGET = 9_000;

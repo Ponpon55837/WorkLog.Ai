@@ -277,3 +277,52 @@ describe("matchRegisteredRoots", () => {
     expect(matchRegisteredRoots("/new/app", candidates, 3)).toEqual([candidates[2], candidates[1], candidates[0]]);
   });
 });
+
+describe("ProjectPolicyGate membership", () => {
+  const member = (
+    name: string,
+    status: ProjectRecord["status"],
+    followWorktrees: boolean,
+    checkoutRoot: string | null = null,
+  ) => ({ project: { ...project(status), id: name }, grant: { checkoutRoot, followWorktrees } });
+  const check = (members: ReturnType<typeof member>[]) =>
+    new ProjectPolicyGate({
+      readProjectByRootPath: () => undefined,
+      readRepositoryProjects: () => members,
+    }).check("C:/work/worktree");
+
+  it("gives the folder to the one follower, as that project's status says", () => {
+    expect(check([member("a", "tracked", true), member("b", "tracked", false)])).toMatchObject({
+      allowed: true,
+      member: true,
+      project: { id: "a" },
+    });
+    expect(check([member("a", "paused", true)])).toMatchObject({
+      allowed: false,
+      member: true,
+      projectStatus: "paused",
+    });
+  });
+
+  it("refuses two followers, and names the cause", () => {
+    expect(check([member("a", "tracked", true), member("b", "tracked", true)])).toMatchObject({
+      allowed: false,
+      projectStatus: "unregistered",
+      cause: "ambiguous_checkout",
+    });
+  });
+
+  it("says a member does not follow, and a project inside a granted checkout never does", () => {
+    for (const members of [[member("a", "tracked", false)], [member("a", "tracked", true, "C:/work")]]) {
+      expect(check(members)).toMatchObject({ allowed: false, cause: "worktree_not_followed" });
+    }
+  });
+
+  it("is plainly unregistered with no member but ignored ones", () => {
+    for (const members of [[], [member("a", "ignored", false)]]) {
+      const decision = check(members);
+      expect(decision).toMatchObject({ allowed: false, projectStatus: "unregistered" });
+      expect(decision.cause).toBeUndefined();
+    }
+  });
+});

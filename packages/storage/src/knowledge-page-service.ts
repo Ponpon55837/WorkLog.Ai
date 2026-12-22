@@ -68,6 +68,7 @@ import {
 } from "./query/single-candidate.js";
 import { LIVE_LINK_SQL } from "./query/validity.js";
 import { refusal } from "./policy-helper.js";
+import { writeFor } from "./observation-stamp.js";
 
 function focusedContext(
   page: KnowledgePageRecord,
@@ -945,44 +946,48 @@ export class KnowledgePageService {
     if (!decision.allowed || !decision.project) {
       return skipped(decision);
     }
-    const projectId = decision.project.id;
-    const existing = this.findPage(projectId, input.slug);
-    const fallback = DEFAULT_PAGES.get(input.slug);
-    const rawTitle = input.title ?? existing?.title ?? fallback?.title;
-    const rawQuestion = input.question ?? existing?.question ?? fallback?.question;
-    if (!rawTitle || !rawQuestion) {
-      return {
-        outcome: "invalid_page",
-        reason: "A page that is not one of the defaults needs a title and a question.",
-      };
-    }
-    const redactedTitle = redactText(rawTitle);
-    const redactedQuestion = redactText(rawQuestion);
-    const title = redactedTitle.value;
-    const question = redactedQuestion.value;
-    const redactions = combineRedactionSummaries(redactedTitle.redactions, redactedQuestion.redactions);
-    const now = nowIso();
-    runImmediateTransaction(this.db, () => {
-      if (existing) {
-        this.db
-          .prepare(
-            "UPDATE knowledge_pages SET title = ?, question = ?, update_requested_at = ?, updated_at = ? WHERE id = ?",
-          )
-          .run(title, question, now, now, existing.id);
-      } else {
-        this.db
-          .prepare(
-            `INSERT INTO knowledge_pages (id, project_id, slug, title, question, update_requested_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(randomUUID(), projectId, input.slug, title, question, now, now, now);
+    const project = decision.project;
+    const write = (): RequestKnowledgePageUpdateResult => {
+      const projectId = project.id;
+      const existing = this.findPage(projectId, input.slug);
+      const fallback = DEFAULT_PAGES.get(input.slug);
+      const rawTitle = input.title ?? existing?.title ?? fallback?.title;
+      const rawQuestion = input.question ?? existing?.question ?? fallback?.question;
+      if (!rawTitle || !rawQuestion) {
+        return {
+          outcome: "invalid_page",
+          reason: "A page that is not one of the defaults needs a title and a question.",
+        };
       }
-    });
-    return {
-      outcome: "knowledge_page_update_requested",
-      page: this.recordFor(this.findPage(projectId, input.slug)!),
-      ...(redactions.total > 0 ? { redactions } : {}),
+      const redactedTitle = redactText(rawTitle);
+      const redactedQuestion = redactText(rawQuestion);
+      const title = redactedTitle.value;
+      const question = redactedQuestion.value;
+      const redactions = combineRedactionSummaries(redactedTitle.redactions, redactedQuestion.redactions);
+      const now = nowIso();
+      runImmediateTransaction(this.db, () => {
+        if (existing) {
+          this.db
+            .prepare(
+              "UPDATE knowledge_pages SET title = ?, question = ?, update_requested_at = ?, updated_at = ? WHERE id = ?",
+            )
+            .run(title, question, now, now, existing.id);
+        } else {
+          this.db
+            .prepare(
+              `INSERT INTO knowledge_pages (id, project_id, slug, title, question, update_requested_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .run(randomUUID(), projectId, input.slug, title, question, now, now, now);
+        }
+      });
+      return {
+        outcome: "knowledge_page_update_requested",
+        page: this.recordFor(this.findPage(projectId, input.slug)!),
+        ...(redactions.total > 0 ? { redactions } : {}),
+      };
     };
+    return writeFor(this.db, decision, write);
   }
 
   public getContext(query: KnowledgePageContextQuery): KnowledgePageContextResult {
@@ -1040,89 +1045,98 @@ export class KnowledgePageService {
     if (!decision.allowed || !decision.project) {
       return skipped(decision);
     }
-    const row = this.findPage(decision.project.id, input.slug);
-    if (!row) {
+    const project = decision.project;
+    const write = (): SaveKnowledgePageResult => {
+      const row = this.findPage(project.id, input.slug);
+      if (!row) {
+        return {
+          outcome: "not_found",
+          slug: input.slug,
+          reason: "Request the page with work_request_knowledge_page_update first.",
+        };
+      }
+      const duplicate = this.db
+        .prepare(
+          "SELECT version, sections_json, created_at FROM knowledge_page_versions WHERE page_id = ? AND idempotency_key = ?",
+        )
+        .get(row.id, input.idempotencyKey) as
+        { version: number; sections_json: string; created_at: string } | undefined;
+      if (duplicate) return this.replayedSave(row, duplicate, input);
+      const token = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
+      if ((input.reviewToken !== undefined || input.sections === undefined) && token?.pageId !== row.id) {
+        return {
+          outcome: "invalid_review_token",
+          reason:
+            "reviewToken must be passed unchanged from work_get_knowledge_page_context for this page. Read the page again and save with its reviewToken.",
+        };
+      }
+      const invalid = this.invalidSources(project.id, input.sections ?? input.upsertSections ?? []);
+      if (invalid.length > 0) {
+        return {
+          outcome: "invalid_sources",
+          reason: "Every cited Session must belong to this project and must not be voided.",
+          sessionIds: invalid,
+        };
+      }
+      const limited = this.limitSourceIds(input);
+      const trimmed = limited.input;
+      if (trimmed.sections === undefined) return this.saveSectionUpdate(row, trimmed, token!, limited.dropped);
+      const written = this.writeVersion(row, row.title, trimmed.sections, "agent", {
+        idempotencyKey: input.idempotencyKey,
+        ...(token
+          ? {
+              baseVersion: token.version,
+              coverage: token.through,
+              readAt: token.readAt,
+              ...(token.revision !== undefined ? { revision: token.revision } : {}),
+            }
+          : { keepReviewedPoint: true }),
+      });
+      if ("refusal" in written) return written.refusal;
+      const page = this.recordFor(this.findPageById(row.id)!);
+      const warnings = [...(token ? [] : [MISSING_REVIEW_TOKEN_WARNING]), ...droppedSourceWarnings(limited.dropped)];
       return {
-        outcome: "not_found",
-        slug: input.slug,
-        reason: "Request the page with work_request_knowledge_page_update first.",
+        outcome: "knowledge_page_saved",
+        duplicate: false,
+        page,
+        ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
+        ...(limited.dropped.length > 0 ? { droppedSourceSessionIds: limited.dropped } : {}),
+        ...nearLimitFields(knowledgePageLimits(page.sections)),
       };
-    }
-    const duplicate = this.db
-      .prepare(
-        "SELECT version, sections_json, created_at FROM knowledge_page_versions WHERE page_id = ? AND idempotency_key = ?",
-      )
-      .get(row.id, input.idempotencyKey) as { version: number; sections_json: string; created_at: string } | undefined;
-    if (duplicate) return this.replayedSave(row, duplicate, input);
-    const token = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
-    if ((input.reviewToken !== undefined || input.sections === undefined) && token?.pageId !== row.id) {
-      return {
-        outcome: "invalid_review_token",
-        reason:
-          "reviewToken must be passed unchanged from work_get_knowledge_page_context for this page. Read the page again and save with its reviewToken.",
-      };
-    }
-    const invalid = this.invalidSources(decision.project.id, input.sections ?? input.upsertSections ?? []);
-    if (invalid.length > 0) {
-      return {
-        outcome: "invalid_sources",
-        reason: "Every cited Session must belong to this project and must not be voided.",
-        sessionIds: invalid,
-      };
-    }
-    const limited = this.limitSourceIds(input);
-    const trimmed = limited.input;
-    if (trimmed.sections === undefined) return this.saveSectionUpdate(row, trimmed, token!, limited.dropped);
-    const written = this.writeVersion(row, row.title, trimmed.sections, "agent", {
-      idempotencyKey: input.idempotencyKey,
-      ...(token
-        ? {
-            baseVersion: token.version,
-            coverage: token.through,
-            readAt: token.readAt,
-            ...(token.revision !== undefined ? { revision: token.revision } : {}),
-          }
-        : { keepReviewedPoint: true }),
-    });
-    if ("refusal" in written) return written.refusal;
-    const page = this.recordFor(this.findPageById(row.id)!);
-    const warnings = [...(token ? [] : [MISSING_REVIEW_TOKEN_WARNING]), ...droppedSourceWarnings(limited.dropped)];
-    return {
-      outcome: "knowledge_page_saved",
-      duplicate: false,
-      page,
-      ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),
-      ...(warnings.length > 0 ? { warnings } : {}),
-      ...(limited.dropped.length > 0 ? { droppedSourceSessionIds: limited.dropped } : {}),
-      ...nearLimitFields(knowledgePageLimits(page.sections)),
     };
+    return writeFor(this.db, decision, write);
   }
 
   public markChecked(input: MarkKnowledgePageCheckedInput): MarkKnowledgePageCheckedResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) return skipped(decision);
-    const initial = this.findPage(decision.project.id, input.slug);
-    if (!initial) {
-      return {
-        outcome: "not_found",
-        slug: input.slug,
-        reason: "Request the page with work_request_knowledge_page_update first.",
-      };
-    }
+    const project = decision.project;
+    const write = (): MarkKnowledgePageCheckedResult => {
+      const initial = this.findPage(project.id, input.slug);
+      if (!initial) {
+        return {
+          outcome: "not_found",
+          slug: input.slug,
+          reason: "Request the page with work_request_knowledge_page_update first.",
+        };
+      }
 
-    const token = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
-    if (input.reviewToken !== undefined && token?.pageId !== initial.id) {
-      return {
-        outcome: "invalid_review_token",
-        reason:
-          "reviewToken must be passed unchanged from work_get_knowledge_page_context for this page. Read the page again and pass its reviewToken.",
-      };
-    }
-    const refusal = runImmediateTransaction(this.db, () =>
-      this.advanceChecked(initial.id, decision.project!.id, input.throughSessionId, token?.revision),
-    );
-    if (refusal) return refusal;
-    return { outcome: "knowledge_page_checked", page: this.recordFor(this.findPageById(initial.id)!) };
+      const token = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
+      if (input.reviewToken !== undefined && token?.pageId !== initial.id) {
+        return {
+          outcome: "invalid_review_token",
+          reason:
+            "reviewToken must be passed unchanged from work_get_knowledge_page_context for this page. Read the page again and pass its reviewToken.",
+        };
+      }
+      const refusal = runImmediateTransaction(this.db, () =>
+        this.advanceChecked(initial.id, project.id, input.throughSessionId, token?.revision),
+      );
+      if (refusal) return refusal;
+      return { outcome: "knowledge_page_checked", page: this.recordFor(this.findPageById(initial.id)!) };
+    };
+    return writeFor(this.db, decision, write);
   }
 
   /** Runs inside the finalize transaction. When other Sessions finished in between, nothing moves, so none is hidden. */

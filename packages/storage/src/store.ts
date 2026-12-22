@@ -243,7 +243,12 @@ import type {
   SessionNotFoundResult,
 } from "@work-intelligence/core";
 import { nowIso, serverClock, truncateText } from "@work-intelligence/shared";
-import { createProjectPathResolver, ProjectPolicyGate, safeProjectPath } from "@work-intelligence/project-policy";
+import {
+  canonicalizeProjectRoot,
+  createProjectPathResolver,
+  ProjectPolicyGate,
+  safeProjectPath,
+} from "@work-intelligence/project-policy";
 import { sessionDetailQuerySchema } from "@work-intelligence/schema";
 import {
   backupDatabase,
@@ -277,7 +282,8 @@ import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
-import { heldObservations } from "./observation-stamp.js";
+import { heldObservations, movedOn, writeFor } from "./observation-stamp.js";
+import { repositoryProjects } from "./repository-projects.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
@@ -437,7 +443,7 @@ import {
 } from "./baseline-reattribution.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import { isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
+import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
 import { deleteEventsExceptServerFacts, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
@@ -1020,6 +1026,20 @@ export class WorkIntelligenceStore {
     return this.projects.readByRootPath(rootPath);
   }
 
+  /** For the policy gate, when a folder is not registered: the registered checkouts of its repository. */
+  public readRepositoryProjects(rootPath: string): GrantedProject[] {
+    return repositoryProjects(this.projects, rootPath);
+  }
+
+  /** folder(s) of a Session, for the reader that resets the start time observed for that folder. */
+  public sessionFolder(sessionId: string): string | undefined {
+    const session = this.db.prepare("SELECT project_id, checkout FROM sessions WHERE id = ?").get(sessionId) as
+      { project_id: string; checkout: string | null } | undefined;
+    const project = session && this.projects.getById(session.project_id);
+    const granted = project && this.projects.readByRootPath(project.rootPath);
+    return granted && folderOfRecord(granted.project.rootPath, session.checkout, granted.grant.checkoutRoot);
+  }
+
   public getProjectById(projectId: string): ProjectRecord | undefined {
     return this.projects.getById(projectId);
   }
@@ -1029,7 +1049,12 @@ export class WorkIntelligenceStore {
   }
 
   public matchingProjects(projectRoot: string): MatchingProject[] {
-    return this.projects.matching(projectRoot);
+    const repository = this.readRepositoryProjects(canonicalizeProjectRoot(projectRoot)).flatMap(({ project }) =>
+      project.status === "tracked" || project.status === "paused"
+        ? [{ name: project.name, rootPath: project.rootPath, status: project.status }]
+        : [],
+    );
+    return this.projects.matchingAfter(projectRoot, repository);
   }
 
   public countProjects(): number {
@@ -2446,6 +2471,7 @@ export class WorkIntelligenceStore {
           duplicate: true,
           session: existing,
           ...placement(existing.checkout),
+          ...(decision.member ? { attributed: true as const } : {}),
           redactions,
           verificationFollowUp: getVerificationFollowUp(existing),
           ...(this.hasConfirmedChangedFilesForSession(existing.id)
@@ -2477,6 +2503,8 @@ export class WorkIntelligenceStore {
       // repository could not confirm is refused here, after every answer the record's own state gives (outcome = replay
       // ?? idempotency_conflict ?? reject(request) ?? reject(git) ?? write): a call that raced a same-key call, or that
       // names a key another project holds, is answered as such even when git fails.
+      const moved = movedOn(this.db, decision);
+      if (moved) return refusal(moved, { projectRoot: root });
       const holds = heldObservations(this.db, project.id);
       let claim: SentGit | undefined;
       if (gitRead && input.git?.commitSha !== undefined) {
@@ -2816,6 +2844,7 @@ export class WorkIntelligenceStore {
         duplicate: false,
         session,
         ...placement(session.checkout),
+        ...(decision.member ? { attributed: true as const } : {}),
         ...(facts.omitted ? { gitOmitted: facts.omitted } : {}),
         ...(effectiveStart ? { startedAtSource: effectiveStart.source satisfies StartedAtSource } : {}),
         redactions: diagramRedactions ? combineRedactionSummaries(redactions, diagramRedactions) : redactions,
@@ -3072,12 +3101,15 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    return this.createReportSynthesisRequest({
-      period: input.period,
-      ...(input.date ? { date: input.date } : {}),
-      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-      ...(scope.projectId ? { projectId: scope.projectId } : {}),
-    });
+    const { decision } = scope;
+    return writeFor(this.db, decision, () =>
+      this.createReportSynthesisRequest({
+        period: input.period,
+        ...(input.date ? { date: input.date } : {}),
+        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+        ...(scope.projectId ? { projectId: scope.projectId } : {}),
+      }),
+    );
   }
 
   public requestMetadataBackfill(
@@ -3087,10 +3119,13 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    return this.createMetadataBackfillRequest({
-      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-      ...(scope.projectId ? { projectId: scope.projectId } : {}),
-    });
+    const { decision } = scope;
+    return writeFor(this.db, decision, () =>
+      this.createMetadataBackfillRequest({
+        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+        ...(scope.projectId ? { projectId: scope.projectId } : {}),
+      }),
+    );
   }
 
   /** A cursor read answers with the list it continues: the next page of the Session's links alone. */
@@ -3130,7 +3165,10 @@ export class WorkIntelligenceStore {
 
   private resolveTrackedScope(
     scope: TrackedScopeInput,
-  ): { projectId?: string; project?: ProjectRecord } | SkippedResult | ProjectIdSkippedResult {
+  ):
+    | { projectId?: string; project?: ProjectRecord; decision?: PolicyDecision }
+    | SkippedResult
+    | ProjectIdSkippedResult {
     if (scope.projectRoot) {
       const decision = this.checkProjectRoot(scope.projectRoot);
       if (!decision.allowed || !decision.project) {
@@ -3142,7 +3180,7 @@ export class WorkIntelligenceStore {
           { projectId: scope.projectId },
         );
       }
-      return { projectId: decision.project.id, project: decision.project };
+      return { projectId: decision.project.id, project: decision.project, decision };
     }
     if (scope.projectId) {
       const decision = this.checkProjectById(scope.projectId);

@@ -62,6 +62,7 @@ import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { existingColumns } from "./stored-times.js";
 import { refusal } from "./policy-helper.js";
+import { writeFor } from "./observation-stamp.js";
 
 interface CleanupDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -738,18 +739,22 @@ export class OutstandingCleanupService {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
-    const result = this.create({
-      projectId: decision.project.id,
-      idempotencyKey: input.idempotencyKey ?? randomUUID(),
-    });
-    if (result.outcome === "rejected" && result.reason === "active_request_exists" && result.requestId) {
-      const active = this.request(result.requestId);
-      if (active) return { outcome: "outstanding_cleanup_request_active", request: toRequest(active) };
-    }
-    if (result.outcome === "skipped") {
-      return refusal(result, { projectRoot: decision.canonicalRoot });
-    }
-    return result as RequestOutstandingCleanupResult;
+    const project = decision.project;
+    const write = (): RequestOutstandingCleanupResult => {
+      const result = this.create({
+        projectId: project.id,
+        idempotencyKey: input.idempotencyKey ?? randomUUID(),
+      });
+      if (result.outcome === "rejected" && result.reason === "active_request_exists" && result.requestId) {
+        const active = this.request(result.requestId);
+        if (active) return { outcome: "outstanding_cleanup_request_active", request: toRequest(active) };
+      }
+      if (result.outcome === "skipped") {
+        return refusal(result, { projectRoot: decision.canonicalRoot });
+      }
+      return result as RequestOutstandingCleanupResult;
+    };
+    return writeFor(this.db, decision, write);
   }
 
   public submit(input: SubmitOutstandingCleanupProposalsInput): SubmitOutstandingCleanupProposalsResult {

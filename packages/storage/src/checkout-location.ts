@@ -1,4 +1,14 @@
-import { closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  opendirSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ProjectGrant, ProjectRecord } from "@work-intelligence/core";
 import { isWorktreeName } from "@work-intelligence/schema";
@@ -164,8 +174,9 @@ interface WorktreeNames {
 
 /**
  * The entries of `<common dir>/worktrees`, read one at a time and stopped at `limit + 1`: an early-terminating walk,
- * O(limit) whatever the folder holds. An absent folder is none; any other failure is `failed`, which is not none.
- * @internal test-only until A4, whose `entries(G)` reads the same walk with a larger limit.
+ * O(limit) whatever the folder holds. An absent folder is none; any other failure is `failed`, which is not none. The
+ * one walk of that folder: the census asks for one entry, `entries(G)` for every one up to its limit.
+ * @internal test-only outside this module.
  */
 export function worktreeNames(commonDir: string, limit: number): WorktreeNames {
   let directory;
@@ -280,6 +291,93 @@ export function locateFolder(root: string): CheckoutLocation {
     };
   } catch {
     return NOT_A_CHECKOUT(root);
+  }
+}
+
+/*
+ * The checkouts of one repository, for a folder that is not registered itself (#706 A4):
+ *
+ *   provenMain(G)  ⟺ basename(G) = ".git" ∧ dirname(G) is a main checkout whose common dir is G
+ *   path(n)        = dirname(resolve(G/worktrees/n, read(G/worktrees/n/gitdir)))
+ *   entries(G)     = ( provenMain(G) ? { dirname(G) } : ∅ ) ∪ { path(n) : n ∈ worktreeNames(G, 256) }
+ *                    undefined when the walk failed or holds more than 256 names: it fails closed, never a partial set
+ *
+ * No Git process is started; at most 256 names and one small file each are read.
+ */
+
+const MAX_WORKTREES = 256;
+
+function entriesOf(commonDir: string): string[] | undefined {
+  const { names, more, failed } = worktreeNames(commonDir, MAX_WORKTREES);
+  if (more || failed) return undefined;
+  const paths: string[] = [];
+  const main = dirname(commonDir);
+  if (basename(commonDir) === ".git") {
+    const location = locateFolder(main);
+    if (location.kind === "main" && location.commonDir === commonDir) paths.push(main);
+  }
+  for (const name of names) {
+    const admin = join(commonDir, "worktrees", name);
+    const pointer = readSmall(join(admin, "gitdir"));
+    if (pointer !== undefined) paths.push(dirname(resolve(admin, pointer.trim())));
+  }
+  return paths;
+}
+
+/** The other checkouts of the repository that the folder `root` is a checkout of, and that repository's common dir. */
+export interface Repository {
+  readonly commonDir: string;
+  readonly others: string[];
+}
+
+/** `undefined` when `root` is not a proven checkout or the entries of its repository cannot all be told. */
+export function repositoryOf(root: string): Repository | undefined {
+  const { commonDir, realRoot, kind } = locateFolder(root);
+  if (commonDir === undefined || kind === undefined) return undefined;
+  const entries = entriesOf(commonDir);
+  return entries && { commonDir, others: entries.filter((entry) => real(entry) !== realRoot) };
+}
+
+/** proven(r) ∧ G(r) = G: whether the registered folder `root` is a checkout of the repository of `commonDir`. */
+export function isCheckoutOf(root: string, commonDir: string): boolean {
+  const location = locateFolder(root);
+  return location.kind !== undefined && location.commonDir === commonDir;
+}
+
+/** The other checkout of the repository of `root` that carries `label` (`main` or `linked:<n>`), while one does. */
+function folderOfLabel(root: string, label: string): string | undefined {
+  const repository = repositoryOf(root);
+  return repository?.others.find((entry) => {
+    const location = locateFolder(entry);
+    return location.label === label && location.commonDir === repository.commonDir;
+  });
+}
+
+/**
+ * folder(s): the folder a record was made in, told from the record and not from the project's registered root:
+ *
+ *   r(p)          a project inside a granted checkout, a record with no checkout kind, or r(p) is of the record's kind
+ *   path(n), main the checkout of r(p)'s repository that carries the record's label, while it still does
+ *   undefined     no checkout does any more: nothing is observed for the record and no start time is reset
+ */
+export function folderOfRecord(root: string, label: string | null, checkoutRoot: string | null): string | undefined {
+  if (checkoutRoot !== null || label === null || locateFolder(root).label === label) return root;
+  return folderOfLabel(root, label);
+}
+
+/**
+ * Where a request stands that has no folder to observe: `root` stays the base of its paths, nothing of Git is read.
+ */
+export function unobservedAt(root: string): Standing {
+  const { root: _asked, ...checkout } = NOT_A_CHECKOUT(root);
+  return { root, realRoot: undefined, subtree: undefined, checkout };
+}
+
+/** The nearest folder at or above `folder` that holds a Git entry: stats only, nothing of it is read. */
+export function checkoutAbove(folder: string): string | undefined {
+  for (let current = resolve(folder); ; current = dirname(current)) {
+    if (existsSync(join(current, ".git"))) return current;
+    if (dirname(current) === current) return undefined;
   }
 }
 

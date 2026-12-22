@@ -701,6 +701,12 @@ export function createWorkIntelligenceMcpServer(
             const root = observedRoot;
             segmentObserver.record(root, name, () => store.observeHeadAt(root));
           }
+          const completing =
+            name === "work_update_session_metadata"
+              ? (parsed.data as { completedAtNow?: unknown; sessionId?: string })
+              : undefined;
+          const completedFolder =
+            completing?.completedAtNow && completing.sessionId ? store.sessionFolder(completing.sessionId) : undefined;
           // Git runs before the write lock is taken, never inside it; any failure only omits the observation.
           const [observedChangedFileChanges, baselineFingerprint] =
             isFinalize && !readOnly
@@ -755,13 +761,9 @@ export function createWorkIntelligenceMcpServer(
               segmentObserver.reset(observedRoot);
             }
           }
-          if (name === "work_update_session_metadata" && (parsed.data as { completedAtNow?: unknown }).completedAtNow) {
-            const updated = stored as { outcome?: unknown; session?: { projectId?: string } } | null;
-            const completedRoot =
-              updated?.outcome === "updated" && updated.session?.projectId
-                ? store.getProjectById(updated.session.projectId)?.rootPath
-                : undefined;
-            if (completedRoot) segmentObserver.reset(completedRoot);
+          // The folder is the record's own, read before the write can change what it says of its checkout.
+          if (completedFolder && (stored as { outcome?: unknown } | null)?.outcome === "updated") {
+            segmentObserver.reset(completedFolder);
           }
           // A receipt is one bounded value: what the wrappers would add (server state, matching projects) goes
           // through its shape too.

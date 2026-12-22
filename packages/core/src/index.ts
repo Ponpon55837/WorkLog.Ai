@@ -2054,6 +2054,11 @@ export interface PolicyDecision {
   reason?: string;
   /** With a refusal of a folder that is not itself registered. */
   cause?: RefusalCause;
+  /**
+   * The folder is not registered: the project is the one that follows the worktrees of this repository. A write for it
+   * compares the project's row again inside its transaction.
+   */
+  member?: true;
 }
 
 export type TransientNextStepCategory =
@@ -2092,6 +2097,8 @@ export interface FinalizedSessionResult {
   position?: "main" | "linked" | "none";
   /** The record is stored as made in another checkout than the one this request named. */
   elsewhere?: true;
+  /** The request named a folder that is not registered: the project is the one that follows its repository's worktrees. */
+  attributed?: true;
   /** Why no Git facts were stored when the request sent none (never on a replay, never when facts were stored). */
   gitOmitted?: "backfill" | "multiple_worktrees" | "unreadable";
   startedAtSource?: "reported" | "events" | "server_observed";
@@ -4408,6 +4415,11 @@ export type ContextQueryResult = ContextResult | SkippedProjectContextResult;
 
 export interface ProjectReader {
   readProjectByRootPath(rootPath: string): GrantedProject | undefined;
+  /**
+   * The registered projects that are checkouts of the repository the folder is a checkout of; none when the folder is
+   * not a checkout or the repository's checkouts cannot all be told.
+   */
+  readRepositoryProjects?(rootPath: string): GrantedProject[];
 }
 
 export * from "./insights.js";

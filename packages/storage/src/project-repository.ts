@@ -75,6 +75,16 @@ export class ProjectRepository {
     return row ? toGrantedProject(row) : undefined;
   }
 
+  /** The projects registered at any of `rootPaths`, with their grants: one statement. */
+  public readByRootPaths(rootPaths: readonly string[]): GrantedProject[] {
+    const rows = this.db
+      .prepare(
+        `SELECT ${PROJECT_COLUMNS}, ${GRANT_COLUMNS} FROM projects WHERE root_path IN (SELECT value FROM json_each(?))`,
+      )
+      .all(JSON.stringify(rootPaths)) as GrantedProjectRow[];
+    return rows.map(toGrantedProject);
+  }
+
   public getById(projectId: string): ProjectRecord | undefined {
     const row = this.db.prepare(`SELECT ${PROJECT_COLUMNS} FROM projects WHERE id = ?`).get(projectId) as
       ProjectRow | undefined;
@@ -120,6 +130,13 @@ export class ProjectRepository {
       )
       .all() as unknown as MatchingProject[];
     return matchRegisteredRoots(canonicalizeProjectRoot(projectRoot), rows, MATCHING_PROJECT_LIMIT);
+  }
+
+  /** `matching`, with `first` (the projects of the same repository as the path) ahead, within the same limit. */
+  public matchingAfter(projectRoot: string, first: readonly MatchingProject[]): MatchingProject[] {
+    const roots = new Set(first.map((project) => project.rootPath));
+    const rest = this.matching(projectRoot).filter((project) => !roots.has(project.rootPath));
+    return [...first, ...rest].slice(0, MATCHING_PROJECT_LIMIT);
   }
 
   public count(): number {
