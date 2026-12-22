@@ -39,7 +39,11 @@ import {
   SESSION_DECISION_REVIEW_STATUSES,
   OUTSTANDING_ITEM_STATUSES,
   OUTSTANDING_ITEM_CLOSED_BY,
+  AGENT_REVIEW_ITEM_KINDS,
+  AGENT_REVIEW_KNOWLEDGE_OUTCOMES,
+  AGENT_REVIEW_PAGE_REASONS,
   AGENT_REVIEW_REQUEST_STATUSES,
+  AGENT_REVIEW_RESULT_OUTCOMES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
   OUTSTANDING_CLEANUP_PROPOSAL_KINDS,
   OUTSTANDING_CLEANUP_PROPOSAL_STATUSES,
@@ -1135,6 +1139,23 @@ export const storedKnowledgeReviewSchema = z.object({
   sessionId: sessionReferenceSchema.optional(),
   at: storedTimeSchema,
 });
+/** `agent_review_requests.completion_pages_json` as stored: each page's title is a copy of the page's own. */
+export const storedAgentReviewPagesSchema = z.array(
+  z.object({
+    slug: z.string(),
+    title: z.string(),
+    reasons: z.array(z.enum(AGENT_REVIEW_PAGE_REASONS)),
+  }),
+);
+/** `agent_review_submissions.results_json` as stored: an item id is whatever the caller sent. */
+export const storedAgentReviewResultsSchema = z.array(
+  z.object({
+    itemKind: z.enum(AGENT_REVIEW_ITEM_KINDS),
+    itemId: z.string(),
+    outcome: z.enum(AGENT_REVIEW_RESULT_OUTCOMES),
+    knowledgeOutcome: z.enum(AGENT_REVIEW_KNOWLEDGE_OUTCOMES).optional(),
+  }),
+);
 /** A Knowledge record as `knowledge_audit` stores it before and after a change. */
 export const storedKnowledgeSnapshotSchema = z.object({
   id: storedRecordIdSchema,
@@ -1848,7 +1869,7 @@ export const submitAgentReviewVerdictsInputSchema = submitAgentReviewVerdictsInp
 export const overturnAgentReviewInputSchema = z
   .object({
     projectRoot: z.string().trim().min(1).max(1_000),
-    itemKind: z.enum(["decision", "candidate", "knowledge"]),
+    itemKind: z.enum(AGENT_REVIEW_ITEM_KINDS),
     itemId: agentReviewIdSchema,
   })
   .strict();

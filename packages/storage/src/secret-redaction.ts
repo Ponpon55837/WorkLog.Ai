@@ -29,6 +29,7 @@ type Detector = {
 const PRIVATE_TAG = /<(\/?)private>/gi;
 const PRIVATE_TAG_TEST = /<\/?private>/i;
 const PRIVATE_BLOCK_MARKER = "[REDACTED:private_block]";
+const CALLER_NAME_LIMIT = 100;
 const SECRET_VALUE_TERMINATOR = /["'\s,;}]/;
 
 const GENERIC_PLACEHOLDERS = new Set([
@@ -1064,6 +1065,17 @@ export function redactText(input: string, limit?: number): RedactedText {
   return result
     ? { value: result.texts[0]!, redactions: result.redactions }
     : { value: input, redactions: emptyRedactions() };
+}
+
+/**
+ * The name a caller gives itself or its model, as stored. It is masked before it is cut, so the cut never leaves part
+ * of a match behind. A lookup by name passes through here too.
+ */
+export function redactCallerName(name: string | null | undefined): RedactedText | undefined {
+  const given = name?.trim();
+  if (!given) return undefined;
+  const masked = redactText(given, CALLER_NAME_LIMIT);
+  return { value: masked.value.slice(0, CALLER_NAME_LIMIT), redactions: masked.redactions };
 }
 
 /**

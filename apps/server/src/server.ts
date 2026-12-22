@@ -54,6 +54,7 @@ const BACKUP_WORKER_TIMEOUT_MESSAGE = "背景處理逾時而被停止；後端�
 const DEFAULT_MAX_EVENT_CLIENTS = 32;
 const EVENT_HEARTBEAT_INTERVAL_MS = 15_000;
 const DEFAULT_REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const REQUEST_ORIGIN = "http://127.0.0.1";
 
 const router = new Router(apiRoutes);
 
@@ -128,6 +129,20 @@ function isSameOrigin(request: IncomingMessage, origin: string): boolean {
     return new URL(origin).origin === new URL(`http://${request.headers.host}`).origin;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Origin-form only. The target is appended to a fixed origin, not resolved against it, so it can never name a host.
+ *
+ * @internal
+ */
+export function parseRequestTarget(target: string): URL | undefined {
+  if (!target.startsWith("/") || target.startsWith("//")) return undefined;
+  try {
+    return new URL(REQUEST_ORIGIN + target);
+  } catch {
+    return undefined;
   }
 }
 
@@ -338,32 +353,36 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     },
   };
 
-  const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
-    if (serveWebFiles) {
-      applyProductionSecurityHeaders(response);
-    }
-    if (!isAllowedHost(request.headers.host, request.socket?.localPort)) {
-      sendError(response, 421, "Host is not allowed.");
-      return;
-    }
-
-    applyCorsHeaders(request, response);
-
-    const origin = request.headers.origin;
-    if (origin && !allowedOrigins.has(origin) && !isSameOrigin(request, origin)) {
-      sendError(response, 403, "Origin is not allowed.");
-      return;
-    }
-
-    if (request.method === "OPTIONS") {
-      response.writeHead(204, JSON_HEADERS);
-      response.end();
-      return;
-    }
-
-    const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
-
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
+      if (serveWebFiles) {
+        applyProductionSecurityHeaders(response);
+      }
+      if (!isAllowedHost(request.headers.host, request.socket?.localPort)) {
+        sendError(response, 421, "Host is not allowed.");
+        return;
+      }
+
+      applyCorsHeaders(request, response);
+
+      const origin = request.headers.origin;
+      if (origin && !allowedOrigins.has(origin) && !isSameOrigin(request, origin)) {
+        sendError(response, 403, "Origin is not allowed.");
+        return;
+      }
+
+      if (request.method === "OPTIONS") {
+        response.writeHead(204, JSON_HEADERS);
+        response.end();
+        return;
+      }
+
+      const requestUrl = parseRequestTarget(request.url || "/");
+      if (!requestUrl) {
+        sendError(response, 400, "Invalid request target.");
+        return;
+      }
+
       const matched = router.match(request.method ?? "GET", requestUrl.pathname);
       if (matched) {
         await matched.route.handler({
@@ -423,7 +442,19 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
       console.error("[work-intelligence] API request failed", error);
       sendError(response, 500, "Internal server error.");
     }
-  };
+  }
+
+  // The last resort: `handle` answers every error it knows, and this settles every request.
+  const handler = (request: IncomingMessage, response: ServerResponse): Promise<void> =>
+    handle(request, response).catch((error: unknown) => {
+      console.error("[work-intelligence] API request failed outside its handler", error);
+      try {
+        if (response.headersSent) response.destroy();
+        else sendError(response, 500, "Internal server error.");
+      } catch {
+        response.destroy();
+      }
+    });
 
   return Object.assign(handler, {
     closeEventStreams(): void {

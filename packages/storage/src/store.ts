@@ -305,12 +305,13 @@ import { ProjectDeletionService } from "./project-deletion-service.js";
 import { SessionDeletionService } from "./session-deletion-service.js";
 import {
   combineRedactionSummaries,
+  redactCallerName,
   redactFields,
   redactPrivateBlocksText,
   redactText,
   redactValue,
 } from "./secret-redaction.js";
-import { redactStored } from "./stored-json-shapes.js";
+import { redactChangedFilesProvenance, redactStored } from "./stored-json-shapes.js";
 import type { EvidenceRow, KnowledgeRow } from "./session-record-codecs.js";
 import {
   normalizeWorkSummarySections,
@@ -1870,11 +1871,15 @@ export class WorkIntelligenceStore {
       }),
     );
     const rawChangedFileChanges = normalizeChangedFileChanges(project.rootPath, input.changedFileChanges, pathResolver);
+    // Masked on entry, so a resent reference merges with the masked one already stored.
+    const sanitizedProvenance = redactChangedFilesProvenance(input.changedFilesProvenance);
+    const agentClient = redactCallerName(context.agentClient);
+    const agentModel = redactCallerName(input.agentModel);
     // Rejects invalid paths before the write transaction; the stored list is built inside it.
     normalizeChangedFiles(
       project.rootPath,
       [...(input.changedFiles ?? []), ...changedFilePathsFromChanges(rawChangedFileChanges)],
-      input.changedFilesProvenance,
+      sanitizedProvenance.value,
       pathResolver,
     );
     const startRecordInput = !input.completedAt && input.verification?.status === "in_progress";
@@ -1898,6 +1903,9 @@ export class WorkIntelligenceStore {
     const redactions = combineRedactionSummaries(
       sanitizedTitle.redactions,
       sanitizedSummary.redactions,
+      sanitizedProvenance.redactions,
+      agentClient?.redactions ?? { total: 0, byKind: {} },
+      agentModel?.redactions ?? { total: 0, byKind: {} },
       sanitizedWorkSummary.redactions,
       sanitizedVerification?.redactions ?? { total: 0, byKind: {} },
       sanitizedEvents.redactions,
@@ -2016,7 +2024,7 @@ export class WorkIntelligenceStore {
                 : [],
             ),
           ],
-          input.changedFilesProvenance,
+          sanitizedProvenance.value,
           pathResolver,
         ),
         excludedIdentities,
@@ -2051,6 +2059,9 @@ export class WorkIntelligenceStore {
           ? context.segmentBase
           : undefined;
       const preservesSegmentBase = startRecordInput && rewritten !== undefined;
+      // Normalizing reorders and merges references, so the document to be stored is masked as well.
+      const storedProvenance = redactChangedFilesProvenance(normalizedChangedFiles.provenance);
+      const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
       const sessionColumns = {
         title: sanitizedTitle.value,
         summary: sanitizedSummary.value,
@@ -2060,13 +2071,13 @@ export class WorkIntelligenceStore {
         gitBranch: git?.branch ?? null,
         changedFiles: JSON.stringify(normalizedChangedFiles.files),
         changedFilesConfirmed: input.changedFiles !== undefined || normalizedChangedFiles.files.length > 0 ? 1 : 0,
-        changedFilesProvenance: JSON.stringify(normalizedChangedFiles.provenance),
+        changedFilesProvenance: JSON.stringify(storedProvenance.value),
         changedFileChanges: JSON.stringify(storedChangedFileChanges),
         verification: sanitizedVerification ? JSON.stringify(sanitizedVerification.value) : null,
         startedAt: startedAtStored ?? null,
-        redactionCount: redactions.total,
-        agentClient: context.agentClient?.trim().slice(0, 100) || null,
-        agentModel: input.agentModel ?? null,
+        redactionCount: writtenRedactions.total,
+        agentClient: agentClient?.value ?? null,
+        agentModel: agentModel?.value ?? null,
         externalSessionId: input.externalSessionId ?? null,
       };
       if (rewritten) {
@@ -2267,7 +2278,9 @@ export class WorkIntelligenceStore {
         duplicate: false,
         session,
         ...(effectiveStart ? { startedAtSource: effectiveStart.source satisfies StartedAtSource } : {}),
-        redactions: diagramRedactions ? combineRedactionSummaries(redactions, diagramRedactions) : redactions,
+        redactions: diagramRedactions
+          ? combineRedactionSummaries(writtenRedactions, diagramRedactions)
+          : writtenRedactions,
         verificationFollowUp: getVerificationFollowUp(session),
         changedFilesFollowUp: input.changedFiles === undefined ? getChangedFilesFollowUp(session) : undefined,
         ...changedFileChangesFollowUpEntry(session),

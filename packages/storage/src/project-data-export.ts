@@ -11,7 +11,7 @@ import {
 import { nowIso } from "@work-intelligence/shared";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { combineRedactionSummaries, redactJsonText, redactText } from "./secret-redaction.js";
-import { storedShape } from "./stored-json-shapes.js";
+import { redactChangedFilesProvenanceJson, storedShape } from "./stored-json-shapes.js";
 
 // Nothing here may import `@work-intelligence/schema` (zod): the backup worker loads this module on its own.
 export type ArchitectureDiagramRedactor = (source: string) => ReturnType<typeof redactText>;
@@ -36,7 +36,16 @@ export class ProjectDataTransferError extends Error {
 }
 
 export const REDACTABLE_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  sessions: ["title", "summary", "work_summary_json", "verification_json", "void_reason"],
+  sessions: [
+    "title",
+    "summary",
+    "work_summary_json",
+    "verification_json",
+    "void_reason",
+    "changed_files_provenance_json",
+    "agent_client",
+    "agent_model",
+  ],
   session_decisions: ["text", "review_reason"],
   knowledge_pages: ["title", "question", "sections_json"],
   knowledge_page_versions: ["title", "question", "sections_json"],
@@ -52,6 +61,8 @@ export const REDACTABLE_FIELDS: Partial<Record<ProjectDataTable, readonly string
   outstanding_cleanup_request_items: ["text"],
   outstanding_cleanup_proposals: ["reason"],
   agent_review_request_items: ["reason"],
+  agent_review_requests: ["completion_pages_json"],
+  agent_review_submissions: ["results_json"],
   knowledge: ["title", "body", "tags_json", "references_json", "applies_to_json", "review_json"],
   knowledge_audit: ["before_json", "after_json", "changed_fields_json"],
   knowledge_candidate_requests: ["failure_reason"],
@@ -78,12 +89,28 @@ export const REDACTABLE_FIELDS: Partial<Record<ProjectDataTable, readonly string
     "next_steps_json",
     "generated_by_agent",
     "generated_by_model",
+    "prompt_version",
   ],
   metadata_backfill_requests: ["failure_reason"],
 };
 
 /** Follows the host's default locale, as it always has; changing it would change the exported bytes. */
 const EXPORT_ORDER_COLLATOR = new Intl.Collator();
+
+/** How one stored column is masked: export, both imports and `db:redact` all call this. */
+export function redactStoredColumn(
+  table: ProjectDataTable,
+  field: string,
+  value: string,
+  row: Readonly<Record<string, unknown>>,
+  redactArchitectureDiagram: ArchitectureDiagramRedactor,
+): ReturnType<typeof redactText> {
+  if (table === "session_diagrams" && field === "source") {
+    return row.kind === "architecture" ? redactArchitectureDiagram(value) : redactText(value);
+  }
+  if (table === "sessions" && field === "changed_files_provenance_json") return redactChangedFilesProvenanceJson(value);
+  return field.endsWith("_json") ? redactJsonText(value, storedShape(table, field)) : redactText(value);
+}
 
 export function redactRow(
   table: ProjectDataTable,
@@ -97,14 +124,7 @@ export function redactRow(
     if (typeof value !== "string") {
       continue;
     }
-    const result =
-      table === "session_diagrams" && field === "source"
-        ? row.kind === "architecture"
-          ? redactArchitectureDiagram(value)
-          : redactText(value)
-        : field.endsWith("_json")
-          ? redactJsonText(value, storedShape(table, field))
-          : redactText(value);
+    const result = redactStoredColumn(table, field, value, row, redactArchitectureDiagram);
     if (result.value !== value) {
       output ??= { ...row } as Record<string, ProjectDataValue>;
       output[field] = result.value;

@@ -147,6 +147,8 @@ finalize 回條的 `relatedOutstandingItems` 會把與本次 Session 的標題�
 }
 ```
 
+`changedFilesProvenance[].references` 會遮蔽已知格式的憑證，`path` 照原樣保存。`agentClient` 與 `agentModel` 同樣遮蔽。
+
 MCP client 的 stdio 設定可使用：
 
 ```json
@@ -423,6 +425,8 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
   }
 }
 ```
+
+`changedFilesProvenance[].references` 會遮蔽已知格式的憑證，`path` 照原樣保存。
 
 ## `work_update_session_summary`
 
