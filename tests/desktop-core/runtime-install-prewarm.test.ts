@@ -167,7 +167,8 @@ describe("ensureBundledRuntime: ACL reader prewarm", () => {
 });
 
 describe("ensureBundledRuntime: one tier-1 spawn per install with the real reader", () => {
-  function spawner(started: Promise<void>) {
+  /** `startUp` is called at the spawn, so a timed start-up counts from there. */
+  function spawner(startUp: () => Promise<void>) {
     const sent: string[][] = [];
     const killed: boolean[] = [];
     const spawn: SpawnAclLike = () => {
@@ -175,6 +176,7 @@ describe("ensureBundledRuntime: one tier-1 spawn per install with the real reade
       const exited = new Promise<{ stdout: string }>((resolve) => {
         resolveExit = resolve;
       });
+      const started = startUp();
       const index = killed.push(false) - 1;
       return {
         exited,
@@ -197,7 +199,7 @@ describe("ensureBundledRuntime: one tier-1 spawn per install with the real reade
 
   it("spawns tier one once, hands it the existing runtime paths, runs no one-shot PowerShell, and reports the prewarm", async () => {
     const exec = vi.fn<ExecFileLike>();
-    const { spawn, sent, killed } = spawner(new Promise((resolve) => setTimeout(resolve, 30)));
+    const { spawn, sent, killed } = spawner(() => new Promise((resolve) => setTimeout(resolve, 30)));
     const result = await ensureBundledRuntime(root, bundleRoot, options(createWindowsAclReader(exec, env, spawn)));
     expect(result.status).toBe("installed");
     expect(exec).not.toHaveBeenCalled();
@@ -219,7 +221,7 @@ describe("ensureBundledRuntime: one tier-1 spawn per install with the real reade
       const ready = new Promise<void>((resolve) => {
         becomeReady = resolve;
       });
-      const { spawn } = spawner(ready);
+      const { spawn } = spawner(() => ready);
       const rename = vi.fn(async (from: string, to: string) => {
         // The process is ready 150 ms after its spawn, and the copy goes on for another 100 ms.
         vi.advanceTimersByTime(150);

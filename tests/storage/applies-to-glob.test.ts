@@ -308,16 +308,18 @@ describe("appliesTo glob matching", () => {
     };
     // #680: work, not milliseconds. The first read compiles and caches what the pair needs; after it, units do not depend on test order.
     read(`src/${"a".repeat(16)}b`);
-    // Rejected by the suffix check before any scan: the cost does not grow with the path.
+    // Rejected by the suffix check before any scan: the cost does not grow with the path. Its value holds the charges for
+    // the stored pattern under the project root, so it differs by platform with the temp directory's length.
     const rejected = [240, 480].map((length) => read(`src/${"a".repeat(length)}.ts`));
+    const base = rejected[0]!.units;
     for (const result of rejected) {
-      expect(result).toMatchObject({ knowledge: 0, units: 712, exhausted: false });
+      expect(result).toMatchObject({ knowledge: 0, units: base, exhausted: false });
     }
     expect(rejected[1]!.sql).toEqual(rejected[0]!.sql);
     // Matches, so the simulation runs to the end: 30 units per path character in each of the two reads.
     const matched = [240, 480].map((length) => ({ length, ...read(`src/${"a".repeat(length)}b`) }));
     for (const result of matched) {
-      expect(result).toMatchObject({ knowledge: 1, units: 60 * result.length + 804, exhausted: false });
+      expect(result).toMatchObject({ knowledge: 1, units: base + 60 * result.length + 92, exhausted: false });
       expect(result.examined).toBeGreaterThan(0);
       expect(result.examined).toBeLessThanOrEqual(result.units);
     }
