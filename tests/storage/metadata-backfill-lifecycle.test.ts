@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
+import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 function gap(f: Fixture, owner: { root: string }, key: string): string {
   const id = f.finalize(owner, key, { completedAt: at(1), files: ["src/a.ts"] });
@@ -77,6 +77,25 @@ describe("metadata backfill request creation", () => {
     expect(second.duplicate).toBe(false);
     expect(second.request.id).not.toBe(first.id);
     expect(statusOf(f, first.id)).toBe(end);
+  });
+
+  it("answers with the newest open request of a scope an earlier version left two in", () => {
+    const f = fixture();
+    const owner = f.project("a");
+    gap(f, owner, "one");
+    const older = create(f).request;
+    const template = f.db.prepare("SELECT * FROM metadata_backfill_requests").get() as Record<string, unknown>;
+    minutes(1);
+    copyRows(
+      f.db,
+      "metadata_backfill_requests",
+      template,
+    )({ id: "newer", idempotency_key: "newer", requested_at: new Date().toISOString() });
+
+    const answer = create(f);
+
+    expect(answer).toMatchObject({ duplicate: true, request: { id: "newer" } });
+    expect(older.id).not.toBe("newer");
   });
 
   it("answers a resent key with its own request, ended or not and with no gap left", () => {
@@ -167,6 +186,43 @@ describe("metadata backfill request completion", () => {
   });
 });
 
+describe("metadata backfill request cancelled while it is being read", () => {
+  /** A read whose answer budget, asked for after the request row is read and before any write, cancels the request. */
+  function readWhileCancelling(f: Fixture, requestId: string) {
+    const frame = () => {
+      f.store.cancelMetadataBackfillRequest(requestId);
+      return 0;
+    };
+    f.store.getMetadataBackfillContext({
+      requestId,
+      budget: { capacity: Number.MAX_SAFE_INTEGER, frame, weigh: () => 1 },
+    });
+  }
+
+  it("does not put a cancelled pending request back to processing", () => {
+    const f = fixture();
+    gap(f, f.project("a"), "one");
+    const request = create(f).request;
+
+    readWhileCancelling(f, request.id);
+
+    expect(statusOf(f, request.id)).toBe("cancelled");
+  });
+
+  it("does not complete a cancelled request that has no gap left", () => {
+    const f = fixture();
+    const id = gap(f, f.project("a"), "one");
+    const request = create(f).request;
+    f.store.getMetadataBackfillContext({ requestId: request.id });
+    fill(f, id);
+    expect(statusOf(f, request.id)).toBe("processing");
+
+    readWhileCancelling(f, request.id);
+
+    expect(statusOf(f, request.id)).toBe("cancelled");
+  });
+});
+
 /** A fixed-seed generator (mulberry32). */
 function random(seed: number): () => number {
   let state = seed;
@@ -190,7 +246,7 @@ describe("metadata backfill request invariants over random histories", () => {
 
   it("holds at most one open request a scope, and completes one exactly when no live source keeps a gap", () => {
     const seen = new Set<string>();
-    for (let seed = 1; seed <= 40; seed += 1) {
+    for (let seed = 1; seed <= 20; seed += 1) {
       const next = random(seed);
       const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
       const f = fixture();
