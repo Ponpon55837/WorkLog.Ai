@@ -62,7 +62,11 @@ function world() {
       JSON.stringify({ field: "title", previous: text }),
       "2030-01-01T00:00:00.000Z",
     );
-    hideSessionCopies(db, sessionId, literals);
+    hideSessionCopies(
+      db,
+      sessionId,
+      literals.map((literal) => ({ field: "title" as const, literal })),
+    );
     const row = db
       .prepare("SELECT details_json FROM work_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 1")
       .get(sessionId) as Any;
@@ -254,7 +258,7 @@ describe("a block that runs across items of a list is the stretch of the list's 
     // Words of the block alone are no copy of it.
     insert({ previous: "MID" });
     insert({ previous: "MID and more" });
-    hideSessionCopies(db, s.id, [block]);
+    hideSessionCopies(db, s.id, [{ field: "workSummary.nextSteps", literal: block }]);
     const last = (offset: number): unknown =>
       JSON.parse(
         (
@@ -378,11 +382,13 @@ describe("the rows of a list table are one list (the items of a block across the
         )
         .run(`old-${position}`, s.id, project, 10 + position, text, at, at),
     );
-    hideSessionCopies(db, s.id, ["<private>PART-A\nPART-MID\nPART-B</private>"]);
+    const parts = ["<private>PART-A", "PART-MID", "PART-B</private>"];
+    hideSessionCopies(db, s.id, [{ field: "workSummary.nextSteps", literal: parts.join("\n"), parts }]);
     const rows = db
       .prepare("SELECT id, text FROM outstanding_items WHERE id LIKE 'old-%' ORDER BY position")
       .all() as Any[];
-    expect(rows.map((row) => row.text)).toEqual([`x ${MARK}`, MARK, `${MARK} y`, "PART-MID"]);
+    // Each row is judged alone: history rows lie among a list in no order, so a row equal to a middle part is one.
+    expect(rows.map((row) => row.text)).toEqual([`x ${MARK}`, MARK, `${MARK} y`, MARK]);
     expect((db.prepare("SELECT text FROM outstanding_items WHERE id NOT LIKE 'old-%'").get() as Any).text).toBe(
       "live step",
     );

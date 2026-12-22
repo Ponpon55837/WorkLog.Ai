@@ -1,4 +1,4 @@
-import type { RedactionSummary, SensitiveDataKind } from "@work-intelligence/core";
+import { cutToItems, type RedactionSummary, type SensitiveDataKind } from "@work-intelligence/core";
 
 export interface RedactedText {
   value: string;
@@ -2502,22 +2502,12 @@ function walkValue<T>(
         const group = (groups += 1);
         spans = source.map((item) => [{ group, start: 0, end: item.length }]);
       } else {
-        // The selected blocks, cut to the items they cover; offsets are those of the items joined by a line break.
-        spans = source.map(() => []);
-        let offset = 0;
-        let at = 0;
-        const taken = (blocks ?? []).map((block) => ({ group: (groups += 1), start: block[0], end: block[1] }));
-        source.forEach((item, index) => {
-          while (at < taken.length && taken[at]!.end <= offset) at += 1;
-          for (let next = at; next < taken.length && taken[next]!.start < offset + item.length; next += 1) {
-            (spans![index] as AuthorizedSpan[]).push({
-              group: taken[next]!.group,
-              start: Math.max(0, taken[next]!.start - offset),
-              end: Math.min(item.length, taken[next]!.end - offset),
-            });
-          }
-          offset += item.length + 1;
-        });
+        // The selected blocks, cut to the items they cover; each block is one group across them.
+        const before = groups;
+        groups += blocks?.length ?? 0;
+        spans = cutToItems(source, blocks ?? []).map((fragments) =>
+          fragments.map(([start, end, block]) => ({ group: before + block + 1, start, end })),
+        );
       }
     }
     return {

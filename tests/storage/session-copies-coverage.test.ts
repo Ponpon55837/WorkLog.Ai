@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
 import {
   hideSessionCopies,
-  LIST_ROW_KEYS,
+  LIST_ROW_SOURCES,
   redactDatabase,
   REDACTED_TEXT_FIELDS,
   sessionRowsCondition,
@@ -30,6 +30,7 @@ const BLOCK = "<private>vault phrase tango-7741</private>";
 const OTHER = "<private>another block kilo-2218</private>";
 const TEXT = `Legacy ${BLOCK} tail ${OTHER}`;
 const TIME = "2030-01-01T00:00:00.000Z";
+const HIDDEN = [{ field: "title" as const, literal: BLOCK }];
 const SESSION_COLUMNS = ["session_id", "source_session_id"];
 const LIVE = ["title", "summary", "work_summary_json", "verification_json"];
 /** Columns of a masked table that name a Session the row does not belong to, by what they hold. */
@@ -150,14 +151,14 @@ describe("C(s): one definition of where a Session's text is copied", () => {
     // Every masked table is seeded, and every one whose rows can belong to a Session has a row of s.
     expect([...new Set(w.rows.map((row) => row.table))].sort()).toEqual(Object.keys(REDACTED_TEXT_FIELDS).sort());
     expect(w.without("tango-7741")).toEqual([]);
-    const changed = hideSessionCopies(w.db, "s-1", [BLOCK]);
+    const changed = hideSessionCopies(w.db, "s-1", HIDDEN);
     expect(w.without("tango-7741")).toEqual(w.copies("s-1"));
     expect(w.copies("s-1").length).toBeGreaterThan(30);
     expect(changed.cells).toBe(w.copies("s-1").length);
     // A copy authorises nothing new: the block the writer did not select is still text, everywhere.
     expect(w.without("kilo-2218")).toEqual([]);
     // Hidden once: a second pass finds nothing.
-    expect(hideSessionCopies(w.db, "s-1", [BLOCK])).toEqual({ rows: 0, cells: 0 });
+    expect(hideSessionCopies(w.db, "s-1", HIDDEN)).toEqual({ rows: 0, cells: 0 });
     w.db.close();
   });
 
@@ -224,16 +225,20 @@ describe("C(s): one definition of where a Session's text is copied", () => {
     expect(read).toContain("sessions.id");
   });
 
-  it("the tables read as lists are the masked tables whose rows have a position, keyed by columns the table has", () => {
+  it("every masked table whose rows have a position is read row by row for the parts of a block of its section", () => {
     const w = world();
     const ordered = Object.keys(REDACTED_TEXT_FIELDS).filter((table) =>
       (w.db.prepare(`PRAGMA table_info(${table})`).all() as Array<Any>).some((column) => column.name === "position"),
     );
     expect(ordered.length).toBeGreaterThan(0);
-    expect([...Object.keys(LIST_ROW_KEYS), ...Object.keys(NOT_A_LIST)].sort()).toEqual(ordered.sort());
-    for (const [table, keys] of Object.entries(LIST_ROW_KEYS)) {
-      const columns = (w.db.prepare(`PRAGMA table_info(${table})`).all() as Array<Any>).map((column) => column.name);
-      expect(columns, table).toEqual(expect.arrayContaining([...keys, "text"]));
+    expect([...Object.keys(LIST_ROW_SOURCES), ...Object.keys(NOT_A_LIST)].sort()).toEqual(ordered.sort());
+    for (const [table, field] of Object.entries(LIST_ROW_SOURCES)) {
+      const [row] = w.rows.filter((seeded) => seeded.table === table && seeded.session === "s-1");
+      const parts = ["<private>HEAD-PART", "TAIL-PART</private>"];
+      w.db.prepare(`UPDATE ${table} SET text = ? WHERE rowid = ?`).run("kept HEAD? <private>HEAD-PART", row!.rowid);
+      hideSessionCopies(w.db, "s-1", [{ field, literal: parts.join("\n"), parts }]);
+      const stored = w.db.prepare(`SELECT text FROM ${table} WHERE rowid = ?`).get(row!.rowid) as Any;
+      expect(stored.text, table).toBe("kept HEAD? [REDACTED:private_block]");
     }
     w.db.close();
   });

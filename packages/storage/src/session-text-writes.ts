@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  cutToItems,
   isPrivateBlock,
+  listTextOf,
   privateSelectionFieldOf,
   type PrivateSelection,
   type PrivateSelectionField,
@@ -11,7 +13,7 @@ import {
 } from "@work-intelligence/core";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import type { SelectedBlocks } from "./secret-redaction.js";
+import { redactUpdatedText, redactUpdatedValue, type SelectedBlocks } from "./secret-redaction.js";
 
 /**
  * The revision of a Session as the API carries it: the database identity (its hash, as cursors carry it) and the
@@ -179,12 +181,57 @@ export function replayVerdict(
 export const UNCONFIRMED_KEY_REASON =
   "這個 idempotencyKey 是舊版留下的紀錄，無法確認這次請求與當時是同一筆，這次沒有寫入任何內容；請改用新的 idempotencyKey。";
 
+/** A block a write hid: its field, its text there, and, when it runs across items of a list, its part in each. */
+export interface HiddenBlock {
+  field: PrivateSelectionField;
+  literal: string;
+  parts?: string[];
+}
+
+const PRIVATE_TAGS = /<\/?private>/gi;
+
 /**
- * The blocks a write hid in one field, each as the field's text held it, tags included: `text` is the field as the
- * write sent it, a text or its items joined by a line break (`listTextOf`), the text the selected ranges count in
- * (`selectedBlocks`). What `hideSessionCopies` looks for in the Session's other cells: a block of one string is that
- * string's stretch, a block across items of a list is the stretch of the joined text, line breaks and all.
+ * The blocks a write hid in one field, what `hideSessionCopies` looks for in the Session's other cells: `items` are
+ * the field as the write sent it (a text is a list of one) and `blocks` the selected ranges of their joined text. A
+ * copy was stored with the content rules applied, so each block is read from the items with those applied too: its
+ * edges are the same tags, the k-th of its item. Where a rule took a tag of an edge item, the block is read as sent.
  */
-export function hiddenBlocks(text: string, blocks: ReadonlyArray<readonly [number, number]> | undefined): string[] {
-  return (blocks ?? []).map(([start, end]) => text.slice(start, end));
+export function hiddenBlocks(
+  field: PrivateSelectionField,
+  items: readonly string[],
+  blocks: ReadonlyArray<readonly [number, number]> | undefined,
+): HiddenBlock[] {
+  if (!blocks?.length) return [];
+  // A title or a summary is stored as one text, every other field inside a document: each is read as it is stored.
+  const stored =
+    field === "title" || field === "summary"
+      ? items.map((item) => redactUpdatedText(item).value)
+      : redactUpdatedValue([...items]).value;
+  const edges: Array<{ from: number; to: number; start: number; end: number }> = [];
+  cutToItems(items, blocks).forEach((fragments, item) => {
+    for (const [start, end, block] of fragments) {
+      const edge = (edges[block] ??= { from: item, to: item, start, end });
+      edge.to = item;
+      edge.end = end;
+    }
+  });
+  return edges.map(({ from, to, start, end }) => {
+    const tags = [from, to].map((item) => ({
+      sent: [...items[item]!.matchAll(PRIVATE_TAGS)],
+      stored: [...stored[item]!.matchAll(PRIVATE_TAGS)],
+    }));
+    const kept = tags.every((tag) => tag.sent.length === tag.stored.length);
+    const source = kept ? stored : items;
+    let first = start;
+    let last = end;
+    if (kept) {
+      const [head, tail] = tags as [(typeof tags)[number], (typeof tags)[number]];
+      first = head.stored[head.sent.findIndex((tag) => tag.index === start)]!.index;
+      const closing = tail.stored[tail.sent.findIndex((tag) => tag.index + tag[0].length === end)]!;
+      last = closing.index + closing[0].length;
+    }
+    if (from === to) return { field, literal: source[from]!.slice(first, last) };
+    const parts = [source[from]!.slice(first), ...source.slice(from + 1, to), source[to]!.slice(0, last)];
+    return { field, literal: listTextOf(parts), parts };
+  });
 }

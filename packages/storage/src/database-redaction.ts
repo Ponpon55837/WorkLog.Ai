@@ -1,6 +1,12 @@
 import { existsSync } from "node:fs";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import type { RedactionSummary, SensitiveDataKind } from "@work-intelligence/core";
+import {
+  cutToItems,
+  listTextOf,
+  type PrivateSelectionField,
+  type RedactionSummary,
+  type SensitiveDataKind,
+} from "@work-intelligence/core";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
@@ -8,6 +14,7 @@ import { acquireMaintenanceLock } from "./database-initialization.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
+import type { HiddenBlock } from "./session-text-writes.js";
 import { redactJsonText, redactStoredList, redactStoredText, type CopiedBlocks } from "./secret-redaction.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
@@ -214,15 +221,15 @@ export function sessionRowsCondition(table: DataTable, columns: ReadonlySet<stri
 }
 
 /**
- * The tables whose rows are the items of a list a write stored, and the columns whose equal values make the rows of
- * one list; `position` orders it. A write reads such a list as its items joined by a line break (`listTextOf`), so a
- * copy of a block is sought in these rows the same way. A test pins the set to the masked tables with a `position`. @internal test-only (that test).
+ * The tables whose rows are the items of a list a write stored, one item to a row in `text`, and the work summary
+ * section the list is. A block hidden across items of that section is read in these rows part by part (`listAround`).
+ * A test pins the set to the masked tables with a `position`. @internal test-only (that test).
  */
-export const LIST_ROW_KEYS = {
-  session_decisions: ["session_id"],
-  outstanding_items: ["source_session_id"],
-  outstanding_cleanup_request_items: ["request_id", "source_session_id"],
-} as const satisfies { readonly [Table in DataTable]?: readonly string[] };
+export const LIST_ROW_SOURCES = {
+  session_decisions: "workSummary.decisions",
+  outstanding_items: "workSummary.nextSteps",
+  outstanding_cleanup_request_items: "workSummary.nextSteps",
+} as const satisfies { readonly [Table in DataTable]?: PrivateSelectionField };
 
 /** The tables whose rows each carry one item of a list of the Session's own work summary (nextSteps, decisions) in `text`. */
 const PROJECTION_TABLES: ReadonlySet<DataTable> = new Set(["outstanding_items", "session_decisions"]);
@@ -230,8 +237,8 @@ const PROJECTION_TABLES: ReadonlySet<DataTable> = new Set(["outstanding_items", 
 interface SessionCopyRead {
   table: DataTable;
   fields: readonly string[];
-  /** Under `LIST_ROW_KEYS`: the columns that tell the lists apart, in the order the rows are read. */
-  list?: readonly string[];
+  /** Under `LIST_ROW_SOURCES`: the section whose items the rows' `text` holds. */
+  source?: PrivateSelectionField;
   select: StatementSync;
   update: Map<string, StatementSync>;
 }
@@ -248,15 +255,14 @@ function sessionCopyReads(database: DatabaseSync): SessionCopyRead[] {
     const condition = sessionRowsCondition(table, columns);
     const fields = REDACTED_TEXT_FIELDS[table].filter((field) => columns.has(field));
     if (!condition || fields.length === 0) continue;
-    const list = (LIST_ROW_KEYS as { readonly [Table in DataTable]?: readonly string[] })[table];
+    const source = (LIST_ROW_SOURCES as { readonly [Table in DataTable]?: PrivateSelectionField })[table];
     const kind = table === "session_diagrams" && columns.has("kind") ? ", kind" : "";
-    const order = list ? ` ORDER BY ${[...list, "position", "rowid"].join(", ")}` : "";
     reads.push({
       table,
       fields,
-      ...(list ? { list } : {}),
+      ...(source ? { source } : {}),
       select: database.prepare(
-        `SELECT rowid AS __rowid__${kind}${list ? `, ${list.join(", ")}` : ""}, ${fields.join(", ")} FROM ${table} WHERE ${condition}${order}`,
+        `SELECT rowid AS __rowid__${kind}, ${fields.join(", ")} FROM ${table} WHERE ${condition}`,
       ),
       update: new Map(),
     });
@@ -297,23 +303,30 @@ export function blockStretches(text: string, literals: readonly string[]): Array
  */
 function copiedBlocksOf(literals: readonly string[], live: ReadonlySet<string>): CopiedBlocks {
   return (items) => {
-    const text = items.join("\n");
-    const apart = live.has(text) ? [] : blockStretches(text, literals);
-    const stretches: Array<Array<[number, number, number]>> = items.map(() => []);
-    let from = 0;
-    let first = 0;
-    items.forEach((item, index) => {
-      const to = from + item.length;
-      while (first < apart.length && apart[first]![1] <= from) first += 1;
-      for (let at = first; at < apart.length && apart[at]![0] < to; at += 1) {
-        const start = Math.max(apart[at]![0], from);
-        const end = Math.min(apart[at]![1], to);
-        if (start < end) stretches[index]!.push([start - from, end - from, at]);
-      }
-      from = to + 1;
-    });
-    return stretches;
+    const text = listTextOf(items);
+    return cutToItems(items, live.has(text) ? [] : blockStretches(text, literals));
   };
+}
+
+/**
+ * A list table keeps one item to a row, history among the rows in no order, so each row is read alone, as item j of a
+ * list made for it. For a block across items with parts F_a … F_b: a row equal to a middle part F_j is F_j of it; else
+ * a row starting with F_b has the parts before it and a row ending with F_a the parts after it (the longest of each:
+ * balanced tags make two such stretches nested or apart, never crossing). O(k) comparisons of a row for k blocks.
+ */
+function listAround(text: string, across: ReadonlyArray<readonly string[]>): { items: string[]; at: number } {
+  for (const parts of across) {
+    const at = parts.indexOf(text, 1);
+    if (at !== -1 && at < parts.length - 1) return { items: [...parts], at };
+  }
+  let head: readonly string[] | undefined;
+  let tail: readonly string[] | undefined;
+  for (const parts of across) {
+    if (text.startsWith(parts.at(-1)!) && parts.at(-1)!.length > (tail?.at(-1)!.length ?? 0)) tail = parts;
+    if (text.endsWith(parts[0]!) && parts[0]!.length > (head?.[0]!.length ?? 0)) head = parts;
+  }
+  const before = tail?.slice(0, -1) ?? [];
+  return { items: [...before, text, ...(head?.slice(1) ?? [])], at: before.length };
 }
 
 interface OwnFields {
@@ -355,21 +368,26 @@ function liveTexts(own: OwnFields | undefined): Set<string> {
 
 /**
  * Inside the transaction of a write that hid blocks of Session s, after the write stored its fields: hides every copy
- * of those blocks in C(s), by the same masking as the write. With `literals` the blocks as the written field held
- * them and live(s) the lists the Session's own four fields now hold, for every hidden block b:
+ * of those blocks in C(s), by the same masking as the write. With `hidden` the blocks as the written fields held them
+ * and live(s) the lists the Session's own four fields now hold, for every hidden block b:
  *
  *   ∀ (r, f) ∈ C(s), ∀ list x of r.f: x ∈ live(s) or text(b) is not in join(x)
  *
- * A copy authorises nothing new: the stretches are exactly the occurrences of the blocks the writer selected. Reads
- * the rows of s by σ in each table (prepared once per connection); writes only the cells that change.
+ * and for every b across items with parts F_a … F_b, ∀ (r, "text") ∈ C(s) in a list table of b's section, not live:
+ * r.text does not end with F_a, equal a middle F_j, or start with F_b, whatever the other rows hold.
+ *
+ * A copy authorises nothing new: the stretches are exactly the occurrences of the blocks the writer selected, or of
+ * their parts in the rows of their own section. Reads the rows of s by σ in each table (prepared once per
+ * connection); writes only the cells that change.
  */
 export function hideSessionCopies(
   database: DatabaseSync,
   sessionId: string,
-  literals: readonly string[],
+  hidden: readonly HiddenBlock[],
 ): { rows: number; cells: number } {
   const changed = { rows: 0, cells: 0 };
-  if (literals.length === 0) return changed;
+  if (hidden.length === 0) return changed;
+  const literals = hidden.map((block) => block.literal);
   // What a cell must hold to hold a copy: the opening tag a block starts with, as the write spelled it.
   const signs = [...new Set(literals.map((literal) => /^<private>/i.exec(literal)?.[0] ?? literal.split("\n")[0]!))];
   const live = liveTexts(ownFieldsOf(database, sessionId));
@@ -390,15 +408,7 @@ export function hideSessionCopies(
       const value = row[field];
       return typeof value === "string" && signs.some((sign) => value.includes(sign));
     };
-    // The rows of one list, in order: one list per run of rows with equal keys.
-    const lists: Array<Array<Record<string, unknown>>> = [];
-    if (read.list) {
-      for (const row of rows) {
-        const last = lists[lists.length - 1]?.[0];
-        if (last && read.list.every((key) => last[key] === row[key])) lists[lists.length - 1]!.push(row);
-        else lists.push([row]);
-      }
-    }
+    const across = hidden.flatMap((block) => (block.field === read.source && block.parts ? [block.parts] : []));
     // (r, text) of a projection table whose text is one the Session's own fields hold now is that field's own text: the
     // writer saw it and did not select it, so it is no copy. Any other cell (a decision's review_reason) is a copy.
     const isFieldText = (row: Record<string, unknown>, field: string): boolean =>
@@ -410,8 +420,14 @@ export function hideSessionCopies(
       cells.set(field, value);
       masked.set(row, cells);
     };
-    for (const row of read.list ? [] : rows) {
+    for (const row of rows) {
       for (const field of fields) {
+        // The list is the field "text"; any other field of a list table's rows is read alone, as in every table.
+        if (read.source && field === "text") {
+          const { items, at } = listAround(row.text as string, across);
+          if (items.length > 1 || holds(row, field)) mask(row, field, redactStoredList(items, copied)[at]!);
+          continue;
+        }
         if (!holds(row, field)) continue;
         const value = row[field] as string;
         const result =
@@ -421,23 +437,6 @@ export function hideSessionCopies(
               ? redactJsonText(value, storedShape(table, field), copied)
               : redactStoredText(value, undefined, copied);
         mask(row, field, result.value);
-      }
-    }
-    for (const list of lists) {
-      // The list is the field "text"; any other field of the rows is read alone, as above.
-      if (list.some((row) => holds(row, "text"))) {
-        const values = redactStoredList(
-          list.map((row) => row.text as string),
-          copied,
-        );
-        list.forEach((row, index) => mask(row, "text", values[index]!));
-      }
-      for (const row of list) {
-        for (const field of fields) {
-          if (field !== "text" && holds(row, field)) {
-            mask(row, field, redactStoredText(row[field] as string, undefined, copied).value);
-          }
-        }
       }
     }
     for (const [row, cells] of masked) {

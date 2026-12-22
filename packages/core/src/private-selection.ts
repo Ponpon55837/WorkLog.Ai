@@ -43,6 +43,32 @@ export function listTextOf(items: readonly string[]): string {
 }
 
 /**
+ * Each block of a list's text (`listTextOf(items)`) cut back to the items it covers. With o_j = Σ_{t<j}(len_t + 1),
+ * Fragment(i, j) = [max(s_i, o_j), min(e_i, o_j + len_j)) − o_j, kept where not empty. An item may hold line breaks, so
+ * items are told by their lengths. `blocks` are in order and apart: two pointers, O(items + blocks). Returns, per item,
+ * its fragments as `[start, end, i]`.
+ */
+export function cutToItems(
+  items: readonly string[],
+  blocks: ReadonlyArray<readonly [number, number]>,
+): Array<Array<[number, number, number]>> {
+  let from = 0;
+  let first = 0;
+  return items.map((item) => {
+    const to = from + item.length;
+    const fragments: Array<[number, number, number]> = [];
+    while (first < blocks.length && blocks[first]![1] <= from) first += 1;
+    for (let at = first; at < blocks.length && blocks[at]![0] < to; at += 1) {
+      const start = Math.max(blocks[at]![0], from);
+      const end = Math.min(blocks[at]![1], to);
+      if (start < end) fragments.push([start - from, end - from, at]);
+    }
+    from = to + 1;
+    return fragments;
+  });
+}
+
+/**
  * A stretch `[start, end)` of an editor's text, as offsets in the text of the list the editor makes
  * (`listTextOf(listItemsOfText(text))`). An edge in characters the list drops (the space around a line, an empty line)
  * moves inward to the nearest character kept. Undefined when the stretch holds no character the list keeps.

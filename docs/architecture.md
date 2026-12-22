@@ -339,6 +339,13 @@ MCP runtime identity 以根目錄版本與 MCP、core、project-policy、schema�
 
 REST JSON 寫入要求 `Content-Type: application/json`，HTTP body 與 MCP stdio payload 都限制為 1.5 MB；單次 finalize 或 metadata update 的 changed-files、provenance 與 lifecycle change 陣列最多 200 筆。所有即將讀取的既有 source、handoff 或 Git path 都會在 policy gate 後再次解析 real path，避免透過 symlink 逃離 tracked project root；metadata 中的 deleted／尚未建立路徑仍只做 lexical normalization，不會被當成檔案讀取。
 
+### 私密區塊的副本遮罩
+
+寫入時遮住使用者選取的區塊之後，同一個交易裡要把該 Session 其他儲存格的副本一起遮掉（`hideSessionCopies`）。比對用的文字是套用內容規則之後的區塊（先遮過的憑證才對得上），以整個區塊的字面值在整個 Session 的副本裡找。
+
+清單（`nextSteps`、`decisions`）在 `outstanding_items`、`outstanding_cleanup_request_items`、`session_decisions` 一項一列，歷史列夾在其中、沒有可用的順序，所以逐列判定。清單文字是各項以一個換行相連，第 j 項的起點是 o_j = Σ_{t<j}(len_t + 1)，區塊 [s_i, e_i) 落在第 j 項的片段是 [max(s_i, o_j), min(e_i, o_j + len_j)) − o_j（core 的 `cutToItems`，寫入時遮罩與副本遮罩共用）。橫跨兩項以上的區塊，在來源清單的那幾張表裡：列尾等於首段就遮列尾、整列等於中段就遮整列、列首等於末段就遮列首，不要求其他段同時存在。已接受的取捨：同一來源範圍內，與中段同字的歷史列一律遮。欄位目前仍寫著的文字不是副本。成本是每列 O(跨項區塊數) 次字串比較。
+
+
 ## Project Recording Policy
 
 1. 在 UI 的「專案」頁按「加入專案」。加入後一定是 `unregistered`。
