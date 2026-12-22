@@ -25,6 +25,8 @@ const saving = ref(false);
 const pickingFolder = ref(false);
 const error = ref("");
 const content = ref<HTMLElement | null>(null);
+/** Moves on when the dialog closes or turns to another project, so a folder picked before that is dropped. */
+let dialogSession = 0;
 
 const source = computed(() => props.project?.gitSource);
 /** Only a stored checkout is sure to be refused; what the folder is now, the server answers when asked. */
@@ -74,9 +76,10 @@ async function useFolder(): Promise<void> {
 async function pickFolder(): Promise<void> {
   await keepingFocus(async () => {
     pickingFolder.value = true;
+    const session = dialogSession;
     try {
       const selection = await projectsStore.pickProjectFolder();
-      if (selection) folder.value = selection.path;
+      if (selection && session === dialogSession) folder.value = selection.path;
     } finally {
       pickingFolder.value = false;
     }
@@ -86,6 +89,7 @@ async function pickFolder(): Promise<void> {
 watch(
   () => props.project?.id,
   () => {
+    dialogSession += 1;
     folder.value = "";
     error.value = "";
   },

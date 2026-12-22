@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
 import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 
@@ -81,6 +81,27 @@ async function openGitSource(page: Page, name: string): Promise<{ button: Locato
 async function useFolder(dialog: Locator, path: string): Promise<void> {
   await dialog.getByRole("textbox").fill(path);
   await dialog.getByRole("button", { name: tt("projects.gitUseFolder") }).click();
+}
+
+/** Holds every matching request until `release`, so a test can act while the page waits for the answer. */
+async function hold(
+  page: Page,
+  url: string,
+  answer: (route: Route) => Promise<void> = (route) => route.continue(),
+): Promise<() => void> {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(url, async (route) => {
+    await released;
+    await answer(route);
+  });
+  return release;
+}
+
+const pickedFolder = { outcome: "folder_picked", path: "/picked/folder", name: "folder" };
+
+async function holdFolderPicker(page: Page): Promise<() => void> {
+  return hold(page, "**/api/system/pick-folder", (route) => route.fulfill({ json: pickedFolder }));
 }
 
 async function expectNoSidewaysScroll(page: Page): Promise<void> {
@@ -181,5 +202,58 @@ test("an untracked plain folder is not read, and following it is refused", async
   await expect(dialog).toContainText(tt("format.followRequiresOwnCheckout"));
   await expect(follow).not.toBeChecked();
   await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("a folder picked for a dialog that was closed is not written into the next one", async ({ page }) => {
+  const release = await holdFolderPicker(page);
+  await page.goto("/projects");
+  const { dialog } = await openGitSource(page, names.own);
+  const choose = dialog.getByRole("button", { name: tt("projects.chooseFolder") });
+  await choose.click();
+  await dialog.getByRole("button", { name: tt("common.close"), exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await openGitSource(page, names.subfolder);
+
+  release();
+
+  await expect(choose).toBeEnabled();
+  await expect(dialog.getByRole("textbox")).toHaveValue("");
+});
+
+test("a folder picked before the add project dialog closed is dropped", async ({ page }) => {
+  const release = await holdFolderPicker(page);
+  await page.goto("/projects");
+  const add = page.getByRole("button", { name: tt("common.addProject") }).first();
+  await add.click();
+  const dialog = page.getByRole("dialog", { name: tt("common.addProject") });
+  const choose = dialog.getByRole("button", { name: tt("projects.chooseFolder") });
+  await choose.click();
+  await dialog.getByRole("button", { name: tt("common.cancel") }).click();
+  await expect(dialog).toBeHidden();
+  await add.click();
+
+  release();
+
+  await expect(choose).toBeEnabled();
+  await expect(dialog.getByRole("textbox").nth(1)).toHaveValue("");
+});
+
+test("a project removed while its dialog is open does not reopen it when it comes back", async ({ page }) => {
+  await page.goto("/projects");
+  const { dialog } = await openGitSource(page, names.own);
+  let removed = true;
+  await page.route("**/api/projects", async (route) => {
+    const response = await route.fetch();
+    const list = (await response.json()) as { name: string }[];
+    await route.fulfill({ response, json: removed ? list.filter((item) => item.name !== names.own) : list });
+  });
+
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(dialog).toBeHidden();
+  removed = false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+  await expect(await rowOf(page, names.own)).toBeVisible();
   await expect(dialog).toBeHidden();
 });

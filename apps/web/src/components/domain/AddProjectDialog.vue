@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { FolderOpen } from "lucide-vue-next";
 import UiButton from "../ui/UiButton.vue";
@@ -18,6 +18,8 @@ const { addProject, pickProjectFolder } = projectsStore;
 const projectName = ref("");
 const projectRoot = ref("");
 const pickingFolder = ref(false);
+/** Moves on when the dialog closes, so a folder picked before that is dropped. */
+let dialogSession = 0;
 
 async function submit(): Promise<void> {
   if (await addProject({ name: projectName.value, rootPath: projectRoot.value })) {
@@ -29,9 +31,10 @@ async function submit(): Promise<void> {
 
 async function pickFolder(): Promise<void> {
   pickingFolder.value = true;
+  const session = dialogSession;
   try {
     const selection = await pickProjectFolder();
-    if (selection) {
+    if (selection && session === dialogSession) {
       projectRoot.value = selection.path;
       if (!projectName.value.trim()) {
         projectName.value = selection.name;
@@ -41,6 +44,8 @@ async function pickFolder(): Promise<void> {
     pickingFolder.value = false;
   }
 }
+
+watch(open, () => (dialogSession += 1));
 </script>
 
 <template>

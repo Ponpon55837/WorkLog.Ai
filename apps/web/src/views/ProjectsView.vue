@@ -163,6 +163,10 @@ function clearProjectDeletionNotice(): void {
   projectDeletionNotice.value = null;
 }
 
+// A project that left the list takes its dialog with it; the same id coming back must not reopen it.
+watch(gitSourceTarget, (target) => {
+  if (!target) gitSourceTargetId.value = null;
+});
 watch(tab, clearImportResult);
 watch(metadataBackfillActive, metadataBackfillStore.setMetadataBackfillActive, { immediate: true });
 watch(() => tab.value === "deletion-audit", setProjectDeletionAuditsActive, { immediate: true });
