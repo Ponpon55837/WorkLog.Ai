@@ -71,11 +71,15 @@ export const useMetadataBackfillStore = defineStore("metadata-backfill", () => {
   const createRequestMutation = useMutation({
     mutation: (projectId?: string): Promise<CreateMetadataBackfillRequestResult> =>
       useApi().client.createMetadataBackfillRequest(projectId),
-    onSuccess: (result) => {
+    onSuccess: (result, scope) => {
+      // A response that arrives after the user changed projects says nothing about the one on screen.
+      const onScreen = (scope ?? "") === projectId.value;
       if (result.outcome === "metadata_backfill_request") {
+        // Show the request the server answered with: the scope's open one may be older than its newest ended one.
+        if (onScreen) requestId.value = result.request.id;
         setRequestQueryData([result.request]);
         void invalidateRequestQueries().catch(() => undefined);
-      } else if (result.outcome === "metadata_backfill_not_needed") {
+      } else if (result.outcome === "metadata_backfill_not_needed" && onScreen) {
         setRequestQueryData([]);
       }
     },
