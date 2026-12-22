@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import type { DashboardSummary, ProjectRecord, ProjectStatus } from "@work-intelligence/core";
+import type { DashboardSummary, ProjectListRecord, ProjectRecord, ProjectStatus } from "@work-intelligence/core";
 import type { ProjectGitSourceChange } from "../api/projects";
 import { errorMessage } from "../utils/format";
 import { statusLabels } from "../utils/labels";
@@ -63,10 +63,11 @@ export const useProjectsStore = defineStore("projects", () => {
       : null,
   );
 
+  // A failed reload belongs to the views that read it: rejecting here would report a saved write as failed.
   const addProjectMutation = useMutation({
     mutation: (input: ProjectInput) => useApi().client.createProject(input),
     onSuccess: async () => {
-      await Promise.all([
+      await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
         queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
@@ -77,7 +78,7 @@ export const useProjectsStore = defineStore("projects", () => {
     mutation: ({ projectId, status }: { projectId: string; status: ProjectStatus }) =>
       useApi().client.updateProject(projectId, { status }),
     onSuccess: async () => {
-      await Promise.all([
+      await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
         queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
@@ -93,7 +94,7 @@ export const useProjectsStore = defineStore("projects", () => {
     mutation: ({ projectId, repositoryUrl }: { projectId: string; repositoryUrl: string | null }) =>
       useApi().client.updateProject(projectId, { repositoryUrl }),
     onSuccess: async () => {
-      await Promise.all([
+      await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
         queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
@@ -111,7 +112,7 @@ export const useProjectsStore = defineStore("projects", () => {
       confirmedTrackedScope: boolean;
     }) => useApi().client.updateProjectLocation(projectId, { rootPath, confirmedTrackedScope }),
     onSuccess: async () => {
-      await Promise.all([
+      await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
         queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
@@ -124,15 +125,24 @@ export const useProjectsStore = defineStore("projects", () => {
   const updateProjectGitSourceMutation = useMutation({
     mutation: ({ projectId, change }: { projectId: string; change: ProjectGitSourceChange }) =>
       useApi().client.updateProjectGitSource(projectId, change),
-    onSuccess: async () => {
-      await queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true });
+    onSuccess: async (updated) => {
+      const key = queryKeys.projects.list;
+      const [reload] = await Promise.allSettled([queryCache.invalidateQueries({ key, exact: true })]);
+      // A reload that did not arrive leaves the old row, so the answer (which lacks list-only fields) is laid over it.
+      const list = queryCache.getQueryData<ProjectListRecord[]>(key);
+      if (reload.status === "rejected" && list) {
+        queryCache.setQueryData(
+          key,
+          list.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+        );
+      }
     },
   });
   const deleteProjectMutation = useMutation({
     mutation: ({ projectId, confirmationName }: { projectId: string; confirmationName: string }) =>
       useApi().client.deleteProject(projectId, confirmationName),
     onSuccess: async () => {
-      await Promise.all([
+      await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
         queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.projects.deletionAudits, exact: true }),
