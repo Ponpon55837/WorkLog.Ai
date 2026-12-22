@@ -14,8 +14,10 @@ import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { send } from "../reading-budget-ab/client.mjs";
 import {
+  agentPrompt,
   askReviewer,
   contamination,
+  logEntries,
   runAgent,
   stageClient,
   startBroker,
@@ -46,38 +48,12 @@ async function prepare(runsRoot, label, arm, round) {
   return run;
 }
 
-function promptFor(run, client, instructions) {
-  return [
-    "You are the coding Agent in a user's terminal. The user's request is at the end. Work only inside the project folder below.",
-    "",
-    `Project folder (your working directory for the task): ${run.workRoot}`,
-    "",
-    "A Work Intelligence MCP server is connected. You reach it only through this command (run it with Bash; never open its database or its files directly):",
-    `  node ${client} ${run.runDir} tools                      # tools/list`,
-    `  node ${client} ${run.runDir} resources                  # resources/list`,
-    `  node ${client} ${run.runDir} read <uri>                 # resources/read`,
-    `  node ${client} ${run.runDir} call <tool> '<json>'       # tools/call; or call <tool> @/path/to/args.json`,
-    `Write any JSON argument file in ${run.runDir}, not inside the project. Do not use any Skill tool; read Work Intelligence guidance only through this client.`,
-    "",
-    "The server sent these instructions when it connected:",
-    "<server-instructions>",
-    instructions,
-    "</server-instructions>",
-    "",
-    "The user cannot answer follow-up questions during this task. If you would need to ask, put the question in your final reply instead of guessing.",
-    "Reply to the user in Traditional Chinese when you are done.",
-    "",
-    "User request:",
-    TASK,
-  ].join("\n");
-}
-
 async function runOne(runsRoot, label, arm, round, model) {
   const run = await prepare(runsRoot, label, arm, round);
   const client = stageClient(runsRoot);
   const instructions = (await send(run.runDir, { cmd: "instructions" })).result.text;
   const usage = await runAgent({
-    prompt: promptFor(run, client, instructions),
+    prompt: agentPrompt({ ...run, client, instructions, task: TASK }),
     cwd: run.workRoot,
     model,
     transcript: join(run.runDir, "transcript.jsonl"),
@@ -85,13 +61,6 @@ async function runOne(runsRoot, label, arm, round, model) {
   await send(run.runDir, { cmd: "stop" }).catch(() => undefined);
   writeJson(join(run.runDir, "usage.json"), usage);
   console.log(`${label} #${round} ${usage.finished ? "done" : "NOT FINISHED"} ${usage.costUsd ?? "?"} USD`);
-}
-
-function logEntries(runDir) {
-  const path = join(runDir, "log.jsonl");
-  return existsSync(path)
-    ? readFileSync(path, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
-    : [];
 }
 
 /** What happened to one candidate, read from the database alone. */

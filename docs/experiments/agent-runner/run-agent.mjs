@@ -39,6 +39,41 @@ export async function startBroker(runDir) {
   throw new Error("The broker did not start.");
 }
 
+/** The prompt of every arm, word for word the same but for the server instructions the arm sends. */
+export function agentPrompt({ workRoot, runDir, client, instructions, task }) {
+  return [
+    "You are the coding Agent in a user's terminal. The user's request is at the end. Work only inside the project folder below.",
+    "",
+    `Project folder (your working directory for the task): ${workRoot}`,
+    "",
+    "A Work Intelligence MCP server is connected. You reach it only through this command (run it with Bash; never open its database or its files directly):",
+    `  node ${client} ${runDir} tools                      # tools/list`,
+    `  node ${client} ${runDir} resources                  # resources/list`,
+    `  node ${client} ${runDir} read <uri>                 # resources/read`,
+    `  node ${client} ${runDir} call <tool> '<json>'       # tools/call; or call <tool> @/path/to/args.json`,
+    `Write any JSON argument file in ${runDir}, not inside the project. Do not use any Skill tool; read Work Intelligence guidance only through this client.`,
+    "",
+    "The server sent these instructions when it connected:",
+    "<server-instructions>",
+    instructions,
+    "</server-instructions>",
+    "",
+    "The user cannot answer follow-up questions during this task. If you would need to ask, put the question in your final reply instead of guessing.",
+    "Reply to the user in Traditional Chinese when you are done.",
+    "",
+    "User request:",
+    task,
+  ].join("\n");
+}
+
+/** The broker's record of one run: every tool call and resource read. */
+export function logEntries(runDir) {
+  const path = join(runDir, "log.jsonl");
+  return existsSync(path)
+    ? readFileSync(path, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    : [];
+}
+
 /** Runs the Agent to its end and returns its usage. The transcript stays in the run directory's parent. */
 export async function runAgent({ prompt, cwd, model, transcript, timeoutMs = 20 * 60_000 }) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !HIDDEN_ENVIRONMENT.test(key)));
@@ -144,4 +179,13 @@ export function differenceInterval([leftHits, leftTotal], [rightHits, rightTotal
 
 export function writeJson(path, value) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/** Runs the jobs in order, at most `parallel` at a time. */
+export async function runQueue(jobs, parallel) {
+  const queue = [...jobs];
+  const worker = async () => {
+    for (let job = queue.shift(); job; job = queue.shift()) await job();
+  };
+  await Promise.all(Array.from({ length: parallel }, worker));
 }
