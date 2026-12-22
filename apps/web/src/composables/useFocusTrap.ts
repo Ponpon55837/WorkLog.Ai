@@ -9,11 +9,12 @@ const focusableSelector = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
-type Trap = { element: HTMLElement; onKeydown: (event: KeyboardEvent) => void; modal: boolean };
+/** `outside`: also takes keys whose target is not in the layer on top. A layer without an element contains no target. */
+type KeyLayer = { element?: HTMLElement; onKeydown: (event: KeyboardEvent) => void; outside: boolean };
 
 let scrollLocks = 0;
-/** Open traps, the latest last: it covers the others, so only it answers keys. */
-const traps: Trap[] = [];
+/** Open layers, the latest last: it covers the others. */
+const layers: KeyLayer[] = [];
 
 function lockScroll(lock: boolean): void {
   scrollLocks = Math.max(0, scrollLocks + (lock ? 1 : -1));
@@ -21,24 +22,24 @@ function lockScroll(lock: boolean): void {
 }
 
 /**
- * Listens on the document because a control that is disabled or removed while focused drops focus to the body, outside
- * every container. Those keys belong to the topmost modal; a non-modal panel only ever takes keys from inside it.
+ * Listens on the document because focus can leave every layer, and hands each key to one layer: the top one if it
+ * holds the target, else the latest `outside` one, so one Esc closes at most one layer.
  */
 function dispatchKeydown(event: KeyboardEvent): void {
-  const top = traps.at(-1);
-  const trap = top?.element.contains(event.target as Node)
-    ? top
-    : event.target === document.body
-      ? [...traps].reverse().find((item) => item.modal)
-      : undefined;
-  trap?.onKeydown(event);
+  const top = layers.at(-1);
+  const layer = top?.element?.contains(event.target as Node) ? top : [...layers].reverse().find((item) => item.outside);
+  layer?.onKeydown(event);
 }
 
-function removeTrap(trap: Trap | null): void {
-  const index = trap ? traps.indexOf(trap) : -1;
+function pushKeyLayer(layer: KeyLayer): void {
+  if (layers.push(layer) === 1) document.addEventListener("keydown", dispatchKeydown);
+}
+
+function removeKeyLayer(layer: KeyLayer | null): void {
+  const index = layer ? layers.indexOf(layer) : -1;
   if (index < 0) return;
-  traps.splice(index, 1);
-  if (traps.length === 0) document.removeEventListener("keydown", dispatchKeydown);
+  layers.splice(index, 1);
+  if (layers.length === 0) document.removeEventListener("keydown", dispatchKeydown);
 }
 
 export function useFocusTrap(
@@ -48,7 +49,7 @@ export function useFocusTrap(
 ): void {
   let previousFocus: HTMLElement | null = null;
   let locked = false;
-  let trap: Trap | null = null;
+  let trap: KeyLayer | null = null;
 
   function focusables(): HTMLElement[] {
     return Array.from(container.value?.querySelectorAll<HTMLElement>(focusableSelector) ?? []).filter(
@@ -99,15 +100,15 @@ export function useFocusTrap(
     const element = container.value;
     // Closed again before it rendered: there is nothing to trap.
     if (!active.value || !element) return;
-    removeTrap(trap);
-    trap = { element, onKeydown: handleKeydown, modal: options.trapTab !== false };
-    if (traps.push(trap) === 1) document.addEventListener("keydown", dispatchKeydown);
+    removeKeyLayer(trap);
+    trap = { element, onKeydown: handleKeydown, outside: options.trapTab !== false };
+    pushKeyLayer(trap);
     const autofocus = element.querySelector<HTMLElement>("[autofocus]");
     (autofocus ?? focusables()[0] ?? element).focus();
   }
 
   function deactivate(): void {
-    removeTrap(trap);
+    removeKeyLayer(trap);
     trap = null;
     setLocked(false);
     if (previousFocus?.isConnected) {

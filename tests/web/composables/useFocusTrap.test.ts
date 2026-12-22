@@ -1,4 +1,4 @@
-import { effectScope, nextTick, ref, shallowRef } from "vue";
+import { effectScope, nextTick, ref, shallowRef, watch } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFocusTrap } from "../../../apps/web/src/composables/useFocusTrap.js";
 
@@ -10,6 +10,9 @@ class FakeElement {
   readonly button = { getClientRects: () => [{}], focus: vi.fn() };
   contains(node: unknown): boolean {
     return node === this || node === this.child;
+  }
+  matches(): boolean {
+    return false;
   }
   querySelector(): null {
     return null;
@@ -97,6 +100,62 @@ describe("useFocusTrap keys", () => {
     expect([dialog.onEscape.mock.calls.length, panel.onEscape.mock.calls.length]).toEqual([1, 0]);
     await panel.close();
     await dialog.close();
+  });
+
+  it("gives a key from a lower layer or from elsewhere on the page to the topmost modal", async () => {
+    const lower = await open(true);
+    const upper = await open(true);
+
+    escape(lower.element.child);
+    expect([lower.onEscape.mock.calls.length, upper.onEscape.mock.calls.length]).toEqual([0, 1]);
+    escape({});
+    expect([lower.onEscape.mock.calls.length, upper.onEscape.mock.calls.length]).toEqual([0, 2]);
+    await upper.close();
+    await lower.close();
+  });
+
+  it("keeps Shift+Tab inside while the dialog itself holds focus", async () => {
+    const dialog = await open(true);
+    Object.assign(document, { activeElement: dialog.element });
+    dialog.element.button.focus.mockClear();
+
+    listener?.({ key: "Tab", target: dialog.element, shiftKey: true, preventDefault: () => undefined });
+
+    expect(dialog.element.button.focus).toHaveBeenCalledTimes(1);
+    await dialog.close();
+  });
+
+  it("adds no layer for a trap a post-flush watcher closed again in the same update", async () => {
+    const active = ref(false);
+    const onEscape = vi.fn();
+    effectScope().run(() => {
+      useFocusTrap(shallowRef(new FakeElement() as unknown as HTMLElement), active, { onEscape });
+      watch(active, () => (active.value = false), { flush: "post" });
+    });
+
+    active.value = true;
+    await nextTick();
+    await nextTick();
+
+    expect(listener).toBeUndefined();
+  });
+
+  it("keeps one layer for a trap closed and reopened before its first activation finished", async () => {
+    const active = ref(false);
+    let flips = 0;
+    effectScope().run(() => {
+      useFocusTrap(shallowRef(new FakeElement() as unknown as HTMLElement), active, { onEscape: vi.fn() });
+      watch(active, (value) => flips++ < 2 && (active.value = !value), { flush: "post" });
+    });
+
+    active.value = true;
+    await nextTick();
+    await nextTick();
+    expect([flips > 1, active.value]).toEqual([true, true]);
+    active.value = false;
+    await nextTick();
+
+    expect(listener).toBeUndefined();
   });
 
   it("moves Tab back in while a control disabled a moment ago still holds focus", async () => {

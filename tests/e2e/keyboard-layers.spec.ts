@@ -1,0 +1,72 @@
+// #706: a key belongs to one layer, the one on top, even when focus has moved into a layer under it.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { tt } from "./helpers/i18n.js";
+
+// Every name carries a run tag: browser projects and in-place retries share one server database.
+const tag = `keys${Date.now().toString(36)}`;
+const titles = [`Key layer first ${tag}`, `Key layer second ${tag}`] as const;
+let root = "";
+
+async function finalize(request: APIRequestContext, title: string): Promise<void> {
+  const saved = await request.post("/api/work/finalize", {
+    data: {
+      projectRoot: root,
+      idempotencyKey: title,
+      title,
+      summary: "Fictional session.",
+      changedFiles: ["src/a.ts"],
+      verification: { status: "passed" },
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+    },
+  });
+  expect(saved.ok()).toBeTruthy();
+}
+
+test.beforeAll(async ({ request }) => {
+  root = mkdtempSync(join(tmpdir(), "key-layers-"));
+  const created = await request.post("/api/projects", { data: { name: `Key layers ${tag}`, rootPath: root } });
+  const { id } = (await created.json()) as { id: string };
+  expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBeTruthy();
+  for (const title of titles) await finalize(request, title);
+});
+
+test.afterAll(() => {
+  if (root) rmSync(root, { recursive: true, force: true });
+});
+
+/** Opens the void dialog over one Session, leaves its field, and lets `j` swap the panel underneath and take focus. */
+async function moveFocusUnderDialog(page: Page): Promise<{ panel: Locator; dialog: Locator }> {
+  await page.goto(`/sessions?q=${tag}`);
+  const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+  await page.getByTestId("session-row").getByRole("button", { name: titles[1] }).click();
+  await expect(panel.getByRole("heading", { level: 2, name: titles[1] })).toBeVisible();
+  await panel.getByRole("button", { name: tt("session.voidSession") }).click();
+  const dialog = page.getByRole("dialog", { name: tt("session.voidSession") });
+  await expect(dialog.getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: tt("common.cancel") })).toBeFocused();
+  await page.keyboard.press("j");
+  await expect(panel.getByRole("heading", { level: 2, name: titles[0] })).toBeVisible();
+  await expect(panel).toBeFocused();
+  return { panel, dialog };
+}
+
+test("@cross-browser Esc reaches the dialog after focus moved into the panel under it", async ({ page }) => {
+  const { panel, dialog } = await moveFocusUnderDialog(page);
+
+  await page.keyboard.press("Escape");
+
+  await expect(dialog).toBeHidden();
+  await expect(panel).toBeVisible();
+});
+
+test("@cross-browser Tab goes back to the dialog after focus moved into the panel under it", async ({ page }) => {
+  const { dialog } = await moveFocusUnderDialog(page);
+
+  await page.keyboard.press("Tab");
+
+  expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+});
