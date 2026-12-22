@@ -71,7 +71,7 @@ async function unsupportedNodeRefusal(root) {
   }
 }
 
-export async function ensureDashboard({ root = repositoryRoot, environment = process.env, timeoutMs = 20_000 } = {}) {
+async function ensureDashboard({ root = repositoryRoot, environment = process.env, timeoutMs = 20_000 } = {}) {
   const port = dashboardPort(environment);
   const url = `http://127.0.0.1:${port}`;
   if (await isHealthy(port)) return { url, started: false };
