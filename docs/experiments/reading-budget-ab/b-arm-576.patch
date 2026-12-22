@@ -1,0 +1,7 @@
+--- a/apps/mcp/src/contracts.ts
++++ b/apps/mcp/src/contracts.ts
+@@ -4,3 +4,3 @@ export const serverInstructions = [
+   "MCP tools/list exposes work_read, work_write_idempotent, work_write_additive, and work_write_overwrite. Pass an operation id and arguments object; work-intelligence://agent/tool-contracts is the operation index, and before an operation's first call read its schema and behavior at work-intelligence://agent/tool-contracts/<operation>. Unknown argument keys are rejected.",
+-  "Your first action in a project, before any git command, directory listing, search, or file read there, is work_read operation work_get_context with projectRoot, once: its tracked field confirms tracking, so skip work_get_project_status. If tracked is not true, stop: inspect nothing in that folder, not even to verify what the user said.",
++  "Your first action in a project, before any git command, directory listing, search, or file read there, is work_read operation work_get_context with projectRoot, once: its tracked field confirms tracking, so skip work_get_project_status. When the user has already given a clear task, pass it as task in that first call, with any paths the user named as paths. If tracked is not true, stop: inspect nothing in that folder, not even to verify what the user said.",
+   "Read a past Session with work_get_session view handoff unless you need raw file provenance or events. Finalize with work_write_idempotent operation work_finalize_session only after work is complete; route every other write through the dispatcher in its contract.",
