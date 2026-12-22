@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkText,
   lastRunText,
+  maintenanceFailureText,
   maintenanceMessages,
   modeLabels,
 } from "../../packages/desktop-core/src/shell/maintenance-i18n.js";
@@ -33,5 +34,17 @@ describe("maintenance texts", () => {
     expect(modeLabels(en, "maintain", true)).toBe(en.maintaining);
     expect(modeLabels(en, "check", false)).toBe(en.check);
     expect(modeLabels(en, "check", true)).toBe(en.checking);
+  });
+
+  it("tells a database that needs an update to be updated first, without claiming a change", () => {
+    for (const [locale, messages] of [
+      ["zh-TW", zh],
+      ["en", en],
+    ] as const) {
+      const result = { ok: false, mode: "maintain", reason: "needs-migration" } as const;
+      const text = maintenanceFailureText(messages, locale, { ...result, dataIntact: true, backendRunning: true });
+      expect(text).toBe(messages.needsMigration);
+      expect(text).not.toContain(messages.invalid);
+    }
   });
 });

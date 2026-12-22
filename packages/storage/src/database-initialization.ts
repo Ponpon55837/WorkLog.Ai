@@ -347,7 +347,7 @@ interface MigrationState {
   migrationPending: boolean;
 }
 
-function readMigrationState(db: DatabaseSync): MigrationState {
+export function readMigrationState(db: DatabaseSync): MigrationState {
   const isFreshDatabase = !hasUserTables(db);
   const nextMigrationVersion = getNextPendingSchemaMigrationVersion(db);
   const legacyMigrationPending = hasPendingLegacyMigration(db) || nonCanonicalProjectRoots(db).length > 0;

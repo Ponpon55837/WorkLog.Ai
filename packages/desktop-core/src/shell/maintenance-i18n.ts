@@ -31,6 +31,7 @@ export interface MaintenanceMessages {
   readonly integrityFailed: string;
   readonly backupFailed: string;
   readonly needsRecovery: string;
+  readonly needsMigration: string;
   readonly failed: string;
   /** Why storage stopped on the database in use, by its code; whether anything changed is not part of it. */
   readonly stopped: Readonly<Record<DatabaseInitializationErrorCode, string>>;
@@ -79,6 +80,8 @@ const zhTW: MaintenanceMessages = {
   backupFailed: "整理前的備份失敗，所以整理沒有開始。請確認備份資料夾可以寫入且空間足夠。原本的資料庫沒有任何變更。",
   needsRecovery:
     "資料庫旁有一筆沒有完成的變更，整理和檢查都要等它處理完才能進行，App 沒有寫入任何東西。請先照「資料庫」卡片的說明處理它，或從備份還原。",
+  needsMigration:
+    "資料庫還沒有更新到目前版本，整理不會替你更新，也沒有變更任何資料或建立備份。請先完成資料庫更新，再整理。",
   failed: "整理沒有完成，原因不明。整理前的備份仍保留在備份資料夾。",
   stopped: {
     DATABASE_SCHEMA_VERSION_TOO_NEW: "資料庫來自較新版本的 Work Intelligence，這個版本不能整理它。請先更新 App。",
@@ -146,6 +149,8 @@ const en: MaintenanceMessages = {
     "The backup before maintenance failed, so maintenance did not start. Make sure the backup folder is writable and has space. The original database was not changed.",
   needsRecovery:
     "An unfinished change is beside the database. Maintenance and the integrity check wait until it is dealt with, and the App has written nothing. Deal with it as the Database card describes first, or restore from a backup.",
+  needsMigration:
+    "The database has not been updated to the current version yet. Maintenance does not update it, so nothing was changed and no backup was made. Update the database first, then maintain it.",
   failed:
     "Maintenance did not finish and the cause is unknown. The backup made before it is still in the backup folder.",
   stopped: {
@@ -259,6 +264,8 @@ function reasonText(messages: MaintenanceMessages, reason: Exclude<MaintenanceFa
       return messages.backupFailed;
     case "needs-recovery":
       return messages.needsRecovery;
+    case "needs-migration":
+      return messages.needsMigration;
     case "start-failed":
       return messages.startFailed;
     case "outcome-unknown":

@@ -313,6 +313,7 @@ const maintainResultSchema = z.discriminatedUnion("status", [
       "integrity-failed",
       "backup-failed",
       "needs-recovery",
+      "needs-migration",
       "failed",
     ]),
   }),

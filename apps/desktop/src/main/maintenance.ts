@@ -69,6 +69,7 @@ const FAILURE_OF_STATUS: Record<
   "integrity-failed": "integrity-failed",
   "backup-failed": "backup-failed",
   "needs-recovery": "needs-recovery",
+  "needs-migration": "needs-migration",
   failed: "failed",
 };
 

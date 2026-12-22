@@ -33,6 +33,7 @@ const MAINTENANCE_ERROR_STATUS = {
   DATABASE_MISSING: "missing",
   DATABASE_IN_USE: "in-use",
   DATABASE_INVALID: "invalid",
+  DATABASE_NEEDS_MIGRATION: "needs-migration",
   DATABASE_INTEGRITY_FAILED: "integrity-failed",
   DATABASE_BACKUP_FAILED: "backup-failed",
   DATABASE_MAINTENANCE_FAILED: "failed",
@@ -62,6 +63,8 @@ export async function maintainForApp(request: {
   try {
     const result = maintainDatabase({
       databasePath: request.databasePath,
+      // The App upgrades a database in use only through the update the user approves.
+      currentVersionOnly: true,
       ...(request.backupDirectory ? { backup: { directory: request.backupDirectory } } : {}),
     });
     const after = fileBytes(request.databasePath);

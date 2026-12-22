@@ -30,6 +30,7 @@ export const MAINTENANCE_FAILURE_REASONS = [
   "integrity-failed",
   "backup-failed",
   "needs-recovery",
+  "needs-migration",
   "start-failed",
   "outcome-unknown",
   "failed",
