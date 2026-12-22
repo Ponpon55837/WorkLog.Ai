@@ -15,7 +15,7 @@ import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
 import type { HiddenBlock } from "./session-text-writes.js";
-import { redactJsonText, redactStoredList, redactStoredText, type CopiedBlocks } from "./secret-redaction.js";
+import { ONE_MARKER, redactJsonText, redactStoredText, type CopiedBlocks } from "./secret-redaction.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
@@ -222,7 +222,7 @@ export function sessionRowsCondition(table: DataTable, columns: ReadonlySet<stri
 
 /**
  * The tables whose rows are the items of a list a write stored, one item to a row in `text`, and the work summary
- * section the list is. A block hidden across items of that section is read in these rows part by part (`listAround`).
+ * section the list is. A block hidden across items of that section is sought in these rows part by part (`rowStretches`).
  * A test pins the set to the masked tables with a `position`. @internal test-only (that test).
  */
 export const LIST_ROW_SOURCES = {
@@ -230,9 +230,6 @@ export const LIST_ROW_SOURCES = {
   outstanding_items: "workSummary.nextSteps",
   outstanding_cleanup_request_items: "workSummary.nextSteps",
 } as const satisfies { readonly [Table in DataTable]?: PrivateSelectionField };
-
-/** The tables whose rows each carry one item of a list of the Session's own work summary (nextSteps, decisions) in `text`. */
-const PROJECTION_TABLES: ReadonlySet<DataTable> = new Set(["outstanding_items", "session_decisions"]);
 
 interface SessionCopyRead {
   table: DataTable;
@@ -273,24 +270,36 @@ function sessionCopyReads(database: DatabaseSync): SessionCopyRead[] {
 
 const HIDDEN_BLOCK_MARKER = "[REDACTED:private_block]";
 
-/**
- * The blocks `literals` stand for found in `text`: leftmost-longest, not overlapping. Tags pair as brackets, so two
- * blocks of one text lie apart or one inside the other, and the longest at each place is the one that holds the other:
- * the set of stretches is the same whichever order the literals are tried in. Every occurrence of every literal is
- * sought by `indexOf` (O(k·n) for k literals in n characters, in practice a few), then one pass over them in order.
- * @internal test-only (its unit tests; the product calls it through `hideSessionCopies`).
- */
-export function blockStretches(text: string, literals: readonly string[]): Array<[number, number]> {
+/** Overlapping ranges become one; ranges that only touch stay apart. Sorted in place: O(m log m) for m ranges. */
+function unionOf(ranges: Array<[number, number]>): Array<[number, number]> {
+  ranges.sort((left, right) => left[0] - right[0]);
+  const union: Array<[number, number]> = [];
+  for (const [start, end] of ranges) {
+    const last = union[union.length - 1];
+    if (last && start < last[1]) last[1] = Math.max(last[1], end);
+    else union.push([start, end]);
+  }
+  return union;
+}
+
+/** Every occurrence of every literal, sought by `indexOf`: O(k·n) for k literals in n characters, in practice a few. */
+function occurrencesOf(text: string, literals: readonly string[]): Array<[number, number]> {
   const found: Array<[number, number]> = [];
   for (const literal of literals) {
     for (let at = text.indexOf(literal); at !== -1; at = text.indexOf(literal, at + 1)) {
       found.push([at, at + literal.length]);
     }
   }
-  found.sort((left, right) => left[0] - right[0] || right[1] - left[1]);
-  const apart: Array<[number, number]> = [];
-  for (const stretch of found) if (apart.length === 0 || stretch[0] >= apart[apart.length - 1]![1]) apart.push(stretch);
-  return apart;
+  return found;
+}
+
+/**
+ * The stretches of `text` that lie in an occurrence of one of `literals`, apart and in order: the union of all
+ * occurrences, so two that cross hide everything either holds and the order of the literals changes nothing.
+ * @internal test-only (its unit tests; the product calls it through `hideSessionCopies`).
+ */
+export function blockStretches(text: string, literals: readonly string[]): Array<[number, number]> {
+  return unionOf(occurrencesOf(text, literals));
 }
 
 /**
@@ -309,24 +318,25 @@ function copiedBlocksOf(literals: readonly string[], live: ReadonlySet<string>):
 }
 
 /**
- * A list table keeps one item to a row, history among the rows in no order, so each row is read alone, as item j of a
- * list made for it. For a block across items with parts F_a … F_b: a row equal to a middle part F_j is F_j of it; else
- * a row starting with F_b has the parts before it and a row ending with F_a the parts after it (the longest of each:
- * balanced tags make two such stretches nested or apart, never crossing). O(k) comparisons of a row for k blocks.
+ * The stretches of one row of a list table: a row holds one item, history among the rows in no order, so it is read
+ * alone. Beside every whole literal, for a block across items with parts F_a … F_b of the row's section: the row's
+ * end that is F_a, the row's start that is F_b, and the whole row where it is a middle F_j. A part that is only a
+ * marker names no words and is not sought. O(k·n) for k literals and parts in a row of n characters.
  */
-function listAround(text: string, across: ReadonlyArray<readonly string[]>): { items: string[]; at: number } {
+function rowStretches(
+  text: string,
+  literals: readonly string[],
+  across: ReadonlyArray<readonly string[]>,
+): Array<[number, number]> {
+  const found = occurrencesOf(text, literals);
+  const sought = (part: string) => !ONE_MARKER.test(part);
   for (const parts of across) {
-    const at = parts.indexOf(text, 1);
-    if (at !== -1 && at < parts.length - 1) return { items: [...parts], at };
+    const [first, last] = [parts[0]!, parts[parts.length - 1]!];
+    if (sought(first) && text.endsWith(first)) found.push([text.length - first.length, text.length]);
+    if (sought(last) && text.startsWith(last)) found.push([0, last.length]);
+    if (text !== "" && sought(text) && parts.slice(1, -1).includes(text)) found.push([0, text.length]);
   }
-  let head: readonly string[] | undefined;
-  let tail: readonly string[] | undefined;
-  for (const parts of across) {
-    if (text.startsWith(parts.at(-1)!) && parts.at(-1)!.length > (tail?.at(-1)!.length ?? 0)) tail = parts;
-    if (text.endsWith(parts[0]!) && parts[0]!.length > (head?.[0]!.length ?? 0)) head = parts;
-  }
-  const before = tail?.slice(0, -1) ?? [];
-  return { items: [...before, text, ...(head?.slice(1) ?? [])], at: before.length };
+  return unionOf(found);
 }
 
 interface OwnFields {
@@ -371,10 +381,11 @@ function liveTexts(own: OwnFields | undefined): Set<string> {
  * of those blocks in C(s), by the same masking as the write. With `hidden` the blocks as the written fields held them
  * and live(s) the lists the Session's own four fields now hold, for every hidden block b:
  *
- *   ∀ (r, f) ∈ C(s), ∀ list x of r.f: x ∈ live(s) or text(b) is not in join(x)
+ *   ∀ (r, f) ∈ C(s), ∀ list x of r.f: x ∈ live(s) or no occurrence of text(b) is left in join(x)
  *
- * and for every b across items with parts F_a … F_b, ∀ (r, "text") ∈ C(s) in a list table of b's section, not live:
- * r.text does not end with F_a, equal a middle F_j, or start with F_b, whatever the other rows hold.
+ * and for every b across items with parts F_a … F_b, ∀ (r, "text") ∈ C(s) in a list table of b's section with
+ * r.text ∉ live(s): r.text does not end with F_a, equal a middle F_j, or start with F_b, whatever the other rows
+ * hold. In each text the occurrences are taken together (`unionOf`), one marker for each stretch they cover.
  *
  * A copy authorises nothing new: the stretches are exactly the occurrences of the blocks the writer selected, or of
  * their parts in the rows of their own section. Reads the rows of s by σ in each table (prepared once per
@@ -409,33 +420,31 @@ export function hideSessionCopies(
       return typeof value === "string" && signs.some((sign) => value.includes(sign));
     };
     const across = hidden.flatMap((block) => (block.field === read.source && block.parts ? [block.parts] : []));
-    // (r, text) of a projection table whose text is one the Session's own fields hold now is that field's own text: the
-    // writer saw it and did not select it, so it is no copy. Any other cell (a decision's review_reason) is a copy.
-    const isFieldText = (row: Record<string, unknown>, field: string): boolean =>
-      field === "text" && PROJECTION_TABLES.has(table) && live.has(row.text as string);
     const masked = new Map<Record<string, unknown>, Map<string, string>>();
     const mask = (row: Record<string, unknown>, field: string, value: string): void => {
-      if (isFieldText(row, field) || value === row[field] || !value.includes(HIDDEN_BLOCK_MARKER)) return;
+      if (value === row[field] || !value.includes(HIDDEN_BLOCK_MARKER)) return;
       const cells = masked.get(row) ?? new Map<string, string>();
       cells.set(field, value);
       masked.set(row, cells);
     };
     for (const row of rows) {
       for (const field of fields) {
+        const value = row[field];
+        if (typeof value !== "string") continue;
+        let blocks = copied;
         // The list is the field "text"; any other field of a list table's rows is read alone, as in every table.
         if (read.source && field === "text") {
-          const { items, at } = listAround(row.text as string, across);
-          if (items.length > 1 || holds(row, field)) mask(row, field, redactStoredList(items, copied)[at]!);
-          continue;
-        }
-        if (!holds(row, field)) continue;
-        const value = row[field] as string;
+          // One rule for a block in one item or across items: an item the field holds now is that field's own text.
+          const found = live.has(value) ? [] : rowStretches(value, literals, across);
+          if (found.length === 0) continue;
+          blocks = () => [found];
+        } else if (!holds(row, field)) continue;
         const result =
           table === "session_diagrams" && field === "source"
-            ? redactStoredDiagramSource(value, String(row.kind), copied)
+            ? redactStoredDiagramSource(value, String(row.kind), blocks)
             : field.endsWith("_json")
-              ? redactJsonText(value, storedShape(table, field), copied)
-              : redactStoredText(value, undefined, copied);
+              ? redactJsonText(value, storedShape(table, field), blocks)
+              : redactStoredText(value, undefined, blocks);
         mask(row, field, result.value);
       }
     }

@@ -145,6 +145,16 @@ describe("a block across items hides its parts in the rows of its own section, o
     },
   );
 
+  it("a snapshot row the field holds now is the field's own text, in one item or across items", () => {
+    const w = world();
+    const items = ["abc <private>AA", "MIDDLE", "BB</private> end"];
+    const s = w.complete({ nextSteps: items, scope: ["MIDDLE"] });
+    const read = w.history("outstanding_cleanup_request_items", s.id, ["MIDDLE", "head <private>AA"]);
+    w.hide(s, "nextSteps");
+    expect(read()).toEqual(["MIDDLE", `head ${MARK}`]);
+    w.store.close();
+  });
+
   it("decisions reach the decision rows and no other table, and next steps reach no decision row", () => {
     const w = world();
     const sent = ["d <private>DA", "DMID", "DB</private> d"];

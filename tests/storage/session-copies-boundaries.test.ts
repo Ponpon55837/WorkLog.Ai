@@ -477,7 +477,7 @@ describe("two items of the same words keep their rows by position (red team, des
 });
 
 describe("the two formulas, alone", () => {
-  it("blockStretches is leftmost-longest and apart, whichever order the literals come in", () => {
+  it("blockStretches is the union of all occurrences, whichever order the literals come in", () => {
     const inner = "<private>x</private>";
     const outer = `<private>o ${inner} o</private>`;
     const text = `a ${outer} b ${inner} c ${inner}${inner}`;
@@ -490,6 +490,12 @@ describe("the two formulas, alone", () => {
     expect(blockStretches(text, [inner, outer])).toEqual(expected);
     expect(blockStretches(text, [outer, inner])).toEqual(expected);
     expect(blockStretches(text, ["<private>absent</private>"])).toEqual([]);
+    // Two that cross are one stretch; two that only touch stay two.
+    expect(blockStretches("abcdef", ["abcd", "cdef"])).toEqual([[0, 6]]);
+    expect(blockStretches("abcdef", ["def", "abc"])).toEqual([
+      [0, 3],
+      [3, 6],
+    ]);
   });
 
   it("pairSameWords pairs the k-th text with the k-th row by position, and a verdict only chooses which rows stay", () => {

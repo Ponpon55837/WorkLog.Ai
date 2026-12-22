@@ -20,7 +20,6 @@ const ENTRIES: Record<string, "new" | "append" | "update" | "stored"> = {
   redactUpdatedText: "update",
   redactUpdatedValue: "update",
   redactStoredText: "stored",
-  redactStoredList: "stored",
   redactStoredValue: "stored",
   redactJsonText: "stored",
   redactStoredCopy: "stored",
@@ -42,7 +41,6 @@ const EXPECTED: Record<string, Record<string, number>> = {
     redactStoredDiagramSource: 2,
     redactJsonText: 2,
     redactStoredText: 2,
-    redactStoredList: 1,
   },
   "diagram-service.ts": { redactText: 2, redactNewDiagramSource: 1 }, // new: void reason, title and source of a new diagram
   "handoff-importer.ts": { redactText: 1 }, // new: the file read, masked before the cut
