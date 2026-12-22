@@ -4,7 +4,11 @@ import { renderToString } from "vue/server-renderer";
 import type { SessionDetail, WorkSessionRecord } from "../../../packages/core/src/index.js";
 import SessionRow from "../../../apps/web/src/components/domain/SessionRow.vue";
 import { loadCatalog, locale } from "../../../apps/web/src/i18n/index.js";
-import { sessionGitSource } from "../../../apps/web/src/utils/session-git.js";
+import {
+  projectGitFollowText,
+  projectGitSourceText,
+  sessionGitSource,
+} from "../../../apps/web/src/utils/session-git.js";
 import { sessionMarkdown } from "../../../apps/web/src/utils/session-markdown.js";
 
 const cases = [
@@ -72,5 +76,35 @@ describe("Session Git line without a commit or branch", () => {
   it("says where an empty repository was seen, and nothing when nothing was recorded", () => {
     expect(markdownGit(record({ checkout: "main" }))).toBe("- Git: 在主要 checkout 觀察到");
     expect(markdownGit(record({}))).toBeUndefined();
+  });
+});
+
+const states = [
+  { state: "own", zh: "專案資料夾本身是 Git checkout", en: "The project folder is a Git checkout itself" },
+  { state: "granted", zh: "讀取包含專案的 Git checkout", en: "Reading the Git checkout that contains the project" },
+  {
+    state: "invalid",
+    zh: "需要處理：指定的 Git checkout 目前無法使用",
+    en: "Needs attention: the chosen Git checkout cannot be used right now",
+  },
+  { state: "none", zh: "沒有可讀取的 Git checkout", en: "No Git checkout to read" },
+  { state: undefined, zh: "專案沒有追蹤，資料夾沒有讀取", en: "Not tracked, so the folder is not read" },
+] as const;
+
+describe.each(["zh-TW", "en-US"] as const)("project Git source wording (%s)", (language) => {
+  beforeAll(async () => {
+    await loadCatalog(language);
+    locale.value = language;
+  });
+
+  it.each(states)("says what state $state means", ({ state, zh, en }) => {
+    expect(projectGitSourceText({ state })).toBe(language === "zh-TW" ? zh : en);
+  });
+
+  it.each([
+    { followWorktrees: true, zh: "跟隨其他 worktree", en: "Following other worktrees" },
+    { followWorktrees: false, zh: "沒有跟隨其他 worktree", en: "Not following other worktrees" },
+  ])("says whether worktrees are followed: $followWorktrees", ({ followWorktrees, zh, en }) => {
+    expect(projectGitFollowText({ followWorktrees })).toBe(language === "zh-TW" ? zh : en);
   });
 });

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { DashboardSummary, ProjectRecord, ProjectStatus } from "@work-intelligence/core";
+import type { ProjectGitSourceChange } from "../api/projects";
 import { errorMessage } from "../utils/format";
 import { statusLabels } from "../utils/labels";
 import { useApi } from "../composables/useApi";
@@ -118,6 +119,13 @@ export const useProjectsStore = defineStore("projects", () => {
         queryCache.invalidateQueries({ key: queryKeys.projects.handoffImportPreview }),
         queryCache.invalidateQueries({ key: queryKeys.views.graph }),
       ]);
+    },
+  });
+  const updateProjectGitSourceMutation = useMutation({
+    mutation: ({ projectId, change }: { projectId: string; change: ProjectGitSourceChange }) =>
+      useApi().client.updateProjectGitSource(projectId, change),
+    onSuccess: async () => {
+      await queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true });
     },
   });
   const deleteProjectMutation = useMutation({
@@ -296,6 +304,21 @@ export const useProjectsStore = defineStore("projects", () => {
     }
   }
 
+  /** Answers `null` when saved, otherwise why not, for the dialog to show while it stays open. */
+  async function updateProjectGitSource(
+    project: ProjectRecord,
+    change: ProjectGitSourceChange,
+  ): Promise<string | null> {
+    const { showToast } = useToast();
+    try {
+      await updateProjectGitSourceMutation.mutateAsync({ projectId: project.id, change });
+      showToast(t("projects.gitSourceUpdated", { name: project.name }), "success");
+      return null;
+    } catch (error) {
+      return errorMessage(error, t("projects.couldNotUpdateTheGitSource"));
+    }
+  }
+
   async function deleteProject(
     project: ProjectRecord,
     confirmationName: string,
@@ -337,6 +360,7 @@ export const useProjectsStore = defineStore("projects", () => {
     updateProjectStatus,
     updateProjectRepository,
     updateProjectLocation,
+    updateProjectGitSource,
     deleteProject,
   };
 });
