@@ -586,7 +586,8 @@ export function versionRequirementSatisfied(installed: string | undefined, requi
   if (!installed) return false;
   if (!required.trim().startsWith(">=")) return installed === required;
   try {
-    return satisfiesNodeRange(required, installed);
+    // A space after `>=` is valid in package.json engines; the Node.js comparator reads each bound as one token.
+    return satisfiesNodeRange(required.trim().replace(/^>=\s+/, ">="), installed);
   } catch {
     return false;
   }

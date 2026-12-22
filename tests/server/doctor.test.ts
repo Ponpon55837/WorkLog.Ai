@@ -25,7 +25,7 @@ import {
   readMcpBuildIdentity,
   registerMcpProcess,
 } from "../../packages/shared/src/mcp-runtime.js";
-import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { MINIMUM_NODE_VERSION, SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { getSqliteRuntimeStatus } from "../../apps/server/src/sqlite-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
 
@@ -101,13 +101,13 @@ describe("pnpm doctor read-only checks", () => {
   it("names the missing node:sqlite capability, or the minimum, as the reason Node.js is unsupported", () => {
     const capable = { sqlite: true, fts5: true, version: "3.54.1" };
     expect(nodeFinding(MINIMUM_NODE_VERSION, capable)).toMatchObject({ severity: "ok", recommendation: undefined });
-    expect(nodeFinding("26.14.0", capable)).toMatchObject({ severity: "ok", recommendation: undefined });
+    expect(nodeFinding("26.15.1", capable)).toMatchObject({ severity: "ok", recommendation: undefined });
 
     // Below the minimum: the store refuses to open on the same comparison (tests/storage/node-sqlite-gate.test.ts).
     for (const version of ["24.14.0", "24.22.2", "24.6.0"]) {
       expect(nodeFinding(version, capable)).toMatchObject({
         severity: "error",
-        recommendation: `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：目前版本低於 ${MINIMUM_NODE_VERSION}）。`,
+        recommendation: `請改用符合 ${SUPPORTED_NODE_RANGE} 的 Node.js（原因：目前版本不在支援範圍 ${SUPPORTED_NODE_RANGE}）。`,
       });
     }
     expect(nodeFinding(MINIMUM_NODE_VERSION, { ...capable, fts5: false }).recommendation).toContain("FTS5");

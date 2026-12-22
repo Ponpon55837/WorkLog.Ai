@@ -45,8 +45,8 @@ interface ServerConnection {
   hasExited: boolean;
 }
 
-/** Bumped only when the launcher protocol with the child (environment, status fields) changes. */
-export const MCP_LAUNCHER_VERSION = 1;
+/** Bumped whenever the bytes `tsc` emits for this file change (tests/mcp/launcher-identity.test.ts). */
+export const MCP_LAUNCHER_VERSION = 2;
 /** @internal test-only */
 export const MCP_LAUNCHER_ENVIRONMENT = {
   path: "WORK_INTELLIGENCE_MCP_LAUNCHER_PATH",
