@@ -34,6 +34,7 @@ type SessionColumns = {
   id: string;
   started_at: string | null;
   commit_sha: string | null;
+  checkout: string | null;
   verification_json: string;
   changed_files_json: string;
   changed_file_changes_json: string | null;
@@ -175,6 +176,15 @@ describe("the identity of a checkout lasts as long as the record is in progress"
     expect(w.exported()).not.toContain(local);
   });
 
+  it("stays while a new verification leaves the record in progress", async () => {
+    const w = await world();
+    const { id, local } = await w.started(await w.connect());
+
+    w.store.updateSessionVerification(id, { status: "in_progress", summary: "halfway" }, "web");
+
+    expect(w.segmentOf(id)!.local).toBe(local);
+  });
+
   it("does not reset the start of the next record when the one completed on the Web is updated again", async () => {
     const w = await world();
     const agent = await w.connect();
@@ -302,6 +312,75 @@ describe("a remembered HEAD counts only in the checkout it was read in", () => {
 
     expect(JSON.parse(w.row("s").changed_file_changes_json ?? "[]")).toEqual([]);
   });
+});
+
+describe("a record whose Git facts were corrected is still the record of the checkout it was started in", () => {
+  /** Started in the worktree and corrected there: the record holds no checkout label any more. */
+  const corrected = async (w: World) => {
+    const agent = await w.connect();
+    const { id } = await w.started(agent);
+    const mine = w.commit(w.wt, "mine.ts");
+    await agent.update(id, {
+      verification: undefined,
+      completedAtNow: undefined,
+      git: { commitSha: mine, branch: "picker" },
+    });
+    expect(w.row("s")).toMatchObject({ commit_sha: mine, checkout: null });
+    return { agent, id };
+  };
+
+  it("takes no HEAD of the main checkout once the worktree is removed", async () => {
+    const w = await world();
+    const { agent, id } = await corrected(w);
+    git(w.top, "worktree", "remove", "--force", w.wt);
+    w.commit(w.top, "someone.ts");
+
+    const answer = await agent.update(id);
+
+    expect(w.row("s")).toMatchObject({ commit_sha: null, checkout: null });
+    expect(answer.gitOmitted).toBe("unreadable");
+  });
+
+  it("stores the commit sent with that completion", async () => {
+    const w = await world();
+    const { agent, id } = await corrected(w);
+    const mine = w.row("s").commit_sha!;
+    git(w.top, "worktree", "remove", "--force", w.wt);
+    w.commit(w.top, "someone.ts");
+
+    await agent.update(id, { git: { commitSha: mine, branch: "picker" } });
+
+    expect(w.row("s")).toMatchObject({ commit_sha: mine, checkout: null });
+  });
+
+  it("takes the HEAD of the checkout it was started in", async () => {
+    const w = await world();
+    git(w.top, "worktree", "remove", "--force", w.wt);
+    const agent = await w.connect();
+    await agent.finalize(w.top, "s", START);
+    const { id } = w.row("s");
+    const first = w.commit(w.top, "first.ts");
+    await agent.update(id, {
+      verification: undefined,
+      completedAtNow: undefined,
+      git: { commitSha: first, branch: "main" },
+    });
+    expect(w.row("s").checkout).toBeNull();
+    const last = w.commit(w.top, "last.ts");
+
+    await agent.update(id);
+
+    expect(w.row("s")).toMatchObject({ commit_sha: last, checkout: "main" });
+  });
+});
+
+it("says why nothing of Git is recorded once the worktree of the record is removed", async () => {
+  const w = await world();
+  const agent = await w.connect();
+  const { id } = await w.started(agent);
+  git(w.top, "worktree", "remove", "--force", w.wt);
+
+  expect((await agent.update(id)).gitOmitted).toBe("unreadable");
 });
 
 /** Ways the folder of a record stops being one Git may be read in. */

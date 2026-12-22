@@ -2286,18 +2286,22 @@ export class WorkIntelligenceStore {
   }
 
   /*
-   *   Observe(s, c) ⟹ Read(s, c) ∧ (¬linked(label(s)) ∨ local(s) = local(c))      the caller has asked Read
+   *   Observe(s, c) ⟹ Read(s, c) ∧ (label(s) = main ∨ local(s) = local(c) ∨ (label(s) = ∅ ∧ local(s) = ∅))
+   *                                                                       the caller has asked Read
    *
-   * A checkout label is a name, not an identity: a worktree removed and another added under it carries it too. So the
-   * server observes the checkout of a record made in a linked worktree only while it can tell it is the one the record
-   * was started in. `main` is one checkout of a repository and needs no proof.
+   * A checkout label is a name, not an identity: a worktree removed and another added under it carries it too, and a
+   * correction of the Git facts takes it away while the start still says where the record was made. So the server
+   * observes the checkout of a record only while it can tell it is the one the record was started in. `main` is one
+   * checkout of a repository and needs no proof; a record that says nothing of its checkout is of the registered root.
    */
   private observesRecord(
     session: { id: string; checkout: string | null },
     projectId: string,
     standing: Standing,
   ): boolean {
-    return !session.checkout?.startsWith("linked:") || this.startedIn(session.id, projectId, standing);
+    if (session.checkout === "main") return true;
+    const local = readSegmentBase(this.db, session.id)?.local;
+    return local === undefined ? session.checkout === null : local === localIdentityOf(this.db, projectId, standing);
   }
 
   /** Cheap and synchronous; the caller reads Git and files outside any write lock. */
