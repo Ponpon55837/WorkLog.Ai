@@ -3,10 +3,28 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observedHead, seenFor } from "../helpers/git-scope.js";
 import { sameFolder } from "../helpers/monorepo.js";
+
+/** How often the product stats or opens a file, the two calls every look at a checkout starts with. */
+const disk = vi.hoisted(() => ({ touched: 0 }));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  const counted = <T extends (...args: never[]) => unknown>(call: T): T =>
+    ((...args: Parameters<T>) => {
+      disk.touched += 1;
+      return call(...args);
+    }) as T;
+  return {
+    ...actual,
+    openSync: counted(actual.openSync),
+    statSync: counted(actual.statSync),
+    lstatSync: counted(actual.lstatSync),
+  };
+});
 
 /*
  *   Observe(s, c) ⟹ (c = r(p) ∨ Decide(c) = Allowed(p)) ∧ (¬linked(label(s)) ∨ local(s) = local(c))
@@ -180,6 +198,55 @@ describe("the checkout of a record is proven before it is observed", () => {
     expect(sameFolder(w.store.sessionFolder(id)!, w.root)).toBe(true);
     w.rebuild(w.worktree);
     expect(w.store.sessionFolder(id)).toBeUndefined();
+  });
+});
+
+describe("the start of a record is claimed only where the request names the checkout", () => {
+  it("claims nothing once the main checkout has a second worktree, though it was the only one when read", () => {
+    const w = world();
+    git(w.main, "worktree", "remove", "--force", w.worktree);
+    const head = seenFor(w.store, w.main, observedHead(git(w.main, "rev-parse", "HEAD"), "main"));
+    git(w.main, "worktree", "add", "-q", "-b", "later-x", w.worktree);
+
+    const made = w.store.finalizeSession(
+      {
+        projectRoot: w.main,
+        idempotencyKey: "main",
+        title: "Session",
+        summary: "Main summary.",
+        changedFiles: [],
+        verification: { status: "in_progress" },
+      },
+      { segmentBase: { head, observedAt: "2026-12-21T00:00:00.000Z" } },
+    );
+    if (made.outcome !== "finalized") throw new Error("Expected a start record");
+
+    const events = w.store.getSessionDetail(made.session.id)!.events;
+    expect(events.filter((event) => event.details?.field === "segmentBase")).toEqual([]);
+  });
+});
+
+describe("the folder of a record whose project is not recording", () => {
+  it.each(["paused", "ignored"] as const)(
+    "is told without touching the disk when the project is %s",
+    async (status) => {
+      const w = world();
+      const id = await w.start();
+      w.store.updateProject(w.project, { status });
+      disk.touched = 0;
+
+      expect(w.store.sessionFolder(id)).toBeUndefined();
+      expect(disk.touched).toBe(0);
+    },
+  );
+
+  it("is told from the disk while the project is recording", async () => {
+    const w = world();
+    const id = await w.start();
+    disk.touched = 0;
+
+    expect(w.store.sessionFolder(id)).toBe(w.worktree);
+    expect(disk.touched).toBeGreaterThan(0);
   });
 });
 
