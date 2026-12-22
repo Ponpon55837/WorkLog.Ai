@@ -1,0 +1,62 @@
+import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
+
+/** Tables not listed are append-only history: a differing copy with the same ID stays a conflict. */
+export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
+  sessions: ["created_at", "completed_at", "updated_at", "voided_at"],
+  evidence: ["captured_at", "voided_at", "state_changed_at"],
+  knowledge: ["created_at", "updated_at", "last_confirmed_at"],
+  session_decisions: ["reviewed_at"],
+  knowledge_pages: ["created_at", "updated_at"],
+  session_diagrams: ["created_at", "voided_at", "state_changed_at"],
+  knowledge_candidate_requests: ["requested_at", "started_at", "completed_at"],
+  knowledge_candidates: ["created_at", "decided_at"],
+  report_synthesis_requests: ["requested_at", "started_at", "completed_at"],
+  report_summaries: ["created_at"],
+  attention_preferences: ["updated_at"],
+  metadata_backfill_requests: ["requested_at", "started_at", "completed_at"],
+  outstanding_items: ["created_at", "updated_at"],
+  outstanding_cleanup_requests: ["requested_at", "completed_at"],
+  outstanding_cleanup_proposals: ["created_at", "decided_at"],
+  agent_review_requests: ["requested_at", "started_at", "completed_at"],
+  agent_review_request_items: ["decided_at", "overturned_at"],
+  // A link or unlink sets changed_at; a row never changed since it was created is as old as created_at.
+  session_links: ["created_at", "changed_at"],
+};
+
+export function versionRank(table: ProjectDataTable, row: ProjectDataRow): number | undefined {
+  if (table === "outstanding_cleanup_request_items") {
+    return typeof row.examined_submission_id === "string" ? 1 : 0;
+  }
+  const fields = VERSION_TIME_FIELDS[table];
+  if (!fields) {
+    return undefined;
+  }
+  let latest = Number.NEGATIVE_INFINITY;
+  for (const field of fields) {
+    const value = row[field];
+    if (typeof value !== "string") {
+      continue;
+    }
+    const time = Date.parse(value);
+    if (Number.isFinite(time) && time > latest) {
+      latest = time;
+    }
+  }
+  // A mutable row with none of its time columns set has never changed: any dated copy is newer.
+  return latest;
+}
+
+/**
+ * The value `max(now, rank(row) + 1 ms)` as SQL for a `SET` of an `UPDATE <table>`: it reads the row as it was, so a
+ * write that changes portable columns ranks above the row it replaced, in the same statement, O(1) per row. `now` is
+ * the placeholder of the current time. A rank at the last representable millisecond fails the write
+ * (`abs` of the minimum integer overflows) instead of storing NULL or an unreadable time.
+ */
+export function advancedAtSql(table: ProjectDataTable, now = "?1"): string {
+  const fields = VERSION_TIME_FIELDS[table];
+  if (!fields) throw new Error(`${table} has no version time columns.`);
+  const columns = fields.map((field) => `COALESCE(${field}, '')`);
+  // A one-argument MAX is the aggregate function.
+  const rank = columns.length > 1 ? `MAX(${columns.join(", ")})` : columns[0]!;
+  return `(SELECT CASE WHEN ${now} > r THEN ${now} ELSE COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', r, '+0.001 seconds'), abs(-9223372036854775808)) END FROM (SELECT ${rank} AS r))`;
+}

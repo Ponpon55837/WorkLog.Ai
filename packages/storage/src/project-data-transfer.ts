@@ -74,6 +74,7 @@ import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
 import { settleReversedConfirmations } from "./knowledge-service.js";
+import { VERSION_TIME_FIELDS, versionRank } from "./version-rank.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { carryTimeHashesOverRespelling, type SpelledValue } from "./stored-time-hashes.js";
@@ -158,7 +159,7 @@ export const OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION = 31;
 const CONFLICT_DETAIL_LIMIT = 100;
 const MAX_CONFLICT_ID_LENGTH = 200;
 
-const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
+export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // content_updated_at only differs by the backfill; an update still takes the imported value (see keptLocalFields).
   sessions: ["redaction_count", "content_updated_at"],
   // Import always resets hide/snooze, so the local choice is kept.
@@ -189,29 +190,6 @@ const CLEARABLE_REPLAY_FIELDS: Partial<Record<ProjectDataTable, readonly string[
   session_work_summary_updates: ["previous_work_summary_json", "resulting_work_summary_json"],
 };
 const PRUNED_REPLAY_VALUE = "{}";
-
-/** Tables not listed are append-only history: a differing copy with the same ID stays a conflict. */
-const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  sessions: ["created_at", "completed_at", "updated_at", "voided_at"],
-  evidence: ["captured_at", "voided_at", "state_changed_at"],
-  knowledge: ["created_at", "updated_at", "last_confirmed_at"],
-  session_decisions: ["reviewed_at"],
-  knowledge_pages: ["created_at", "updated_at"],
-  session_diagrams: ["created_at", "voided_at", "state_changed_at"],
-  knowledge_candidate_requests: ["requested_at", "started_at", "completed_at"],
-  knowledge_candidates: ["created_at", "decided_at"],
-  report_synthesis_requests: ["requested_at", "started_at", "completed_at"],
-  report_summaries: ["created_at"],
-  attention_preferences: ["updated_at"],
-  metadata_backfill_requests: ["requested_at", "started_at", "completed_at"],
-  outstanding_items: ["created_at", "updated_at"],
-  outstanding_cleanup_requests: ["requested_at", "completed_at"],
-  outstanding_cleanup_proposals: ["created_at", "decided_at"],
-  agent_review_requests: ["requested_at", "started_at", "completed_at"],
-  agent_review_request_items: ["decided_at", "overturned_at"],
-  // A link or unlink sets changed_at; a row never changed since it was created is as old as created_at.
-  session_links: ["created_at", "changed_at"],
-};
 
 /** Columns the product itself rewrites (knowledge.session_id, knowledge_candidates.knowledge_id) are deliberately absent. */
 const IMMUTABLE_PARENT_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
@@ -995,29 +973,6 @@ function equalRows(
     REDACTABLE_FIELDS[table] !== undefined &&
     sameComparableColumns(table, importedForm(table, local).row, imported, ignored)
   );
-}
-
-function versionRank(table: ProjectDataTable, row: ProjectDataRow): number | undefined {
-  if (table === "outstanding_cleanup_request_items") {
-    return typeof row.examined_submission_id === "string" ? 1 : 0;
-  }
-  const fields = VERSION_TIME_FIELDS[table];
-  if (!fields) {
-    return undefined;
-  }
-  let latest = Number.NEGATIVE_INFINITY;
-  for (const field of fields) {
-    const value = row[field];
-    if (typeof value !== "string") {
-      continue;
-    }
-    const time = Date.parse(value);
-    if (Number.isFinite(time) && time > latest) {
-      latest = time;
-    }
-  }
-  // A mutable row with none of its time columns set has never changed: any dated copy is newer.
-  return latest;
 }
 
 const statementCache = new WeakMap<DatabaseSync, Map<string, InsertStatement>>();
