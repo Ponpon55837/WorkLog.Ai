@@ -329,13 +329,8 @@ function renderLaunchAgent(plan: RenderServicePlan, runnerPath: string): string 
     `  <string>${escapeXml(plan.repositoryRoot)}</string>`,
     "  <key>RunAtLoad</key>",
     "  <true/>",
-    // Restarted only after a failure, as systemd's Restart=on-failure: the runner exits 0 when it refuses an unsupported
-    // Node.js, so a refusal is not restarted every 10 seconds.
     "  <key>KeepAlive</key>",
-    "  <dict>",
-    "    <key>SuccessfulExit</key>",
-    "    <false/>",
-    "  </dict>",
+    "  <true/>",
     "  <key>StandardOutPath</key>",
     `  <string>${escapeXml(plan.logPath)}</string>`,
     "  <key>StandardErrorPath</key>",

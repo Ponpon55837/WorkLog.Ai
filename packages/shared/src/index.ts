@@ -19,12 +19,6 @@ export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
  */
 export const SUPPORTED_NODE_RANGE: string = readEnginesNode(new URL("../../../package.json", import.meta.url)) ?? "";
 
-/**
- * The lower bound of the oldest supported line in SUPPORTED_NODE_RANGE, for the store's check at database open. The range
- * starts with it (`>=X.Y.Z`); empty when unreadable, which that check throws on.
- */
-export const MINIMUM_NODE_VERSION: string = /^>=\s*(\d+\.\d+\.\d+)/.exec(SUPPORTED_NODE_RANGE)?.[1] ?? "";
-
 export function nowIso(): string {
   return new Date().toISOString();
 }

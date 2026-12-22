@@ -137,12 +137,21 @@ describe("the gate sites use the one evaluator", () => {
   });
 
   it("nothing else keeps its own version comparison (every entry shell is covered by node-entry-shells.test.ts)", () => {
-    for (const file of ["scripts/bootstrap-core.mjs", "scripts/service-runner.mjs", "scripts/start.mjs"]) {
+    for (const file of [
+      "scripts/bootstrap-core.mjs",
+      "scripts/service-runner.mjs",
+      "scripts/start.mjs",
+      "packages/shared/src/index.ts",
+    ]) {
       expect(read(file), file).not.toMatch(/major\s*>=\s*\d+|isSupportedNode|MINIMUM_NODE/);
     }
-    // packages/storage reads MINIMUM_NODE_VERSION: shared derives it from the range and writes no version of its own.
-    const shared = read("packages/shared/src/index.ts");
-    expect(shared).not.toMatch(/major\s*>=\s*\d+|isSupportedNode|MINIMUM_NODE_VERSION[^=\n]*=\s*"/);
+  });
+
+  it("scripts/standalone/node-range.mjs, which storage imports, only re-exports the one evaluator", () => {
+    const code = read("scripts/standalone/node-range.mjs")
+      .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "")
+      .trim();
+    expect(code).toBe('export * from "../../plugins/work-intelligence/scripts/node-range.mjs";');
   });
 
   it("the builds copy engines.node beside each bundle, where its shells read it", () => {

@@ -25,9 +25,12 @@ import {
   readMcpBuildIdentity,
   registerMcpProcess,
 } from "../../packages/shared/src/mcp-runtime.js";
-import { MINIMUM_NODE_VERSION, SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
+import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { getSqliteRuntimeStatus } from "../../apps/server/src/sqlite-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
+
+/** The lowest supported release, read from the range. */
+const MINIMUM_NODE_VERSION = /^>=(\d+\.\d+\.\d+)/.exec(SUPPORTED_NODE_RANGE)![1]!;
 
 const temporaryDirectories: string[] = [];
 const UNUSED_PORT = "65533";

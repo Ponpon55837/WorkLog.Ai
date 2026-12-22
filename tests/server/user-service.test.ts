@@ -1,8 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, posix, win32 } from "node:path";
 import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
@@ -124,7 +125,7 @@ describe("user-level login service definitions", () => {
     if (platform === "darwin") {
       expect(contents).toContain("<key>RunAtLoad</key>");
       // Restarted only after a failure, so the runner's refusal of an unsupported Node.js (exit 0) stays stopped.
-      expect(contents).toMatch(/<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>\s*<\/dict>/);
+      expect(contents).toMatch(/<key>KeepAlive<\/key>\s*<true\/>/);
       expect(contents).toContain("<key>ProgramArguments</key>");
     } else if (platform === "linux") {
       expect(contents).toContain("WantedBy=default.target");
@@ -724,29 +725,43 @@ describe("the Node.js a login service runs on", () => {
     expect(formatUserServiceStatus(status)).not.toContain("注意：");
   });
 
-  it("stops the runner before the server starts on a Node.js out of range, with the status no manager restarts", () => {
-    const root = temporaryDirectory();
-    const logPath = join(root, "logs", "server.log");
-    mkdirSync(dirname(logPath));
-    // The fixture root has no scripts/start.mjs, so a started server shows up as exit code 1.
-    const run = (preload: string[]) =>
-      spawnSync(
+  // Signals cannot be caught on Windows, where the scheduler ends the runner's process tree instead (as in
+  // tests/scripts/service-runner.test.ts, which covers the same wait with a stand-in start.mjs).
+  it.skipIf(process.platform === "win32")(
+    "on a Node.js out of range, the real start.mjs refuses before any data, and the runner says so once and waits",
+    async () => {
+      const root = temporaryDirectory();
+      const logPath = join(root, "logs", "server.log");
+      const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+      // NODE_OPTIONS reaches the runner and the server it starts.
+      const olderNode =
+        "--import=data:text/javascript,Object.defineProperty(process.versions,%22node%22,{value:%2224.22.2%22})";
+      const runner = spawn(
         process.execPath,
-        [...preload, RUNNER, root, join(root, "db.sqlite"), join(root, "backups"), process.execPath, logPath],
-        { cwd: root, encoding: "utf8" },
+        [RUNNER, repositoryRoot, join(root, "data", "db.sqlite"), join(root, "backups"), process.execPath, logPath],
+        { cwd: root, stdio: "ignore", env: { ...process.env, NODE_OPTIONS: olderNode } },
       );
-    const refused = run([
-      '--import=data:text/javascript,Object.defineProperty(process.versions,"node",{value:"24.22.2"})',
-    ]);
-    expect(refused.status).toBe(0);
-    expect(refused.stderr).toContain(`需要 Node.js ${SUPPORTED_NODE_RANGE}`);
-    const log = readFileSync(logPath, "utf8");
-    expect(log).toContain("24.22.2");
-    expect(log).not.toContain("Starting the server");
-    expect(existsSync(join(root, "backups"))).toBe(false);
-
-    const started = run([]);
-    expect(started.status).toBe(1);
-    expect(readFileSync(logPath, "utf8")).toContain("Starting the server");
-  });
+      const exited = new Promise<number | null>((resolve) => runner.once("exit", (code) => resolve(code)));
+      const readLog = (): string => (existsSync(logPath) ? readFileSync(logPath, "utf8") : "");
+      try {
+        const deadline = Date.now() + 20_000;
+        while (!readLog().includes("Not restarting") && runner.exitCode === null && Date.now() < deadline) {
+          await delay(50);
+        }
+        // An observation window for an exit that must not come: a service manager would restart on it.
+        expect(await Promise.race([exited, delay(1_000, "running")]), readLog()).toBe("running");
+        runner.kill("SIGTERM");
+        expect(await exited).toBe(0);
+      } finally {
+        runner.kill("SIGKILL");
+      }
+      const log = readLog();
+      expect(log.match(/需要 Node\.js /g), log).toHaveLength(1);
+      expect(log).toContain(`需要 Node.js ${SUPPORTED_NODE_RANGE}，目前是 24.22.2`);
+      expect(log.match(/Not restarting/g)).toHaveLength(1);
+      expect(existsSync(join(root, "data"))).toBe(false);
+      expect(existsSync(join(root, "backups"))).toBe(false);
+    },
+    30_000,
+  );
 });

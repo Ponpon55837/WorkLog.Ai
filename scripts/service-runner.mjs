@@ -1,14 +1,9 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import process from "node:process";
 import { clearInterval, setInterval } from "node:timers";
-import { URL } from "node:url";
-import {
-  readEnginesNode,
-  unsupportedNodeMessage,
-  UNSUPPORTED_NODE_EXIT_CODE,
-} from "../plugins/work-intelligence/scripts/node-range.mjs";
+import { UNSUPPORTED_NODE_EXIT_CODE } from "../plugins/work-intelligence/scripts/node-range.mjs";
 
 // The fourth argument is the pnpm path. It is still accepted so service configs written by 1.7.31 and earlier keep
 // starting, and the desktop App still recognises them, but it is no longer run: `pnpm start` is only
@@ -16,33 +11,9 @@ import {
 // PowerShell or cmd.exe in between to split on `&`, `^`, parentheses or typographic apostrophes.
 const [repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, logPath] = process.argv.slice(2);
 
-/** The refusal every entry point gives (engines.node), with what to do about a service pinned to this Node.js. */
-function serviceNodeProblem() {
-  const range = readEnginesNode(new URL("../package.json", import.meta.url));
-  const message = unsupportedNodeMessage(range, process.versions.node);
-  if (message === undefined) return undefined;
-  return (
-    `${message}這是登入啟動服務安裝時的 Node.js（${process.execPath}）；請在符合的 Node.js 終端機重新執行 ` +
-    "pnpm service:install。服務停在這裡，不會重啟。\n"
-  );
-}
-
-const nodeProblem = serviceNodeProblem();
-
 if (![repositoryRoot, databasePath, backupDirectory, packageManagerExecutable, logPath].every(Boolean)) {
   process.stderr.write("Work Intelligence service runner received an invalid configuration.\n");
   process.exitCode = 1;
-} else if (nodeProblem) {
-  // Checked before the server is spawned. Exit 0 is the status every manager leaves stopped: systemd's
-  // Restart=on-failure (units installed before this check included), launchd's KeepAlive SuccessfulExit=false, and Task
-  // Scheduler, which does not restart the task. A failure status would restart it every 5 to 10 seconds, forever.
-  process.stderr.write(nodeProblem);
-  try {
-    appendFileSync(logPath, `[${new Date().toISOString()}] ${nodeProblem}`);
-  } catch {
-    // stderr above reaches the manager's own log when this file cannot be written.
-  }
-  process.exitCode = 0;
 } else {
   let logDescriptor;
   try {

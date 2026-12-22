@@ -1,10 +1,10 @@
 import * as nodePath from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { UpgradeStop } from "@work-intelligence/schema";
-import { commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { commandName, SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
 import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
-import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
+import { unsupportedNodeMessage } from "../../../scripts/standalone/node-range.mjs";
 import { defaultBackupDirectory, listDatabaseBackups } from "./backup.js";
 import { openAttached, type DatabaseConnectionOptions } from "./database-open.js";
 import { getAppliedSchemaVersions } from "./schema-migrations.js";
@@ -69,18 +69,14 @@ export class DatabaseInitializationError extends Error {
  * and the checkout's `db:*`, `track` and `usage:report` command dispatch, before any command runs. A refused open
  * creates no folder, file or sidecar. Code that opens `node:sqlite` past neither is the backup worker, which the
  * checked API server forks on its own Node.js; the desktop backend's restore, maintenance, preflight and copy, on the
- * Node.js the App bundles; and read-only opens (inspection, finalize-reminder). The MCP server reports it on each tool
- * call rather than exiting. The comparison is the one `engines.node` is checked with by bootstrap, the standalone
- * launcher and doctor. At the minimum every `node:sqlite` capability the store uses is present (`?NNN` binding from
- * 24.7.0, the WAL-reset-fixed SQLite 3.54.1), so the version is checked, not each capability.
+ * Node.js the App bundles; and read-only opens (inspection, finalize-reminder). The comparison is the one `engines.node`
+ * is checked with by bootstrap, the standalone launcher and doctor. At the minimum every `node:sqlite` capability the
+ * store uses is present (`?NNN` binding from 24.7.0, the WAL-reset-fixed SQLite 3.54.1), so the version is checked, not
+ * each capability.
  */
 export function assertNodeSqliteSupported(): void {
-  const nodeVersion = process.versions.node;
-  if (satisfiesNodeRange(`>=${MINIMUM_NODE_VERSION}`, nodeVersion)) return;
-  throw new DatabaseInitializationError(
-    "NODE_SQLITE_UNSUPPORTED",
-    `目前的 Node.js ${nodeVersion} 低於 Work Intelligence 需要的版本；需要 Node.js ${MINIMUM_NODE_VERSION} 以上，請升級後再啟動。`,
-  );
+  const refusal = unsupportedNodeMessage(SUPPORTED_NODE_RANGE, process.versions.node);
+  if (refusal !== undefined) throw new DatabaseInitializationError("NODE_SQLITE_UNSUPPORTED", refusal);
 }
 
 /** Extended code: a read-only connection met a hot rollback journal it may not undo. */

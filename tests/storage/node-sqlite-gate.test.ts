@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { DatabaseInitializationError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 
 const RUNNING_NODE_VERSION = process.versions.node;
@@ -37,7 +37,7 @@ function expectGateError(open: () => unknown): void {
   }
   expect(thrown).toBeInstanceOf(DatabaseInitializationError);
   expect(thrown).toMatchObject({ code: "NODE_SQLITE_UNSUPPORTED" });
-  expect((thrown as Error).message).toContain(`Node.js ${MINIMUM_NODE_VERSION} 以上`);
+  expect((thrown as Error).message).toContain(`需要 Node.js ${SUPPORTED_NODE_RANGE}`);
 }
 
 afterEach(() => {
@@ -45,14 +45,14 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-describe("Node.js minimum gate at database open", () => {
+describe("Node.js range gate at database open", () => {
   it("refuses a new database before creating its folder or file", () => {
     runAs("24.22.2");
     const path = join(databasePath(), "..", "not-yet", "synthetic.sqlite");
 
     expectGateError(() => new WorkIntelligenceStore(path));
     expect(existsSync(dirname(path))).toBe(false);
-    runAs(MINIMUM_NODE_VERSION);
+    runAs("24.24.0");
     const store = new WorkIntelligenceStore(path);
     expect(store.listProjects()).toEqual([]);
     store.close();
@@ -66,9 +66,9 @@ describe("Node.js minimum gate at database open", () => {
     expect(readdirSync(dirname(path))).toEqual([]);
   });
 
-  // 24.14.0 binds `?NNN` and opened the database before 1.8; 24.23.0 is a 24 release below the minimum; a
-  // prerelease of the minimum comes before it.
-  it.each(["24.14.0", "24.23.0", "v24.6.0", `${MINIMUM_NODE_VERSION}-rc.1`])(
+  // 24.14.0 binds `?NNN` and opened the database before 1.8; the others sit just outside an end of one of the two
+  // intervals, and a prerelease of a lower bound comes before it.
+  it.each(["24.14.0", "24.23.9", "v24.6.0", "24.24.0-rc.1", "25.0.0", "25.9.0", "26.15.0"])(
     "refuses Node.js %s in every open mode and leaves the existing database as it was",
     (version) => {
       const path = databasePath();
@@ -84,7 +84,7 @@ describe("Node.js minimum gate at database open", () => {
     },
   );
 
-  it.each([MINIMUM_NODE_VERSION, "24.25.0", "26.15.1"])("opens on Node.js %s", (version) => {
+  it.each(["24.24.0", "24.25.0", "26.15.1"])("opens on Node.js %s", (version) => {
     const path = databasePath();
     runAs(version);
     const store = new WorkIntelligenceStore(path);
