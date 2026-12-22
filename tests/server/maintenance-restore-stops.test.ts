@@ -5,18 +5,23 @@ import {
 } from "@work-intelligence/schema";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DatabaseMaintenanceErrorCode } from "@work-intelligence/storage";
 import { restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { maintainForApp } from "../../apps/server/src/database-maintenance-app.js";
 
-const stop = vi.hoisted(() => ({ code: "" }));
+const stop = vi.hoisted(() => ({ code: "", maintenance: "" }));
 
 vi.mock("@work-intelligence/storage", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@work-intelligence/storage")>();
   const stops = (): never => {
     throw new actual.DatabaseInitializationError(stop.code as DatabaseInitializationErrorCode, "synthetic");
   };
-  return { ...actual, restoreDatabase: stops, maintainDatabase: stops };
+  const refuses = (): never => {
+    if (!stop.maintenance) stops();
+    throw new actual.DatabaseMaintenanceError(stop.maintenance as DatabaseMaintenanceErrorCode, "synthetic");
+  };
+  return { ...actual, restoreDatabase: stops, maintainDatabase: refuses };
 });
 
 const absent = join(tmpdir(), "wi-no-such-database-for-stops.sqlite");
@@ -31,6 +36,34 @@ const MAINTAIN: Partial<Record<DatabaseInitializationErrorCode, string>> = {
   DATABASE_FILE_MISSING: "missing",
   DATABASE_NEEDS_RECOVERY: "needs-recovery",
 };
+
+// A status is its code's name; a row says so (null) or names the answer that differs. Every code needs a row.
+const MAINTENANCE_CODES: Record<DatabaseMaintenanceErrorCode, "failed" | null> = {
+  DATABASE_MISSING: null,
+  DATABASE_IN_USE: null,
+  DATABASE_INVALID: null,
+  DATABASE_NEEDS_MIGRATION: null,
+  DATABASE_INTEGRITY_FAILED: null,
+  DATABASE_BACKUP_FAILED: null,
+  DATABASE_MAINTENANCE_FAILED: "failed",
+  TIME_READING_NOT_LISTED: "failed",
+  TIME_READING_INVALID: "failed",
+  TIME_READING_CONFLICT: "failed",
+};
+
+afterEach(() => {
+  stop.maintenance = "";
+});
+
+describe("a maintenance refusal keeps its cause on the way to the App", () => {
+  it.each(Object.entries(MAINTENANCE_CODES))("maintenance answers %s", async (code, differs) => {
+    stop.maintenance = code;
+    const status = differs ?? code.slice("DATABASE_".length).toLowerCase().replaceAll("_", "-");
+    const answer = await maintainForApp({ mode: "maintain", databasePath: absent });
+    expect(answer).toEqual({ mode: "maintain", status });
+    expect(parseDesktopChildMessage({ type: "maintain-result", ...answer }).ok).toBe(true);
+  });
+});
 
 describe("a storage stop keeps its code on the way to the App", () => {
   it.each(DATABASE_INITIALIZATION_ERROR_CODES)("restore answers %s", (code) => {
