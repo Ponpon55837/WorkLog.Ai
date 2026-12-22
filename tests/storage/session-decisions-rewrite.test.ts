@@ -301,6 +301,64 @@ describe("a rewrite of the Session summary keeps every review verdict", () => {
     expect(after.find((row) => row.id === retired!.id)?.retired_at).not.toBeNull();
   });
 
+  it("keeps the live row when only a retired one still has the exact words", () => {
+    const m = machine();
+    const sessionId = finalize(m, "near", ["Same words", "Same words."]);
+    const request = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: "review" });
+    if (request.outcome !== "agent_review_request") throw new Error("Expected a review request.");
+    const submitted = m.store.submitAgentReviewVerdicts({
+      requestId: request.request.id,
+      idempotencyKey: "review-submit",
+      complete: true,
+      verdicts: rows(m, sessionId).map((row) => ({
+        itemKind: "decision" as const,
+        itemId: row.id,
+        verdict: "confirm" as const,
+        reason: "Fictional reason.",
+      })),
+    });
+    expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
+    rewrite(m, sessionId, "near-1", ["Same words."]);
+    const live = rows(m, sessionId).find((row) => row.retired_at === null)!;
+    const overturned = overturnAsListed(m.store, m.db, {
+      projectRoot: m.root,
+      itemKind: "decision",
+      itemId: live.id,
+    });
+    expect(overturned.outcome).toBe("agent_review_overturned");
+
+    rewrite(m, sessionId, "near-2", ["Same words"]);
+
+    const after = rows(m, sessionId).filter((row) => row.retired_at === null);
+    expect(after.map((row) => [row.id, row.review_status])).toEqual([[live.id, "pending"]]);
+  });
+
+  it("never gives a retired row the place of a live row of the same words, over random rewrites", () => {
+    const m = machine();
+    const words = ["Same words", "Same words.", "Same  words", "Other", "Other."];
+    const key = (text: string) => text.replace(/\s+/g, " ").replace(/\.$/, "");
+    let state = 7;
+    const next = (bound: number) => (state = (state * 48_271) % 2_147_483_647) % bound;
+    const list = () => Array.from({ length: 1 + next(4) }, () => words[next(words.length)]!);
+    const sessionId = finalize(m, "random", list());
+    let revived = 0;
+    for (let step = 0; step < 200; step += 1) {
+      // Some rows carry a verdict, so a dropped one is retired and not deleted.
+      for (const row of rows(m, sessionId)) {
+        if (!row.reviewed_at && next(3) === 0) review(m, row.id, "confirmed");
+      }
+      const before = rows(m, sessionId);
+      rewrite(m, sessionId, `random-${step}`, list());
+      const live = new Set(rows(m, sessionId).flatMap((row) => (row.retired_at === null ? [row.id] : [])));
+      const back = before.filter((row) => row.retired_at !== null && live.has(row.id));
+      const lost = before.filter((row) => row.retired_at === null && !live.has(row.id));
+      revived += back.length;
+      expect([step, back.filter((row) => lost.some((gone) => key(gone.text) === key(row.text)))]).toEqual([step, []]);
+    }
+    // The walk does bring retired rows back, so the check above is not empty.
+    expect(revived).toBeGreaterThan(0);
+  });
+
   it("swaps two reviewed decisions without a position collision", () => {
     const m = machine();
     const sessionId = finalize(m, "swap", ["First.", "Second."]);

@@ -138,14 +138,40 @@ function readDecisionRows(db: DatabaseSync, sessionId: string): DecisionRow[] {
     .all(sessionId) as DecisionRow[];
 }
 
+/** Among rows of one kind (live or retired) a shorter list keeps those that carry a verdict. */
+const verdictFirst = rankBy<DecisionRow>((row) => !row.verdict);
+
 /**
- * A shorter list keeps live rows before retired ones, then those that carry a verdict: a retired row's verdict is
- * history, and must not take the place of the row the field holds now.
+ * Which row each decision of a written list was, if any. Rows are sought in the lexicographic order (retired, not the
+ * exact words): live exact, live normalised, retired exact, retired normalised, because a retired row's verdict is
+ * history and must not take the place of the row the field holds. Exact words are paired in the order of `position`,
+ * the k-th with the k-th (`pairSameWords`); the rank decides only which rows a shorter list keeps.
  */
-const liveThenVerdict = rankBy<DecisionRow>(
-  (row) => row.retired_at !== null,
-  (row) => !row.verdict,
-);
+function pairDecisions(texts: readonly string[], existing: readonly DecisionRow[]): Array<DecisionRow | undefined> {
+  const matched: Array<DecisionRow | undefined> = texts.map(() => undefined);
+  const used = new Set<string>();
+  const take = (index: number, row: DecisionRow) => {
+    matched[index] = row;
+    used.add(row.id);
+  };
+  const unpaired = () => texts.flatMap((_text, index) => (matched[index] ? [] : [index]));
+  for (const retired of [false, true]) {
+    const rows = existing.filter((row) => (row.retired_at !== null) === retired);
+    const open = unpaired();
+    pairSameWords(
+      open.map((index) => texts[index]!),
+      rows,
+      verdictFirst,
+    ).forEach((row, k) => row && take(open[k]!, row));
+    const candidates = [...rows].sort((left, right) => verdictFirst(left, right) || left.position - right.position);
+    for (const index of unpaired()) {
+      const normalized = normalizeDecisionText(texts[index]!);
+      const found = candidates.find((row) => !used.has(row.id) && normalizeDecisionText(row.text) === normalized);
+      if (found) take(index, found);
+    }
+  }
+  return matched;
+}
 
 export function replaceSessionDecisions(
   db: DatabaseSync,
@@ -155,26 +181,13 @@ export function replaceSessionDecisions(
   now = nowIso(),
 ): void {
   const existing = readDecisionRows(db, sessionId);
-  // A verdict is only ever carried to the same words: exact text first, then the same text after normalisation. A
-  // decision is the row it was by the text the write sent (`asSent`), the one the row holds; `text` is what the write
-  // stores, which differs from it only where the write hid a block. The exact words are paired in the order of
-  // `position`, the k-th with the k-th (`pairSameWords`); the rank decides only which rows a shorter list keeps.
-  const matched = pairSameWords(
+  // A verdict is only ever carried to the same words. A decision is the row it was by the text the write sent
+  // (`asSent`), the one the row holds; `text` is what the write stores, which differs only where the write hid a block.
+  const matched = pairDecisions(
     decisions.map((decision) => decision.asSent ?? decision.text),
     existing,
-    liveThenVerdict,
   );
-  const used = new Set<string>(matched.flatMap((row) => (row ? [row.id] : [])));
-  const candidates = [...existing].sort(
-    (left, right) => liveThenVerdict(left, right) || left.position - right.position,
-  );
-  decisions.forEach((decision, index) => {
-    if (matched[index]) return;
-    const normalized = normalizeDecisionText(decision.asSent ?? decision.text);
-    const found = candidates.find((row) => !used.has(row.id) && normalizeDecisionText(row.text) === normalized);
-    if (found) used.add(found.id);
-    matched[index] = found;
-  });
+  const used = new Set(matched.flatMap((row) => (row ? [row.id] : [])));
   const unmatched = existing.filter((row) => !used.has(row.id));
   const dropped = unmatched.filter((row) => !row.verdict).map((row) => row.id);
   const retired = unmatched.filter((row) => row.verdict);
