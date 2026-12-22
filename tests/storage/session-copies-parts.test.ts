@@ -156,6 +156,61 @@ describe("a block across items hides its parts in the rows of its own section, o
     w.store.close();
   });
 
+  it.each([
+    // Two nested blocks, a row ending with the longer first part, which ends with the shorter one.
+    [["<private>b", "c</private>", "<private>a <private>b", "d</private></private>"], "<private>a <private>b", MARK],
+    // A row that ends with the first part of the second block only.
+    [["<private>a", "b</private>", "<private>c", "d</private>"], "x <private>c", `x ${MARK}`],
+  ])("every block across items reaches a row: %j", (items, row, expected) => {
+    const w = world();
+    const s = w.complete({ nextSteps: items });
+    const read = w.history("outstanding_items", s.id, [row]);
+    const done = w.store.updateSessionWorkSummary({
+      sessionId: s.id,
+      idempotencyKey: "hide",
+      mode: "patch",
+      workSummary: { nextSteps: items },
+      privateSelection: {
+        baseVersion: s.writeRevision,
+        blocks: privateBlocksOf(listTextOf(items)).map((block) => ({ field: "workSummary.nextSteps", ...block })),
+      },
+    } as never) as Any;
+    expect(done.outcome).toBe("work_summary_updated");
+    expect(read()).toEqual([expected]);
+    w.store.close();
+  });
+
+  it("a start record completed in place finds its history rows by the parts of each item", () => {
+    const w = world();
+    const items = ["<private>a", "MID", "b</private>"];
+    const start = w.store.finalizeSession({
+      projectRoot: w.root,
+      idempotencyKey: "in-place",
+      title: "Start",
+      summary: "Start.",
+      workSummary: { outcomes: ["o"], scope: ["s"], decisions: [], verification: [], nextSteps: [] },
+      verification: { status: "in_progress" },
+    } as never) as Any;
+    // A row that is none of the new items by its words, so it stays history.
+    const read = w.history("outstanding_items", start.session.id, ["b</private> old"]);
+    const [block] = privateBlocksOf(listTextOf(items));
+    const done = w.store.finalizeSession({
+      projectRoot: w.root,
+      idempotencyKey: "in-place",
+      title: "T",
+      summary: "Sum.",
+      workSummary: { outcomes: ["o"], scope: ["s"], decisions: [], verification: [], nextSteps: items },
+      verification: { status: "passed" },
+      privateSelection: {
+        baseVersion: start.session.writeRevision,
+        blocks: [{ field: "workSummary.nextSteps", ...block }],
+      },
+    } as never) as Any;
+    expect(done.outcome).toBe("finalized");
+    expect(read()).toEqual([`${MARK} old`]);
+    w.store.close();
+  });
+
   it("decisions reach the decision rows and no other table, and next steps reach no decision row", () => {
     const w = world();
     const sent = ["d <private>DA", "DMID", "DB</private> d"];
@@ -363,6 +418,19 @@ describe("every cell that can hold a copy, when the content rules took a tag of 
       expect([table, value.includes(MARK)]).toEqual([table, true]);
     }
     reader.close();
+    w.store.close();
+  });
+
+  it.each([
+    ["the whole block", [`Authorization: Bearer ${secret()}<private></private>`]],
+    ["a part of a block across items", [`Authorization: Bearer ${secret()}<private>`, "tango words</private>"]],
+  ])("leaves an unrelated credential marker alone when %s is nothing but that marker", (_name, items) => {
+    const w = world();
+    const s = w.complete({ nextSteps: items });
+    const row = "unrelated Authorization: Bearer [REDACTED:environment_secret]";
+    const read = w.history("outstanding_cleanup_request_items", s.id, [row]);
+    w.hide(s, "nextSteps", items);
+    expect(read()).toEqual([row]);
     w.store.close();
   });
 
