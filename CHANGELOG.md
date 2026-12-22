@@ -33,6 +33,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Hiding a selected block that runs across several list items (`nextSteps`, decisions) now also hides its parts in the items, cleanup requests and decision records kept from earlier lists, whatever their order and also when only some of them are left (#718). Copies that overlap are covered by one marker.
+- Rewriting a decision list keeps the row in use ahead of a retired one with the same words, so an old verdict no longer takes its place (#718).
 - An older export file no longer undoes a later change when it is imported. Overriding a review, cancelling a request, and updating a Knowledge item or an open item now always store a version later than the one they replace; correcting a Session to an earlier completion time no longer makes its record look older than the file's. Sending the same report again changes nothing.
 - One chain of superseded Knowledge has at most one active item. Restoring an item while a later one of its chain is active is refused and names that item; an import archives the earlier ones. Two items that two computers each made to replace the same one both stay active.
 - The import preview counts the Knowledge the import will archive and the confirmations and conventions it will withdraw, and the plan digest names them: a change to them after the preview, such as a convention added since, is refused with nothing written and asks for a new preview. Importing the same file again changes nothing. Whole-file and streamed imports agree.

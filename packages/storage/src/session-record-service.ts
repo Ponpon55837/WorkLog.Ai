@@ -122,6 +122,7 @@ import { storedShape } from "./stored-json-shapes.js";
 import { hideSessionCopies } from "./database-redaction.js";
 import {
   hiddenBlocks,
+  type HiddenBlock,
   leavesTagsAsText,
   privateSelectionRejected,
   readSessionRevision,
@@ -309,8 +310,8 @@ export class SessionRecordService {
       redactions: result.redactions,
       tags: prefixed("verification", result.tags),
       hidden: [
-        ...hiddenBlocks(sentVerification.summary ?? "", selected.get("verification.summary")),
-        ...hiddenBlocks(listTextOf(sentVerification.gaps ?? []), selected.get("verification.gaps")),
+        ...hiddenBlocks("verification.summary", [sentVerification.summary ?? ""], selected.get("verification.summary")),
+        ...hiddenBlocks("verification.gaps", sentVerification.gaps ?? [], selected.get("verification.gaps")),
       ],
     };
   }
@@ -862,19 +863,19 @@ export class SessionRecordService {
     if (input.privateSelection && input.privateSelection.baseVersion !== revision) return refuse("stale_version");
     const storedSummary = currentRow.summary ?? "";
     let applied;
-    let hidden: string[];
+    let hidden: HiddenBlock[];
     if (mode === "append") {
       // The field will hold the stored text and the sent one: a selected block may begin in the stored text.
       const head = `${storedSummary.trim()}\n\n`;
       const checked = selectedBlocks(input.privateSelection, new Map([["summary", head + sent]]), "summary");
       if ("reason" in checked) return refuse(checked.reason);
       applied = redactAppendedText(head, sent, checked.blocks.get("summary"));
-      hidden = hiddenBlocks(head + sent, checked.blocks.get("summary"));
+      hidden = hiddenBlocks("summary", [head + sent], checked.blocks.get("summary"));
     } else {
       applied = redactUpdatedText(sent, sentBlocks?.get("summary"));
       // The Web save is already made against the version its editor read (baseVersion), whatever it selects.
       if (!viaWeb && leavesTagsAsText(input.privateSelection, [applied])) return refuse("version_required");
-      hidden = hiddenBlocks(sent, sentBlocks?.get("summary"));
+      hidden = hiddenBlocks("summary", [sent], sentBlocks?.get("summary"));
     }
     this.db
       .prepare("UPDATE sessions SET summary = ?, redaction_count = redaction_count + ? WHERE id = ?")
@@ -1063,7 +1064,7 @@ export class SessionRecordService {
       previousTitle: current.title,
       redactions,
       tags: [{ path: "title", unclosed: applied.unclosed, stray: applied.stray }],
-      hidden: hiddenBlocks(sent, selected.get("title")),
+      hidden: hiddenBlocks("title", [sent], selected.get("title")),
     };
   }
 
@@ -1138,7 +1139,11 @@ export class SessionRecordService {
     const redactions = appliedResult.redactions;
     const under = selectedUnder(selected, "workSummary.");
     const hidden = [...under].flatMap(([key, blocks]) =>
-      hiddenBlocks(listTextOf((merged as unknown as Record<string, string[]>)[key] ?? []), blocks),
+      hiddenBlocks(
+        `workSummary.${key}` as PrivateSelectionField,
+        (merged as unknown as Record<string, string[]>)[key] ?? [],
+        blocks,
+      ),
     );
     // The document with nothing selected: what each item was before this write hid anything in it.
     const asSent = hidden.length > 0 ? redactUpdatedValue(merged).value : appliedWorkSummary;
@@ -1485,7 +1490,7 @@ export class SessionRecordService {
       const at = nowIso();
       const tags: UnpairedTags[] = [];
       const counts: RedactionSummary[] = [];
-      const hidden: string[] = [];
+      const hidden: HiddenBlock[] = [];
       if (title) {
         const applied = this.applyTitle(input.sessionId, project.id, title, selected, at);
         hidden.push(...applied.hidden);

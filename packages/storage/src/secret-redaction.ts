@@ -1,4 +1,4 @@
-import type { RedactionSummary, SensitiveDataKind } from "@work-intelligence/core";
+import { cutToItems, type RedactionSummary, type SensitiveDataKind } from "@work-intelligence/core";
 
 export interface RedactedText {
   value: string;
@@ -21,6 +21,8 @@ export interface AuthorizedSpan {
   group: number;
   start: number;
   end: number;
+  /** A copy of a hidden block (`CopiedBlocks`): the stretch is one block, whatever tags it holds. */
+  whole?: true;
 }
 
 /** A private tag inside an authorised interval that pairs with no other tag of the interval. */
@@ -1093,7 +1095,7 @@ function mergePieces(pieces: Piece[]): Piece[] {
   return merged;
 }
 
-const ONE_MARKER = /^\[REDACTED:[a-z_]+\]$/;
+export const ONE_MARKER = /^\[REDACTED:[a-z_]+\]$/;
 
 function lastMarkerKind(value: string): SensitiveDataKind {
   let kind: SensitiveDataKind = "environment_secret";
@@ -1691,6 +1693,10 @@ function maskStream(
       for (const span of spans) {
         if (span.group !== group) leave();
         group = span.group;
+        if (span.whole) {
+          blocks.push({ start: v.starts[seg]! + span.start, end: v.starts[seg]! + span.end });
+          continue;
+        }
         PRIVATE_TAG.lastIndex = span.start;
         if (value.indexOf("<", span.start) === -1) continue;
         for (let match = PRIVATE_TAG.exec(value); match; match = PRIVATE_TAG.exec(value)) {
@@ -2189,7 +2195,7 @@ export interface WrittenText extends RedactedText {
 }
 
 function maskText(input: string, spans: readonly AuthorizedSpan[] | undefined, limit?: number): WrittenText {
-  if (!mayContainSecret(input) && (spans === undefined || !PRIVATE_TAG_TEST.test(input))) {
+  if (!mayContainSecret(input) && !spans?.some((span) => span.whole || PRIVATE_TAG_TEST.test(input))) {
     return { value: input, redactions: emptyRedactions(), unclosed: 0, stray: 0 };
   }
   const unpaired: UnpairedTag[] = [];
@@ -2206,6 +2212,37 @@ function maskText(input: string, spans: readonly AuthorizedSpan[] | undefined, l
   return result
     ? { value: result.texts[0]!, redactions: result.redactions, ...tags }
     : { value: input, redactions: emptyRedactions(), ...tags };
+}
+
+/**
+ * The items of one field as the content rules alone store them, and where an offset of an item lies there. A field
+ * stored in a document reads its list as one (`document`), a title or a summary is one text of its own. An offset
+ * inside what a marker stands for moves to that marker's edge: its start for a block's start, its end for a block's
+ * end (`end`); any other offset shifts by what the markers before it saved. Masking once, then O(markers) per offset.
+ */
+export function ruledItems(items: readonly string[], document: boolean) {
+  const result = maskStream({
+    ...(document ? { glue: ['["', ...items.slice(1).map(() => '","'), '"]'] } : {}),
+    texts: items,
+    keyOf: items.map(() => undefined),
+    named: items.map(() => false),
+    authorized: items.map(() => []),
+  });
+  return items.map((item, seg) => {
+    const value = result?.texts[seg] ?? item;
+    const markers = markerSpans(value);
+    const made = (result?.made.get(seg) ?? []).flatMap((range, i) => (range ? [{ range, marker: markers[i]! }] : []));
+    const place = (offset: number, end: boolean): number => {
+      let shift = 0;
+      for (const { range, marker } of made) {
+        if (end ? offset <= range.start : offset < range.start) break;
+        if (end ? offset <= range.end : offset < range.end) return end ? marker.end : marker.start;
+        shift = marker.end - range.end;
+      }
+      return offset + shift;
+    };
+    return { value, place };
+  });
 }
 
 /** Blocks the writer selected, each one whole (`isPrivateBlock`), in order and apart: one interval each. */
@@ -2273,51 +2310,34 @@ export function redactUpdatedText(next: string, selected?: SelectedBlocks): Writ
 }
 
 /**
+ * Where the items of a list hold a copy of a block a write hid in the Session's own text (`hideSessionCopies`): the
+ * same authority as the write's selection, for the same text, in another cell. A string is a list of one. One list of
+ * stretches per item, in the order of `items`, apart and in order, each `[start, end]`: each is hidden whole. No
+ * stretch is no authority.
+ */
+export type CopiedBlocks = (
+  items: readonly string[],
+) => ReadonlyArray<ReadonlyArray<readonly [start: number, end: number, ...rest: unknown[]]>>;
+
+const wholeSpans = (stretches: ReturnType<CopiedBlocks>[number]): AuthorizedSpan[] =>
+  stretches.map(([start, end]) => ({ group: 0, start, end, whole: true }));
+
+/**
  * Masks a stored text read back later: content rules only. No write is being made, so nothing is authorised.
  * `blocks` is the explicit cleanup of old records (`db:redact --private-blocks`): the user authorises the text whole,
  * as the write that stored it would have been read before 1.8.
  */
 export function redactStoredText(stored: string, limit?: number, blocks: boolean | CopiedBlocks = false): RedactedText {
   if (typeof blocks === "function") {
-    const spans = blocks([stored])[0]!.map(([start, end, group]) => ({ group, start, end }));
-    const { value, redactions } = maskText(stored, spans.length === 0 ? undefined : spans, limit);
+    const spans = wholeSpans(blocks([stored])[0]!);
+    // No stretch is no authority to rewrite the cell, not even by the content rules.
+    if (spans.length === 0) return { value: stored, redactions: emptyRedactions() };
+    const { value, redactions } = maskText(stored, spans, limit);
     return { value, redactions };
   }
   const spans = blocks ? [{ group: 0, start: 0, end: stored.length }] : undefined;
   const { value, redactions } = maskText(stored, spans, limit);
   return { value, redactions };
-}
-
-/**
- * Where the items of a list hold a copy of a block a write hid in the Session's own text (`hideSessionCopies`): the
- * same authority as the write's selection, for the same text, in another cell. A string is a list of one. One list of
- * stretches per item, in the order of `items`, each `[start, end, block]`: the stretches of one block that lies across
- * items share its number `block` within the list, so the tags of the block pair across them. No stretch is no
- * authority.
- */
-export type CopiedBlocks = (
-  items: readonly string[],
-) => ReadonlyArray<ReadonlyArray<readonly [start: number, end: number, block: number]>>;
-
-/**
- * The rows of a list stored one to a row, read as the list they are: the texts joined by a line break, so a block that
- * runs across rows pairs its tags across them, as the write that stored the rows read it. Each text is returned,
- * masked or as it was.
- */
-export function redactStoredList(texts: readonly string[], blocks: CopiedBlocks): string[] {
-  const found = blocks(texts);
-  const spans = texts.map((_, item) => {
-    const stretches = found[item]!;
-    return stretches.length === 0 ? undefined : stretches.map(([start, end, group]) => ({ group, start, end }));
-  });
-  const result = maskStream({
-    glue: ["", ...texts.slice(1).map(() => "\n"), ""],
-    texts: texts.slice(),
-    keyOf: texts.map(() => undefined),
-    named: texts.map(() => false),
-    authorized: spans,
-  });
-  return result ? result.texts : texts.slice();
 }
 
 export interface StoredShape {
@@ -2502,22 +2522,12 @@ function walkValue<T>(
         const group = (groups += 1);
         spans = source.map((item) => [{ group, start: 0, end: item.length }]);
       } else {
-        // The selected blocks, cut to the items they cover; offsets are those of the items joined by a line break.
-        spans = source.map(() => []);
-        let offset = 0;
-        let at = 0;
-        const taken = (blocks ?? []).map((block) => ({ group: (groups += 1), start: block[0], end: block[1] }));
-        source.forEach((item, index) => {
-          while (at < taken.length && taken[at]!.end <= offset) at += 1;
-          for (let next = at; next < taken.length && taken[next]!.start < offset + item.length; next += 1) {
-            (spans![index] as AuthorizedSpan[]).push({
-              group: taken[next]!.group,
-              start: Math.max(0, taken[next]!.start - offset),
-              end: Math.min(item.length, taken[next]!.end - offset),
-            });
-          }
-          offset += item.length + 1;
-        });
+        // The selected blocks, cut to the items they cover; each block is one group across them.
+        const before = groups;
+        groups += blocks?.length ?? 0;
+        spans = cutToItems(source, blocks ?? []).map((fragments) =>
+          fragments.map(([start, end, block]) => ({ group: before + block + 1, start, end })),
+        );
       }
     }
     return {
@@ -2676,7 +2686,7 @@ export function redactFields<T extends object>(
 }
 
 /**
- * Per string of a document, the stretches a copy authorises; each block is its own interval, across the strings it lies in. `lists` are the strings
+ * Per string of a document, the stretches a copy authorises. `lists` are the strings
  * a block can be copied across: the items of one array, or one value; a name or a key is in none, so it is never read.
  */
 function copiedSpans(
@@ -2685,17 +2695,11 @@ function copiedSpans(
   blocks: CopiedBlocks,
 ): Array<AuthorizedSpan[] | undefined> {
   const spans: Array<AuthorizedSpan[] | undefined> = texts.map(() => undefined);
-  let groups = 0;
   for (const list of lists) {
     const found = blocks(list.map((seg) => texts[seg]!));
-    let last = -1;
     list.forEach((seg, item) => {
-      const stretches = found[item]!;
-      if (stretches.length === 0) return;
-      spans[seg] = stretches.map(([start, end, block]) => ({ group: groups + block, start, end }));
-      last = Math.max(last, stretches[stretches.length - 1]![2]);
+      if (found[item]!.length > 0) spans[seg] = wholeSpans(found[item]!);
     });
-    groups += last + 1;
   }
   return spans;
 }
@@ -2797,17 +2801,15 @@ export function redactJsonText(
     }
   }
   glue.push(unspaced(input.slice(cursor)));
+  const copied = copies ? copiedSpans(texts, lists, blocks) : undefined;
+  if (copied && !copied.some(Boolean)) return { value: input, redactions: emptyRedactions() };
   const result = maskStream({
     glue,
     texts,
     keyOf,
     named,
     // The explicit cleanup authorises each string whole, as `redactStoredText` does.
-    ...(copies
-      ? { authorized: copiedSpans(texts, lists, blocks) }
-      : blocks
-        ? {}
-        : { authorized: texts.map(() => undefined) }),
+    ...(copied ? { authorized: copied } : blocks ? {} : { authorized: texts.map(() => undefined) }),
   });
   if (!result) return { value: input, redactions: emptyRedactions() };
   let output = "";

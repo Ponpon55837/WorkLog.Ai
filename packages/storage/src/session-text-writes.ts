@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  cutToItems,
   isPrivateBlock,
+  listTextOf,
   privateSelectionFieldOf,
   type PrivateSelection,
   type PrivateSelectionField,
@@ -11,7 +13,7 @@ import {
 } from "@work-intelligence/core";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import type { SelectedBlocks } from "./secret-redaction.js";
+import { ONE_MARKER, ruledItems, type SelectedBlocks } from "./secret-redaction.js";
 
 /**
  * The revision of a Session as the API carries it: the database identity (its hash, as cursors carry it) and the
@@ -179,12 +181,45 @@ export function replayVerdict(
 export const UNCONFIRMED_KEY_REASON =
   "這個 idempotencyKey 是舊版留下的紀錄，無法確認這次請求與當時是同一筆，這次沒有寫入任何內容；請改用新的 idempotencyKey。";
 
+/** A block a write hid: its field, its text there, and, when it runs across items of a list, its part in each. */
+export interface HiddenBlock {
+  field: PrivateSelectionField;
+  literal: string;
+  parts?: string[];
+}
+
 /**
- * The blocks a write hid in one field, each as the field's text held it, tags included: `text` is the field as the
- * write sent it, a text or its items joined by a line break (`listTextOf`), the text the selected ranges count in
- * (`selectedBlocks`). What `hideSessionCopies` looks for in the Session's other cells: a block of one string is that
- * string's stretch, a block across items of a list is the stretch of the joined text, line breaks and all.
+ * The blocks a write hid in one field, what `hideSessionCopies` looks for in the Session's other cells: `items` are
+ * the field as the write sent it (a text is a list of one) and `blocks` the selected ranges of their joined text. A
+ * copy was stored with the content rules applied, so each block is read from the items with those applied too, its
+ * edges moved by position (`ruledItems`): where a rule took a tag or words at an edge, the block starts or ends with
+ * that marker. A block that is nothing but one marker names no words and is not sought.
  */
-export function hiddenBlocks(text: string, blocks: ReadonlyArray<readonly [number, number]> | undefined): string[] {
-  return (blocks ?? []).map(([start, end]) => text.slice(start, end));
+export function hiddenBlocks(
+  field: PrivateSelectionField,
+  items: readonly string[],
+  blocks: ReadonlyArray<readonly [number, number]> | undefined,
+): HiddenBlock[] {
+  if (!blocks?.length) return [];
+  // A title or a summary is stored as one text, every other field inside a document: each is read as it is stored.
+  const ruled = ruledItems(items, field !== "title" && field !== "summary");
+  const edges: Array<{ from: number; to: number; start: number; end: number }> = [];
+  cutToItems(items, blocks).forEach((fragments, item) => {
+    for (const [start, end, block] of fragments) {
+      const edge = (edges[block] ??= { from: item, to: item, start, end });
+      edge.to = item;
+      edge.end = end;
+    }
+  });
+  return edges.flatMap(({ from, to, start, end }) => {
+    const first = ruled[from]!.place(start, false);
+    const last = ruled[to]!.place(end, true);
+    if (from === to) {
+      const literal = ruled[from]!.value.slice(first, last);
+      return ONE_MARKER.test(literal) ? [] : [{ field, literal }];
+    }
+    const middle = ruled.slice(from + 1, to).map((item) => item.value);
+    const parts = [ruled[from]!.value.slice(first), ...middle, ruled[to]!.value.slice(0, last)];
+    return [{ field, literal: listTextOf(parts), parts }];
+  });
 }

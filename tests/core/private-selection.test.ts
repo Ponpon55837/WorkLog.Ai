@@ -1,11 +1,12 @@
 // #675: the one set of rules for where a private block lies in a Session's text. Every expected value is written out.
 import { describe, expect, it } from "vitest";
 import {
-  PRIVATE_SELECTION_FIELDS,
+  cutToItems,
   isPrivateBlock,
   listItemsOfText,
   listTextOf,
   listTextRange,
+  PRIVATE_SELECTION_FIELDS,
   privateBlocksOf,
   privateSelectionFieldOf,
 } from "../../packages/core/src/private-selection.js";
@@ -116,5 +117,19 @@ describe("privateBlocksOf", () => {
   it("offers only blocks that pass isPrivateBlock", () => {
     const text = "x <private>a<private>b</private>c</private> y <private>d</private> </private>";
     for (const { start, end } of privateBlocksOf(text)) expect(isPrivateBlock(text, start, end)).toBe(true);
+  });
+});
+
+describe("cutToItems", () => {
+  it("is the intersection of each block with each item of the joined text, empty ones left out", () => {
+    const items = ["ab", "", "c\nd", "efg"];
+    // o = 0, 3, 4, 8 in "ab\n\nc\nd\nefg".
+    expect(
+      cutToItems(items, [
+        [1, 6],
+        [9, 10],
+      ]),
+    ).toEqual([[[1, 2, 0]], [], [[0, 2, 0]], [[1, 2, 1]]]);
+    expect(cutToItems(items, [])).toEqual([[], [], [], []]);
   });
 });

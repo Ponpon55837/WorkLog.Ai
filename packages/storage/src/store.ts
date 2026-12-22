@@ -482,7 +482,7 @@ type FinalizePaths = {
 type FinalizeText = {
   normalizedWorkSummary: ReturnType<typeof normalizeWorkSummarySections>;
   selection: ReturnType<typeof selectedBlocks>;
-  selectionTexts: Map<PrivateSelectionField, string>;
+  selectionItems: Map<PrivateSelectionField, string[]>;
 };
 
 /** What `maskSessionText` gives. */
@@ -2405,7 +2405,7 @@ export class WorkIntelligenceStore {
     const completingInput = !input.completedAt && !startRecordInput;
     const normalizedDecisionInputs = normalizeWorkSummaryDecisions(input.workSummary?.decisions);
     const text = this.finalizeText(input);
-    const { normalizedWorkSummary, selection, selectionTexts } = text;
+    const { normalizedWorkSummary, selection, selectionItems } = text;
     if ("reason" in selection) {
       return privateSelectionRejected("", input.idempotencyKey, selection.reason, "");
     }
@@ -2775,7 +2775,9 @@ export class WorkIntelligenceStore {
       // A start record completed in place with blocks hidden: each item is the row it was by its text with nothing
       // selected, and the copies the Session's other cells hold of those blocks are hidden with them.
       const hidden = rewritten
-        ? [...selection.blocks].flatMap(([field, blocks]) => hiddenBlocks(selectionTexts.get(field) ?? "", blocks))
+        ? [...selection.blocks].flatMap(([field, blocks]) =>
+            hiddenBlocks(field, selectionItems.get(field) ?? [], blocks),
+          )
         : [];
       const asSent =
         hidden.length > 0 && normalizedWorkSummary
@@ -3294,22 +3296,23 @@ export class WorkIntelligenceStore {
     const normalizedWorkSummary = normalizeWorkSummarySections(input.workSummary);
     // The text each field the call sends will hold is the text sent, so whether each selected range is one whole
     // block is read off the request alone; the revision it was made against is read inside the transaction.
-    const selectionTexts = new Map<PrivateSelectionField, string>([
-      ["title", input.title],
-      ["summary", input.summary],
+    const selectionItems = new Map<PrivateSelectionField, string[]>([
+      ["title", [input.title]],
+      ["summary", [input.summary]],
       ...(normalizedWorkSummary
         ? (Object.entries(normalizedWorkSummary) as Array<[keyof WorkSummarySections, string[]]>).map(
-            ([key, items]) => [`workSummary.${key}`, listTextOf(items)] as [PrivateSelectionField, string],
+            ([key, items]) => [`workSummary.${key}`, items] as [PrivateSelectionField, string[]],
           )
         : []),
       ...(input.verification?.summary !== undefined
-        ? ([["verification.summary", input.verification.summary]] as Array<[PrivateSelectionField, string]>)
+        ? ([["verification.summary", [input.verification.summary]]] as Array<[PrivateSelectionField, string[]]>)
         : []),
       ...(input.verification?.gaps !== undefined
-        ? ([["verification.gaps", listTextOf(input.verification.gaps)]] as Array<[PrivateSelectionField, string]>)
+        ? ([["verification.gaps", input.verification.gaps]] as Array<[PrivateSelectionField, string[]]>)
         : []),
     ]);
-    return { normalizedWorkSummary, selection: selectedBlocks(input.privateSelection, selectionTexts), selectionTexts };
+    const texts = new Map([...selectionItems].map(([field, items]) => [field, listTextOf(items)]));
+    return { normalizedWorkSummary, selection: selectedBlocks(input.privateSelection, texts), selectionItems };
   }
 
   /**

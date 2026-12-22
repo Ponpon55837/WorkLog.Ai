@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { listTextOf, privateBlocksOf } from "../../packages/core/src/index.js";
 import { blockStretches, hideSessionCopies } from "../../packages/storage/src/database-redaction.js";
 import { pairSameWords } from "../../packages/storage/src/outstanding-item-matching.js";
+import { hiddenBlocks } from "../../packages/storage/src/session-text-writes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 type Any = Record<string, any>;
@@ -62,7 +63,11 @@ function world() {
       JSON.stringify({ field: "title", previous: text }),
       "2030-01-01T00:00:00.000Z",
     );
-    hideSessionCopies(db, sessionId, literals);
+    hideSessionCopies(
+      db,
+      sessionId,
+      literals.map((literal) => ({ field: "title" as const, literal })),
+    );
     const row = db
       .prepare("SELECT details_json FROM work_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 1")
       .get(sessionId) as Any;
@@ -254,7 +259,7 @@ describe("a block that runs across items of a list is the stretch of the list's 
     // Words of the block alone are no copy of it.
     insert({ previous: "MID" });
     insert({ previous: "MID and more" });
-    hideSessionCopies(db, s.id, [block]);
+    hideSessionCopies(db, s.id, [{ field: "workSummary.nextSteps", literal: block }]);
     const last = (offset: number): unknown =>
       JSON.parse(
         (
@@ -378,11 +383,13 @@ describe("the rows of a list table are one list (the items of a block across the
         )
         .run(`old-${position}`, s.id, project, 10 + position, text, at, at),
     );
-    hideSessionCopies(db, s.id, ["<private>PART-A\nPART-MID\nPART-B</private>"]);
+    const parts = ["<private>PART-A", "PART-MID", "PART-B</private>"];
+    hideSessionCopies(db, s.id, [{ field: "workSummary.nextSteps", literal: parts.join("\n"), parts }]);
     const rows = db
       .prepare("SELECT id, text FROM outstanding_items WHERE id LIKE 'old-%' ORDER BY position")
       .all() as Any[];
-    expect(rows.map((row) => row.text)).toEqual([`x ${MARK}`, MARK, `${MARK} y`, "PART-MID"]);
+    // Each row is judged alone: history rows lie among a list in no order, so a row equal to a middle part is one.
+    expect(rows.map((row) => row.text)).toEqual([`x ${MARK}`, MARK, `${MARK} y`, MARK]);
     expect((db.prepare("SELECT text FROM outstanding_items WHERE id NOT LIKE 'old-%'").get() as Any).text).toBe(
       "live step",
     );
@@ -471,7 +478,7 @@ describe("two items of the same words keep their rows by position (red team, des
 });
 
 describe("the two formulas, alone", () => {
-  it("blockStretches is leftmost-longest and apart, whichever order the literals come in", () => {
+  it("blockStretches is the union of all occurrences, whichever order the literals come in", () => {
     const inner = "<private>x</private>";
     const outer = `<private>o ${inner} o</private>`;
     const text = `a ${outer} b ${inner} c ${inner}${inner}`;
@@ -484,6 +491,12 @@ describe("the two formulas, alone", () => {
     expect(blockStretches(text, [inner, outer])).toEqual(expected);
     expect(blockStretches(text, [outer, inner])).toEqual(expected);
     expect(blockStretches(text, ["<private>absent</private>"])).toEqual([]);
+    // Two that cross are one stretch; two that only touch stay two.
+    expect(blockStretches("abcdef", ["abcd", "cdef"])).toEqual([[0, 6]]);
+    expect(blockStretches("abcdef", ["def", "abc"])).toEqual([
+      [0, 3],
+      [3, 6],
+    ]);
   });
 
   it("pairSameWords pairs the k-th text with the k-th row by position, and a verdict only chooses which rows stay", () => {
@@ -499,5 +512,34 @@ describe("the two formulas, alone", () => {
     ).toEqual(["q", "r"]);
     // Equal texts, no rank: the first rows by position.
     expect(pairSameWords(["x"], [row("p", 5, "x"), row("q", 2, "x")]).map((r) => r?.id)).toEqual(["q"]);
+  });
+});
+
+describe("a hidden block is read as the field it came from is stored", () => {
+  const CREDENTIAL = ["Qz8", "kTm2", "Lp9xWv4"].join("");
+  const literalOf = (field: "title" | "workSummary.nextSteps", text: string) =>
+    hiddenBlocks(
+      field,
+      [text],
+      privateBlocksOf(text).map((block) => [block.start, block.end] as const),
+    ).map((hidden) => hidden.literal);
+  const BLOCK = "<private>tango words</private>";
+
+  it("moves the edges by what every marker before them saved", () => {
+    const lead = `?access_token=${CREDENTIAL} then ?access_token=${CREDENTIAL} and `;
+    expect(literalOf("title", `${lead}${BLOCK}`)).toEqual([BLOCK]);
+  });
+
+  it("leaves a marker that ends where the block starts outside the block", () => {
+    expect(literalOf("title", `https://h.example/p?access_token=${CREDENTIAL}${BLOCK}`)).toEqual([BLOCK]);
+  });
+
+  it("reads a title as one text of its own", () => {
+    expect(literalOf("title", `password: "${CREDENTIAL}${BLOCK}`)).toEqual([BLOCK]);
+  });
+
+  it("reads a list as the document it is stored in", () => {
+    const text = `password: "${CREDENTIAL}\n<private>"q" tango</private>`;
+    expect(literalOf("workSummary.nextSteps", text)).toEqual([`[REDACTED:environment_secret]"q" tango</private>`]);
   });
 });
