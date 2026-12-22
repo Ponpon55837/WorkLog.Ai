@@ -25,6 +25,7 @@ import {
   type RestartOutcome,
   type RestoreRunResult,
 } from "@work-intelligence/desktop-core";
+import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import type { BackendController } from "./backend.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";
@@ -77,7 +78,7 @@ export interface RestoreOptions {
 export const RESTORE_LIST_LIMIT = 12;
 
 class RestoreStepFailure extends Error {
-  constructor(readonly reason: RestoreFailureReason) {
+  constructor(readonly reason: RestoreFailureReason | DatabaseInitializationErrorCode) {
     super(`restore refused: ${reason}`);
   }
 }
@@ -139,7 +140,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
   }
 
   function failure(
-    reason: RestoreFailureReason,
+    reason: RestoreFailureReason | DatabaseInitializationErrorCode,
     extra: Partial<Extract<RestoreRunResult, { ok: false }>> = {},
   ): RestoreRunResult {
     return { ok: false, reason, dataIntact: true, backendRunning: supervisor.running !== undefined, ...extra };
@@ -391,7 +392,8 @@ export function createRestore(options: RestoreOptions): RestoreController {
     }
     log(`[shell] restore did not replace the database (${reason})`);
     // A file that is itself unusable stays refused; one that was merely held (lock, Agent, space) may be tried again.
-    if (reason === "locked" || reason === "agents-running" || reason === "no-space" || reason === "failed") {
+    const stopped = child?.outcome === "checked" && child.result.status === "stopped";
+    if (reason === "locked" || reason === "agents-running" || reason === "no-space" || reason === "failed" || stopped) {
       claim.release();
     }
     const running = await bringBackOriginal();

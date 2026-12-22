@@ -2,6 +2,7 @@ import { lstatSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { basename, join } from "node:path";
 import {
+  DatabaseInitializationError,
   defaultBackupDirectory,
   initializeWorkIntelligenceDatabase,
   openDatabaseConnection,
@@ -13,6 +14,7 @@ import {
 import {
   DESKTOP_MAX_INSPECTED_BACKUPS,
   DESKTOP_MAX_BACKUP_ROOTS,
+  type DatabaseInitializationErrorCode,
   type DesktopBackupRootsResultMessage,
   type DesktopInspectedBackup,
   type DesktopRestoreResultMessage,
@@ -95,26 +97,43 @@ function outOfSpace(error: unknown): boolean {
 
 export type RestoreFailureStatus = Exclude<DesktopRestoreResultMessage["status"], "ok">;
 
-/** @internal test-only */
-export function classifyRestoreFailure(error: unknown): RestoreFailureStatus {
+type RestoreFailure =
+  | { readonly status: "stopped"; readonly code: DatabaseInitializationErrorCode }
+  | { readonly status: Exclude<RestoreFailureStatus, "stopped"> };
+
+type WithoutType<T> = T extends unknown ? Omit<T, "type"> : never;
+
+// Storage stops the restore already has a status for; every other code goes up as it is.
+const STOPS_WITH_A_STATUS: Partial<Record<DatabaseInitializationErrorCode, Exclude<RestoreFailureStatus, "stopped">>> =
+  {
+    DATABASE_SCHEMA_VERSION_TOO_NEW: "newer-schema",
+    DATABASE_DISK_FULL: "no-space",
+    DATABASE_FILE_MISSING: "missing",
+  };
+
+function failureOf(error: unknown): RestoreFailure {
+  if (error instanceof DatabaseInitializationError) {
+    const status = STOPS_WITH_A_STATUS[error.code];
+    return status ? { status } : { status: "stopped", code: error.code };
+  }
   if (error instanceof RestoreDatabaseError) {
     switch (error.code) {
       case "RESTORE_DATABASE_IN_USE":
-        return "in-use";
+        return { status: "in-use" };
       case "RESTORE_SCHEMA_TOO_NEW":
-        return "newer-schema";
+        return { status: "newer-schema" };
       case "RESTORE_NOT_DATABASE":
-        return "not-database";
+        return { status: "not-database" };
       case "RESTORE_SOURCE_CORRUPT":
-        return "corrupt";
+        return { status: "corrupt" };
       case "RESTORE_VERIFY_FAILED":
-        return "verify-failed";
+        return { status: "verify-failed" };
       case "RESTORE_SOURCE_MISSING":
-        return "missing";
+        return { status: "missing" };
       case "RESTORE_SAME_FILE":
-        return "same-file";
+        return { status: "same-file" };
       case "RESTORE_FILES_LOCKED":
-        return "locked";
+        return { status: "locked" };
     }
   }
   const code = errnoOf(error);
@@ -125,9 +144,14 @@ export function classifyRestoreFailure(error: unknown): RestoreFailureStatus {
     code === "ENOTEMPTY" ||
     code === "NAME_LOCK_NOT_WRITABLE"
   )
-    return "locked";
-  if (outOfSpace(error)) return "no-space";
-  return "failed";
+    return { status: "locked" };
+  if (outOfSpace(error)) return { status: "no-space" };
+  return { status: "failed" };
+}
+
+/** @internal test-only */
+export function classifyRestoreFailure(error: unknown): RestoreFailureStatus {
+  return failureOf(error).status;
 }
 
 export function restoreFromBackup(request: {
@@ -135,7 +159,7 @@ export function restoreFromBackup(request: {
   readonly databasePath: string;
   readonly backupDirectory?: string;
   readonly remap?: readonly { readonly from: string; readonly to: string }[];
-}): Omit<DesktopRestoreResultMessage, "type"> {
+}): WithoutType<DesktopRestoreResultMessage> {
   try {
     const result = restoreDatabase({
       source: request.source,
@@ -154,13 +178,13 @@ export function restoreFromBackup(request: {
       ...(result.remapped.projects > 0 ? { remappedProjects: result.remapped.projects } : {}),
     };
   } catch (error) {
-    const status = classifyRestoreFailure(error);
+    const failure = failureOf(error);
     // The database could not be put back under its own name: where it is now is the one thing the user must hear.
     const keptAs = error instanceof RestoreDatabaseError ? error.previousKeptAs : undefined;
     return {
-      status,
+      ...failure,
       ...(keptAs ? { previousKeptAs: keptAs } : {}),
-      detail: `the restore did not replace the database (${status})`,
+      detail: `the restore did not replace the database (${failure.status})`,
     };
   }
 }

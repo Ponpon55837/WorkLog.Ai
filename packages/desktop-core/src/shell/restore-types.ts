@@ -1,3 +1,4 @@
+import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import type { OperationKind } from "../operations/journal-record.js";
 
 export const BACKUP_PROBLEMS = ["newer-schema", "not-database", "corrupt", "unreadable", "missing"] as const;
@@ -74,7 +75,8 @@ export type RestoreRunResult =
     }
   | {
       readonly ok: false;
-      readonly reason: RestoreFailureReason;
+      /** A storage stop code is its own reason: the backup, not the database in use, is what it speaks of. */
+      readonly reason: RestoreFailureReason | DatabaseInitializationErrorCode;
       readonly busy?: RestoreBusyDetail;
       readonly dataIntact: boolean;
       readonly backendRunning: boolean;

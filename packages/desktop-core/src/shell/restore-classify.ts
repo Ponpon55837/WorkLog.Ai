@@ -1,4 +1,4 @@
-import type { DesktopInspectedBackup } from "@work-intelligence/schema";
+import type { DatabaseInitializationErrorCode, DesktopInspectedBackup } from "@work-intelligence/schema";
 import type {
   BackupInspectOutcome,
   BackendActivityReport,
@@ -43,7 +43,9 @@ export function inspectedItems(outcome: BackupInspectOutcome): readonly DesktopI
   return outcome.outcome === "checked" ? outcome.result.items : null;
 }
 
-export function restoreFailureOf(outcome: DatabaseRestoreOutcome): RestoreFailureReason | null {
+export function restoreFailureOf(
+  outcome: DatabaseRestoreOutcome,
+): RestoreFailureReason | DatabaseInitializationErrorCode | null {
   if (outcome.outcome === "unknown") return "outcome-unknown";
   if (outcome.outcome === "failed") return "failed";
   switch (outcome.result.status) {
@@ -62,6 +64,8 @@ export function restoreFailureOf(outcome: DatabaseRestoreOutcome): RestoreFailur
     case "missing":
     case "same-file":
       return outcome.result.status;
+    case "stopped":
+      return outcome.result.code;
     default:
       return "failed";
   }

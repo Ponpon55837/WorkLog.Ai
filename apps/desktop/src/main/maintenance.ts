@@ -12,6 +12,7 @@ import {
   type RestartOutcome,
   type JournalJson,
 } from "@work-intelligence/desktop-core";
+import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import type { BackendController } from "./backend.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";
@@ -41,7 +42,7 @@ export interface MaintenanceController {
 }
 
 class MaintenanceStepFailure extends Error {
-  constructor(readonly reason: MaintenanceFailureReason) {
+  constructor(readonly reason: MaintenanceFailureReason | DatabaseInitializationErrorCode) {
     super(`maintenance refused: ${reason}`);
   }
 }
@@ -59,7 +60,9 @@ function fileFingerprint(path: string): string | null {
  * The reason a maintenance child answer did not finish the work, or null when it did.
  * @internal test-only
  */
-export function maintenanceFailureOf(outcome: DatabaseMaintainOutcome): MaintenanceFailureReason | null {
+export function maintenanceFailureOf(
+  outcome: DatabaseMaintainOutcome,
+): MaintenanceFailureReason | DatabaseInitializationErrorCode | null {
   if (outcome.outcome === "unknown") return "outcome-unknown";
   if (outcome.outcome === "failed") return "failed";
   switch (outcome.result.status) {
@@ -79,6 +82,8 @@ export function maintenanceFailureOf(outcome: DatabaseMaintainOutcome): Maintena
       return "backup-failed";
     case "needs-recovery":
       return "needs-recovery";
+    case "stopped":
+      return outcome.result.code;
     default:
       return "failed";
   }
@@ -130,7 +135,7 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
 
   function failure(
     mode: MaintenanceMode,
-    reason: MaintenanceFailureReason,
+    reason: MaintenanceFailureReason | DatabaseInitializationErrorCode,
     extra: Partial<Extract<MaintenanceRunResult, { ok: false }>> = {},
   ): MaintenanceRunResult {
     return { ok: false, mode, reason, dataIntact: true, backendRunning: supervisor.running !== undefined, ...extra };
@@ -224,7 +229,7 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
         ...(backupFileName ? { backupFileName } : {}),
       });
     }
-    let reason: MaintenanceFailureReason = child ? (maintenanceFailureOf(child) ?? "failed") : "failed";
+    let reason = child ? (maintenanceFailureOf(child) ?? "failed") : "failed";
     if (reason === "outcome-unknown") {
       // No verdict: only a file that is provably the same one it was may be called unchanged.
       const after = fingerprintOf(databasePath);
@@ -243,10 +248,11 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
       return failure("maintain", reason, { dataIntact: true, backendRunning: running });
     }
     // A refusal before the compaction (in use, missing, invalid, integrity, backup) leaves the file as it was; a failure during it does not claim that.
-    const untouched = reason !== "failed" && reason !== "integrity-failed";
+    // A storage stop can follow a commit (the switch to WAL), so only the file itself can show it unchanged.
+    const unproven = reason === "failed" || (child?.outcome === "checked" && child.result.status === "stopped");
+    const untouched = !unproven && reason !== "integrity-failed";
     return failure("maintain", reason, {
-      dataIntact:
-        untouched || (reason === "failed" && seen.before != null && fingerprintOf(databasePath) === seen.before),
+      dataIntact: untouched || (unproven && seen.before != null && fingerprintOf(databasePath) === seen.before),
       backendRunning: running,
       ...(backupFileName ? { backupFileName } : {}),
     });

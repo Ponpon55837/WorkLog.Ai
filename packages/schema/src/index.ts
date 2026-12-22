@@ -153,6 +153,8 @@ export { relatedWorkQuerySchema } from "./related-work.js";
 export {
   DESKTOP_BACKEND_ACTIVITIES,
   DESKTOP_INTEGRITY_CHECK_FAILED_DETAIL,
+  DATABASE_INITIALIZATION_ERROR_CODES,
+  type DatabaseInitializationErrorCode,
   DESKTOP_BACKEND_ERROR_CODES,
   DESKTOP_CHILD_PROTOCOL_VERSION,
   desktopChildMessageSchema,

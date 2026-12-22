@@ -1,3 +1,4 @@
+import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import { formatMessage, type ShellLocale } from "./i18n.js";
 import type { MaintenanceFailureReason, MaintenanceMode, MaintenanceRunResult } from "./maintenance-types.js";
 import { busyText, formatBackupSize, restoreMessages } from "./restore-i18n.js";
@@ -31,6 +32,8 @@ export interface MaintenanceMessages {
   readonly backupFailed: string;
   readonly needsRecovery: string;
   readonly failed: string;
+  /** Why storage stopped on the database in use, by its code; whether anything changed is not part of it. */
+  readonly stopped: Readonly<Record<DatabaseInitializationErrorCode, string>>;
   readonly outcomeUnknown: string;
   readonly startFailed: string;
   readonly notRunning: string;
@@ -77,6 +80,23 @@ const zhTW: MaintenanceMessages = {
   needsRecovery:
     "資料庫旁有一筆沒有完成的變更，整理和檢查都要等它處理完才能進行，App 沒有寫入任何東西。請先照「資料庫」卡片的說明處理它，或從備份還原。",
   failed: "整理沒有完成。整理前的備份仍保留在備份資料夾。",
+  stopped: {
+    DATABASE_SCHEMA_VERSION_TOO_NEW: "資料庫來自較新版本的 Work Intelligence，這個版本不能整理它。請先更新 App。",
+    DATABASE_SCHEMA_VERSION_INVALID: "資料庫的版本記錄無效，無法整理。請從備份還原。",
+    DATABASE_MIGRATION_BACKUP_FAILED: "整理前無法建立需要的備份。請確認備份資料夾可以寫入且空間足夠。",
+    DATABASE_MIGRATION_FAILED: "沒有辦法讓資料庫符合目前版本的需要，整理沒有完成。",
+    DATABASE_UNREADABLE_TIMES: "資料庫含有目前版本讀不懂的時間，無法整理。",
+    DATABASE_TEXT_ENCODING_UNSUPPORTED: "資料庫的文字編碼不支援，無法整理。",
+    DATABASE_BUSY: "其他程式正在使用資料庫，請稍後再試。",
+    DATABASE_READ_ONLY: "目前的使用者不能寫入這個資料庫檔案。請確認檔案與所在資料夾可以寫入後再試。",
+    DATABASE_DISK_FULL: "磁碟空間不足，請釋出空間後再試。",
+    DATABASE_UPGRADE_REVOKED: "整理被中斷，請再試一次。",
+    DATABASE_UPGRADE_UNCONFIRMED: "整理被中斷，請再試一次。",
+    DATABASE_FILE_MISSING: "找不到資料庫檔案。",
+    DATABASE_NEEDS_RECOVERY:
+      "資料庫旁有一筆沒有完成的變更，要先處理它才能整理。請照「資料庫」卡片的說明處理，或從備份還原。",
+    NODE_SQLITE_UNSUPPORTED: "程式的執行環境太舊，請重新安裝 App。",
+  },
   outcomeUnknown: "整理沒有回報結果，無法確定資料庫目前的狀態。整理前的備份應該在備份資料夾中；請先確認資料是否正常。",
   startFailed: "整理已完成，但服務沒能重新啟動。請到「狀態」分頁查看，或從備份還原。",
   notRunning: "服務目前沒有執行。請到「狀態」分頁按「重試」。",
@@ -127,6 +147,29 @@ const en: MaintenanceMessages = {
   needsRecovery:
     "An unfinished change is beside the database. Maintenance and the integrity check wait until it is dealt with, and the App has written nothing. Deal with it as the Database card describes first, or restore from a backup.",
   failed: "Maintenance did not finish. The backup made before it is still in the backup folder.",
+  stopped: {
+    DATABASE_SCHEMA_VERSION_TOO_NEW:
+      "The database comes from a newer version of Work Intelligence, so this version cannot maintain it. Update the App first.",
+    DATABASE_SCHEMA_VERSION_INVALID:
+      "The version record in the database is invalid, so it cannot be maintained. Restore from a backup.",
+    DATABASE_MIGRATION_BACKUP_FAILED:
+      "A backup needed before maintenance could not be made. Make sure the backup folder is writable and has space.",
+    DATABASE_MIGRATION_FAILED:
+      "The database could not be made to fit the current version, so maintenance did not finish.",
+    DATABASE_UNREADABLE_TIMES: "The database holds times that this version cannot read, so it cannot be maintained.",
+    DATABASE_TEXT_ENCODING_UNSUPPORTED:
+      "The text encoding of the database is not supported, so it cannot be maintained.",
+    DATABASE_BUSY: "Another program is using the database. Try again in a moment.",
+    DATABASE_READ_ONLY:
+      "The current user cannot write to this database file. Make sure the file and its folder are writable, then try again.",
+    DATABASE_DISK_FULL: "There is not enough disk space. Free some space and try again.",
+    DATABASE_UPGRADE_REVOKED: "Maintenance was interrupted. Try again.",
+    DATABASE_UPGRADE_UNCONFIRMED: "Maintenance was interrupted. Try again.",
+    DATABASE_FILE_MISSING: "The database file was not found.",
+    DATABASE_NEEDS_RECOVERY:
+      "An unfinished change is beside the database and has to be dealt with before maintenance. Deal with it as the Database card describes, or restore from a backup.",
+    NODE_SQLITE_UNSUPPORTED: "The runtime of the program is too old. Install the App again.",
+  },
   outcomeUnknown:
     "Maintenance did not report a result, so it is not certain what state the database is in. The backup made before it should be in the backup folder; check that your data looks right first.",
   startFailed:
@@ -186,6 +229,13 @@ export function reclaimableText(messages: MaintenanceMessages, bytes: number, su
   return `${formatMessage(messages.reclaimable, { size: formatBackupSize(bytes) })} ${suggest ? messages.reclaimWorth : messages.reclaimNotNeeded}`;
 }
 
+function isStop(
+  messages: MaintenanceMessages,
+  reason: MaintenanceFailureReason | DatabaseInitializationErrorCode,
+): reason is DatabaseInitializationErrorCode {
+  return Object.hasOwn(messages.stopped, reason);
+}
+
 function reasonText(messages: MaintenanceMessages, reason: MaintenanceFailureReason): string {
   switch (reason) {
     case "agents-running":
@@ -225,6 +275,10 @@ export function maintenanceFailureText(
   if (result.reason === "busy") return busyText(restoreMessages(locale), result.busy);
   const tail = result.backendRunning || result.reason === "start-failed" ? "" : ` ${messages.notRunning}`;
   const untouched = result.dataIntact && (result.reason === "agents-running" || result.reason === "cancelled");
+  if (isStop(messages, result.reason)) {
+    const intact = result.dataIntact ? ` ${messages.dataIntact}` : "";
+    return `${messages.stopped[result.reason]}${intact}${tail}`;
+  }
   return `${reasonText(messages, result.reason)}${untouched && result.reason === "agents-running" ? ` ${messages.dataIntact}` : ""}${tail}`;
 }
 
