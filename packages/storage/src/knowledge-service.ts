@@ -599,6 +599,12 @@ function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow |
     .get(knowledgeId) as KnowledgeRow | undefined;
 }
 
+/** A file can carry any text here, "null" included; only a record says what the item looked like before. */
+function isPriorSnapshot(beforeJson: ProjectDataValue | undefined): beforeJson is string {
+  const parsed = typeof beforeJson === "string" ? parseJson<unknown>(beforeJson, null) : null;
+  return typeof parsed === "object" && parsed !== null;
+}
+
 /** Puts back the confirmation state a manual confirmation's audit row recorded before it, and audits the change. */
 function revertConfirmation(
   db: DatabaseSync,
@@ -728,8 +734,8 @@ export function reversedConfirmations(
           ),
       )
       .map((report) => beforeOf(String(report.id)))
-      .find((before) => typeof before === "string");
-    return typeof withdrawn === "string" ? [{ id, beforeJson: withdrawn }] : [];
+      .find(isPriorSnapshot);
+    return withdrawn === undefined ? [] : [{ id, beforeJson: withdrawn }];
   });
 }
 
@@ -1634,15 +1640,15 @@ export class KnowledgeService {
         .get(knowledgeId, confirmedSince) as
         { id: string; occurred_at: string; before_json: string | null; confirmed_again: number } | undefined;
       const stillLatest =
-        confirmation?.before_json &&
+        isPriorSnapshot(confirmation?.before_json) &&
         !confirmation.confirmed_again &&
         !current.lastConfirmedSessionId &&
         current.lastConfirmedAt === confirmation.occurred_at;
-      if (!confirmation?.before_json || !stillLatest) {
+      if (!confirmation || !stillLatest) {
         return { knowledge: this.withKnowledgeTrust(current), withdrawn: false };
       }
       const updatedAt = nowIso();
-      const next = revertConfirmation(this.db, current, confirmation.before_json, updatedAt);
+      const next = revertConfirmation(this.db, current, confirmation.before_json!, updatedAt);
       // The row stays as reversed so an import from another computer cannot bring the confirmation back.
       this.db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(updatedAt, confirmation.id);
       return { knowledge: this.withKnowledgeTrust(next), withdrawn: true };

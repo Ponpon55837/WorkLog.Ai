@@ -109,7 +109,8 @@ export function toDecision(row: SessionDecisionRow): SessionDecisionRecord {
     text: row.text,
     origin: row.origin,
     reviewStatus: row.review_status,
-    ...(row.reviewed_at ? { reviewedAt: row.reviewed_at } : {}),
+    // A pending row keeps the time only to rank versions: nothing was reviewed.
+    ...(row.review_status !== "pending" && row.reviewed_at ? { reviewedAt: row.reviewed_at } : {}),
     ...(row.knowledge_id ? { knowledgeId: row.knowledge_id } : {}),
     ...(row.review_status !== "pending" && row.reviewed_at ? { reviewedBy: row.reviewed_by ?? "user" } : {}),
     ...(row.review_reason ? { reviewReason: row.review_reason } : {}),

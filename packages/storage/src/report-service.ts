@@ -678,7 +678,7 @@ export class ReportReadService {
     const rows = this.db
       .prepare(
         `SELECT d.id, d.session_id, d.project_id, d.position, d.text, d.origin, d.review_status,
-                d.reviewed_at, d.knowledge_id, s.title AS session_title,
+                d.knowledge_id, s.title AS session_title,
                 s.completed_at AS session_completed_at
          FROM ${decisions}
          WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
@@ -695,7 +695,6 @@ export class ReportReadService {
       text: string;
       origin: SessionDecisionRecord["origin"];
       review_status: SessionDecisionRecord["reviewStatus"];
-      reviewed_at: string | null;
       knowledge_id: string | null;
       session_title: string;
       session_completed_at: string;
@@ -711,7 +710,6 @@ export class ReportReadService {
         text: row.text,
         origin: row.origin,
         reviewStatus: row.review_status,
-        ...(row.reviewed_at ? { reviewedAt: row.reviewed_at } : {}),
         ...(row.knowledge_id ? { knowledgeId: row.knowledge_id } : {}),
         sessionTitle: row.session_title,
         sessionCompletedAt: row.session_completed_at,
