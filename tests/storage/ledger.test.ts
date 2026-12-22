@@ -623,7 +623,7 @@ describe("the record files of the repository", () => {
       "(fixture): no value for fixture",
       "(fixture): no value for sessions",
     ]);
-    const noSqlite = [{ to: { node: "v26.14.0" }, issue, reason: "x" }];
+    const noSqlite = [{ to: { node: "v26.15.1" }, issue, reason: "x" }];
     expect(baseline!.problems({ ...file, "(measuredWith)": noSqlite })).toEqual([
       "(measuredWith): no value for sqlite",
     ]);
@@ -666,7 +666,7 @@ describe("the record files of the repository", () => {
 // predicate, valid(s, e), is asked by all three; this runs every kind of sequence against a grid of events.
 describe("valid(s, e) is one predicate for R3, B and R2b (H1)", () => {
   const read = (path: string) => JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")) as unknown;
-  const values: unknown[] = [0, 7, -1, "5000", null, true, "0".repeat(32), "v26.14.0", { factor: 1, cap: 1, slack: 1 }];
+  const values: unknown[] = [0, 7, -1, "5000", null, true, "0".repeat(32), "v26.15.1", { factor: 1, cap: 1, slack: 1 }];
   const measures = [
     ...["executions", "rows", "bytes", "vmSteps", "changes", "appliesToUnits", "ftsSegments", "aggregatedRows"],
     ...["result", "node", "sqlite", "fixture", "sessions", "phase", "onlyAt"],

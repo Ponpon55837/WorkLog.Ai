@@ -45,7 +45,7 @@ const bands = (vmSteps = { factor: 0.02, cap: 5000, slack: 50 }) =>
   );
 const meta = (tolerance: Event[] = [{ to: bands(), issue: "#659", reason: "the bands" }]) => ({
   "(tolerance)": tolerance,
-  "(measuredWith)": [{ to: { node: "v26.14.0", sqlite: "3.54.1" }, issue: "#659", reason: "the engine" }],
+  "(measuredWith)": [{ to: { node: "v26.15.1", sqlite: "3.54.1" }, issue: "#659", reason: "the engine" }],
   "(fixture)": [{ to: { fixture: "0".repeat(32), sessions: 5000 }, issue: "#659", reason: "the data" }],
 });
 /** A work baseline in the ledger format: the three meta sequences and one case, `search`. */
@@ -64,7 +64,7 @@ const growth = (log: Event[]) => ceilings(log, "400");
 /** The format before the ledger: records beside the values. */
 const legacyBaseline = (records: Array<{ to: number; reason: string }>, retired: unknown[] = []) => ({
   fixture: { bench: "read-paths", sessions: 5000 },
-  measuredWith: { node: "v26.14.0", sqlite: "3.54.1" },
+  measuredWith: { node: "v26.15.1", sqlite: "3.54.1" },
   cases: {
     search: {
       vmSteps: 100,
@@ -661,7 +661,7 @@ describe("repairing a red history by appending (I-H1)", () => {
       const measured = { search: { vmSteps: 80 } };
       const options = {
         clock: { version: "1.7.28" },
-        engine: { node: "v26.14.0", sqlite: "3.54.1" },
+        engine: { node: "v26.15.1", sqlite: "3.54.1" },
         reason: "merged: measured again",
         issue: "#659",
       };
@@ -783,7 +783,7 @@ describe("the pending mark is decided like a value (M1)", () => {
       // Everything is inside its band: only the conflict owes an event, and it states every measured value, with no mark.
       const options = {
         clock: { version: "1.7.28" },
-        engine: { node: "v26.14.0", sqlite: "3.54.1" },
+        engine: { node: "v26.15.1", sqlite: "3.54.1" },
         reason: "merged: re-recorded, the mark ends",
         issue: "#659",
       };
@@ -808,7 +808,7 @@ describe("the pending mark is decided like a value (M1)", () => {
 describe("a tombstone against a move, the tombstone last (L1)", () => {
   const options = {
     clock: { version: "1.7.28" },
-    engine: { node: "v26.14.0", sqlite: "3.54.1" },
+    engine: { node: "v26.15.1", sqlite: "3.54.1" },
     reason: "merged: the case is retired",
     issue: "#659",
   };

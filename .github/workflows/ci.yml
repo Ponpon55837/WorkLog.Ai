@@ -216,7 +216,7 @@ jobs:
         run: |
           echo "Quality (${{ matrix.os }}, every leg): $LEGS"
           echo "Storage (Node 26): $NODE_NEXT"
-          echo "Read work cold and stable (Node 26.14.0): $COLD_STABLE"
+          echo "Read work cold and stable (Node 26.15.1): $COLD_STABLE"
           [ "$LEGS" = success ] && [ "$NODE_NEXT" = success ] && [ "$COLD_STABLE" = success ]
 
   # The storage suite on the newest Node line: node:sqlite and its bundled SQLite change between
@@ -272,7 +272,7 @@ jobs:
       # baseline moved to another Node without this pin moving too fails loudly on the version check.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26.14.0
+          node-version: 26.15.1
 
       - name: Read work against the committed baseline
         run: pnpm run test:work
@@ -282,7 +282,7 @@ jobs:
   # The two checks of the baseline's definition, on the Node the baseline was measured with. They are separate from
   # "Storage (Node 26)" so that a failing one is named on its own and the two run beside the storage suite, not after it.
   work-cold-stable:
-    name: Read work cold and stable (Node 26.14.0)
+    name: Read work cold and stable (Node 26.15.1)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -295,7 +295,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26.14.0
+          node-version: 26.15.1
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -304,7 +304,7 @@ jobs:
 
       # What the baseline's definition rests on (docs/testing.md, "冷路徑的量測定義與真相來源"): the value measured after
       # advancing data_revision equals the one from a new instance, and the same commit measured twice in two
-      # processes says the same thing, `result` and `(fixture)` included. Node 26.14.0, the one of `(measuredWith)`.
+      # processes says the same thing, `result` and `(fixture)` included. Node 26.15.1, the one of `(measuredWith)`.
       - name: Cold read work equals a new instance
         run: pnpm run test:work:cold
         env:
@@ -315,11 +315,11 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
-  # The supported minimum: 24.22.3 is the Node.js the desktop App bundles. Every job on 24 now pins this exact version
+  # The supported minimum: 24.24.0 is the Node.js the desktop App bundles. Every job on 24 now pins this exact version
   # (a runner image's cached older 24.x would refuse to open the store), so the Quality legs run on it as well and this
   # job overlaps them. The Node 26 jobs run the newest 26.x.
   node-minimum:
-    name: Storage, server, MCP (Node 24.22.3)
+    name: Storage, server, MCP (Node 24.24.0)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -332,7 +332,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile

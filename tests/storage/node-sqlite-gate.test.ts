@@ -66,9 +66,9 @@ describe("Node.js minimum gate at database open", () => {
     expect(readdirSync(dirname(path))).toEqual([]);
   });
 
-  // 24.14.0 binds `?NNN` and opened the database before 1.8; 24.22.2 is the last release below the minimum; a
+  // 24.14.0 binds `?NNN` and opened the database before 1.8; 24.23.0 is a 24 release below the minimum; a
   // prerelease of the minimum comes before it.
-  it.each(["24.14.0", "24.22.2", "v24.6.0", `${MINIMUM_NODE_VERSION}-rc.1`])(
+  it.each(["24.14.0", "24.23.0", "v24.6.0", `${MINIMUM_NODE_VERSION}-rc.1`])(
     "refuses Node.js %s in every open mode and leaves the existing database as it was",
     (version) => {
       const path = databasePath();
@@ -84,7 +84,7 @@ describe("Node.js minimum gate at database open", () => {
     },
   );
 
-  it.each([MINIMUM_NODE_VERSION, "24.23.0", "26.14.0"])("opens on Node.js %s", (version) => {
+  it.each([MINIMUM_NODE_VERSION, "24.25.0", "26.15.1"])("opens on Node.js %s", (version) => {
     const path = databasePath();
     runAs(version);
     const store = new WorkIntelligenceStore(path);

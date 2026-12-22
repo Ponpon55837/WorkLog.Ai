@@ -3,7 +3,7 @@ import enUS from "../../../apps/web/src/i18n/locales/en-US.json";
 import zhTW from "../../../apps/web/src/i18n/locales/zh-TW.json";
 import rootPackage from "../../../package.json";
 
-const MINIMUM_NODE_VERSION = rootPackage.engines.node.replace(/^>=/, "");
+const MINIMUM_NODE_VERSION = /^>=\s*(\d+\.\d+\.\d+)/.exec(rootPackage.engines.node)![1]!;
 
 describe("SQLite WAL-reset advice on the status page", () => {
   // The supported minimum bundles a fixed SQLite, so the advice names it.
