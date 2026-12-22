@@ -13,7 +13,7 @@ import type {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
-import { pairSameWords } from "./outstanding-item-matching.js";
+import { pairSameWords, rankBy } from "./outstanding-item-matching.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
@@ -138,9 +138,14 @@ function readDecisionRows(db: DatabaseSync, sessionId: string): DecisionRow[] {
     .all(sessionId) as DecisionRow[];
 }
 
-/** A shorter list keeps the rows that carry a verdict, live before retired. */
-const verdictFirst = (left: DecisionRow, right: DecisionRow) =>
-  right.verdict - left.verdict || Number(left.retired_at !== null) - Number(right.retired_at !== null);
+/**
+ * A shorter list keeps live rows before retired ones, then those that carry a verdict: a retired row's verdict is
+ * history, and must not take the place of the row the field holds now.
+ */
+const liveThenVerdict = rankBy<DecisionRow>(
+  (row) => row.retired_at !== null,
+  (row) => !row.verdict,
+);
 
 export function replaceSessionDecisions(
   db: DatabaseSync,
@@ -153,14 +158,16 @@ export function replaceSessionDecisions(
   // A verdict is only ever carried to the same words: exact text first, then the same text after normalisation. A
   // decision is the row it was by the text the write sent (`asSent`), the one the row holds; `text` is what the write
   // stores, which differs from it only where the write hid a block. The exact words are paired in the order of
-  // `position`, the k-th with the k-th (`pairSameWords`); a verdict decides only which rows a shorter list keeps.
+  // `position`, the k-th with the k-th (`pairSameWords`); the rank decides only which rows a shorter list keeps.
   const matched = pairSameWords(
     decisions.map((decision) => decision.asSent ?? decision.text),
     existing,
-    verdictFirst,
+    liveThenVerdict,
   );
   const used = new Set<string>(matched.flatMap((row) => (row ? [row.id] : [])));
-  const candidates = [...existing].sort((left, right) => verdictFirst(left, right) || left.position - right.position);
+  const candidates = [...existing].sort(
+    (left, right) => liveThenVerdict(left, right) || left.position - right.position,
+  );
   decisions.forEach((decision, index) => {
     if (matched[index]) return;
     const normalized = normalizeDecisionText(decision.asSent ?? decision.text);

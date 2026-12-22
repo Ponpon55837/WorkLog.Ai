@@ -100,13 +100,25 @@ export function pairRewordedItems(
 }
 
 /**
- * The rank of the rows of one set of words for `pairSameWords` on outstanding items: a closed (`not_needed`) row never
- * out-ranks another. Closing a row leaves its `position`, so a closed row of the words may lie before the open one; the
- * k-th-by-`position` rule then pairs the item with history. Decisions keep the same rule with `verdictFirst`
- * (a retired row is ranked last).
+ * A rank of rows for `pairSameWords`, by tiers: the first of `behind` that holds for one row and not the other puts
+ * that row after it. Rows no tier tells apart stay in the order of `position`, then `id`.
  */
-export const openFirst = (left: { status: string }, right: { status: string }): number =>
-  Number(left.status === "not_needed") - Number(right.status === "not_needed");
+export const rankBy =
+  <Row>(...behind: ReadonlyArray<(row: Row) => boolean>) =>
+  (left: Row, right: Row): number => {
+    for (const tier of behind) {
+      const order = Number(tier(left)) - Number(tier(right));
+      if (order !== 0) return order;
+    }
+    return 0;
+  };
+
+/**
+ * The rank of the rows of one set of words on outstanding items: a closed (`not_needed`) row never out-ranks another.
+ * Closing a row leaves its `position`, so a closed row of the words may lie before the open one; the
+ * k-th-by-`position` rule then pairs the item with history.
+ */
+export const openFirst = rankBy<{ status: string }>((row) => row.status === "not_needed");
 
 /**
  * Which stored row each text of a list is, by the words alone: the identity of an item of a list that is written whole.
@@ -123,9 +135,17 @@ export function pairSameWords<Row extends { id: string; position: number; text: 
 ): Array<Row | undefined> {
   const byPosition = (left: Row, right: Row) => left.position - right.position || (left.id < right.id ? -1 : 1);
   const rowsOf = new Map<string, Row[]>();
-  for (const row of rows) rowsOf.set(row.text, [...(rowsOf.get(row.text) ?? []), row]);
+  for (const row of rows) {
+    const same = rowsOf.get(row.text);
+    if (same) same.push(row);
+    else rowsOf.set(row.text, [row]);
+  }
   const indexesOf = new Map<string, number[]>();
-  texts.forEach((text, index) => indexesOf.set(text, [...(indexesOf.get(text) ?? []), index]));
+  texts.forEach((text, index) => {
+    const same = indexesOf.get(text);
+    if (same) same.push(index);
+    else indexesOf.set(text, [index]);
+  });
   const paired: Array<Row | undefined> = texts.map(() => undefined);
   for (const [text, indexes] of indexesOf) {
     const candidates = rowsOf.get(text);

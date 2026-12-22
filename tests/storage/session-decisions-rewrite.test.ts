@@ -7,6 +7,7 @@ import type { WorkSummaryDecisionInput } from "../../packages/core/src/index.js"
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "../../packages/storage/src/session-decision-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 
 interface Machine {
@@ -258,6 +259,46 @@ describe("a rewrite of the Session summary keeps every review verdict", () => {
 
     rewrite(m, sessionId, "twins-2", ["Same."]);
     expect(rows(m, sessionId)).toMatchObject([{ id: second!.id, review_status: "confirmed", retired_at: null }]);
+  });
+
+  it.each([
+    ["the same text", "Same words."],
+    ["the same text after normalisation", "Same  words"],
+  ])("keeps the live row over a retired one that carries a verdict, when the list is sent with %s", (_name, sent) => {
+    const m = machine();
+    const sessionId = finalize(m, "overturned", ["Same words.", "Same words."]);
+    const both = rows(m, sessionId);
+    const request = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: "review" });
+    if (request.outcome !== "agent_review_request") throw new Error("Expected a review request.");
+    const submitted = m.store.submitAgentReviewVerdicts({
+      requestId: request.request.id,
+      idempotencyKey: "review-submit",
+      complete: true,
+      verdicts: both.map((row) => ({
+        itemKind: "decision" as const,
+        itemId: row.id,
+        verdict: "confirm" as const,
+        reason: "Fictional reason.",
+      })),
+    });
+    expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
+    rewrite(m, sessionId, "overturned-1", ["Same words."]);
+    const [live, retired] = rows(m, sessionId);
+    const overturned = overturnAsListed(m.store, m.db, {
+      projectRoot: m.root,
+      itemKind: "decision",
+      itemId: live!.id,
+    });
+    expect(overturned.outcome).toBe("agent_review_overturned");
+
+    rewrite(m, sessionId, "overturned-2", [sent]);
+
+    // The person took the verdict off the row the field holds; the retired row's verdict does not come back to it.
+    const after = rows(m, sessionId);
+    expect(after.filter((row) => row.retired_at === null).map((row) => [row.id, row.review_status])).toEqual([
+      [live!.id, "pending"],
+    ]);
+    expect(after.find((row) => row.id === retired!.id)?.retired_at).not.toBeNull();
   });
 
   it("swaps two reviewed decisions without a position collision", () => {
