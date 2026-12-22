@@ -75,7 +75,7 @@
   },
   "packages/storage/src/metadata-backfill-service.ts": {
     "selectStar": {
-      "count": 7,
+      "count": 5,
       "reason": "backfill request rows by id (Session rows name their columns since #659 U1)"
     }
   },
