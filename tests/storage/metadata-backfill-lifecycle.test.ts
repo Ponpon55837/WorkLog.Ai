@@ -117,3 +117,157 @@ describe("metadata backfill request creation", () => {
     expect(create(f, { projectId: owner.id }).request.id).toBe(one.request.id);
   });
 });
+
+describe("metadata backfill request completion", () => {
+  /** An every-project request whose two gaps are then hidden: one project paused, the other's Session voided. */
+  function hidden(f: Fixture) {
+    const kept = f.project("kept");
+    const paused = f.project("paused");
+    const voided = gap(f, kept, "voided");
+    const waiting = gap(f, paused, "waiting");
+    const request = create(f).request;
+    f.store.updateProject(paused.id, { status: "paused" });
+    f.store.setSessionVoid({ sessionId: voided, voided: true, reason: "wrong record" });
+    return { kept, paused, waiting, request };
+  }
+
+  it("does not count a paused or voided source as filled", () => {
+    const f = fixture();
+    const { request } = hidden(f);
+
+    const read = f.store.getMetadataBackfillContext({ requestId: request.id });
+
+    expect(read).toMatchObject({ items: [], request: { status: "processing" } });
+    expect(statusOf(f, request.id)).toBe("processing");
+  });
+
+  it("times a request with nothing to fill out, and lets the new gap be asked for", () => {
+    const f = fixture();
+    const { kept, request } = hidden(f);
+    f.store.getMetadataBackfillContext({ requestId: request.id });
+    const added = gap(f, kept, "added");
+
+    minutes(31);
+    const next = create(f);
+
+    expect(statusOf(f, request.id)).toBe("failed");
+    expect(next.duplicate).toBe(false);
+    expect(next.request.sourceSessionIds).toEqual([added]);
+  });
+
+  it("completes once the paused project's gap is filled and no live source has one", () => {
+    const f = fixture();
+    const { paused, waiting, request } = hidden(f);
+    f.store.getMetadataBackfillContext({ requestId: request.id });
+    f.store.updateProject(paused.id, { status: "tracked" });
+
+    const applied = fill(f, waiting, request.id);
+
+    expect(applied).toMatchObject({ request: { status: "completed" }, remainingItems: [] });
+  });
+});
+
+/** A fixed-seed generator (mulberry32). */
+function random(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe("metadata backfill request invariants over random histories", () => {
+  interface RequestRow {
+    id: string;
+    project_id: string | null;
+    status: string;
+    source_session_ids_json: string;
+  }
+
+  const isOpen = (status: string) => status === "pending" || status === "processing";
+
+  it("holds at most one open request a scope, and completes one exactly when no live source keeps a gap", () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const next = random(seed);
+      const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
+      const f = fixture();
+      const owners = [f.project("a"), f.project("b")];
+      const sessions: string[] = [];
+      let added = 0;
+      const tracked = () =>
+        owners.filter(
+          (owner) =>
+            (f.db.prepare("SELECT status FROM projects WHERE id = ?").get(owner.id) as { status: string }).status ===
+            "tracked",
+        );
+      const add = () => {
+        const owner = pick(tracked());
+        if (owner) sessions.push(gap(f, owner, `s${(added += 1)}`));
+      };
+      add();
+      add();
+      const rows = () =>
+        f.db
+          .prepare("SELECT id, project_id, status, source_session_ids_json FROM metadata_backfill_requests")
+          .all() as unknown as RequestRow[];
+      /** The sources of `row` that are not voided and still have a gap, in any project whatever its status. */
+      const gapsOf = (row: RequestRow) =>
+        (JSON.parse(row.source_session_ids_json) as string[]).filter((id) => {
+          const session = f.db.prepare("SELECT voided_at, verification_json FROM sessions WHERE id = ?").get(id) as {
+            voided_at: string | null;
+            verification_json: string | null;
+          };
+          return session.voided_at === null && session.verification_json === null;
+        }).length;
+      const steps: Array<() => void> = [
+        add,
+        () => void f.store.createMetadataBackfillRequest(next() < 0.5 ? {} : { projectId: pick(owners).id }),
+        () => {
+          const row = pick(rows());
+          if (row) f.store.cancelMetadataBackfillRequest(row.id);
+        },
+        () => minutes(next() < 0.5 ? 10 : 31),
+        () => void fill(f, pick(sessions), pick([undefined, ...rows().map((row) => row.id)])),
+        () => {
+          const row = pick(rows());
+          if (!row) return;
+          const before = row.status;
+          const read = f.store.getMetadataBackfillContext({ requestId: row.id });
+          // A read from the start completes an open request with no gap left, and leaves any other open one processing.
+          if (read.outcome !== "metadata_backfill_context" || !isOpen(before)) return;
+          const after = statusOf(f, row.id);
+          if (after !== "failed") expect(after).toBe(gapsOf(row) === 0 ? "completed" : "processing");
+        },
+        () => void f.store.updateProject(pick(owners).id, { status: next() < 0.5 ? "paused" : "tracked" }),
+        () => {
+          const id = pick(sessions);
+          void f.store.setSessionVoid({ sessionId: id, voided: next() < 0.7, reason: "r" });
+        },
+      ];
+
+      for (let step = 0; step < 60; step += 1) {
+        const before = new Map(rows().map((row) => [row.id, row.status]));
+        pick(steps)();
+        const scopes = rows()
+          .filter((row) => isOpen(row.status))
+          .map((row) => row.project_id);
+        expect(scopes.length, `seed ${seed} step ${step}`).toBe(new Set(scopes).size);
+        for (const row of rows()) {
+          seen.add(row.status);
+          if (row.status !== "completed" || before.get(row.id) === "completed") continue;
+          expect(gapsOf(row), `seed ${seed} step ${step}`).toBe(0);
+        }
+      }
+      // Every open request ends: read it, so it is processing, and let the time pass.
+      for (const owner of owners) f.store.updateProject(owner.id, { status: "tracked" });
+      for (const row of rows()) f.store.getMetadataBackfillContext({ requestId: row.id });
+      minutes(31);
+      f.store.listMetadataBackfillRequests();
+      expect(rows().filter((row) => isOpen(row.status))).toEqual([]);
+    }
+    expect([...seen].sort()).toEqual(["cancelled", "completed", "failed", "pending", "processing"]);
+  }, 60_000);
+});

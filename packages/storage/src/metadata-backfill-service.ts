@@ -171,6 +171,14 @@ function backfillRowsSql(from: string): string {
 }
 
 /**
+ * A source of a request (its ids bound as one JSON list) that is not voided and still has a gap, whatever its project's
+ * status. Cost: one key seek per source until the first such one.
+ */
+const SOURCE_GAP_SQL = `SELECT 1 FROM json_each(?) AS source
+  CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")}
+  WHERE s.id = source.value AND s.voided_at IS NULL AND ${metadataBackfillCandidateSql("s")}`;
+
+/**
  * A request's open gaps, in the order the request saved its Sessions. Mathematical rule: the key is a Session's position
  * in the request's frozen list (`source_session_ids_json`, written once at the insert), unique and never changed, so a
  * read that follows the cursor lists every Session that keeps a gap exactly once while others are filled between its
@@ -689,8 +697,8 @@ export class MetadataBackfillService {
    * leaves it). Known algorithm: keyset paging on the position, next-fit: a page parses the frozen list once and seeks
    * the Sessions from its cursor to its look-ahead row, O(n + s log N) for a list of n and s Sessions passed.
    *
-   * A page with a gap moves a pending request to processing. A read from the start that finds none completes the
-   * request: a cursor page sees only what follows its position, so it completes nothing.
+   * A read moves a pending request to processing, so it times out even with nothing to fill. A read from the start
+   * completes it when no source keeps a gap (`SOURCE_GAP_SQL`); a cursor page completes nothing.
    */
   public getMetadataBackfillContext(
     options: MetadataBackfillRequestContextQuery,
@@ -765,7 +773,7 @@ export class MetadataBackfillService {
     );
     if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
 
-    if (request.status === "pending" && page.items.length > 0) {
+    if (request.status === "pending") {
       runImmediateSqlTransaction(this.db, () =>
         this.db
           .prepare(
@@ -776,20 +784,20 @@ export class MetadataBackfillService {
       request.status = "processing";
       request.startedAt = now;
     }
-    if (
-      (request.status === "pending" || request.status === "processing") &&
-      options.cursor === undefined &&
-      page.items.length === 0
-    ) {
-      runImmediateSqlTransaction(this.db, () =>
+    // A page lists only what can be filled now, so an empty one does not complete: a paused project's gap is still open.
+    if (request.status === "processing" && options.cursor === undefined && page.items.length === 0) {
+      const completed = runImmediateSqlTransaction(this.db, () =>
         this.db
           .prepare(
-            "UPDATE metadata_backfill_requests SET status = 'completed', completed_at = ?, failure_reason = NULL WHERE id = ?",
+            `UPDATE metadata_backfill_requests SET status = 'completed', completed_at = ?, failure_reason = NULL
+             WHERE id = ? AND status = 'processing' AND NOT EXISTS (${SOURCE_GAP_SQL})`,
           )
-          .run(now, request.id),
+          .run(now, request.id, JSON.stringify(sourceSessionIds)),
       );
-      request.status = "completed";
-      request.completedAt = now;
+      if (completed.changes > 0) {
+        request.status = "completed";
+        request.completedAt = now;
+      }
     }
 
     return {
