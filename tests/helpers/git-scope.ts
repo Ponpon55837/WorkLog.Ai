@@ -8,7 +8,8 @@ import type {
   CapturedFingerprint,
 } from "../../packages/storage/src/baseline-fingerprint.js";
 import type { GitObservedChanges } from "../../packages/storage/src/git-change-observation.js";
-import { stampOf, type Stamped } from "../../packages/storage/src/observation-stamp.js";
+import type { CommitResolution } from "../../packages/storage/src/git-facts.js";
+import { stampOf, type Held, type Stamped } from "../../packages/storage/src/observation-stamp.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import {
   confirmedScope,
@@ -57,6 +58,17 @@ export const observedHead = (commit: string | undefined, checkout = "main", bran
     ...(commit === undefined ? {} : { commitSha: commit }),
     ...(branch === undefined ? {} : { branch }),
   }) as HeadObservation;
+
+/** `observation` as a write transaction would have held it, for a test of what is done with a held one. */
+export const held = <T>(observation: T): Held<T> => observation as Held<T>;
+
+/** The commit a resolution names, whether the request gave the id or Git listed it. */
+export function namedCommit(
+  resolution: CommitResolution,
+): { ok: true; commitSha: string } | Extract<CommitResolution, { ok: false }> {
+  if (!resolution.ok) return resolution;
+  return { ok: true, commitSha: resolution.commit.given ?? resolution.commit.listed.listed };
+}
 
 /** The changed files a witnessed read gave, for a test that hands the product an observation. */
 export const observedChanges = (value: Pick<GitObservedChanges, "base" | "changes">): GitObservedChanges =>

@@ -12,7 +12,7 @@ import {
   type StoredGit,
 } from "../../packages/storage/src/git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { headOf, standingOf } from "../helpers/git-scope.js";
+import { headOf, held as heldAs, standingOf } from "../helpers/git-scope.js";
 
 /*
  * G = (commit, branch, checkout) is replaced as a whole (#706 A3 round 3, M-4; ruling-a3-rt.md section 2):
@@ -294,7 +294,7 @@ describe("completionFacts: what is asked of Git", () => {
     let asked = 0;
     const observe = () => {
       asked += 1;
-      return headOf(root);
+      return heldAs(headOf(root));
     };
     expect(completionFacts(location, undefined, false, observe)).toEqual({ omitted: "backfill" });
     expect(asked).toBe(0);

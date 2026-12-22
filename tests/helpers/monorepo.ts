@@ -61,3 +61,10 @@ export function createMonorepo(): Monorepo {
     root: (folder) => canonicalizeProjectRoot(join(top, folder)),
   };
 }
+
+/**
+ * Whether two writings name one folder as the product compares them (`canonicalizeProjectRoot`): on Windows a registered
+ * root is lower-cased and a resolved path keeps the disk's casing, elsewhere the text is the same.
+ */
+export const sameFolder = (actual: string, expected: string): boolean =>
+  canonicalizeProjectRoot(actual) === canonicalizeProjectRoot(expected);

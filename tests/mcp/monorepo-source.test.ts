@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -10,7 +11,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { gitSpawn, isWitnessCall, subcommandOf } from "../helpers/git-spawn.js";
-import { createMonorepo, git, PARENT_FOLDER, SUBPROJECTS, type Monorepo } from "../helpers/monorepo.js";
+import { createMonorepo, git, PARENT_FOLDER, sameFolder, SUBPROJECTS, type Monorepo } from "../helpers/monorepo.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -41,10 +42,10 @@ afterEach(async () => {
 /** A key no answer may hold, and the parent folder's path where it is not the path of a project in it. */
 const LEAK = new RegExp(`git_?checkout_?root|"checkoutRoot|${PARENT_FOLDER}(?![\\\\/]+[A-Za-z])`, "i");
 
-async function world() {
+async function world(databasePath = ":memory:") {
   const mono: Monorepo = createMonorepo();
   cleanups.push(() => rmSync(mono.directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = new WorkIntelligenceStore(databasePath);
   cleanups.push(() => store.close());
   const db = (store as unknown as { db: DatabaseSync }).db;
   const server: Server = createServer(createApiHandler(store));
@@ -86,8 +87,8 @@ async function world() {
     ).map(({ field }) => field);
 
   /** One Agent: a server of its own, so what it remembers of a segment is its own. */
-  const agent = async () => {
-    const mcp = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
+  const agent = async (on: WorkIntelligenceStore = store) => {
+    const mcp = createWorkIntelligenceMcpServer(on, "9.9.9", LATEST_SCHEMA_VERSION);
     const client = new Client({ name: "monorepo-test", version: "1.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([mcp.connect(serverTransport), client.connect(clientTransport)]);
@@ -438,6 +439,64 @@ describe("what a start lends, and to whom (M15, M16)", () => {
     await bind(ids.Assistant, mono.top);
     expect(await complete(at("Moved"), "Assistant")).toEqual({ base: false, fingerprint: false });
   });
+
+  it("the same project at the same folder of another checkout takes neither", async () => {
+    const { store, ids, mono, at, bind, complete, row } = await begun();
+    const second = join(mono.directory, "second");
+    git(mono.directory, "clone", "-q", mono.top, second);
+    writeFileSync(join(second, "Assistant", "a.txt"), "other checkout\n");
+    writeFileSync(join(second, "Assistant", "b.txt"), "other b\n");
+    git(second, "commit", "-q", "-am", "work of the other checkout");
+    expect(existsSync(at("Assistant/a.txt"))).toBe(true);
+    const moved = join(second, "Assistant");
+    store.updateProjectLocation(ids.Assistant, moved, true);
+    await bind(ids.Assistant, second);
+    expect(await complete(moved, "Assistant")).toEqual({ base: false, fingerprint: false });
+    expect(row("Assistant").checkout).toBe("main");
+  });
+});
+
+describe("what a start lends is bound to its database (M15)", () => {
+  it("the same record read under another database identity takes neither", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-identity-"));
+    cleanups.push(() => rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+    const databasePath = join(directory, "work.sqlite");
+    const lent = async (change: boolean) => {
+      const { mono, db, bound, agent, at, write } = await world(
+        change ? databasePath : join(directory, "control.sqlite"),
+      );
+      await bound();
+      const first = await agent();
+      await first.open(at("Assistant"));
+      write("Assistant/a.txt", "before\n");
+      write("Assistant/b.txt", "before\n");
+      await first.start(at("Assistant"), "key", ["b.txt"]);
+      write("Assistant/b.txt", "edited again\n");
+      git(mono.top, "add", "Assistant");
+      git(mono.top, "commit", "-q", "-m", "work");
+      let on: WorkIntelligenceStore | undefined;
+      if (change) {
+        // What a restore does: the file carries another identity, which a connection opened afterwards reads.
+        expect(db.prepare("UPDATE change_revisions SET database_id = 'another-database'").run().changes).toBe(1);
+        on = new WorkIntelligenceStore(databasePath);
+        const opened = on;
+        cleanups.push(() => opened.close());
+      }
+      const receipt = await (
+        await agent(on)
+      ).finalize(at("Assistant"), "key", {
+        changedFiles: ["a.txt", "b.txt"],
+        baselineChangedFiles: ["b.txt"],
+        baselineReEditedFiles: ["b.txt"],
+      });
+      return {
+        base: receipt.counts?.serverObservedChanges !== undefined,
+        fingerprint: receipt.counts?.baselineReattributed !== undefined,
+      };
+    };
+    expect(await lent(false)).toEqual({ base: true, fingerprint: true });
+    expect(await lent(true)).toEqual({ base: false, fingerprint: false });
+  });
 });
 
 describe("the project's row changes while Git runs (M18)", () => {
@@ -508,6 +567,49 @@ describe("the project's row changes while Git runs (M18)", () => {
     await setGitSource(id, { followWorktrees: true });
     await finalize(own, "forgotten", { changedFiles: ["DevTools/a.txt"] });
     expect(row("forgotten")).toMatchObject({ checkout: "main", changes: [] });
+  });
+});
+
+describe("a grant and a remembered start belong to one project (M13, M18)", () => {
+  it("a grant is not given to the project that took the folder while the witness ran", async () => {
+    const { mono, store, db, add, at } = await world();
+    const id = add("Assistant");
+    mkdirSync(join(mono.directory, "away"));
+    let successor = "";
+    gitSpawn.after = (call) => {
+      if (!isWitnessCall(call) || successor) return;
+      store.updateProjectLocation(id, join(mono.directory, "away"), true);
+      successor = add("Successor", at("Assistant"));
+    };
+    await expect(store.setProjectCheckoutRoot(id, mono.top)).rejects.toMatchObject({ code: "conflict" });
+    expect(successor).not.toBe("");
+    expect(db.prepare("SELECT COUNT(*) AS granted FROM projects WHERE git_checkout_root IS NOT NULL").get()).toEqual({
+      granted: 0,
+    });
+  });
+
+  it("a start remembered for a deleted project is no base for the one registered in its place", async () => {
+    const lent = async (replaced: boolean) => {
+      // A permanent deletion takes a backup first, which needs a database file.
+      const directory = mkdtempSync(join(tmpdir(), "work-intelligence-deletion-"));
+      cleanups.push(() => rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+      const { mono, store, add, bind, agent, row, at, write } = await world(join(directory, "work.sqlite"));
+      const first = add("Assistant");
+      await bind(first, mono.top);
+      const { finalize, open } = await agent();
+      await open(at("Assistant"));
+      write("Assistant/a.txt", "work\n");
+      git(mono.top, "commit", "-q", "-am", "work");
+      if (replaced) {
+        expect(store.deleteProject(first, "Assistant").outcome).toBe("project_deleted");
+        await bind(add("Assistant"), mono.top);
+      }
+      const receipt = await finalize(at("Assistant"), "after", { changedFiles: ["a.txt"] });
+      expect(row("after").checkout).toBe("main");
+      return receipt.counts?.serverObservedChanges ?? 0;
+    };
+    expect(await lent(false)).toBe(1);
+    expect(await lent(true)).toBe(0);
   });
 });
 
@@ -622,12 +724,157 @@ describe("each reader reads from its own side (the poisoned parent)", () => {
     await finalize(at("Assistant"), "folder", { changedFiles: ["a.txt"] });
     const folder = gitSpawn.calls.map(subcommandOf).sort();
     for (const call of gitSpawn.calls) {
-      expect(call.args[6], subcommandOf(call)).toBe(at("Assistant"));
-      if (!isWitnessCall(call)) expect(call.args[8]).toBe(`--work-tree=${mono.top}`);
+      expect(sameFolder(call.args[6]!, at("Assistant")), `${subcommandOf(call)} ${call.args[6]}`).toBe(true);
+      if (isWitnessCall(call)) continue;
+      expect(call.args[8]!.startsWith("--work-tree=")).toBe(true);
+      expect(sameFolder(call.args[8]!.slice("--work-tree=".length), mono.top), call.args[8]).toBe(true);
     }
     gitSpawn.reset();
     await finalize(plain, "plain", { changedFiles: ["Assistant/a.txt"] });
     expect(folder).toEqual(["diff", "ls-files", "rev-parse", "witness", "witness"]);
     expect(gitSpawn.calls.map(subcommandOf).sort()).toEqual(folder);
+  });
+});
+
+describe("what Git said is stored only under the row it was read under (M18, M-1 and M-2)", () => {
+  const changes = {
+    "the grant ends": "UPDATE projects SET git_checkout_root = NULL WHERE id = ?",
+    "the project is paused": "UPDATE projects SET status = 'paused' WHERE id = ?",
+    "the project moves": "UPDATE projects SET root_path = root_path || '-moved' WHERE id = ?",
+  };
+  const BACKFILL = { completedAt: "2026-09-14T10:00:00.000Z" };
+  const UNCONFIRMED = { outcome: "rejected", code: "commit_unresolvable", field: "git.commitSha" };
+
+  /** Three projects bound, and two commits: `older` is not HEAD, so a claim of it differs from an observation. */
+  async function twoCommits() {
+    const made = await world();
+    const ids = await made.bound();
+    git(made.mono.top, "commit", "-q", "--allow-empty", "-m", "second");
+    const head = git(made.mono.top, "rev-parse", "HEAD");
+    const older = made.mono.head;
+    expect(head).not.toBe(older);
+    /** The change comes with the named process of the call: after the gate, and before the write. */
+    const during = (projectId: string, statement: string, subcommand: string) => {
+      let changed = 0;
+      gitSpawn.after = (call) => {
+        if (!call.sync || subcommandOf(call) !== subcommand || changed > 0) return;
+        changed += Number(made.db.prepare(statement).run(projectId).changes);
+      };
+      return () => {
+        gitSpawn.after = undefined;
+        return changed;
+      };
+    };
+    const stored = (key: string) =>
+      made.db
+        .prepare(
+          `SELECT commit_sha, git_branch, checkout, updated_at, receipt_revision, verification_json AS verification
+           FROM sessions WHERE idempotency_key = ?`,
+        )
+        .get(key) as Json | undefined;
+    const { call, finalize, start } = await made.agent();
+    const correct = async (sessionId: string, extra: Json) => {
+      const { isError, body } = await call("work_write_overwrite", "work_update_session_metadata", {
+        sessionId,
+        ...extra,
+      });
+      expect(isError, JSON.stringify(body)).toBe(false);
+      return body;
+    };
+    return { ...made, ids, head, older, during, stored, call, finalize, start, correct };
+  }
+
+  for (const [name, statement] of Object.entries(changes)) {
+    for (const [shape, sent] of [
+      ["a prefix", {}],
+      ["a prefix and a branch", { branch: "main" }],
+    ] as const) {
+      it(`${name} while ${shape} is resolved: the call is refused and nothing is written`, async () => {
+        const { ids, at, older, during, stored, finalize } = await twoCommits();
+        const commit = { commitSha: older.slice(0, 8), ...sent };
+        // Unchanged, the same call stores the whole id as a claim (a backfill is never observed).
+        await finalize(at("Assistant"), "control", { ...BACKFILL, git: commit });
+        expect(stored("control")).toMatchObject({ commit_sha: older, checkout: null });
+        const changed = during(ids.Assistant, statement, "cat-file");
+        const receipt = await finalize(at("Assistant"), "late", { git: commit });
+        expect(changed()).toBe(1);
+        expect(receipt).toMatchObject(UNCONFIRMED);
+        expect(stored("late")).toBeUndefined();
+      });
+    }
+  }
+
+  it("a complete id asks Git nothing, so it is kept as a claim whatever changes", async () => {
+    const { ids, at, older, during, stored, finalize } = await twoCommits();
+    const changed = during(ids.Assistant, changes["the grant ends"], "rev-parse");
+    const receipt = await finalize(at("Assistant"), "full", { git: { commitSha: older } });
+    expect(changed()).toBe(1);
+    expect(receipt).toMatchObject({ outcome: "finalized" });
+    expect(stored("full")).toMatchObject({ commit_sha: older, checkout: null });
+  });
+
+  it("a correction by prefix is refused when the grant ends while Git runs, and the record is untouched", async () => {
+    const { ids, at, older, during, stored, finalize, correct } = await twoCommits();
+    const {
+      session: { id: sessionId },
+    } = await finalize(at("Assistant"), "done", BACKFILL);
+    const {
+      session: { id: control },
+    } = await finalize(at("Assistant"), "control", BACKFILL);
+    await correct(control, { git: { commitSha: older.slice(0, 8) } });
+    expect(stored("control")).toMatchObject({ commit_sha: older });
+    const before = stored("done");
+    expect(before).toMatchObject({ commit_sha: null });
+    const changed = during(ids.Assistant, changes["the grant ends"], "cat-file");
+    const answer = await correct(sessionId, {
+      git: { commitSha: older.slice(0, 8) },
+      verification: { status: "failed" },
+    });
+    expect(changed()).toBe(1);
+    expect(answer).toMatchObject(UNCONFIRMED);
+    expect(stored("done")).toEqual(before);
+  });
+
+  it("completing a start record takes no HEAD read under a row that changed, and no commit resolved under it", async () => {
+    const { ids, mono, at, head, older, during, stored, start, correct, bind: rebind } = await twoCommits();
+    const complete = { completedAtNow: true, verification: { status: "passed" } };
+    const {
+      session: { id: control },
+    } = await start(at("Assistant"), "control");
+    await correct(control, complete);
+    expect(stored("control")).toMatchObject({ commit_sha: head, checkout: "main" });
+
+    const {
+      session: { id: late },
+    } = await start(at("Assistant"), "late");
+    const {
+      session: { id: prefix },
+    } = await start(at("Assistant"), "prefix");
+    let changed = during(ids.Assistant, changes["the grant ends"], "rev-parse");
+    const receipt = await correct(late, complete);
+    expect(changed()).toBe(1);
+    expect(receipt).toMatchObject({ gitOmitted: "unreadable" });
+    expect(stored("late")).toMatchObject({ commit_sha: null, git_branch: null, checkout: null });
+
+    await rebind(ids.Assistant, mono.top);
+    const before = stored("prefix");
+    changed = during(ids.Assistant, changes["the grant ends"], "cat-file");
+    const refused = await correct(prefix, { ...complete, git: { commitSha: older.slice(0, 8) } });
+    expect(changed()).toBe(1);
+    expect(refused).toMatchObject(UNCONFIRMED);
+    expect(stored("prefix")).toEqual(before);
+    expect(JSON.parse(before!.verification as string)).toMatchObject({ status: "in_progress" });
+  });
+
+  it("a prefix of the commit the record holds is a repeat: no Git is asked, whatever the grant says", async () => {
+    const { at, older, finalize, correct, stored } = await twoCommits();
+    const {
+      session: { id: sessionId },
+    } = await finalize(at("Assistant"), "held", { ...BACKFILL, git: { commitSha: older } });
+    gitSpawn.reset();
+    const answer = await correct(sessionId, { git: { commitSha: older.slice(0, 8) } });
+    expect(gitSpawn.calls).toEqual([]);
+    expect(answer.outcome).not.toBe("rejected");
+    expect(stored("held")).toMatchObject({ commit_sha: older });
   });
 });

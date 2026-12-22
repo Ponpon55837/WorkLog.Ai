@@ -185,6 +185,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 932715
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "report fixed-source context page": [
@@ -288,6 +295,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 97911
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "report Agent context budget": [
@@ -376,6 +390,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 386307
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "report Agent context later page": [
@@ -471,6 +492,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 97907
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getAttention (suppressed preferences)": [
@@ -523,6 +551,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 918
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "exportReportPresentation (snapshot and Markdown)": [
@@ -752,6 +787,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 1999970
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getSessionDetail (200 architecture nodes)": [
@@ -903,6 +945,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 24970
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": [
@@ -986,6 +1035,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 24970
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getSessionProjection (completion, 200 nodes omitted)": [
@@ -1069,6 +1125,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 24927
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getSessionProjection (handoff, 200 nodes omitted)": [
@@ -1152,6 +1215,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 24941
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getSessionProjection (selected native source)": [
@@ -1235,6 +1305,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 48389
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "listSessionsPage (default)": [
@@ -1981,6 +2058,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 341201
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getContext with knowledge backlog (cold token)": [
@@ -2076,6 +2160,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 932715
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getContext with knowledge backlog (warm token)": [
@@ -2163,6 +2254,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 932715
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getContext (project with pages)": [
@@ -2243,6 +2341,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 932715
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getContext (related pending items)": [
@@ -2337,6 +2442,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 2319910
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -2416,6 +2528,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 2200002
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -2553,6 +2672,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 1967023
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -2647,6 +2773,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 2311247
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -2750,6 +2883,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 305757
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -2838,6 +2978,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 606147
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -2943,6 +3090,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 305308
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -3024,6 +3178,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 305428
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -3105,6 +3266,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 181224
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getKnowledgePageContext (review-only)": [
@@ -3141,6 +3309,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 199408
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getKnowledgePageContext (not_found diagnostics)": [
@@ -3186,6 +3361,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 409
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "listSessionDecisions (pending)": [
@@ -3258,6 +3440,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 5573
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "listOutstandingItems (source date range)": [
@@ -3309,6 +3498,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 5575
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "listOutstandingCleanupRequests (page 5)": [
@@ -3345,6 +3541,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 1296
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "listOutstandingCleanupProposals (page 100)": [
@@ -3381,6 +3584,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 103222
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "search": [
@@ -3525,6 +3735,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 834701
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "recall (paths, appliesTo)": [
@@ -3575,6 +3792,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 683215
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "recall (paths, appliesTo, after a write)": [
@@ -3883,6 +4107,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 2362877
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -3933,6 +4164,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 345591
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "searchKnowledgeForAgent (relaxed fallback)": [
@@ -3992,6 +4230,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 636352
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "matchingProjects (unregistered subfolder)": [
@@ -4238,6 +4483,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 3404
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getTimeline (month)": [
@@ -4436,6 +4688,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 36838
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "appliesTo glob (star-heavy pattern, 500-char paths)": [
@@ -4601,6 +4860,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 154369
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "agentReview (200 possibly stale Knowledge: snapshot, first context page)": [
@@ -4714,6 +4980,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 385429
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": [
@@ -4818,6 +5091,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 135168
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)": [
@@ -4868,6 +5148,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 1517198
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)": [
@@ -4920,6 +5207,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 15481
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "knowledgeToReview (200 candidates, 5,000 later Sessions)": [
@@ -5029,6 +5323,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 10689005
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth)": [
@@ -5072,6 +5373,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 426348
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write)": [
@@ -5136,6 +5444,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 10347154
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)": [
@@ -5179,6 +5494,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 2003834
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "summarizeAgentReads (5,000 rows)": [
@@ -5295,6 +5617,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 2617
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)": [
@@ -5381,6 +5710,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 15660
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out)": [
@@ -5497,6 +5833,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "bytes": 79226
+      },
+      "issue": "#706",
+      "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
     }
   ],
   "getGraph (default 180 nodes)": [

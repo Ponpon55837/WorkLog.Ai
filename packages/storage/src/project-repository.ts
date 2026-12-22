@@ -23,14 +23,13 @@ export type ProjectRow = {
   repository_url?: string | null;
 };
 
-type GrantedProjectRow = ProjectRow & { git_checkout_root: string | null; follow_worktrees: number | null };
+type GrantedProjectRow = ProjectRow & { git_checkout_root: string | null; follow_worktrees: number };
 
 const MATCHING_PROJECT_LIMIT = 5;
 
 /** The columns of a `ProjectRecord`, named: a new column is read by who names it, and costs the others nothing. */
 const PROJECT_COLUMNS = "id, name, root_path, status, created_at, updated_at, last_ingested_at, repository_url";
-/** A grant that was not given is NULL, so the policy gate reads no byte for it. */
-const GRANT_COLUMNS = "git_checkout_root, NULLIF(follow_worktrees, 0) AS follow_worktrees";
+const GRANT_COLUMNS = "git_checkout_root, follow_worktrees";
 
 export function toProject(row: ProjectRow): ProjectRecord {
   return {

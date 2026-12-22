@@ -10,7 +10,7 @@ import { locateFolder } from "../../packages/storage/src/checkout-location.js";
 import { resolveCommit, storedGitOf, toCommitOid } from "../../packages/storage/src/git-facts.js";
 import { importedGitFacts } from "../../packages/storage/src/project-data-stored-lists.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { headOf, observedHead, standingOf } from "../helpers/git-scope.js";
+import { held, headOf, namedCommit, observedHead, standingOf } from "../helpers/git-scope.js";
 import { gitSpawn, subcommandOf } from "../helpers/git-spawn.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
@@ -85,7 +85,7 @@ describe("resolveCommit on real repositories", () => {
   it("resolves a prefix to the complete id, in two processes", () => {
     const root = repo();
     const head = git(root, "rev-parse", "HEAD");
-    expect(resolveCommit(standingOf(root), head.slice(0, 7))).toEqual({ ok: true, commitSha: head });
+    expect(namedCommit(resolveCommit(standingOf(root), head.slice(0, 7)))).toEqual({ ok: true, commitSha: head });
     // The witness (which lists the objects), then one process pinned to it that asks the type.
     expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness", "cat-file"]);
     expect(gitSpawn.calls.flatMap((call) => call.args).some((argument) => argument.includes("^{commit}"))).toBe(false);
@@ -94,14 +94,20 @@ describe("resolveCommit on real repositories", () => {
   it("resolves an upper-case prefix and stores lower case", () => {
     const root = repo();
     const head = git(root, "rev-parse", "HEAD");
-    expect(resolveCommit(standingOf(root), head.slice(0, 9).toUpperCase())).toEqual({ ok: true, commitSha: head });
+    expect(namedCommit(resolveCommit(standingOf(root), head.slice(0, 9).toUpperCase()))).toEqual({
+      ok: true,
+      commitSha: head,
+    });
   });
 
   it("accepts a complete id as a claim with no process, in lower case", () => {
     const root = repo();
     const claim = "ab".repeat(20);
-    expect(resolvedWithoutProcess(standingOf(root), claim.toUpperCase())).toEqual({ ok: true, commitSha: claim });
-    expect(resolvedWithoutProcess(undefined, claim)).toEqual({ ok: true, commitSha: claim });
+    expect(namedCommit(resolvedWithoutProcess(standingOf(root), claim.toUpperCase()))).toEqual({
+      ok: true,
+      commitSha: claim,
+    });
+    expect(namedCommit(resolvedWithoutProcess(undefined, claim))).toEqual({ ok: true, commitSha: claim });
   });
 
   it("does not take a branch named like hex for a commit", () => {
@@ -192,8 +198,11 @@ describe("resolveCommit on real repositories", () => {
     const root = repo("sha256");
     const head = git(root, "rev-parse", "HEAD");
     expect(head).toHaveLength(64);
-    expect(resolveCommit(standingOf(root), head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
-    expect(resolvedWithoutProcess(standingOf(root), head.toUpperCase())).toEqual({ ok: true, commitSha: head });
+    expect(namedCommit(resolveCommit(standingOf(root), head.slice(0, 40)))).toEqual({ ok: true, commitSha: head });
+    expect(namedCommit(resolvedWithoutProcess(standingOf(root), head.toUpperCase()))).toEqual({
+      ok: true,
+      commitSha: head,
+    });
     const [first, second] = collidingBlobs("sha256", 7);
     const ids = [writeBlob(root, first), writeBlob(root, second)];
     expect(resolveCommit(standingOf(root), ids[0]!.slice(0, 7))).toMatchObject({
@@ -582,13 +591,13 @@ describe("storedGitOf: the three columns of the three shapes of a Session's Git 
   const commit = "ab".repeat(20);
 
   it("an observation stores the checkout it was read in, with its commit and branch", () => {
-    expect(storedGitOf({ observed: observedHead(commit, "linked:wt", "feature") })).toEqual({
+    expect(storedGitOf({ observed: held(observedHead(commit, "linked:wt", "feature")) })).toEqual({
       commitSha: commit,
       branch: "feature",
       checkout: "linked:wt",
     });
     // A repository with no commit yet: the checkout alone.
-    expect(storedGitOf({ observed: observedHead(undefined) })).toEqual({
+    expect(storedGitOf({ observed: held(observedHead(undefined)) })).toEqual({
       commitSha: null,
       branch: null,
       checkout: "main",

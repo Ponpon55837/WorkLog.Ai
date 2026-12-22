@@ -405,11 +405,12 @@ import {
 import type { GitObservedChanges } from "./git-change-observation.js";
 import { confirmedScope, observeHead, type HeadObservation } from "./git-witness.js";
 import {
+  commitInTransaction,
+  commitRejected,
   completionFacts,
   resolveCommit,
   storedGitOf,
-  type GitFacts,
-  type GitRejection,
+  type CommitResolution,
   type SentGit,
 } from "./git-facts.js";
 import {
@@ -2400,21 +2401,7 @@ export class WorkIntelligenceStore {
     };
     const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
     const answeredFromStore = before !== undefined && !completesInPlace(before);
-    const gitFacts = answeredFromStore ? undefined : this.gitFactsOf(standing, input.git, Boolean(input.completedAt));
-    // What the repository said is carried into the transaction, not answered here: the read above is only a way to
-    // spare a replay the question, so the answer is decided where the record is read for good (outcome = replay ??
-    // idempotency_conflict ?? reject(request) ?? reject(git) ?? write). A call that raced a same-key call, or that
-    // names a key another project holds, is answered as such even when git fails.
-    const gitRejection =
-      gitFacts && !gitFacts.ok
-        ? ({
-            outcome: "rejected",
-            code: gitFacts.rejection.code,
-            field: "git.commitSha",
-            reason: gitFacts.rejection.reason,
-            fix: gitFacts.rejection.fix,
-          } as const)
-        : undefined;
+    const gitRead = answeredFromStore ? undefined : this.readGit(standing, input.git, Boolean(input.completedAt));
     // What the receipt says of where this request stands: the kind of checkout it names, and whether the record is
     // stored as having been made in another one (a record of `linked:a` answered to a request in `linked:b`).
     const placement = (stored: string | undefined) => ({
@@ -2514,14 +2501,20 @@ export class WorkIntelligenceStore {
       if (rewritten && leavesTagsAsText(input.privateSelection, asUpdate!.tags ?? [])) {
         return privateSelectionRejected(rewritten.id, input.idempotencyKey, "version_required", "");
       }
-      // The commit the repository could not confirm is refused here, after every answer the record's own state gives.
-      if (gitRejection) return gitRejection;
-
       // Git was read before this transaction. What it showed is stored only while the project's row still says what it
-      // said then; otherwise the call is stored with what the Agent sent, as if Git could not be read.
+      // said then; otherwise the call is stored with what the Agent sent, as if Git could not be read. The commit the
+      // repository could not confirm is refused here, after every answer the record's own state gives (outcome = replay
+      // ?? idempotency_conflict ?? reject(request) ?? reject(git) ?? write): a call that raced a same-key call, or that
+      // names a key another project holds, is answered as such even when git fails.
       const holds = heldObservations(this.db, project.id);
-      const read = gitFacts?.ok ? gitFacts : undefined;
-      const facts = read?.facts.observed && !holds(read.facts.observed) ? read.unobserved : read?.facts;
+      let claim: SentGit | undefined;
+      if (gitRead && input.git?.commitSha !== undefined) {
+        const commit = commitInTransaction(gitRead.commit, input.git.commitSha, holds);
+        if (!commit.ok) return commitRejected(commit.rejection);
+        claim = { commitSha: commit.commitSha };
+      }
+      if (gitRead && input.git?.branch !== undefined) claim = { ...claim, branch: input.git.branch };
+      const facts = gitRead && completionFacts(standing, claim, !input.completedAt, () => holds(gitRead.head));
       const observedChanges = holds(context.observedChangedFileChanges);
       const capturedFingerprint = holds(context.baselineFingerprint);
       const segmentHead = holds(context.segmentBase?.head);
@@ -3237,33 +3230,24 @@ export class WorkIntelligenceStore {
   }
 
   /**
-   * The Git facts a finalize stores, each with where it comes from (`sessions.checkout`):
+   * What a finalize reads from Git before its transaction, each value to be held inside it (`Held`):
    *
    *   Σ_done = obs ?? claim ?? ⊥
    *   obs    = what the checkout the request names shows (`confirmed`, and the record is not a backfill), with its kind
    *   claim  = what the request sent, a commit prefix resolved by the repository (`resolveCommit`); never a checkout
    *
-   * so a claimed value is never taken for an observed one, and an observation outranks the claim. A request that sent a
-   * commit id the repository cannot confirm stores nothing. `omitted` says why nothing was stored when the request
-   * sent nothing: a backfill (today's HEAD is not that of the time it describes) or a repository with other checkouts
-   * and nothing to say which one the request is in.
-   *
-   * `unobserved` is Σ_done with obs = ⊥: what is stored when the observation no longer holds inside the transaction.
+   * so a claimed value is never taken for an observed one, and an observation outranks the claim (`completionFacts`,
+   * asked inside the transaction). A request that sent a commit id the repository cannot confirm stores nothing, so HEAD
+   * is not read for it.
    */
-  private gitFactsOf(
+  private readGit(
     standing: Standing,
     sent: GitSummary | undefined,
     backfill: boolean,
-  ): { ok: true; facts: GitFacts; unobserved: GitFacts } | { ok: false; rejection: GitRejection } {
-    let claim: SentGit | undefined;
-    if (sent?.commitSha !== undefined) {
-      const resolved = resolveCommit(standing, sent.commitSha);
-      if (!resolved.ok) return resolved;
-      claim = { commitSha: resolved.commitSha, ...(sent.branch === undefined ? {} : { branch: sent.branch }) };
-    } else if (sent?.branch !== undefined) {
-      claim = { branch: sent.branch };
-    }
-    const factsBy = (observe: typeof observeHead) => completionFacts(standing, claim, !backfill, observe);
-    return { ok: true, facts: factsBy((at) => observeHead(at)), unobserved: factsBy(() => undefined) };
+  ): { commit?: CommitResolution; head?: HeadObservation } {
+    const commit = sent?.commitSha === undefined ? undefined : resolveCommit(standing, sent.commitSha);
+    if (commit && !commit.ok) return { commit };
+    const scope = backfill ? undefined : confirmedScope(standing);
+    return { commit, head: scope && observeHead(scope) };
   }
 }

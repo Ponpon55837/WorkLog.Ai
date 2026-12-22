@@ -86,6 +86,8 @@ import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { privateTagWarningsOf } from "./private-tag-warnings.js";
 import {
+  commitInTransaction,
+  commitRejected,
   completionFacts,
   gitOmittedOf,
   nextGitFacts,
@@ -504,35 +506,19 @@ export class SessionRecordService {
     const root = standing.root;
     // A commit prefix is resolved in the project folder before anything is written; one it cannot confirm writes nothing.
     // A prefix of the commit the record already holds is a call repeated, and it answers as it did: the repository is
-    // not asked again. What the repository said is carried into the transaction and answered there, where the held
-    // commit is read for good (outcome = replay ?? reject(git) ?? write).
-    let sentCommit: CommitOid | undefined;
-    let commitRejection: Extract<UpdateSessionMetadataResult, { outcome: "rejected" }> | undefined;
+    // not asked again. What Git said is read into the transaction, where the held commit is read for good (outcome =
+    // replay ?? reject(git) ?? write).
     const heldPrefixOf = (commitSha: string | null): CommitOid | undefined => {
       const held = commitSha === null ? undefined : toCommitOid(commitSha);
       return input.git?.commitSha !== undefined && held?.startsWith(input.git.commitSha.toLowerCase())
         ? held
         : undefined;
     };
-    if (input.git?.commitSha !== undefined) {
-      const held = heldPrefixOf(row.commit_sha);
-      if (held) {
-        sentCommit = held;
-      } else {
-        const resolved = resolveCommit(standing, input.git.commitSha);
-        if (resolved.ok) {
-          sentCommit = resolved.commitSha;
-        } else {
-          commitRejection = {
-            outcome: "rejected",
-            code: resolved.rejection.code,
-            field: "git.commitSha",
-            reason: resolved.rejection.reason,
-            fix: resolved.rejection.fix,
-          };
-        }
-      }
-    }
+    const commitRead =
+      input.git?.commitSha === undefined || heldPrefixOf(row.commit_sha)
+        ? undefined
+        : resolveCommit(standing, input.git.commitSha);
+    let commitRejection: Extract<UpdateSessionMetadataResult, { outcome: "rejected" }> | undefined;
     const current = toSession(row);
     const pathResolver = createProjectPathResolver(root);
     const incomingChangedFileChanges = normalizeChangedFileChanges(root, input.changedFileChanges, pathResolver);
@@ -602,14 +588,24 @@ export class SessionRecordService {
     const holds = heldObservations(this.db, project.id);
     let completionOmitted: ReturnType<typeof gitOmittedOf>;
     const written = runImmediateSqlTransaction(this.db, () => {
-      if (commitRejection) {
-        // Another writer may have stored this commit since the row was read: that is the call repeated, not a refusal.
-        const now = this.db.prepare("SELECT commit_sha FROM sessions WHERE id = ?").get(input.sessionId) as
-          { commit_sha: string | null } | undefined;
-        const held = now ? heldPrefixOf(now.commit_sha) : undefined;
-        if (!held) return undefined;
-        sentCommit = held;
-        commitRejection = undefined;
+      // The record's Git facts, read once: nothing before the read below writes them.
+      let heldRow: { checkout: string | null; commit_sha: string | null; git_branch: string | null } | undefined;
+      const readHeld = () =>
+        (heldRow ??= this.db
+          .prepare("SELECT checkout, commit_sha, git_branch FROM sessions WHERE id = ?")
+          .get(input.sessionId) as typeof heldRow);
+      let sentCommit: CommitOid | undefined;
+      if (input.git?.commitSha !== undefined) {
+        // Against the row as it is now: another writer may have stored or replaced this commit since it was first read.
+        sentCommit = heldPrefixOf(readHeld()?.commit_sha ?? null);
+        if (!sentCommit) {
+          const commit = commitInTransaction(commitRead, input.git.commitSha, holds);
+          if (!commit.ok) {
+            commitRejection = commitRejected(commit.rejection);
+            return undefined;
+          }
+          sentCommit = commit.commitSha;
+        }
       }
       if (input.verification) {
         verificationWrite = this.applyVerification(
@@ -632,16 +628,7 @@ export class SessionRecordService {
               ...(sentCommit === undefined ? {} : { commitSha: sentCommit }),
               ...(input.git?.branch === undefined ? {} : { branch: input.git.branch }),
             };
-      const held =
-        completes || sentGit !== undefined
-          ? (this.db
-              .prepare("SELECT checkout, commit_sha, git_branch FROM sessions WHERE id = ?")
-              .get(input.sessionId) as {
-              checkout: string | null;
-              commit_sha: string | null;
-              git_branch: string | null;
-            })
-          : undefined;
+      const held = completes || sentGit !== undefined ? readHeld()! : undefined;
       const heldGit: StoredGit | undefined = held && {
         commitSha: held.commit_sha,
         branch: held.git_branch,

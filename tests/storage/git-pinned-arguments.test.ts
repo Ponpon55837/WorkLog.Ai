@@ -16,7 +16,14 @@ import { captureBaselineFingerprint } from "../../packages/storage/src/baseline-
 import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
 import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { pinnedGitSync, witnessGitSync, type GitScope } from "../../packages/storage/src/git-witness.js";
-import { fingerprintPlan, headOf, observed as observedOid, scopeOf, standingOf } from "../helpers/git-scope.js";
+import {
+  fingerprintPlan,
+  headOf,
+  namedCommit,
+  observed as observedOid,
+  scopeOf,
+  standingOf,
+} from "../helpers/git-scope.js";
 import { gitSpawn, isPinnedCall, isWitnessCall, subcommandOf, type GitSpawnCall } from "../helpers/git-spawn.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
@@ -177,11 +184,11 @@ for (const shape of shapes) {
       const head = git(root, "rev-parse", "HEAD");
       const location = standingOf(root);
       gitSpawn.reset();
-      expect(resolveCommit(location, head.slice(0, 9))).toEqual({ ok: true, commitSha: head });
+      expect(namedCommit(resolveCommit(location, head.slice(0, 9)))).toEqual({ ok: true, commitSha: head });
       expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness", "cat-file"]);
       expectArguments(gitSpawn.calls, scopeOf(root), root);
       gitSpawn.reset();
-      expect(resolveCommit(location, head)).toEqual({ ok: true, commitSha: head });
+      expect(namedCommit(resolveCommit(location, head))).toEqual({ ok: true, commitSha: head });
       expect(gitSpawn.calls).toHaveLength(0);
     });
 

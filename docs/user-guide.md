@@ -85,7 +85,7 @@ pnpm track <資料夾> [--name <名稱>] [--yes]
 
 - 每個專案的記錄都保存那個 checkout 的 commit 與 branch。幾個專案的 commit 相同，只表示它們在同一個 checkout，不表示都有變更。
 - 檔案狀態只涵蓋專案自己的資料夾，路徑也以專案資料夾為基準。從別的資料夾移進來的檔案記為新增，移出去的記為刪除。
-- 每次讀取前都會重新確認專案仍在那個 checkout 裡。專案後來有了自己的 repository、checkout 搬走，或讀取期間設定改變時，這次就不保存 Git 資訊，記錄照常完成。
+- 每次讀取前都會重新確認專案仍在那個 checkout 裡。專案後來有了自己的 repository、checkout 搬走，或讀取期間設定改變時，這次就不保存 Git 資訊，記錄照常完成。例外：Agent 送的是縮寫的 commit id 時，沒有 Git 的答案就無法保存它，整次呼叫會以 `commit_unresolvable` 退回、什麼都不寫入；請重送完整 id。
 - checkout 另外有 linked worktree 時，無法判斷 Agent 在哪一個工作，所以不保存 commit、branch 與檔案狀態。
 - 專案改到新位置後，這項設定會解除，需要重新指定。設定只屬於這台電腦，匯出與匯入都不包含它。從備份還原時，會回到備份當時的設定。
 - 指定之前就開始、還沒完成的記錄，不會沿用更早保存的起始 commit。

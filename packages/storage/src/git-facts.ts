@@ -1,6 +1,7 @@
 import type { FinalizedSessionResult, GitRejectionCode } from "@work-intelligence/core";
 import { isCommitPrefix, isFullOid } from "@work-intelligence/schema";
 import { isConfirmedLocation, type Standing } from "./checkout-location.js";
+import type { Held, Holds, Stamped } from "./observation-stamp.js";
 import {
   confirmedScope,
   gitScope,
@@ -14,8 +15,10 @@ import {
  * The Git facts a Session stores: a commit id, a branch name. What enters the system as text is first a value that
  * passed the predicates of `packages/schema/src/git-facts.ts`; a commit id that is only a prefix is then asked of the
  * repository, here. The one type a stored commit id can have is `CommitOid`, and only these functions make one, so a
- * writer that is handed a bare string does not compile. An observation is another type: `ObservedCommit` and
- * `HeadObservation` (git-witness.ts) only come out of a witnessed Git process, so a claim is never taken for one.
+ * writer that is handed a bare string does not compile. What the repository lists for a prefix is a `ListedCommit`, which
+ * is not one: `commitOf` takes it only as the write transaction held it (`Held`), so it cannot be stored without the
+ * stamp comparison. An observation is another type: `ObservedCommit` and `HeadObservation` (git-witness.ts) only come out
+ * of a witnessed Git process, so a claim is never taken for one.
  */
 
 declare const commitOidBrand: unique symbol;
@@ -35,7 +38,20 @@ export interface GitRejection {
   fix: string;
 }
 
-export type CommitResolution = { ok: true; commitSha: CommitOid } | { ok: false; rejection: GitRejection };
+/** The object id Git listed for a prefix, read under `stamp`: not a string and not a `CommitOid`. */
+interface ListedCommit extends Stamped {
+  readonly listed: string;
+}
+
+/** A commit as the request names it: the id it gave, or the one Git listed for the prefix it gave. */
+type SentCommit = { given: CommitOid; listed?: never } | { listed: ListedCommit; given?: never };
+
+export type CommitResolution = { ok: true; commit: SentCommit } | { ok: false; rejection: GitRejection };
+
+/** The only way from what Git listed to a commit that can be stored. */
+function commitOf(listed: Held<ListedCommit>): CommitOid {
+  return listed.listed as CommitOid;
+}
 
 const PREFIX_REJECTIONS = {
   commit_ambiguous: (prefix: string) => ({
@@ -52,7 +68,11 @@ const PREFIX_REJECTIONS = {
   }),
 } as const satisfies Record<GitRejectionCode, (prefix: string) => { reason: string; fix: string }>;
 
-function rejected(code: GitRejectionCode, prefix: string, notACommit = false): CommitResolution {
+function rejected(
+  code: GitRejectionCode,
+  prefix: string,
+  notACommit = false,
+): Extract<CommitResolution, { ok: false }> {
   const text = PREFIX_REJECTIONS[code](prefix);
   return {
     ok: false,
@@ -82,7 +102,8 @@ const LISTING_BUFFER = 4096;
  * named like hex never stands for a commit, and a tag's own id never stands for the commit it points at. A prefix costs two
  * processes, a complete id none: a complete id is a claim, stored as sent and not looked up, so the history of another
  * clone, another machine or a shallow clone can be recorded. What is stored is the id Git listed, never the text sent
- * (in a SHA-256 repository a 40-digit prefix is a prefix, not an id).
+ * (in a SHA-256 repository a 40-digit prefix is a prefix, not an id), and it is read under the stamp of the project's
+ * row, which `commitInTransaction` compares.
  */
 export function resolveCommit(standing: Standing | undefined, value: string): CommitResolution {
   const prefix = value.toLowerCase();
@@ -90,7 +111,7 @@ export function resolveCommit(standing: Standing | undefined, value: string): Co
   if (isFullOid(prefix)) {
     // Through the repository's common directory, so a linked worktree or a submodule of a SHA-256 repository is told too.
     const length = standing?.checkout.objectIdLength;
-    if (length === undefined || prefix.length === length) return { ok: true, commitSha: prefix as CommitOid };
+    if (length === undefined || prefix.length === length) return { ok: true, commit: { given: prefix as CommitOid } };
   }
   const scope = standing === undefined ? undefined : gitScope(standing);
   if (scope === undefined) return rejected("commit_unresolvable", prefix);
@@ -106,9 +127,39 @@ export function resolveCommit(standing: Standing | undefined, value: string): Co
   if (!isFullOid(object) || !object.toLowerCase().startsWith(prefix)) return rejected("commit_unresolvable", prefix);
   const type = pinnedGitSync(listed.repository, ["cat-file", "-t", object.toLowerCase()]);
   if (!type.ok) return rejected("commit_unresolvable", prefix);
-  return type.stdout.trim() === "commit"
-    ? { ok: true, commitSha: object.toLowerCase() as CommitOid }
-    : rejected("commit_not_found", prefix, true);
+  if (type.stdout.trim() !== "commit") return rejected("commit_not_found", prefix, true);
+  const { stamp } = scope;
+  return {
+    ok: true,
+    commit: { listed: { listed: object.toLowerCase(), ...(stamp === undefined ? {} : { stamp }) } },
+  };
+}
+
+/**
+ * The commit a write stores for what a request sent, asked inside the write transaction:
+ *
+ *   commit_txn(v) = v                              v a complete id, no Git asked (a claim)
+ *                 = o                              Git listed o ∧ stamp(o) = stamp_txn(p)
+ *                 = the rejection                  Git gave one before the transaction
+ *                 = reject(commit_unresolvable)    Git listed o ∧ stamp(o) ≠ stamp_txn(p)
+ *
+ * A read that is absent is one that was not made (the record was expected to hold the commit already) and is refused the
+ * same way. A record that already holds the commit is told before this (a call repeated asks nothing).
+ */
+export function commitInTransaction(
+  resolution: CommitResolution | undefined,
+  value: string,
+  holds: Holds,
+): { ok: true; commitSha: CommitOid } | { ok: false; rejection: GitRejection } {
+  if (resolution && !resolution.ok) return resolution;
+  if (resolution?.commit.given !== undefined) return { ok: true, commitSha: resolution.commit.given };
+  const listed = holds(resolution?.commit.listed);
+  return listed ? { ok: true, commitSha: commitOf(listed) } : rejected("commit_unresolvable", value.toLowerCase());
+}
+
+/** The answer of a write whose commit the repository could not confirm. */
+export function commitRejected({ code, reason, fix }: GitRejection) {
+  return { outcome: "rejected" as const, code, field: "git.commitSha" as const, reason, fix };
 }
 
 /**
@@ -117,7 +168,7 @@ export function resolveCommit(standing: Standing | undefined, value: string): Co
  * a `HeadObservation`, which only `git-witness.ts` makes.
  */
 export type GitFacts =
-  | { readonly observed: HeadObservation; readonly claimed?: never; readonly omitted?: never }
+  | { readonly observed: Held<HeadObservation>; readonly claimed?: never; readonly omitted?: never }
   | { readonly claimed: SentGit; readonly observed?: never; readonly omitted?: never }
   | {
       readonly omitted?: NonNullable<FinalizedSessionResult["gitOmitted"]>;
@@ -196,7 +247,7 @@ export function completionFacts(
   standing: Standing,
   sent: SentGit | undefined,
   now: boolean,
-  observe: (scope: ConfirmedScope) => HeadObservation | undefined,
+  observe: (scope: ConfirmedScope) => Held<HeadObservation> | undefined,
 ): GitFacts {
   const { checkout } = standing;
   const confirmed = isConfirmedLocation(checkout);
