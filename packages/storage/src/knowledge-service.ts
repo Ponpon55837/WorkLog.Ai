@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
+import { storedKnowledgeSnapshotSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import { advancedAtSql, rankSql } from "./version-rank.js";
 import type {
@@ -599,21 +600,33 @@ function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow |
     .get(knowledgeId) as KnowledgeRow | undefined;
 }
 
-/** A file can carry any text here, "null" included; only a record says what the item looked like before. */
-function isPriorSnapshot(beforeJson: ProjectDataValue | undefined): beforeJson is string {
-  const parsed = typeof beforeJson === "string" ? parseJson<unknown>(beforeJson, null) : null;
-  return typeof parsed === "object" && parsed !== null;
+const priorConfirmationSchema = storedKnowledgeSnapshotSchema.pick({
+  lastConfirmedAt: true,
+  lastConfirmedSessionId: true,
+  review: true,
+});
+/** What an audit row's `before_json` says of the confirmation before the change. */
+export type PriorConfirmation = Pick<KnowledgeRecord, "lastConfirmedAt" | "lastConfirmedSessionId" | "review">;
+
+/**
+ * prior(t) = the confirmation fields of t ⟺ t is a stored Knowledge snapshot in those fields; undefined otherwise.
+ *
+ * A file can carry any JSON here. It is read once, by this function, so the plan of an import and its writes cannot
+ * read it differently; a text that is no snapshot says nothing of the state before, and the confirmation stays.
+ */
+function priorConfirmation(beforeJson: ProjectDataValue | undefined): PriorConfirmation | undefined {
+  if (typeof beforeJson !== "string") return undefined;
+  return priorConfirmationSchema.safeParse(parseJson<unknown>(beforeJson, null)).data;
 }
 
 /** Puts back the confirmation state a manual confirmation's audit row recorded before it, and audits the change. */
 function revertConfirmation(
   db: DatabaseSync,
   current: KnowledgeRecord,
-  beforeJson: string,
+  before: PriorConfirmation,
   updatedAt: string,
 ): KnowledgeRecord {
   const projectId = current.projectId;
-  const before = JSON.parse(beforeJson) as KnowledgeRecord;
   const baselineSession = before.lastConfirmedSessionId
     ? db
         .prepare("SELECT 1 AS found FROM sessions WHERE id = ? AND project_id = ?")
@@ -684,7 +697,7 @@ export function reversedConfirmations(
   db: DatabaseSync,
   knowledgeIds: readonly string[],
   planned: PlannedConfirmationRows,
-): Array<{ id: string; beforeJson: string }> {
+): Array<{ id: string; before: PriorConfirmation }> {
   if (knowledgeIds.length === 0) return [];
   const ids = [...new Set(knowledgeIds)].sort();
   const json = JSON.stringify(ids);
@@ -733,20 +746,20 @@ export function reversedConfirmations(
               String(later.occurred_at) >= String(report.occurred_at),
           ),
       )
-      .map((report) => beforeOf(String(report.id)))
-      .find(isPriorSnapshot);
-    return withdrawn === undefined ? [] : [{ id, beforeJson: withdrawn }];
+      .map((report) => priorConfirmation(beforeOf(String(report.id))))
+      .find((before) => before !== undefined);
+    return withdrawn === undefined ? [] : [{ id, before: withdrawn }];
   });
 }
 
 /** Puts each planned row back to its state before the withdrawn confirmation. */
 export function revertConfirmations(
   db: DatabaseSync,
-  reversed: ReadonlyArray<{ id: string; beforeJson: string }>,
+  reversed: ReadonlyArray<{ id: string; before: PriorConfirmation }>,
   now: string,
 ): void {
-  for (const { id, beforeJson } of reversed) {
-    revertConfirmation(db, toKnowledge(knowledgeRowById(db, id)!), beforeJson, now);
+  for (const { id, before } of reversed) {
+    revertConfirmation(db, toKnowledge(knowledgeRowById(db, id)!), before, now);
   }
 }
 
@@ -1639,16 +1652,17 @@ export class KnowledgeService {
         )
         .get(knowledgeId, confirmedSince) as
         { id: string; occurred_at: string; before_json: string | null; confirmed_again: number } | undefined;
+      const before = priorConfirmation(confirmation?.before_json);
       const stillLatest =
-        isPriorSnapshot(confirmation?.before_json) &&
+        confirmation !== undefined &&
         !confirmation.confirmed_again &&
         !current.lastConfirmedSessionId &&
         current.lastConfirmedAt === confirmation.occurred_at;
-      if (!confirmation || !stillLatest) {
+      if (!before || !stillLatest) {
         return { knowledge: this.withKnowledgeTrust(current), withdrawn: false };
       }
       const updatedAt = nowIso();
-      const next = revertConfirmation(this.db, current, confirmation.before_json!, updatedAt);
+      const next = revertConfirmation(this.db, current, before, updatedAt);
       // The row stays as reversed so an import from another computer cannot bring the confirmation back.
       this.db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(updatedAt, confirmation.id);
       return { knowledge: this.withKnowledgeTrust(next), withdrawn: true };

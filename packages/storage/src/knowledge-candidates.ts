@@ -190,7 +190,8 @@ export function toCandidate(row: CandidateRow): KnowledgeCandidate {
     status: row.status,
     ...(row.knowledge_id ? { knowledgeId: row.knowledge_id } : {}),
     createdAt: row.created_at,
-    ...(row.decided_at ? { decidedAt: row.decided_at } : {}),
+    // A decision an Agent's review took back leaves its time in the row, which the version comparison of an import reads.
+    ...(row.status !== "proposed" && row.decided_at ? { decidedAt: row.decided_at } : {}),
     ...(row.status !== "proposed" ? { reviewedBy: row.reviewed_by ?? "user" } : {}),
     ...(row.review_reason ? { reviewReason: row.review_reason } : {}),
     ...(row.review_request_id ? { reviewRequestId: row.review_request_id } : {}),

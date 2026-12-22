@@ -904,6 +904,11 @@ describe("Overturning Agent verdicts", () => {
       candidate: { id: candidateId, status: "proposed" },
       knowledge: { id: knowledgeId, action: "archived", status: "archived" },
     });
+    // The row keeps the time, which ranks its version; what is read out says a proposed candidate was not decided.
+    const listed = fixture.store.listKnowledgeCandidates({ projectRoot: fixture.root });
+    if (listed.outcome !== "knowledge_candidates") throw new Error(listed.outcome);
+    expect(listed.items.map((candidate) => candidate.id)).toEqual([candidateId]);
+    expect(listed.items[0]).not.toHaveProperty("decidedAt");
     expect(fixture.db.prepare("SELECT status FROM knowledge WHERE id = ?").get(knowledgeId)).toEqual({
       status: "archived",
     });

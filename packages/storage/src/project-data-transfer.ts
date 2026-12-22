@@ -78,6 +78,7 @@ import {
   reversedConfirmations,
   revertConfirmations,
   supersededKnowledge,
+  type PriorConfirmation,
 } from "./knowledge-service.js";
 import { VERSION_TIME_FIELDS, versionRank } from "./version-rank.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
@@ -486,7 +487,7 @@ interface TransferPlan {
   replacedLocal: ProjectDataCounts;
   /** The Knowledge the tail changes beyond the planned rows; the write phase decides nothing of its own. */
   supersededKnowledge: string[];
-  reversedConfirmations: Array<{ id: string; beforeJson: string }>;
+  reversedConfirmations: Array<{ id: string; before: PriorConfirmation }>;
   conventionsWithdrawn: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
@@ -3120,8 +3121,7 @@ function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
     const after = written.get(id) ?? current!;
     const revert = reversedIds.get(id);
     // A withdrawn confirmation that brings a review back takes the convention with it.
-    const putInDoubt =
-      revert !== undefined && after.review_json === null && JSON.parse(revert.beforeJson).review !== undefined;
+    const putInDoubt = after.review_json === null && revert?.before.review !== undefined;
     const conventionWithdrawn = marked(after) && (supersededIds.has(id) || putInDoubt);
     const live = current && marked(current) && current.status === "active" && current.review_json === null;
     return {
