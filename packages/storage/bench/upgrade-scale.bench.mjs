@@ -19,6 +19,7 @@ import process from "node:process";
 import { setTimeout } from "node:timers";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
+import { FIXTURE_EPOCH_MS, FIXTURE_ROOT, fileSha256, pinFixtureInputs } from "./lib/upgrade-fixture.mjs";
 
 /*
  * The upgrade of an old database at scale (#659 B32): a synthetic file written by the base build (schema 46, the
@@ -36,6 +37,8 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
  * over IPC, upgrades the file and reports `ready`, then the first normal search goes over HTTP. Process start, `ready`
  * and that search's end give the upgrade cost, the rebuild the first read pays, and the user's whole wait; the search's
  * result must equal the same search after a full rebuild of the index.
+ * The old file is built by a separate process from fixed inputs, so its bytes depend on the base ref, tier, variant
+ * and Node version only (#701); `--fixture-only` builds it, prints each variant's sha256 and measures nothing.
  */
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -501,6 +504,99 @@ async function writeHashHolders(baseRoot, file, workspace) {
   }
 }
 
+function respellEvery(variant) {
+  return variant === "W" ? 1 : RESPELL_EVERY;
+}
+
+/** The schema 46 file and each variant of it, built from fixed inputs (lib/upgrade-fixture.mjs, #701). */
+async function runBuild() {
+  const pinned = pinFixtureInputs();
+  const tier = option("tier");
+  const baseRoot = option("base");
+  const workspace = option("workspace");
+  const { TIME_COLUMN_LIST, TIME_COLUMN_COPIES } = await coreModule();
+  const { timeColumnCopyFollowSql } = await storageModule();
+  const { generateScaleDatabase } = await import("./lib/synthetic-scale.mjs");
+  const copySql = TIME_COLUMN_COPIES.map(timeColumnCopyFollowSql);
+  const generationStarted = performance.now();
+  const generated = await generateScaleDatabase({
+    tier,
+    directory: FIXTURE_ROOT,
+    repositoryRoot: baseRoot,
+    log: (message) => console.error(`tier ${tier}: ${message}`),
+  });
+  generated.store.close();
+  const checkpoint = new DatabaseSync(generated.databasePath);
+  checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  const tableRows = Object.fromEntries(
+    [...new Set(TIME_COLUMN_LIST.map((entry) => entry.table))]
+      .filter((table) => checkpoint.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table))
+      .map((table) => [table, checkpoint.prepare(`SELECT count(*) AS n FROM "${table}"`).get().n]),
+  );
+  const columns = presentTimeColumns(checkpoint, TIME_COLUMN_LIST);
+  checkpoint.close();
+  console.error(
+    `tier ${tier}: schema 46 file of ${statSync(generated.databasePath).size} bytes in ${round((performance.now() - generationStarted) / 1000)} s`,
+  );
+  const variants = {};
+  for (const variant of option("variants").split(",")) {
+    const file = join(workspace, `variant-${variant}.sqlite`);
+    copyFileSync(generated.databasePath, file);
+    // Each variant starts the inputs over, so it does not depend on which variants were built before it.
+    pinned.restart(FIXTURE_EPOCH_MS + 86_400_000);
+    const { indexCopies, ...stored } = respell(file, columns, respellEvery(variant), copySql);
+    const hashHolders = await writeHashHolders(baseRoot, file, workspace);
+    // What planUpgradeSpace counts for SQLite's temporary folder: twice the largest b-tree (temporaryBytesFor).
+    const sizes = new DatabaseSync(file, { readOnly: true });
+    const temporaryBytesCounted =
+      2 * sizes.prepare("SELECT COALESCE(MAX(pgsize), 0) AS largest FROM dbstat WHERE aggregate = 1").get().largest;
+    sizes.close();
+    variants[variant] = {
+      file,
+      sha256: fileSha256(file),
+      values: Object.values(stored).reduce((sum, entry) => sum + entry.values, 0),
+      respelled: Object.values(stored).reduce((sum, entry) => sum + entry.respelled, 0),
+      indexCopies: indexCopies.respelled,
+      hashHolders,
+      temporaryBytesCounted,
+    };
+  }
+  writeFileSync(
+    option("out"),
+    JSON.stringify({
+      fileBytes: statSync(generated.databasePath).size,
+      sourceSha256: fileSha256(generated.databasePath),
+      timeColumnsListed: TIME_COLUMN_LIST.length,
+      timeColumnsPresent: columns.length,
+      tableRows,
+      variants,
+    }),
+  );
+}
+
+/** `runBuild` in its own process, so the pinned clock and random sources never reach a measurement. */
+function buildFixture({ tier, variants, baseRoot, workspace }) {
+  const outputPath = join(workspace, "fixture.json");
+  const result = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(import.meta.url),
+      "--build",
+      `--tier=${tier}`,
+      `--variants=${variants.join(",")}`,
+      `--base=${baseRoot}`,
+      `--workspace=${workspace}`,
+      `--out=${outputPath}`,
+    ],
+    {
+      stdio: ["ignore", "inherit", "inherit"],
+      env: { ...process.env, NODE_OPTIONS: "--disable-warning=ExperimentalWarning" },
+    },
+  );
+  if (result.status !== 0) throw new Error("Building the upgrade fixture failed.");
+  return JSON.parse(readFileSync(outputPath, "utf8"));
+}
+
 function dropPageCache() {
   const command = "sync; echo 3 > /proc/sys/vm/drop_caches";
   const direct = spawnSync("sh", ["-c", command], { stdio: "ignore" });
@@ -778,10 +874,6 @@ async function runParent() {
   const runs = Number(option("runs") ?? 1);
   if (!Number.isSafeInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer.");
   const { prepareBase, readBaseRef } = await import("./equivalence/prepare-base.mjs");
-  const { generateScaleDatabase } = await import("./lib/synthetic-scale.mjs");
-  const { TIME_COLUMN_LIST, TIME_COLUMN_COPIES } = await coreModule();
-  const { timeColumnCopyFollowSql } = await storageModule();
-  const copySql = TIME_COLUMN_COPIES.map(timeColumnCopyFollowSql);
   const { DEFAULT_BACKEND_TIMEOUTS } = await import(
     pathToFileURL(join(repositoryRoot, "packages", "desktop-core", "dist", "backend", "types.js")).href
   );
@@ -789,58 +881,34 @@ async function runParent() {
   const baseRoot = prepareBase({ log: (message) => console.error(message) });
   const workspace = option("workspace") ?? mkdtempSync(join(tmpdir(), "wi-upgrade-scale-"));
   mkdirSync(workspace, { recursive: true });
+  // The project roots the fixture stores; they stay until the measurements end, as the files read them.
+  mkdirSync(FIXTURE_ROOT);
   try {
-    const generationStarted = performance.now();
-    const generated = await generateScaleDatabase({
-      tier,
-      directory: join(workspace, "source"),
-      repositoryRoot: baseRoot,
-      log: (message) => console.error(`tier ${tier}: ${message}`),
-    });
-    generated.store.close();
-    const checkpoint = new DatabaseSync(generated.databasePath);
-    checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    const tableRows = Object.fromEntries(
-      [...new Set(TIME_COLUMN_LIST.map((entry) => entry.table))]
-        .filter((table) =>
-          checkpoint.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table),
-        )
-        .map((table) => [table, checkpoint.prepare(`SELECT count(*) AS n FROM "${table}"`).get().n]),
-    );
-    const columns = presentTimeColumns(checkpoint, TIME_COLUMN_LIST);
-    checkpoint.close();
-    console.error(
-      `tier ${tier}: schema 46 file of ${generated.stats.fileBytes} bytes in ${round((performance.now() - generationStarted) / 1000)} s`,
-    );
+    const fixture = buildFixture({ tier, variants, baseRoot, workspace });
     const report = {
       tier,
       base: readBaseRef(),
       readyMs,
       halfReadyMs: readyMs / 2,
-      fileBytes: statSync(generated.databasePath).size,
-      timeColumnsListed: TIME_COLUMN_LIST.length,
-      timeColumnsPresent: columns.length,
-      tableRows,
+      fileBytes: fixture.fileBytes,
+      timeColumnsListed: fixture.timeColumnsListed,
+      timeColumnsPresent: fixture.timeColumnsPresent,
+      tableRows: fixture.tableRows,
+      sourceSha256: fixture.sourceSha256,
       variants: {},
     };
     for (const variant of variants) {
-      const every = variant === "W" ? 1 : RESPELL_EVERY;
-      const file = join(workspace, `variant-${variant}.sqlite`);
-      copyFileSync(generated.databasePath, file);
-      const counts = respell(file, columns, every, copySql);
-      const hashHolders = await writeHashHolders(baseRoot, file, workspace);
-      const { indexCopies, ...stored } = counts;
-      const values = Object.values(stored).reduce((sum, entry) => sum + entry.values, 0);
-      const respelled = Object.values(stored).reduce((sum, entry) => sum + entry.respelled, 0);
-      // What planUpgradeSpace counts for SQLite's temporary folder: twice the largest b-tree (temporaryBytesFor).
-      const sizes = new DatabaseSync(file, { readOnly: true });
-      const temporaryBytesCounted =
-        2 * sizes.prepare("SELECT COALESCE(MAX(pgsize), 0) AS largest FROM dbstat WHERE aggregate = 1").get().largest;
-      sizes.close();
+      const every = respellEvery(variant);
+      const { file, sha256, values, respelled, indexCopies, hashHolders, temporaryBytesCounted } =
+        fixture.variants[variant];
       console.error(
-        `variant ${variant}: ${respelled} of ${values} stored times respelled, ${indexCopies.respelled} index copies follow, ` +
-          `hash holders ${hashHolders.join("/")}`,
+        `variant ${variant}: ${respelled} of ${values} stored times respelled, ${indexCopies} index copies follow, ` +
+          `hash holders ${hashHolders.join("/")}, sha256 ${sha256}`,
       );
+      if (args.includes("--fixture-only")) {
+        report.variants[variant] = { sha256, values, respelled, indexCopiesRespelled: indexCopies, hashHolders };
+        continue;
+      }
       const plainRuns = [];
       const stagedRuns = [];
       for (let run = 0; run < runs; run += 1) {
@@ -874,9 +942,10 @@ async function runParent() {
       const plain = plainRuns[0];
       report.variants[variant] = {
         respellEvery: every,
+        sha256,
         values,
         respelled,
-        indexCopiesRespelled: indexCopies.respelled,
+        indexCopiesRespelled: indexCopies,
         rewrittenByMigration57: Object.values(plain.report?.rewritten ?? {}).reduce((sum, count) => sum + count, 0),
         dirtyAfterUpgrade: plain.dirtyAfterUpgrade,
         // The Sessions migration 57 rebuilt in its own transaction because their event order changed (F-1), as its
@@ -918,9 +987,11 @@ async function runParent() {
     console.log(text);
     console.log(REPORT_END);
   } finally {
+    rmSync(FIXTURE_ROOT, { recursive: true, force: true });
     if (!option("workspace")) rmSync(workspace, { recursive: true, force: true });
   }
 }
 
 if (args.includes("--child")) await runChild();
+else if (args.includes("--build")) await runBuild();
 else await runParent();
