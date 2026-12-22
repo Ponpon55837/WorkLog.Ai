@@ -174,8 +174,8 @@ export type MetadataObservation =
   | {
       readonly decision: PolicyDecision;
       readonly project: ProjectRecord;
-      /** The folder of the record when Git was read; undefined when no checkout carries it any more. */
-      readonly folder: string | undefined;
+      /** The checkout label of the record when Git was read. */
+      readonly label: string | null;
       /** Where the paths of the request are relative to, and where Git was read: the folder at the gate. */
       readonly standing: Standing;
       /** Has resolved every path of the request, so the write reads nothing of them from disk. */
@@ -189,6 +189,13 @@ export interface SessionRecordDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   /** What the confirmed checkout at `scope` shows now; the store owns how HEAD is read. */
   readHead(scope: ConfirmedScope): HeadObservation | undefined;
+  /** Whether the server may observe the checkout at `folder` for the record: the store holds the proof and the gate. */
+  observesRecord(
+    session: { id: string; checkout: string | null },
+    project: ProjectRecord,
+    folder: string,
+    standing: Standing,
+  ): boolean;
   getSessionById(sessionId: string): WorkSessionRecord | undefined;
   getProjectById(projectId: string): ProjectRecord | undefined;
   withKnowledgeTrustMany(knowledge: KnowledgeRecord[]): KnowledgeRecord[];
@@ -553,9 +560,16 @@ export class SessionRecordService {
       input.verification !== undefined &&
       input.verification.status !== "in_progress" &&
       toSession(row).verification?.status === "in_progress";
-    const headScope = completesNow && input.completedAtNow ? confirmedScope(standing) : undefined;
+    // The HEAD is an observation of the record's checkout, so it is read only where the server can tell it is that one.
+    const observes =
+      completesNow &&
+      input.completedAtNow === true &&
+      folder !== undefined &&
+      this.dependencies.observesRecord({ id: row.id, checkout: row.checkout ?? null }, project, folder, standing);
+    const headScope = observes ? confirmedScope(standing) : undefined;
     const headBefore = headScope ? this.dependencies.readHead(headScope) : undefined;
-    return { decision, project, folder, standing, pathResolver, incomingChangedFileChanges, commitRead, headBefore };
+    const label = row.checkout ?? null;
+    return { decision, project, label, standing, pathResolver, incomingChangedFileChanges, commitRead, headBefore };
   }
 
   /** The default argument observes, so a caller outside a write transaction passes the request alone. */
@@ -564,8 +578,7 @@ export class SessionRecordService {
     observed: MetadataObservation = this.observeMetadata(input),
   ): UpdateSessionMetadataResult {
     if ("answer" in observed) return observed.answer;
-    const { decision, project, folder, standing, pathResolver, incomingChangedFileChanges, commitRead, headBefore } =
-      observed;
+    const { project, label, standing, pathResolver, incomingChangedFileChanges, commitRead, headBefore } = observed;
     const root = standing.root;
     const leavesChangedFiles =
       input.changedFiles === undefined &&
@@ -631,11 +644,10 @@ export class SessionRecordService {
         }
       }
       timestampWarnings.push(...segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt));
-      // What Git showed is that of the folder the record named when it was read; a record that names another one now
-      // is stored as if Git could not be read.
-      const movedFolder =
-        askedGit &&
-        folderOfRecord(project.rootPath, held.checkout ?? null, decision.grant?.checkoutRoot ?? null) !== folder;
+      // What Git showed is that of the checkout the record named when it was read; a record that names another one now
+      // is stored as if Git could not be read. The labels are compared, so nothing of the disk is read here: what told
+      // that the folder was the record's (`observesRecord`) is of the start, which no later write changes.
+      const movedFolder = askedGit && (held.checkout ?? null) !== label;
       let sentCommit: CommitOid | undefined;
       if (input.git?.commitSha !== undefined) {
         // Against the row as it is now: another writer may have stored or replaced this commit since it was first read.

@@ -58,6 +58,12 @@ interface CheckoutLocation {
   readonly realRoot: string | undefined;
   /** Whether the main checkout ω is the only one (`sole`), is not (`multi`), or that could not be told. Only `main` has one. */
   readonly census: Census;
+  /**
+   * What tells a linked worktree from one made again under the same name: the modification time of `D/commondir`, in
+   * nanoseconds. Git writes that file when it adds the worktree and not after (commit, gc, repair and move leave it).
+   * A main checkout has no such file and a repository has only one, so it is the fixed `main`.
+   */
+  readonly created: string | undefined;
   /** The length of an object id in the repository: 64 when its config names `sha256`, 40 when it does not, undefined when unread. */
   readonly objectIdLength: 40 | 64 | undefined;
 }
@@ -213,6 +219,7 @@ const NOT_A_CHECKOUT = (root: string, realRoot?: string): CheckoutLocation => ({
   commonDir: undefined,
   realRoot,
   census: "unknown",
+  created: undefined,
   objectIdLength: undefined,
 });
 
@@ -274,6 +281,8 @@ export function locateFolder(root: string): CheckoutLocation {
     }
     if (kind === undefined) return { ...NOT_A_CHECKOUT(root, realRoot), objectIdLength: config?.objectIdLength };
 
+    const created =
+      kind === "main" ? "main" : String(statSync(join(realGitDir, "commondir"), { bigint: true }).mtimeNs);
     let census: Census = "unknown";
     if (kind === "main" && config?.bare === false) {
       const peek = worktreeNames(realCommon, 1);
@@ -287,6 +296,7 @@ export function locateFolder(root: string): CheckoutLocation {
       commonDir: realCommon,
       realRoot,
       census,
+      created,
       objectIdLength: config?.objectIdLength,
     };
   } catch {

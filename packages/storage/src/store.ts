@@ -521,14 +521,16 @@ type HandoffImportPlan = {
 };
 
 /**
- * local(q) = sha256(JSON([2, database, project, real(D(C)), real(C), S])): the same folder of the same checkout, for the
- * same project of the same database, and no other. A segment base and a baseline fingerprint are lent only between
- * equal identities. Two projects in one checkout differ by S; a project registered at the place another one left, by the
- * project; one project moved inside its checkout, by S. The list is JSON because a path may hold a line end. A value of
- * the older formula equals none of these, so a record begun before it lends nothing.
+ * local(q) = sha256(JSON([3, database, project, real(D(C)), real(C), S, created(C)])): the same folder of the same
+ * checkout, not one removed and added again, for the same project of the same database, and no other. A segment base
+ * and a baseline fingerprint are lent only between equal identities. Two projects in one checkout differ by S; a project
+ * registered at the place another one left, by the project; one project moved inside its checkout, by S. The list is
+ * JSON because a path may hold a line end. A value of the older formula equals none of these, so a record begun before
+ * it lends nothing.
  */
 function localIdentityOf(db: DatabaseSync, projectId: string, { checkout, subtree }: Standing): string {
-  const place = [2, readConnectionDatabaseId(db), projectId, checkout.gitDir, checkout.realRoot, subtree];
+  const database = readConnectionDatabaseId(db);
+  const place = [3, database, projectId, checkout.gitDir, checkout.realRoot, subtree, checkout.created];
   return createHash("sha256").update(JSON.stringify(place)).digest("hex");
 }
 
@@ -751,6 +753,7 @@ export class WorkIntelligenceStore {
     this.sessionRecords = new SessionRecordService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       readHead: (scope) => observeHead(scope),
+      observesRecord: (session, record, folder, standing) => this.observesRecord(session, record, folder, standing),
       getSessionById: (sessionId) => this.getSessionById(sessionId),
       getProjectById: (projectId) => this.getProjectById(projectId),
       withKnowledgeTrustMany: (knowledge) => this.knowledgeService.withKnowledgeTrustMany(knowledge),
@@ -1069,13 +1072,20 @@ export class WorkIntelligenceStore {
     return repositoryProjects(this.projects, rootPath);
   }
 
-  /** folder(s) of a Session, for the reader that resets the start time observed for that folder. */
+  /**
+   * folder(s) of a Session, for the reader that resets the start time observed for that folder: only while the server may
+   * observe it for the record (`observesRecord`).
+   */
   public sessionFolder(sessionId: string): string | undefined {
     const session = this.db.prepare("SELECT project_id, checkout FROM sessions WHERE id = ?").get(sessionId) as
       { project_id: string; checkout: string | null } | undefined;
     const project = session && this.projects.getById(session.project_id);
     const granted = project && this.projects.readByRootPath(project.rootPath);
-    return granted && folderOfRecord(granted.project.rootPath, session.checkout, granted.grant.checkoutRoot);
+    const folder = granted && folderOfRecord(granted.project.rootPath, session.checkout, granted.grant.checkoutRoot);
+    if (!granted || folder === undefined) return undefined;
+    const standing = locate({ canonicalRoot: canonicalizeProjectRoot(folder), ...granted });
+    const record = { id: sessionId, checkout: session.checkout };
+    return this.observesRecord(record, granted.project, folder, standing) ? folder : undefined;
   }
 
   public getProjectById(projectId: string): ProjectRecord | undefined {
@@ -2229,8 +2239,37 @@ export class WorkIntelligenceStore {
    */
   private lendsSegmentBase(sessionId: string, projectId: string, stored: string | null, standing: Standing): boolean {
     if (!isConfirmedLocation(standing.checkout) || stored === null || stored !== standing.checkout.label) return false;
+    return this.startedIn(sessionId, projectId, standing);
+  }
+
+  /*
+   * local(s) = local(c): the record was started in the checkout `standing` is. The identity is in the segment base and
+   * nowhere else, so stored(local(s)) ⟹ s is in progress: completing the record removes it.
+   */
+  private startedIn(sessionId: string, projectId: string, standing: Standing): boolean {
     const local = readSegmentBase(this.db, sessionId)?.local;
     return local !== undefined && local === localIdentityOf(this.db, projectId, standing);
+  }
+
+  /*
+   *   Observe(s, c) ⟹ (c = r(p) ∨ Decide(c) = Allowed(p)) ∧ (¬linked(label(s)) ∨ local(s) = local(c))
+   *
+   * A checkout label is a name, not an identity: a worktree removed and another added under it carries it too. So the
+   * server reads the checkout of a record made in a linked worktree only while it can tell it is the one the record was
+   * started in, and reads a folder other than the registered one only while the gate still gives it to the project.
+   * `main` is one checkout of a repository and needs no proof.
+   */
+  private observesRecord(
+    session: { id: string; checkout: string | null },
+    project: ProjectRecord,
+    folder: string,
+    standing: Standing,
+  ): boolean {
+    if (folder !== project.rootPath) {
+      const decision = this.checkProjectRoot(folder);
+      if (!decision.allowed || decision.project?.id !== project.id) return false;
+    }
+    return !session.checkout?.startsWith("linked:") || this.startedIn(session.id, project.id, standing);
   }
 
   /** Cheap and synchronous; the caller reads Git and files outside any write lock. */
@@ -2499,7 +2538,7 @@ export class WorkIntelligenceStore {
       const facts = gitRead && completionFacts(standing, claim, !input.completedAt, () => holds(gitRead.head));
       const observedChanges = holds(context.observedChangedFileChanges);
       const capturedFingerprint = holds(context.baselineFingerprint);
-      const segmentHead = holds(context.segmentBase?.head);
+      const segmentHead = holds(context.segmentBase?.head) ?? (facts ? facts.observed : undefined);
 
       const storedStartFingerprint = rewritten ? readBaselineFingerprint(this.db, rewritten.id) : undefined;
       const baselineReattribution: BaselineReattribution = completingInput
@@ -2589,14 +2628,13 @@ export class WorkIntelligenceStore {
       const claimedSegmentBase =
         startRecordInput &&
         !existing &&
-        context.segmentBase &&
         segmentHead?.commitSha !== undefined &&
         isCommitSha(segmentHead.commitSha) &&
         isConfirmedLocation(standing.checkout) &&
         standing.checkout.label === segmentHead.checkout
           ? {
               headCommit: segmentHead.commitSha,
-              observedAt: context.segmentBase.observedAt,
+              observedAt: context.segmentBase?.observedAt ?? createdAt,
               ref: segmentHead.checkout,
               local: localIdentityOf(this.db, project.id, standing),
             }
