@@ -104,7 +104,7 @@ import {
   type SentGit,
   type StoredGit,
 } from "./git-facts.js";
-import { heldObservations } from "./observation-stamp.js";
+import { atWrite } from "./observation-stamp.js";
 import { confirmedScope, type HeadObservation, type ConfirmedScope } from "./git-witness.js";
 import {
   combineRedactionSummaries,
@@ -578,7 +578,8 @@ export class SessionRecordService {
     observed: MetadataObservation = this.observeMetadata(input),
   ): UpdateSessionMetadataResult {
     if ("answer" in observed) return observed.answer;
-    const { project, label, standing, pathResolver, incomingChangedFileChanges, commitRead, headBefore } = observed;
+    const { decision, project, label, standing, pathResolver, incomingChangedFileChanges, commitRead, headBefore } =
+      observed;
     const root = standing.root;
     const leavesChangedFiles =
       input.changedFiles === undefined &&
@@ -601,7 +602,9 @@ export class SessionRecordService {
     const written = runImmediateSqlTransaction<
       { answer: UpdateSessionMetadataResult } | { feedback: KnowledgeFeedbackResult }
     >(this.db, () => {
-      const holds = heldObservations(this.db, project.id);
+      const gate = atWrite(this.db, { ...decision, project });
+      if ("moved" in gate) return { answer: refusal(gate.moved, { sessionId: input.sessionId }) };
+      const { holds } = gate;
       // Nothing is written from the row read above: a caller waits for this lock while others write, so every value
       // that is not the request's comes from the row as it is now, and a field the call does not send is not written.
       const held = this.db

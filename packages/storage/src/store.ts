@@ -285,7 +285,7 @@ import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
-import { heldObservations, movedOn, writeFor } from "./observation-stamp.js";
+import { atWrite, writeFor } from "./observation-stamp.js";
 import { repositoryProjects } from "./followed-checkout.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
@@ -2439,6 +2439,10 @@ export class WorkIntelligenceStore {
 
     let linkedIds: string[] = [];
     const result = runImmediateSqlTransaction<FinalizeSessionResult>(this.db, () => {
+      // Git ran since the gate: whether the project still takes this write is asked before anything else.
+      const gate = atWrite(this.db, { ...decision, project });
+      if ("moved" in gate) return refusal(gate.moved, { projectRoot: root });
+      const { holds } = gate;
       const existing = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
       if (!existing && this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) {
         // The column is unique across projects: say the key is taken, and nothing about whose it is.
@@ -2525,9 +2529,6 @@ export class WorkIntelligenceStore {
       // repository could not confirm is refused here, after every answer the record's own state gives (outcome = replay
       // ?? idempotency_conflict ?? reject(request) ?? reject(git) ?? write): a call that raced a same-key call, or that
       // names a key another project holds, is answered as such even when git fails.
-      const moved = movedOn(this.db, decision);
-      if (moved) return refusal(moved, { projectRoot: root });
-      const holds = heldObservations(this.db, project.id);
       let claim: SentGit | undefined;
       if (gitRead && input.git?.commitSha !== undefined) {
         const commit = commitInTransaction(gitRead.commit, input.git.commitSha, holds);

@@ -2890,6 +2890,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 30,
+        "rows": 2902,
+        "bytes": 305906
+      },
+      "issue": "#706",
+      "reason": "finalize asks the project's row again inside its write (one read by primary key)"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -2985,6 +2994,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 34,
+        "rows": 5815,
+        "bytes": 606296
+      },
+      "issue": "#706",
+      "reason": "finalize asks the project's row again inside its write (one read by primary key)"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -3097,6 +3115,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 30,
+        "rows": 2906,
+        "bytes": 305457
+      },
+      "issue": "#706",
+      "reason": "finalize asks the project's row again inside its write (one read by primary key)"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -3185,6 +3212,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 30,
+        "rows": 2908,
+        "bytes": 305577
+      },
+      "issue": "#706",
+      "reason": "finalize asks the project's row again inside its write (one read by primary key)"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [

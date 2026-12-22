@@ -506,7 +506,10 @@ describe("the project's row changes while Git runs (M18)", () => {
     "the project moves": "UPDATE projects SET root_path = root_path || '-moved' WHERE id = ?",
   };
   for (const [name, statement] of Object.entries(changes)) {
-    it(`${name}: the record is written, with nothing Git showed`, async () => {
+    // A grant that ends leaves the project tracked where it was: the record is written without what Git showed. A
+    // project that is paused or moved while Git runs takes no write at all.
+    const writes = name === "the grant ends";
+    it(`${name}: ${writes ? "the record is written, with nothing Git showed" : "nothing is written"}`, async () => {
       const { mono, db, bound, agent, row, facts, at, write } = await world();
       const { Assistant: id, DevDocs: other } = await bound();
       const { finalize, start, open } = await agent();
@@ -535,16 +538,27 @@ describe("the project's row changes while Git runs (M18)", () => {
       const completed = during(id);
       const receipt = await finalize(at("Assistant"), "late", { changedFiles: ["a.txt"] });
       expect(completed()).toBe(1);
-      expect(receipt).toMatchObject({ outcome: "finalized", gitOmitted: "unreadable" });
-      expect(receipt.counts?.serverObservedChanges).toBeUndefined();
-      expect(row("late")).toMatchObject({ project_id: id, ...UNOBSERVED, changes: [] });
+      if (writes) {
+        expect(receipt).toMatchObject({ outcome: "finalized", gitOmitted: "unreadable" });
+        expect(receipt.counts?.serverObservedChanges).toBeUndefined();
+        expect(row("late")).toMatchObject({ project_id: id, ...UNOBSERVED, changes: [] });
+      } else {
+        expect(receipt).toMatchObject({ outcome: "skipped" });
+        expect(db.prepare("SELECT 1 FROM sessions WHERE idempotency_key = 'late'").get()).toBeUndefined();
+      }
 
       await open(at("DevDocs"));
       const started = during(other);
-      expect(await start(at("DevDocs"), "late-start", ["a.txt"])).toMatchObject({ outcome: "finalized" });
+      expect(await start(at("DevDocs"), "late-start", ["a.txt"])).toMatchObject({
+        outcome: writes ? "finalized" : "skipped",
+      });
       expect(started()).toBe(1);
-      expect(facts("late-start").filter((field) => /Fingerprint|Base|Source/.test(field))).toEqual([]);
-      expect(row("late-start")).toMatchObject(UNOBSERVED);
+      if (writes) {
+        expect(facts("late-start").filter((field) => /Fingerprint|Base|Source/.test(field))).toEqual([]);
+        expect(row("late-start")).toMatchObject(UNOBSERVED);
+      } else {
+        expect(db.prepare("SELECT 1 FROM sessions WHERE idempotency_key = 'late-start'").get()).toBeUndefined();
+      }
     });
   }
 
@@ -790,6 +804,7 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
       ["a prefix and a branch", { branch: "main" }],
     ] as const) {
       it(`${name} while ${shape} is resolved: the call is refused and nothing is written`, async () => {
+        const refused = name === "the grant ends" ? UNCONFIRMED : { outcome: "skipped" };
         const { ids, at, older, during, stored, finalize } = await twoCommits();
         const commit = { commitSha: older.slice(0, 8), ...sent };
         // Unchanged, the same call stores the whole id as a claim (a backfill is never observed).
@@ -798,7 +813,7 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
         const changed = during(ids.Assistant, statement, "cat-file");
         const receipt = await finalize(at("Assistant"), "late", { git: commit });
         expect(changed()).toBe(1);
-        expect(receipt).toMatchObject(UNCONFIRMED);
+        expect(receipt).toMatchObject(refused);
         expect(stored("late")).toBeUndefined();
       });
     }
