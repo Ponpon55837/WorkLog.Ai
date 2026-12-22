@@ -8,6 +8,7 @@ import {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { refusal } from "./policy-helper.js";
 
 export type KnowledgePageDeletionErrorCode =
   | "knowledge_page_not_found"
@@ -38,12 +39,7 @@ export class KnowledgePageDeletionService {
   public deletePage(pageId: string, expected: { versionCount?: number } = {}): DeleteKnowledgePageResult {
     const decision = this.checkProjectById(this.assertDeletable(pageId).project_id);
     if (!decision.allowed) {
-      return {
-        outcome: "skipped",
-        projectRoot: decision.canonicalRoot,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
     return runImmediateTransaction(this.db, () => {
       const page = this.assertDeletable(pageId);

@@ -67,6 +67,7 @@ import {
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
 import { LIVE_LINK_SQL } from "./query/validity.js";
+import { refusal } from "./policy-helper.js";
 
 function focusedContext(
   page: KnowledgePageRecord,
@@ -377,12 +378,7 @@ function previewsDigest(rows: readonly ContextSessionRow[]): string {
 }
 
 function skipped(decision: PolicyDecision): KnowledgePageSkippedResult {
-  return {
-    outcome: "skipped",
-    projectRoot: decision.canonicalRoot,
-    projectStatus: decision.projectStatus,
-    reason: decision.reason ?? "Project recording is not enabled.",
-  };
+  return refusal(decision, { projectRoot: decision.canonicalRoot });
 }
 
 function nearestSlug(slug: string, candidates: readonly string[]): string | undefined {

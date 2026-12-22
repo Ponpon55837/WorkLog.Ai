@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toFinalizeReceipt } from "../../apps/mcp/src/finalize-receipt.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { refusal } from "../../packages/storage/src/policy-helper.js";
 
 type FinalizeResult = ReturnType<WorkIntelligenceStore["finalizeSession"]>;
 type Finalized = Extract<FinalizeResult, { outcome: "finalized" }>;
@@ -215,12 +216,10 @@ describe("finalize receipt", () => {
   });
 
   it("gives other outcomes their own bounded form, without the store's text", () => {
-    const skipped: FinalizeResult = {
-      outcome: "skipped",
-      projectRoot: "/fictional",
-      projectStatus: "unregistered",
-      reason: "Not tracked.",
-    };
+    const skipped: FinalizeResult = refusal(
+      { projectStatus: "unregistered", reason: "Not tracked." },
+      { projectRoot: "/fictional" },
+    );
     expect(toFinalizeReceipt({}, skipped)).toEqual({ outcome: "skipped", projectStatus: "unregistered" });
     expect(toFinalizeReceipt({}, skipped, { matchingProjects: 2 })).toEqual({
       outcome: "skipped",

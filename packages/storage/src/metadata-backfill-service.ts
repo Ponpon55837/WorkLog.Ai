@@ -45,6 +45,7 @@ import {
   PROJECT_NAME_SQL,
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
+import { refusal } from "./policy-helper.js";
 
 interface MetadataBackfillStoreReader {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -302,12 +303,7 @@ export class MetadataBackfillService {
     if (options.projectRoot) {
       const decision = this.store.checkProjectRoot(options.projectRoot);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       project = decision.project;
       projectId = project.id;
@@ -373,12 +369,7 @@ export class MetadataBackfillService {
     if (options.projectRoot) {
       const decision = this.store.checkProjectRoot(options.projectRoot);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       project = { id: decision.project.id, name: decision.project.name };
     }
@@ -439,21 +430,15 @@ export class MetadataBackfillService {
     if (input.projectId) {
       project = this.store.getProjectById(input.projectId);
       if (!project) {
-        return {
-          outcome: "skipped",
-          projectId: input.projectId,
-          projectStatus: "unregistered",
-          reason: "Project is not registered.",
-        } satisfies ProjectIdSkippedResult;
+        return refusal(
+          undefined,
+          { projectId: input.projectId },
+          "Project is not registered.",
+        ) satisfies ProjectIdSkippedResult;
       }
       const decision = this.store.checkProjectById(project.id);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: project.id,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        } satisfies ProjectIdSkippedResult;
+        return refusal(decision, { projectId: project.id }) satisfies ProjectIdSkippedResult;
       }
     }
 
@@ -656,16 +641,11 @@ export class MetadataBackfillService {
     if (!projectId) return undefined;
     const project = this.store.getProjectById(projectId);
     if (!project) {
-      return { outcome: "skipped", projectId, projectStatus: "unregistered", reason: "Project is not registered." };
+      return refusal(undefined, { projectId }, "Project is not registered.");
     }
     const decision = this.store.checkProjectById(project.id);
     if (decision.allowed && decision.project) return undefined;
-    return {
-      outcome: "skipped",
-      projectId: project.id,
-      projectStatus: decision.projectStatus,
-      reason: decision.reason ?? "Project recording is not enabled.",
-    };
+    return refusal(decision, { projectId: project.id });
   }
 
   public cancelMetadataBackfillRequest(requestId: string): CancelMetadataBackfillRequestResult {
@@ -684,12 +664,7 @@ export class MetadataBackfillService {
     if (row.project_id) {
       const decision = this.store.checkProjectById(row.project_id);
       if (!decision?.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: row.project_id,
-          projectStatus: decision?.projectStatus ?? "unregistered",
-          reason: decision?.reason ?? "Project recording is not enabled.",
-        } satisfies ProjectIdSkippedResult;
+        return refusal(decision, { projectId: row.project_id }) satisfies ProjectIdSkippedResult;
       }
     }
 
@@ -765,12 +740,7 @@ export class MetadataBackfillService {
     if (row.project_id) {
       const decision = this.store.checkProjectById(row.project_id);
       if (!decision?.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: row.project_id,
-          projectStatus: decision?.projectStatus ?? "unregistered",
-          reason: decision?.reason ?? "Project recording is not enabled.",
-        } satisfies ProjectIdSkippedResult;
+        return refusal(decision, { projectId: row.project_id }) satisfies ProjectIdSkippedResult;
       }
     }
 

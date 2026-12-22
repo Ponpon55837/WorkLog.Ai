@@ -30,6 +30,7 @@ import {
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { throughIndex } from "./database-schema.js";
 import { answersReportRequestSql } from "./report-versions.js";
+import { refusal } from "./policy-helper.js";
 
 export interface AttentionDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -134,13 +135,7 @@ export class AttentionService {
   public list(query: AttentionQuery = {}): AttentionResult {
     if (query.projectId) {
       const decision = this.dependencies.checkProjectById(query.projectId);
-      if (!decision.allowed)
-        return {
-          outcome: "skipped",
-          projectId: query.projectId,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+      if (!decision.allowed) return refusal(decision, { projectId: query.projectId });
     }
     const items: AttentionItem[] = [];
     const groups: AttentionCoverage[] = [];
@@ -212,13 +207,7 @@ export class AttentionService {
   public updatePreference(input: UpdateAttentionPreference): AttentionPreferenceResult {
     return runImmediateTransaction(this.db, () => {
       const decision = this.dependencies.checkProjectById(input.projectId);
-      if (!decision.allowed)
-        return {
-          outcome: "skipped",
-          projectId: input.projectId,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+      if (!decision.allowed) return refusal(decision, { projectId: input.projectId });
       const item = this.sourceItem(input);
       if (!item) throw new AttentionPreferenceError("not_found");
       if (item.sourceRevision !== input.sourceRevision) throw new AttentionPreferenceError("conflict");

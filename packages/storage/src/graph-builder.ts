@@ -42,6 +42,7 @@ import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-an
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { refusal } from "./policy-helper.js";
 
 interface GraphBuilderDependencies {
   /** The tracked projects, in the order of the project list. */
@@ -424,20 +425,13 @@ export class GraphBuilder {
     if (options.projectRoot) {
       const decision = this.dependencies.checkProjectRoot(options.projectRoot);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       if (projectId && projectId !== decision.project.id) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: "Project scope does not match projectRoot.",
-        };
+        return refusal(
+          { projectStatus: decision.projectStatus, reason: "Project scope does not match projectRoot." },
+          { projectRoot: decision.canonicalRoot },
+        );
       }
       scopedProject = decision.project;
       projectId = decision.project.id;
@@ -448,12 +442,7 @@ export class GraphBuilder {
       if (!project) return emptyGraph(nodeLimit, edgeLimit, sessionLimit);
       const decision = this.dependencies.checkProjectById(project.id);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       scopedProject = decision.project;
     }

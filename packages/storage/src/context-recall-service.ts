@@ -78,6 +78,7 @@ import { parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
 import { limitKnowledgePageReviewSections } from "./knowledge-page-service.js";
+import { refusal } from "./policy-helper.js";
 
 const RECENT_DECISION_LIMIT = 12;
 const RECENT_KNOWLEDGE_LIMIT = 12;
@@ -576,13 +577,8 @@ export class ContextRecallService {
     if (projectRoot) {
       const decision = this.store.checkProjectRoot(projectRoot);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          tracked: false,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        const { reason, ...skipped } = refusal(decision, { projectRoot: decision.canonicalRoot });
+        return { ...skipped, tracked: false, reason };
       }
 
       return this.buildContext(decision.project, focus);
@@ -634,12 +630,7 @@ export class ContextRecallService {
     if (input.projectRoot) {
       const decision = this.store.checkProjectRoot(input.projectRoot);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       project = decision.project;
     }
@@ -740,12 +731,7 @@ export class ContextRecallService {
     if (projectRoot) {
       const decision = this.store.checkProjectRoot(projectRoot);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       projectId = decision.project.id;
     }

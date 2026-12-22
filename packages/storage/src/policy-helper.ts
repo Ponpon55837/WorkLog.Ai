@@ -1,11 +1,17 @@
 import type {
   PolicyDecision,
+  PolicyStatus,
   ProjectIdSkippedResult,
   ProjectReader,
   ProjectRecord,
+  Refused,
   SkippedResult,
 } from "@work-intelligence/core";
 import type { ProjectPolicyGate } from "@work-intelligence/project-policy";
+
+type Refusing = Pick<PolicyDecision, "projectStatus" | "reason" | "cause">;
+
+type Refusal<Identity> = Identity & Refused & { outcome: "skipped"; projectStatus: PolicyStatus; reason: string };
 
 export interface ProjectByIdReader extends ProjectReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
@@ -31,22 +37,32 @@ export function checkTrackedProjectById(
       };
 }
 
-export function skippedByRoot(decision: PolicyDecision): SkippedResult {
+/**
+ * The one place a `skipped` answer is made: every such type carries the brand of `Refused`, so an object written by hand
+ * does not compile. `identity` names what was asked for, `fallback` is the reason when the decision gives none, and a
+ * `cause` of the decision is passed on. A refusal that is not the gate's (a void Session) hands in its own status and
+ * reason as the decision.
+ */
+export function refusal<const Identity extends object>(
+  decision: Refusing | undefined,
+  identity: Identity,
+  fallback = "Project recording is not enabled.",
+): Refusal<Identity> {
   return {
     outcome: "skipped",
-    projectRoot: decision.canonicalRoot,
-    projectStatus: decision.projectStatus,
-    reason: decision.reason ?? "Project recording is not enabled.",
-  };
+    ...identity,
+    projectStatus: decision?.projectStatus ?? "unregistered",
+    reason: decision?.reason ?? fallback,
+    ...(decision?.cause && { cause: decision.cause }),
+  } as Refusal<Identity>;
+}
+
+export function skippedByRoot(decision: PolicyDecision): SkippedResult {
+  return refusal(decision, { projectRoot: decision.canonicalRoot });
 }
 
 export function skippedByProjectId(projectId: string, decision?: PolicyDecision): ProjectIdSkippedResult {
-  return {
-    outcome: "skipped",
-    projectId,
-    projectStatus: decision?.projectStatus ?? "unregistered",
-    reason: decision?.reason ?? "Project recording is not enabled.",
-  };
+  return refusal(decision, { projectId });
 }
 
 /** @internal test-only */

@@ -146,6 +146,7 @@ import { isLiveLink, LIVE_LINK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
+import { refusal } from "./policy-helper.js";
 
 function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): ChangedFileChange[] {
   const listed = new Set(files.map(changedFileIdentity));
@@ -284,12 +285,7 @@ export class SessionRecordService {
 
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision?.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId,
-        projectStatus: decision?.projectStatus ?? "unregistered",
-        reason: decision?.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId });
     }
 
     const project = decision.project;
@@ -318,12 +314,7 @@ export class SessionRecordService {
     }
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId: input.sessionId,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId: input.sessionId });
     }
     const problem = this.linkProblem(input.sessionId, input.relatedSessionId);
     if (problem) {
@@ -493,12 +484,7 @@ export class SessionRecordService {
 
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision?.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId: input.sessionId,
-        projectStatus: decision?.projectStatus ?? "unregistered",
-        reason: decision?.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId: input.sessionId });
     }
 
     const project = decision.project;
@@ -834,12 +820,7 @@ export class SessionRecordService {
 
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision?.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId: input.sessionId,
-        projectStatus: decision?.projectStatus ?? "unregistered",
-        reason: decision?.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId: input.sessionId });
     }
 
     const project = decision.project;
@@ -1014,12 +995,7 @@ export class SessionRecordService {
 
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision?.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId: input.sessionId,
-        projectStatus: decision?.projectStatus ?? "unregistered",
-        reason: decision?.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId: input.sessionId });
     }
 
     const project = decision.project;
@@ -1035,12 +1011,10 @@ export class SessionRecordService {
         return { outcome: "not_found", sessionId: input.sessionId };
       }
       if (current.voided_at) {
-        return {
-          outcome: "skipped",
-          sessionId: input.sessionId,
-          projectStatus: project.status,
-          reason: "已作廢的 Session 不可修改標題；請先還原。",
-        };
+        return refusal(
+          { projectStatus: project.status, reason: "已作廢的 Session 不可修改標題；請先還原。" },
+          { sessionId: input.sessionId },
+        );
       }
       const applied = this.applyTitle(input.sessionId, project.id, sent, new Map(), nowIso());
       const session = this.dependencies.getSessionById(input.sessionId);
@@ -1136,12 +1110,7 @@ export class SessionRecordService {
 
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision?.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId: input.sessionId,
-        projectStatus: decision?.projectStatus ?? "unregistered",
-        reason: decision?.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId: input.sessionId });
     }
 
     const mode = input.mode ?? "replace";
@@ -1196,12 +1165,10 @@ export class SessionRecordService {
         return { outcome: "not_found", sessionId: input.sessionId };
       }
       if (currentSession.voided_at) {
-        return {
-          outcome: "skipped",
-          sessionId: input.sessionId,
-          projectStatus: project.status,
-          reason: "已作廢的 Session 不可更新 workSummary。",
-        };
+        return refusal(
+          { projectStatus: project.status, reason: "已作廢的 Session 不可更新 workSummary。" },
+          { sessionId: input.sessionId },
+        );
       }
 
       const existingUpdate = this.db
@@ -1332,12 +1299,7 @@ export class SessionRecordService {
     }
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision?.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId: input.sessionId,
-        projectStatus: decision?.projectStatus ?? "unregistered",
-        reason: decision?.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId: input.sessionId });
     }
     const project = decision.project;
     const title = input.title?.trim();
@@ -1421,12 +1383,10 @@ export class SessionRecordService {
         };
       }
       if (current.voided_at) {
-        return {
-          outcome: "skipped",
-          sessionId: input.sessionId,
-          projectStatus: project.status,
-          reason: "已作廢的 Session 不可修改；請先還原。",
-        };
+        return refusal(
+          { projectStatus: project.status, reason: "已作廢的 Session 不可修改；請先還原。" },
+          { sessionId: input.sessionId },
+        );
       }
       // Every save is made against the Session its editor showed, with or without a selection: what the editor
       // holds of a Session written since then is older text, and saving it would put that text back.
@@ -1585,12 +1545,7 @@ export class SessionRecordService {
     }
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId: input.sessionId,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId: input.sessionId });
     }
     const projectId = decision.project.id;
     const reasonResult = redactText(requireVoidReason(input.voided, input.reason) ?? "");
@@ -1631,12 +1586,7 @@ export class SessionRecordService {
     }
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        evidenceId: input.evidenceId,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { evidenceId: input.evidenceId });
     }
     const projectId = decision.project.id;
     const reasonResult = redactText(requireVoidReason(input.voided, input.reason) ?? "");

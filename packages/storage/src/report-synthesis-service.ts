@@ -74,6 +74,7 @@ import {
   reportGroupUnreplaced,
   type ReportGroup,
 } from "./report-versions.js";
+import { refusal } from "./policy-helper.js";
 
 type ReportReaderOptions = {
   period: ReportPeriod;
@@ -389,16 +390,11 @@ export class ReportSynthesisService {
     if (!projectId) return undefined;
     const project = this.store.getProjectById(projectId);
     if (!project) {
-      return { outcome: "skipped", projectId, projectStatus: "unregistered", reason: "Project is not registered." };
+      return refusal(undefined, { projectId }, "Project is not registered.");
     }
     const decision = this.store.checkProjectById(project.id);
     if (decision.allowed && decision.project) return undefined;
-    return {
-      outcome: "skipped",
-      projectId: project.id,
-      projectStatus: decision.projectStatus,
-      reason: decision.reason ?? "Project reporting is not enabled for this tracking state.",
-    };
+    return refusal(decision, { projectId: project.id }, "Project reporting is not enabled for this tracking state.");
   }
 
   /** The partitions and checks of a request list: the project and status seek, the scope and report dates checked. */
@@ -598,21 +594,15 @@ export class ReportSynthesisService {
     if (input.projectId) {
       project = this.store.getProjectById(input.projectId);
       if (!project) {
-        return {
-          outcome: "skipped",
-          projectId: input.projectId,
-          projectStatus: "unregistered",
-          reason: "Project is not registered.",
-        };
+        return refusal(undefined, { projectId: input.projectId }, "Project is not registered.");
       }
       const decision = this.store.checkProjectById(project.id);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: project.id,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project reporting is not enabled for this tracking state.",
-        };
+        return refusal(
+          decision,
+          { projectId: project.id },
+          "Project reporting is not enabled for this tracking state.",
+        );
       }
     }
 
@@ -742,12 +732,11 @@ export class ReportSynthesisService {
     if (query.projectId) {
       const decision = this.store.checkProjectById(query.projectId);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: query.projectId,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project reporting is not enabled for this tracking state.",
-        };
+        return refusal(
+          decision,
+          { projectId: query.projectId },
+          "Project reporting is not enabled for this tracking state.",
+        );
       }
     }
     const resolved = resolveSynthesisRange(query, readingZone(query.timeZone));
@@ -806,12 +795,11 @@ export class ReportSynthesisService {
     if (row.project_id) {
       const decision = this.store.checkProjectById(row.project_id);
       if (!decision?.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: row.project_id,
-          projectStatus: decision?.projectStatus ?? "unregistered",
-          reason: decision?.reason ?? "Project reporting is not enabled for this tracking state.",
-        };
+        return refusal(
+          decision,
+          { projectId: row.project_id },
+          "Project reporting is not enabled for this tracking state.",
+        );
       }
     }
     const { first, count } = this.requestVersions(row);
@@ -850,12 +838,11 @@ export class ReportSynthesisService {
     if (row.project_id) {
       const decision = this.store.checkProjectById(row.project_id);
       if (!decision?.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: row.project_id,
-          projectStatus: decision?.projectStatus ?? "unregistered",
-          reason: decision?.reason ?? "Project reporting is not enabled for this tracking state.",
-        };
+        return refusal(
+          decision,
+          { projectId: row.project_id },
+          "Project reporting is not enabled for this tracking state.",
+        );
       }
     }
 
@@ -944,12 +931,11 @@ export class ReportSynthesisService {
     if (row.project_id) {
       const decision = this.store.checkProjectById(row.project_id);
       if (!decision?.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: row.project_id,
-          projectStatus: decision?.projectStatus ?? "unregistered",
-          reason: decision?.reason ?? "Project reporting is not enabled for this tracking state.",
-        };
+        return refusal(
+          decision,
+          { projectId: row.project_id },
+          "Project reporting is not enabled for this tracking state.",
+        );
       }
     }
 
@@ -1014,12 +1000,11 @@ export class ReportSynthesisService {
       if (row.project_id) {
         const decision = this.store.checkProjectById(row.project_id);
         if (!decision?.allowed || !decision.project) {
-          return {
-            outcome: "skipped",
-            projectId: row.project_id,
-            projectStatus: decision?.projectStatus ?? "unregistered",
-            reason: decision?.reason ?? "Project reporting is not enabled for this tracking state.",
-          };
+          return refusal(
+            decision,
+            { projectId: row.project_id },
+            "Project reporting is not enabled for this tracking state.",
+          );
         }
       }
 
@@ -1181,12 +1166,11 @@ export class ReportSynthesisService {
     if (row.project_id) {
       const decision = this.store.checkProjectById(row.project_id);
       if (!decision?.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: row.project_id,
-          projectStatus: decision?.projectStatus ?? "unregistered",
-          reason: decision?.reason ?? "Project reporting is not enabled for this tracking state.",
-        };
+        return refusal(
+          decision,
+          { projectId: row.project_id },
+          "Project reporting is not enabled for this tracking state.",
+        );
       }
     }
 
@@ -1338,21 +1322,15 @@ export class ReportSynthesisService {
     if (options.projectId) {
       const project = this.store.getProjectById(options.projectId);
       if (!project) {
-        return {
-          outcome: "skipped",
-          projectId: options.projectId,
-          projectStatus: "unregistered",
-          reason: "Project is not registered.",
-        };
+        return refusal(undefined, { projectId: options.projectId }, "Project is not registered.");
       }
       const decision = this.store.checkProjectById(project.id);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: project.id,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project reporting is not enabled for this tracking state.",
-        };
+        return refusal(
+          decision,
+          { projectId: project.id },
+          "Project reporting is not enabled for this tracking state.",
+        );
       }
     }
 
@@ -1429,12 +1407,11 @@ export class ReportSynthesisService {
     if (row.project_id) {
       const decision = this.store.checkProjectById(row.project_id);
       if (!decision?.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectId: row.project_id,
-          projectStatus: decision?.projectStatus ?? "unregistered",
-          reason: decision?.reason ?? "Project reporting is not enabled for this tracking state.",
-        };
+        return refusal(
+          decision,
+          { projectId: row.project_id },
+          "Project reporting is not enabled for this tracking state.",
+        );
       }
     }
 

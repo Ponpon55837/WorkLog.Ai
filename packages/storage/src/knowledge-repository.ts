@@ -27,6 +27,7 @@ import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
 import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
+import { refusal } from "./policy-helper.js";
 
 export interface KnowledgeCount {
   count: number;
@@ -268,12 +269,7 @@ export class KnowledgeRepository {
     if (options.projectRoot) {
       const decision = this.dependencies.checkProjectRoot(options.projectRoot);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       project = decision.project;
       projectId = decision.project.id;
@@ -281,12 +277,7 @@ export class KnowledgeRepository {
     if (projectId) {
       const decision = this.dependencies.checkProjectById(projectId);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       project = decision.project;
       projectId = decision.project.id;

@@ -271,6 +271,7 @@ import {
   checkTrackedProjectByRoot,
   skippedByProjectId,
   skippedByRoot,
+  refusal,
 } from "./policy-helper.js";
 import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
@@ -1144,12 +1145,7 @@ export class WorkIntelligenceStore {
   private buildHandoffImportPlan(options: HandoffImportOptions): HandoffImportPlan | SkippedResult {
     const decision = this.checkProjectRoot(options.projectRoot);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        projectRoot: decision.canonicalRoot,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
 
     const project = decision.project;
@@ -1964,12 +1960,7 @@ export class WorkIntelligenceStore {
         ? this.checkProjectRoot(query.projectRoot)
         : this.checkProjectById(query.projectId!);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       projects = [decision.project];
     } else {
@@ -2009,12 +2000,7 @@ export class WorkIntelligenceStore {
         ? this.checkProjectRoot(query.projectRoot)
         : this.checkProjectById(query.projectId!);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       projects = [decision.project];
     } else {
@@ -2033,12 +2019,7 @@ export class WorkIntelligenceStore {
         ? this.checkProjectRoot(query.projectRoot)
         : this.checkProjectById(query.projectId!);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       projectId = decision.project.id;
     }
@@ -2079,12 +2060,7 @@ export class WorkIntelligenceStore {
 
     const decision = this.checkProjectById(row.project_id);
     if (!decision?.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId: input.sessionId,
-        projectStatus: decision?.projectStatus ?? "unregistered",
-        reason: decision?.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId: input.sessionId });
     }
 
     const project = decision.project;
@@ -2232,12 +2208,7 @@ export class WorkIntelligenceStore {
   public finalizeSession(input: FinalizeSessionInput, context: FinalizeSessionContext = {}): FinalizeSessionResult {
     const decision = this.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        projectRoot: decision.canonicalRoot,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
 
     const project = decision.project;
@@ -3128,12 +3099,7 @@ export class WorkIntelligenceStore {
     if (!session) return { outcome: "not_found", sessionId, reason: "Session does not exist." };
     const decision = this.checkProjectById(session.projectId);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId });
     }
     return this.sessionRecords.listSessionLinks({ sessionId, cursor });
   }
@@ -3150,12 +3116,7 @@ export class WorkIntelligenceStore {
     }
     const decision = this.checkProjectById(session.projectId);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        sessionId: query.sessionId,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { sessionId: query.sessionId });
     }
     const detail = this.getSessionDetail(query.sessionId);
     if (!detail) {
@@ -3176,12 +3137,10 @@ export class WorkIntelligenceStore {
         return skippedByRoot(decision);
       }
       if (scope.projectId && scope.projectId !== decision.project.id) {
-        return {
-          outcome: "skipped",
-          projectId: scope.projectId,
-          projectStatus: decision.projectStatus,
-          reason: "projectRoot and projectId refer to different projects.",
-        };
+        return refusal(
+          { projectStatus: decision.projectStatus, reason: "projectRoot and projectId refer to different projects." },
+          { projectId: scope.projectId },
+        );
       }
       return { projectId: decision.project.id, project: decision.project };
     }

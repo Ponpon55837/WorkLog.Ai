@@ -16,6 +16,7 @@ import { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "../../packages/storage/src/agen
 import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
+import { refusal } from "../../packages/storage/src/policy-helper.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -472,12 +473,11 @@ describe("Agent review verdicts on Knowledge", () => {
     const fixture = setup();
     const id = staleKnowledge(fixture, "hives");
     const request = fixture.open();
-    const failing = vi.spyOn(fixture.store, "recordKnowledge").mockReturnValueOnce({
-      outcome: "skipped",
-      projectRoot: fixture.root,
-      projectStatus: "tracked",
-      reason: "Recording is off.",
-    });
+    const failing = vi
+      .spyOn(fixture.store, "recordKnowledge")
+      .mockReturnValueOnce(
+        refusal({ projectStatus: "tracked", reason: "Recording is off." }, { projectRoot: fixture.root }),
+      );
     const draft = { knowledge: { title: "Smoke every hive", body: "Smoke every hive first." } };
 
     const rejected = fixture.submit(request.id, [verdict(id, "supersede", draft)]);
@@ -508,12 +508,9 @@ describe("Agent review verdicts on Knowledge", () => {
     const fixture = setup();
     const id = staleKnowledge(fixture, "hives");
     const request = fixture.open();
-    vi.spyOn(fixture.store, "updateKnowledge").mockReturnValueOnce({
-      outcome: "skipped",
-      projectRoot: fixture.root,
-      projectStatus: "tracked",
-      reason: "Recording is off.",
-    });
+    vi.spyOn(fixture.store, "updateKnowledge").mockReturnValueOnce(
+      refusal({ projectStatus: "tracked", reason: "Recording is off." }, { projectRoot: fixture.root }),
+    );
     const rejected = fixture.submit(request.id, [verdict(id, "confirm")]);
     expect(rejected.results[0]).toMatchObject({ outcome: "knowledge_rejected", knowledgeOutcome: "skipped" });
     expect(fixture.itemRow(id)).toMatchObject({ outcome: null });

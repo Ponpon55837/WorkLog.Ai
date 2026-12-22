@@ -62,6 +62,7 @@ import {
   GIVEN_PROJECT_TRACKED_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
+import { refusal } from "./policy-helper.js";
 
 /** A report's period: its days and the period before, and the calendar both are read from. */
 interface ReportPeriods {
@@ -302,20 +303,13 @@ export class ReportReadService {
     if (!projectId) return undefined;
     const project = this.getProjectById(projectId);
     if (!project) {
-      return {
-        outcome: "skipped",
-        projectId,
-        projectStatus: "unregistered",
-        reason: "Project is not registered.",
-      };
+      return refusal(undefined, { projectId }, "Project is not registered.");
     }
     if (project.status !== "tracked") {
-      return {
-        outcome: "skipped",
-        projectId: project.id,
-        projectStatus: project.status,
-        reason: "Project reporting is not enabled for this tracking state.",
-      };
+      return refusal(
+        { projectStatus: project.status, reason: "Project reporting is not enabled for this tracking state." },
+        { projectId: project.id },
+      );
     }
     return project;
   }

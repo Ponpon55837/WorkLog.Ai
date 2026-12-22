@@ -61,6 +61,7 @@ import { sessionCheckout } from "./session-record-codecs.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { existingColumns } from "./stored-times.js";
+import { refusal } from "./policy-helper.js";
 
 interface CleanupDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -317,12 +318,7 @@ function sessionVersion(row: SessionRow): string {
 }
 
 function skippedProject(projectId: string, policy: PolicyDecision): ProjectIdSkippedResult {
-  return {
-    outcome: "skipped",
-    projectId,
-    projectStatus: policy.projectStatus,
-    reason: policy.reason ?? "Project recording is not enabled.",
-  };
+  return refusal(policy, { projectId });
 }
 
 function snapshotIsStale(row: SnapshotRow, source: SessionRow | undefined): boolean {
@@ -429,12 +425,7 @@ export class OutstandingCleanupService {
     if (input.projectRoot) {
       const decision = this.dependencies.checkProjectRoot(input.projectRoot);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       return { projectId: decision.project.id, project: { id: decision.project.id, name: decision.project.name } };
     }
@@ -745,12 +736,7 @@ export class OutstandingCleanupService {
   public requestForRoot(input: { projectRoot: string; idempotencyKey?: string }): RequestOutstandingCleanupResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        projectRoot: decision.canonicalRoot,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
     const result = this.create({
       projectId: decision.project.id,
@@ -761,12 +747,7 @@ export class OutstandingCleanupService {
       if (active) return { outcome: "outstanding_cleanup_request_active", request: toRequest(active) };
     }
     if (result.outcome === "skipped") {
-      return {
-        outcome: "skipped",
-        projectRoot: decision.canonicalRoot,
-        projectStatus: result.projectStatus,
-        reason: result.reason,
-      };
+      return refusal(result, { projectRoot: decision.canonicalRoot });
     }
     return result as RequestOutstandingCleanupResult;
   }
@@ -956,12 +937,7 @@ export class OutstandingCleanupService {
     }
     const decision = this.dependencies.checkProjectRoot(input.projectRoot ?? "");
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        projectRoot: decision.canonicalRoot,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
     // At most one open request per project: one probe of the unique partial index, no order needed.
     const listed = listedRequestsOf("pending");

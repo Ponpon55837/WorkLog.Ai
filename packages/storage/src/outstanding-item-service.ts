@@ -64,6 +64,7 @@ import {
 import { OUTSTANDING_BY_WALK, type WalkKeyRow } from "./query/keyset-specs.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { windowHit, windowScan } from "./query/scan-window.js";
+import { refusal } from "./policy-helper.js";
 
 export interface OutstandingItemFocus {
   projectId?: string;
@@ -362,33 +363,20 @@ export class OutstandingItemService {
     if (input.projectRoot) {
       const policy = this.dependencies.checkProjectRoot(input.projectRoot);
       if (!policy.allowed || !policy.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: policy.canonicalRoot,
-          projectStatus: policy.projectStatus,
-          reason: policy.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(policy, { projectRoot: policy.canonicalRoot });
       }
       if (projectId && projectId !== policy.project.id) {
-        return {
-          outcome: "skipped",
-          projectRoot: policy.canonicalRoot,
-          projectId,
-          projectStatus: "tracked",
-          reason: "Project root and id do not identify the same tracked project.",
-        };
+        return refusal(
+          { projectStatus: "tracked", reason: "Project root and id do not identify the same tracked project." },
+          { projectRoot: policy.canonicalRoot, projectId },
+        );
       }
       projectId = policy.project.id;
       project = { id: policy.project.id, name: policy.project.name };
     } else if (projectId) {
       const policy = this.dependencies.checkProjectById(projectId);
       if (!policy.allowed || !policy.project) {
-        return {
-          outcome: "skipped",
-          projectId,
-          projectStatus: policy.projectStatus,
-          reason: policy.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(policy, { projectId });
       }
       project = { id: policy.project.id, name: policy.project.name };
     }
@@ -703,7 +691,7 @@ export class OutstandingItemService {
       for (const projectId of new Set(metadata.map((row) => row.project_id))) {
         const policy = this.dependencies.checkProjectById(projectId);
         if (!policy.allowed || !policy.project) {
-          return { outcome: "skipped", projectStatus: policy.projectStatus, reason: policy.reason };
+          return refusal(policy, {});
         }
       }
       const rows = this.db.prepare(baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[];
@@ -748,12 +736,7 @@ export class OutstandingItemService {
     if (!projectRow) return { outcome: "not_found", itemId };
     const policy = this.dependencies.checkProjectById(projectRow.project_id);
     if (!policy.allowed || !policy.project) {
-      return {
-        outcome: "skipped",
-        itemId,
-        projectStatus: policy.projectStatus,
-        reason: policy.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(policy, { itemId });
     }
 
     return runImmediateTransaction(this.db, () => {
@@ -768,12 +751,7 @@ export class OutstandingItemService {
       if (!row) return { outcome: "not_found", itemId };
       const currentPolicy = this.dependencies.checkProjectById(row.project_id);
       if (!currentPolicy.allowed || !currentPolicy.project) {
-        return {
-          outcome: "skipped",
-          itemId,
-          projectStatus: currentPolicy.projectStatus,
-          reason: currentPolicy.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(currentPolicy, { itemId });
       }
       const duplicate = row.status === status;
       if (!duplicate) {
@@ -1000,12 +978,7 @@ export class OutstandingItemService {
     if (!projectRow) return notFoundSession(sessionId);
     const policy = this.dependencies.checkProjectById(projectRow.project_id);
     if (!policy.allowed || !policy.project) {
-      return {
-        outcome: "skipped",
-        sessionId,
-        projectStatus: policy.projectStatus,
-        reason: policy.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(policy, { sessionId });
     }
     return runImmediateTransaction(this.db, (): ResolveOutstandingItemsResult => {
       const actor = this.db
@@ -1022,28 +995,16 @@ export class OutstandingItemService {
       if (!actor) return notFoundSession(sessionId);
       const current = this.dependencies.checkProjectById(actor.project_id);
       if (!current.allowed || !current.project) {
-        return {
-          outcome: "skipped",
-          sessionId,
-          projectStatus: current.projectStatus,
-          reason: current.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(current, { sessionId });
       }
       if (actor.voided_at) {
-        return {
-          outcome: "skipped",
-          sessionId,
-          projectStatus: current.projectStatus,
-          reason: "已作廢的 Session 不可結案未結項；請先還原。",
-        };
+        return refusal(
+          { projectStatus: current.projectStatus, reason: "已作廢的 Session 不可結案未結項；請先還原。" },
+          { sessionId },
+        );
       }
       if (actor.status !== "finalized") {
-        return {
-          outcome: "skipped",
-          sessionId,
-          projectStatus: current.projectStatus,
-          reason: "Session 尚未完成 finalize。",
-        };
+        return refusal({ projectStatus: current.projectStatus, reason: "Session 尚未完成 finalize。" }, { sessionId });
       }
       const resolvedRequested = input.resolvedOutstandingItemIds ?? [];
       const supersededRequested = input.supersededOutstandingItemIds ?? [];

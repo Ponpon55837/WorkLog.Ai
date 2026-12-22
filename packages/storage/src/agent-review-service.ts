@@ -94,6 +94,7 @@ import {
   projectPendingDecisionsSql,
   trackedPendingDecisionsSql,
 } from "./query/pending-decisions.js";
+import { refusal } from "./policy-helper.js";
 
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -427,21 +428,11 @@ function conventionWarnings(results: readonly AgentReviewVerdictResult[]): { war
 }
 
 function skippedByRoot(decision: PolicyDecision): AgentReviewSkippedResult {
-  return {
-    outcome: "skipped",
-    projectRoot: decision.canonicalRoot,
-    projectStatus: decision.projectStatus,
-    reason: decision.reason ?? "Project recording is not enabled.",
-  };
+  return refusal(decision, { projectRoot: decision.canonicalRoot });
 }
 
 function skippedById(projectId: string, decision: PolicyDecision): AgentReviewSkippedResult {
-  return {
-    outcome: "skipped",
-    projectId,
-    projectStatus: decision.projectStatus,
-    reason: decision.reason ?? "Project recording is not enabled.",
-  };
+  return refusal(decision, { projectId });
 }
 
 function isOpen(status: AgentReviewRequestStatus): boolean {

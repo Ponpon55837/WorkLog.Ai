@@ -6,6 +6,7 @@ import {
   toSessionWorkSummaryReceipt,
 } from "../../apps/mcp/src/session-update-receipt.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { refusal } from "../../packages/storage/src/policy-helper.js";
 
 type MetadataResult = ReturnType<WorkIntelligenceStore["updateSessionMetadata"]>;
 type Session = Extract<MetadataResult, { outcome: "updated" }>["session"];
@@ -269,12 +270,7 @@ describe("Session update receipts", () => {
   });
 
   it("passes every other outcome through unchanged", () => {
-    const skipped = {
-      outcome: "skipped" as const,
-      sessionId: "s",
-      projectStatus: "paused" as const,
-      reason: "Paused.",
-    };
+    const skipped = refusal({ projectStatus: "paused", reason: "Paused." }, { sessionId: "s" });
     const notFound = { outcome: "not_found" as const, sessionId: "s" };
     const conflict = {
       outcome: "summary_update_idempotency_conflict" as const,

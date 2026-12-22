@@ -76,6 +76,7 @@ import {
   perTrackedProjectRow,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
+import { refusal } from "./policy-helper.js";
 
 export interface KnowledgeFeedbackResult {
   warnings: string[];
@@ -1018,12 +1019,7 @@ export class KnowledgeService {
   public recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        projectRoot: decision.canonicalRoot,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
 
     const project = decision.project;
@@ -1173,12 +1169,7 @@ export class KnowledgeService {
   ): UpdateKnowledgeResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        projectRoot: decision.canonicalRoot,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
 
     const project = decision.project;
@@ -1336,12 +1327,7 @@ export class KnowledgeService {
   }): SetKnowledgeConventionResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        projectRoot: decision.canonicalRoot,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
 
     const project = decision.project;
@@ -1467,13 +1453,7 @@ export class KnowledgeService {
   public getKnowledgeHistory(input: KnowledgeHistoryQuery): KnowledgeHistoryResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
-      return {
-        outcome: "skipped",
-        knowledgeId: input.knowledgeId,
-        projectRoot: decision.canonicalRoot,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(decision, { knowledgeId: input.knowledgeId, projectRoot: decision.canonicalRoot });
     }
 
     const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, decision.project.id) as

@@ -18,6 +18,7 @@ import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { refusal } from "./policy-helper.js";
 
 export interface SessionDecisionDraft {
   text: string;
@@ -256,12 +257,7 @@ export class SessionDecisionService {
     if (input.projectRoot) {
       const decision = this.dependencies.checkProjectRoot(input.projectRoot);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       projectId = decision.project.id;
     }
@@ -307,12 +303,7 @@ export class SessionDecisionService {
   public review(input: ReviewSessionDecisionInput): ReviewSessionDecisionResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) {
-      return {
-        outcome: "skipped",
-        decisionId: input.decisionId,
-        projectStatus: policy.projectStatus,
-        reason: policy.reason ?? "Project recording is not enabled.",
-      };
+      return refusal(policy, { decisionId: input.decisionId });
     }
     const projectId = policy.project.id;
     return runImmediateTransaction(this.db, () => {

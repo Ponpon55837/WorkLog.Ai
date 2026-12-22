@@ -394,7 +394,13 @@ export interface ContextOutstandingItem extends OutstandingItem {
 
 export type OutstandingItemListQueryResult =
   | OutstandingItemListResult
-  | { outcome: "skipped"; projectId?: string; projectRoot?: string; projectStatus: PolicyStatus; reason?: string }
+  | (Refused & {
+      outcome: "skipped";
+      projectId?: string;
+      projectRoot?: string;
+      projectStatus: PolicyStatus;
+      reason?: string;
+    })
   | CalendarRangeIssue;
 
 /** The list's filters without paging; `cursor` continues a walk and `limit` caps one page (default and maximum 5,000). */
@@ -437,7 +443,7 @@ export interface UpdateOutstandingItemStatusInput {
 export type UpdateOutstandingItemStatusResult =
   | { outcome: "outstanding_item_updated"; item: OutstandingItem; duplicate: boolean }
   | { outcome: "not_found"; itemId: string }
-  | { outcome: "skipped"; itemId: string; projectStatus: PolicyStatus; reason?: string };
+  | (Refused & { outcome: "skipped"; itemId: string; projectStatus: PolicyStatus; reason?: string });
 
 export interface BatchUpdateOutstandingItemStatusInput {
   itemIds: string[];
@@ -448,7 +454,7 @@ export interface BatchUpdateOutstandingItemStatusInput {
 export type BatchUpdateOutstandingItemStatusResult =
   | { outcome: "outstanding_items_updated"; items: OutstandingItem[]; updatedItemIds: string[]; duplicate: boolean }
   | { outcome: "rejected"; reason: "invalid_batch" | "invalid_items" | "status_conflict"; invalidItemIds: string[] }
-  | { outcome: "skipped"; projectStatus: PolicyStatus; reason?: string };
+  | (Refused & { outcome: "skipped"; projectStatus: PolicyStatus; reason?: string });
 
 export type OutstandingItemRejectionCode =
   | "not_found"
@@ -491,7 +497,7 @@ export type ResolveOutstandingItemsResult =
       };
     }
   | { outcome: "not_found"; sessionId: string; argument: "sessionId"; hint?: string }
-  | { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string };
+  | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
 
 export interface ListSessionDecisionsInput {
   projectRoot?: string;
@@ -509,7 +515,7 @@ export interface SessionDecisionListResult {
 
 export type SessionDecisionListQueryResult =
   | SessionDecisionListResult
-  | { outcome: "skipped"; projectRoot?: string; projectStatus: PolicyStatus; reason?: string };
+  | (Refused & { outcome: "skipped"; projectRoot?: string; projectStatus: PolicyStatus; reason?: string });
 
 export type ReviewSessionDecisionInput =
   | { decisionId: string; projectRoot: string; reviewStatus: "confirmed" | "rejected" }
@@ -518,7 +524,7 @@ export type ReviewSessionDecisionInput =
 export type ReviewSessionDecisionResult =
   | { outcome: "session_decision_reviewed"; decision: SessionDecisionRecord; duplicate: boolean }
   | { outcome: "not_found"; decisionId: string }
-  | { outcome: "skipped"; decisionId?: string; projectStatus: PolicyStatus; reason?: string };
+  | (Refused & { outcome: "skipped"; decisionId?: string; projectStatus: PolicyStatus; reason?: string });
 
 export interface WorkSessionRecord {
   id: string;
@@ -736,7 +742,7 @@ export type LinkSessionsResult =
   | { outcome: "session_link_updated"; duplicate: boolean; sessionId: string; links: Page<SessionLinkRecord> }
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_link"; sessionId: string; reason: string }
-  | { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string };
+  | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
 
 export type VerificationUpdateSource = "web" | "agent";
 
@@ -794,7 +800,7 @@ export type UpdateSessionTitleResult =
       privateTagWarnings?: PrivateTagWarnings;
     }
   | { outcome: "not_found"; sessionId: string }
-  | { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string };
+  | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
 
 export interface SetEvidenceVoidInput {
   evidenceId: string;
@@ -805,12 +811,12 @@ export interface SetEvidenceVoidInput {
 export type SetSessionVoidResult =
   | { outcome: "session_void_updated"; duplicate: boolean; session: WorkSessionRecord; redactions?: RedactionSummary }
   | { outcome: "not_found"; sessionId: string }
-  | { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string };
+  | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
 
 export type SetEvidenceVoidResult =
   | { outcome: "evidence_void_updated"; duplicate: boolean; evidence: EvidenceRecord; redactions?: RedactionSummary }
   | { outcome: "not_found"; evidenceId: string }
-  | { outcome: "skipped"; evidenceId: string; projectStatus: PolicyStatus; reason: string };
+  | (Refused & { outcome: "skipped"; evidenceId: string; projectStatus: PolicyStatus; reason: string });
 
 export interface AttachEvidenceInput {
   sessionId: string;
@@ -831,7 +837,7 @@ export interface EvidenceNotFoundResult {
   sessionId: string;
 }
 
-export interface EvidenceSkippedResult {
+export interface EvidenceSkippedResult extends Refused {
   outcome: "skipped";
   sessionId: string;
   projectStatus: PolicyStatus;
@@ -1029,7 +1035,7 @@ export interface KnowledgeSessionNotFoundResult {
   sessionId: string;
 }
 
-export interface KnowledgeSkippedResult {
+export interface KnowledgeSkippedResult extends Refused {
   outcome: "skipped";
   projectRoot: string;
   projectStatus: PolicyStatus;
@@ -1360,7 +1366,7 @@ export interface GraphResult {
   nextCursor?: string;
 }
 
-export interface GraphSkippedResult {
+export interface GraphSkippedResult extends Refused {
   outcome: "skipped";
   projectRoot: string;
   projectStatus: PolicyStatus;
@@ -1545,7 +1551,7 @@ export interface WorkReport {
   evidencePageInfo: PageInfo;
 }
 
-export interface SkippedReportResult {
+export interface SkippedReportResult extends Refused {
   outcome: "skipped";
   projectId?: string;
   projectStatus: PolicyStatus;
@@ -2028,6 +2034,16 @@ export interface GrantedProject {
   grant: ProjectGrant;
 }
 
+/** Why a folder that could name a tracked project does not (`cause` of a skipped answer). */
+export type RefusalCause = "ambiguous_checkout" | "worktree_not_followed";
+
+/** What every `skipped` answer is: the brand that only the storage package's `refusal` gives, and its cause. */
+export interface Refused {
+  /** Type only, never in an answer. A string key, so the built and the source declarations of this package agree. */
+  readonly __refused: true;
+  cause?: RefusalCause;
+}
+
 export interface PolicyDecision {
   allowed: boolean;
   project?: ProjectRecord;
@@ -2036,6 +2052,8 @@ export interface PolicyDecision {
   projectStatus: PolicyStatus;
   canonicalRoot: string;
   reason?: string;
+  /** With a refusal of a folder that is not itself registered. */
+  cause?: RefusalCause;
 }
 
 export type TransientNextStepCategory =
@@ -2144,7 +2162,7 @@ export interface FinalizeIdempotencyConflictResult {
   suggestedTool?: "work_update_session_summary";
 }
 
-export interface SkippedResult {
+export interface SkippedResult extends Refused {
   outcome: "skipped";
   projectRoot: string;
   projectStatus: PolicyStatus;
@@ -2152,7 +2170,7 @@ export interface SkippedResult {
 }
 
 /** Must return the requested project id, not the project root, which is the wrong identifier for registry callers. */
-export interface ProjectIdSkippedResult {
+export interface ProjectIdSkippedResult extends Refused {
   outcome: "skipped";
   projectId: string;
   projectStatus: PolicyStatus;
@@ -2670,7 +2688,7 @@ export interface SessionVerificationNotFoundResult {
   sessionId: string;
 }
 
-export interface SessionVerificationSkippedResult {
+export interface SessionVerificationSkippedResult extends Refused {
   outcome: "skipped";
   sessionId: string;
   projectStatus: PolicyStatus;
@@ -2898,7 +2916,7 @@ export interface KnowledgeCandidateOverlap {
   score: number;
 }
 
-export type KnowledgeCandidateSkippedResult = {
+export type KnowledgeCandidateSkippedResult = Refused & {
   outcome: "skipped";
   projectRoot?: string;
   projectStatus: PolicyStatus;
@@ -3186,7 +3204,7 @@ export interface KnowledgePageReviewFallbackContext extends KnowledgePageContext
   review: KnowledgePageReviewFallback;
 }
 
-export type KnowledgePageSkippedResult = {
+export type KnowledgePageSkippedResult = Refused & {
   outcome: "skipped";
   projectRoot?: string;
   projectStatus: PolicyStatus;
@@ -4375,7 +4393,7 @@ export interface SearchQueryResult {
   warnings?: string[];
 }
 
-export interface SkippedContextResult {
+export interface SkippedContextResult extends Refused {
   outcome: "skipped";
   projectRoot: string;
   projectStatus: PolicyStatus;

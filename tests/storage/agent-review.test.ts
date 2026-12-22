@@ -11,6 +11,7 @@ import type {
 import { replaceSessionDecisions } from "../../packages/storage/src/session-decision-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
+import { refusal } from "../../packages/storage/src/policy-helper.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -620,12 +621,11 @@ describe("Agent review verdicts", () => {
     const { decisionIds } = finalize(fixture, "a", ["Alpha decision"]);
     const request = openReview(fixture);
     const itemId = decisionIds[0]!;
-    const failing = vi.spyOn(fixture.store, "recordKnowledge").mockReturnValueOnce({
-      outcome: "skipped",
-      projectRoot: fixture.root,
-      projectStatus: "tracked",
-      reason: "Recording is off.",
-    });
+    const failing = vi
+      .spyOn(fixture.store, "recordKnowledge")
+      .mockReturnValueOnce(
+        refusal({ projectStatus: "tracked", reason: "Recording is off." }, { projectRoot: fixture.root }),
+      );
 
     const rejected = submitted(fixture, request.id, [
       decisionVerdict(itemId, "promote", { knowledge: promoteDraft("Alpha becomes a rule") }),

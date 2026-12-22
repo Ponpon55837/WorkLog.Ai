@@ -1,8 +1,9 @@
-import type { PolicyDecision, ProjectRecord } from "../../packages/core/src/index.js";
+import type { PolicyDecision, ProjectRecord, SkippedResult } from "../../packages/core/src/index.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   checkTrackedProjectById,
   checkTrackedProjectByRoot,
+  refusal,
   skippedByProjectId,
   skippedByRoot,
   trackedProject,
@@ -45,6 +46,22 @@ describe("storage policy helpers", () => {
       reason: "Project is not registered.",
     });
     expect(check).not.toHaveBeenCalled();
+  });
+
+  it("passes on the cause of a decision, and is the only way to a skipped answer", () => {
+    const identity = { projectRoot: "/fictional/orchard" };
+
+    expect(refusal({ ...denied, cause: "worktree_not_followed" }, identity)).toEqual({
+      outcome: "skipped",
+      projectRoot: "/fictional/orchard",
+      projectStatus: "paused",
+      reason: "Project recording is paused.",
+      cause: "worktree_not_followed",
+    });
+    expect(refusal(denied, identity)).not.toHaveProperty("cause");
+    // @ts-expect-error A skipped answer written by hand has no brand; typecheck fails if this line ever compiles.
+    const handwritten: SkippedResult = { outcome: "skipped", ...identity, projectStatus: "paused", reason: "" };
+    expect(handwritten.outcome).toBe("skipped");
   });
 
   it("builds quiet skipped results with a default reason when the gate gave none", () => {

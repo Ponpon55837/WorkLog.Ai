@@ -51,6 +51,7 @@ import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
+import { refusal } from "./policy-helper.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -237,12 +238,7 @@ function sanitizeCandidate(candidate: KnowledgeCandidateInput) {
 }
 
 function skipped(decision: PolicyDecision): KnowledgeCandidateSkippedResult {
-  return {
-    outcome: "skipped",
-    projectRoot: decision.canonicalRoot,
-    projectStatus: decision.projectStatus,
-    reason: decision.reason ?? "Project recording is not enabled.",
-  };
+  return refusal(decision, { projectRoot: decision.canonicalRoot });
 }
 
 export function loadExistingKnowledge(
@@ -690,12 +686,7 @@ export class KnowledgeCandidateService {
     });
     if (recorded.outcome !== "knowledge_recorded") {
       return recorded.outcome === "skipped"
-        ? {
-            outcome: "skipped",
-            projectRoot: recorded.projectRoot,
-            projectStatus: recorded.projectStatus,
-            reason: recorded.reason,
-          }
+        ? refusal(recorded, { projectRoot: recorded.projectRoot })
         : { outcome: "not_found", candidateId: candidate.id };
     }
     runImmediateTransaction(this.db, () =>

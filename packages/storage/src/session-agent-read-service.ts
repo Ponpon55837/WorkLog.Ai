@@ -46,6 +46,7 @@ import { runReadTransaction } from "./sqlite-transaction.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
+import { refusal } from "./policy-helper.js";
 
 export interface SessionAgentReadDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -224,13 +225,7 @@ export class SessionAgentReadService {
       { project_id: string } | undefined;
     if (!identity) return { outcome: "not_found", sessionId: query.sessionId, reason: "Session does not exist." };
     const decision = this.dependencies.checkProjectById(identity.project_id);
-    if (!decision.allowed || !decision.project)
-      return {
-        outcome: "skipped",
-        sessionId: query.sessionId,
-        projectStatus: decision.projectStatus,
-        reason: decision.reason ?? "Project recording is not enabled.",
-      };
+    if (!decision.allowed || !decision.project) return refusal(decision, { sessionId: query.sessionId });
     // Always derived from the full detail, whatever this read projects.
     const full = this.dependencies.agentSessionDetail(query.sessionId);
     if (!full) return { outcome: "not_found", sessionId: query.sessionId, reason: "Session does not exist." };

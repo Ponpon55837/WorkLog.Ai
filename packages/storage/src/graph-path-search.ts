@@ -19,6 +19,7 @@ import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
 import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "./query/link-candidates.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_COLUMN_SQL } from "./query/single-candidate.js";
+import { refusal } from "./policy-helper.js";
 
 /**
  * Work a recorded-relation path search may do: candidate relations it reads (valid or not, from every node it expands;
@@ -144,20 +145,13 @@ export class GraphPathSearch {
     if (query.projectRoot) {
       const decision = this.scope.checkProjectRoot(query.projectRoot);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
       if (projectId && projectId !== decision.project.id) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: "Project scope does not match projectRoot.",
-        };
+        return refusal(
+          { projectStatus: decision.projectStatus, reason: "Project scope does not match projectRoot." },
+          { projectRoot: decision.canonicalRoot },
+        );
       }
       projectId = decision.project.id;
     }
@@ -165,12 +159,7 @@ export class GraphPathSearch {
       if (!this.scope.getProjectById(projectId)) return { projectId };
       const decision = this.scope.checkProjectById(projectId);
       if (!decision.allowed || !decision.project) {
-        return {
-          outcome: "skipped",
-          projectRoot: decision.canonicalRoot,
-          projectStatus: decision.projectStatus,
-          reason: decision.reason ?? "Project recording is not enabled.",
-        };
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
     }
     return { projectId };

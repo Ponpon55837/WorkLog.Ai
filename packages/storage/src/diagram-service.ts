@@ -17,6 +17,7 @@ import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactNewDiagramSource } from "./diagram-source-redaction.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
+import { refusal } from "./policy-helper.js";
 
 export interface DiagramDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -52,12 +53,7 @@ function toDiagram(row: DiagramRow): SessionDiagramRecord {
 }
 
 function skipped(decision: PolicyDecision) {
-  return {
-    outcome: "skipped" as const,
-    projectRoot: decision.canonicalRoot,
-    projectStatus: decision.projectStatus,
-    reason: decision.reason ?? "Project recording is not enabled.",
-  };
+  return refusal(decision, { projectRoot: decision.canonicalRoot });
 }
 
 export class DiagramService {
