@@ -1077,8 +1077,14 @@ export class WorkIntelligenceStore {
   }
 
   /**
-   * folder(s) of a Session, for the reader that resets the start time observed for that folder: only while the server may
-   * observe it for the record (`observesRecord`).
+   * folder(s) of a Session whose completion ends the start time remembered for that folder.
+   *
+   *   Forget(s, c) ⟺ Read(s, c) ∧ (local(s) = local(c)      when the start left local(s)
+   *                                 kind(c) ≠ linked         otherwise)
+   *
+   * A missing proof decides the other way than for a HEAD (`observesRecord`): a start forgotten too often is told as
+   * unknown, one kept too long is stored as the start of work it is earlier than. Only a linked worktree, whose name
+   * another one can carry, is left alone without proof.
    */
   public sessionFolder(sessionId: string): string | undefined {
     const session = this.db.prepare("SELECT project_id, checkout FROM sessions WHERE id = ?").get(sessionId) as
@@ -1086,8 +1092,13 @@ export class WorkIntelligenceStore {
     if (!session) return undefined;
     const { decision, folder, readable } = this.recordFolder(session.project_id, session.checkout);
     if (!readable) return undefined;
-    const record = { id: sessionId, checkout: session.checkout };
-    return this.observesRecord(record, session.project_id, locate(decision)) ? folder : undefined;
+    const standing = locate(decision);
+    const local = readSegmentBase(this.db, sessionId)?.local;
+    const forget =
+      local === undefined
+        ? standing.checkout.kind !== "linked"
+        : local === localIdentityOf(this.db, session.project_id, standing);
+    return forget ? folder : undefined;
   }
 
   public getProjectById(projectId: string): ProjectRecord | undefined {
@@ -2286,22 +2297,19 @@ export class WorkIntelligenceStore {
   }
 
   /*
-   *   Observe(s, c) ⟹ Read(s, c) ∧ (label(s) = main ∨ local(s) = local(c) ∨ (label(s) = ∅ ∧ local(s) = ∅))
-   *                                                                       the caller has asked Read
+   *   Observe(s, c) ⟺ Read(s, c) ∧ local(s) = local(c)      the caller has asked Read; no local(s) equals nothing
    *
-   * A checkout label is a name, not an identity: a worktree removed and another added under it carries it too, and a
-   * correction of the Git facts takes it away while the start still says where the record was made. So the server
-   * observes the checkout of a record only while it can tell it is the one the record was started in. `main` is one
-   * checkout of a repository and needs no proof; a record that says nothing of its checkout is of the registered root.
+   * A checkout label is a name, not an identity, and a missing one says nothing of where the record was made: a worktree
+   * can be removed and another added under its label, a project can be moved to another clone, and a correction of the
+   * Git facts takes the label away. So the server observes the checkout of a record only with the proof the start left.
+   * Without it the completion stores what the call sent, or nothing and why.
    */
   private observesRecord(
     session: { id: string; checkout: string | null },
     projectId: string,
     standing: Standing,
   ): boolean {
-    if (session.checkout === "main") return true;
-    const local = readSegmentBase(this.db, session.id)?.local;
-    return local === undefined ? session.checkout === null : local === localIdentityOf(this.db, projectId, standing);
+    return this.startedIn(session.id, projectId, standing);
   }
 
   /** Cheap and synchronous; the caller reads Git and files outside any write lock. */

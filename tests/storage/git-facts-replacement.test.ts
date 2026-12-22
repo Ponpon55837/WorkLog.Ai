@@ -201,7 +201,11 @@ describe("updateSessionMetadata correcting Git (M-4)", () => {
   });
 });
 
-/** The same table, run once through a finalize that completes the start record and once through a metadata update. */
+/*
+ * The same table, run once through a finalize that completes the start record and once through a metadata update. One
+ * function decides both, but only a finalize names the folder it stands in: a metadata update names a record, so all it
+ * has is what the start proved, and a start that was not confirmed proves nothing (#706).
+ */
 describe("completing a start record: the same cells on both paths", () => {
   type Path = "finalize" | "metadata";
   for (const path of ["finalize", "metadata"] as const satisfies readonly Path[]) {
@@ -233,12 +237,13 @@ describe("completing a start record: the same cells on both paths", () => {
         if (!startObserved && doneObserved) git(root, "worktree", "remove", "--force", worktree!);
         const moved = commit(root);
         const result = complete(ctx, "cell");
+        const stored = doneObserved && (startObserved || path === "finalize");
         expect(ctx.row("cell")).toMatchObject(
-          doneObserved
+          stored
             ? { checkout: "main", commit_sha: moved, git_branch: "main" }
             : { checkout: null, commit_sha: null, git_branch: null },
         );
-        expect(result.gitOmitted).toBe(doneObserved ? undefined : "multiple_worktrees");
+        expect(result.gitOmitted).toBe(stored ? undefined : doneObserved ? "unreadable" : "multiple_worktrees");
         // The completion is not a correction: it writes no git event of its own.
         expect(ctx.events(ctx.row("cell").id)).toHaveLength(0);
       });

@@ -264,7 +264,8 @@ export function completionFacts(
   }
   // A checkout the request is confirmed to name whose HEAD could not be read (git failed, timed out, or used another
   // repository than `locate` named) has no facts either: unreadable, which is not "nothing to say". Neither has a
-  // folder that is not there any more; one that is there and is no checkout has nothing to say.
+  // folder that is not there any more, nor a checkout that is not proven to be the one the record was started in; a
+  // folder that is there and is no checkout has nothing to say.
   const omitted: NonNullable<FinalizedSessionResult["gitOmitted"]> | undefined = !now
     ? "backfill"
     : checkout.kind === "main" && checkout.census === "multi"

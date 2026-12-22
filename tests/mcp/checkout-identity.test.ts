@@ -374,6 +374,101 @@ describe("a record whose Git facts were corrected is still the record of the che
   });
 });
 
+/** Starts in the worktree that leave no proof of the checkout they were made in. */
+const UNPROVEN: Array<[string, (w: World, agent: Awaited<ReturnType<World["connect"]>>) => Promise<unknown>]> = [
+  [
+    "before the first commit",
+    (w, agent) => {
+      git(w.wt, "switch", "-q", "--orphan", "unborn");
+      return agent.finalize(w.wt, "s", START);
+    },
+  ],
+  [
+    "while Git failed",
+    async (w, agent) => {
+      gitSpawn.answer = () => new Error("git failed");
+      await agent.finalize(w.wt, "s", START);
+      gitSpawn.reset();
+    },
+  ],
+  [
+    "with a completion time",
+    (w, agent) => agent.finalize(w.wt, "s", { ...START, completedAt: new Date(Date.now() - 1000).toISOString() }),
+  ],
+];
+
+describe.each(UNPROVEN)("a record started %s", (_name, start) => {
+  /** Corrected in the worktree, then left without it: only the registered root is there. */
+  const leave = async () => {
+    const w = await world();
+    const agent = await w.connect();
+    await start(w, agent);
+    const { id } = w.row("s");
+    const mine = w.commit(w.wt, "mine.ts");
+    await agent.update(id, {
+      verification: undefined,
+      completedAtNow: undefined,
+      git: { commitSha: mine, branch: "mine" },
+    });
+    git(w.top, "worktree", "remove", "--force", w.wt);
+    w.commit(w.top, "someone.ts");
+    return { w, agent, id, mine };
+  };
+
+  it("keeps the commit sent with its completion", async () => {
+    const { w, agent, id, mine } = await leave();
+
+    await agent.update(id, { git: { commitSha: mine, branch: "mine" } });
+
+    expect(w.row("s")).toMatchObject({ commit_sha: mine, checkout: null });
+  });
+
+  it("takes no HEAD of the registered root, whose start is told as unknown", async () => {
+    const { w, agent, id } = await leave();
+    await agent.read(w.top);
+
+    const answer = await agent.update(id);
+    await agent.finalize(w.top, "next", START);
+
+    expect(w.row("s")).toMatchObject({ commit_sha: null, checkout: null });
+    expect(answer.gitOmitted).toBe("unreadable");
+    expect(w.row("next").started_at).toBeNull();
+  });
+});
+
+it("takes no HEAD of the database's own clone for a record that was imported in progress", async () => {
+  const w = await world();
+  const { id } = await w.started(await w.connect());
+  const other = w.open("second");
+  other.importProjectData({ bundle: JSON.parse(w.exported()) });
+  other.updateProject(w.project, { status: "tracked" });
+  git(w.top, "worktree", "remove", "--force", w.wt);
+  w.commit(w.top, "someone.ts");
+
+  const answer = await (await w.connect(other)).update(id);
+
+  expect(w.row("s", other)).toMatchObject({ commit_sha: null, checkout: null });
+  expect(answer.gitOmitted).toBe("unreadable");
+});
+
+it("takes no HEAD of another clone the project was moved to", async () => {
+  const w = await world();
+  git(w.top, "worktree", "remove", "--force", w.wt);
+  const agent = await w.connect();
+  await agent.finalize(w.top, "s", START);
+  const { id } = w.row("s");
+  expect(w.row("s").checkout).toBe("main");
+  const clone = join(w.base, "clone");
+  git(w.base, "clone", "-q", w.top, clone);
+  w.commit(clone, "someone.ts");
+  w.store.updateProjectLocation(w.project, clone, true);
+
+  const answer = await agent.update(id);
+
+  expect(w.row("s")).toMatchObject({ commit_sha: null, checkout: null });
+  expect(answer.gitOmitted).toBe("unreadable");
+});
+
 it("says why nothing of Git is recorded once the worktree of the record is removed", async () => {
   const w = await world();
   const agent = await w.connect();
@@ -449,6 +544,38 @@ describe.each([
     await agent.update(id, { git: { commitSha: head.slice(0, 10), branch: "picker" } });
 
     expect(w.row("s").commit_sha).toBe(head);
+  });
+});
+
+describe("the start of the next record is not earlier than the completion of the one before", () => {
+  const next = async (w: World, agent: Awaited<ReturnType<World["connect"]>>, more: object = {}) => {
+    await agent.update(w.row("s").id, more);
+    await agent.finalize(w.top, "next", START);
+    return w.row("next").started_at;
+  };
+
+  it("when the registered folder has other worktrees, so its start left no proof", async () => {
+    const w = await world();
+    const agent = await w.connect();
+    await agent.finalize(w.top, "s", START);
+    expect(w.segmentOf(w.row("s").id)).toBeUndefined();
+    await agent.read(w.top);
+
+    expect(await next(w, agent)).toBeNull();
+  });
+
+  it.each([
+    ["main checkout", true],
+    ["folder that is no checkout", false],
+  ])("when a completed record of the %s was continued", async (_name, checkout) => {
+    const w = await world();
+    git(w.top, "worktree", "remove", "--force", w.wt);
+    if (!checkout) rmSync(join(w.top, ".git"), { recursive: true, force: true });
+    const agent = await w.connect();
+    await agent.finalize(w.top, "s");
+    await agent.read(w.top);
+
+    expect(await next(w, agent, { verification: undefined })).toBeNull();
   });
 });
 
