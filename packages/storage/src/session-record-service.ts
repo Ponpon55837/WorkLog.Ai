@@ -512,8 +512,6 @@ export class SessionRecordService {
       input.git?.commitSha === undefined || heldPrefixOf(row.commit_sha)
         ? undefined
         : resolveCommit(standing, input.git.commitSha);
-    let commitRejection: Extract<UpdateSessionMetadataResult, { outcome: "rejected" }> | undefined;
-    const current = toSession(row);
     const pathResolver = createProjectPathResolver(root);
     const incomingChangedFileChanges = normalizeChangedFileChanges(root, input.changedFileChanges, pathResolver);
     const leavesChangedFiles =
@@ -525,79 +523,87 @@ export class SessionRecordService {
       ...(input.changedFiles ?? []),
       ...changedFilePathsFromChanges(incomingChangedFileChanges),
     ];
-    const normalizedChangedFiles = leavesChangedFiles
-      ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
-      : changedFilesMode === "merge"
-        ? mergeChangedFiles(root, current, incomingChangedFiles, input.changedFilesProvenance, pathResolver)
-        : normalizeChangedFiles(root, incomingChangedFiles, input.changedFilesProvenance, pathResolver);
-    const changedFileChanges = leavesChangedFiles
-      ? current.changedFileChanges
-      : changedFilesMode === "merge"
-        ? mergeChangedFileChanges(root, current, incomingChangedFileChanges, pathResolver)
-        : input.changedFileChanges === undefined
-          ? keepChangesForFiles(current.changedFileChanges, normalizedChangedFiles.files)
-          : incomingChangedFileChanges;
-    const changedFilesConfirmed = leavesChangedFiles
-      ? row.changed_files_confirmed === 1
-      : normalizedChangedFiles.files.length > 0 ||
-        changedFilesMode !== "merge" ||
-        (input.changedFileChanges?.length ?? 0) > 0 ||
-        isChangedFilesMetadataConfirmed(row.changed_files_json, row.changed_files_confirmed);
-    const updatedAt = nowIso();
-    // The verification is written only where the call sends one, inside the transaction below. A call that sends none
-    // leaves the stored value as it is: it is not read again by any rule and not written back.
-    let verificationWrite: ReturnType<SessionRecordService["applyVerification"]> | undefined;
-    const timestampWarnings: string[] = [];
-    let nextCompletedAt = current.completedAt;
-    const requestedCompletedAt = input.completedAtNow ? updatedAt : input.completedAt;
-    const completedAtFromServerClock = input.completedAtNow === true;
-    if (requestedCompletedAt && requestedCompletedAt !== current.completedAt) {
-      const effectiveStartedAt = input.startedAt ?? current.startedAt;
-      if (effectiveStartedAt && effectiveStartedAt > requestedCompletedAt) {
-        timestampWarnings.push(
-          `completedAt ${requestedCompletedAt} is before startedAt ${effectiveStartedAt} and was not applied.`,
-        );
-      } else {
-        nextCompletedAt = requestedCompletedAt;
-      }
-    }
-    let nextStartedAt: string | undefined;
-    if (input.startedAt !== undefined) {
-      if (input.startedAt <= nextCompletedAt) {
-        nextStartedAt = input.startedAt;
-      } else {
-        timestampWarnings.push(startedAfterCompletedWarning(input.startedAt, nextCompletedAt));
-      }
-    }
-    timestampWarnings.push(...segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt));
     // A start record that this call completes takes the HEAD of the checkout the request names, the way finalize does
     // (`completionFacts`). Git is asked before the transaction, and only for a call that sets the completion time to
     // now; a write that finds the record no longer in progress does not use it.
     const completesNow =
       input.verification !== undefined &&
       input.verification.status !== "in_progress" &&
-      current.verification?.status === "in_progress";
-    const headScope = completesNow && completedAtFromServerClock ? confirmedScope(standing) : undefined;
+      toSession(row).verification?.status === "in_progress";
+    const headScope = completesNow && input.completedAtNow ? confirmedScope(standing) : undefined;
     const headBefore = headScope ? this.dependencies.readHead(headScope) : undefined;
-    const holds = heldObservations(this.db, project.id);
+    // The verification is written only where the call sends one, inside the transaction below. A call that sends none
+    // leaves the stored value as it is: it is not read again by any rule and not written back.
+    let verificationWrite: ReturnType<SessionRecordService["applyVerification"]> | undefined;
+    const timestampWarnings: string[] = [];
     let completionOmitted: ReturnType<typeof gitOmittedOf>;
-    const written = runImmediateSqlTransaction(this.db, () => {
-      // The record's Git facts, read once: nothing before the read below writes them.
-      let heldRow: { checkout: string | null; commit_sha: string | null; git_branch: string | null } | undefined;
-      const readHeld = () =>
-        (heldRow ??= this.db
-          .prepare("SELECT checkout, commit_sha, git_branch FROM sessions WHERE id = ?")
-          .get(input.sessionId) as typeof heldRow);
+    // Whether the read of Git depends on the folder it stood in: a complete commit id is a claim and read none.
+    const askedGit =
+      headBefore !== undefined ||
+      (commitRead !== undefined && !(commitRead.ok && commitRead.commit.given !== undefined));
+    const written = runImmediateSqlTransaction<
+      { answer: UpdateSessionMetadataResult } | { feedback: KnowledgeFeedbackResult }
+    >(this.db, () => {
+      const holds = heldObservations(this.db, project.id);
+      // Nothing is written from the row read above: a caller waits for this lock while others write, so every value
+      // that is not the request's comes from the row as it is now, and a field the call does not send is not written.
+      const held = this.db
+        .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
+        .get(input.sessionId) as SessionRow | undefined;
+      if (!held) return { answer: { outcome: "not_found" as const, sessionId: input.sessionId } };
+      const current = toSession(held);
+      const normalizedChangedFiles = leavesChangedFiles
+        ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
+        : changedFilesMode === "merge"
+          ? mergeChangedFiles(root, current, incomingChangedFiles, input.changedFilesProvenance, pathResolver)
+          : normalizeChangedFiles(root, incomingChangedFiles, input.changedFilesProvenance, pathResolver);
+      const changedFileChanges = leavesChangedFiles
+        ? current.changedFileChanges
+        : changedFilesMode === "merge"
+          ? mergeChangedFileChanges(root, current, incomingChangedFileChanges, pathResolver)
+          : input.changedFileChanges === undefined
+            ? keepChangesForFiles(current.changedFileChanges, normalizedChangedFiles.files)
+            : incomingChangedFileChanges;
+      const updatedAt = nowIso();
+      let nextCompletedAt = current.completedAt;
+      const requestedCompletedAt = input.completedAtNow ? updatedAt : input.completedAt;
+      const completedAtFromServerClock = input.completedAtNow === true;
+      if (requestedCompletedAt && requestedCompletedAt !== current.completedAt) {
+        const effectiveStartedAt = input.startedAt ?? current.startedAt;
+        if (effectiveStartedAt && effectiveStartedAt > requestedCompletedAt) {
+          timestampWarnings.push(
+            `completedAt ${requestedCompletedAt} is before startedAt ${effectiveStartedAt} and was not applied.`,
+          );
+        } else {
+          nextCompletedAt = requestedCompletedAt;
+        }
+      }
+      let nextStartedAt: string | undefined;
+      if (input.startedAt !== undefined) {
+        if (input.startedAt <= nextCompletedAt) {
+          nextStartedAt = input.startedAt;
+        } else {
+          timestampWarnings.push(startedAfterCompletedWarning(input.startedAt, nextCompletedAt));
+        }
+      }
+      timestampWarnings.push(...segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt));
+      // What Git showed is that of the folder the record named when it was read; a record that names another one now
+      // is stored as if Git could not be read.
+      const movedFolder =
+        askedGit &&
+        folderOfRecord(project.rootPath, held.checkout ?? null, decision.grant?.checkoutRoot ?? null) !== folder;
       let sentCommit: CommitOid | undefined;
       if (input.git?.commitSha !== undefined) {
         // Against the row as it is now: another writer may have stored or replaced this commit since it was first read.
-        sentCommit = heldPrefixOf(readHeld()?.commit_sha ?? null);
+        sentCommit = heldPrefixOf(held.commit_sha);
         if (!sentCommit) {
-          const commit = commitInTransaction(commitRead, input.git.commitSha, holds);
-          if (!commit.ok) {
-            commitRejection = commitRejected(commit.rejection);
-            return undefined;
-          }
+          const complete = commitRead?.ok && commitRead.commit.given !== undefined;
+          const commit = commitInTransaction(
+            movedFolder && !complete ? undefined : commitRead,
+            input.git.commitSha,
+            holds,
+          );
+          if (!commit.ok) return { answer: commitRejected(commit.rejection) };
           sentCommit = commit.commitSha;
         }
       }
@@ -622,16 +628,16 @@ export class SessionRecordService {
               ...(sentCommit === undefined ? {} : { commitSha: sentCommit }),
               ...(input.git?.branch === undefined ? {} : { branch: input.git.branch }),
             };
-      const held = completes || sentGit !== undefined ? readHeld()! : undefined;
-      const heldGit: StoredGit | undefined = held && {
-        commitSha: held.commit_sha,
-        branch: held.git_branch,
-        checkout: held.checkout,
-      };
+      const heldGit: StoredGit | undefined =
+        completes || sentGit !== undefined
+          ? { commitSha: held.commit_sha, branch: held.git_branch, checkout: held.checkout ?? null }
+          : undefined;
       let completion: GitFacts | undefined;
       let nextGit: StoredGit | undefined = heldGit;
       if (completes) {
-        completion = completionFacts(standing, sentGit, completedAtFromServerClock, () => holds(headBefore));
+        completion = completionFacts(standing, sentGit, completedAtFromServerClock, () =>
+          movedFolder ? undefined : holds(headBefore),
+        );
         nextGit = storedGitOf(completion);
       } else if (heldGit) {
         nextGit = nextGitFacts(heldGit, sentGit);
@@ -642,22 +648,29 @@ export class SessionRecordService {
         (nextGit.commitSha !== heldGit.commitSha ||
           nextGit.branch !== heldGit.branch ||
           nextGit.checkout !== heldGit.checkout);
-      this.db
-        .prepare(
-          `UPDATE sessions
+      if (!leavesChangedFiles) {
+        const changedFilesConfirmed =
+          normalizedChangedFiles.files.length > 0 ||
+          changedFilesMode !== "merge" ||
+          (input.changedFileChanges?.length ?? 0) > 0 ||
+          isChangedFilesMetadataConfirmed(held.changed_files_json, held.changed_files_confirmed);
+        this.db
+          .prepare(
+            `UPDATE sessions
            SET changed_files_json = @changedFiles,
                changed_files_confirmed = @changedFilesConfirmed,
                changed_files_provenance_json = @changedFilesProvenance,
                changed_file_changes_json = @changedFileChanges
            WHERE id = @id`,
-        )
-        .run({
-          id: input.sessionId,
-          changedFiles: JSON.stringify(normalizedChangedFiles.files),
-          changedFilesConfirmed: changedFilesConfirmed ? 1 : 0,
-          changedFilesProvenance: JSON.stringify(normalizedChangedFiles.provenance),
-          changedFileChanges: JSON.stringify(changedFileChanges),
-        });
+          )
+          .run({
+            id: input.sessionId,
+            changedFiles: JSON.stringify(normalizedChangedFiles.files),
+            changedFilesConfirmed: changedFilesConfirmed ? 1 : 0,
+            changedFilesProvenance: JSON.stringify(normalizedChangedFiles.provenance),
+            changedFileChanges: JSON.stringify(changedFileChanges),
+          });
+      }
       if (gitChanged && nextGit) {
         this.db
           .prepare("UPDATE sessions SET commit_sha = ?, git_branch = ?, checkout = ? WHERE id = ?")
@@ -737,10 +750,10 @@ export class SessionRecordService {
         gitChanged;
       this.touchSession(input.sessionId, updatedAt, { content: contentChanged });
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
-      return feedback;
+      return { feedback };
     });
-    if (!written) return commitRejection!;
-    const knowledgeFeedback = written;
+    if ("answer" in written) return written.answer;
+    const knowledgeFeedback = written.feedback;
 
     const session = this.dependencies.getSessionById(input.sessionId);
     if (!session) {

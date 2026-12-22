@@ -246,6 +246,38 @@ describe("one project, followed into two linked worktrees", () => {
     }
   });
 
+  it("a setting turned off before a decision is reviewed leaves it as it was", async () => {
+    const { top, wtA, store, db, project } = await world();
+    store.finalizeSession({
+      projectRoot: top,
+      idempotencyKey: "decided",
+      title: "Decided",
+      summary: "Done.",
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: [{ text: "Keep one ladder.", origin: "agent_autonomous" }],
+        verification: [],
+        nextSteps: [],
+      },
+      changedFiles: [],
+      verification: { status: "passed" },
+    });
+    const decision = db.prepare("SELECT id FROM session_decisions").get() as { id: string };
+    const status = () => db.prepare("SELECT review_status AS status FROM session_decisions").get();
+    const policy = (store as unknown as { policyGate: { check(folder: string): Any } }).policyGate;
+    const check = policy.check.bind(policy);
+    vi.spyOn(policy, "check").mockImplementation((folder: string) => {
+      const answer = check(folder);
+      if (answer.member) db.prepare("UPDATE projects SET follow_worktrees = 0 WHERE id = ?").run(project);
+      return answer;
+    });
+    expect(
+      store.reviewSessionDecision({ decisionId: decision.id, projectRoot: wtA, reviewStatus: "confirmed" }),
+    ).toMatchObject({ outcome: "skipped", reason: expect.stringContaining("settings changed") });
+    expect(status()).toEqual({ status: "pending" });
+  });
+
   it("a project with a Git source never follows, whatever its row says", async () => {
     const { top, wtA, worktree, db, add, project, store } = await world({ follow: false });
     const other = await add("Sub", worktree("wt-c"), true);

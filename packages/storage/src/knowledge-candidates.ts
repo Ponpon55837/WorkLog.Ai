@@ -658,58 +658,9 @@ export class KnowledgeCandidateService {
     return { ...listed, total: page.total!, openRequests, backlog };
   }
 
+  /** The status read and the writes it allows are one transaction: a candidate is decided once. */
   public decide(input: DecideKnowledgeCandidateInput): DecideKnowledgeCandidateResult {
-    const candidate = this.getCandidate(input.candidateId);
-    if (!candidate) {
-      return { outcome: "not_found", candidateId: input.candidateId };
-    }
-    const decision = this.dependencies.checkProjectById(candidate.projectId);
-    if (!decision.allowed || !decision.project) {
-      return skipped(decision);
-    }
-    if (candidate.status !== "proposed") {
-      return { outcome: "already_decided", candidate };
-    }
-    const decidedAt = nowIso();
-    if (input.decision === "reject") {
-      runImmediateTransaction(this.db, () =>
-        this.db
-          .prepare(
-            "UPDATE knowledge_candidates SET status = 'rejected', decided_at = ?, reviewed_by = 'user' WHERE id = ?",
-          )
-          .run(decidedAt, candidate.id),
-      );
-      return { outcome: "knowledge_candidate_decided", candidate: this.getCandidate(candidate.id)! };
-    }
-    const edits = input.edits ?? {};
-    const recorded = this.dependencies.recordKnowledge({
-      projectRoot: decision.project.rootPath,
-      idempotencyKey: `knowledge-candidate-${candidate.id}`,
-      kind: edits.kind ?? candidate.kind,
-      title: edits.title?.trim() || candidate.title,
-      body: edits.body?.trim() || candidate.body,
-      ...(candidate.sessionId ? { sessionId: candidate.sessionId } : {}),
-      tags: edits.tags ?? candidate.tags,
-      references: edits.references ?? candidate.references,
-      appliesTo: edits.appliesTo ?? candidate.appliesTo,
-    });
-    if (recorded.outcome !== "knowledge_recorded") {
-      return recorded.outcome === "skipped"
-        ? refusal(recorded, { projectRoot: recorded.projectRoot })
-        : { outcome: "not_found", candidateId: candidate.id };
-    }
-    runImmediateTransaction(this.db, () =>
-      this.db
-        .prepare(
-          "UPDATE knowledge_candidates SET status = 'accepted', decided_at = ?, knowledge_id = ?, reviewed_by = 'user' WHERE id = ?",
-        )
-        .run(decidedAt, recorded.knowledge.id, candidate.id),
-    );
-    return {
-      outcome: "knowledge_candidate_decided",
-      candidate: this.getCandidate(candidate.id)!,
-      knowledge: recorded.knowledge,
-    };
+    return runImmediateTransaction(this.db, () => this.decideInTransaction(input));
   }
 
   public openRequests(projectId?: string, limit = 5): KnowledgeCandidateRequest[] {
@@ -740,6 +691,56 @@ export class KnowledgeCandidateService {
       return undefined;
     }
     return counts.highValueSessions < CONTEXT_BACKLOG_MIN_HIGH_VALUE ? undefined : { projectId, ...counts };
+  }
+
+  private decideInTransaction(input: DecideKnowledgeCandidateInput): DecideKnowledgeCandidateResult {
+    const candidate = this.getCandidate(input.candidateId);
+    if (!candidate) {
+      return { outcome: "not_found", candidateId: input.candidateId };
+    }
+    const decision = this.dependencies.checkProjectById(candidate.projectId);
+    if (!decision.allowed || !decision.project) {
+      return skipped(decision);
+    }
+    if (candidate.status !== "proposed") {
+      return { outcome: "already_decided", candidate };
+    }
+    const decidedAt = nowIso();
+    if (input.decision === "reject") {
+      this.db
+        .prepare(
+          "UPDATE knowledge_candidates SET status = 'rejected', decided_at = ?, reviewed_by = 'user' WHERE id = ?",
+        )
+        .run(decidedAt, candidate.id);
+      return { outcome: "knowledge_candidate_decided", candidate: this.getCandidate(candidate.id)! };
+    }
+    const edits = input.edits ?? {};
+    const recorded = this.dependencies.recordKnowledge({
+      projectRoot: decision.project.rootPath,
+      idempotencyKey: `knowledge-candidate-${candidate.id}`,
+      kind: edits.kind ?? candidate.kind,
+      title: edits.title?.trim() || candidate.title,
+      body: edits.body?.trim() || candidate.body,
+      ...(candidate.sessionId ? { sessionId: candidate.sessionId } : {}),
+      tags: edits.tags ?? candidate.tags,
+      references: edits.references ?? candidate.references,
+      appliesTo: edits.appliesTo ?? candidate.appliesTo,
+    });
+    if (recorded.outcome !== "knowledge_recorded") {
+      return recorded.outcome === "skipped"
+        ? refusal(recorded, { projectRoot: recorded.projectRoot })
+        : { outcome: "not_found", candidateId: candidate.id };
+    }
+    this.db
+      .prepare(
+        "UPDATE knowledge_candidates SET status = 'accepted', decided_at = ?, knowledge_id = ?, reviewed_by = 'user' WHERE id = ?",
+      )
+      .run(decidedAt, recorded.knowledge.id, candidate.id);
+    return {
+      outcome: "knowledge_candidate_decided",
+      candidate: this.getCandidate(candidate.id)!,
+      knowledge: recorded.knowledge,
+    };
   }
 
   private replaySubmission(
