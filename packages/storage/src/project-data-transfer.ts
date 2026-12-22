@@ -290,8 +290,14 @@ const MISSING_SUMMARY_REASON = "報告呈現的原始版本不在匯入檔中。
 const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加回。";
 const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
 const UNPROVABLE_VOID_ORDER_REASON = "無法判斷作廢與還原的先後，保留本機狀態。";
-const AGENT_REVIEW_OPEN_STATUSES: readonly string[] = ["pending", "processing", "failed"];
-const BACKFILL_OPEN_STATUSES: readonly string[] = ["pending", "processing"];
+const UNIQUE_TAKEN_REASON = "唯一識別值已被另一筆資料使用。";
+const DUPLICATE_IN_FILE_REASON = "匯入檔內有重複的唯一識別值。";
+/** The statuses that keep a request open; a scope (a project, or none) holds one open request of each table. */
+const OPEN_REQUEST_STATUSES: Partial<Record<ProjectDataTable, readonly string[]>> = {
+  outstanding_cleanup_requests: ["pending", "awaiting_review"],
+  agent_review_requests: ["pending", "processing", "failed"],
+  metadata_backfill_requests: ["pending", "processing"],
+};
 
 function firstIssueMessage(issues: Parameters<typeof validationIssueMessage>[0][]): string {
   return validationIssueMessage(issues[0]) ?? "欄位驗證失敗。";
@@ -875,22 +881,9 @@ function uniqueIndexKey(fields: readonly string[], row: ProjectDataRow): string 
 }
 
 function plannedUniqueKeysForRow(table: ProjectDataTable, row: ProjectDataRow): string[] {
-  const keys = (UNIQUE_FIELDS[table] ?? [])
+  return (UNIQUE_FIELDS[table] ?? [])
     .map((fields) => uniqueIndexKey(fields, row))
     .filter((key): key is string => key !== undefined);
-  if (table === "outstanding_cleanup_requests" && (row.status === "pending" || row.status === "awaiting_review")) {
-    const activeProjectKey = uniqueIndexKey(["project_id"], row);
-    if (activeProjectKey) keys.push(activeProjectKey);
-  }
-  if (table === "agent_review_requests" && AGENT_REVIEW_OPEN_STATUSES.includes(String(row.status))) {
-    const openProjectKey = uniqueIndexKey(["project_id"], row);
-    if (openProjectKey) keys.push(openProjectKey);
-  }
-  // A request of no project is one scope of its own, which a key built from the columns would leave out.
-  if (table === "metadata_backfill_requests" && BACKFILL_OPEN_STATUSES.includes(String(row.status))) {
-    keys.push(JSON.stringify(["metadata_backfill_scope", row.project_id ?? ""]));
-  }
-  return keys;
 }
 
 function normalizeUnorderedJson(value: ProjectDataValue | undefined): ProjectDataValue | undefined {
@@ -1035,42 +1028,62 @@ function existingUniqueRow(
       return found;
     }
   }
-  if (
-    table === "outstanding_cleanup_requests" &&
-    (row.status === "pending" || row.status === "awaiting_review") &&
-    typeof row.project_id === "string"
-  ) {
-    const columns = projectDataExportTableColumns[table].join(", ");
-    const found = cachedStatement(
-      db,
-      `SELECT ${columns} FROM outstanding_cleanup_requests
-         WHERE project_id = ? AND status IN ('pending', 'awaiting_review')`,
-    ).get(row.project_id) as ProjectDataRow | undefined;
-    if (found && String(found.id) !== exceptId) return found;
-  }
-  if (
-    table === "agent_review_requests" &&
-    AGENT_REVIEW_OPEN_STATUSES.includes(String(row.status)) &&
-    typeof row.project_id === "string"
-  ) {
-    const columns = projectDataExportTableColumns[table].join(", ");
-    const found = cachedStatement(
-      db,
-      `SELECT ${columns} FROM agent_review_requests
-         WHERE project_id = ? AND status IN ('pending', 'processing', 'failed')`,
-    ).get(row.project_id) as ProjectDataRow | undefined;
-    if (found && String(found.id) !== exceptId) return found;
-  }
-  if (table === "metadata_backfill_requests" && BACKFILL_OPEN_STATUSES.includes(String(row.status))) {
-    const columns = projectDataExportTableColumns[table].join(", ");
-    const found = cachedStatement(
-      db,
-      `SELECT ${columns} FROM metadata_backfill_requests
-         WHERE COALESCE(project_id, '') = ? AND status IN ('pending', 'processing')`,
-    ).get(String(row.project_id ?? "")) as ProjectDataRow | undefined;
-    if (found && String(found.id) !== exceptId) return found;
-  }
   return undefined;
+}
+
+function openScope(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
+  return row && OPEN_REQUEST_STATUSES[table]?.includes(String(row.status)) ? String(row.project_id ?? "") : undefined;
+}
+
+/** The open requests of each scope as the plan leaves them: the stored ones, then every planned write applied. */
+class OpenRequests {
+  /** Per table and scope, the ids that hold it and whether the file put them there. */
+  private readonly held = new Map<string, Map<string, boolean>>();
+
+  constructor(db: DatabaseSync) {
+    for (const [table, statuses] of Object.entries(OPEN_REQUEST_STATUSES) as Array<[ProjectDataTable, string[]]>) {
+      // Literal statuses, as the partial unique indexes spell them: a bound list could not use those indexes.
+      const open = db
+        .prepare(`SELECT id, project_id, status FROM ${table} WHERE status IN ('${statuses.join("', '")}')`)
+        .all() as ProjectDataRow[];
+      for (const row of open) this.take(table, row, false);
+    }
+  }
+
+  /** Why the write cannot open its request: another one holds the scope. One already open there keeps its place. */
+  conflict(table: ProjectDataTable, current: ProjectDataRow | undefined, row: ProjectDataRow): string | undefined {
+    const scope = openScope(table, row);
+    if (scope === undefined || scope === openScope(table, current)) return undefined;
+    const holders = [...(this.held.get(`${table} ${scope}`)?.values() ?? [])];
+    if (holders.length === 0) return undefined;
+    return holders.every((fromFile) => fromFile) ? DUPLICATE_IN_FILE_REASON : UNIQUE_TAKEN_REASON;
+  }
+
+  write(table: ProjectDataTable, current: ProjectDataRow | undefined, row: ProjectDataRow): void {
+    const before = openScope(table, current);
+    if (before !== undefined && before === openScope(table, row)) return;
+    if (before !== undefined) this.held.get(`${table} ${before}`)?.delete(String(row.id));
+    this.take(table, row, true);
+  }
+
+  private take(table: ProjectDataTable, row: ProjectDataRow, fromFile: boolean): void {
+    const scope = openScope(table, row);
+    if (scope === undefined) return;
+    const key = `${table} ${scope}`;
+    const holders = this.held.get(key) ?? new Map<string, boolean>();
+    this.held.set(key, holders.set(String(row.id), fromFile));
+  }
+}
+
+/** Rows that leave a scope come before those that take one, and stored requests before new ones, in the write order too. */
+function orderOpenRequests(
+  table: ProjectDataTable,
+  rows: ProjectDataRow[],
+  stored: ReadonlyMap<string, ProjectDataRow>,
+): ProjectDataRow[] {
+  if (!OPEN_REQUEST_STATUSES[table]) return rows;
+  const place = (row: ProjectDataRow) => (openScope(table, row) === undefined ? 0 : stored.has(String(row.id)) ? 1 : 2);
+  return [0, 1, 2].flatMap((turn) => rows.filter((row) => place(row) === turn));
 }
 
 function countPlan(plan: TransferPlan): Record<PlannedRow["disposition"], ProjectDataCounts> {
@@ -2199,7 +2212,8 @@ function planExistingRow(
   strategy: ProjectDataImportStrategy,
   addPlan: AddPlan,
   importedSessionCompletedAt: ReadonlyMap<string, string>,
-  onConventionWithdrawn: (projectId: string) => void,
+  onConventionWithdrawn: (id: string, projectId: string) => void,
+  openRequests: OpenRequests,
   releasedIds: ReadonlySet<string> = NO_IDS,
   followsSession = false,
   importedPageVersions: ReadonlyMap<string, readonly ProjectDataRow[]> = new Map(),
@@ -2280,15 +2294,18 @@ function planExistingRow(
       addPlan(table, row, "conflict", "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。", "dependency");
       return;
     }
-    if (existingUniqueRow(db, table, row, String(row.id), releasedIds)) {
-      addPlan(table, row, "conflict", "唯一識別值已被另一筆資料使用。", "unique");
+    const taken = existingUniqueRow(db, table, row, String(row.id), releasedIds)
+      ? UNIQUE_TAKEN_REASON
+      : openRequests.conflict(table, current, row);
+    if (taken) {
+      addPlan(table, row, "conflict", taken, "unique");
       return;
     }
     for (const field of keptLocalFields(table)) {
       row[field] = projectDataColumnValue(table, current, field) ?? null;
     }
     if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
-      onConventionWithdrawn(String(current.project_id));
+      onConventionWithdrawn(String(row.id), String(current.project_id));
     }
     addPlan(table, row, "update");
     return;
@@ -2461,6 +2478,24 @@ function makePlan(
   const plannedUniqueKeys = Object.fromEntries(
     PROJECT_DATA_TABLES.map((table) => [table, new Set<string>()]),
   ) as Record<ProjectDataTable, Set<string>>;
+  const existingIds = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, getRows(db, table)])) as Record<
+    ProjectDataTable,
+    Set<string>
+  >;
+  const existingRowsById = Object.fromEntries(
+    PROJECT_DATA_TABLES.map((table) => [
+      table,
+      new Map(
+        rowsByIds(
+          db,
+          table,
+          "id",
+          selectedBundle.tables[table].map((row) => String(row.id)),
+        ).map((row) => [String(row.id), row]),
+      ),
+    ]),
+  ) as Record<ProjectDataTable, Map<string, ProjectDataRow>>;
+  const openRequests = new OpenRequests(db);
   const conflicts: ProjectDataImportConflict[] = [];
   const conflictGroups = new Map<string, ProjectDataImportConflictGroup>();
   let conflictDetailsTruncated = false;
@@ -2497,29 +2532,15 @@ function makePlan(
         conflictGroups.set(groupKey, { category, table, reason: message, count: 1, sampleIds: [id] });
       }
     } else {
+      if (disposition === "add" || disposition === "update") {
+        openRequests.write(table, existingRowsById[table].get(String(row.id)), row);
+      }
       for (const key of plannedUniqueKeysForRow(table, row)) {
         plannedUniqueKeys[table].add(key);
       }
     }
   };
 
-  const existingIds = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, getRows(db, table)])) as Record<
-    ProjectDataTable,
-    Set<string>
-  >;
-  const existingRowsById = Object.fromEntries(
-    PROJECT_DATA_TABLES.map((table) => [
-      table,
-      new Map(
-        rowsByIds(
-          db,
-          table,
-          "id",
-          selectedBundle.tables[table].map((row) => String(row.id)),
-        ).map((row) => [String(row.id), row]),
-      ),
-    ]),
-  ) as Record<ProjectDataTable, Map<string, ProjectDataRow>>;
   const selectedIds = Object.fromEntries(
     PROJECT_DATA_TABLES.map((table) => [table, new Set(selectedBundle.tables[table].map((row) => String(row.id)))]),
   ) as Record<ProjectDataTable, Set<string>>;
@@ -2833,7 +2854,9 @@ function makePlan(
       );
     }
     const sourceRows =
-      table === "knowledge" ? orderKnowledgeRows(selectedBundle.tables.knowledge) : selectedBundle.tables[table];
+      table === "knowledge"
+        ? orderKnowledgeRows(selectedBundle.tables.knowledge)
+        : orderOpenRequests(table, selectedBundle.tables[table], existingRowsById[table]);
     for (const sourceRow of sourceRows) {
       const row = { ...sourceRow };
       const dependencyError = issueOf(table, row);
@@ -2894,11 +2917,12 @@ function makePlan(
             addPlan(rowTable, plannedRow, moved && disposition === "skip" ? "update" : disposition, reason, category);
           },
           importedSessionCompletedAt,
-          (projectId) => {
+          (_id, projectId) => {
             conventionsWithdrawn += 1;
             const taken = conventionCounts.get(projectId) ?? 0;
             if (taken > 0) conventionCounts.set(projectId, taken - 1);
           },
+          openRequests,
           decisionSets.releasedLocalIds,
           (table === "session_decisions" && decisionSets.followUpdateIds.has(id)) || linkTie === "update",
           importedPageVersions,
@@ -2911,13 +2935,15 @@ function makePlan(
         if (table === "session_links" && unique.relation === hydrateRow(row).relation) {
           addPlan(table, row, "skip");
         } else {
-          addPlan(table, row, "conflict", "唯一識別值已被另一筆資料使用。", "unique");
+          addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
         }
         continue;
       }
-      const hasPlannedUnique = plannedUniqueKeysForRow(table, row).some((key) => plannedUniqueKeys[table].has(key));
-      if (hasPlannedUnique) {
-        addPlan(table, row, "conflict", "匯入檔內有重複的唯一識別值。", "unique");
+      const taken = plannedUniqueKeysForRow(table, row).some((key) => plannedUniqueKeys[table].has(key))
+        ? DUPLICATE_IN_FILE_REASON
+        : openRequests.conflict(table, undefined, row);
+      if (taken) {
+        addPlan(table, row, "conflict", taken, "unique");
         continue;
       }
       existingIds[table].add(id);
