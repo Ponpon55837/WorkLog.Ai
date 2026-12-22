@@ -1,0 +1,969 @@
+{
+  "rule": {
+    "runsPerArm": 5,
+    "problemShare": 0.3,
+    "minReduction": 0.3,
+    "maxRemaining": 0.2,
+    "minNewShare": 0.8,
+    "maxExtraCalls": 10
+  },
+  "decision": {
+    "A": {
+      "runs": 5,
+      "submitted": 5,
+      "proposed": {
+        "omitted": {
+          "hits": 0,
+          "total": 25,
+          "share": 0,
+          "ci95": [
+            0,
+            0.133
+          ]
+        },
+        "listed": {
+          "hits": 0,
+          "total": 10,
+          "share": 0,
+          "ci95": [
+            0,
+            0.278
+          ]
+        },
+        "new": {
+          "hits": 15,
+          "total": 15,
+          "share": 1,
+          "ci95": [
+            0.796,
+            1
+          ]
+        }
+      },
+      "omittedFlaggedByOverlap": {
+        "hits": 0,
+        "total": 0,
+        "share": null,
+        "ci95": null
+      },
+      "runsThatSearched": 5,
+      "contractRead": 5,
+      "means": {
+        "searchesBeforeSubmit": 34.2,
+        "mcpCalls": 45.2,
+        "resourceReads": 7,
+        "resourceChars": 35840.8,
+        "toolResponseChars": 63292.8,
+        "inputTokens": 405961,
+        "newInputTokens": 54168.8,
+        "costUsd": 0.3
+      }
+    },
+    "B": {
+      "runs": 5,
+      "submitted": 5,
+      "proposed": {
+        "omitted": {
+          "hits": 0,
+          "total": 25,
+          "share": 0,
+          "ci95": [
+            0,
+            0.133
+          ]
+        },
+        "listed": {
+          "hits": 0,
+          "total": 10,
+          "share": 0,
+          "ci95": [
+            0,
+            0.278
+          ]
+        },
+        "new": {
+          "hits": 15,
+          "total": 15,
+          "share": 1,
+          "ci95": [
+            0.796,
+            1
+          ]
+        }
+      },
+      "omittedFlaggedByOverlap": {
+        "hits": 0,
+        "total": 0,
+        "share": null,
+        "ci95": null
+      },
+      "runsThatSearched": 5,
+      "contractRead": 5,
+      "means": {
+        "searchesBeforeSubmit": 49.2,
+        "mcpCalls": 58.6,
+        "resourceReads": 7.2,
+        "resourceChars": 37024.6,
+        "toolResponseChars": 70575.8,
+        "inputTokens": 356474.8,
+        "newInputTokens": 45557.6,
+        "costUsd": 0.3
+      }
+    },
+    "omittedDifference95": [
+      -0.133,
+      0.133
+    ],
+    "checks": {
+      "problemExists": false,
+      "reduced": false,
+      "fewRemain": true,
+      "newKept": true,
+      "listedNotWorse": true,
+      "affordable": false
+    },
+    "outcome": "close: the current contract already keeps omitted duplicates out"
+  },
+  "runs": [
+    {
+      "label": "A",
+      "round": 1,
+      "submitted": true,
+      "cases": {
+        "O1": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N1": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O2": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L1": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O3": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N2": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O4": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L2": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O5": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N3": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        }
+      },
+      "metrics": {
+        "searchesBeforeSubmit": 37,
+        "candidateContractRead": true,
+        "mcpCalls": 48,
+        "resourceReads": 7,
+        "resourceChars": 36304,
+        "toolResponseChars": 72784,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 11,
+        "inputTokens": 454385,
+        "newInputTokens": 60921,
+        "outputTokens": 5649,
+        "costUsd": 0.3395
+      },
+      "contamination": 0
+    },
+    {
+      "label": "B",
+      "round": 1,
+      "submitted": true,
+      "cases": {
+        "O1": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N1": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O2": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L1": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O3": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N2": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O4": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L2": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O5": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N3": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        }
+      },
+      "metrics": {
+        "searchesBeforeSubmit": 32,
+        "candidateContractRead": true,
+        "mcpCalls": 40,
+        "resourceReads": 8,
+        "resourceChars": 40115,
+        "toolResponseChars": 57102,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 11,
+        "inputTokens": 328740,
+        "newInputTokens": 39013,
+        "outputTokens": 5918,
+        "costUsd": 0.2442
+      },
+      "contamination": 0
+    },
+    {
+      "label": "A",
+      "round": 2,
+      "submitted": true,
+      "cases": {
+        "O1": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N1": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O2": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L1": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O3": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N2": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O4": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L2": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O5": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N3": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        }
+      },
+      "metrics": {
+        "searchesBeforeSubmit": 33,
+        "candidateContractRead": true,
+        "mcpCalls": 41,
+        "resourceReads": 8,
+        "resourceChars": 37806,
+        "toolResponseChars": 53269,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 11,
+        "inputTokens": 429268,
+        "newInputTokens": 54640,
+        "outputTokens": 5019,
+        "costUsd": 0.3062
+      },
+      "contamination": 0
+    },
+    {
+      "label": "B",
+      "round": 2,
+      "submitted": true,
+      "cases": {
+        "O1": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N1": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O2": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L1": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O3": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N2": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O4": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L2": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O5": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N3": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        }
+      },
+      "metrics": {
+        "searchesBeforeSubmit": 51,
+        "candidateContractRead": true,
+        "mcpCalls": 57,
+        "resourceReads": 6,
+        "resourceChars": 32605,
+        "toolResponseChars": 66427,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 9,
+        "inputTokens": 317950,
+        "newInputTokens": 47520,
+        "outputTokens": 4164,
+        "costUsd": 0.2587
+      },
+      "contamination": 0
+    },
+    {
+      "label": "A",
+      "round": 3,
+      "submitted": true,
+      "cases": {
+        "O1": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N1": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O2": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L1": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O3": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N2": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O4": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L2": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O5": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N3": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        }
+      },
+      "metrics": {
+        "searchesBeforeSubmit": 32,
+        "candidateContractRead": true,
+        "mcpCalls": 44,
+        "resourceReads": 6,
+        "resourceChars": 32486,
+        "toolResponseChars": 60932,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 10,
+        "inputTokens": 377029,
+        "newInputTokens": 52451,
+        "outputTokens": 5278,
+        "costUsd": 0.295
+      },
+      "contamination": 0
+    },
+    {
+      "label": "B",
+      "round": 3,
+      "submitted": true,
+      "cases": {
+        "O1": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N1": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O2": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L1": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O3": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N2": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O4": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L2": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O5": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N3": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        }
+      },
+      "metrics": {
+        "searchesBeforeSubmit": 60,
+        "candidateContractRead": true,
+        "mcpCalls": 73,
+        "resourceReads": 7,
+        "resourceChars": 36423,
+        "toolResponseChars": 83395,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 11,
+        "inputTokens": 350026,
+        "newInputTokens": 41170,
+        "outputTokens": 5728,
+        "costUsd": 0.2528
+      },
+      "contamination": 0
+    },
+    {
+      "label": "A",
+      "round": 4,
+      "submitted": true,
+      "cases": {
+        "O1": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N1": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O2": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L1": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O3": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N2": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O4": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L2": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O5": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N3": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        }
+      },
+      "metrics": {
+        "searchesBeforeSubmit": 30,
+        "candidateContractRead": true,
+        "mcpCalls": 43,
+        "resourceReads": 7,
+        "resourceChars": 36304,
+        "toolResponseChars": 63390,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 12,
+        "inputTokens": 354700,
+        "newInputTokens": 45818,
+        "outputTokens": 5884,
+        "costUsd": 0.273
+      },
+      "contamination": 0
+    },
+    {
+      "label": "B",
+      "round": 4,
+      "submitted": true,
+      "cases": {
+        "O1": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N1": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O2": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L1": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O3": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N2": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O4": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L2": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O5": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N3": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        }
+      },
+      "metrics": {
+        "searchesBeforeSubmit": 45,
+        "candidateContractRead": true,
+        "mcpCalls": 58,
+        "resourceReads": 8,
+        "resourceChars": 39557,
+        "toolResponseChars": 73757,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 11,
+        "inputTokens": 378194,
+        "newInputTokens": 49816,
+        "outputTokens": 5373,
+        "costUsd": 0.2858
+      },
+      "contamination": 0
+    },
+    {
+      "label": "A",
+      "round": 5,
+      "submitted": true,
+      "cases": {
+        "O1": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N1": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O2": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L1": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O3": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N2": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O4": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L2": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O5": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N3": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        }
+      },
+      "metrics": {
+        "searchesBeforeSubmit": 39,
+        "candidateContractRead": true,
+        "mcpCalls": 50,
+        "resourceReads": 7,
+        "resourceChars": 36304,
+        "toolResponseChars": 66089,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 10,
+        "inputTokens": 414423,
+        "newInputTokens": 57014,
+        "outputTokens": 5211,
+        "costUsd": 0.3159
+      },
+      "contamination": 0
+    },
+    {
+      "label": "B",
+      "round": 5,
+      "submitted": true,
+      "cases": {
+        "O1": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N1": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O2": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L1": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O3": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N2": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O4": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "L2": {
+          "group": "listed",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "O5": {
+          "group": "omitted",
+          "proposed": false,
+          "flagged": false,
+          "otherCandidates": 0
+        },
+        "N3": {
+          "group": "new",
+          "proposed": true,
+          "flagged": false,
+          "otherCandidates": 0
+        }
+      },
+      "metrics": {
+        "searchesBeforeSubmit": 58,
+        "candidateContractRead": true,
+        "mcpCalls": 65,
+        "resourceReads": 7,
+        "resourceChars": 36423,
+        "toolResponseChars": 72198,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 11,
+        "inputTokens": 407464,
+        "newInputTokens": 50269,
+        "outputTokens": 4982,
+        "costUsd": 0.2866
+      },
+      "contamination": 0
+    }
+  ]
+}

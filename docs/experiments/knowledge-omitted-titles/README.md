@@ -10,6 +10,8 @@
 | `b-arm-551.patch` | B 臂：候選合約多一句 |
 | `proposed-storage-tests.ts` | 第 2 步的測試提案，放進 `tests/storage/knowledge-omitted-titles.test.ts` |
 
+結果：現行合約 0/25 重複提出，不加那一句。見 [`2026-12-knowledge-omitted-titles-ab.md`](../../decisions/2026-12-knowledge-omitted-titles-ab.md)，逐次數字在 `results.json`。
+
 ## 前提核對
 
 - 上限沒變：有效 300、已封存 100、已駁回 50、待審 30 筆，整段 12,000 字元，先刪有效標題。
