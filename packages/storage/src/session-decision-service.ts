@@ -144,30 +144,25 @@ const verdictFirst = rankBy<DecisionRow>((row) => !row.verdict);
 /**
  * Which row each decision of a written list was, if any. Rows are sought in the lexicographic order (retired, not the
  * exact words): live exact, live normalised, retired exact, retired normalised, because a retired row's verdict is
- * history and must not take the place of the row the field holds. Exact words are paired in the order of `position`,
- * the k-th with the k-th (`pairSameWords`); the rank decides only which rows a shorter list keeps.
+ * history and must not take the place of the row the field holds. Each tier pairs in the order of `position`, the k-th
+ * with the k-th of the same key (`pairSameWords`); the rank decides only which rows a shorter list keeps.
  */
 function pairDecisions(texts: readonly string[], existing: readonly DecisionRow[]): Array<DecisionRow | undefined> {
   const matched: Array<DecisionRow | undefined> = texts.map(() => undefined);
   const used = new Set<string>();
-  const take = (index: number, row: DecisionRow) => {
-    matched[index] = row;
-    used.add(row.id);
-  };
-  const unpaired = () => texts.flatMap((_text, index) => (matched[index] ? [] : [index]));
   for (const retired of [false, true]) {
-    const rows = existing.filter((row) => (row.retired_at !== null) === retired);
-    const open = unpaired();
-    pairSameWords(
-      open.map((index) => texts[index]!),
-      rows,
-      verdictFirst,
-    ).forEach((row, k) => row && take(open[k]!, row));
-    const candidates = [...rows].sort((left, right) => verdictFirst(left, right) || left.position - right.position);
-    for (const index of unpaired()) {
-      const normalized = normalizeDecisionText(texts[index]!);
-      const found = candidates.find((row) => !used.has(row.id) && normalizeDecisionText(row.text) === normalized);
-      if (found) take(index, found);
+    for (const keyOf of [(text: string) => text, normalizeDecisionText]) {
+      const open = texts.flatMap((_text, index) => (matched[index] ? [] : [index]));
+      const rows = existing.filter((row) => (row.retired_at !== null) === retired && !used.has(row.id));
+      pairSameWords(
+        open.map((index) => keyOf(texts[index]!)),
+        rows.map((row) => ({ ...row, text: keyOf(row.text) })),
+        verdictFirst,
+      ).forEach((row, k) => {
+        if (!row) return;
+        matched[open[k]!] = row;
+        used.add(row.id);
+      });
     }
   }
   return matched;

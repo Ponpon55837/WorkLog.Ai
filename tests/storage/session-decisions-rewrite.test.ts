@@ -214,6 +214,20 @@ describe("a rewrite of the Session summary keeps every review verdict", () => {
     ]);
   });
 
+  it("pairs decisions that differ only in spacing or a full stop in the order of position, k-th with k-th", () => {
+    const m = machine("same-after-normalising");
+    const sessionId = finalize(m, "normalised", ["Same words", "Same words."]);
+    const [plain, stopped] = rows(m, sessionId);
+    review(m, stopped!.id, "confirmed");
+
+    rewrite(m, sessionId, "respace", ["Same  words", "Same  words"]);
+
+    expect(rows(m, sessionId).map((row) => [row.id, row.position, row.review_status])).toEqual([
+      [plain!.id, 0, "pending"],
+      [stopped!.id, 1, "confirmed"],
+    ]);
+  });
+
   it("brings a retired decision back with its verdict when its text returns", () => {
     const m = machine();
     const sessionId = finalize(m, "return", ["Comes back.", "Stays."]);
