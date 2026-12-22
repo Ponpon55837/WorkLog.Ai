@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import {
@@ -8,8 +9,10 @@ import {
   compileAppliesTo,
   createAppliesToBudget,
   matchesAppliesTo,
+  setAppliesToBudgetProbe,
   setAppliesToWorkCounter,
 } from "../../packages/storage/src/applies-to-match.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
 
 const ORDINARY_PATTERNS = [
@@ -260,7 +263,7 @@ describe("appliesTo glob matching", () => {
     }
   });
 
-  it("keeps file history and relaxed Knowledge search fast when stored appliesTo is star-heavy", () => {
+  it("keeps file history and relaxed Knowledge search linear in the path when stored appliesTo is star-heavy", () => {
     const root = mkdtempSync(join(tmpdir(), "wi-glob-"));
     const store = new WorkIntelligenceStore(":memory:");
     cleanups.push(
@@ -279,14 +282,46 @@ describe("appliesTo glob matching", () => {
         appliesTo: [ADVERSARIAL_PATTERN],
       }).outcome,
     ).toBe("knowledge_recorded");
-    const longPath = `src/${"a".repeat(480)}.ts`;
-    const started = performance.now();
-    expect(store.getFileHistory({ projectRoot: root, paths: [longPath] })).toMatchObject({
-      outcome: "file_history",
-      knowledge: [],
-    });
-    store.searchKnowledgeForAgent({ projectRoot: root, q: `${longPath} zzyzx` });
-    expect(performance.now() - started).toBeLessThan(1_000);
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const read = (path: string) => {
+      const budgets: ReturnType<typeof createAppliesToBudget>[] = [];
+      const counter = { examined: 0 };
+      setAppliesToBudgetProbe(budgets);
+      setAppliesToWorkCounter(counter);
+      try {
+        const { value, totals } = withReadProbe(db, () => {
+          const history = store.getFileHistory({ projectRoot: root, paths: [path] });
+          store.searchKnowledgeForAgent({ projectRoot: root, q: `${path} zzyzx` });
+          return history;
+        });
+        return {
+          knowledge: value.outcome === "file_history" ? value.knowledge.length : -1,
+          units: budgets.reduce((sum, budget) => sum + budget.units, 0),
+          exhausted: budgets.some((budget) => budget.exhausted),
+          examined: counter.examined,
+          sql: { statements: totals.statements, rows: totals.rows },
+        };
+      } finally {
+        setAppliesToBudgetProbe(undefined);
+        setAppliesToWorkCounter(undefined);
+      }
+    };
+    // #680: work, not milliseconds. The first read compiles and caches what the pair needs; after it, units do not depend on test order.
+    read(`src/${"a".repeat(16)}b`);
+    // Rejected by the suffix check before any scan: the cost does not grow with the path.
+    const rejected = [240, 480].map((length) => read(`src/${"a".repeat(length)}.ts`));
+    for (const result of rejected) {
+      expect(result).toMatchObject({ knowledge: 0, units: 712, exhausted: false });
+    }
+    expect(rejected[1]!.sql).toEqual(rejected[0]!.sql);
+    // Matches, so the simulation runs to the end: 30 units per path character in each of the two reads.
+    const matched = [240, 480].map((length) => ({ length, ...read(`src/${"a".repeat(length)}b`) }));
+    for (const result of matched) {
+      expect(result).toMatchObject({ knowledge: 1, units: 60 * result.length + 804, exhausted: false });
+      expect(result.examined).toBeGreaterThan(0);
+      expect(result.examined).toBeLessThanOrEqual(result.units);
+    }
+    expect(matched[1]!.sql).toEqual(matched[0]!.sql);
   });
 });
 

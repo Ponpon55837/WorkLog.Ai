@@ -167,7 +167,7 @@ describe("ensureBundledRuntime: ACL reader prewarm", () => {
 });
 
 describe("ensureBundledRuntime: one tier-1 spawn per install with the real reader", () => {
-  function spawner(startupMs: number) {
+  function spawner(started: Promise<void>) {
     const sent: string[][] = [];
     const killed: boolean[] = [];
     const spawn: SpawnAclLike = () => {
@@ -175,7 +175,6 @@ describe("ensureBundledRuntime: one tier-1 spawn per install with the real reade
       const exited = new Promise<{ stdout: string }>((resolve) => {
         resolveExit = resolve;
       });
-      const started = new Promise<void>((resolve) => setTimeout(resolve, startupMs));
       const index = killed.push(false) - 1;
       return {
         exited,
@@ -198,7 +197,7 @@ describe("ensureBundledRuntime: one tier-1 spawn per install with the real reade
 
   it("spawns tier one once, hands it the existing runtime paths, runs no one-shot PowerShell, and reports the prewarm", async () => {
     const exec = vi.fn<ExecFileLike>();
-    const { spawn, sent, killed } = spawner(30);
+    const { spawn, sent, killed } = spawner(new Promise((resolve) => setTimeout(resolve, 30)));
     const result = await ensureBundledRuntime(root, bundleRoot, options(createWindowsAclReader(exec, env, spawn)));
     expect(result.status).toBe("installed");
     expect(exec).not.toHaveBeenCalled();
@@ -211,20 +210,34 @@ describe("ensureBundledRuntime: one tier-1 spawn per install with the real reade
     expect(result.aclReport?.prewarmMs).toBeGreaterThanOrEqual(20);
   });
 
+  // #680: only the clock is fake. The copy and rename are real; the test moves time itself, so the two spans are exact.
   it("the wait for the answer does not include a start-up that overlapped a slow copy", async () => {
-    const exec = vi.fn<ExecFileLike>();
-    const { spawn } = spawner(150);
-    const rename = vi.fn(async (from: string, to: string) => {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      await fs.rename(from, to);
-    });
-    const result = await ensureBundledRuntime(
-      root,
-      bundleRoot,
-      options(createWindowsAclReader(exec, env, spawn), { deps: { rename } }),
-    );
-    const attempt = result.aclReport?.attempts[0];
-    expect(attempt?.ms).toBeLessThan(100);
-    expect(result.aclReport?.prewarmMs).toBeGreaterThanOrEqual(100);
+    vi.useFakeTimers({ toFake: ["performance"] });
+    try {
+      const exec = vi.fn<ExecFileLike>();
+      let becomeReady: () => void = () => undefined;
+      const ready = new Promise<void>((resolve) => {
+        becomeReady = resolve;
+      });
+      const { spawn } = spawner(ready);
+      const rename = vi.fn(async (from: string, to: string) => {
+        // The process is ready 150 ms after its spawn, and the copy goes on for another 100 ms.
+        vi.advanceTimersByTime(150);
+        becomeReady();
+        await ready;
+        vi.advanceTimersByTime(100);
+        await fs.rename(from, to);
+      });
+      const result = await ensureBundledRuntime(
+        root,
+        bundleRoot,
+        options(createWindowsAclReader(exec, env, spawn), { deps: { rename } }),
+      );
+      expect(rename).toHaveBeenCalledTimes(1);
+      expect(result.aclReport?.attempts[0]?.ms).toBe(0);
+      expect(result.aclReport?.prewarmMs).toBe(150);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
