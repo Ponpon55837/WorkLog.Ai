@@ -36,6 +36,8 @@ export interface RestoreMessages {
   readonly pickFailed: string;
   readonly expired: string;
   readonly cancelled: string;
+  /** What the busy sentences say to do again once the other work is over. */
+  readonly busyRetry: string;
   readonly busyOperation: string;
   readonly busyActivity: string;
   readonly busyPageAction: string;
@@ -127,10 +129,11 @@ const zhTW: RestoreMessages = {
   pickFailed: "無法檢查這個檔案，沒有變更任何資料。",
   expired: "這份備份的選擇已過期，請重新整理清單後再選一次。沒有變更任何資料。",
   cancelled: "已取消，沒有變更任何資料。",
-  busyOperation: "App 正在處理另一項操作，請等它完成後再還原。",
-  busyOperationNamed: "App 正在{what}，請等它完成後再還原。沒有變更任何資料。",
-  busyActivity: "Dashboard 正在匯入、備份或匯出資料，請等它完成後再還原。沒有變更任何資料。",
-  busyPageAction: "這個視窗正在進行另一項操作，請等它完成後再還原。沒有變更任何資料。",
+  busyRetry: "還原",
+  busyOperation: "App 正在處理另一項操作，請等它完成後再{retry}。",
+  busyOperationNamed: "App 正在{what}，請等它完成後再{retry}。沒有變更任何資料。",
+  busyActivity: "Dashboard 正在匯入、備份或匯出資料，請等它完成後再{retry}。沒有變更任何資料。",
+  busyPageAction: "這個視窗正在進行另一項操作，請等它完成後再{retry}。沒有變更任何資料。",
   busyUnknown: "暫時無法確認 Dashboard 是否正在處理資料，請稍後再試。沒有變更任何資料。",
   operations: {
     takeover: "啟動服務",
@@ -252,11 +255,12 @@ const en: RestoreMessages = {
   pickFailed: "This file could not be checked. Nothing was changed.",
   expired: "This backup choice has expired. Refresh the list and choose it again. Nothing was changed.",
   cancelled: "Cancelled. Nothing was changed.",
-  busyOperation: "The App is busy with another operation. Wait for it to finish, then restore.",
-  busyOperationNamed: "The App is busy: {what}. Wait for it to finish, then restore. Nothing was changed.",
+  busyRetry: "restore",
+  busyOperation: "The App is busy with another operation. Wait for it to finish, then {retry}.",
+  busyOperationNamed: "The App is busy: {what}. Wait for it to finish, then {retry}. Nothing was changed.",
   busyActivity:
-    "The Dashboard is importing, backing up or exporting data. Wait for it to finish, then restore. Nothing was changed.",
-  busyPageAction: "This window is running another action. Wait for it to finish, then restore. Nothing was changed.",
+    "The Dashboard is importing, backing up or exporting data. Wait for it to finish, then {retry}. Nothing was changed.",
+  busyPageAction: "This window is running another action. Wait for it to finish, then {retry}. Nothing was changed.",
   busyUnknown:
     "The App could not confirm whether the Dashboard is working on data right now. Try again in a moment. Nothing was changed.",
   operations: {
@@ -355,18 +359,22 @@ export function formatBackupSize(bytes: number): string {
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-export function busyText(messages: RestoreMessages, busy: RestoreBusyDetail | undefined): string {
+export function busyText(
+  messages: RestoreMessages,
+  busy: RestoreBusyDetail | undefined,
+  retry: string = messages.busyRetry,
+): string {
   switch (busy?.source) {
     case "operation":
-      return formatMessage(messages.busyOperationNamed, { what: messages.operations[busy.operation] });
+      return formatMessage(messages.busyOperationNamed, { what: messages.operations[busy.operation], retry });
     case "activity":
-      return messages.busyActivity;
+      return formatMessage(messages.busyActivity, { retry });
     case "page-action":
-      return messages.busyPageAction;
+      return formatMessage(messages.busyPageAction, { retry });
     case "unknown":
       return messages.busyUnknown;
     default:
-      return messages.busyOperation;
+      return formatMessage(messages.busyOperation, { retry });
   }
 }
 
@@ -385,9 +393,10 @@ export function pickFailureText(messages: RestoreMessages, result: Extract<Resto
   }
 }
 
-function isStop(
-  messages: RestoreMessages,
-  reason: Extract<RestoreRunResult, { ok: false }>["reason"],
+/** A storage stop code is its own reason, worded by the `stopped` table of the entry that met it. */
+export function isStop(
+  messages: { readonly stopped: Readonly<Record<DatabaseInitializationErrorCode, string>> },
+  reason: string,
 ): reason is DatabaseInitializationErrorCode {
   return Object.hasOwn(messages.stopped, reason);
 }

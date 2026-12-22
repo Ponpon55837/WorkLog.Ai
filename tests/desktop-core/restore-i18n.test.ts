@@ -9,6 +9,7 @@ import {
   runFailureText,
   runSuccessText,
 } from "../../packages/desktop-core/src/shell/restore-i18n.js";
+import { maintenanceFailureText, maintenanceMessages } from "../../packages/desktop-core/src/shell/maintenance-i18n.js";
 import type { RestoreFailureReason } from "../../packages/desktop-core/src/shell/restore-types.js";
 import { formatMessage } from "../../packages/desktop-core/src/shell/i18n.js";
 
@@ -52,10 +53,34 @@ describe("busyText", () => {
   it.each(LOCALES)("names the real reason in %s", (locale) => {
     const m = restoreMessages(locale);
     expect(busyText(m, { source: "operation", operation: "restart" })).toContain(m.operations.restart);
-    expect(busyText(m, { source: "activity", activities: ["import"] })).toBe(m.busyActivity);
-    expect(busyText(m, { source: "page-action" })).toBe(m.busyPageAction);
+    expect(busyText(m, { source: "activity", activities: ["import"] })).toBe(
+      m.busyActivity.replace("{retry}", m.busyRetry),
+    );
+    expect(busyText(m, { source: "page-action" })).toBe(m.busyPageAction.replace("{retry}", m.busyRetry));
     expect(busyText(m, { source: "unknown" })).toBe(m.busyUnknown);
-    expect(busyText(m, undefined)).toBe(m.busyOperation);
+    expect(busyText(m, undefined)).toBe(m.busyOperation.replace("{retry}", m.busyRetry));
+  });
+
+  it.each([
+    ["zh-TW", "再整理", "還原"],
+    ["en", "then maintain the database", "restore"],
+  ] as const)("says in %s to do again what was asked for, restore or maintenance", (locale, maintain, restore) => {
+    const messages = maintenanceMessages(locale);
+    for (const source of ["operation", "activity", "page-action", "none"] as const) {
+      const busy = source === "none" ? undefined : ({ source, operation: "restart" } as never);
+      const shown = maintenanceFailureText(messages, locale, {
+        ok: false,
+        mode: "maintain",
+        reason: "busy",
+        busy,
+        dataIntact: true,
+        backendRunning: true,
+      });
+      expect(shown).toContain(maintain);
+      expect(shown).not.toContain(restore);
+      expect(busyText(restoreMessages(locale), busy)).toContain(restore);
+      expect(busyText(restoreMessages(locale), busy)).not.toContain("{retry}");
+    }
   });
 
   it("fills the operation name into the sentence", () => {
@@ -90,8 +115,10 @@ describe("runFailureText", () => {
     const m = restoreMessages(locale);
     expect(runFailureText(m, failure("expired"))).toBe(m.expired);
     expect(runFailureText(m, failure("cancelled"))).toBe(m.cancelled);
-    expect(runFailureText(m, failure("busy", { busy: { source: "page-action" } }))).toBe(m.busyPageAction);
-    expect(runFailureText(m, failure("busy"))).toBe(m.busyOperation);
+    expect(runFailureText(m, failure("busy", { busy: { source: "page-action" } }))).toBe(
+      m.busyPageAction.replace("{retry}", m.busyRetry),
+    );
+    expect(runFailureText(m, failure("busy"))).toBe(m.busyOperation.replace("{retry}", m.busyRetry));
     expect(runFailureText(m, failure("agents-running"))).toBe(`${m.agentsRunning} ${m.dataIntact}`);
     expect(runFailureText(m, failure("locked"))).toBe(m.locked);
     expect(runFailureText(m, failure("no-space"))).toBe(m.noSpace);

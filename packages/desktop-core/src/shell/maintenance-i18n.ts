@@ -1,7 +1,7 @@
 import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import { formatMessage, type ShellLocale } from "./i18n.js";
 import type { MaintenanceFailureReason, MaintenanceMode, MaintenanceRunResult } from "./maintenance-types.js";
-import { busyText, formatBackupSize, restoreMessages } from "./restore-i18n.js";
+import { busyText, formatBackupSize, isStop, restoreMessages } from "./restore-i18n.js";
 
 export interface MaintenanceMessages {
   readonly heading: string;
@@ -21,6 +21,7 @@ export interface MaintenanceMessages {
   readonly maintaining: string;
   readonly check: string;
   readonly checking: string;
+  readonly busyRetry: string;
   readonly agentsRunning: string;
   readonly cancelled: string;
   readonly noDatabase: string;
@@ -68,6 +69,7 @@ const zhTW: MaintenanceMessages = {
   maintaining: "正在整理…",
   check: "檢查完整性",
   checking: "正在檢查…",
+  busyRetry: "整理",
   agentsRunning: "請先關閉 Claude Code / Codex 等 Agent 再整理。它們開著時可能仍在使用資料庫，整理不會開始。",
   cancelled: "已取消。",
   noDatabase: "尚未設定資料庫，無法整理。",
@@ -133,6 +135,7 @@ const en: MaintenanceMessages = {
   maintaining: "Maintaining…",
   check: "Check integrity",
   checking: "Checking…",
+  busyRetry: "maintain the database",
   agentsRunning:
     "Close Claude Code, Codex and other Agents before maintaining. While they are open they may still be using the database, so maintenance will not start.",
   cancelled: "Cancelled.",
@@ -233,13 +236,6 @@ export function reclaimableText(messages: MaintenanceMessages, bytes: number, su
   return `${formatMessage(messages.reclaimable, { size: formatBackupSize(bytes) })} ${suggest ? messages.reclaimWorth : messages.reclaimNotNeeded}`;
 }
 
-function isStop(
-  messages: MaintenanceMessages,
-  reason: MaintenanceFailureReason | DatabaseInitializationErrorCode,
-): reason is DatabaseInitializationErrorCode {
-  return Object.hasOwn(messages.stopped, reason);
-}
-
 function reasonText(messages: MaintenanceMessages, reason: Exclude<MaintenanceFailureReason, "busy">): string {
   switch (reason) {
     case "agents-running":
@@ -278,7 +274,7 @@ export function maintenanceFailureText(
   locale: ShellLocale,
   result: Extract<MaintenanceRunResult, { ok: false }>,
 ): string {
-  if (result.reason === "busy") return busyText(restoreMessages(locale), result.busy);
+  if (result.reason === "busy") return busyText(restoreMessages(locale), result.busy, messages.busyRetry);
   const tail = result.backendRunning || result.reason === "start-failed" ? "" : ` ${messages.notRunning}`;
   const cause = isStop(messages, result.reason) ? messages.stopped[result.reason] : reasonText(messages, result.reason);
   // This one sentence is the only place that says nothing changed.
