@@ -1164,7 +1164,6 @@
     "gitContainingCheckoutHint": "專案是某個 Git repository 裡的子資料夾時，選擇那個 repository 的資料夾。",
     "gitFollowBlockedBySubfolder": "已指定包含專案的 checkout，這種子資料夾專案不能跟隨 worktree。",
     "gitFollowHint": "開啟後，在這個專案的其他 worktree 裡做的工作也記到這個專案。",
-    "gitFollowNeedsCheckout": "專案資料夾本身不是 Git checkout，不能跟隨 worktree。",
     "gitFollowOff": "沒有跟隨其他 worktree",
     "gitFollowOn": "跟隨其他 worktree",
     "gitFollowWorktrees": "跟隨 worktree",

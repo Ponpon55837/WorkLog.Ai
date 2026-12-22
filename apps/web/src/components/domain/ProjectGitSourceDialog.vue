@@ -27,12 +27,12 @@ const error = ref("");
 const content = ref<HTMLElement | null>(null);
 
 const source = computed(() => props.project?.gitSource);
-/** Why the server would refuse to start following; turning it off is never refused. */
+/** Only a stored checkout is sure to be refused; what the folder is now, the server answers when asked. */
 const followBlocked = computed(() => {
   const value = source.value;
-  if (!value || value.followWorktrees) return "";
-  if (value.checkoutRoot !== undefined) return t("projects.gitFollowBlockedBySubfolder");
-  return value.state === "none" ? t("projects.gitFollowNeedsCheckout") : "";
+  return value && !value.followWorktrees && value.checkoutRoot !== undefined
+    ? t("projects.gitFollowBlockedBySubfolder")
+    : "";
 });
 
 function close(): void {

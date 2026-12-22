@@ -257,7 +257,8 @@ describe("project Git source dialog", () => {
   it.each<[ProjectGitSource, MessageKey | null]>([
     [{ state: "own", followWorktrees: false }, null],
     [{ state: "own", followWorktrees: true }, null],
-    [{ state: "none", followWorktrees: false }, "projects.gitFollowNeedsCheckout"],
+    // The folder can have become a checkout since it was read.
+    [{ state: "none", followWorktrees: false }, null],
     [{ state: "none", followWorktrees: true }, null],
     [
       { state: "granted", checkoutRoot: "/c", subtree: "a", followWorktrees: false },

@@ -98,8 +98,10 @@ for (const width of [1280, 375]) {
 
     const { button, dialog } = await openGitSource(page, names.subfolder);
     const follow = dialog.getByRole("checkbox", { name: tt("projects.gitFollowWorktrees") });
-    await expect(follow).toBeDisabled();
-    await expect(dialog).toContainText(tt("projects.gitFollowNeedsCheckout"));
+    await follow.click();
+    await expect(dialog).toContainText(tt("format.followRequiresOwnCheckout"));
+    await expect(follow).not.toBeChecked();
+    await expect(follow).toBeEnabled();
 
     // Refused: the dialog stays open with the reason and nothing changes.
     await useFolder(dialog, plainFolder);
@@ -147,6 +149,23 @@ test("a checkout project follows worktrees from the keyboard", async ({ page }) 
   await openGitSource(page, names.own);
   await follow.click();
   await expect(follow).not.toBeChecked();
+});
+
+test("a folder that became a checkout while the dialog was open can be followed", async ({ page, request }) => {
+  const name = `Git source late ${suffix}`;
+  const folder = join(base, "late");
+  mkdirSync(folder);
+  await addTracked(request, name, folder);
+  await page.goto("/projects");
+  const { dialog } = await openGitSource(page, name);
+  await expect(dialog.getByTestId("git-source-status")).toContainText(tt("projects.gitStateNone"));
+  initRepository(folder);
+
+  const follow = dialog.getByRole("checkbox", { name: tt("projects.gitFollowWorktrees") });
+  await follow.click();
+
+  await expect(follow).toBeChecked();
+  await expect(dialog.getByTestId("git-source-status")).toContainText(tt("projects.gitFollowOn"));
 });
 
 test("an untracked plain folder is not read, and following it is refused", async ({ page }) => {

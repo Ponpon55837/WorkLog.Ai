@@ -1164,7 +1164,6 @@
     "gitContainingCheckoutHint": "When the project is a folder inside a Git repository, choose the repository’s folder.",
     "gitFollowBlockedBySubfolder": "A containing checkout is set, and a subfolder project like this cannot follow worktrees.",
     "gitFollowHint": "When on, work done in other worktrees of this project is recorded in this project too.",
-    "gitFollowNeedsCheckout": "The project folder is not a Git checkout itself, so it cannot follow worktrees.",
     "gitFollowOff": "Not following other worktrees",
     "gitFollowOn": "Following other worktrees",
     "gitFollowWorktrees": "Follow worktrees",
