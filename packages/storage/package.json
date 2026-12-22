@@ -20,8 +20,8 @@
       "import": "./dist/database-open.js"
     },
     "./followed-checkout": {
-      "types": "./dist/repository-projects.d.ts",
-      "import": "./dist/repository-projects.js"
+      "types": "./dist/followed-checkout.d.ts",
+      "import": "./dist/followed-checkout.js"
     }
   },
   "dependencies": {

@@ -86,7 +86,7 @@ export const mcpAliases = [
   },
   {
     find: "@work-intelligence/storage/followed-checkout",
-    replacement: fileURLToPath(new URL("../../packages/storage/src/repository-projects.ts", import.meta.url)),
+    replacement: fileURLToPath(new URL("../../packages/storage/src/followed-checkout.ts", import.meta.url)),
   },
   {
     find: "@work-intelligence/storage/database-open",

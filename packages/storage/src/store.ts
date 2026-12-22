@@ -285,7 +285,7 @@ import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
 import { heldObservations, movedOn, writeFor } from "./observation-stamp.js";
-import { repositoryProjects } from "./repository-projects.js";
+import { repositoryProjects } from "./followed-checkout.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";

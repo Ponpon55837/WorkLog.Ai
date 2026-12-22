@@ -46,8 +46,14 @@ export const workspaceSources = {
   setup(builder) {
     builder.onResolve({ filter: /^@work-intelligence\/[^/]+(\/.+)?$/ }, (args) => {
       const [, name, subpath = "index"] = /^@work-intelligence\/([^/]+)(?:\/(.+))?$/.exec(args.path);
-      const source = join(repositoryRoot, "packages", name, "src", `${subpath}.ts`);
-      return existsSync(source) ? { path: source } : undefined;
+      const sources = join(repositoryRoot, "packages", name, "src");
+      // Every export of a workspace package has its source where its `dist` target says: `<subpath>.ts`, or the
+      // directory's `index.ts`. Falling back to `dist` would bundle whatever an earlier build left there, and fail
+      // only where nothing has been built.
+      const source = [join(sources, `${subpath}.ts`), join(sources, subpath, "index.ts")].find(existsSync);
+      return source
+        ? { path: source }
+        : { errors: [{ text: `${args.path} has no TypeScript source under ${relative(repositoryRoot, sources)}` }] };
     });
   },
 };
