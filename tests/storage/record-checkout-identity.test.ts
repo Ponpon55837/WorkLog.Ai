@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { observedHead, readFor } from "../helpers/git-scope.js";
+import { observedHead, seenFor } from "../helpers/git-scope.js";
+import { sameFolder } from "../helpers/monorepo.js";
 
 /*
  *   Observe(s, c) ⟹ (c = r(p) ∨ Decide(c) = Allowed(p)) ∧ (¬linked(label(s)) ∨ local(s) = local(c))
@@ -54,14 +55,15 @@ function world({ inFolder = false }: { inFolder?: boolean } = {}) {
   /** The segment base a connection observed at `folder` before the start record, as the MCP server passes it. */
   const segment = (folder: string) => ({
     segmentBase: {
-      head: readFor(store, root, observedHead(git(folder, "rev-parse", "HEAD"), "linked:x")),
+      head: seenFor(store, root, observedHead(git(folder, "rev-parse", "HEAD"), "linked:x"), inFolder ? root : folder),
       observedAt: "2026-12-21T00:00:00.000Z",
     },
   });
   /** A record started in the worktree; `context` is what the MCP server passes beside the request. */
-  const start = async (context: Parameters<WorkIntelligenceStore["finalizeSession"]>[1] = segment(worktree)) => {
+  const start = async (sent?: Parameters<WorkIntelligenceStore["finalizeSession"]>[1]) => {
     if (inFolder) await store.setProjectCheckoutRoot(project, worktree);
     else db.prepare("UPDATE projects SET follow_worktrees = 1 WHERE id = ?").run(project);
+    const context = sent ?? segment(worktree);
     const made = store.finalizeSession(
       {
         projectRoot: inFolder ? root : worktree,
@@ -175,7 +177,7 @@ describe("the checkout of a record is proven before it is observed", () => {
     const w = world({ inFolder: true });
     const id = await w.start();
     expect(w.stored(id).checkout).toBe("linked:x");
-    expect(w.store.sessionFolder(id)).toBe(w.root);
+    expect(sameFolder(w.store.sessionFolder(id)!, w.root)).toBe(true);
     w.rebuild(w.worktree);
     expect(w.store.sessionFolder(id)).toBeUndefined();
   });

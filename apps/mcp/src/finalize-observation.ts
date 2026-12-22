@@ -3,7 +3,7 @@ import {
   observeGitChangedFileChanges,
   type CapturedFingerprint,
   type GitObservedChanges,
-  type HeadObservation,
+  type SeenHead,
   type WorkIntelligenceStore,
 } from "@work-intelligence/storage";
 
@@ -12,7 +12,7 @@ export type FinalizeInput = Parameters<WorkIntelligenceStore["finalizeSession"]>
 export async function observeFinalizeChangedFiles(
   store: WorkIntelligenceStore,
   input: FinalizeInput,
-  base: HeadObservation | undefined,
+  base: SeenHead | undefined,
 ): Promise<GitObservedChanges | undefined> {
   try {
     const plan = store.prepareChangedFileObservation(input, { base });

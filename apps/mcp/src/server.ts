@@ -130,7 +130,7 @@ import {
   toFullReport,
   type WorkIntelligenceStore,
   type GitObservedChanges,
-  type HeadObservation,
+  type SeenHead,
 } from "@work-intelligence/storage";
 import { agentForm } from "./agent-form.js";
 import {
@@ -621,7 +621,7 @@ export function createWorkIntelligenceMcpServer(
   const server = new McpServer({ name: "work-intelligence", version }, { instructions });
   registerAgentResources(server);
   const registeredStoreTools = new Map<string, RegisteredStoreTool>();
-  const segmentObserver = new SegmentObserver<HeadObservation>();
+  const segmentObserver = new SegmentObserver<SeenHead>();
   const connectionId = randomUUID();
 
   function resolveStore(): StoreResolution {

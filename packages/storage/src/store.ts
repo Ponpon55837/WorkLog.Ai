@@ -335,7 +335,7 @@ import {
   sessionUnchanged,
   toAgentSessionDetail,
 } from "./session-agent-read-service.js";
-import { SessionRecordService, type MetadataObservation } from "./session-record-service.js";
+import { SessionRecordService, type MetadataObservation, type RecordFolder } from "./session-record-service.js";
 import { SessionDecisionService } from "./session-decision-service.js";
 import { nextStepsRewrite, OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
@@ -488,13 +488,16 @@ type FinalizeText = {
 /** What `maskSessionText` gives. */
 type MaskedSessionText = ReturnType<WorkIntelligenceStore["maskSessionText"]>;
 
+/** A HEAD a caller remembers, with the identity (`localIdentityOf`) of the checkout it was read in. */
+export type SeenHead = HeadObservation & { readonly place: string };
+
 export type FinalizeSessionContext = {
   agentClient?: string;
   connectionId?: string;
   previousSaveAt?: string;
   observedStartedAt?: ObservedStart;
   /** The segment start a first-written start record claims, so a later start record cannot inherit it. */
-  segmentBase?: { head: HeadObservation; observedAt: string };
+  segmentBase?: { head: SeenHead; observedAt: string };
   observedChangedFileChanges?: GitObservedChanges;
   /** Captured by the caller outside the write lock: the start state for a start record, the current state for a completion. */
   baselineFingerprint?: CapturedFingerprint;
@@ -753,7 +756,8 @@ export class WorkIntelligenceStore {
     this.sessionRecords = new SessionRecordService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       readHead: (scope) => observeHead(scope),
-      observesRecord: (session, record, folder, standing) => this.observesRecord(session, record, folder, standing),
+      recordFolder: (projectId, checkout) => this.recordFolder(projectId, checkout),
+      observesRecord: (session, projectId, standing) => this.observesRecord(session, projectId, standing),
       getSessionById: (sessionId) => this.getSessionById(sessionId),
       getProjectById: (projectId) => this.getProjectById(projectId),
       withKnowledgeTrustMany: (knowledge) => this.knowledgeService.withKnowledgeTrustMany(knowledge),
@@ -1079,13 +1083,11 @@ export class WorkIntelligenceStore {
   public sessionFolder(sessionId: string): string | undefined {
     const session = this.db.prepare("SELECT project_id, checkout FROM sessions WHERE id = ?").get(sessionId) as
       { project_id: string; checkout: string | null } | undefined;
-    const project = session && this.projects.getById(session.project_id);
-    const granted = project && this.projects.readByRootPath(project.rootPath);
-    const folder = granted && folderOfRecord(granted.project.rootPath, session.checkout, granted.grant.checkoutRoot);
-    if (!granted || folder === undefined) return undefined;
-    const standing = locate({ canonicalRoot: canonicalizeProjectRoot(folder), ...granted });
+    if (!session) return undefined;
+    const { decision, folder, readable } = this.recordFolder(session.project_id, session.checkout);
+    if (!readable) return undefined;
     const record = { id: sessionId, checkout: session.checkout };
-    return this.observesRecord(record, granted.project, folder, standing) ? folder : undefined;
+    return this.observesRecord(record, session.project_id, locate(decision)) ? folder : undefined;
   }
 
   public getProjectById(projectId: string): ProjectRecord | undefined {
@@ -2206,7 +2208,7 @@ export class WorkIntelligenceStore {
   /** Cheap and synchronous; the caller runs Git outside any write lock. */
   public prepareChangedFileObservation(
     input: FinalizeSessionInput,
-    context: { base?: HeadObservation } = {},
+    context: { base?: SeenHead } = {},
   ): ChangedFileObservationPlan | undefined {
     if (input.completedAt) return undefined;
     const decision = this.checkProjectRoot(input.projectRoot);
@@ -2224,10 +2226,10 @@ export class WorkIntelligenceStore {
       { id: string; checkout: string | null; status: string } | undefined;
     if (existing && existing.status !== "in_progress") return undefined;
     // The start's base is lent only to the folder it was taken in, on this machine and this database, and the one the
-    // caller remembers only while the project's row still says what it said then.
+    // caller remembers only in the checkout it was read in and while the project's row still says what it said then.
     const lent = existing && this.lendsSegmentBase(existing.id, decision.project.id, existing.checkout, standing);
-    const remembered =
-      context.base?.stamp !== undefined && context.base.stamp === standing.stamp ? context.base.commitSha : undefined;
+    const seen = this.seenHere(context.base, decision.project.id, standing);
+    const remembered = seen?.stamp !== undefined && seen.stamp === standing.stamp ? seen.commitSha : undefined;
     const baseCommit = (lent ? readSegmentBase(this.db, existing.id)?.headCommit : undefined) ?? remembered;
     return planChangedFileObservation(scope, standing.root, input, baseCommit);
   }
@@ -2243,8 +2245,8 @@ export class WorkIntelligenceStore {
   }
 
   /*
-   * local(s) = local(c): the record was started in the checkout `standing` is. The identity is in the segment base and
-   * nowhere else, so stored(local(s)) ⟹ s is in progress: completing the record removes it.
+   * local(s) = local(c): the record was started in the checkout `standing` is. It is read from the segment base; the
+   * baseline fingerprint holds the identity too, and a record that leaves in progress loses both (`deleteLocalFacts`).
    */
   private startedIn(sessionId: string, projectId: string, standing: Standing): boolean {
     const local = readSegmentBase(this.db, sessionId)?.local;
@@ -2252,24 +2254,50 @@ export class WorkIntelligenceStore {
   }
 
   /*
-   *   Observe(s, c) ⟹ (c = r(p) ∨ Decide(c) = Allowed(p)) ∧ (¬linked(label(s)) ∨ local(s) = local(c))
+   *   seenHere(o, c) = o    o.commit ≠ ∅ ∧ o.place = local(c)
+   *                  = ∅    otherwise
+   *
+   * The caller remembers a HEAD by its folder, and another checkout can stand there by now.
+   */
+  private seenHere(head: SeenHead | undefined, projectId: string, standing: Standing): SeenHead | undefined {
+    return head?.commitSha !== undefined && head.place === localIdentityOf(this.db, projectId, standing)
+      ? head
+      : undefined;
+  }
+
+  /*
+   *   Read(s, c) ⟹ (c = r(p) ∨ Decide(c) = Allowed(p))       and the decision answered is the one of c
+   *
+   * A folder other than the registered one is read only while the gate gives it to the project, and the write asks that
+   * decision again (`atWrite`). In a folder that is not the project's no Git process is started and its HEAD is not read;
+   * `locate` still reads the small files that tell what kind of checkout it is.
+   */
+  private recordFolder(projectId: string, checkout: string | null): RecordFolder {
+    const registered = this.checkProjectById(projectId);
+    if (!registered.allowed || !registered.project) return { decision: registered, readable: false };
+    const { rootPath } = registered.project;
+    const folder = folderOfRecord(rootPath, checkout, registered.grant?.checkoutRoot ?? null);
+    if (folder === undefined || folder === rootPath)
+      return { decision: registered, folder, readable: folder !== undefined };
+    const own = this.checkProjectRoot(folder);
+    return own.allowed && own.project?.id === projectId
+      ? { decision: own, folder, readable: true }
+      : { decision: registered, folder, readable: false };
+  }
+
+  /*
+   *   Observe(s, c) ⟹ Read(s, c) ∧ (¬linked(label(s)) ∨ local(s) = local(c))      the caller has asked Read
    *
    * A checkout label is a name, not an identity: a worktree removed and another added under it carries it too. So the
-   * server reads the checkout of a record made in a linked worktree only while it can tell it is the one the record was
-   * started in, and reads a folder other than the registered one only while the gate still gives it to the project.
-   * `main` is one checkout of a repository and needs no proof.
+   * server observes the checkout of a record made in a linked worktree only while it can tell it is the one the record
+   * was started in. `main` is one checkout of a repository and needs no proof.
    */
   private observesRecord(
     session: { id: string; checkout: string | null },
-    project: ProjectRecord,
-    folder: string,
+    projectId: string,
     standing: Standing,
   ): boolean {
-    if (folder !== project.rootPath) {
-      const decision = this.checkProjectRoot(folder);
-      if (!decision.allowed || decision.project?.id !== project.id) return false;
-    }
-    return !session.checkout?.startsWith("linked:") || this.startedIn(session.id, project.id, standing);
+    return !session.checkout?.startsWith("linked:") || this.startedIn(session.id, projectId, standing);
   }
 
   /** Cheap and synchronous; the caller reads Git and files outside any write lock. */
@@ -2313,13 +2341,15 @@ export class WorkIntelligenceStore {
     return { scope, root: rootPath, identity: localIdentityOf(this.db, decision.project.id, standing), paths };
   }
 
-  /** What HEAD shows in the confirmed checkout of `projectRoot` now, as one observation (the checkout, the commit and the branch together). */
-  public observeHeadAt(projectRoot: string): HeadObservation | undefined {
+  /** What HEAD shows in the confirmed checkout of `projectRoot` now, as one observation (the checkout, the commit and the branch together), with the identity of that checkout. */
+  public observeHeadAt(projectRoot: string): SeenHead | undefined {
     const decision = this.checkProjectRoot(projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
     // A start no record can be made of (an unconfirmed checkout) is not a base for anything.
-    const scope = confirmedScope(locate(decision));
-    return scope ? observeHead(scope) : undefined;
+    const standing = locate(decision);
+    const scope = confirmedScope(standing);
+    const head = scope && observeHead(scope);
+    return head && { ...head, place: localIdentityOf(this.db, decision.project.id, standing) };
   }
 
   public observeFinalize(input: FinalizeSessionInput): FinalizeObservation {
@@ -2539,7 +2569,8 @@ export class WorkIntelligenceStore {
       const facts = gitRead && completionFacts(standing, claim, !input.completedAt, () => holds(gitRead.head));
       const observedChanges = holds(context.observedChangedFileChanges);
       const capturedFingerprint = holds(context.baselineFingerprint);
-      const segmentHead = holds(context.segmentBase?.head) ?? (facts ? facts.observed : undefined);
+      const rememberedHead = holds(this.seenHere(context.segmentBase?.head, project.id, standing));
+      const segmentHead = rememberedHead ?? (facts ? facts.observed : undefined);
 
       const storedStartFingerprint = rewritten ? readBaselineFingerprint(this.db, rewritten.id) : undefined;
       const baselineReattribution: BaselineReattribution = completingInput
@@ -2635,7 +2666,8 @@ export class WorkIntelligenceStore {
         standing.checkout.label === segmentHead.checkout
           ? {
               headCommit: segmentHead.commitSha,
-              observedAt: context.segmentBase?.observedAt ?? createdAt,
+              // The time belongs to the HEAD it was read with.
+              observedAt: (rememberedHead && context.segmentBase?.observedAt) ?? createdAt,
               ref: segmentHead.checkout,
               local: localIdentityOf(this.db, project.id, standing),
             }

@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
-/** `H` is what a head is: the storage's `HeadObservation` in the server (the checkout, the commit and the branch of one read), so a head that was not observed cannot be stored here. */
+/** `H` is what a head is: the storage's `SeenHead` in the server (the checkout, the commit and the branch of one read, and which checkout it was), so a head that was not observed cannot be stored here. */
 export interface ObservedSegmentStart<H = unknown> {
   at: string;
   tool: string;

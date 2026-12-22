@@ -307,9 +307,8 @@ export function locateFolder(root: string): CheckoutLocation {
 /*
  * The checkouts of one repository, for a folder that is not registered itself (#706 A4):
  *
- *   provenMain(G)  ⟺ basename(G) = ".git" ∧ dirname(G) is a main checkout whose common dir is G
  *   path(n)        = dirname(resolve(G/worktrees/n, read(G/worktrees/n/gitdir)))
- *   entries(G)     = ( provenMain(G) ? { dirname(G) } : ∅ ) ∪ { path(n) : n ∈ worktreeNames(G, 256) }
+ *   entries(G)     = ( basename(G) = ".git" ? { dirname(G) } : ∅ ) ∪ { path(n) : n ∈ worktreeNames(G, 256) }
  *                    undefined when the walk failed or holds more than 256 names: it fails closed, never a partial set
  *
  *   Verified(G)    = { real(e) : e ∈ entries(G) ∧ kind(e) ≠ ⊥ ∧ G(e) = G }
@@ -327,12 +326,7 @@ const MAX_WORKTREES = 256;
 function entriesOf(commonDir: string): string[] | undefined {
   const { names, more, failed } = worktreeNames(commonDir, MAX_WORKTREES);
   if (more || failed) return undefined;
-  const paths: string[] = [];
-  const main = dirname(commonDir);
-  if (basename(commonDir) === ".git") {
-    const location = locateFolder(main);
-    if (location.kind === "main" && location.commonDir === commonDir) paths.push(main);
-  }
+  const paths = basename(commonDir) === ".git" ? [dirname(commonDir)] : [];
   for (const name of names) {
     const admin = join(commonDir, "worktrees", name);
     const pointer = readSmall(join(admin, "gitdir"));

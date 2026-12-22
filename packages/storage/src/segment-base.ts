@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ObservedCommit } from "./git-witness.js";
-import { deleteServerFact, readServerFact, serverFact, type ServerFact } from "./server-facts.js";
+import { readServerFact, serverFact, type ServerFact } from "./server-facts.js";
 import { isCommitSha } from "./session-record-codecs.js";
 
 export type SegmentBase = {
@@ -27,10 +27,6 @@ export function readSegmentBase(db: DatabaseSync, sessionId: string): SegmentBas
         ...(typeof local === "string" ? { local } : {}),
       }
     : undefined;
-}
-
-export function deleteSegmentBase(db: DatabaseSync, sessionId: string): void {
-  deleteServerFact(db, sessionId, SEGMENT_BASE_FIELD);
 }
 
 export function segmentBaseNote(base: SegmentBase): ServerFact {

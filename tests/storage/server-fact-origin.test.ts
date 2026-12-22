@@ -12,7 +12,7 @@ import { readStartSource } from "../../packages/storage/src/start-source.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
-import { capturedFingerprint, observedHead, readFor } from "../helpers/git-scope.js";
+import { capturedFingerprint, observedHead, readFor, seenFor } from "../helpers/git-scope.js";
 
 /*
  * M-3 (#706 A3 r3): a server fact is a row the server wrote, told by a column no Agent input reaches. A `details.field`
@@ -103,7 +103,7 @@ describe("an Agent's event that names a server field (RT-3)", () => {
         root,
         capturedFingerprint({ ...FINGERPRINT, capturedAt: "2026-12-21T00:00:00.000Z" }),
       ),
-      segmentBase: { head: readFor(store, root, observedHead(head)), observedAt: "2026-12-21T00:00:00.000Z" },
+      segmentBase: { head: seenFor(store, root, observedHead(head)), observedAt: "2026-12-21T00:00:00.000Z" },
     });
     if (result.outcome !== "finalized") throw new Error("Expected finalized");
     const id = result.session.id;
@@ -174,7 +174,7 @@ describe("an imported event (the origin is local)", () => {
     const opened = source.store.finalizeSession(start(source.root, "import-source"), {
       baselineFingerprint: readFor(source.store, source.root, capturedFingerprint(FINGERPRINT)),
       segmentBase: {
-        head: readFor(source.store, source.root, observedHead(source.head)),
+        head: seenFor(source.store, source.root, observedHead(source.head)),
         observedAt: "2026-12-21T00:00:00.000Z",
       },
     });

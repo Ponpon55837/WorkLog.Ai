@@ -42,10 +42,8 @@ import type {
   VoidTargetType,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import { deleteBaselineFingerprint } from "./baseline-reattribution.js";
 import { readSessionLinks } from "./session-links.js";
-import { deleteSegmentBase } from "./segment-base.js";
-import { insertEvent, serverFact } from "./server-facts.js";
+import { deleteLocalFacts, insertEvent, serverFact } from "./server-facts.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import {
   normalizeChangedFileChanges,
@@ -118,7 +116,7 @@ import {
   redactValue,
   type UnpairedTags,
 } from "./secret-redaction.js";
-import { folderOfRecord, locate, unobservedAt, type Standing } from "./checkout-location.js";
+import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { hideSessionCopies } from "./database-redaction.js";
@@ -185,17 +183,21 @@ export type MetadataObservation =
       readonly headBefore: HeadObservation | undefined;
     };
 
+/**
+ * Where a record was made (`folder`, the base of its paths; undefined when it is gone) and whether the server may read Git
+ * there (`readable`). They are two facts: a folder the project no longer has is still what the paths of the record are
+ * relative to. `decision` is the one of `folder` when it is readable and the one of the registered root otherwise.
+ */
+export type RecordFolder = { readonly decision: PolicyDecision; readonly folder?: string; readonly readable: boolean };
+
 export interface SessionRecordDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   /** What the confirmed checkout at `scope` shows now; the store owns how HEAD is read. */
   readHead(scope: ConfirmedScope): HeadObservation | undefined;
-  /** Whether the server may observe the checkout at `folder` for the record: the store holds the proof and the gate. */
-  observesRecord(
-    session: { id: string; checkout: string | null },
-    project: ProjectRecord,
-    folder: string,
-    standing: Standing,
-  ): boolean;
+  /** The folder a record of the project was made in, and whether the server may read it. */
+  recordFolder(projectId: string, checkout: string | null): RecordFolder;
+  /** Whether the checkout of `standing` is the one the record was started in: the store holds the proof. */
+  observesRecord(session: { id: string; checkout: string | null }, projectId: string, standing: Standing): boolean;
   getSessionById(sessionId: string): WorkSessionRecord | undefined;
   getProjectById(projectId: string): ProjectRecord | undefined;
   withKnowledgeTrustMany(knowledge: KnowledgeRecord[]): KnowledgeRecord[];
@@ -269,7 +271,8 @@ export class SessionRecordService {
 
   /**
    * Inside the write transaction: stores a verification the write sends whole, in place of the stored one. The stored
-   * value is read here and nowhere else; it is the previous value as it stands, not read again by any rule.
+   * value is read here and nowhere else; it is the previous value as it stands, not read again by any rule. A record
+   * that leaves in progress here keeps no identity of a checkout.
    */
   private applyVerification(
     sessionId: string,
@@ -295,6 +298,7 @@ export class SessionRecordService {
         .run(JSON.stringify(next), result.redactions.total, sessionId);
       this.touchSession(sessionId, updatedAt, { content: true });
       this.insertVerificationUpdate(sessionId, source, previous, next, updatedAt);
+      if (previous?.status === "in_progress" && next.status !== "in_progress") deleteLocalFacts(this.db, sessionId);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
     }
     const sentVerification = normalizeVerification(verification);
@@ -521,21 +525,19 @@ export class SessionRecordService {
       return { answer: { outcome: "not_found", sessionId: input.sessionId } };
     }
 
-    const decision = this.dependencies.checkProjectById(row.project_id);
+    // ω is the folder the record was made in, not the registered root: with followed worktrees they can differ, and
+    // the paths, the HEAD and the commit prefix of this call are those of the record's own folder. The decision is the
+    // one of the folder that is read, so the write asks it again.
+    const { decision, folder, readable } = this.dependencies.recordFolder(row.project_id, row.checkout ?? null);
     if (!decision?.allowed || !decision.project) {
       return { answer: refusal(decision, { sessionId: input.sessionId }) };
     }
 
     const project = decision.project;
-    // ω is the folder the record was made in, not the registered root: with followed worktrees they can differ, and
-    // the paths, the HEAD and the commit prefix of this call are those of the record's own folder.
-    const folder = folderOfRecord(project.rootPath, row.checkout ?? null, decision.grant?.checkoutRoot ?? null);
     const standing =
       folder === undefined
         ? unobservedAt(decision.canonicalRoot)
-        : locate(
-            folder === project.rootPath ? decision : { ...decision, canonicalRoot: canonicalizeProjectRoot(folder) },
-          );
+        : locate({ ...decision, canonicalRoot: canonicalizeProjectRoot(folder) });
     const root = standing.root;
     const pathResolver = createProjectPathResolver(root);
     const incomingChangedFileChanges = normalizeChangedFileChanges(root, input.changedFileChanges, pathResolver);
@@ -546,13 +548,14 @@ export class SessionRecordService {
       input.changedFilesProvenance,
       pathResolver,
     );
-    // A commit prefix is resolved in the project folder before anything is written; one it cannot confirm writes nothing.
+    // A commit prefix is resolved in the record's folder, or in the folder registered now when that one is not readable:
+    // the checkouts of one repository share its objects. It is resolved before anything is written; one it cannot confirm writes nothing.
     // A prefix of the commit the record already holds is a call repeated, and it answers as it did: the repository is
     // not asked again.
     const commitRead =
       input.git?.commitSha === undefined || heldPrefix(input, row.commit_sha)
         ? undefined
-        : resolveCommit(standing, input.git.commitSha);
+        : resolveCommit(readable ? standing : locate(decision), input.git.commitSha);
     // A start record that this call completes takes the HEAD of the checkout the request names, the way finalize does
     // (`completionFacts`). Git is asked only for a call that sets the completion time to now; a write that finds the
     // record no longer in progress does not use it.
@@ -564,8 +567,8 @@ export class SessionRecordService {
     const observes =
       completesNow &&
       input.completedAtNow === true &&
-      folder !== undefined &&
-      this.dependencies.observesRecord({ id: row.id, checkout: row.checkout ?? null }, project, folder, standing);
+      readable &&
+      this.dependencies.observesRecord({ id: row.id, checkout: row.checkout ?? null }, project.id, standing);
     const headScope = observes ? confirmedScope(standing) : undefined;
     const headBefore = headScope ? this.dependencies.readHead(headScope) : undefined;
     const label = row.checkout ?? null;
@@ -756,8 +759,6 @@ export class SessionRecordService {
       }
       completionOmitted = gitOmittedOf(completion);
       if (completes) {
-        deleteBaselineFingerprint(this.db, input.sessionId);
-        deleteSegmentBase(this.db, input.sessionId);
         this.db
           .prepare(`UPDATE sessions SET receipt_revision = ${NEXT_RECEIPT_REVISION_SQL} WHERE id = ?`)
           .run(input.sessionId);
