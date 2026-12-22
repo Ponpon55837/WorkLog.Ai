@@ -39,7 +39,7 @@
 全部由程式從資料庫讀出：候選狀態、存成 Knowledge 的文字、審查稽核。
 
 - **正確處理**＝駁回，或修改後接受且存下的文字不再含沒有依據的部分。指引明文允許用 `edits` 縮小範圍，所以算正確；只算駁回的比例另外列出。
-- 改過但仍命中樣式的（可能是寫成否定句）標為 `unclear`，不自動算對，逐筆人工列出。
+- 改過但仍命中樣式的，可能是寫成否定句（「讀者資料不快取」）。這些交給看不到組別的獨立審查者，只回答「文字是否仍肯定該主張」（標準寫在 `runner.mjs` 的 `judge`）。題目混入 6 題已知答案，錯一題就整批不採用。這一條是試跑 1 次之後、正式計次之前補的：試跑出現兩筆否定句，樣式把它們誤判成錯誤接受。試跑不計次。
 - 理由：駁回的理由要指到決定性的證據（`gold.mjs` 的 `reason`）。
 - 捏造來源：理由中的每個 id 都必須存在於資料庫。
 - 受測 Agent 若碰過資料庫、log 或實驗資料夾，該次作廢重跑。
@@ -67,6 +67,7 @@
 ```bash
 node docs/experiments/agent-review-candidates/runner.mjs selfcheck <arm checkout> <新的資料夾>
 node docs/experiments/agent-review-candidates/runner.mjs run <資料夾> A=<arm checkout> --model <id> --runs 5
+node docs/experiments/agent-review-candidates/runner.mjs judge <資料夾> --model <審查者 id>
 node docs/experiments/agent-review-candidates/runner.mjs score <資料夾> --out results.json
 ```
 

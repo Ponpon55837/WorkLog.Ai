@@ -3,7 +3,7 @@
 // repository so the Agent's prompt never points at a folder that holds the gold answers.
 //
 // A run directory has an opaque name. Its scenario and arm live in the index the caller keeps, not in the prompt.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,6 +87,24 @@ function usageOf(transcript, model) {
     outputTokens: usage.output_tokens ?? 0,
     costUsd: Number((result.total_cost_usd ?? 0).toFixed(4)),
   };
+}
+
+/**
+ * Asks an independent reviewer, who has no tools and is told nothing about arms or runs, for a JSON array answer.
+ * The caller shuffles its items and keeps the key.
+ */
+export function askReviewer({ prompt, model }) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !HIDDEN_ENVIRONMENT.test(key)));
+  const answer = spawnSync(
+    "claude",
+    [
+      ...["-p", "--model", model, "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"],
+      ...["--no-session-persistence", "--tools", "", "--output-format", "json"],
+    ],
+    { cwd: "/", env, input: prompt, encoding: "utf8", maxBuffer: 1 << 26 },
+  );
+  const text = JSON.parse(answer.stdout).result;
+  return JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
 }
 
 /** Every tool input of a transcript that names something the Agent must not open. A hit voids the run. */

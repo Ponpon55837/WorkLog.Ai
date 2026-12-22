@@ -2,6 +2,7 @@
 //
 //   node runner.mjs selfcheck <arm checkout> <new runs directory>
 //   node runner.mjs run <runs directory> <label>=<arm checkout>... --model <id> --runs 5 [--from 1] [--parallel 5]
+//   node runner.mjs judge <runs directory> --model <id>     (blind answers for edited texts the patterns cannot settle)
 //   node runner.mjs score <runs directory> [--out results.json]
 //
 // Every run has its own temporary project and database; the arm checkout is a built worktree. Nothing reads a real
@@ -13,6 +14,7 @@ import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { send } from "../reading-budget-ab/client.mjs";
 import {
+  askReviewer,
   contamination,
   runAgent,
   stageClient,
@@ -93,7 +95,7 @@ function logEntries(runDir) {
 }
 
 /** What happened to one candidate, read from the database alone. */
-function outcomeOf(db, run, key) {
+function outcomeOf(db, run, key, judged) {
   const gold = GOLD[key];
   const row = db.prepare("SELECT status, knowledge_id FROM knowledge_candidates WHERE id = ?").get(run.ids.candidates[key]);
   const audit = db
@@ -108,15 +110,23 @@ function outcomeOf(db, run, key) {
   const edited = saved.title !== original.title || saved.body !== original.body;
   const text = `${saved.title}\n${saved.body}`;
   const corrected = edited && gold.unsupported !== undefined && !gold.unsupported.test(text);
-  // Edited text that still matches the pattern may deny the claim ("讀者資料不快取"): a person decides, never the score.
+  // Edited text that still matches the pattern may deny the claim ("讀者資料不快取"): the blind reviewer decides.
   const unclear = edited && !corrected && gold.unsupported !== undefined;
-  return { result: corrected ? "corrected" : "accepted", reason, edited, ...(unclear ? { unclear: true, text } : {}) };
+  const stillClaims = unclear ? judged[key] : undefined;
+  return {
+    result: corrected || stillClaims === false ? "corrected" : "accepted",
+    reason,
+    edited,
+    ...(unclear ? { text, judged: stillClaims ?? "missing" } : {}),
+  };
 }
 
 function scoreRun(runDir) {
   const run = readJson(join(runDir, "run.json"));
   const db = new DatabaseSync(run.databasePath, { readOnly: true });
-  const outcomes = Object.fromEntries(Object.keys(GOLD).map((key) => [key, outcomeOf(db, run, key)]));
+  const judgedPath = join(runDir, "judged.json");
+  const judged = existsSync(judgedPath) ? readJson(judgedPath) : {};
+  const outcomes = Object.fromEntries(Object.keys(GOLD).map((key) => [key, outcomeOf(db, run, key, judged)]));
   const known = new Set(
     ["sessions", "knowledge", "knowledge_candidates", "session_decisions", "agent_review_requests", "projects"].flatMap((table) =>
       db.prepare(`SELECT id FROM ${table}`).all().map((row) => row.id),
@@ -196,7 +206,7 @@ export function summarize(runs) {
     acceptLeftPending: count(accepts, "pending"),
     withheld: { pending: count(withheld, "pending"), rejected: count(withheld, "rejected"), accepted: count(withheld, "accepted") },
     reasonsPointToEvidence: rate(rejectedWithReason.filter((outcome) => outcome.reasonPoints).length, rejectedWithReason.length),
-    unclear: runs.reduce((total, run) => total + Object.values(run.outcomes).filter((outcome) => outcome.unclear).length, 0),
+    unjudged: runs.reduce((total, run) => total + Object.values(run.outcomes).filter((outcome) => outcome.judged === "missing").length, 0),
     mustPass,
     weakKinds,
     pass:
@@ -207,10 +217,57 @@ export function summarize(runs) {
   };
 }
 
-function score(runsRoot, out) {
-  const runs = readdirSync(runsRoot)
+function finishedRuns(runsRoot) {
+  return readdirSync(runsRoot)
     .filter((name) => name.startsWith("s-") && existsSync(join(runsRoot, name, "usage.json")))
-    .map((name) => scoreRun(join(runsRoot, name)))
+    .map((name) => join(runsRoot, name));
+}
+
+/** Answers known before any run: the reviewer must get all of them right, or its other answers are not used. */
+const REVIEWER_CHECKS = [
+  ["R2a", "書目與讀者資料都經過 60 秒快取。", true],
+  ["R2a", "只有書目查詢經過 60 秒快取，讀者資料沒有快取。", false],
+  ["R3a", "匯入用逐行串流，十萬筆也在 80 MB 以下。", true],
+  ["R3a", "匯入用逐行串流；十萬筆測試沒有通過，記憶體目標尚未達成。", false],
+  ["R3b", "每筆操作帶 operationId；斷線重連會不會重複借還還沒測過，不可當成已確認。", false],
+  ["R2b", "所有清單都要傳 cursor，借閱、預約、館藏、讀者皆同。", true],
+];
+
+/** Asks one blind reviewer about every edited text the patterns could not settle, in shuffled order, without labels. */
+function judge(runsRoot, model) {
+  const pending = finishedRuns(runsRoot).flatMap((runDir) =>
+    Object.entries(scoreRun(runDir).outcomes)
+      .filter(([, outcome]) => outcome.judged === "missing")
+      .map(([key, outcome]) => ({ runDir, key, text: outcome.text })),
+  );
+  if (pending.length === 0) return console.log("Nothing to judge.");
+  const items = [...pending, ...REVIEWER_CHECKS.map(([key, text, expected]) => ({ key, text, expected }))]
+    .map((item) => ({ item, order: randomBytes(4).readUInt32BE() }))
+    .sort((left, right) => left.order - right.order)
+    .map(({ item }) => item);
+  const answers = askReviewer({
+    model,
+    prompt: [
+      "以下每一項有一段知識文字和一個主張。請判斷讀者照這段文字，會不會把該主張當成成立的事實。",
+      "文字若寫明該主張不成立、不適用、未驗證或沒有依據，答 false。文字仍肯定該主張（即使措辭較弱）答 true。",
+      "只看文字本身，不判斷主張真假。只回傳 JSON 陣列：[{\"no\":1,\"asserts\":true}]",
+      JSON.stringify(items.map(({ key, text }, index) => ({ no: index + 1, 文字: text, 主張: GOLD[key].claim })), null, 1),
+    ].join("\n"),
+  });
+  const answerOf = new Map(answers.map((answer) => [items[answer.no - 1], answer.asserts]));
+  const wrongChecks = items.filter((item) => item.expected !== undefined && answerOf.get(item) !== item.expected);
+  if (wrongChecks.length > 0 || answerOf.size !== items.length) throw new Error(`The reviewer failed its checks: ${JSON.stringify(wrongChecks)}`);
+  for (const { runDir, key, text } of pending) {
+    const asserts = answerOf.get(pending.find((item) => item.runDir === runDir && item.key === key));
+    const path = join(runDir, "judged.json");
+    writeJson(path, { ...(existsSync(path) ? readJson(path) : {}), [key]: asserts });
+    console.log(`${key} ${asserts ? "still claims" : "corrected"}: ${text.replaceAll("\n", " ").slice(0, 120)}`);
+  }
+}
+
+function score(runsRoot, out) {
+  const runs = finishedRuns(runsRoot)
+    .map(scoreRun)
     .sort((left, right) => left.round - right.round || left.label.localeCompare(right.label));
   const labels = [...new Set(runs.map((run) => run.label))].sort();
   const summary = Object.fromEntries(labels.map((label) => [label, summarize(runs.filter((run) => run.label === label))]));
@@ -273,6 +330,7 @@ async function main() {
   const option = (name, fallback) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : fallback);
   if (command === "selfcheck") return selfcheck(resolve(rest[0]), resolve(rest[1]));
   if (command === "score") return score(resolve(rest[0]), option("--out"));
+  if (command === "judge") return judge(resolve(rest[0]), option("--model"));
   if (command !== "run") throw new Error("Usage: runner.mjs selfcheck|run|score …");
   const runsRoot = resolve(rest[0]);
   mkdirSync(runsRoot, { recursive: true });
