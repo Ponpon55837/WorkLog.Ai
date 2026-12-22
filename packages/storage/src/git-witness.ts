@@ -4,6 +4,7 @@ import { isFullOid, isValidBranchName } from "@work-intelligence/schema";
 import { isConfirmedLocation, real, type Standing } from "./checkout-location.js";
 import type { CommitOid } from "./git-facts.js";
 import type { Stamped } from "./observation-stamp.js";
+import { assertNoWriteTransaction } from "./sqlite-transaction.js";
 
 /*
  * The one module that starts a Git process for a fact (#706 A3 r5, A4). A fact is a value some Git process printed, and
@@ -181,6 +182,7 @@ function optionsOf(scope: GitScope, limits: Limits) {
 
 /** The one place an asynchronous Git process starts. Rejects when the process fails. */
 function startGit(argv: string[], limits: Limits, scope: GitScope): Promise<string> {
+  assertNoWriteTransaction();
   return new Promise((resolvePromise, reject) => {
     execFile("git", argv, optionsOf(scope, limits), (error, stdout) =>
       error ? reject(error) : resolvePromise(stdout),
@@ -190,6 +192,8 @@ function startGit(argv: string[], limits: Limits, scope: GitScope): Promise<stri
 
 /** The one place a synchronous Git process starts. A failed process keeps what it printed. */
 function startGitSync(argv: string[], limits: Limits, scope: GitScope): GitSyncResult {
+  // Before the `try`: a write transaction is the caller's defect, not a Git that could not be read.
+  assertNoWriteTransaction();
   try {
     const stdout = execFileSync("git", argv, { ...optionsOf(scope, limits), stdio: ["ignore", "pipe", "ignore"] });
     return { ok: true, stdout };
