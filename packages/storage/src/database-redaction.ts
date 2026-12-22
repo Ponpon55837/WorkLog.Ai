@@ -399,8 +399,11 @@ export function hideSessionCopies(
   const changed = { rows: 0, cells: 0 };
   if (hidden.length === 0) return changed;
   const literals = hidden.map((block) => block.literal);
-  // What a cell must hold to hold a copy: the opening tag a block starts with, as the write spelled it.
-  const signs = [...new Set(literals.map((literal) => /^<private>/i.exec(literal)?.[0] ?? literal.split("\n")[0]!))];
+  // What a cell must hold to hold a copy: what a block starts with, the opening tag as the write spelled it or the
+  // marker of the rule that took it. A longer prefix could be spelled differently inside a JSON document.
+  const signs = [
+    ...new Set(literals.map((literal) => /^(?:<private>|\[REDACTED:[a-z_]+\])/i.exec(literal)?.[0] ?? literal)),
+  ];
   const live = liveTexts(ownFieldsOf(database, sessionId));
   const copied = copiedBlocksOf(literals, live);
   const hide = (read: SessionCopyRead, rowid: number, field: string, value: string): void => {

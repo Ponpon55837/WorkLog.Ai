@@ -2214,6 +2214,37 @@ function maskText(input: string, spans: readonly AuthorizedSpan[] | undefined, l
     : { value: input, redactions: emptyRedactions(), ...tags };
 }
 
+/**
+ * The items of one field as the content rules alone store them, and where an offset of an item lies there. A field
+ * stored in a document reads its list as one (`document`), a title or a summary is one text of its own. An offset
+ * inside what a marker stands for moves to that marker's edge: its start for a block's start, its end for a block's
+ * end (`end`); any other offset shifts by what the markers before it saved. Masking once, then O(markers) per offset.
+ */
+export function ruledItems(items: readonly string[], document: boolean) {
+  const result = maskStream({
+    ...(document ? { glue: ['["', ...items.slice(1).map(() => '","'), '"]'] } : {}),
+    texts: items,
+    keyOf: items.map(() => undefined),
+    named: items.map(() => false),
+    authorized: items.map(() => []),
+  });
+  return items.map((item, seg) => {
+    const value = result?.texts[seg] ?? item;
+    const markers = markerSpans(value);
+    const made = (result?.made.get(seg) ?? []).flatMap((range, i) => (range ? [{ range, marker: markers[i]! }] : []));
+    const place = (offset: number, end: boolean): number => {
+      let shift = 0;
+      for (const { range, marker } of made) {
+        if (end ? offset <= range.start : offset < range.start) break;
+        if (end ? offset <= range.end : offset < range.end) return end ? marker.end : marker.start;
+        shift = marker.end - range.end;
+      }
+      return offset + shift;
+    };
+    return { value, place };
+  });
+}
+
 /** Blocks the writer selected, each one whole (`isPrivateBlock`), in order and apart: one interval each. */
 export type SelectedBlocks = ReadonlyArray<readonly [number, number]>;
 

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { listTextOf, privateBlocksOf } from "../../packages/core/src/index.js";
 import { redactUpdatedValue } from "../../packages/storage/src/secret-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { BarrierSandbox, freePort } from "../helpers/old-writer-barrier.js";
 
 type Any = Record<string, any>;
 type Table = "outstanding_items" | "session_decisions" | "outstanding_cleanup_request_items";
@@ -95,7 +96,7 @@ function world() {
     } as never) as Any;
     expect(saved.outcome).toBe("session_edits_saved");
   };
-  return { root, store, complete, history, hide };
+  return { root, dbPath, store, complete, history, hide };
 }
 
 const BLOCK = ["abc <private>AA", "MIDDLE", "BB</private> end", "test <private>single</private>"];
@@ -218,11 +219,175 @@ describe("a block across items hides its parts in the rows of its own section, o
   });
 });
 
+describe("copies are found whatever the content rules took with the block", () => {
+  it("finds every copy of a block whatever the content rules took", async () => {
+    const w = world();
+    const secret = ["Zq7", "vN2", "kLp9", "Rt4w"].join("").repeat(2);
+    const nextSteps = [`<private>vault tango Authorization: Bearer ${secret}</private> x`];
+    const s = w.complete({ nextSteps: [] });
+    const sandbox = new BarrierSandbox();
+    const port = await freePort();
+    const api = sandbox.spawnEntry("tests/helpers/start-api-injected.ts", [], {
+      START_API_TEST_DB: w.dbPath,
+      WORK_INTELLIGENCE_PORT: String(port),
+    });
+    await api.waitForLine(new RegExp(`listening on http://127\\.0\\.0\\.1:${port}$`));
+    const call = async (method: string, path: string, body: unknown) => {
+      const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return (await response.json()) as Any;
+    };
+    const patch = async (key: string, blocks: Any[]) => {
+      const session = w.store.getSessionById(s.id) as Any;
+      const done = await call("PATCH", `/api/sessions/${s.id}/work-summary`, {
+        idempotencyKey: key,
+        mode: "patch",
+        workSummary: { nextSteps },
+        privateSelection: { baseVersion: session.writeRevision, blocks },
+      });
+      expect(done.outcome).toBe("work_summary_updated");
+    };
+    await patch("keep", []);
+    const projectId = (w.store.getSessionById(s.id) as Any).projectId;
+    await call("POST", "/api/outstanding-cleanup/requests", { projectId, idempotencyKey: "cleanup" });
+    await patch(
+      "hide",
+      privateBlocksOf(nextSteps[0]!).map((block) => ({ field: "workSummary.nextSteps", ...block })),
+    );
+    await sandbox.stopAll();
+    expect((w.store.getSessionById(s.id) as Any).workSummary.nextSteps).toEqual([`${MARK} x`]);
+    const db = new DatabaseSync(w.dbPath, { readOnly: true });
+    const copies = db.prepare("SELECT text FROM outstanding_cleanup_request_items").all() as Any[];
+    db.close();
+    expect(copies.map((row) => row.text)).toEqual([`${MARK} x`]);
+    w.store.close();
+  });
+});
+
 describe("the text a write masks is not changed by how a selection is cut to items", () => {
   it("keeps every character, through empty items and items holding line breaks", () => {
     const items = ["a <private>x", "", "y\nz", "w</private> b <private>q", "r</private>"];
     const blocks = privateBlocksOf(listTextOf(items)).map((block) => [block.start, block.end] as const);
     const masked = redactUpdatedValue({ list: items }, undefined, new Map([["list", blocks]]));
     expect(masked.value.list).toEqual([`a ${MARK}`, "", MARK, `${MARK} b ${MARK}`, MARK]);
+  });
+});
+
+describe("every cell that can hold a copy, when the content rules took a tag of the block", () => {
+  // A rule that runs to the next space takes a tag with the credential it follows or precedes.
+  const secret = () => ["Zq7", "vN2", "kLp9", "Rt4w"].join("").repeat(2);
+  const SHAPES = {
+    "the closing tag": () => [`<private>vault "tango" Authorization: Bearer ${secret()}</private> x`],
+    "the opening tag": () => [`Authorization: Bearer ${secret()}<private> say "vault" tango</private> x`],
+    "both tags": () => [
+      `Authorization: Bearer ${secret()}<private> "vault" tango Authorization: Bearer ${secret()}</private> x`,
+    ],
+    "the closing tag, across items": () => [
+      "<private>vault tango",
+      "MIDWORD",
+      `kilo-2218 Authorization: Bearer ${secret()}</private> x`,
+    ],
+    "the opening tag, across items": () => [
+      `Authorization: Bearer ${secret()}<private> say "vault"`,
+      "MIDWORD",
+      "kilo-2218</private> x",
+    ],
+  };
+
+  it.each(Object.keys(SHAPES) as Array<keyof typeof SHAPES>)("%s", (shape) => {
+    const w = world();
+    const items = SHAPES[shape]();
+    const s = w.complete({ nextSteps: items });
+    const db = new DatabaseSync(w.dbPath);
+    db.exec("PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON");
+    const stored = s.workSummary.nextSteps as string[];
+    const text = stored.join("\n");
+    const project = (db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(s.id) as Any).project_id;
+    /** Inserts one row, filling every other required column with a placeholder. */
+    const put = (table: string, values: Any) => {
+      const columns = (db.prepare(`PRAGMA table_info(${table})`).all() as Any[]).filter(
+        (column) => column.name in values || (column.notnull && column.dflt_value === null),
+      );
+      const filled = columns.map((column) => {
+        if (column.name in values) return values[column.name];
+        if (column.name === "project_id") return project;
+        if (column.name === "session_id") return s.id;
+        if (column.name.endsWith("_at")) return AT;
+        return column.type === "INTEGER" ? 0 : `${table}-${column.name}-${values.id}`;
+      });
+      db.prepare(
+        `INSERT INTO ${table} (${columns.map((column) => column.name)}) VALUES (${columns.map(() => "?")})`,
+      ).run(...filled);
+    };
+    const json = JSON.stringify;
+    put("outstanding_cleanup_request_items", { id: "item", source_session_id: s.id, text: "plain" });
+    put("session_work_summary_updates", {
+      id: "u",
+      resulting_work_summary_json: json({ nextSteps: stored }),
+    });
+    put("session_verification_updates", { id: "v", previous_json: json({ status: "passed", gaps: stored }) });
+    put("work_events", { id: "e", details_json: json({ field: "x", previous: text }) });
+    put("session_diagrams", { id: "m", kind: "mermaid", source: `flowchart LR\n A["${text}"]` });
+    put("session_diagrams", {
+      id: "a",
+      kind: "architecture",
+      source: json({ nodes: [{ id: "n", label: text }] }),
+    });
+    put("agent_review_request_items", {
+      request_id: "r",
+      source_session_id: s.id,
+      item_kind: "decision",
+      reason: text,
+    });
+    put("outstanding_cleanup_proposals", { id: "p", request_item_id: "item", reason: text });
+    db.close();
+    w.hide(s, "nextSteps", items);
+
+    const reader = new DatabaseSync(w.dbPath, { readOnly: true });
+    const cells = [
+      ["session_work_summary_updates", "resulting_work_summary_json", "id = 'u'"],
+      ["session_verification_updates", "previous_json", "id = 'v'"],
+      ["work_events", "details_json", "id = 'e'"],
+      ["session_diagrams", "source", "id = 'm'"],
+      ["session_diagrams", "source", "id = 'a'"],
+      ["agent_review_request_items", "reason", "request_id = 'r'"],
+      ["outstanding_cleanup_proposals", "reason", "id = 'p'"],
+    ] as const;
+    for (const [table, column, where] of cells) {
+      const value = (reader.prepare(`SELECT ${column} AS value FROM ${table} WHERE ${where}`).get() as Any)
+        .value as string;
+      expect([table, value.match(/vault|tango|MIDWORD|kilo/g)]).toEqual([table, null]);
+      expect([table, value.includes(MARK)]).toEqual([table, true]);
+    }
+    reader.close();
+    w.store.close();
+  });
+
+  it("two copies that cross where they share a marker are hidden under one, with no word left", () => {
+    const w = world();
+    const items = [
+      `Authorization: Bearer ${secret()}<private> tango words</private>`,
+      `<private>Authorization: Bearer ${secret()}</private>`,
+    ];
+    const s = w.complete({ nextSteps: items });
+    const row = `<private>Authorization: Bearer [REDACTED:environment_secret] tango words</private>`;
+    const read = w.history("outstanding_cleanup_request_items", s.id, [row]);
+    const blocks = privateBlocksOf(listTextOf(items));
+    const done = w.store.updateSessionWorkSummary({
+      sessionId: s.id,
+      idempotencyKey: "hide",
+      mode: "patch",
+      workSummary: { nextSteps: items },
+      privateSelection: {
+        baseVersion: s.writeRevision,
+        blocks: blocks.map((block) => ({ field: "workSummary.nextSteps", ...block })),
+      },
+    } as never) as Any;
+    expect(done.outcome).toBe("work_summary_updated");
+    expect(read()).toEqual([MARK]);
+    w.store.close();
   });
 });

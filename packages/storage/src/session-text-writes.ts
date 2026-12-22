@@ -13,7 +13,7 @@ import {
 } from "@work-intelligence/core";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import { redactUpdatedText, redactUpdatedValue, type SelectedBlocks } from "./secret-redaction.js";
+import { ONE_MARKER, ruledItems, type SelectedBlocks } from "./secret-redaction.js";
 
 /**
  * The revision of a Session as the API carries it: the database identity (its hash, as cursors carry it) and the
@@ -188,13 +188,12 @@ export interface HiddenBlock {
   parts?: string[];
 }
 
-const PRIVATE_TAGS = /<\/?private>/gi;
-
 /**
  * The blocks a write hid in one field, what `hideSessionCopies` looks for in the Session's other cells: `items` are
  * the field as the write sent it (a text is a list of one) and `blocks` the selected ranges of their joined text. A
- * copy was stored with the content rules applied, so each block is read from the items with those applied too: its
- * edges are the same tags, the k-th of its item. Where a rule took a tag of an edge item, the block is read as sent.
+ * copy was stored with the content rules applied, so each block is read from the items with those applied too, its
+ * edges moved by position (`ruledItems`): where a rule took a tag or words at an edge, the block starts or ends with
+ * that marker. A block that is nothing but one marker names no words and is not sought.
  */
 export function hiddenBlocks(
   field: PrivateSelectionField,
@@ -203,10 +202,7 @@ export function hiddenBlocks(
 ): HiddenBlock[] {
   if (!blocks?.length) return [];
   // A title or a summary is stored as one text, every other field inside a document: each is read as it is stored.
-  const stored =
-    field === "title" || field === "summary"
-      ? items.map((item) => redactUpdatedText(item).value)
-      : redactUpdatedValue([...items]).value;
+  const ruled = ruledItems(items, field !== "title" && field !== "summary");
   const edges: Array<{ from: number; to: number; start: number; end: number }> = [];
   cutToItems(items, blocks).forEach((fragments, item) => {
     for (const [start, end, block] of fragments) {
@@ -215,23 +211,15 @@ export function hiddenBlocks(
       edge.end = end;
     }
   });
-  return edges.map(({ from, to, start, end }) => {
-    const tags = [from, to].map((item) => ({
-      sent: [...items[item]!.matchAll(PRIVATE_TAGS)],
-      stored: [...stored[item]!.matchAll(PRIVATE_TAGS)],
-    }));
-    const kept = tags.every((tag) => tag.sent.length === tag.stored.length);
-    const source = kept ? stored : items;
-    let first = start;
-    let last = end;
-    if (kept) {
-      const [head, tail] = tags as [(typeof tags)[number], (typeof tags)[number]];
-      first = head.stored[head.sent.findIndex((tag) => tag.index === start)]!.index;
-      const closing = tail.stored[tail.sent.findIndex((tag) => tag.index + tag[0].length === end)]!;
-      last = closing.index + closing[0].length;
+  return edges.flatMap(({ from, to, start, end }) => {
+    const first = ruled[from]!.place(start, false);
+    const last = ruled[to]!.place(end, true);
+    if (from === to) {
+      const literal = ruled[from]!.value.slice(first, last);
+      return ONE_MARKER.test(literal) ? [] : [{ field, literal }];
     }
-    if (from === to) return { field, literal: source[from]!.slice(first, last) };
-    const parts = [source[from]!.slice(first), ...source.slice(from + 1, to), source[to]!.slice(0, last)];
-    return { field, literal: listTextOf(parts), parts };
+    const middle = ruled.slice(from + 1, to).map((item) => item.value);
+    const parts = [ruled[from]!.value.slice(first), ...middle, ruled[to]!.value.slice(0, last)];
+    return [{ field, literal: listTextOf(parts), parts }];
   });
 }

@@ -61,8 +61,6 @@ const EXPECTED: Record<string, Record<string, number>> = {
     redactText: 3,
     redactValue: 1, // new: an appended print, void reasons; the old replay rule (2)
   },
-  // hiddenBlocks: a block's text as its field is stored with nothing selected, to seek copies by; it is stored nowhere.
-  "session-text-writes.ts": { redactUpdatedText: 1, redactUpdatedValue: 1 },
   "store.ts": {
     redactNewText: 2,
     redactNewValue: 2, // new record
