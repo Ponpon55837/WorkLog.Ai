@@ -18,7 +18,7 @@ Work Intelligence 的資料模型、Session metadata 契約、一致性保證、
 - 歷史 handoff 可先 preview/dry-run，再由使用者明確選取套用；pending、blocked、planning-only 不會自動匯入
 - 中央 project registry：不往任何專案 repo 寫設定檔
 - 永久刪除由獨立 `project-deletion-service.ts` 負責：先建立整份 checked snapshot，再以單一 SQLite transaction 刪除中央資料與搜尋索引；`store.ts` 只轉接，不提供 MCP 刪除工具
-- 資料庫維護由獨立 `database-maintenance.ts` 與 CLI 執行：取得 SQLite 獨佔鎖、檢查 integrity、建立快照、`VACUUM` 並重建檢索索引（不執行 `ANALYZE`，資料庫沒有規劃器統計）；結果只記錄維護時間、備份檔名、索引計數與安全錯誤分類
+- 資料庫維護由獨立 `database-maintenance.ts` 與 CLI 執行：取得 SQLite 獨佔鎖、檢查 integrity、建立快照、`VACUUM` 並重建檢索索引（不執行 `ANALYZE`，資料庫沒有規劃器統計）；結果只記錄維護時間、備份檔名、索引計數與安全錯誤分類App 的整理只處理目前版本的資料庫：在維護鎖內發現還有待做的 migration 時，不備份、不寫入就停下；命令列的 `db:maintain` 仍會升級。
 - Explicit opt-in / default deny：`unregistered`、`tracked`、`paused`、`ignored`
 - policy gate 先於 handoff、Git、source 讀取
 - raw handoff snapshot、events、changed-files metadata、changed-file lifecycle history、verification metadata
