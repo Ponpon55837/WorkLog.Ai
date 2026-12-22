@@ -21,6 +21,15 @@ import type { DatabaseSync } from "node:sqlite";
  * A read costs one index seek on (session_id, occurred_at) and a filter on the rows of that Session.
  */
 
+/**
+ * K_local: the fields of the facts that hold the identity of a checkout (`localIdentityOf`), each with the key of the
+ * details that holds it. A field listed here is removed when its record leaves in progress, and its key is in no answer.
+ */
+export const LOCAL_FACT_KEYS: ReadonlyMap<unknown, string> = new Map([
+  ["segmentBase", "local"],
+  ["baselineFingerprint", "worktree"],
+]);
+
 export type ServerEvent = {
   type: "note";
   summary: string;
@@ -89,12 +98,13 @@ export function readServerFact(
   }
 }
 
-/** Removes the server facts of `field`; an Agent's event of the same field is its own data and stays. */
-export function deleteServerFact(db: DatabaseSync, sessionId: string, field: string): void {
+/** Removes the events of K_local, `unverified` ones too (older, imported); an Agent's of the same field stays. */
+export function deleteLocalFacts(db: DatabaseSync, sessionId: string): void {
   db.prepare(
     `DELETE FROM work_events
-     WHERE session_id = ? AND origin = 'server' AND json_valid(details_json) AND json_extract(details_json, '$.field') = ?`,
-  ).run(sessionId, field);
+     WHERE session_id = ? AND origin IS NOT NULL AND json_valid(details_json)
+       AND json_extract(details_json, '$.field') IN (SELECT value FROM json_each(?))`,
+  ).run(sessionId, JSON.stringify([...LOCAL_FACT_KEYS.keys()]));
 }
 
 /**

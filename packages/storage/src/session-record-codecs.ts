@@ -32,7 +32,7 @@ import type {
 } from "@work-intelligence/core";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { isFullOid } from "@work-intelligence/schema";
-import { SEGMENT_BASE_FIELD } from "./segment-base.js";
+import { LOCAL_FACT_KEYS } from "./server-facts.js";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
 
@@ -576,15 +576,16 @@ export function toSession(row: SessionRow): WorkSessionRecord {
 }
 
 /*
- *   out(e) = e, but field(e) = segmentBase ⟹ its details without `local`
+ *   out(e) = e, but field(e) ∈ K_local ⟹ its details without the key that holds the identity (`LOCAL_FACT_KEYS`)
  *
- * `local` is what the server compares to tell that a checkout is the one a record was started in (`localIdentityOf`). The
- * stored row has it only while the record is in progress, and no answer that shows an event carries it.
- * `toEvent` is the one place a stored event becomes an answered one.
+ * The identity is what the server compares to tell that a checkout is the one a record was started in
+ * (`localIdentityOf`). No answer that shows an event carries it. Only the key of the details themselves is left out: the
+ * `worktree` of a fingerprint's path is the hash of a file. `toEvent` is the one place a stored event becomes an answered one.
  */
 function shownDetails(details: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-  if (details?.field !== SEGMENT_BASE_FIELD) return details;
-  const { local: _local, ...shown } = details;
+  const key = LOCAL_FACT_KEYS.get(details?.field);
+  if (!details || key === undefined) return details;
+  const { [key]: _identity, ...shown } = details;
   return shown;
 }
 

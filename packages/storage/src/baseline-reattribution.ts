@@ -5,7 +5,7 @@ import {
   type BaselineFingerprint,
   type BaselineFingerprintPath,
 } from "./baseline-fingerprint.js";
-import { deleteServerFact, readServerFact, serverFact, type ServerFact } from "./server-facts.js";
+import { readServerFact, serverFact, type ServerFact } from "./server-facts.js";
 import { changedFileIdentity } from "./session-record-codecs.js";
 
 type BaselineSlots = "index" | "worktree" | "both";
@@ -62,10 +62,6 @@ export function sanitizeBaselineFingerprint(
 
 export function readBaselineFingerprint(db: DatabaseSync, sessionId: string): BaselineFingerprint | undefined {
   return sanitizeBaselineFingerprint(readServerFact(db, sessionId, BASELINE_FINGERPRINT_FIELD));
-}
-
-export function deleteBaselineFingerprint(db: DatabaseSync, sessionId: string): void {
-  deleteServerFact(db, sessionId, BASELINE_FINGERPRINT_FIELD);
 }
 
 export function baselineFingerprintNote(fingerprint: BaselineFingerprint): ServerFact {

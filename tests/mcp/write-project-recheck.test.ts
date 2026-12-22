@@ -250,3 +250,53 @@ describe("what else the write asks", () => {
     expect(stored()).toEqual(before);
   });
 });
+
+/** The entries for a record started in a followed worktree; each completes that record and runs Git on the way. */
+const MEMBER_ENTRIES: Array<[string, (w: World, id: string) => Promise<Answer>]> = [
+  [
+    "work_finalize_session",
+    (w) => w.call("work_write_idempotent", "work_finalize_session", request(w.member, "started")),
+  ],
+  [
+    "work_update_session_metadata",
+    (w, id) => w.call("work_write_overwrite", "work_update_session_metadata", completion(id)),
+  ],
+  [
+    "work_apply_metadata_backfill",
+    (w, id) => w.call("work_write_overwrite", "work_apply_metadata_backfill", { updates: [completion(id)] }),
+  ],
+];
+
+const TAKEN: Array<[string, (w: World) => void]> = [
+  [
+    "registered as a project of its own",
+    (w) => {
+      w.user.updateProject(w.user.addProject("Own", w.member).id, { status: "tracked" });
+    },
+  ],
+  [
+    "registered and ignored",
+    (w) => {
+      w.user.updateProject(w.user.addProject("Own", w.member).id, { status: "ignored" });
+    },
+  ],
+];
+
+describe.each(MEMBER_ENTRIES)(
+  "%s of a followed worktree's record asks its folder again inside the write",
+  (_name, run) => {
+    it.each(TAKEN)("writes nothing when the worktree is %s while Git runs", async (_change, take) => {
+      const w = await world();
+      git(w.top, "worktree", "add", "-q", "-b", "picker", w.member);
+      await w.store.setProjectFollowWorktrees(w.x, true);
+      const id = startRecord(w, w.member);
+      git(w.member, "commit", "-q", "--allow-empty", "-m", "late");
+      const seen = w.duringGit(() => take(w));
+
+      await run(w, id);
+
+      expect(seen.rows).toBeDefined();
+      expect(w.sessions()).toEqual(seen.rows);
+    });
+  },
+);

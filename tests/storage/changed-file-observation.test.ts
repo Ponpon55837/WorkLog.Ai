@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import type { GitObservedChanges } from "../../packages/storage/src/git-change-observation.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { observedChanges, observedHead, readFor } from "../helpers/git-scope.js";
+import { observedChanges, observedHead, readFor, seenFor } from "../helpers/git-scope.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -57,7 +57,7 @@ function setup(tracked = true, repository = true) {
     return result;
   };
   /** A HEAD that was read for the project as its row is now. */
-  const headSeen = (commit: string, checkout?: string) => readFor(store, root, observedHead(commit, checkout));
+  const headSeen = (commit: string, checkout?: string) => seenFor(store, root, observedHead(commit, checkout));
   return { store, root, request, finalize, headSeen };
 }
 

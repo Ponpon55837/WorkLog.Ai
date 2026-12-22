@@ -10,7 +10,7 @@ import type {
 import type { GitObservedChanges } from "../../packages/storage/src/git-change-observation.js";
 import type { CommitResolution } from "../../packages/storage/src/git-facts.js";
 import { stampOf, type Held, type Stamped } from "../../packages/storage/src/observation-stamp.js";
-import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import type { SeenHead, WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import {
   confirmedScope,
   gitScope,
@@ -86,6 +86,18 @@ export function readFor<T extends object>(
   const found = store.readProjectByRootPath(projectRoot);
   if (!found) throw new Error(`${projectRoot} is not a project`);
   return { ...observation, stamp: stampOf(found.project, found.grant) };
+}
+
+/** `head` as the store would remember it from a read of `folder` now: with the stamp of the project and the identity of the checkout. */
+export function seenFor(
+  store: WorkIntelligenceStore,
+  projectRoot: string,
+  head: HeadObservation,
+  folder = projectRoot,
+): SeenHead {
+  const seen = store.observeHeadAt(folder);
+  if (!seen) throw new Error(`${folder} shows no HEAD to the project`);
+  return { ...readFor(store, projectRoot, head), place: seen.place };
 }
 
 /**

@@ -2,10 +2,12 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureBaselineFingerprint } from "../../packages/storage/src/baseline-fingerprint.js";
 import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
-import { witnessGitSync } from "../../packages/storage/src/git-witness.js";
+import { witnessGit, witnessGitSync } from "../../packages/storage/src/git-witness.js";
+import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { headOf, scopeOf } from "../helpers/git-scope.js";
 import { gitSpawn } from "../helpers/git-spawn.js";
 
@@ -377,5 +379,22 @@ describe("the witness does not refuse a repository Git reads as itself (the shap
     reads(fresh(), {});
     git(main, "checkout", "-q", "--detach");
     reads(main, { commitSha: head });
+  });
+});
+
+describe("a write transaction", () => {
+  it("has no asynchronous Git process started inside it", async () => {
+    const { outer } = outerRepository("write");
+    const scope = scopeOf(outer);
+    const db = new DatabaseSync(":memory:");
+    gitSpawn.reset();
+
+    // The witness answers a refusal as it answers a failed Git, so the processes are what is counted.
+    await runImmediateTransaction(db, () => witnessGit(scope));
+    db.close();
+
+    expect(gitSpawn.calls).toHaveLength(0);
+    expect(await witnessGit(scope)).toBeDefined();
+    expect(gitSpawn.calls).toHaveLength(1);
   });
 });

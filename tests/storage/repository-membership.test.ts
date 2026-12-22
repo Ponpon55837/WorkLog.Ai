@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput, PolicyDecision, ProjectStatus } from "../../packages/core/src/index.js";
+import { repositoryOf } from "../../packages/storage/src/checkout-location.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 /*
@@ -116,6 +117,30 @@ describe("a member folder is a checkout the repository itself names", () => {
     const decision = decide(forged("copy-of-main", join(main, ".git")));
     expect(decision).toMatchObject(unregistered);
     expect(decision.cause).toBeUndefined();
+  });
+
+  it("takes no folder that another repository was made in where a removed worktree was", () => {
+    const { base, main, worktree, project, inner, add, decide } = world();
+    inner.db.prepare("UPDATE projects SET follow_worktrees = 0 WHERE id = ?").run(project);
+    const second = join(base, "second");
+    git(main, "worktree", "add", "-q", second);
+    // Removed without a prune: the repository still lists the path.
+    rmSync(worktree, { recursive: true, force: true });
+    mkdirSync(worktree);
+    git(worktree, "init", "-q", "-b", "main");
+    git(worktree, "commit", "-q", "--allow-empty", "-m", "foreign");
+    add("Foreign", worktree, true);
+
+    expect(decide(second)).toMatchObject({ allowed: false, cause: "worktree_not_followed" });
+  });
+
+  it("tells no checkouts when the list of worktrees cannot be read", () => {
+    const { main } = world();
+    expect(repositoryOf(main)?.others).toHaveLength(1);
+    rmSync(join(main, ".git", "worktrees"), { recursive: true, force: true });
+    writeFileSync(join(main, ".git", "worktrees"), "not a folder\n");
+
+    expect(repositoryOf(main)).toBeUndefined();
   });
 
   it("decides such a folder by its own registration when it has one", () => {
