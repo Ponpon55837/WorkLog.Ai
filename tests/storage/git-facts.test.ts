@@ -10,7 +10,7 @@ import { locateFolder } from "../../packages/storage/src/checkout-location.js";
 import { resolveCommit, storedGitOf, toCommitOid } from "../../packages/storage/src/git-facts.js";
 import { importedGitFacts } from "../../packages/storage/src/project-data-stored-lists.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { headOf, observedHead } from "../helpers/git-scope.js";
+import { headOf, observedHead, standingOf } from "../helpers/git-scope.js";
 import { gitSpawn, subcommandOf } from "../helpers/git-spawn.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
@@ -85,7 +85,7 @@ describe("resolveCommit on real repositories", () => {
   it("resolves a prefix to the complete id, in two processes", () => {
     const root = repo();
     const head = git(root, "rev-parse", "HEAD");
-    expect(resolveCommit(locateFolder(root), head.slice(0, 7))).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(standingOf(root), head.slice(0, 7))).toEqual({ ok: true, commitSha: head });
     // The witness (which lists the objects), then one process pinned to it that asks the type.
     expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness", "cat-file"]);
     expect(gitSpawn.calls.flatMap((call) => call.args).some((argument) => argument.includes("^{commit}"))).toBe(false);
@@ -94,20 +94,20 @@ describe("resolveCommit on real repositories", () => {
   it("resolves an upper-case prefix and stores lower case", () => {
     const root = repo();
     const head = git(root, "rev-parse", "HEAD");
-    expect(resolveCommit(locateFolder(root), head.slice(0, 9).toUpperCase())).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(standingOf(root), head.slice(0, 9).toUpperCase())).toEqual({ ok: true, commitSha: head });
   });
 
   it("accepts a complete id as a claim with no process, in lower case", () => {
     const root = repo();
     const claim = "ab".repeat(20);
-    expect(resolvedWithoutProcess(locateFolder(root), claim.toUpperCase())).toEqual({ ok: true, commitSha: claim });
+    expect(resolvedWithoutProcess(standingOf(root), claim.toUpperCase())).toEqual({ ok: true, commitSha: claim });
     expect(resolvedWithoutProcess(undefined, claim)).toEqual({ ok: true, commitSha: claim });
   });
 
   it("does not take a branch named like hex for a commit", () => {
     const root = repo();
     git(root, "branch", "1234567");
-    const result = resolveCommit(locateFolder(root), "1234567");
+    const result = resolveCommit(standingOf(root), "1234567");
     expect(result).toMatchObject({ ok: false, rejection: { code: "commit_not_found" } });
   });
 
@@ -116,7 +116,7 @@ describe("resolveCommit on real repositories", () => {
     git(root, "tag", "-a", "v1", "-m", "release");
     const tag = git(root, "rev-parse", "v1");
     expect(git(root, "cat-file", "-t", tag)).toBe("tag");
-    const result = resolveCommit(locateFolder(root), tag.slice(0, 10));
+    const result = resolveCommit(standingOf(root), tag.slice(0, 10));
     expect(result).toMatchObject({ ok: false, rejection: { code: "commit_not_found" } });
     expect(result.ok === false && result.rejection.reason).toContain("not a commit");
   });
@@ -126,7 +126,7 @@ describe("resolveCommit on real repositories", () => {
     const tree = git(root, "rev-parse", "HEAD^{tree}");
     const blob = git(root, "rev-parse", "HEAD:a.txt");
     for (const id of [tree, blob]) {
-      expect(resolveCommit(locateFolder(root), id.slice(0, 8))).toMatchObject({
+      expect(resolveCommit(standingOf(root), id.slice(0, 8))).toMatchObject({
         ok: false,
         rejection: { code: "commit_not_found" },
       });
@@ -137,7 +137,7 @@ describe("resolveCommit on real repositories", () => {
     const root = repo();
     const head = git(root, "rev-parse", "HEAD");
     const missing = head.startsWith("0000000") ? "fffffff" : "0000000";
-    expect(resolveCommit(locateFolder(root), missing)).toMatchObject({
+    expect(resolveCommit(standingOf(root), missing)).toMatchObject({
       ok: false,
       rejection: { code: "commit_not_found" },
     });
@@ -148,7 +148,7 @@ describe("resolveCommit on real repositories", () => {
     const [first, second] = collidingBlobs("sha1", 7);
     const ids = [writeBlob(root, first), writeBlob(root, second)];
     expect(ids[0]!.slice(0, 7)).toBe(ids[1]!.slice(0, 7));
-    expect(resolveCommit(locateFolder(root), ids[0]!.slice(0, 7))).toMatchObject({
+    expect(resolveCommit(standingOf(root), ids[0]!.slice(0, 7))).toMatchObject({
       ok: false,
       rejection: { code: "commit_ambiguous" },
     });
@@ -160,7 +160,7 @@ describe("resolveCommit on real repositories", () => {
     const inner = join(root, "packages", "inner");
     mkdirSync(inner, { recursive: true });
     expect(locateFolder(inner).kind).toBeUndefined();
-    expect(resolvedWithoutProcess(locateFolder(inner), head.slice(0, 8))).toMatchObject({
+    expect(resolvedWithoutProcess(standingOf(inner), head.slice(0, 8))).toMatchObject({
       ok: false,
       rejection: { code: "commit_unresolvable" },
     });
@@ -170,33 +170,33 @@ describe("resolveCommit on real repositories", () => {
     const root = repo();
     const head = git(root, "rev-parse", "HEAD");
     gitSpawn.answer = () => ({ fail: true, stdout: "" });
-    expect(resolveCommit(locateFolder(root), "abcdef1")).toMatchObject({
+    expect(resolveCommit(standingOf(root), "abcdef1")).toMatchObject({
       ok: false,
       rejection: { code: "commit_unresolvable" },
     });
     // The process after the witness fails: the prefix names an object, and its type cannot be asked.
     gitSpawn.reset();
     gitSpawn.answer = (call) => (subcommandOf(call) === "cat-file" ? { fail: true } : undefined);
-    expect(resolveCommit(locateFolder(root), head.slice(0, 8))).toMatchObject({
+    expect(resolveCommit(standingOf(root), head.slice(0, 8))).toMatchObject({
       ok: false,
       rejection: { code: "commit_unresolvable" },
     });
   });
 
   it("never starts git for a value that is not hex (a leading dash is no option)", () => {
-    expect(resolvedWithoutProcess(locateFolder(repo()), "--output=x")).toMatchObject({ ok: false });
-    expect(resolvedWithoutProcess(locateFolder(repo()), "-abcdef1")).toMatchObject({ ok: false });
+    expect(resolvedWithoutProcess(standingOf(repo()), "--output=x")).toMatchObject({ ok: false });
+    expect(resolvedWithoutProcess(standingOf(repo()), "-abcdef1")).toMatchObject({ ok: false });
   });
 
   it("handles a SHA-256 repository: a 40-digit prefix is a prefix, a 64-digit id a claim", () => {
     const root = repo("sha256");
     const head = git(root, "rev-parse", "HEAD");
     expect(head).toHaveLength(64);
-    expect(resolveCommit(locateFolder(root), head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
-    expect(resolvedWithoutProcess(locateFolder(root), head.toUpperCase())).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(standingOf(root), head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
+    expect(resolvedWithoutProcess(standingOf(root), head.toUpperCase())).toEqual({ ok: true, commitSha: head });
     const [first, second] = collidingBlobs("sha256", 7);
     const ids = [writeBlob(root, first), writeBlob(root, second)];
-    expect(resolveCommit(locateFolder(root), ids[0]!.slice(0, 7))).toMatchObject({
+    expect(resolveCommit(standingOf(root), ids[0]!.slice(0, 7))).toMatchObject({
       ok: false,
       rejection: { code: "commit_ambiguous" },
     });

@@ -224,24 +224,29 @@ describe("a loose HEAD in a `.git` Git does not accept is no fact (#706 A3 r4: M
     });
   }
 
-  it("the witness is three lines, each its own condition, and is total (a bare repository prints one line and fails)", () => {
+  it("the witness is four lines, each its own condition, and is total (a bare repository prints one line and fails)", () => {
     const { outer } = outerRepository("plain");
     const scope = scopeOf(outer);
-    const { gitDir, realRoot, commonDir } = scope;
+    const { gitDir, top: realRoot, commonDir } = scope;
     const witness = (text: string) => {
       gitSpawn.answer = () => text;
       return witnessGitSync(scope, ["rest"]);
     };
-    expect(witness(`${gitDir}\n${realRoot}\n${commonDir}\nrest\n`)?.rest).toEqual(["rest"]);
-    expect(witness(`${gitDir}\n${realRoot}\n.git\n`)?.rest).toEqual([]);
+    expect(witness(`${gitDir}\n${realRoot}\n${commonDir}\n\nrest\n`)?.rest).toEqual(["rest"]);
+    expect(witness(`${gitDir}\n${realRoot}\n.git\n\n`)?.rest).toEqual([]);
     for (const [name, text] of [
       ["empty", ""],
       ["a bare repository: git dir only", `${gitDir}\n`],
       ["no common dir", `${gitDir}\n${realRoot}\n`],
-      ["another git dir", `${join(outer, "..")}\n${realRoot}\n${commonDir}\n`],
-      ["another work tree (core.worktree)", `${gitDir}\n${join(outer, "child")}\n${commonDir}\n`],
-      ["another common dir", `${gitDir}\n${realRoot}\n${join(outer, "child")}\n`],
-      ["blank lines", `\n\n\n`],
+      ["no prefix line", `${gitDir}\n${realRoot}\n${commonDir}\n`],
+      ["another git dir", `${join(outer, "..")}\n${realRoot}\n${commonDir}\n\n`],
+      ["another work tree (core.worktree)", `${gitDir}\n${join(outer, "child")}\n${commonDir}\n\n`],
+      ["another common dir", `${gitDir}\n${realRoot}\n${join(outer, "child")}\n\n`],
+      [
+        "a prefix that says Git stands somewhere else (the prefix lies)",
+        `${gitDir}\n${realRoot}\n${commonDir}\nsub/\n`,
+      ],
+      ["blank lines", `\n\n\n\n`],
     ] as const) {
       expect(witness(text), name).toBeUndefined();
     }

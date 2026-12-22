@@ -14,6 +14,8 @@ import {
 
 export type ChangedFileObservationPlan = {
   scope: ConfirmedScope;
+  /** ω: the base of the paths (`scope` says where Git reads). */
+  root: string;
   paths: string[];
   baseCommit?: ObservedCommit;
 };
@@ -29,11 +31,12 @@ export type ObservedChangedFileChangesApplication = {
 
 export function planChangedFileObservation(
   scope: ConfirmedScope,
+  root: string,
   input: FinalizeSessionInput,
   baseCommit: ObservedCommit | undefined,
 ): ChangedFileObservationPlan | undefined {
   try {
-    const rootPath = scope.root;
+    const rootPath = root;
     const pathResolver = createProjectPathResolver(rootPath);
     const baseline = new Set(
       normalizeChangedFiles(rootPath, input.baselineChangedFiles, undefined, pathResolver).files.map(
@@ -58,6 +61,7 @@ export function planChangedFileObservation(
     if (paths.length === 0) return undefined;
     return {
       scope,
+      root,
       paths,
       ...(baseCommit && isCommitSha(baseCommit) ? { baseCommit } : {}),
     };

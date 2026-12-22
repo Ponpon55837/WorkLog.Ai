@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { locateFolder, worktreeNames } from "../../packages/storage/src/checkout-location.js";
+import { standingOf } from "../helpers/git-scope.js";
 import { isWorktreeName } from "../../packages/schema/src/index.js";
 import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -302,8 +303,8 @@ describe("a SHA-256 repository reached through a worktree", () => {
     const head = git(worktree, "rev-parse", "HEAD");
     expect(head).toHaveLength(64);
     expect(locateFolder(worktree).objectIdLength).toBe(64);
-    expect(resolveCommit(locateFolder(worktree), head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
-    expect(resolveCommit(locateFolder(worktree), head)).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(standingOf(worktree), head.slice(0, 40))).toEqual({ ok: true, commitSha: head });
+    expect(resolveCommit(standingOf(worktree), head)).toEqual({ ok: true, commitSha: head });
   });
 });
 

@@ -306,7 +306,7 @@ export function normalizeChangedFilePath(
 
 export function normalizeChangedFileChanges(
   projectRoot: string,
-  changes: ChangedFileChange[] | undefined,
+  changes: readonly ChangedFileChange[] | undefined,
   pathResolver = createProjectPathResolver(projectRoot),
 ): ChangedFileChange[] {
   const normalized: ChangedFileChange[] = [];

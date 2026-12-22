@@ -432,7 +432,7 @@ import {
 } from "./baseline-reattribution.js";
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import { isConfirmedLocation, locate, type CheckoutLocation } from "./checkout-location.js";
+import { isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
 import { deleteEventsExceptServerFacts, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
@@ -472,10 +472,10 @@ type HandoffImportPlan = {
   preview: HandoffImportPreview;
 };
 
-/** local(ω) = sha256(database, real(D(ω)), real(ω)): the same checkout of the same database, and no other. */
-function localIdentityOf(db: DatabaseSync, location: CheckoutLocation): string {
+/** local(ω) = sha256(database, real(D(ω)), ω): the same checkout of the same database, and no other. */
+function localIdentityOf(db: DatabaseSync, standing: Standing): string {
   return createHash("sha256")
-    .update(`${readConnectionDatabaseId(db)}\n${location.gitDir ?? ""}\n${location.root}`)
+    .update(`${readConnectionDatabaseId(db)}\n${standing.checkout.gitDir ?? ""}\n${standing.root}`)
     .digest("hex");
 }
 
@@ -2118,9 +2118,9 @@ export class WorkIntelligenceStore {
     if (input.completedAt) return undefined;
     const decision = this.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
-    const location = locate(decision);
+    const standing = locate(decision);
     // Git is asked only in a checkout the request is confirmed to name, and only its own git dir is believed.
-    const scope = confirmedScope(location);
+    const scope = confirmedScope(standing);
     if (!scope) return undefined;
     const existing = this.db
       .prepare(
@@ -2131,9 +2131,9 @@ export class WorkIntelligenceStore {
       { id: string; checkout: string | null; status: string } | undefined;
     if (existing && existing.status !== "in_progress") return undefined;
     // The start's base is lent only to the checkout it was taken in, on this machine and this database.
-    const lent = existing && this.lendsSegmentBase(existing.id, existing.checkout, location);
+    const lent = existing && this.lendsSegmentBase(existing.id, existing.checkout, standing);
     const baseCommit = (lent ? readSegmentBase(this.db, existing.id)?.headCommit : undefined) ?? context.baseCommit;
-    return planChangedFileObservation(scope, input, baseCommit);
+    return planChangedFileObservation(scope, standing.root, input, baseCommit);
   }
 
   /**
@@ -2141,10 +2141,10 @@ export class WorkIntelligenceStore {
    * HEAD is a base for this request only when it was observed in the checkout the request names, which no record of an
    * older version, of an import, of another checkout, of an unconfirmed start or of another database can say.
    */
-  private lendsSegmentBase(sessionId: string, stored: string | null, location: CheckoutLocation): boolean {
-    if (!isConfirmedLocation(location) || stored === null || stored !== location.label) return false;
+  private lendsSegmentBase(sessionId: string, stored: string | null, standing: Standing): boolean {
+    if (!isConfirmedLocation(standing.checkout) || stored === null || stored !== standing.checkout.label) return false;
     const local = readSegmentBase(this.db, sessionId)?.local;
-    return local !== undefined && local === localIdentityOf(this.db, location);
+    return local !== undefined && local === localIdentityOf(this.db, standing);
   }
 
   /** Cheap and synchronous; the caller reads Git and files outside any write lock. */
@@ -2152,10 +2152,10 @@ export class WorkIntelligenceStore {
     if (input.completedAt || !input.baselineChangedFiles?.length) return undefined;
     const decision = this.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) return undefined;
-    const location = locate(decision);
-    const scope = confirmedScope(location);
+    const standing = locate(decision);
+    const scope = confirmedScope(standing);
     if (!scope) return undefined;
-    const rootPath = scope.root;
+    const rootPath = standing.root;
     const startRecord = input.verification?.status === "in_progress";
     if (!startRecord && !input.baselineReEditedFiles?.length) return undefined;
     const existing = this.db
@@ -2184,7 +2184,7 @@ export class WorkIntelligenceStore {
       const identity = changedFileIdentity(path);
       return (!claimed || claimed.has(identity)) && (!storedIdentities || storedIdentities.has(identity));
     });
-    return paths.length > 0 ? { scope, paths } : undefined;
+    return paths.length > 0 ? { scope, root: rootPath, paths } : undefined;
   }
 
   /** What HEAD shows in the confirmed checkout of `projectRoot` now, as one observation (the checkout, the commit and the branch together). */
@@ -2209,8 +2209,8 @@ export class WorkIntelligenceStore {
 
     const project = decision.project;
     // ω: every observation below reads the folder the request names, and where it stands in its repository.
-    const location = locate(decision);
-    const root = location.root;
+    const standing = locate(decision);
+    const root = standing.root;
     const pathResolver = createProjectPathResolver(root);
     const normalizedBaselineChangedFiles = normalizeChangedFiles(
       root,
@@ -2368,7 +2368,7 @@ export class WorkIntelligenceStore {
     };
     const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
     const answeredFromStore = before !== undefined && !completesInPlace(before);
-    const gitFacts = answeredFromStore ? undefined : this.gitFactsOf(location, input.git, Boolean(input.completedAt));
+    const gitFacts = answeredFromStore ? undefined : this.gitFactsOf(standing, input.git, Boolean(input.completedAt));
     // What the repository said is carried into the transaction, not answered here: the read above is only a way to
     // spare a replay the question, so the answer is decided where the record is read for good (outcome = replay ??
     // idempotency_conflict ?? reject(request) ?? reject(git) ?? write). A call that raced a same-key call, or that
@@ -2386,9 +2386,9 @@ export class WorkIntelligenceStore {
     const facts = gitFacts?.ok ? gitFacts.facts : undefined;
     // What the receipt says of where this request stands: the kind of checkout it names, and whether the record is
     // stored as having been made in another one (a record of `linked:a` answered to a request in `linked:b`).
-    const standing = (stored: string | undefined) => ({
-      position: location.kind ?? ("none" as const),
-      ...(stored !== undefined && stored !== location.label ? { elsewhere: true as const } : {}),
+    const placement = (stored: string | undefined) => ({
+      position: standing.checkout.kind ?? ("none" as const),
+      ...(stored !== undefined && stored !== standing.checkout.label ? { elsewhere: true as const } : {}),
     });
     let sessionId: string = randomUUID();
     const createdAt = nowIso();
@@ -2456,7 +2456,7 @@ export class WorkIntelligenceStore {
           outcome: "finalized",
           duplicate: true,
           session: existing,
-          ...standing(existing.checkout),
+          ...placement(existing.checkout),
           redactions,
           verificationFollowUp: getVerificationFollowUp(existing),
           ...(this.hasConfirmedChangedFilesForSession(existing.id)
@@ -2577,13 +2577,13 @@ export class WorkIntelligenceStore {
         context.segmentBase &&
         segmentHead?.commitSha !== undefined &&
         isCommitSha(segmentHead.commitSha) &&
-        isConfirmedLocation(location) &&
-        location.label === segmentHead.checkout
+        isConfirmedLocation(standing.checkout) &&
+        standing.checkout.label === segmentHead.checkout
           ? {
               headCommit: segmentHead.commitSha,
               observedAt: context.segmentBase.observedAt,
               ref: segmentHead.checkout,
-              local: localIdentityOf(this.db, location),
+              local: localIdentityOf(this.db, standing),
             }
           : undefined;
       const preservesSegmentBase = startRecordInput && rewritten !== undefined;
@@ -2734,7 +2734,7 @@ export class WorkIntelligenceStore {
         ...(startFingerprint ? [baselineFingerprintNote(startFingerprint)] : []),
         ...(claimedSegmentBase ? [segmentBaseNote(claimedSegmentBase)] : []),
         // Σ_start' = Σ_start ?? obs, and only a start record can make it: where the work began, as observed.
-        ...(startRecordInput && "observed" in facts && !(rewritten && readStartSource(this.db, rewritten.id))
+        ...(startRecordInput && facts.observed !== undefined && !(rewritten && readStartSource(this.db, rewritten.id))
           ? [startSourceNote(facts.observed, createdAt)]
           : []),
         ...(!startRecordInput && claimedBaselineIdentities.size > 0
@@ -2812,8 +2812,8 @@ export class WorkIntelligenceStore {
         outcome: "finalized",
         duplicate: false,
         session,
-        ...standing(session.checkout),
-        ...("omitted" in facts && facts.omitted ? { gitOmitted: facts.omitted } : {}),
+        ...placement(session.checkout),
+        ...(facts.omitted ? { gitOmitted: facts.omitted } : {}),
         ...(effectiveStart ? { startedAtSource: effectiveStart.source satisfies StartedAtSource } : {}),
         redactions: diagramRedactions ? combineRedactionSummaries(redactions, diagramRedactions) : redactions,
         verificationFollowUp: getVerificationFollowUp(session),
@@ -3210,18 +3210,18 @@ export class WorkIntelligenceStore {
    * and nothing to say which one the request is in.
    */
   private gitFactsOf(
-    location: CheckoutLocation,
+    standing: Standing,
     sent: GitSummary | undefined,
     backfill: boolean,
   ): { ok: true; facts: GitFacts } | { ok: false; rejection: GitRejection } {
     let claim: SentGit | undefined;
     if (sent?.commitSha !== undefined) {
-      const resolved = resolveCommit(location, sent.commitSha);
+      const resolved = resolveCommit(standing, sent.commitSha);
       if (!resolved.ok) return resolved;
       claim = { commitSha: resolved.commitSha, ...(sent.branch === undefined ? {} : { branch: sent.branch }) };
     } else if (sent?.branch !== undefined) {
       claim = { branch: sent.branch };
     }
-    return { ok: true, facts: completionFacts(location, claim, !backfill, (at) => observeHead(at)) };
+    return { ok: true, facts: completionFacts(standing, claim, !backfill, (at) => observeHead(at)) };
   }
 }

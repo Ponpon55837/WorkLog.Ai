@@ -191,11 +191,12 @@ describe("MCP completeness contract", () => {
       verification: { status: "passed" },
     });
     if (saved.outcome !== "finalized") throw new Error("Expected a Session.");
-    const request = store.createReportSynthesisRequest({ period: "week", projectId });
+    const date = new Date(saved.session.completedAt).toLocaleDateString("sv-SE");
+    const request = store.createReportSynthesisRequest({ period: "week", date, projectId });
     if (request.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
 
     const report = JSON.parse(
-      (await call(client, "work_read", "work_get_report", { projectId, period: "week", view: "full" })).text,
+      (await call(client, "work_read", "work_get_report", { projectId, period: "week", date, view: "full" })).text,
     );
     const context = JSON.parse(
       (
@@ -206,7 +207,7 @@ describe("MCP completeness contract", () => {
       ).text,
     );
 
-    expect(store.getReport({ projectId, period: "week" })).toHaveProperty("sessionTruncation");
+    expect(store.getReport({ projectId, period: "week", date })).toHaveProperty("sessionTruncation");
     expect(report).toMatchObject({ outcome: "report" });
     expect(report).not.toHaveProperty("sessionTruncation");
     expect(context).toMatchObject({ outcome: "report_context" });

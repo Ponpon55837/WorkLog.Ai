@@ -10,7 +10,7 @@ import {
 } from "../../packages/storage/src/baseline-fingerprint.js";
 import { sanitizeBaselineFingerprint } from "../../packages/storage/src/baseline-reattribution.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { scopeOf } from "../helpers/git-scope.js";
+import { fingerprintPlan, scopeOf } from "../helpers/git-scope.js";
 import { gitSpawn } from "../helpers/git-spawn.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
@@ -359,7 +359,7 @@ describe("baseline paths re-edited during the work", () => {
     dirtyBaseline(root);
     const startInput = await start(["src/a.ts"]);
     write(linked, "src/a.ts", "export const a = 99;\n");
-    const linkedCurrent = await captureBaselineFingerprint({ scope: scopeOf(linked), paths: ["src/a.ts"] });
+    const linkedCurrent = await captureBaselineFingerprint(fingerprintPlan(scopeOf(linked), ["src/a.ts"]));
     expect(linkedCurrent).toBeDefined();
 
     const completion = {
@@ -505,15 +505,15 @@ describe("captureBaselineFingerprint", () => {
   it("fingerprints nothing for too many paths and survives git failures", async () => {
     const { root } = setup();
     const many = Array.from({ length: 201 }, (_, index) => `src/file-${index}.ts`);
-    expect(await captureBaselineFingerprint({ scope: scopeOf(root), paths: many })).toBeUndefined();
+    expect(await captureBaselineFingerprint(fingerprintPlan(scopeOf(root), many))).toBeUndefined();
     gitSpawn.answer = () => new Error("git is unavailable");
-    const failing = await captureBaselineFingerprint({ scope: scopeOf(root), paths: ["src/a.ts"] });
+    const failing = await captureBaselineFingerprint(fingerprintPlan(scopeOf(root), ["src/a.ts"]));
     expect(failing).toBeUndefined();
   });
 
   it("stores a hash of the worktree identity, never raw paths", async () => {
     const { root } = setup();
-    const captured = await captureBaselineFingerprint({ scope: scopeOf(root), paths: ["src/a.ts", "src/gone.ts"] });
+    const captured = await captureBaselineFingerprint(fingerprintPlan(scopeOf(root), ["src/a.ts", "src/gone.ts"]));
     expect(captured?.worktree).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(captured)).not.toContain(root);
     expect(captured?.paths.find((entry) => entry.path === "src/gone.ts")).toMatchObject({

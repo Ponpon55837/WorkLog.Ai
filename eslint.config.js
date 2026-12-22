@@ -124,8 +124,8 @@ export default [
     },
   },
   {
-    // Git is started in one file of the storage package (#706 A3 r4): a Git fact is the rest of a witnessed process, and a
-    // second place that starts one is a second source. Live feedback only; `tests/storage/git-source-boundary.test.ts`
+    // Git is started in one file of the storage package (#706 A3 r4, r5): the argv of a Git fact is the witness or
+    // pin(W) ++ sub, and a second place that starts one is a second source. Live feedback only; `tests/storage/git-source-boundary.test.ts`
     // holds the sets (processes, `.git` reads, casts) over the whole product.
     files: ["packages/storage/src/**/*.ts"],
     ignores: ["packages/storage/src/git-witness.ts"],
@@ -136,13 +136,11 @@ export default [
           paths: [
             {
               name: "node:child_process",
-              message:
-                "Start Git only in git-witness.ts: a Git fact must be the rest of a process that passed the witness.",
+              message: "Start Git only in git-witness.ts: the argv of a Git fact is the witness or pin(W) ++ sub.",
             },
             {
               name: "child_process",
-              message:
-                "Start Git only in git-witness.ts: a Git fact must be the rest of a process that passed the witness.",
+              message: "Start Git only in git-witness.ts: the argv of a Git fact is the witness or pin(W) ++ sub.",
             },
           ],
         },

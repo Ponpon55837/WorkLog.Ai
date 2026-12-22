@@ -12,16 +12,19 @@
 //   S5  Callers = { (file, name) : a file that imports a function that starts a Git process from git-witness.js }
 //   S6  Casts   = { (place, type) : `as T` or `<T>x` where T names a fact type }
 //   S7  Flags   = { place : a literal that starts with --git-dir or --work-tree, or is GIT_DIR or GIT_WORK_TREE }
-//   Imports = { file in packages/storage/src : imports node:child_process }
+//   Imports = { file in packages/*/src and apps/*/src : loads node:child_process by an import, a re-export, import(), require() or createRequire }
+// Imports is the first layer: a process cannot be started without the module, whatever the call is named (`promisify(execFile)`,
+// an alias, `.call`), so each file that holds it is a row with its reason. S2 is the second layer, for what a file that is a row does.
 // A comment or a string is not a node, so neither can hide or fake a hit. What no set sees: a command built from pieces
-// (`"g" + "it"`), a name bound to the literal and passed on, and wrong logic inside a declared place; the behaviour test
-// of the argv (`git-pinned-arguments.test.ts`) holds the last.
+// (`"g" + "it"`), a name bound to the literal and passed on, a module named by an expression (`import(name)`), and wrong
+// logic inside a declared place; the behaviour test of the argv (`git-pinned-arguments.test.ts`) holds the last. Nor does any
+// set see what the type system cannot stop: a spread that overrides the fields of a fact, a value that is `any`, an `as unknown as`.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { sourceFilesOf } from "../helpers/module-loads.js";
+import { moduleFacts, sourceFilesOf } from "../helpers/module-loads.js";
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -51,10 +54,10 @@ function productFiles(): string[] {
   return found.map((file) => relative(repositoryRoot, file).replaceAll("\\", "/")).sort();
 }
 
-const files = productFiles().map((file) => ({
-  file,
-  trees: sourceFilesOf(file, readFileSync(join(repositoryRoot, file), "utf8")),
-}));
+const files = productFiles().map((file) => {
+  const text = readFileSync(join(repositoryRoot, file), "utf8");
+  return { file, text, trees: sourceFilesOf(file, text) };
+});
 
 function visit(node: ts.Node, action: (node: ts.Node) => void): void {
   action(node);
@@ -142,10 +145,31 @@ const namesFactType = (type: ts.TypeNode, names: ReadonlySet<string> = FACT_TYPE
 const castsToFactType = (node: ts.Node): boolean =>
   (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) && namesFactType(node.type);
 
-const importsChildProcess = (node: ts.Node): boolean =>
-  ts.isImportDeclaration(node) &&
-  ts.isStringLiteral(node.moduleSpecifier) &&
-  /^(?:node:)?child_process$/.test(node.moduleSpecifier.text);
+const CHILD_PROCESS_MODULE = /^(?:node:)?child_process$/;
+
+/** Every file that loads `node:child_process` as a value, in any form `moduleFacts` reads (a type-only import cannot start a process). */
+const loadsChildProcess = (file: string, text: string, trees?: ts.SourceFile[]): boolean =>
+  moduleFacts(file, text, trees).loads.some((specifier) => CHILD_PROCESS_MODULE.test(specifier));
+
+/** Why each file that can start a process holds the module. Only `git-witness.ts` starts Git for a fact. */
+const CHILD_PROCESS_IMPORTERS: Readonly<Record<string, string>> = {
+  "apps/mcp/src/launcher.ts": "the stdio launcher starts the MCP server's own child process (node), not Git",
+  "apps/server/src/backup-worker-client.ts": "forks the backup worker",
+  "apps/server/src/doctor-core.ts": "the doctor asks for the pnpm version",
+  "apps/server/src/folder-picker.ts": "runs the operating system's folder picker",
+  "apps/server/src/usage-worker-client.ts": "forks the usage worker",
+  "apps/server/src/user-service.ts": "installs and queries the operating system's service manager",
+  "packages/agent-setup/src/plan.ts":
+    "reads the repository the installer was installed from (L-7: not a fact of an observed project)",
+  "packages/desktop-core/src/agents/handshake.ts": "starts the Agent client programs of the desktop shell",
+  "packages/desktop-core/src/backend/node-dependencies.ts":
+    "starts the backend of the desktop shell and kills its process tree",
+  "packages/desktop-core/src/db-source/storage-risk-node.ts":
+    "asks the operating system whether a database folder is on a network drive",
+  "packages/desktop-core/src/legacy-service/detect.ts": "asks the service manager for a legacy service",
+  "packages/desktop-core/src/runtime/windows-acl.ts": "runs the Windows tools that read and set a folder's access list",
+  [WITNESS_FILE]: "the one place a Git process starts for a fact (S2 names its two functions)",
+};
 
 /** The top-level declaration a node is in: its name, or `(top level)` for a statement that declares nothing. */
 function declarationOf(node: ts.Node): string {
@@ -419,8 +443,28 @@ describe("the sources of a Git fact are the declared files (#706 A3 r4: the thir
     );
   });
 
-  it("only git-witness.ts imports node:child_process inside the storage package", () => {
-    expect(filesWith(importsChildProcess, (file) => file.startsWith("packages/storage/src/"))).toEqual([WITNESS_FILE]);
+  it("Imports: the files of the whole product that load node:child_process are the declared ones, each with its reason", () => {
+    const found = files.filter(({ file, text, trees }) => loadsChildProcess(file, text, trees)).map(({ file }) => file);
+    expect(found).toContain(WITNESS_FILE);
+    expect(found.sort()).toEqual(Object.keys(CHILD_PROCESS_IMPORTERS).sort());
+    for (const reason of Object.values(CHILD_PROCESS_IMPORTERS)) expect(reason.length).toBeGreaterThan(10);
+    expect(found.filter((file) => file.startsWith("packages/storage/src/"))).toEqual([WITNESS_FILE]);
+  });
+
+  it("Imports sees every way to load the module, so a reader written with `promisify`, an alias, a dynamic import or `.call` is a row", () => {
+    const sources = {
+      promisify: `import { execFile } from "node:child_process"; const run = promisify(execFile); run("git", ["rev-parse"]);`,
+      alias: `import * as cp from "child_process"; cp.execFileSync.call(undefined, "git", ["rev-parse"]);`,
+      dynamic: `const { execFileSync: run } = await import("node:child_process"); run("git", ["rev-parse"]);`,
+      require: `const run = require("node:child_process").execFileSync; run("git", ["rev-parse"]);`,
+      createRequire: `import { createRequire } from "node:module"; const load = createRequire(import.meta.url); load("child_process");`,
+      reexport: `export { execFile as run } from "node:child_process";`,
+      equals: `import cp = require("child_process"); cp.execFileSync("git", ["rev-parse"]);`,
+    };
+    for (const [name, text] of Object.entries(sources))
+      expect(loadsChildProcess(`probe-${name}.ts`, text), name).toBe(true);
+    expect(loadsChildProcess("probe-type.ts", `import type { ChildProcess } from "node:child_process";`)).toBe(false);
+    expect(loadsChildProcess("probe-other.ts", `import { join } from "node:path"; join("a", "b");`)).toBe(false);
   });
 
   it("no other file declares a function or a constant that returns a fact type", () => {

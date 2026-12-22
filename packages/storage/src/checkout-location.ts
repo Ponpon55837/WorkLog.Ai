@@ -33,8 +33,8 @@ type Census = "sole" | "multi" | "unknown";
 /** `main`, `linked`, or `undefined` for a folder that is not a checkout (the receipt's `position` writes it `none`). */
 type CheckoutKind = "main" | "linked";
 
-export interface CheckoutLocation {
-  /** ω: the folder the request names, and the one every observation of it reads. */
+interface CheckoutLocation {
+  /** The folder that was asked of `locateFolder`. */
   readonly root: string;
   readonly kind: CheckoutKind | undefined;
   /** `main` or `linked:<name>`: what `sessions.checkout` stores. `undefined` when `kind` is. */
@@ -48,6 +48,27 @@ export interface CheckoutLocation {
   readonly census: Census;
   /** The length of an object id in the repository: 64 when its config names `sha256`, 40 when it does not, undefined when unread. */
   readonly objectIdLength: 40 | 64 | undefined;
+}
+
+/** What `locateFolder` found of a checkout, without the folder it was asked of: a reader of a checkout never holds a path to read files by. */
+export type CheckoutFacts = Omit<CheckoutLocation, "root">;
+
+/**
+ * Where a request stands (the only constructor is `locate`):
+ *
+ *   root      ω: the folder the request names. The base of every path, of the handoff discovery and of the gate.
+ *   realRoot  real(ω): the folder Git stands in (`stand`).
+ *   subtree   S = posix(relative(real(C), real(ω))): "" when ω is the checkout itself; undefined when ω cannot be resolved.
+ *   checkout  what `locateFolder(C)` found: kind, label, census, git dir, common dir, real(C) (`top`), object id length.
+ *
+ * ω and C are two values with two types: a reader of a checkout fact must write `standing.checkout.*`, and a path
+ * function that is handed `standing.checkout.realRoot` by mistake is the one thing the types do not stop.
+ */
+export interface Standing {
+  readonly root: string;
+  readonly realRoot: string | undefined;
+  readonly subtree: string | undefined;
+  readonly checkout: CheckoutFacts;
 }
 
 /** What `locate` reads of a policy decision: the folder the request named, else the project's registered root. */
@@ -261,10 +282,25 @@ export function locateFolder(root: string): CheckoutLocation {
 /**
  * ω for a request that passed the policy gate, and where it stands. The one source of the folder every observation
  * reads: a reader takes `locate(decision).root`, never the registered root of the project. (Until a worktree can be
- * attributed to a project by membership, ω is the registered root.)
+ * attributed to a project by membership, ω is the registered root, and the checkout is ω itself.)
  */
-export function locate(decision: LocatedDecision): CheckoutLocation {
-  return locateFolder(decision.canonicalRoot ?? decision.project?.rootPath ?? "");
+export function locate(decision: LocatedDecision): Standing {
+  const root = decision.canonicalRoot ?? decision.project?.rootPath ?? "";
+  const folder = locateFolder(root);
+  return {
+    root,
+    realRoot: folder.realRoot,
+    subtree: folder.realRoot === undefined ? undefined : "",
+    checkout: {
+      kind: folder.kind,
+      label: folder.label,
+      gitDir: folder.gitDir,
+      commonDir: folder.commonDir,
+      realRoot: folder.realRoot,
+      census: folder.census,
+      objectIdLength: folder.objectIdLength,
+    },
+  };
 }
 
 /**
@@ -273,6 +309,6 @@ export function locate(decision: LocatedDecision): CheckoutLocation {
  * Agent works in, so what its HEAD shows is not taken for the Agent's; and a census that could not be read is not
  * "there is none".
  */
-export function isConfirmedLocation(location: CheckoutLocation): boolean {
+export function isConfirmedLocation(location: CheckoutFacts): boolean {
   return location.kind === "linked" || (location.kind === "main" && location.census === "sole");
 }

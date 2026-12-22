@@ -7,18 +7,18 @@ import { pinnedGit, witnessGit, type ConfirmedScope } from "./git-witness.js";
 import { changedFileIdentity } from "./session-record-codecs.js";
 
 export type BaselineFingerprintPath = {
-  path: string;
+  readonly path: string;
   /** "absent", or the index entry as "<mode> <blob sha>". */
-  index: string;
+  readonly index: string;
   /** "absent", or "<x|-><sha256 of the raw bytes>" where x marks the executable bit. */
-  worktree: string;
+  readonly worktree: string;
 };
 
 export type BaselineFingerprint = {
-  capturedAt: string;
+  readonly capturedAt: string;
   /** sha256 of the git dir and top level; the raw paths are never kept. */
-  worktree: string;
-  paths: BaselineFingerprintPath[];
+  readonly worktree: string;
+  readonly paths: readonly BaselineFingerprintPath[];
 };
 
 declare const capturedFingerprintBrand: unique symbol;
@@ -28,6 +28,8 @@ export type CapturedFingerprint = BaselineFingerprint & { readonly [capturedFing
 
 export type BaselineFingerprintPlan = {
   scope: ConfirmedScope;
+  /** ω: the base of the paths (`scope` says where Git reads). */
+  root: string;
   paths: string[];
 };
 
@@ -84,7 +86,7 @@ export async function captureBaselineFingerprint(
 ): Promise<CapturedFingerprint | undefined> {
   if (plan.paths.length === 0 || plan.paths.length > MAX_BASELINE_FINGERPRINT_PATHS) return undefined;
   try {
-    const resolver = createProjectPathResolver(plan.scope.root);
+    const resolver = createProjectPathResolver(plan.root);
     const candidates = new Map<string, { path: string; absolute: string }>();
     for (const path of plan.paths) {
       const absolute = hasUnsafePathCharacter(path) ? undefined : resolver.safePath(path);
@@ -109,13 +111,13 @@ export async function captureBaselineFingerprint(
       const worktree = index === undefined ? undefined : await worktreeSlot(absolute, budget);
       if (index !== undefined && worktree !== undefined) paths.push({ path, index, worktree });
     }
-    return paths.length > 0
-      ? ({
-          capturedAt: nowIso(),
-          worktree: sha256(`${plan.scope.gitDir}\n${plan.scope.realRoot}`),
-          paths,
-        } as CapturedFingerprint)
-      : undefined;
+    if (paths.length === 0) return undefined;
+    const captured: BaselineFingerprint = {
+      capturedAt: nowIso(),
+      worktree: sha256(`${plan.scope.gitDir}\n${plan.scope.top}`),
+      paths,
+    };
+    return captured as CapturedFingerprint;
   } catch {
     return undefined;
   }

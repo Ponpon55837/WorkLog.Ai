@@ -969,6 +969,7 @@ describe("Work Intelligence MCP server", () => {
     if (finalized.outcome !== "finalized") throw new Error("Expected synthetic report source.");
     const created = await callJson<{ request: { id: string } }>(client, "work_request_report_synthesis", {
       period: "week",
+      date: new Date(finalized.session.completedAt).toLocaleDateString("sv-SE"),
       projectId: project.id,
       idempotencyKey: "guarded-report-request",
     });
@@ -1001,6 +1002,7 @@ describe("Work Intelligence MCP server", () => {
     if (first.outcome !== "finalized" || second.outcome !== "finalized") throw new Error("Expected sources.");
     const created = await callJson<{ request: { id: string } }>(client, "work_request_report_synthesis", {
       period: "week",
+      date: new Date(first.session.completedAt).toLocaleDateString("sv-SE"),
       projectId: project.id,
       idempotencyKey: "citation-report-request",
     });

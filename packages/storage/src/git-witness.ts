@@ -1,27 +1,31 @@
 import { execFile, execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { isFullOid, isValidBranchName } from "@work-intelligence/schema";
-import { isConfirmedLocation, real, type CheckoutLocation } from "./checkout-location.js";
+import { isConfirmedLocation, real, type Standing } from "./checkout-location.js";
 import type { CommitOid } from "./git-facts.js";
 
 /*
- * The one module that starts a Git process for a fact (#706 A3 r5). A fact is a value some Git process printed, and only
- * when every process that printed it ran in the repository `locate` named:
+ * The one module that starts a Git process for a fact (#706 A3 r5, A4). A fact is a value some Git process printed, and
+ * only when every process that printed it ran in the repository `locate` named:
  *
- *   W = witness(scope)   one Git process P0 that discovers the repository (argv = BASE ++ -C ω ++ rev-parse W1 W2 W3 …)
- *                        and prints, as its first three lines, the git dir, the work tree and the common dir it used:
- *                        real(l1) = scope.gitDir ∧ real(l2) = scope.realRoot ∧ real(resolve(scope.realRoot, l3)) = scope.commonDir
- *   pin(W) = BASE ++ -C T ++ --git-dir=D ++ --work-tree=T       (D = W.scope.gitDir, T = W.scope.realRoot, both from P0)
- *   ∀ fact f:  f = parse(out(P)) where P = P0 (the lines after the three), or argv(P) = pin(W) ++ sub with sub[0] ∈ Subcommand,
+ *   stand = real(ω)   top = real(C)   S = posix(relative(top, stand))      ω the folder the request names, C its checkout
+ *   W = witness(scope)   one Git process P0 that discovers the repository (argv = BASE ++ -C ω ++ rev-parse W1 W2 W3 W4 …)
+ *                        and prints, as its first four lines, the git dir, the work tree, the common dir and the prefix:
+ *                        real(l1) = scope.gitDir ∧ real(l2) = scope.top ∧ real(resolve(scope.stand, l3)) = scope.commonDir
+ *                        ∧ real(resolve(scope.top, l4)) = scope.stand
+ *   pin(W) = BASE ++ -C stand ++ --git-dir=D ++ --work-tree=top     (D = W.scope.gitDir, both from P0)
+ *   ∀ fact f:  f = parse(out(P)) where P = P0 (the lines after the four), or argv(P) = pin(W) ++ sub with sub[0] ∈ Subcommand,
  *              and P starts only after P0 has passed
  *
  * `locate` reads files and Git discovers a repository again from the folder it starts in; the two can differ (an invalid
- * `.git` inside another repository, `core.worktree`, a link, a path that holds the list separator). The three lines are
- * the three things Git decides, and a process that fails them is dropped whole. Every other process of the observation
- * does not discover anything: it is told the git dir and the work tree P0 reported, so a `.git` that is swapped for
- * another between two processes cannot make one observation read two repositories. Git does not check that a git dir
- * and a work tree belong together, so the pair must come from one P0: `pin` takes only a `Witnessed`, and the one
- * place that makes one is `admit`. `--git-dir` wins over `GIT_DIR`; `-C` stays (a path spec is relative to it).
+ * `.git` inside another repository, `core.worktree`, a link, a path that holds the list separator). The four lines are
+ * the four things Git decides (the last says where in the work tree it stands), and a process that fails them is
+ * dropped whole. S = "" (ω is the checkout) is the case `stand = top`, not another path through the code. Every other
+ * process of the observation does not discover anything: it is told the git dir and the work tree P0 reported, and where
+ * to stand, so a `.git` that is swapped for another between two processes cannot make one observation read two
+ * repositories. Git does not check that a git dir and a work tree belong together, so the triple must come from one
+ * P0: `pin` takes only a `Witnessed`, and the one place that makes one is `admit`. `--git-dir` wins over `GIT_DIR`;
+ * `-C` stays (a path spec, `--relative` and a listing are relative to it).
  *
  * The types of a fact have one constructor each, in this file, and `tests/storage/git-source-boundary.test.ts` holds the
  * syntax sets that keep it so: the one place a Git process starts (two, one asynchronous and one synchronous), the only
@@ -32,8 +36,8 @@ import type { CommitOid } from "./git-facts.js";
  * What is pinned is the path of the git dir, not the directory. If the git dir is moved away and another repository is
  * put at that path after the witness, the processes that follow read the other one, and Git does not check its owner
  * again. Nothing here detects that (the same as libgit2 and the prompt tools). GIT_CEILING_DIRECTORIES (the folder above
- * ω) keeps P0 from running above ω; it is a list split at the path separator, so a path that holds one defeats it,
- * which is why the witness, not the ceiling, is the invariant.
+ * top) keeps P0 from running above the checkout; it is a list split at the path separator, so a path that holds one
+ * defeats it, which is why the witness, not the ceiling, is the invariant.
  */
 declare const gitScopeBrand: unique symbol;
 declare const confirmedScopeBrand: unique symbol;
@@ -43,19 +47,21 @@ declare const witnessedBrand: unique symbol;
 
 export interface GitScope {
   readonly [gitScopeBrand]: true;
-  /** ω: the folder git is started in (`-C`). */
-  readonly root: string;
-  /** real(ω): the work tree Git must report. */
-  readonly realRoot: string;
-  /** real(D(ω)): the git dir `locate` named. */
+  /** ω: the folder the witness is started in (`-C`). */
+  readonly start: string;
+  /** real(ω): the folder every other process stands in (`-C`), and the base of the paths a read prints. */
+  readonly stand: string;
+  /** real(C): the work tree Git must report. */
+  readonly top: string;
+  /** real(D(C)): the git dir `locate` named. */
   readonly gitDir: string;
-  /** real(G(ω)): the common dir `locate` named. */
+  /** real(G(C)): the common dir `locate` named. */
   readonly commonDir: string;
   /** `main` or `linked:<name>`. */
   readonly label: string;
   /** The length of an object id in the repository, when its config said. */
   readonly objectIdLength: 40 | 64 | undefined;
-  /** real(ω)'s parent: git does not look in it, or above it. */
+  /** real(C)'s parent: git does not look in it, or above it. */
   readonly ceiling: string;
 }
 
@@ -75,32 +81,33 @@ export interface HeadObservation {
 
 /**
  * A scope whose repository a Git process confirmed (the witness): the only value that opens a pinned process. It holds
- * the scope, and D and T are the scope's `gitDir` and `realRoot`, because the witness is that Git reported exactly them.
+ * the scope; its git dir, work tree and standing folder are the scope's `gitDir`, `top` and `stand`, because the witness is that Git reported exactly them.
  */
 export interface Witnessed<S extends GitScope = GitScope> {
   readonly [witnessedBrand]: true;
   readonly scope: S;
 }
 
-/** The scope of a located checkout, or undefined for a folder that is not one. */
-export function gitScope(location: CheckoutLocation): GitScope | undefined {
-  const { kind, label, gitDir, commonDir, realRoot } = location;
+/** The scope of where a request stands, or undefined when it does not stand in a checkout. */
+export function gitScope(standing: Standing): GitScope | undefined {
+  const { kind, label, gitDir, commonDir, realRoot: top, objectIdLength } = standing.checkout;
   if (kind === undefined || label === undefined || gitDir === undefined || commonDir === undefined) return undefined;
-  if (realRoot === undefined) return undefined;
+  if (top === undefined || standing.realRoot === undefined || standing.subtree === undefined) return undefined;
   return {
-    root: location.root,
-    realRoot,
+    start: standing.root,
+    stand: standing.realRoot,
+    top,
     gitDir,
     commonDir,
     label,
-    objectIdLength: location.objectIdLength,
-    ceiling: dirname(realRoot),
+    objectIdLength,
+    ceiling: dirname(top),
   } as GitScope;
 }
 
 /** The scope of a confirmed checkout, or undefined: the only way to make one, so "confirmed" is not left to the caller. */
-export function confirmedScope(location: CheckoutLocation): ConfirmedScope | undefined {
-  return isConfirmedLocation(location) ? (gitScope(location) as ConfirmedScope | undefined) : undefined;
+export function confirmedScope(standing: Standing): ConfirmedScope | undefined {
+  return isConfirmedLocation(standing.checkout) ? (gitScope(standing) as ConfirmedScope | undefined) : undefined;
 }
 
 /** The first word of a pinned process: the Git subcommand, so no global option (a second git dir, a work tree, a `-C`) can come before it. */
@@ -121,21 +128,21 @@ type GitSyncResult = { ok: true; stdout: string } | { ok: false; overflow: boole
 /** Literal pathspecs, no fsmonitor daemon, raw (unquoted) paths: the head of every argv. */
 const BASE = ["--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false"] as const;
 
-/** What a `rev-parse` must print first for its output to count (the three lines of the witness). */
-const WITNESS_ARGUMENTS = ["--absolute-git-dir", "--show-toplevel", "--git-common-dir"] as const;
+/** What a `rev-parse` must print first for its output to count (the four lines of the witness). */
+const WITNESS_ARGUMENTS = ["--absolute-git-dir", "--show-toplevel", "--git-common-dir", "--show-prefix"] as const;
 
 const DEFAULT_TIMEOUT_MS = 1_500;
 const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
 
 /** The argv of the process that discovers the repository (the witness), the one that is told nothing. */
 function discoverArguments(scope: GitScope, extra: readonly string[]): string[] {
-  return [...BASE, "-C", scope.root, "rev-parse", ...WITNESS_ARGUMENTS, ...extra];
+  return [...BASE, "-C", scope.start, "rev-parse", ...WITNESS_ARGUMENTS, ...extra];
 }
 
-/** The head of the argv of every other process: the git dir and the work tree the witness reported, no discovery. */
+/** The head of the argv of every other process: where to stand, the git dir and the work tree the witness reported, no discovery. */
 function pin(witnessed: Witnessed): string[] {
-  const { gitDir, realRoot } = witnessed.scope;
-  return [...BASE, "-C", realRoot, `--git-dir=${gitDir}`, `--work-tree=${realRoot}`];
+  const { stand, gitDir, top } = witnessed.scope;
+  return [...BASE, "-C", stand, `--git-dir=${gitDir}`, `--work-tree=${top}`];
 }
 
 /** The argv of a pinned process, after its first word has been checked to be a subcommand. */
@@ -144,7 +151,7 @@ function pinnedArguments(witnessed: Witnessed, sub: readonly [Subcommand, ...str
   return [...pin(witnessed), ...sub];
 }
 
-/** The environment of every Git process of an observation: no inherited `GIT_*`, and git does not look above ω. */
+/** The environment of every Git process of an observation: no inherited `GIT_*`, and git does not look above the checkout. */
 function environmentOf(scope: GitScope): NodeJS.ProcessEnv {
   return { ...gitEnvironment(), GIT_CEILING_DIRECTORIES: scope.ceiling };
 }
@@ -198,27 +205,29 @@ function linesOf(stdout: string): string[] {
 }
 
 /**
- * The witnessed repository and the lines after the witness, when the first three lines are the git dir, the work tree
- * and the common dir `scope` named; otherwise undefined. Total: fewer than three lines (bare, failure, no output) is
- * undefined. `--git-common-dir` is printed relative to where Git ran, hence the `resolve`. The only place a
- * `Witnessed` is made.
+ * The witnessed repository and the lines after the witness, when the first four lines are the git dir, the work tree,
+ * the common dir and the prefix `scope` named; otherwise undefined. Total: fewer than four lines (bare, failure, no
+ * output) is undefined. `--git-common-dir` is printed relative to where Git stood and `--show-prefix` relative to the
+ * work tree, hence the two `resolve`s; the prefix is empty when ω is the checkout, which is the case `resolve(top, "") =
+ * top = stand`. The only place a `Witnessed` is made.
  */
 function admit<S extends GitScope>(scope: S, stdout: string): { repository: Witnessed<S>; rest: string[] } | undefined {
   const lines = linesOf(stdout);
-  if (lines.length < 3) return undefined;
-  const [gitDir, toplevel, common] = lines as [string, string, string];
+  if (lines.length < 4) return undefined;
+  const [gitDir, toplevel, common, prefix] = lines as [string, string, string, string];
   if (gitDir === "" || toplevel === "" || common === "") return undefined;
   const same =
     real(gitDir) === scope.gitDir &&
-    real(toplevel) === scope.realRoot &&
-    real(resolve(scope.realRoot, common)) === scope.commonDir;
-  return same ? { repository: { scope } as Witnessed<S>, rest: lines.slice(3) } : undefined;
+    real(toplevel) === scope.top &&
+    real(resolve(scope.stand, common)) === scope.commonDir &&
+    real(resolve(scope.top, prefix)) === scope.stand;
+  return same ? { repository: { scope } as Witnessed<S>, rest: lines.slice(4) } : undefined;
 }
 
 /**
- * The witness, synchronously: the process that discovers the repository, with `extra` arguments after the three. Its
+ * The witness, synchronously: the process that discovers the repository, with `extra` arguments after the four. Its
  * `rest` are the lines after the witness. A failed process keeps the lines it printed (`rev-parse --verify -q` prints
- * the three lines and exits 1 for a repository with no commit); `ok` says whether it succeeded.
+ * the four lines and exits 1 for a repository with no commit); `ok` says whether it succeeded.
  */
 export function witnessGitSync<S extends GitScope>(
   scope: S,

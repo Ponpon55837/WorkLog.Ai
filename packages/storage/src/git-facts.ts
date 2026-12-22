@@ -1,6 +1,6 @@
 import type { FinalizedSessionResult, GitRejectionCode } from "@work-intelligence/core";
 import { isCommitPrefix, isFullOid } from "@work-intelligence/schema";
-import { isConfirmedLocation, type CheckoutLocation } from "./checkout-location.js";
+import { isConfirmedLocation, type Standing } from "./checkout-location.js";
 import {
   confirmedScope,
   gitScope,
@@ -68,15 +68,15 @@ function rejected(code: GitRejectionCode, prefix: string, notACommit = false): C
 const LISTING_BUFFER = 4096;
 
 /**
- * The complete commit id a claimed commit id names, or why it names none. `location` is the checkout git is asked in
- * (git runs only where `locate` found a checkout, and only its own git dir is believed: the witness), or `undefined`
- * where nothing can be.
+ * The complete commit id a claimed commit id names, or why it names none. `standing` is where git is asked (git runs
+ * only where `locate` found a checkout, and only its own git dir is believed: the witness), or `undefined` where
+ * nothing can be.
  *
  *   resolve(v) = lower(v)             v a complete id of the repository (its length), no process
  *              = o                    the one object whose id starts with lower(v), when `cat-file -t o` is `commit`
  *              = commit_ambiguous     two or more objects start with it
  *              = commit_not_found     none does, or the one that does is not a commit
- *              = commit_unresolvable  `location` is no checkout, git fails, or git used another git dir than `locate` named
+ *              = commit_unresolvable  `standing` is no checkout, git fails, or git used another git dir than `locate` named
  *
  * A prefix is a literal prefix of an object id (`rev-parse --disambiguate`, which does not read refs): a branch or tag
  * named like hex never stands for a commit, and a tag's own id never stands for the commit it points at. A prefix costs two
@@ -84,15 +84,15 @@ const LISTING_BUFFER = 4096;
  * clone, another machine or a shallow clone can be recorded. What is stored is the id Git listed, never the text sent
  * (in a SHA-256 repository a 40-digit prefix is a prefix, not an id).
  */
-export function resolveCommit(location: CheckoutLocation | undefined, value: string): CommitResolution {
+export function resolveCommit(standing: Standing | undefined, value: string): CommitResolution {
   const prefix = value.toLowerCase();
   if (!isCommitPrefix(prefix)) return rejected("commit_not_found", value);
   if (isFullOid(prefix)) {
     // Through the repository's common directory, so a linked worktree or a submodule of a SHA-256 repository is told too.
-    const length = location?.objectIdLength;
+    const length = standing?.checkout.objectIdLength;
     if (length === undefined || prefix.length === length) return { ok: true, commitSha: prefix as CommitOid };
   }
-  const scope = location === undefined ? undefined : gitScope(location);
+  const scope = standing === undefined ? undefined : gitScope(standing);
   if (scope === undefined) return rejected("commit_unresolvable", prefix);
   // The first three lines are the witness (the git dir, the work tree and the common dir Git used). The rest are the
   // objects whose id starts with the prefix.
@@ -118,15 +118,19 @@ export function resolveCommit(location: CheckoutLocation | undefined, value: str
  * a `HeadObservation`, which only `git-witness.ts` makes.
  */
 export type GitFacts =
-  | { readonly observed: HeadObservation }
-  | { readonly claimed: SentGit }
-  | { readonly omitted?: NonNullable<FinalizedSessionResult["gitOmitted"]> };
+  | { readonly observed: HeadObservation; readonly claimed?: never; readonly omitted?: never }
+  | { readonly claimed: SentGit; readonly observed?: never; readonly omitted?: never }
+  | {
+      readonly omitted?: NonNullable<FinalizedSessionResult["gitOmitted"]>;
+      readonly observed?: never;
+      readonly claimed?: never;
+    };
 
 /** Why nothing was stored, when `facts` say so. */
 export function gitOmittedOf(
   facts: GitFacts | undefined,
 ): NonNullable<FinalizedSessionResult["gitOmitted"]> | undefined {
-  return facts !== undefined && "omitted" in facts ? facts.omitted : undefined;
+  return facts?.omitted;
 }
 
 /** What a request sent of the Git facts, the commit already a complete id (`resolveCommit`). */
@@ -150,11 +154,11 @@ export interface StoredGit {
  *   stored(omitted)    = (⊥, ⊥, ⊥)
  */
 export function storedGitOf(facts: GitFacts): StoredGit {
-  if ("observed" in facts) {
+  if (facts.observed !== undefined) {
     const { commitSha, branch, checkout } = facts.observed;
     return { commitSha: commitSha ?? null, branch: branch ?? null, checkout };
   }
-  if ("claimed" in facts) {
+  if (facts.claimed !== undefined) {
     return { commitSha: facts.claimed.commitSha ?? null, branch: facts.claimed.branch ?? null, checkout: null };
   }
   return { commitSha: null, branch: null, checkout: null };
@@ -190,13 +194,14 @@ export function nextGitFacts(held: StoredGit, sent: SentGit | undefined): Stored
  * or one whose census could not be read, has no HEAD to take for the Agent's.
  */
 export function completionFacts(
-  location: CheckoutLocation,
+  standing: Standing,
   sent: SentGit | undefined,
   now: boolean,
   observe: (scope: ConfirmedScope) => HeadObservation | undefined,
 ): GitFacts {
-  const confirmed = isConfirmedLocation(location);
-  const scope = now ? confirmedScope(location) : undefined;
+  const { checkout } = standing;
+  const confirmed = isConfirmedLocation(checkout);
+  const scope = now ? confirmedScope(standing) : undefined;
   const observed = scope ? observe(scope) : undefined;
   if (observed) return { observed };
   if (sent && (sent.commitSha !== undefined || sent.branch !== undefined)) {
@@ -209,11 +214,11 @@ export function completionFacts(
   }
   // A checkout the request is confirmed to name whose HEAD could not be read (git failed, timed out, or used another
   // repository than `locate` named) has no facts either: unreadable, which is not "nothing to say".
-  const omitted = !now
+  const omitted: NonNullable<FinalizedSessionResult["gitOmitted"]> | undefined = !now
     ? "backfill"
-    : location.kind === "main" && location.census === "multi"
+    : checkout.kind === "main" && checkout.census === "multi"
       ? "multiple_worktrees"
-      : (location.kind === "main" && location.census === "unknown") || confirmed
+      : (checkout.kind === "main" && checkout.census === "unknown") || confirmed
         ? "unreadable"
         : undefined;
   return omitted ? { omitted } : {};

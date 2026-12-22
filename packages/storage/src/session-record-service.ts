@@ -499,8 +499,8 @@ export class SessionRecordService {
     }
 
     const project = decision.project;
-    const location = locate(decision);
-    const root = location.root;
+    const standing = locate(decision);
+    const root = standing.root;
     // A commit prefix is resolved in the project folder before anything is written; one it cannot confirm writes nothing.
     // A prefix of the commit the record already holds is a call repeated, and it answers as it did: the repository is
     // not asked again. What the repository said is carried into the transaction and answered there, where the held
@@ -518,7 +518,7 @@ export class SessionRecordService {
       if (held) {
         sentCommit = held;
       } else {
-        const resolved = resolveCommit(location, input.git.commitSha);
+        const resolved = resolveCommit(standing, input.git.commitSha);
         if (resolved.ok) {
           sentCommit = resolved.commitSha;
         } else {
@@ -596,7 +596,7 @@ export class SessionRecordService {
       input.verification !== undefined &&
       input.verification.status !== "in_progress" &&
       current.verification?.status === "in_progress";
-    const headScope = completesNow && completedAtFromServerClock ? confirmedScope(location) : undefined;
+    const headScope = completesNow && completedAtFromServerClock ? confirmedScope(standing) : undefined;
     const headBefore = headScope ? this.dependencies.readHead(headScope) : undefined;
     let completionOmitted: ReturnType<typeof gitOmittedOf>;
     const written = runImmediateSqlTransaction(this.db, () => {
@@ -648,7 +648,7 @@ export class SessionRecordService {
       let completion: GitFacts | undefined;
       let nextGit: StoredGit | undefined = heldGit;
       if (completes) {
-        completion = completionFacts(location, sentGit, completedAtFromServerClock, () => headBefore);
+        completion = completionFacts(standing, sentGit, completedAtFromServerClock, () => headBefore);
         nextGit = storedGitOf(completion);
       } else if (heldGit) {
         nextGit = nextGitFacts(heldGit, sentGit);

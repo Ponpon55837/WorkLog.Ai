@@ -21,8 +21,8 @@ declare const observedChangesBrand: unique symbol;
 /** The changed files a witnessed read gave: only `observeGitChangedFileChanges` makes one. */
 export type GitObservedChanges = {
   readonly [observedChangesBrand]: true;
-  base: string;
-  changes: ChangedFileChange[];
+  readonly base: string;
+  readonly changes: readonly ChangedFileChange[];
 };
 
 export type GitObservationDependencies = {
@@ -107,7 +107,8 @@ export async function observeGitChangedFileChanges(
         changes.push({ path, status: "added" });
       }
     }
-    return { base, changes } as GitObservedChanges;
+    const observed: Pick<GitObservedChanges, "base" | "changes"> = { base, changes };
+    return observed as GitObservedChanges;
   } catch {
     return undefined;
   }

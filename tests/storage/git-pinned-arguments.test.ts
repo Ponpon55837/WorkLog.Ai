@@ -13,11 +13,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureBaselineFingerprint } from "../../packages/storage/src/baseline-fingerprint.js";
-import { locateFolder } from "../../packages/storage/src/checkout-location.js";
 import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
 import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { pinnedGitSync, witnessGitSync, type GitScope } from "../../packages/storage/src/git-witness.js";
-import { headOf, observed as observedOid, scopeOf } from "../helpers/git-scope.js";
+import { fingerprintPlan, headOf, observed as observedOid, scopeOf, standingOf } from "../helpers/git-scope.js";
 import { gitSpawn, isPinnedCall, isWitnessCall, subcommandOf, type GitSpawnCall } from "../helpers/git-spawn.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
@@ -27,8 +26,8 @@ vi.mock("node:child_process", async (importOriginal) =>
 /*
  * The argv of every Git process of an observation (#706 A3 r5): the witness, or the pin of the witness and a subcommand.
  *
- *   ∀ process a of an observation:  a = BASE ++ -C ω ++ rev-parse --absolute-git-dir --show-toplevel --git-common-dir …   (the witness)
- *                                   ∨ a[0..9) = BASE ++ -C T ++ --git-dir=D ++ --work-tree=T ∧ a[9] ∈ Subcommand         (pinned)
+ *   ∀ process a of an observation:  a = BASE ++ -C ω ++ rev-parse --absolute-git-dir --show-toplevel --git-common-dir --show-prefix …   (the witness)
+ *                                   ∨ a[0..9) = BASE ++ -C stand ++ --git-dir=D ++ --work-tree=T ∧ a[9] ∈ Subcommand               (pinned)
  *   with D and T asked of Git here, by a process the product does not start, never taken from the product.
  *   Each read: the witness is the first process, and no pinned process starts before it has finished.
  *
@@ -108,8 +107,8 @@ function expectArguments(calls: readonly GitSpawnCall[], scope: GitScope, root: 
   for (const call of calls) {
     expect(call.args[0]).toBe("--literal-pathspecs");
     if (isWitnessCall(call)) {
-      expect(call.args.slice(0, 9)).toEqual([...BASE, "-C", scope.root, "rev-parse", "--absolute-git-dir"]);
-      expect(call.args.slice(9, 11)).toEqual(["--show-toplevel", "--git-common-dir"]);
+      expect(call.args.slice(0, 9)).toEqual([...BASE, "-C", scope.start, "rev-parse", "--absolute-git-dir"]);
+      expect(call.args.slice(9, 12)).toEqual(["--show-toplevel", "--git-common-dir", "--show-prefix"]);
     } else {
       expect(isPinnedCall(call)).toBe(true);
       expect(call.args.slice(0, 9)).toEqual([...BASE, "-C", T, `--git-dir=${D}`, `--work-tree=${T}`]);
@@ -166,7 +165,7 @@ for (const shape of shapes) {
       const scope = scopeOf(root);
       gitSpawn.reset();
       const watch = watchWitnessEnd();
-      const captured = await captureBaselineFingerprint({ scope, paths: ["f", "g"] });
+      const captured = await captureBaselineFingerprint(fingerprintPlan(scope, ["f", "g"]));
       expect(captured?.paths.map((entry) => entry.path)).toEqual(["f", "g"]);
       expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness", "ls-files"]);
       expect(watch.startedAtEnd()).toBe(1);
@@ -176,7 +175,7 @@ for (const shape of shapes) {
     it("a prefix: the witness (which lists the objects), then one process pinned to it; a complete id starts none", () => {
       const root = shape.make();
       const head = git(root, "rev-parse", "HEAD");
-      const location = locateFolder(root);
+      const location = standingOf(root);
       gitSpawn.reset();
       expect(resolveCommit(location, head.slice(0, 9))).toEqual({ ok: true, commitSha: head });
       expect(gitSpawn.calls.map(subcommandOf)).toEqual(["witness", "cat-file"]);
@@ -189,9 +188,9 @@ for (const shape of shapes) {
     it("a witness that does not report the repository locate named starts nothing else, for every read", async () => {
       const root = shape.make();
       const other = repository(base(), "other");
-      const lie = `${realpathSync.native(join(other, ".git"))}\n${realpathSync.native(other)}\n${realpathSync.native(join(other, ".git"))}\n`;
+      const lie = `${realpathSync.native(join(other, ".git"))}\n${realpathSync.native(other)}\n${realpathSync.native(join(other, ".git"))}\n\n`;
       const scope = scopeOf(root);
-      const location = locateFolder(root);
+      const location = standingOf(root);
       const head = git(root, "rev-parse", "HEAD");
       gitSpawn.reset();
       gitSpawn.answer = () => lie;
@@ -199,7 +198,7 @@ for (const shape of shapes) {
       expect(
         await observeGitChangedFileChanges({ scope, paths: ["g"], baseCommit: observedOid(head) }),
       ).toBeUndefined();
-      expect(await captureBaselineFingerprint({ scope, paths: ["f"] })).toBeUndefined();
+      expect(await captureBaselineFingerprint(fingerprintPlan(scope, ["f"]))).toBeUndefined();
       expect(resolveCommit(location, head.slice(0, 9))).toMatchObject({
         ok: false,
         rejection: { code: "commit_unresolvable" },
@@ -249,7 +248,7 @@ describe("a `.git` that is swapped after the witness (deterministic: no timing)"
     const { w, a, swapped } = linked();
     const scope = scopeOf(w);
     const expected = git(a, "rev-parse", "HEAD:f");
-    const captured = await captureBaselineFingerprint({ scope, paths: ["f"] });
+    const captured = await captureBaselineFingerprint(fingerprintPlan(scope, ["f"]));
     expect(swapped()).toBe(1);
     expect(captured?.paths).toEqual([{ path: "f", index: `100644 ${expected}`, worktree: expect.any(String) }]);
   });

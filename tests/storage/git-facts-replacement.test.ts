@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { locateFolder } from "../../packages/storage/src/checkout-location.js";
 import {
   completionFacts,
   nextGitFacts,
@@ -13,7 +12,7 @@ import {
   type StoredGit,
 } from "../../packages/storage/src/git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { headOf } from "../helpers/git-scope.js";
+import { headOf, standingOf } from "../helpers/git-scope.js";
 
 /*
  * G = (commit, branch, checkout) is replaced as a whole (#706 A3 round 3, M-4; ruling-a3-rt.md section 2):
@@ -291,7 +290,7 @@ describe("completing a start record: the same cells on both paths", () => {
 describe("completionFacts: what is asked of Git", () => {
   it("asks only for a Confirmed location and a completion that is now", () => {
     const root = repo();
-    const location = locateFolder(root);
+    const location = standingOf(root);
     let asked = 0;
     const observe = () => {
       asked += 1;
@@ -303,9 +302,9 @@ describe("completionFacts: what is asked of Git", () => {
       observed: { checkout: "main", branch: "main", commitSha: git(root, "rev-parse", "HEAD") },
     });
     expect(asked).toBe(1);
-    expect(
-      completionFacts(locateFolder(tempDirectory("work-intelligence-g-plain-")), undefined, true, observe),
-    ).toEqual({});
+    expect(completionFacts(standingOf(tempDirectory("work-intelligence-g-plain-")), undefined, true, observe)).toEqual(
+      {},
+    );
     expect(asked).toBe(1);
   });
 });

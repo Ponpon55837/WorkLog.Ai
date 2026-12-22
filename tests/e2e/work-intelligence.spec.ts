@@ -15,9 +15,12 @@ import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 const projectRoot = process.cwd();
 // Report calendar dates follow the host time zone, like the server computing them.
 const reportDate = new Date().toLocaleDateString("sv-SE");
+// A report covers the sessions whose `completedAt` falls in its dates, so a test that reads back the record it made
+// names the date of that record: "today" may be another day by the time the request is made (a run that crosses midnight).
+const reportDateOf = (completedAt: string) => new Date(completedAt).toLocaleDateString("sv-SE");
 
 type ProjectRecord = { id: string };
-type SessionRecord = { id: string };
+type SessionRecord = { id: string; completedAt: string };
 type ApiResult<T> = T & { outcome?: string; reason?: string };
 
 const pageRoutes: ReadonlyArray<readonly [string, string]> = [
@@ -3782,7 +3785,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   // Opt-in visual baseline: UI_SCREENSHOTS=<label> pnpm test:e2e writes docs/ui-baseline/<label>/*.png
   test("lists work that started before the report period", async ({ page, request }) => {
-    await postJson(request, "/api/work/finalize", {
+    const spanningFixture = await postJson<{ session: SessionRecord }>(request, "/api/work/finalize", {
       projectRoot,
       idempotencyKey: `browser-regression-spanning-${process.pid}`,
       title: "Long-running fixture work",
@@ -3791,7 +3794,7 @@ test.describe("Work Intelligence browser regression", () => {
       verification: { status: "passed" },
       startedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
     });
-    await page.goto("/reports/work?period=week");
+    await page.goto(`/reports/work?period=week&date=${reportDateOf(spanningFixture.session.completedAt)}`);
     const spanning = page.getByTestId("report-spanning");
     await expect(spanning).toContainText(tt("reports.startedEarlierCompletedInThis"));
     await expect(spanning).toContainText("Long-running fixture work");
@@ -4626,7 +4629,9 @@ test.describe("Work Intelligence browser regression", () => {
       "passed",
       "in_progress",
     ]);
-    const report = await (await request.get("/api/reports?period=day")).json();
+    const report = await (
+      await request.get(`/api/reports?period=day&date=${reportDateOf(fixture.session.completedAt)}`)
+    ).json();
     // An in-progress Session is not completed work: the report lists it under inProgress, not in totals or risks.
     expect(report.totals.verification.in_progress).toBe(0);
     expect(report.inProgress.total).toBeGreaterThan(0);
