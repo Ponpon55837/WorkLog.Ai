@@ -178,7 +178,7 @@ import {
   toSessionWorkSummaryReceipt,
 } from "./session-update-receipt.js";
 
-interface StoreToolDefinition<S extends z.ZodType> {
+interface StoreToolDefinition<S extends z.ZodType, O extends object = object> {
   title: string;
   description: string;
   /** Advertised input shape; may be the unrefined base object of `schema`. */
@@ -189,6 +189,11 @@ interface StoreToolDefinition<S extends z.ZodType> {
   invalidMessage: string;
   sessionResult?: boolean;
   includeServerStatus?: boolean;
+  /**
+   * What a write reads from Git, taken before the write transaction opens and passed to `run` as it is. Set by every
+   * tool whose store write would otherwise ask Git inside it; it returns an object, so `run` never observes again.
+   */
+  observe?: (input: z.infer<S>) => O;
   run: (
     input: z.infer<S>,
     context: {
@@ -199,6 +204,7 @@ interface StoreToolDefinition<S extends z.ZodType> {
       observedStartedAt?: ObservedSegmentStart;
       observedChangedFileChanges?: GitObservedChanges;
     },
+    observed: O,
   ) => unknown;
   /** Runs after the write commits, so reminders that storage attaches after the commit are included. */
   present?: (result: unknown, input: z.infer<S>) => unknown;
@@ -623,7 +629,10 @@ export function createWorkIntelligenceMcpServer(
     return startupFailure ? { failure: startupFailure } : { store };
   }
 
-  function registerStoreTool<S extends z.ZodType>(name: string, definition: StoreToolDefinition<S>): void {
+  function registerStoreTool<S extends z.ZodType, O extends object>(
+    name: string,
+    definition: StoreToolDefinition<S, O>,
+  ): void {
     if (registeredStoreTools.has(name)) throw new Error(`Duplicate MCP operation: ${name}`);
     const dispatcher = dispatcherForAnnotations(definition.annotations);
     registeredStoreTools.set(name, {
@@ -728,9 +737,11 @@ export function createWorkIntelligenceMcpServer(
             ...(observedChangedFileChanges ? { observedChangedFileChanges } : {}),
             ...(baselineFingerprint ? { baselineFingerprint } : {}),
           };
+          // A tool with no `observe` ignores the argument.
+          const observed = definition.observe?.(parsed.data) as O;
           const stored = readOnly
-            ? await definition.run(parsed.data, context)
-            : store.withCompatibleSchema(schemaVersion, () => definition.run(parsed.data, context));
+            ? await definition.run(parsed.data, context, observed)
+            : store.withCompatibleSchema(schemaVersion, () => definition.run(parsed.data, context, observed));
           // A range the store refuses is invalid input, reported like a schema refusal (the same rule, its own clock).
           if (typeof stored === "object" && stored !== null && isCalendarRangeIssue(stored)) {
             const invalidResponse = {
@@ -851,7 +862,8 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid finalize payload.",
     sessionResult: true,
-    run: (input, context) => store.finalizeSession(input, context),
+    observe: (input) => store.observeFinalize(input),
+    run: (input, context, observed) => store.finalizeSession(input, context, observed),
     receipt: (result, input, around) =>
       toFinalizeReceipt(input, result as ReturnType<WorkIntelligenceStore["finalizeSession"]>, around),
   });
@@ -1206,7 +1218,8 @@ export function createWorkIntelligenceMcpServer(
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid session metadata payload.",
     sessionResult: true,
-    run: (input) => store.updateSessionMetadata(input),
+    observe: (input) => store.observeSessionMetadata(input),
+    run: (input, _context, observed) => store.updateSessionMetadata(input, observed),
     present: (result, input) =>
       toSessionMetadataReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionMetadata"]>),
   });
@@ -1763,7 +1776,8 @@ export function createWorkIntelligenceMcpServer(
     ],
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid metadata backfill payload.",
-    run: (input) => store.applyMetadataBackfill(input),
+    observe: (input) => store.observeMetadataBackfill(input),
+    run: (input, _context, observed) => store.applyMetadataBackfill(input, observed),
   });
 
   registerStoreTool("work_cancel_metadata_backfill", {

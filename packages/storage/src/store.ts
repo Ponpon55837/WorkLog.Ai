@@ -19,6 +19,7 @@ import type {
   ReportPresentationHistoryResult,
   ReportPresentationState,
   AttachEvidenceInput,
+  ChangedFileChange,
   RedactionSummary,
   AttachEvidenceResult,
   ContextQueryResult,
@@ -246,6 +247,7 @@ import { nowIso, serverClock, truncateText } from "@work-intelligence/shared";
 import {
   canonicalizeProjectRoot,
   createProjectPathResolver,
+  type ProjectPathResolver,
   ProjectPolicyGate,
   safeProjectPath,
 } from "@work-intelligence/project-policy";
@@ -287,7 +289,7 @@ import { repositoryProjects } from "./repository-projects.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
-import { MetadataBackfillService } from "./metadata-backfill-service.js";
+import { MetadataBackfillService, type MetadataBackfillObservation } from "./metadata-backfill-service.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { ReportReadService, type ReportReadOptions } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
@@ -332,7 +334,7 @@ import {
   sessionUnchanged,
   toAgentSessionDetail,
 } from "./session-agent-read-service.js";
-import { SessionRecordService } from "./session-record-service.js";
+import { SessionRecordService, type MetadataObservation } from "./session-record-service.js";
 import { SessionDecisionService } from "./session-decision-service.js";
 import { nextStepsRewrite, OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
@@ -450,6 +452,40 @@ import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL, SESSION_BY_KEY } from "./query/single-candidate.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
+
+/**
+ * What a finalize takes from outside its write transaction: the gate's decision, where the request stands and what Git
+ * showed there, or the answer the gate already gives. The write transaction does not decide any of them again.
+ */
+export type FinalizeObservation =
+  | { readonly answer: FinalizeSessionResult }
+  | {
+      readonly decision: PolicyDecision;
+      readonly project: ProjectRecord;
+      readonly standing: Standing;
+      readonly paths: FinalizePaths;
+      readonly capturedHandoff?: { content: string; sourcePath?: string; redactions?: RedactionSummary };
+      /** Absent for a call the record already answers, which asks Git nothing. */
+      readonly gitRead?: { commit?: CommitResolution; head?: HeadObservation };
+    };
+
+/** The paths of a finalize request, resolved once and outside any write; the resolver keeps what it resolved. */
+type FinalizePaths = {
+  pathResolver: ProjectPathResolver;
+  normalizedBaselineChangedFiles: string[];
+  claimedBaselineIdentities: Set<string>;
+  rawChangedFileChanges: ChangedFileChange[];
+};
+
+/** The parts of a finalize request that both its observation and its write read it by. */
+type FinalizeText = {
+  normalizedWorkSummary: ReturnType<typeof normalizeWorkSummarySections>;
+  selection: ReturnType<typeof selectedBlocks>;
+  selectionTexts: Map<PrivateSelectionField, string>;
+};
+
+/** What `maskSessionText` gives. */
+type MaskedSessionText = ReturnType<WorkIntelligenceStore["maskSessionText"]>;
 
 export type FinalizeSessionContext = {
   agentClient?: string;
@@ -785,7 +821,8 @@ export class WorkIntelligenceStore {
         checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
         checkProjectById: (projectId) => this.checkProjectById(projectId),
         getProjectById: (projectId) => this.getProjectById(projectId),
-        updateSessionMetadata: (input) => this.updateSessionMetadata(input),
+        observeSessionMetadata: (input) => this.observeSessionMetadata(input),
+        updateSessionMetadata: (input, observed) => this.updateSessionMetadata(input, observed),
         toSession: (row) => toSession(row),
       },
       new MetadataBackfillRepository(this.db),
@@ -1163,8 +1200,15 @@ export class WorkIntelligenceStore {
     return this.metadataBackfillService.getMetadataBackfillContext(options);
   }
 
-  public applyMetadataBackfill(input: MetadataBackfillApplyInput): MetadataBackfillBatchResult {
-    return this.metadataBackfillService.applyMetadataBackfill(input);
+  public observeMetadataBackfill(input: MetadataBackfillApplyInput): MetadataBackfillObservation {
+    return this.metadataBackfillService.observeMetadataBackfill(input);
+  }
+
+  public applyMetadataBackfill(
+    input: MetadataBackfillApplyInput,
+    observed?: MetadataBackfillObservation,
+  ): MetadataBackfillBatchResult {
+    return this.metadataBackfillService.applyMetadataBackfill(input, observed);
   }
 
   private buildHandoffImportPlan(options: HandoffImportOptions): HandoffImportPlan | SkippedResult {
@@ -1728,8 +1772,15 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.hasConfirmedChangedFilesForSession(sessionId);
   }
 
-  public updateSessionMetadata(input: UpdateSessionMetadataInput): UpdateSessionMetadataResult {
-    return this.sessionRecords.updateSessionMetadata(input);
+  public observeSessionMetadata(input: UpdateSessionMetadataInput): MetadataObservation {
+    return this.sessionRecords.observeMetadata(input);
+  }
+
+  public updateSessionMetadata(
+    input: UpdateSessionMetadataInput,
+    observed?: MetadataObservation,
+  ): UpdateSessionMetadataResult {
+    return this.sessionRecords.updateSessionMetadata(input, observed);
   }
 
   public updateSessionSummary(input: UpdateSessionSummaryInput): UpdateSessionSummaryResult {
@@ -2230,119 +2281,67 @@ export class WorkIntelligenceStore {
     return scope ? observeHead(scope) : undefined;
   }
 
-  public finalizeSession(input: FinalizeSessionInput, context: FinalizeSessionContext = {}): FinalizeSessionResult {
+  public observeFinalize(input: FinalizeSessionInput): FinalizeObservation {
     const decision = this.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
-      return refusal(decision, { projectRoot: decision.canonicalRoot });
+      return { answer: refusal(decision, { projectRoot: decision.canonicalRoot }) };
     }
 
     const project = decision.project;
-    // ω: every observation below reads the folder the request names, and where it stands in its repository.
+    // ω: every observation reads the folder the request names, and where it stands in its repository.
     const standing = locate(decision);
+    const paths = this.finalizePaths(input, standing.root);
+    const text = this.finalizeText(input);
+    // A selection the write refuses asks Git nothing.
+    if ("reason" in text.selection) return { decision, project, standing, paths };
+    const capturedHandoff = this.captureHandoff(standing.root, input);
+    // The call is one of three operations: it makes a new record, it completes a start record in place, or it repeats
+    // a call already made. Only the first two store Git facts, and resolving a commit prefix asks the repository, whose
+    // state today is not the state when the record was made. So a repeat is told before anything asks the repository
+    // (outcome = replay ?? reject(request) ?? resolve(prefix) ?? write): a record that exists must answer as it did.
+    // A key another project holds is a refusal by the store, which the write transaction decides.
+    const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
+    const answeredFromStore = before !== undefined && !this.completesInPlace(input, text, before);
+    const gitRead = answeredFromStore ? undefined : this.readGit(standing, input.git, Boolean(input.completedAt));
+    return { decision, project, standing, paths, capturedHandoff, gitRead };
+  }
+
+  /** The default argument observes, so a caller outside a write transaction passes the request and context alone. */
+  public finalizeSession(
+    input: FinalizeSessionInput,
+    context: FinalizeSessionContext = {},
+    observed: FinalizeObservation = this.observeFinalize(input),
+  ): FinalizeSessionResult {
+    if ("answer" in observed) return observed.answer;
+    const { decision, project, standing, gitRead, capturedHandoff } = observed;
     const root = standing.root;
-    const pathResolver = createProjectPathResolver(root);
-    const normalizedBaselineChangedFiles = normalizeChangedFiles(
-      root,
-      input.baselineChangedFiles,
-      undefined,
-      pathResolver,
-    ).files;
+    const { pathResolver, normalizedBaselineChangedFiles, claimedBaselineIdentities, rawChangedFileChanges } =
+      observed.paths;
     const baselineChangedFileIdentities = new Set(normalizedBaselineChangedFiles.map(changedFileIdentity));
-    const claimedBaselineIdentities = new Set(
-      (input.baselineReEditedFiles ?? []).flatMap((value) => {
-        try {
-          const identity = changedFileIdentity(normalizeChangedFilePath(root, value, pathResolver));
-          return baselineChangedFileIdentities.has(identity) ? [identity] : [];
-        } catch {
-          return [];
-        }
-      }),
-    );
-    const rawChangedFileChanges = normalizeChangedFileChanges(root, input.changedFileChanges, pathResolver);
-    // Rejects invalid paths before the write transaction; the stored list is built inside it.
-    normalizeChangedFiles(
-      root,
-      [...(input.changedFiles ?? []), ...changedFilePathsFromChanges(rawChangedFileChanges)],
-      input.changedFilesProvenance,
-      pathResolver,
-    );
     const startRecordInput = !input.completedAt && input.verification?.status === "in_progress";
     const completingInput = !input.completedAt && !startRecordInput;
     const normalizedDecisionInputs = normalizeWorkSummaryDecisions(input.workSummary?.decisions);
-    const normalizedWorkSummary = normalizeWorkSummarySections(input.workSummary);
-    // The text each field the call sends will hold is the text sent, so whether each selected range is one whole
-    // block is read off the request alone; the revision it was made against is read inside the transaction.
-    const selectionTexts = new Map<PrivateSelectionField, string>([
-      ["title", input.title],
-      ["summary", input.summary],
-      ...(normalizedWorkSummary
-        ? (Object.entries(normalizedWorkSummary) as Array<[keyof WorkSummarySections, string[]]>).map(
-            ([key, items]) => [`workSummary.${key}`, listTextOf(items)] as [PrivateSelectionField, string],
-          )
-        : []),
-      ...(input.verification?.summary !== undefined
-        ? ([["verification.summary", input.verification.summary]] as Array<[PrivateSelectionField, string]>)
-        : []),
-      ...(input.verification?.gaps !== undefined
-        ? ([["verification.gaps", listTextOf(input.verification.gaps)]] as Array<[PrivateSelectionField, string]>)
-        : []),
-    ]);
-    const selection = selectedBlocks(input.privateSelection, selectionTexts);
+    const text = this.finalizeText(input);
+    const { normalizedWorkSummary, selection, selectionTexts } = text;
     if ("reason" in selection) {
       return privateSelectionRejected("", input.idempotencyKey, selection.reason, "");
     }
-    const verificationShape = storedShape("sessions", "verification_json");
-    /**
-     * The Session's own text as this call stores it. A record the call makes is new text: every field, and every list
-     * as one text, is authorised whole. A start record the call completes in place is sent whole in place of what it
-     * held: nothing is authorised but the blocks selected. Which of the two the call is, the transaction below reads.
-     */
-    const maskSessionText = (write: "new" | { selected: SelectedByField }) => {
-      if (write === "new") {
-        return {
-          title: redactNewText(input.title),
-          summary: redactNewText(input.summary),
-          workSummary: redactNewValue(normalizedWorkSummary ?? {}),
-          verification: input.verification ? redactNewValue(input.verification, verificationShape) : undefined,
-          tags: undefined,
-        };
-      }
-      const { selected } = write;
-      const title = redactUpdatedText(input.title, selected.get("title"));
-      const summary = redactUpdatedText(input.summary, selected.get("summary"));
-      const workSummary = redactUpdatedValue(
-        normalizedWorkSummary ?? {},
-        undefined,
-        selectedUnder(selected, "workSummary."),
-      );
-      const verification = input.verification
-        ? redactUpdatedValue(input.verification, verificationShape, selectedUnder(selected, "verification."))
-        : undefined;
-      const tags: UnpairedTags[] = [
-        { path: "title", unclosed: title.unclosed, stray: title.stray },
-        { path: "summary", unclosed: summary.unclosed, stray: summary.stray },
-        ...workSummary.tags.map((tag) => ({ ...tag, path: `workSummary.${tag.path}` })),
-        ...(verification?.tags ?? []).map((tag) => ({ ...tag, path: `verification.${tag.path}` })),
-      ];
-      return { title, summary, workSummary, verification, tags };
-    };
-    let sanitizedTitle!: ReturnType<typeof maskSessionText>["title"];
-    let sanitizedSummary!: ReturnType<typeof maskSessionText>["summary"];
-    let sanitizedWorkSummary!: ReturnType<typeof maskSessionText>["workSummary"];
-    let sanitizedVerification: ReturnType<typeof maskSessionText>["verification"];
+    let sanitizedTitle!: MaskedSessionText["title"];
+    let sanitizedSummary!: MaskedSessionText["summary"];
+    let sanitizedWorkSummary!: MaskedSessionText["workSummary"];
+    let sanitizedVerification: MaskedSessionText["verification"];
     // Each event's summary and details are stored apart, so each is masked apart.
     const eventResults = (input.events ?? []).map((event) => redactFields(event));
     const sanitizedEvents = {
       value: eventResults.map((event) => event.value),
       redactions: combineRedactionSummaries(...eventResults.map((event) => event.redactions)),
     };
-    const capturedHandoff = this.captureHandoff(root, input);
     const sanitizedHandoff = capturedHandoff ? redactText(capturedHandoff.content) : undefined;
     const agentClient = redactCallerName(context.agentClient);
     const agentModel = redactCallerName(input.agentModel);
     let redactions!: ReturnType<typeof combineRedactionSummaries>;
     let privateTagWarnings: ReturnType<typeof privateTagWarningsOf>;
-    const useSessionText = (masked: ReturnType<typeof maskSessionText>) => {
+    const useSessionText = (masked: MaskedSessionText) => {
       sanitizedTitle = masked.title;
       sanitizedSummary = masked.summary;
       sanitizedWorkSummary = masked.workSummary;
@@ -2380,24 +2379,6 @@ export class WorkIntelligenceStore {
             }),
           );
     };
-    // The call is one of three operations: it makes a new record, it completes a start record in place, or it repeats
-    // a call already made. Only the first two store Git facts, and resolving a commit prefix asks the repository, whose
-    // state today is not the state when the record was made. So a repeat is told before anything asks the repository
-    // (outcome = replay ?? reject(request) ?? resolve(prefix) ?? write): a record that exists must answer as it did.
-    // A key another project holds is a refusal by the store, which the transaction below decides; it costs no read here.
-    const storedAsNew = (existing: { summary: string }) =>
-      existing.summary === maskSessionText("new").summary.value.trim();
-    const completesInPlace = (existing: { summary: string; verification?: { status?: unknown } } | undefined) => {
-      if (existing?.verification?.status !== "in_progress") return false;
-      if (input.verification?.status !== "in_progress") return true;
-      return !(
-        storedAsNew(existing) ||
-        existing.summary === maskSessionText({ selected: selection.blocks }).summary.value.trim()
-      );
-    };
-    const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
-    const answeredFromStore = before !== undefined && !completesInPlace(before);
-    const gitRead = answeredFromStore ? undefined : this.readGit(standing, input.git, Boolean(input.completedAt));
     // What the receipt says of where this request stands: the kind of checkout it names, and whether the record is
     // stored as having been made in another one (a record of `linked:a` answered to a request in `linked:b`).
     const placement = (stored: string | undefined) => ({
@@ -2429,8 +2410,8 @@ export class WorkIntelligenceStore {
       // The call is one of three operations, told apart here before anything is masked for storing: it makes a new
       // record, it completes a start record in place, or it repeats a call already made. A stored summary is that of
       // this call when it is what one of the two writes would have stored of it.
-      const asNew = maskSessionText("new");
-      const asUpdate = existing ? maskSessionText({ selected: selection.blocks }) : undefined;
+      const asNew = this.maskSessionText(input, text, "new");
+      const asUpdate = existing ? this.maskSessionText(input, text, { selected: selection.blocks }) : undefined;
       const storedAs = !existing
         ? undefined
         : existing.summary === asNew.summary.value.trim()
@@ -2439,7 +2420,7 @@ export class WorkIntelligenceStore {
             ? asUpdate
             : undefined;
       // Only a start record is rewritten in place; a completed Session is never downgraded by a late retry.
-      const rewritten = completesInPlace(existing) ? existing : undefined;
+      const rewritten = this.completesInPlace(input, text, existing) ? existing : undefined;
       useSessionText(rewritten ? asUpdate! : (storedAs ?? asNew));
       const startRecordStart =
         rewritten && rewritten.startedAt === undefined && !input.completedAt && !input.startedAt
@@ -2575,6 +2556,7 @@ export class WorkIntelligenceStore {
         baselineChangedFileIdentities,
         excludedIdentities,
         observedChanges,
+        pathResolver,
       );
       const normalizedChangedFiles = observedApplication?.files ?? suppliedChangedFiles;
       const storedChangedFileChanges = observedApplication?.changes ?? normalizedChangedFileChanges;
@@ -2712,7 +2694,8 @@ export class WorkIntelligenceStore {
         : [];
       const asSent =
         hidden.length > 0 && normalizedWorkSummary
-          ? (maskSessionText({ selected: new Map() }).workSummary.value as typeof normalizedWorkSummary)
+          ? (this.maskSessionText(input, text, { selected: new Map() }).workSummary
+              .value as typeof normalizedWorkSummary)
           : undefined;
       const persistedDecisions: SessionDecisionDraft[] = sanitizedDecisionTexts.map((text, position) => ({
         text,
@@ -3190,6 +3173,112 @@ export class WorkIntelligenceStore {
       return { projectId: decision.project.id, project: decision.project };
     }
     return {};
+  }
+
+  private finalizePaths(input: FinalizeSessionInput, root: string): FinalizePaths {
+    const pathResolver = createProjectPathResolver(root);
+    const normalizedBaselineChangedFiles = normalizeChangedFiles(
+      root,
+      input.baselineChangedFiles,
+      undefined,
+      pathResolver,
+    ).files;
+    const baselineChangedFileIdentities = new Set(normalizedBaselineChangedFiles.map(changedFileIdentity));
+    const claimedBaselineIdentities = new Set(
+      (input.baselineReEditedFiles ?? []).flatMap((value) => {
+        try {
+          const identity = changedFileIdentity(normalizeChangedFilePath(root, value, pathResolver));
+          return baselineChangedFileIdentities.has(identity) ? [identity] : [];
+        } catch {
+          return [];
+        }
+      }),
+    );
+    const rawChangedFileChanges = normalizeChangedFileChanges(root, input.changedFileChanges, pathResolver);
+    // Rejects invalid paths before the write transaction; the stored list is built inside it.
+    normalizeChangedFiles(
+      root,
+      [...(input.changedFiles ?? []), ...changedFilePathsFromChanges(rawChangedFileChanges)],
+      input.changedFilesProvenance,
+      pathResolver,
+    );
+    return { pathResolver, normalizedBaselineChangedFiles, claimedBaselineIdentities, rawChangedFileChanges };
+  }
+
+  private finalizeText(input: FinalizeSessionInput): FinalizeText {
+    const normalizedWorkSummary = normalizeWorkSummarySections(input.workSummary);
+    // The text each field the call sends will hold is the text sent, so whether each selected range is one whole
+    // block is read off the request alone; the revision it was made against is read inside the transaction.
+    const selectionTexts = new Map<PrivateSelectionField, string>([
+      ["title", input.title],
+      ["summary", input.summary],
+      ...(normalizedWorkSummary
+        ? (Object.entries(normalizedWorkSummary) as Array<[keyof WorkSummarySections, string[]]>).map(
+            ([key, items]) => [`workSummary.${key}`, listTextOf(items)] as [PrivateSelectionField, string],
+          )
+        : []),
+      ...(input.verification?.summary !== undefined
+        ? ([["verification.summary", input.verification.summary]] as Array<[PrivateSelectionField, string]>)
+        : []),
+      ...(input.verification?.gaps !== undefined
+        ? ([["verification.gaps", listTextOf(input.verification.gaps)]] as Array<[PrivateSelectionField, string]>)
+        : []),
+    ]);
+    return { normalizedWorkSummary, selection: selectedBlocks(input.privateSelection, selectionTexts), selectionTexts };
+  }
+
+  /**
+   * The Session's own text as this call stores it. A record the call makes is new text: every field, and every list
+   * as one text, is authorised whole. A start record the call completes in place is sent whole in place of what it
+   * held: nothing is authorised but the blocks selected. Which of the two the call is, the transaction below reads.
+   */
+  private maskSessionText(
+    input: FinalizeSessionInput,
+    { normalizedWorkSummary }: FinalizeText,
+    write: "new" | { selected: SelectedByField },
+  ) {
+    const verificationShape = storedShape("sessions", "verification_json");
+    if (write === "new") {
+      return {
+        title: redactNewText(input.title),
+        summary: redactNewText(input.summary),
+        workSummary: redactNewValue(normalizedWorkSummary ?? {}),
+        verification: input.verification ? redactNewValue(input.verification, verificationShape) : undefined,
+        tags: undefined,
+      };
+    }
+    const { selected } = write;
+    const title = redactUpdatedText(input.title, selected.get("title"));
+    const summary = redactUpdatedText(input.summary, selected.get("summary"));
+    const workSummary = redactUpdatedValue(
+      normalizedWorkSummary ?? {},
+      undefined,
+      selectedUnder(selected, "workSummary."),
+    );
+    const verification = input.verification
+      ? redactUpdatedValue(input.verification, verificationShape, selectedUnder(selected, "verification."))
+      : undefined;
+    const tags: UnpairedTags[] = [
+      { path: "title", unclosed: title.unclosed, stray: title.stray },
+      { path: "summary", unclosed: summary.unclosed, stray: summary.stray },
+      ...workSummary.tags.map((tag) => ({ ...tag, path: `workSummary.${tag.path}` })),
+      ...(verification?.tags ?? []).map((tag) => ({ ...tag, path: `verification.${tag.path}` })),
+    ];
+    return { title, summary, workSummary, verification, tags };
+  }
+
+  private completesInPlace(
+    input: FinalizeSessionInput,
+    text: FinalizeText,
+    existing: { summary: string; verification?: { status?: unknown } } | undefined,
+  ): boolean {
+    if (existing?.verification?.status !== "in_progress") return false;
+    if (input.verification?.status !== "in_progress") return true;
+    if ("reason" in text.selection) return false;
+    const asNew = this.maskSessionText(input, text, "new").summary.value.trim();
+    if (existing.summary === asNew) return false;
+    const asUpdate = this.maskSessionText(input, text, { selected: text.selection.blocks });
+    return existing.summary !== asUpdate.summary.value.trim();
   }
 
   private captureHandoff(

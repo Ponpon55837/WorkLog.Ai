@@ -1,5 +1,5 @@
 import type { ChangedFileChange, ChangedFileProvenance, FinalizeSessionInput } from "@work-intelligence/core";
-import { createProjectPathResolver } from "@work-intelligence/project-policy";
+import { createProjectPathResolver, type ProjectPathResolver } from "@work-intelligence/project-policy";
 import type { GitObservedChanges } from "./git-change-observation.js";
 import type { ConfirmedScope, ObservedCommit } from "./git-witness.js";
 import {
@@ -78,9 +78,9 @@ export function applyObservedChangedFileChanges(
   baselineIdentities: Set<string>,
   excludedIdentities: Set<string>,
   observed: GitObservedChanges | undefined,
+  pathResolver: ProjectPathResolver,
 ): ObservedChangedFileChangesApplication | undefined {
   if (!observed || observed.changes.length === 0) return undefined;
-  const pathResolver = createProjectPathResolver(projectRoot);
   let candidates: ChangedFileChange[];
   try {
     candidates = excludeBaselineChangedFileChanges(

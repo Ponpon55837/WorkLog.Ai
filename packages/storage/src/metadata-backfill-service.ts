@@ -46,14 +46,19 @@ import {
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
 import { refusal } from "./policy-helper.js";
+import type { MetadataObservation } from "./session-record-service.js";
 
 interface MetadataBackfillStoreReader {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
   getProjectById(projectId: string): ProjectRecord | undefined;
-  updateSessionMetadata(input: UpdateSessionMetadataInput): UpdateSessionMetadataResult;
+  observeSessionMetadata(input: UpdateSessionMetadataInput): MetadataObservation;
+  updateSessionMetadata(input: UpdateSessionMetadataInput, observed: MetadataObservation): UpdateSessionMetadataResult;
   toSession(row: SessionRow): WorkSessionRecord;
 }
+
+/** What each distinct Session of a batch takes from outside its write; `failure` is thrown where its write would be. */
+export type MetadataBackfillObservation = ReadonlyMap<string, MetadataObservation | { readonly failure: unknown }>;
 
 type MetadataBackfillRequestRow = {
   id: string;
@@ -830,7 +835,32 @@ export class MetadataBackfillService {
     };
   }
 
-  public applyMetadataBackfill(input: MetadataBackfillApplyInput): MetadataBackfillBatchResult {
+  /** Reads each Session once, in the order the batch is applied. A cancelled or unknown request asks Git nothing. */
+  public observeMetadataBackfill(input: MetadataBackfillApplyInput): MetadataBackfillObservation {
+    const observed = new Map<string, MetadataObservation | { failure: unknown }>();
+    if (input.requestId) {
+      const row = this.db
+        .prepare(
+          `SELECT r.status FROM ${throughIndex("sqlite_autoindex_metadata_backfill_requests_1", "r")} WHERE r.id = ?`,
+        )
+        .get(input.requestId) as { status: string } | undefined;
+      if (!row || row.status === "cancelled") return observed;
+    }
+    for (const update of input.updates) {
+      if (observed.has(update.sessionId)) continue;
+      try {
+        observed.set(update.sessionId, this.store.observeSessionMetadata(update));
+      } catch (failure) {
+        observed.set(update.sessionId, { failure });
+      }
+    }
+    return observed;
+  }
+
+  public applyMetadataBackfill(
+    input: MetadataBackfillApplyInput,
+    observed: MetadataBackfillObservation = this.observeMetadataBackfill(input),
+  ): MetadataBackfillBatchResult {
     this.repository.recoverStale();
     let request: MetadataBackfillRequest | undefined;
     if (input.requestId) {
@@ -879,7 +909,10 @@ export class MetadataBackfillService {
       seenSessionIds.add(update.sessionId);
 
       try {
-        const result = this.store.updateSessionMetadata(update);
+        // Every distinct Session of a batch that reaches here was observed.
+        const observation = observed.get(update.sessionId)!;
+        if ("failure" in observation) throw observation.failure;
+        const result = this.store.updateSessionMetadata(update, observation);
         if (result.outcome === "updated") {
           updated.push(result.session);
         } else if (result.outcome === "skipped") {

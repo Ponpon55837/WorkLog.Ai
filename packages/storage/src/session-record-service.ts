@@ -80,7 +80,11 @@ import type {
   VerificationUpdateRow,
   VoidAuditRow,
 } from "./session-record-codecs.js";
-import { canonicalizeProjectRoot, createProjectPathResolver } from "@work-intelligence/project-policy";
+import {
+  canonicalizeProjectRoot,
+  createProjectPathResolver,
+  type ProjectPathResolver,
+} from "@work-intelligence/project-policy";
 import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-timestamps.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
@@ -95,6 +99,7 @@ import {
   resolveCommit,
   toCommitOid,
   type CommitOid,
+  type CommitResolution,
   type GitFacts,
   type SentGit,
   type StoredGit,
@@ -113,7 +118,7 @@ import {
   redactValue,
   type UnpairedTags,
 } from "./secret-redaction.js";
-import { folderOfRecord, locate, unobservedAt } from "./checkout-location.js";
+import { folderOfRecord, locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { hideSessionCopies } from "./database-redaction.js";
@@ -148,10 +153,37 @@ import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
 
+/** The commit the record holds, when the request sends a prefix of it (or all of it). */
+function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
+  const held = commitSha === null ? undefined : toCommitOid(commitSha);
+  return input.git?.commitSha !== undefined && held?.startsWith(input.git.commitSha.toLowerCase()) ? held : undefined;
+}
+
 function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): ChangedFileChange[] {
   const listed = new Set(files.map(changedFileIdentity));
   return changes.filter((change) => listed.has(changedFileIdentity(change.path)));
 }
+
+/**
+ * What a metadata correction takes from outside its write transaction: the gate's decision, where the record stands, and
+ * what Git showed there, or the answer the gate already gives. The write transaction uses these as they are and reads
+ * everything else from the row it locks.
+ */
+export type MetadataObservation =
+  | { readonly answer: UpdateSessionMetadataResult }
+  | {
+      readonly decision: PolicyDecision;
+      readonly project: ProjectRecord;
+      /** The folder of the record when Git was read; undefined when no checkout carries it any more. */
+      readonly folder: string | undefined;
+      /** Where the paths of the request are relative to, and where Git was read: the folder at the gate. */
+      readonly standing: Standing;
+      /** Has resolved every path of the request, so the write reads nothing of them from disk. */
+      readonly pathResolver: ProjectPathResolver;
+      readonly incomingChangedFileChanges: ChangedFileChange[];
+      readonly commitRead: CommitResolution | undefined;
+      readonly headBefore: HeadObservation | undefined;
+    };
 
 export interface SessionRecordDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -475,16 +507,16 @@ export class SessionRecordService {
       );
   }
 
-  public updateSessionMetadata(input: UpdateSessionMetadataInput): UpdateSessionMetadataResult {
+  public observeMetadata(input: UpdateSessionMetadataInput): MetadataObservation {
     const row = this.db.prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`).get(input.sessionId) as
       SessionRow | undefined;
     if (!row) {
-      return { outcome: "not_found", sessionId: input.sessionId };
+      return { answer: { outcome: "not_found", sessionId: input.sessionId } };
     }
 
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision?.allowed || !decision.project) {
-      return refusal(decision, { sessionId: input.sessionId });
+      return { answer: refusal(decision, { sessionId: input.sessionId }) };
     }
 
     const project = decision.project;
@@ -498,22 +530,43 @@ export class SessionRecordService {
             folder === project.rootPath ? decision : { ...decision, canonicalRoot: canonicalizeProjectRoot(folder) },
           );
     const root = standing.root;
-    // A commit prefix is resolved in the project folder before anything is written; one it cannot confirm writes nothing.
-    // A prefix of the commit the record already holds is a call repeated, and it answers as it did: the repository is
-    // not asked again. What Git said is read into the transaction, where the held commit is read for good (outcome =
-    // replay ?? reject(git) ?? write).
-    const heldPrefixOf = (commitSha: string | null): CommitOid | undefined => {
-      const held = commitSha === null ? undefined : toCommitOid(commitSha);
-      return input.git?.commitSha !== undefined && held?.startsWith(input.git.commitSha.toLowerCase())
-        ? held
-        : undefined;
-    };
-    const commitRead =
-      input.git?.commitSha === undefined || heldPrefixOf(row.commit_sha)
-        ? undefined
-        : resolveCommit(standing, input.git.commitSha);
     const pathResolver = createProjectPathResolver(root);
     const incomingChangedFileChanges = normalizeChangedFileChanges(root, input.changedFileChanges, pathResolver);
+    // Every path of the request is resolved here, outside any write; an invalid one is refused before Git is asked.
+    normalizeChangedFiles(
+      root,
+      [...(input.changedFiles ?? []), ...changedFilePathsFromChanges(incomingChangedFileChanges)],
+      input.changedFilesProvenance,
+      pathResolver,
+    );
+    // A commit prefix is resolved in the project folder before anything is written; one it cannot confirm writes nothing.
+    // A prefix of the commit the record already holds is a call repeated, and it answers as it did: the repository is
+    // not asked again.
+    const commitRead =
+      input.git?.commitSha === undefined || heldPrefix(input, row.commit_sha)
+        ? undefined
+        : resolveCommit(standing, input.git.commitSha);
+    // A start record that this call completes takes the HEAD of the checkout the request names, the way finalize does
+    // (`completionFacts`). Git is asked only for a call that sets the completion time to now; a write that finds the
+    // record no longer in progress does not use it.
+    const completesNow =
+      input.verification !== undefined &&
+      input.verification.status !== "in_progress" &&
+      toSession(row).verification?.status === "in_progress";
+    const headScope = completesNow && input.completedAtNow ? confirmedScope(standing) : undefined;
+    const headBefore = headScope ? this.dependencies.readHead(headScope) : undefined;
+    return { decision, project, folder, standing, pathResolver, incomingChangedFileChanges, commitRead, headBefore };
+  }
+
+  /** The default argument observes, so a caller outside a write transaction passes the request alone. */
+  public updateSessionMetadata(
+    input: UpdateSessionMetadataInput,
+    observed: MetadataObservation = this.observeMetadata(input),
+  ): UpdateSessionMetadataResult {
+    if ("answer" in observed) return observed.answer;
+    const { decision, project, folder, standing, pathResolver, incomingChangedFileChanges, commitRead, headBefore } =
+      observed;
+    const root = standing.root;
     const leavesChangedFiles =
       input.changedFiles === undefined &&
       input.changedFilesProvenance === undefined &&
@@ -523,15 +576,6 @@ export class SessionRecordService {
       ...(input.changedFiles ?? []),
       ...changedFilePathsFromChanges(incomingChangedFileChanges),
     ];
-    // A start record that this call completes takes the HEAD of the checkout the request names, the way finalize does
-    // (`completionFacts`). Git is asked before the transaction, and only for a call that sets the completion time to
-    // now; a write that finds the record no longer in progress does not use it.
-    const completesNow =
-      input.verification !== undefined &&
-      input.verification.status !== "in_progress" &&
-      toSession(row).verification?.status === "in_progress";
-    const headScope = completesNow && input.completedAtNow ? confirmedScope(standing) : undefined;
-    const headBefore = headScope ? this.dependencies.readHead(headScope) : undefined;
     // The verification is written only where the call sends one, inside the transaction below. A call that sends none
     // leaves the stored value as it is: it is not read again by any rule and not written back.
     let verificationWrite: ReturnType<SessionRecordService["applyVerification"]> | undefined;
@@ -595,7 +639,7 @@ export class SessionRecordService {
       let sentCommit: CommitOid | undefined;
       if (input.git?.commitSha !== undefined) {
         // Against the row as it is now: another writer may have stored or replaced this commit since it was first read.
-        sentCommit = heldPrefixOf(held.commit_sha);
+        sentCommit = heldPrefix(input, held.commit_sha);
         if (!sentCommit) {
           const complete = commitRead?.ok && commitRead.commit.given !== undefined;
           const commit = commitInTransaction(
