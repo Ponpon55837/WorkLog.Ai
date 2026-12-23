@@ -59,31 +59,32 @@ it("a replay receipt does not echo the summary a later write stored [M2]", async
   const s = await connected();
   const first = await s.replace("m2-1", "First text.");
   expect(first).toMatchObject({ isError: false, body: { outcome: "summary_updated" } });
-  expect(first.body.summary).toBeUndefined();
+  expect(first.body.masked).toBeUndefined();
   await s.replace("m2-2", "Second text.");
   const replay = await s.replace("m2-1", "First text.");
   expect(replay.body.duplicate).toBe(true);
   // The summary now is the second text; the replayed request neither wrote it nor was changed into it.
-  expect(replay.body.summary).toBeUndefined();
+  expect(replay.body.masked).toBeUndefined();
   expect(JSON.stringify(replay.body)).not.toContain("Second text.");
 });
 
-// rt-675e M-1: a receipt without `summary` has one meaning, on a first answer and on a replay: the text sent is what
+// rt-675e M-1: a receipt without `masked` has one meaning, on a first answer and on a replay: the text sent is what
 // the operation stored of it. Masking is a function of the request, so a replay computes it again; nothing is stored
 // for it.
 it("a replay says of its request what the first answer said, whatever the field holds now [M-1]", async () => {
   const s = await connected();
   const secret = ["sk", "a1B2c3D4e5".repeat(3)].join("-");
   const first = await s.replace("m1-1", `Rotated ${secret} today.`);
-  expect(first.body.summary).toBe("Rotated [REDACTED:openai_token] today.");
+  expect(first.body.masked).toBe(true);
+  expect(s.store.getSessionById(s.sessionId)?.summary).toBe("Rotated [REDACTED:openai_token] today.");
   const again = await s.replace("m1-1", `Rotated ${secret} today.`);
-  expect(again.body).toMatchObject({ duplicate: true, summary: first.body.summary, redactions: first.body.redactions });
+  expect(again.body).toMatchObject({ duplicate: true, masked: true, redactions: first.body.redactions });
   await s.replace("m1-2", "A later text.");
   const late = await s.replace("m1-1", `Rotated ${secret} today.`);
-  expect(late.body).toMatchObject({ duplicate: true, summary: first.body.summary, redactions: first.body.redactions });
+  expect(late.body).toMatchObject({ duplicate: true, masked: true, redactions: first.body.redactions });
   expect(JSON.stringify(late.body)).not.toContain("A later text.");
-  // A request stored as sent has no `summary` in either answer.
+  // A request stored as sent has no `masked` in either answer.
   const plain = await s.replace("m1-3", "Plain text.");
   const plainAgain = await s.replace("m1-3", "Plain text.");
-  expect([plain.body.summary, plainAgain.body.summary]).toEqual([undefined, undefined]);
+  expect([plain.body.masked, plainAgain.body.masked]).toEqual([undefined, undefined]);
 });

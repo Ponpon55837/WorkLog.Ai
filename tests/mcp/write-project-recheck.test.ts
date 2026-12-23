@@ -171,10 +171,10 @@ describe.each(ENTRIES)("%s asks the project again inside its write", (name, prep
     const seen = w.duringGit(() => act(w));
     const answer = await run();
     expect(seen.rows).toBeDefined();
-    // A finalize receipt names a skipped call by its status alone.
+    // A receipt names why by its code; the backfill answers with the store's sentence.
     const refused = {
       projectStatus: status,
-      ...(name === "work_finalize_session" ? {} : { reason: expect.stringContaining("settings changed") }),
+      ...(backfill ? { reason: expect.stringContaining("settings changed") } : { cause: "project_changed" }),
     };
     if (backfill) {
       expect(answer.updated).toEqual([]);

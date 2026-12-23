@@ -422,7 +422,20 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
 
 ## 更新後的回條
 
-`work_update_session_metadata`、`work_update_session_summary`、`work_update_session_title`、`work_update_session_work_summary` 的 MCP 回應與 finalize 一樣是回條，不回顯整筆 Session、Agent 剛送出的內容或修正前讀過的舊內容：`session` 只有 `id`、`executionStatus`、`startedAt`（有值時）、`completedAt`、`updatedAt`、`verificationStatus`、`changedFilesCount`（作廢時加 `voided`），另外只附伺服器改動或決定的事實——與請求不同的已存 `changedFiles`（例如 `merge` 合併後）、與送出內容不同的已存 `summary`／`title`／`workSummary` 段落（例如遮蔽後）、`redactions`（有遮蔽時）與 `timestampWarnings`。標題修正保留 `previousTitle`；摘要與工作摘要保留 `duplicate` 與 `mode`。`skipped`、`not_found` 與 idempotency conflict 照原樣回傳。需要完整內容時再用 `work_get_session` 讀取；REST 與 storage 的回應不變。
+`work_update_session_metadata`、`work_update_session_summary`、`work_update_session_title`、`work_update_session_work_summary` 的 MCP 回應與 finalize 一樣是回條：只有代碼、計數、位置與固定欄位，不回顯 Session 內容或送出的內容。每一種結果都有固定的大小上界（最大 2,445 字元，遠低於 24,000）；少掉的內容用 `work_get_session` 讀取。REST 與 storage 的回應不變。
+
+- 共同欄位：`session`（`id`、`executionStatus`、`startedAt`、`completedAt`、`updatedAt`、`writeRevision`、`verificationStatus`、`changedFilesCount`，作廢中另有 `voidedAt`；`id` 超過 64 字元時改為 `idOmitted: "too_wide"`）、有遮蔽時的 `redactions`、標籤被當成文字保存時的 `privateTagWarnings`（`fields`、`unclosed`、`stray`，不是欄位名稱的項目計入 `fieldsOmitted`），開工記錄另有 `hint`。
+- metadata：
+  - `session.changedFilesDiffer: true`：已存的清單與送出的不同（例如 `merge` 合併後）。
+  - `timestampWarnings`：`completed_before_started`（`completedAt` 沒有套用）、`started_after_completed`（`startedAt` 沒有套用）、`long_segment`（開始到完成超過 7 天，值仍會存入）。
+  - `changedFileChangesFollowUp`：`code: "change_status_missing"` 與沒有變更狀態的檔案數 `missingCount`；是哪些檔案，看 `work_get_session` 的 `view: "handoff"`（`session.files`）。
+  - `knowledgeWarnings`：代碼 → 位置（從 0 起算，同一個 id 取第一次出現）。`applied_not_found` 與 `in_both_lists`（兩個清單都有，只記為矛盾）指 `appliedKnowledgeIds`，`contradicted_not_found` 指 `contradictedKnowledgeIds`；對不上的警告計入 `knowledgeWarningsOmitted`。
+  - `rejected`：`git.commitSha` 無法確認，帶 `code`、`field` 與 `action`，沒有寫入任何內容。
+- 摘要：`masked: true` 表示保存的文字與送出的不同（例如遮蔽後）。
+- 工作摘要：`masked` 是「段落 → 位置」，例如 `{ "outcomes": [1] }` 表示送出的第 2 項不是照原文保存；`nextStepsWarnings` 是「類別 → 位置」。
+- 標題：`previousTitle` 是被取代的標題；保存的標題與送出的不同時另有 `title`。兩者最多顯示 200 字元，截短時帶 `previousTitleTruncated`／`titleTruncated`。
+- 沒有寫入的結果：`skipped`（`projectStatus`，可帶 `cause`；`session_voided` 表示 Session 已作廢，要先還原）、`not_found`（附 `idRule`）、摘要與工作摘要的 idempotency conflict（`outcome` 以 `summary_update_idempotency_conflict` 結尾；`cause`：`content_differs` 是 key 已用於其他內容，`unconfirmed` 是舊版留下的 key 無法確認；兩者都改用新的 key）、`private_selection_rejected`（`reason` 與 `currentVersion`）。
+- 重送同一個請求得到相同的回條，只有 `duplicate` 不同；工作摘要的 `outstandingItems` 與 `nextStepsWarnings` 只在第一次寫入時出現。標題沒有 key，重送時 `previousTitle` 就是目前的標題。
 
 ## `work_update_session_metadata`
 
@@ -430,7 +443,7 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
 
 也可以用 `startedAt`、`completedAt` 修正時間（必須有依據，不可估計）：修正 `completedAt` 或 `startedAt` 時，Session 會新增一筆 `note` 事件，記錄原值與新值（原本沒有開始時間則記為補上）；值沒有變就不寫入也不新增事件。會讓開始時間晚於完成時間的值不會套用，並在回傳的 `timestampWarnings` 中說明，而不是默默忽略。若是在已 finalize 的同一個 Session 上繼續工作、現在已完成，改傳 `completedAtNow: true`（不要自行帶 `completedAt`；兩者互斥，同時傳入會被拒絕）：伺服器以目前時間作為 `completedAt`，驗證與 `completedAt` 相同（不得早於 `startedAt`，否則不套用並回報 `timestampWarnings`），`note` 事件的 `details` 會帶 `source: "server_clock"`，摘要為「完成時間由 X 更新為 Y（伺服器時間，工作延續）。」時間規則見[Session 時間](#session-時間startedatcompletedatupdatedat)。
 
-保存後才回報 Knowledge（例如 finalize 回條的 `unreportedKnowledge`，或保存時漏帶）時，傳 `appliedKnowledgeIds`、`contradictedKnowledgeIds`，規則與 finalize 相同，套用時以 Session 更新後的完成時間為準。這筆 Session 已用同一種方式回報過的 id 不再寫入，Knowledge audit 與回饋紀錄都不變，所以重送沒有副作用。回應另帶 `knowledgeFeedback`（這次請求中這筆 Session 現在記錄的數量）與 `knowledgeWarnings`（找不到的 id）；沒帶這兩個欄位時回應不變。只回報這段工作真的用上的 Knowledge，不要為了清空提醒而回報。`work_apply_metadata_backfill` 不接受這兩個欄位。
+保存後才回報 Knowledge（例如 finalize 回條的 `unreportedKnowledge`，或保存時漏帶）時，傳 `appliedKnowledgeIds`、`contradictedKnowledgeIds`，規則與 finalize 相同，套用時以 Session 更新後的完成時間為準。這筆 Session 已用同一種方式回報過的 id 不再寫入，Knowledge audit 與回饋紀錄都不變，所以重送沒有副作用。回應另帶 `knowledgeFeedback`（這次請求中這筆 Session 現在記錄的數量）與 `knowledgeWarnings`（找不到的 id 在清單中的位置）；沒帶這兩個欄位時回應不變。只回報這段工作真的用上的 Knowledge，不要為了清空提醒而回報。`work_apply_metadata_backfill` 不接受這兩個欄位。
 
 ```json
 {
@@ -477,7 +490,7 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
 
 - 原標題記成 Session 上的一筆 `note` 事件，其他欄位都不變；搜尋索引與 `updatedAt` 隨之更新。
 - 送出與目前相同的標題不會改動任何資料，回傳 `duplicate: true`；因此不需要 `idempotencyKey`。
-- 已作廢的 Session 回傳 `skipped` 與原因，要先在 Web UI 還原。非 tracked 專案安靜略過；標題中的敏感值會先遮蔽，回應只回報各類數量。
+- 已作廢的 Session 回傳 `skipped` 與 `cause: "session_voided"`，要先在 Web UI 還原。非 tracked 專案安靜略過；標題中的敏感值會先遮蔽，回應只回報各類數量。
 
 ```json
 { "sessionId": "session-id-from-existing-session", "title": "修正知識頁儲存按鈕文案並同步三種語系" }
@@ -493,7 +506,7 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
 - 只更新 `sessions.work_summary_json` 與 audit row，保留 Session id、原 idempotencyKey、summary、changedFiles、verification、Git metadata、events、raw handoff snapshot、evidence 與 Knowledge。
 - 仍先通過 tracked project policy；`unregistered`、`paused`、`ignored` 會安靜回傳 `outcome: "skipped"`，不讀取或寫入受保護的專案資料。
 - **未結項身分**：`nextSteps` 會與該 Session 既有的未結項比對。文字完全相同者保留；其餘仍為 pending 且未被整理請求保護的項目，會與新項目以字元 bigram 的 Dice 相似度（NFKC、小寫、去除空白與標點／符號後）配對，相似度至少 0.5 時視為改寫：保留同一個項目 id 與建立時間，只更新文字與順序，不新增狀態事件（舊版文字不另外保存）。一對一貪婪配對，相似度高者優先，其次位置較近。已完成或不再需要的項目不會被模糊配對復活；沒有配對的舊項目照常標為「不再需要」、新文字建立新項目。
-- 請求帶了 `nextSteps` 時，回條可帶 `nextStepsWarnings`，判斷方式同 `work_finalize_session` 的 `nextStepsFlags`（只提示、不改動項目）；請求沒有 `nextSteps`，或是重試重播時不會出現。
+- 請求帶了 `nextSteps` 時，回條可帶 `nextStepsWarnings`，判斷方式同 `work_finalize_session` 的 `nextStepsFlags`（只提示、不改動項目），內容是「類別 → 位置」；請求沒有 `nextSteps`，或是重試重播時不會出現。
 - 這次更新若改寫、新增或關閉了未結項，回條會多一個 `outstandingItems: { created, retained, reworded, closed }`；沒有變動或重試重播時省略。
 
 ```json

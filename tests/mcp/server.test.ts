@@ -301,9 +301,14 @@ describe("Work Intelligence MCP server", () => {
     });
     expect(updated).toMatchObject({
       outcome: "updated",
-      session: { id: finalized.session.id, verificationStatus: "passed", changedFilesCount: 1 },
-      changedFiles: ["src/a.ts"],
+      session: {
+        id: finalized.session.id,
+        verificationStatus: "passed",
+        changedFilesCount: 1,
+        changedFilesDiffer: true,
+      },
     });
+    expect(store.getSessionById(finalized.session.id)?.changedFiles).toEqual(["src/a.ts"]);
     expect(updated).not.toHaveProperty("session.summary");
     expect(store.getSessionDetail(finalized.session.id)?.verificationHistory).toMatchObject([
       { source: "agent", previous: { status: "in_progress" }, resulting: { status: "passed" } },
@@ -460,7 +465,7 @@ describe("Work Intelligence MCP server", () => {
       outcome: "updated",
       session: { id: fourth.session.id, startedAt, changedFilesCount: 1 },
     });
-    expect(corrected).not.toHaveProperty("changedFiles");
+    expect(corrected).not.toHaveProperty("session.changedFilesDiffer");
     expect(store.getSessionById(fourth.session.id)?.changedFiles).toEqual(["src/a.ts"]);
   });
 
