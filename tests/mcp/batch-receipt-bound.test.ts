@@ -1,9 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ID_RULE } from "../../apps/mcp/src/agent-form.js";
 import {
   BATCH_LIMITS,
   BATCH_RECEIPT_BOUNDS,
+  NOTICE_KEYS,
   toAgentReviewVerdictsReceipt,
   toCleanupProposalsReceipt,
   toKnowledgeCandidatesReceipt,
@@ -18,12 +19,14 @@ import {
   SENSITIVE_DATA_KINDS,
 } from "../../packages/core/src/index.js";
 import {
+  metadataBackfillApplyInputSchema,
   resolveOutstandingItemsInputSchema,
   submitAgentReviewVerdictsInputSchema,
   submitKnowledgeCandidatesInputSchema,
   submitOutstandingCleanupProposalsInputSchema,
 } from "../../packages/schema/src/index.js";
-import { openWorld, times, wide, wideName, type Answer, type World } from "./write-receipt-bounds/harness.js";
+import { openWorld, plain, times, wide, wideName, type Answer, type World } from "./write-receipt-bounds/harness.js";
+import { backfillRequest, history, update } from "./write-receipt-bounds/requests.js";
 import { hours, seedMany } from "./write-receipt-bounds/shared.js";
 
 // The receipts of the writes that take a list:
@@ -38,6 +41,7 @@ const RESOLVE = "work_resolve_outstanding_items";
 const CLEANUP = "work_submit_outstanding_cleanup_proposals";
 const VERDICTS = "work_submit_agent_review_verdicts";
 const CANDIDATES = "work_submit_knowledge_candidates";
+const BACKFILL = "work_apply_metadata_backfill";
 
 const IMPORTED = wide(30_000);
 const WIDE_ID = wide(200);
@@ -125,7 +129,20 @@ function rename(world: World, statements: ReadonlyArray<[sql: string, ...values:
   db.exec("PRAGMA foreign_keys = ON");
 }
 
+/** The places of a code → positions object. */
+const placesOf = (groups: Record<string, number[]> | undefined): number[] => positionsOf(groups);
+
+/** R4: the written places are the ones no list names, and the lists name each other place once. */
+const accounts = (json: Any, sent: number) => {
+  const named = positionsOf(json.failures, json.skipped);
+  expect(new Set(named).size).toBe(named.length);
+  expect(named.every((place) => place >= 0 && place < sent)).toBe(true);
+  expect(named.length + json.updated).toBe(sent);
+  expect(json.requested).toBe(sent);
+};
+
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const world of worlds.splice(0)) await world.close();
 });
 
@@ -142,6 +159,10 @@ describe("static bounds", () => {
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
     expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(6_957);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_683);
+    expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
+      backfill_applied: 4_066,
+      metadata_backfill_request_not_ready: 361,
+    });
   });
 
   it("the limits are what the input schemas accept, and no more", () => {
@@ -1039,6 +1060,165 @@ describe(CANDIDATES, () => {
     });
     world.store.updateProject(world.projectId, { status: "ignored" });
     expect(await submit([])).toMatchObject({ outcome: "skipped", projectStatus: "ignored" });
+  });
+});
+
+describe(BACKFILL, () => {
+  it("puts every place under one code, and says what each updated Session's result said", async () => {
+    const world = await opened();
+    const [done, secret, timed, started] = seedMany(world, 4, (index) => ({
+      changedFiles: [],
+      verification: { status: index === 3 ? "in_progress" : "not_run" },
+      ...(index === 3 ? { completedAt: undefined } : {}),
+    }));
+    const paused = world.folder();
+    const other = world.store.addProject("paused", paused);
+    world.store.updateProject(other.id, { status: "tracked" });
+    const held = world.store.finalizeSession({
+      projectRoot: paused,
+      idempotencyKey: "held",
+      title: "held",
+      summary: "Synthetic.",
+    });
+    if (held.outcome !== "finalized") throw new Error(held.outcome);
+    world.store.updateProject(other.id, { status: "paused" });
+    const updates = [
+      { sessionId: done!, verification: { status: "passed" as const } },
+      { sessionId: done!, verification: { status: "failed" as const } },
+      { sessionId: "no-such-session" },
+      { sessionId: held.session.id },
+      { sessionId: timed!, startedAt: hours(10) },
+      {
+        sessionId: secret!,
+        verification: { status: "passed" as const, summary: `<private> sk-${"a".repeat(40)}` },
+        changedFiles: ["src/a.ts"],
+      },
+      { sessionId: started!, verification: { status: "passed" as const }, completedAt: hours(20) },
+    ];
+    const answer = await world.call(BACKFILL, { updates });
+    within(BACKFILL, answer);
+    accounts(answer.json as Any, updates.length);
+    expect(answer.json).toMatchObject({
+      failures: { duplicate_session: [1], not_found: [2] },
+      skipped: { paused: [3] },
+      timestampWarnings: { started_after_completed: [4] },
+      gitOmitted: { backfill: [6] },
+      privateTagWarnings: { unclosed: [5] },
+      changedFileChangesFollowUp: { change_status_missing: [5] },
+      redactions: { total: 1 },
+    });
+    expect(JSON.stringify(answer.json)).not.toContain("sk-");
+  });
+
+  it("gives each refusal the code of where it arises, not of its sentence", async () => {
+    const world = await opened();
+    const ids = seedMany(world, 5, () => ({ changedFiles: [], verification: { status: "not_run" } }));
+    const write = world.store.updateSessionMetadata.bind(world.store);
+    vi.spyOn(world.store, "updateSessionMetadata").mockImplementation((input, observed) => {
+      // A failure of no known class whose sentence reads like a path refusal.
+      if (input.sessionId === ids[4]) throw new Error("Changed file path must remain inside the tracked project root");
+      return write(input, observed);
+    });
+    const updates = [
+      { sessionId: ids[0]!, changedFiles: ["../outside.txt"] },
+      { sessionId: ids[1]!, changedFiles: ["  "] },
+      { sessionId: ids[2]!, changedFiles: ["."] },
+      { sessionId: ids[3]!, git: { commitSha: "abcdef12" } },
+      { sessionId: ids[4]! },
+    ];
+    const answer = await world.call(BACKFILL, { updates });
+    accounts(answer.json as Any, updates.length);
+    expect(answer.json.failures).toEqual({ invalid_path: [0, 1, 2], commit_unconfirmed: [3], failed: [4] });
+    // The store's result, which REST answers with, keeps the sentences.
+    const stored = world.store.applyMetadataBackfill({ updates: [{ ...updates[0]!, changedFilesMode: "replace" }] });
+    expect(stored).toMatchObject({ failures: [{ code: "invalid_path", reason: expect.stringContaining("inside") }] });
+  });
+
+  it("says a rename with no previous path is an invalid path", async () => {
+    const world = await opened();
+    const [id] = seedMany(world, 1, () => ({ changedFiles: [], verification: { status: "not_run" } }));
+    const result = world.store.applyMetadataBackfill({
+      updates: [
+        {
+          sessionId: id!,
+          changedFilesMode: "replace",
+          changedFileChanges: [{ path: "src/b.ts", status: "renamed" }],
+        },
+      ],
+    });
+    expect(result).toMatchObject({ failures: [{ code: "invalid_path" }] });
+  });
+
+  it("stays within one answer for 100 updates of the widest ids, and answers a resend alike", async () => {
+    const world = await opened();
+    const updates = times(100, (index) => update(wideName(index)));
+    const first = await call(world, BACKFILL, { updates });
+    accounts(first, 100);
+    expect(await call(world, BACKFILL, { updates })).toEqual(first);
+  });
+
+  it("stays within one answer for 100 written Sessions, counting what is left of the request", async () => {
+    const world = await opened();
+    const ids = seedMany(world, 100, () => ({
+      summary: wide(2_000),
+      changedFiles: [],
+      verification: { status: "not_run" },
+    }));
+    const request = backfillRequest(world);
+    const updates = ids.map((sessionId) => ({
+      sessionId,
+      verification: { status: "not_run" as const, summary: `<private> ${plain(10)}` },
+    }));
+    const answer = await world.call(BACKFILL, { requestId: request.id, updates });
+    within(BACKFILL, answer);
+    accounts(answer.json as Any, 100);
+    expect(answer.json).toMatchObject({
+      updated: 100,
+      request: { id: request.id, status: "processing" },
+      remaining: 100,
+      remainingReadWith: "work_get_metadata_backfill_context",
+    });
+    expect(placesOf(answer.json.privateTagWarnings as Any as Record<string, number[]>)).toHaveLength(100);
+  });
+
+  it("names a skip by the store's cause, else by the project's status", async () => {
+    const world = await opened();
+    const [voided, kept] = seedMany(world, 2, () => ({ changedFiles: [], verification: { status: "not_run" } }));
+    world.store.setSessionVoid({ sessionId: voided!, voided: true, reason: "Synthetic." });
+    // A voided Session is not refused here: a metadata update writes it, so session_voided does not reach a batch.
+    const written = await call(world, BACKFILL, { updates: [update(voided!)] });
+    expect(written).toMatchObject({ updated: 1 });
+    expect(written.skipped).toBeUndefined();
+    const observe = world.store.observeMetadataBackfill.bind(world.store);
+    const moved = world.folder();
+    vi.spyOn(world.store, "observeMetadataBackfill").mockImplementation((input) => {
+      const observed = observe(input);
+      world.store.updateProjectLocation(world.projectId, moved, true);
+      return observed;
+    });
+    const changed = await call(world, BACKFILL, { updates: [update(kept!)] });
+    expect(changed).toMatchObject({ updated: 0, skipped: { project_changed: [0] } });
+  });
+
+  it("has every key of a notice written from, restated or unreachable", () => {
+    const reachable = Object.entries(NOTICE_KEYS).flatMap(([key, use]) => (use === "unreachable" ? [] : [key]));
+    expect(reachable).not.toContain("knowledgeWarningItems");
+    const parsed = metadataBackfillApplyInputSchema.parse({
+      updates: [{ sessionId: "s", appliedKnowledgeIds: ["k"], contradictedKnowledgeIds: ["k"] }],
+    });
+    expect(Object.keys(parsed.updates[0]!)).not.toContain("appliedKnowledgeIds");
+    expect(Object.keys(parsed.updates[0]!)).not.toContain("contradictedKnowledgeIds");
+  });
+
+  it("has a shape for a cancelled request", async () => {
+    const world = await opened();
+    history(world);
+    const request = backfillRequest(world);
+    world.store.cancelMetadataBackfillRequest(request.id);
+    const answer = await world.call(BACKFILL, { requestId: request.id, updates: [update("s")] });
+    within(BACKFILL, answer);
+    expect(Object.keys(answer.json).sort()).toEqual(["outcome", "request", "server"]);
+    expect(answer.json.request).toMatchObject({ id: request.id, status: "cancelled" });
   });
 });
 

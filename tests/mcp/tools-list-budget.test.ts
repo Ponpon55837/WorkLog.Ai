@@ -691,11 +691,8 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
       ],
     });
     expect(duplicateMetadataIds.isError).toBeFalsy();
-    expect(
-      resultJson<{ failures: Array<{ sessionId: string; reason: string }> }>(duplicateMetadataIds).failures,
-    ).toContainEqual({
-      sessionId: finalized.session.id,
-      reason: "The same sessionId was provided more than once in this batch.",
+    expect(resultJson<{ failures: Record<string, number[]> }>(duplicateMetadataIds).failures).toEqual({
+      duplicate_session: [1],
     });
 
     const missingRecallFields = await callOperation(client, "work_read", "work_recall");

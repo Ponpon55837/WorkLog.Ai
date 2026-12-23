@@ -269,6 +269,9 @@ export function sortChangedFileSources(sources: ChangedFileSource[]): ChangedFil
   return [...new Set(sources)].sort((left, right) => (order.get(left) ?? 0) - (order.get(right) ?? 0));
 }
 
+/** A changed-file path of the request that cannot be stored as one of the project's files. */
+export class InvalidChangedPathError extends Error {}
+
 export function normalizeChangedFilePath(
   projectRoot: string,
   value: string,
@@ -276,17 +279,19 @@ export function normalizeChangedFilePath(
 ): string {
   const candidate = value.trim();
   if (!candidate) {
-    throw new Error("Changed file paths must not be empty.");
+    throw new InvalidChangedPathError("Changed file paths must not be empty.");
   }
 
   const absolutePath = pathResolver.safePath(candidate);
   if (!absolutePath) {
-    throw new Error(`Changed file path must remain inside the tracked project root: ${candidate}`);
+    throw new InvalidChangedPathError(`Changed file path must remain inside the tracked project root: ${candidate}`);
   }
 
   const normalized = relative(projectRoot, absolutePath).replaceAll("\\", "/");
   if (!normalized || normalized === ".") {
-    throw new Error(`Changed file path must identify a file inside the tracked project root: ${candidate}`);
+    throw new InvalidChangedPathError(
+      `Changed file path must identify a file inside the tracked project root: ${candidate}`,
+    );
   }
   return normalized;
 }
@@ -301,7 +306,7 @@ export function normalizeChangedFileChanges(
 
   for (const change of changes ?? []) {
     if (change.status === "renamed" && !change.previousPath?.trim()) {
-      throw new Error("A renamed file change must include previousPath.");
+      throw new InvalidChangedPathError("A renamed file change must include previousPath.");
     }
     const path = normalizeChangedFilePath(projectRoot, change.path, pathResolver);
     const previousPath = change.previousPath

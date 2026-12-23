@@ -8,7 +8,7 @@ import { fullWorkSummary, seedMany, unregisteredPath } from "./shared.js";
 /** The stored requests name every source Session, so their size follows the history; 1,000 Sessions here. */
 const HISTORY = 1_000;
 
-const history = (world: World) =>
+export const history = (world: World) =>
   seedMany(world, HISTORY, () => ({
     completedAt: undefined,
     changedFiles: [],
@@ -21,7 +21,7 @@ const reportRequest = (world: World) => {
   return result.request;
 };
 
-const backfillRequest = (world: World) => {
+export const backfillRequest = (world: World) => {
   const result = world.store.requestMetadataBackfill({});
   if (result.outcome !== "metadata_backfill_request") throw new Error(result.outcome);
   return result.request;
@@ -58,7 +58,7 @@ const summary = (requestId: string, sourceSessionIds: string[], detail = 2_500) 
 
 const HANDOFFS = 500;
 
-const handoffs = (world: World, count = HANDOFFS) => {
+export const handoffs = (world: World, count = HANDOFFS) => {
   const directory = join(world.root, ".openspec", "handoffs");
   mkdirSync(directory, { recursive: true });
   return times(count, (index) => {
@@ -72,13 +72,13 @@ const handoffs = (world: World, count = HANDOFFS) => {
   });
 };
 
-const importArgs = (world: World, sourcePaths: string[]) => ({
+export const importArgs = (world: World, sourcePaths: string[]) => ({
   projectRoot: world.root,
   maxFiles: 500,
   sourcePaths,
 });
 
-const update = (sessionId: string) => ({
+export const update = (sessionId: string) => ({
   sessionId,
   changedFiles: ["src/b.ts"],
   verification: { status: "passed" },

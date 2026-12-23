@@ -168,6 +168,7 @@ import {
 } from "./contracts.js";
 import {
   toAgentReviewVerdictsReceipt,
+  toBackfillApplyReceipt,
   toCleanupProposalsReceipt,
   toKnowledgeCandidatesReceipt,
   toOutstandingItemsReceipt,
@@ -1967,7 +1968,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_apply_metadata_backfill", {
     title: "Apply session metadata backfill",
     description:
-      "Apply explicit changed-files, verification, and optional Git metadata updates to existing Sessions, using the requestId from the backfill context. The request completes only when all requested gaps are resolved. Every update is policy-gated per Session; no new Session is created, and duplicate sessionIds are returned as failures after the first occurrence is processed. " +
+      "Apply explicit changed-files, verification, and optional Git metadata updates to existing Sessions, with the context's requestId; it completes once no gap is left. Updates are policy-gated and create no Session; duplicate sessionIds are returned as failures after the first occurrence is processed. Receipt: code → 0-based places in updates (project_changed: resend). " +
       implementationDetail +
       " " +
       metadataBackfillContract,
@@ -1981,6 +1982,8 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid metadata backfill payload.",
     observe: (input) => store.observeMetadataBackfill(input),
     run: (input, _context, observed) => store.applyMetadataBackfill(input, observed),
+    receipt: (result, input, around) =>
+      toBackfillApplyReceipt(input, result as ReturnType<WorkIntelligenceStore["applyMetadataBackfill"]>, around),
   });
 
   registerStoreTool("work_cancel_metadata_backfill", {

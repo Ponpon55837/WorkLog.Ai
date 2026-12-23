@@ -548,7 +548,7 @@ describe("Work Intelligence MCP server", () => {
     const applied = await callJson(client, "work_apply_metadata_backfill", {
       updates: [{ sessionId: open.session.id, verification: { status: "passed" }, ...change }],
     });
-    expect(applied).toMatchObject({ updated: [{ id: open.session.id }] });
+    expect(applied).toMatchObject({ updated: 1 });
 
     const next = await callJson<Receipt>(client, "work_finalize_session", finalizePayload(root, "batch-2", "Next"));
     expect(next.session.startedAtSource).toBe(effect === "ends" ? undefined : "server_observed");
