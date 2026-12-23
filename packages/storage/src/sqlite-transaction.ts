@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
 const immediateTransactions = new WeakSet<DatabaseSync>();
-/** Each runs once its transaction commits; its `abandoned`, if any, once that transaction rolls back instead. */
+/**
+ * `committed` runs once the outermost transaction commits. `abandoned`, if any, runs instead when the level that
+ * registered it (that transaction, or a nested write in it) fails; after a nested failure the outer one may still commit.
+ */
 interface AfterCommit {
   readonly committed: () => void;
   readonly abandoned?: () => void;
@@ -39,8 +42,9 @@ export function setImmediateTransactionGate(db: DatabaseSync, gate: () => void):
 }
 
 /**
- * Runs `operation` once the immediate transaction open on this connection commits, or now when none is open. When that
- * transaction rolls back instead, `abandoned` runs (to let go of what `operation` would have settled).
+ * Runs `operation` once the immediate transaction open on this connection commits, or now when none is open. When the
+ * write that registered it (the transaction, or a nested write in it) throws instead, `abandoned` runs (to let go of
+ * what `operation` would have settled); after a nested write the outer transaction may still commit.
  */
 export function runAfterImmediateTransaction(db: DatabaseSync, operation: () => void, abandoned?: () => void): void {
   const operations = afterCommitOperations.get(db);

@@ -1,6 +1,6 @@
 # 巢狀寫入「丟錯就沒寫入」：獨立驗收素材
 
-#659 出口批次 D 的第一步。這一輪沒有改產品，基準是 `471ce8b419fd8b1fe65f69de6bdcf06a008e8739`。
+#659 出口批次 D 的第一步。素材寫成時沒有改產品，基準是 `471ce8b419fd8b1fe65f69de6bdcf06a008e8739`；之後產品改了兩次：巢狀寫入用保存點（c0），兩個批次整批一個交易、環境類錯誤整批丟出、寫入後的讀回移進交易（c1）。本頁的「今天」是 c1 之後的結果；「候選」欄、〈先看這三件事〉第 1 點、〈既有測試與工作量〉與 `baseline.json` 是素材寫成時的紀錄。
 
 ```
 P1  ∀ 深度：runImmediateTransaction(op) 丟錯 ⟹ op 的寫入為空，它登記的提交後動作只執行 abandoned、各一次
@@ -23,8 +23,8 @@ P3  op 成功 ⟹ 寫入與提交後動作的順序和現在相同
 
    原因：`runNested` 的 catch 用 `!lostTransactions.has(db)` 同時決定「記原因」和「重開」。原因只記一次是對的，重開要看 `db.isTransaction`。這不是候選註解寫的已知界線，因為兩次錯誤都穿過了巢狀邊界。`run-mutants.mjs` 的第二個對照把兩件事分開，漏洞就消失。產品裡目前沒有找到會這樣巢狀兩層再直接寫入的呼叫（讀碼）。
 
-2. **已知界線在產品裡走得到，但只會遺失原因，不會留下寫入。** 走得到的是交接檔匯入與 metadata 回補這兩個迴圈，見〈已知界線〉。
-3. **`carry_time_hashes` 確實會蓋掉原因**：磁碟滿時丟出的是 `no such savepoint: carry_time_hashes`。候選不會修到它，因為錯誤在保存點那一層就換掉了。
+2. **已知界線在產品裡走得到，但只會遺失原因，不會留下寫入。** 今天只剩交接檔匯入一處，見〈已知界線〉。
+3. **`carry_time_hashes` 曾蓋掉原因**（磁碟滿時丟出 `no such savepoint: carry_time_hashes`），c0 已修：只在交易還在時退回保存點。
 
 ## 怎麼跑
 
@@ -33,7 +33,7 @@ P3  op 成功 ⟹ 寫入與提交後動作的順序和現在相同
 | 腳本                 | 證明什麼                                                     | 今天        | 候選       | 時間  |
 | -------------------- | ------------------------------------------------------------ | ----------- | ---------- | ----- |
 | `run-trees.mjs`      | 20000 棵隨機巢狀樹，產品與真值模型相同；紅的附最小反例       | 21 綠 2 紅  | 20 綠 3 紅 | 12 秒 |
-| `run-flows.mjs`      | 兩個真實流程：第二筆中途失敗、交易被退回、迴圈的讀取失去交易 | 24 綠 2 紅  | 24 綠 2 紅 | 2 秒  |
+| `run-flows.mjs`      | 兩個真實流程：第二筆中途失敗、交易被退回、迴圈的讀取失去交易 | 25 綠 1 紅  | 24 綠 2 紅 | 2 秒  |
 | `run-savepoints.mjs` | 自己開保存點的那一處，磁碟滿時丟出什麼                       | 4 綠 0 紅   | 3 綠 1 紅  | 1 秒  |
 | `run-mutants.mjs`    | 9 個錯版各自讓它破壞的性質變紅，2 個對照沒有多出紅的         | 11 綠       | （同一份） | 16 秒 |
 
@@ -53,11 +53,14 @@ P3  op 成功 ⟹ 寫入與提交後動作的順序和現在相同
 
 ## 真實流程
 
-外層是 `store.withCompatibleSchema(...)`，和 `apps/mcp/src/server.ts:744` 相同。今天的結果：
+外層是 `store.withCompatibleSchema(...)`，和 `apps/mcp/src/server.ts:744` 相同；REST 沒有外層交易，兩個批次函式自己開一個。今天的結果（`run-flows.mjs` 走的是 MCP 那一路；REST 那一路見 `tests/storage/batch-atomicity.test.ts` 與 `tests/server/batch-atomicity.test.ts`）：
 
-- 匯入三個交接檔、第二個寫事件時 `RAISE(ABORT)`：第二個 Session 留下 0 個事件，重試回 `already_imported`，永遠補不上。
-- 同一情況換成 `RAISE(ROLLBACK)`：第三個檔案以 autocommit 留下，呼叫卻丟 `cannot commit - no transaction is active`。
-- metadata 回補第二筆中途失敗：回報失敗，但新的 verification 已經寫入，它的更新歷史永遠缺一筆。
+- 匯入三個交接檔、第二個寫事件時 `RAISE(ABORT)`：只有第二筆失敗，什麼都不留下；第一、三筆完整保存。
+- 同一情況換成 `RAISE(ROLLBACK)`：整批零寫入，呼叫丟出那個原因。
+- metadata 回補第二筆中途失敗：回報失敗的那一筆沒有任何寫入。
+- 忙碌、唯讀、磁碟滿、磁碟讀寫錯誤、不是資料庫檔：整批以原錯誤結束，什麼都不寫。
+
+改前（基準）是：第二個 Session 留下 0 個事件且重試補不上；`RAISE(ROLLBACK)` 時第三個檔案以 autocommit 留下；回補回報失敗的那筆 verification 已經寫入。
 
 ## 已知界線：接住 SQL 錯誤後仍在交易裡繼續
 
@@ -69,8 +72,8 @@ git grep -nE "\bcatch\b" -- packages/storage/src apps/mcp/src
 
 | 位置                                                                                                   | 判斷                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `store.ts` `importHandoffs` 的逐檔迴圈                                                                 | **走得到**。巢狀之外只有讀取（`observeFinalize`）。下一個寫入一定先進巢狀入口，會被拒絕；沒有下一個時外層提交前會檢查         |
-| `metadata-backfill-service.ts` `applyMetadataBackfill` 的逐筆迴圈                                      | **走得到**。巢狀之後有一次讀取（`getSessionById`）。迴圈後的 `getMetadataBackfillContext` 先呼叫 `recoverStale`，也是巢狀入口 |
+| `store.ts` `importHandoffs` 的逐檔迴圈                                                                 | **走得到**。巢狀之外只有讀取（`observeFinalize`）。下一個寫入一定先進巢狀入口，會被拒絕；沒有下一個時外層提交前會檢查。讀取丟出環境類錯誤時整批以原錯誤結束 |
+| `metadata-backfill-service.ts` `applyMetadataBackfill` 的逐筆迴圈                                      | 走不到。寫入後的讀回在巢狀之內，之外沒有讀取。迴圈後的 `getMetadataBackfillContext` 先呼叫 `recoverStale`，也是巢狀入口 |
 | `metadata-backfill-service.ts` `observeMetadataBackfill`                                               | 走不到。MCP 在交易開始前就呼叫，結果當參數傳入                                                                                |
 | `recoverStale`（回補、報告、候選、審查）、`syncIndexForRead`、`syncPaths`                              | 走不到。只接 schema 改變，其他照丟；那個錯由外層的閘門產生，巢狀不跑閘門                                                      |
 | `agent-read-audit-service.ts` `record`                                                                 | 走不到。寫入本身是 `runImmediateTransaction`，MCP 在交易之外、讀取回覆之後呼叫                                                |
@@ -80,7 +83,7 @@ git grep -nE "\bcatch\b" -- packages/storage/src apps/mcp/src
 | `store.ts` `withCompatibleSchema`、兩個刪除服務、`pre-write-backup.ts`、`database-initialization.ts`   | 不繼續：接住的是整個交易，或接住後重丟                                                                                        |
 | `database-redaction.ts`、`database-open.ts`、`backup.ts`、`project-data-export.ts`、`upgrade-space.ts` | 不經過 `runImmediateTransaction`，或在它開始之前                                                                              |
 
-所以留下寫入的情況是 0 處，遺失原因的情況是 2 處。`run-flows.mjs` 的「lost by …」就是重現：候選丟出 `The database rolled this transaction back.`，資料庫沒有變。那個損失是在讀取的位置植入的；真的讀取要遇到 I/O 錯誤或記憶體不足才會讓 SQLite 退回交易。
+所以留下寫入的情況是 0 處，遺失原因的情況是 1 處。`run-flows.mjs` 的「handoffs, lost by …」就是重現：丟出 `The database rolled this transaction back.`，資料庫沒有變。那個損失是在讀取的位置植入一般錯誤；真的讀取要遇到 I/O 錯誤或記憶體不足才會讓 SQLite 退回交易，而 I/O 錯誤屬環境類，會帶原因丟出。
 
 ## 自己寫 SAVEPOINT 的地方
 
@@ -88,7 +91,7 @@ git grep -nE "\bcatch\b" -- packages/storage/src apps/mcp/src
 git grep -nE "SAVEPOINT|ROLLBACK TO" -- 'packages/*/src/*' 'apps/*/src/*'
 ```
 
-只有 `stored-time-hashes.ts` 一處（另一個命中是 `query/read-probe.ts` 的語句樣式）。它的 `finally` 在交易已不在時執行 `ROLLBACK TO`，新錯誤取代了 `database or disk is full`，`databaseUnavailableReason` 也就認不出磁碟滿。
+只有 `stored-time-hashes.ts` 一處（另一個命中是 `query/read-probe.ts` 的語句樣式）。改前它的 `finally` 在交易已不在時仍執行 `ROLLBACK TO`，新錯誤取代了 `database or disk is full`，`databaseUnavailableReason` 也就認不出磁碟滿；c0 之後只在交易還在時退回。
 
 其他自己寫 `ROLLBACK` 的地方都有 `isTransaction` 判斷，或把 `ROLLBACK` 自己的錯接住，沒有同樣的問題。
 

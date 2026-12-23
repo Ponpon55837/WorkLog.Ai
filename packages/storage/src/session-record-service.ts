@@ -418,13 +418,15 @@ export class SessionRecordService {
     }
 
     const project = decision.project;
-    const written = runImmediateSqlTransaction(this.db, () =>
-      this.applyVerification(sessionId, project.id, verification, new Map(), source, nowIso()),
-    );
-    const session = this.dependencies.getSessionById(sessionId);
-    if (!session) {
-      throw new Error("Session verification was updated but could not be loaded.");
-    }
+    const { written, session } = runImmediateSqlTransaction(this.db, () => {
+      const written = this.applyVerification(sessionId, project.id, verification, new Map(), source, nowIso());
+      // Read back inside: a write that is reported as failed leaves nothing behind.
+      const session = this.dependencies.getSessionById(sessionId);
+      if (!session) {
+        throw new Error("Session verification was updated but could not be loaded.");
+      }
+      return { written, session };
+    });
     const privateTagWarnings = privateTagWarningsOf(written.tags, "update");
     return {
       outcome: "updated",
@@ -692,7 +694,7 @@ export class SessionRecordService {
       headBefore !== undefined ||
       (commitRead !== undefined && !(commitRead.ok && commitRead.commit.given !== undefined));
     const written = runImmediateSqlTransaction<
-      { answer: UpdateSessionMetadataResult } | { feedback: KnowledgeFeedbackResult }
+      { answer: UpdateSessionMetadataResult } | { feedback: KnowledgeFeedbackResult; session: WorkSessionRecord }
     >(this.db, () => {
       const gate = atWrite(this.db, { ...decision, project });
       if ("moved" in gate) return { answer: refusal(gate.moved, { sessionId: input.sessionId }) };
@@ -898,15 +900,15 @@ export class SessionRecordService {
         gitChanged;
       this.touchSession(input.sessionId, updatedAt, { content: contentChanged });
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
-      return { feedback };
+      // Read back inside: a write that is reported as failed leaves nothing behind.
+      const session = this.dependencies.getSessionById(input.sessionId);
+      if (!session) {
+        throw new Error("Session metadata was updated but could not be loaded.");
+      }
+      return { feedback, session };
     });
     if ("answer" in written) return written.answer;
-    const knowledgeFeedback = written.feedback;
-
-    const session = this.dependencies.getSessionById(input.sessionId);
-    if (!session) {
-      throw new Error("Session metadata was updated but could not be loaded.");
-    }
+    const { feedback: knowledgeFeedback, session } = written;
     const changedFileChangesFollowUp = leavesChangedFiles ? undefined : getChangedFileChangesFollowUp(session);
     const verificationWritten = verificationWrite as ReturnType<SessionRecordService["applyVerification"]> | undefined;
     const privateTagWarnings = privateTagWarningsOf(verificationWritten?.tags ?? [], "update");

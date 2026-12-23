@@ -321,6 +321,7 @@ import {
   setImmediateTransactionGate,
 } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
+import { databaseUnavailableReason, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { KnowledgeCandidateService } from "./knowledge-candidates.js";
 import { DiagramService } from "./diagram-service.js";
@@ -1376,50 +1377,56 @@ export class WorkIntelligenceStore {
 
     const imported: WorkSessionRecord[] = [];
     const skipped: HandoffImportPreviewItem[] = [];
-    for (const selectedPath of selectedPaths) {
-      const candidate = candidateByPath.get(selectedPath);
-      const item = itemByPath.get(selectedPath);
-      if (!candidate || !item) {
-        failures.push({
-          sourcePath: selectedPath,
-          reason: "source_not_found",
-          detail: "The selected handoff was not found in the preview result.",
-        });
-        continue;
-      }
-      if (item.decision !== "eligible") {
-        skipped.push(item);
-        continue;
-      }
+    // One transaction for the batch: a call that throws stored nothing of it. Five hundred handoffs of nearly 4 MB each
+    // can hold the write lock longer than another writer waits for it.
+    runImmediateSqlTransaction(this.db, () => {
+      for (const selectedPath of selectedPaths) {
+        const candidate = candidateByPath.get(selectedPath);
+        const item = itemByPath.get(selectedPath);
+        if (!candidate || !item) {
+          failures.push({
+            sourcePath: selectedPath,
+            reason: "source_not_found",
+            detail: "The selected handoff was not found in the preview result.",
+          });
+          continue;
+        }
+        if (item.decision !== "eligible") {
+          skipped.push(item);
+          continue;
+        }
 
-      try {
-        const request = handoffRequest(plan.project.id, plan.root, candidate);
-        const result = this.finalizeSession(request.input, request.context);
-        if (result.outcome !== "finalized") {
+        try {
+          const request = handoffRequest(plan.project.id, plan.root, candidate);
+          const result = this.finalizeSession(request.input, request.context);
+          if (result.outcome !== "finalized") {
+            failures.push({
+              sourcePath: candidate.sourcePath,
+              reason: "import_failed",
+              detail: result.reason,
+            });
+          } else if (result.duplicate) {
+            skipped.push({
+              ...item,
+              decision: "already_imported",
+              reason: "already_imported",
+              existingSessionId: result.session.id,
+              detail: "This handoff was imported by another retry while the batch was running.",
+            });
+          } else {
+            imported.push(result.session);
+          }
+        } catch (error) {
+          // The environment's error is the batch's, not this file's.
+          if (databaseUnavailableReason(error) || isDiskIoError(error) || isNotDatabaseError(error)) throw error;
           failures.push({
             sourcePath: candidate.sourcePath,
             reason: "import_failed",
-            detail: result.reason,
+            detail: error instanceof Error ? error.message : "The handoff could not be imported.",
           });
-        } else if (result.duplicate) {
-          skipped.push({
-            ...item,
-            decision: "already_imported",
-            reason: "already_imported",
-            existingSessionId: result.session.id,
-            detail: "This handoff was imported by another retry while the batch was running.",
-          });
-        } else {
-          imported.push(result.session);
         }
-      } catch (error) {
-        failures.push({
-          sourcePath: candidate.sourcePath,
-          reason: "import_failed",
-          detail: error instanceof Error ? error.message : "The handoff could not be imported.",
-        });
       }
-    }
+    });
 
     return {
       outcome: "imported",

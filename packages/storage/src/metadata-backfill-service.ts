@@ -34,6 +34,7 @@ import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
+import { databaseUnavailableReason, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
@@ -823,9 +824,20 @@ export class MetadataBackfillService {
     return observed;
   }
 
+  /**
+   * The default observation is read before the write transaction opens. Everything else (the recovery of stale
+   * requests, the claim, every item, the read of what is left) is one transaction: a call that throws stored nothing.
+   */
   public applyMetadataBackfill(
     input: MetadataBackfillApplyInput,
     observed: MetadataBackfillObservation = this.observeMetadataBackfill(input),
+  ): MetadataBackfillBatchResult {
+    return runImmediateSqlTransaction(this.db, () => this.applyObservedBackfill(input, observed));
+  }
+
+  private applyObservedBackfill(
+    input: MetadataBackfillApplyInput,
+    observed: MetadataBackfillObservation,
   ): MetadataBackfillBatchResult {
     this.repository.recoverStale();
     let request: MetadataBackfillRequest | undefined;
@@ -896,6 +908,8 @@ export class MetadataBackfillService {
           });
         }
       } catch (error) {
+        // The environment's error is the batch's, not this Session's.
+        if (databaseUnavailableReason(error) || isDiskIoError(error) || isNotDatabaseError(error)) throw error;
         failures.push({
           sessionId: update.sessionId,
           reason: error instanceof Error ? error.message : "Session metadata update failed.",
