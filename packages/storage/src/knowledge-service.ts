@@ -26,6 +26,7 @@ import type {
   KnowledgeReview,
   KnowledgeSkippedResult,
   KnowledgeStaleness,
+  KnowledgeWarningCode,
   PolicyDecision,
   ProjectRecord,
   RecordedKnowledgeResult,
@@ -57,6 +58,7 @@ import {
   touchedInWindow,
   type BreadthWindow,
 } from "./knowledge-breadth.js";
+import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
 import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
 import type { PathContext } from "./search-text.js";
@@ -1307,12 +1309,12 @@ export class KnowledgeService {
           updatedAt: createdAt,
           appliesTo: sanitizedContent.value.appliesTo,
         };
-        const warnings: string[] = [];
+        const warnings: Array<CodedWarning<KnowledgeWarningCode>> = [];
         const superseded = input.supersedesId
           ? (this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.supersedesId, project.id) as KnowledgeRow | undefined)
           : undefined;
         if (input.supersedesId && !superseded) {
-          warnings.push(`supersedesId ${input.supersedesId} was not found in this project.`);
+          warnings.push(["supersedes_not_found", `supersedesId ${input.supersedesId} was not found in this project.`]);
         }
         if (superseded) {
           knowledge.supersedesId = superseded.id;
@@ -1362,14 +1364,14 @@ export class KnowledgeService {
         });
         if (superseded) {
           const archived = archiveKnowledge(this.db, supersededKnowledge(this.db, [knowledge.id]), createdAt);
-          if (archived.conventionsWithdrawn > 0) warnings.push(CONVENTION_WITHDRAWN_WARNING);
+          if (archived.conventionsWithdrawn > 0) warnings.push(["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]);
         }
 
         const recorded: RecordedKnowledgeResult = {
           outcome: "knowledge_recorded",
           duplicate: false,
           knowledge: this.withKnowledgeTrust(knowledge),
-          ...(warnings.length > 0 ? { warnings } : {}),
+          ...codedWarnings(warnings),
           redactions: sanitizedContent.redactions,
         };
         this.addBreadthAfterCommit(recorded, project, knowledge.appliesTo);
@@ -1534,7 +1536,7 @@ export class KnowledgeService {
           knowledge: this.withKnowledgeTrust(next),
           redactions,
           ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
-            ? { warnings: [CONVENTION_WITHDRAWN_WARNING] }
+            ? codedWarnings<KnowledgeWarningCode>([["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]])
             : {}),
         };
         if (changedFields.includes("appliesTo") && next.status === "active") {
@@ -1763,13 +1765,18 @@ export class KnowledgeService {
           [{ name: project.name, rootPath: project.rootPath }],
           appliesTo,
         );
-        const warnings = [...(result.warnings ?? [])];
         if (scan.breadth) result.appliesToBreadth = scan.breadth;
-        if (scan.broad && scan.breadth) warnings.push(broadAppliesToWarning(scan.breadth));
+        const warn = (code: KnowledgeWarningCode, text: string) => {
+          result.warnings = [...(result.warnings ?? []), text];
+          result.warningCodes = [...(result.warningCodes ?? []), code];
+        };
+        if (scan.broad && scan.breadth) warn("applies_to_broad", broadAppliesToWarning(scan.breadth));
         if (scan.unchecked) {
-          warnings.push("appliesTo breadth was not checked: the entries were too large or too many to compare.");
+          warn(
+            "breadth_unchecked",
+            "appliesTo breadth was not checked: the entries were too large or too many to compare.",
+          );
         }
-        if (warnings.length > 0) result.warnings = warnings;
       } catch {
         // The hint is advice; a failed read must not fail a committed write.
       }

@@ -296,6 +296,7 @@ describe("reviewToken coverage point", () => {
     const tampered = encodeToken({ ...decodeToken(readToken()), id: "no-such-session" });
     expect(fullSave(first.id, tampered)).toEqual({
       outcome: "invalid_review_token",
+      code: "position_unknown",
       reason:
         "reviewToken does not point at a Session position this page can have been read at, so nothing was written.",
       fix: "Read the page again with work_get_knowledge_page_context and save with the reviewToken it returns, unchanged.",

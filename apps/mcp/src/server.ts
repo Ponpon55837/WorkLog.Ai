@@ -159,7 +159,18 @@ import {
   workRecordContract,
 } from "./contracts.js";
 import { FINALIZE_RECEIPT_GUIDE, toFinalizeReceipt } from "./finalize-receipt.js";
-import { toKnowledgePageCheckedReceipt, toKnowledgePageSaveReceipt } from "./knowledge-page-receipt.js";
+import {
+  toDiagramReceipt,
+  toEvidenceReceipt,
+  toEvidenceVoidReceipt,
+  toKnowledgeRecordReceipt,
+  toKnowledgeUpdateReceipt,
+} from "./item-receipt.js";
+import {
+  toKnowledgePageCheckedReceipt,
+  toKnowledgePageRequestReceipt,
+  toKnowledgePageSaveReceipt,
+} from "./knowledge-page-receipt.js";
 import { matchingProjectCount, withMatchingProjects } from "./matching-projects.js";
 import {
   captureFinalizeBaselineFingerprint,
@@ -1354,46 +1365,54 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_void_evidence", {
     title: "Mark evidence as wrong or restore it",
     description:
-      "Mark an attached evidence reference as wrong (voided: true, with a reason) or restore it (voided: false). Voided evidence stays in Session detail with its reason but is left out of reports and the graph; every change is audited. Attach corrected evidence separately with work_attach_evidence. Non-tracked projects are skipped quietly.",
+      "Mark an attached evidence reference as wrong (voided: true, with a reason) or restore it (voided: false). Voided evidence is left out of reports and the graph; every change is audited. The receipt says voidedAt; read the reason with work_get_session. Attach corrected evidence separately with work_attach_evidence. Non-tracked projects are skipped quietly.",
     inputShape: setEvidenceVoidInputSchemaBase.shape,
     schema: setEvidenceVoidInputSchema,
     validationNotes: ["voided=true requires a non-empty reason; voided=false may omit it."],
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid evidence void payload.",
     run: (input) => store.setEvidenceVoid(input),
+    receipt: (result, _input, around) =>
+      toEvidenceVoidReceipt(result as ReturnType<WorkIntelligenceStore["setEvidenceVoid"]>, around),
   });
 
   registerStoreTool("work_attach_evidence", {
     title: "Attach session evidence",
     description:
-      "Attach an explicit evidence reference to an existing tracked Session, such as a test result, command output, source document, or review link. Only the supplied reference and summary are stored; the referenced source is never read. Sensitive values are masked; the result reports counts by type only and never returns a token fragment. Duplicate session/kind/reference submissions are idempotent, and non-tracked projects are skipped quietly.",
+      "Attach an explicit evidence reference to an existing tracked Session, such as a test result, command output, source document, or review link. Only the supplied reference and summary are stored; the referenced source is never read. Sensitive values are masked and counted. Read the evidence with work_get_session. Duplicate session/kind/reference submissions are idempotent, and non-tracked projects are skipped quietly.",
     inputShape: attachEvidenceInputSchema.shape,
     schema: attachEvidenceInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid evidence payload.",
     run: (input) => store.attachEvidence(input),
+    receipt: (result, _input, around) =>
+      toEvidenceReceipt(result as ReturnType<WorkIntelligenceStore["attachEvidence"]>, around),
   });
 
   registerStoreTool("work_attach_diagram", {
     title: "Attach a diagram to a Session",
     description:
-      "Attach a validated architecture v1 JSON diagram with explicit kind=architecture and formatVersion=1 that explains a tracked Session's work, such as the flow or data path it changed; finalize also accepts up to five diagrams. Use it on your own, without being asked, when the work changed a cross-module flow or data path, a state machine, an architecture, or a multi-step process (at most two per Session); skip small fixes, styling, configuration, and test-only work. Only attach a diagram of what the recorded work actually did. The Web UI renders architecture cards and shows the source if it does not render. Historical Mermaid is read/import-only. Sensitive values are masked; the result reports counts by type only. The same idempotencyKey returns the saved diagram; a different diagram under a used key is refused. Diagrams can be voided in the Web UI, never deleted. Non-tracked projects are skipped quietly.",
+      "Attach a validated architecture v1 JSON diagram with explicit kind=architecture and formatVersion=1 that explains a tracked Session's work, such as the flow or data path it changed; finalize also accepts up to five diagrams. Use it on your own, without being asked, when the work changed a cross-module flow or data path, a state machine, an architecture, or a multi-step process (at most two per Session); skip small fixes, styling, configuration, and test-only work. Only attach a diagram of what the recorded work actually did. The Web UI renders architecture cards and shows the source if it does not render. Historical Mermaid is read/import-only. Sensitive values are masked and counted. Read the source with work_get_session. The same idempotencyKey answers duplicate: true; a different diagram under a used key is refused. Diagrams can be voided in the Web UI, never deleted. Non-tracked projects are skipped quietly.",
     inputShape: attachDiagramInputSchemaBase.shape,
     schema: attachDiagramInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid diagram payload.",
     run: (input) => store.attachDiagram(input),
+    receipt: (result, _input, around) =>
+      toDiagramReceipt(result as ReturnType<WorkIntelligenceStore["attachDiagram"]>, around),
   });
 
   registerStoreTool("work_record_knowledge", {
     title: "Record explicit work knowledge",
     description:
-      "Store an explicitly confirmed decision, pattern, gotcha, procedure, or skill for a tracked project, optionally linked to a finalized Session. Set appliesTo to the project-relative paths or globs it is about, so it is flagged possiblyStale when a later Session changes them; set supersedesId to archive the older Knowledge it replaces. A result with appliesTo carries appliesToBreadth { share, sessions, truncated } (how much of the project's newest Sessions with 1-20 changed files touch appliesTo) and, when the share is above 15% over at least 10 Sessions, a warning to narrow appliesTo to specific files or subdirectories. Knowledge is never extracted from source files or handoffs automatically. Sensitive values are masked; the result reports counts by type only and never returns a token fragment. idempotencyKey retries return the original record, and non-tracked projects are skipped quietly.",
+      "Store an explicitly confirmed decision, pattern, gotcha, procedure, or skill for a tracked project, optionally linked to a finalized Session. Set appliesTo to the project-relative paths or globs it is about, so it is flagged possiblyStale when a later Session changes them; set supersedesId to archive the older Knowledge it replaces. A result with appliesTo carries appliesToBreadth { share, sessions, truncated } (how much of the project's newest Sessions with 1-20 changed files touch appliesTo) and, when the share is above 15% over at least 10 Sessions, the warning applies_to_broad: narrow appliesTo to specific files or subdirectories. Other warnings: supersedes_not_found (nothing was archived), convention_withdrawn (a project convention lost its confirmation: tell the user), breadth_unchecked (too much to compare). Knowledge is never extracted from source files or handoffs automatically. Sensitive values are masked and counted; read the record with work_get_knowledge_history. idempotencyKey retries answer for the original record, and non-tracked projects are skipped quietly.",
     inputShape: recordKnowledgeInputSchema.shape,
     schema: recordKnowledgeInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid knowledge payload.",
     run: (input) => store.recordKnowledge(input),
+    receipt: (result, input, around) =>
+      toKnowledgeRecordReceipt(input, result as ReturnType<WorkIntelligenceStore["recordKnowledge"]>, around),
   });
 
   registerStoreTool("work_search_knowledge", {
@@ -1484,13 +1503,15 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_update_knowledge", {
     title: "Update recorded work knowledge",
     description:
-      "Update or archive explicitly recorded Knowledge for a tracked project; projectRoot is required so the policy gate runs first. Set status to archived to hide an item from active searches, or active to restore it (an item that an active Knowledge already supersedes is not restored: the result is outcome rejected, reason superseded_by_active, with successorId). Set appliesTo to change the paths it covers (the result then carries appliesToBreadth and a narrowing warning when it is broad, as work_record_knowledge does), or confirm: true after checking that it still holds (clears possiblyStale and needsReview until files change again). Every change keeps an immutable before/after snapshot. Sensitive values are masked; the result reports counts by type only and never returns a token fragment. Non-tracked projects are skipped quietly.",
+      "Update or archive explicitly recorded Knowledge for a tracked project; projectRoot is required so the policy gate runs first. Set status to archived to hide an item from active searches, or active to restore it (an item that an active Knowledge already supersedes is not restored: the result is outcome rejected, reason superseded_by_active, with successorId). Set appliesTo to change the paths it covers (the result then carries appliesToBreadth; warnings are work_record_knowledge's), or confirm: true after checking that it still holds (clears possiblyStale and needsReview until files change again). Every change keeps an immutable before/after snapshot. Sensitive values are masked and counted; read the record with work_get_knowledge_history. Non-tracked projects are skipped quietly.",
     inputShape: updateKnowledgeInputSchemaBase.shape,
     schema: updateKnowledgeInputSchema,
     validationNotes: ["At least one mutable Knowledge field besides knowledgeId and projectRoot must be supplied."],
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid knowledge update payload.",
     run: (input) => store.updateKnowledge(input),
+    receipt: (result, _input, around) =>
+      toKnowledgeUpdateReceipt(result as ReturnType<WorkIntelligenceStore["updateKnowledge"]>, around),
   });
 
   registerStoreTool("work_get_knowledge_history", {
@@ -1514,6 +1535,8 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid knowledge page request.",
     run: (input) => store.requestKnowledgePageUpdate(input),
+    receipt: (result, _input, around) =>
+      toKnowledgePageRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestKnowledgePageUpdate"]>, around),
   });
 
   registerStoreTool("work_get_knowledge_page_context", {
@@ -1530,7 +1553,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_save_knowledge_page", {
     title: "Save a Knowledge page",
     description:
-      "Save a new version of a Knowledge page; earlier versions are kept for the Web UI history. Pass reviewToken from the work_get_knowledge_page_context read the page was written from: the save returns version_conflict (nothing written) when the page was saved since that read, so reapply only your edits using the reviewToken (and changedHeadings, when known) in the version_conflict refusal; and Sessions that read did not show (left out by truncation, or finished after it) stay new: the review position stops before the first one it did not show, so a truncated full read can show some again. A token that is not from a read of this page returns invalid_review_token. Without reviewToken the save is unchecked and warnings says so. Written sections count their cited Sessions as checked as of the read, not the save: a source changed during or after the read still flags the section; a save without reviewToken checks nothing new. Returns invalid_sources when a cited Session is missing, voided, or from another project. Sensitive values are masked; the result reports counts by type only and never returns a token fragment. idempotencyKey retries return the saved version; the same key with different content returns idempotency_conflict and writes nothing. To change a few sections, pass upsertSections and/or removeHeadings instead of sections (see the contract), optionally with checkedThroughSessionId (a new Session that read returned) to advance the review cursor in the same write; the result returns the reviewToken to use next. A section citing more than 20 sourceSessionIds keeps the newest 20 (warnings, droppedSourceSessionIds). A saved page near its limits adds size and splitSuggestion, also in the section-update receipt; remove outdated content before offering a custom page. " +
+      "Save a new version of a Knowledge page; earlier versions are kept for the Web UI history. Pass reviewToken from the work_get_knowledge_page_context read the page was written from: the save returns version_conflict (nothing written) when the page was saved since that read, so reapply only your edits using the reviewToken in that refusal (changed: positions in the lists you sent whose section changed since; changedElsewhere: how many others did, absent when unknown); and Sessions that read did not show (left out by truncation, or finished after it) stay new: the review position stops before the first one it did not show, so a truncated full read can show some again. A token that is not from a read of this page as it is returns invalid_review_token. Without reviewToken the save is unchecked (warning missing_review_token). Written sections count their cited Sessions as checked as of the read, not the save: a source changed during or after the read still flags the section; a save without reviewToken checks nothing new. Returns invalid_sources when a cited Session is missing, voided, or from another project: sources maps a section's position in the request to positions in its sourceSessionIds, all from 0. Sensitive values are masked and counted. idempotencyKey retries return the saved version; the same key with different content returns idempotency_conflict and writes nothing. To change a few sections, pass upsertSections and/or removeHeadings instead of sections (see the contract); the result returns the reviewToken to use next (reviewTokenOmitted: read the page again). A section citing more than 20 sourceSessionIds keeps the newest 20 (warning sources_dropped; droppedSources, in the form of sources). Other warnings: coverage_not_advanced (new Sessions still wait), progress_stale and returned_not_listed (saved, but the review position stayed: read again), unread_history (how many older Sessions were not read: unreadHistory). " +
       knowledgePageContract,
     inputShape: saveKnowledgePageInputSchemaBase.shape,
     schema: saveKnowledgePageInputSchema,
@@ -1542,20 +1565,21 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid knowledge page payload.",
     run: (input) => store.saveKnowledgePage(input),
-    present: (result) => toKnowledgePageSaveReceipt(result as ReturnType<WorkIntelligenceStore["saveKnowledgePage"]>),
+    receipt: (result, input, around) =>
+      toKnowledgePageSaveReceipt(input, result as ReturnType<WorkIntelligenceStore["saveKnowledgePage"]>, around),
   });
 
   registerStoreTool("work_mark_knowledge_page_checked", {
     title: "Mark a Knowledge page checked",
     description:
-      "Record that the Agent assessed Sessions through throughSessionId and found no page rewrite necessary. Needs the reviewToken of the read that returned that Session; throughSessionId is no later than its last new Session, and the cursor only moves forward. Omit throughSessionId when only late Sessions were reviewed; listed ones stop being new. After your own section update, pass the reviewToken it returned; after another save, read again. A warnings entry means nothing moved because the page, its progress or its sources changed since the read: read again. This does not create a page version, change page content, clear an explicit update request, or clear needsReview. The page's 有新資料 count then includes only Sessions after both its saved-through time and this review cursor. Returns a compact receipt (slug, version, status, newSessionCount, checkedThrough, sourcedThrough), not the page.",
+      "Record that the Agent assessed Sessions through throughSessionId and found no page rewrite necessary. Needs the reviewToken of the read that returned that Session; throughSessionId is no later than its last new Session, and the cursor only moves forward. Omit throughSessionId when only late Sessions were reviewed; listed ones stop being new. After your own section update, pass the reviewToken it returned; after another save, read again. A warning (progress_stale, returned_not_listed) means nothing moved because the page, its progress or its sources changed since the read: read again, as for invalid_review_token. invalid_cursor codes: not_a_finished_session, past_read, before_position (omit throughSessionId). This does not create a page version, change page content, clear an explicit update request, or clear needsReview. The page's 有新資料 count then includes only Sessions after both its saved-through time and this review cursor.",
     inputShape: markKnowledgePageCheckedInputSchemaBase.shape,
     schema: markKnowledgePageCheckedInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid Knowledge page review cursor.",
     run: (input) => store.markKnowledgePageChecked(input),
-    present: (result) =>
-      toKnowledgePageCheckedReceipt(result as ReturnType<WorkIntelligenceStore["markKnowledgePageChecked"]>),
+    receipt: (result, _input, around) =>
+      toKnowledgePageCheckedReceipt(result as ReturnType<WorkIntelligenceStore["markKnowledgePageChecked"]>, around),
   });
 
   registerStoreTool("work_get_graph", {

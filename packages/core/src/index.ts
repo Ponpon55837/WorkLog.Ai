@@ -980,11 +980,22 @@ export interface RecordKnowledgeInput {
   supersedesId?: string;
 }
 
+/** Why a Knowledge write asks for attention. */
+export const KNOWLEDGE_WARNING_CODES = [
+  "supersedes_not_found",
+  "convention_withdrawn",
+  "applies_to_broad",
+  "breadth_unchecked",
+] as const;
+export type KnowledgeWarningCode = (typeof KNOWLEDGE_WARNING_CODES)[number];
+
 export interface RecordedKnowledgeResult {
   outcome: "knowledge_recorded";
   duplicate: boolean;
   knowledge: KnowledgeRecord;
   warnings?: string[];
+  /** The code of each warning, in the same order. */
+  warningCodes?: KnowledgeWarningCode[];
   appliesToBreadth?: KnowledgeWriteBreadth;
   redactions?: RedactionSummary;
 }
@@ -1007,6 +1018,8 @@ export interface UpdatedKnowledgeResult {
   knowledge: KnowledgeRecord;
   redactions?: RedactionSummary;
   warnings?: string[];
+  /** The code of each warning, in the same order. */
+  warningCodes?: KnowledgeWarningCode[];
   appliesToBreadth?: KnowledgeWriteBreadth;
 }
 
@@ -3126,11 +3139,52 @@ export interface MarkKnowledgePageCheckedInput {
   reviewToken?: string;
 }
 
+/** What a save or a mark of a Knowledge page says beside its result. */
+export const KNOWLEDGE_PAGE_WARNING_CODES = [
+  "missing_review_token",
+  "coverage_not_advanced",
+  "progress_stale",
+  "returned_not_listed",
+  "unread_history",
+  "sources_dropped",
+] as const;
+export type KnowledgePageWarningCode = (typeof KNOWLEDGE_PAGE_WARNING_CODES)[number];
+
+/** Why a reviewToken was refused. */
+export const KNOWLEDGE_PAGE_TOKEN_REFUSAL_CODES = [
+  "token_missing",
+  "not_this_page",
+  "content_changed",
+  "question_changed",
+  "position_unknown",
+] as const;
+/** Why a review cursor was refused. */
+export const KNOWLEDGE_PAGE_CURSOR_REFUSAL_CODES = ["not_a_finished_session", "past_read", "before_position"] as const;
+
+export type KnowledgePageTokenRefusal = {
+  outcome: "invalid_review_token";
+  code: (typeof KNOWLEDGE_PAGE_TOKEN_REFUSAL_CODES)[number];
+  reason: string;
+  fix?: string;
+};
+export type KnowledgePageCursorRefusal = {
+  outcome: "invalid_cursor";
+  code: (typeof KNOWLEDGE_PAGE_CURSOR_REFUSAL_CODES)[number];
+  reason: string;
+  fix?: string;
+};
+
 export type MarkKnowledgePageCheckedResult =
-  | { outcome: "knowledge_page_checked"; page: KnowledgePageRecord; warnings?: string[] }
+  | {
+      outcome: "knowledge_page_checked";
+      page: KnowledgePageRecord;
+      warnings?: string[];
+      /** The code of each warning, in the same order. */
+      warningCodes?: KnowledgePageWarningCode[];
+    }
   | { outcome: "not_found"; slug: string; reason: string }
-  | { outcome: "invalid_cursor"; reason: string; fix?: string }
-  | { outcome: "invalid_review_token"; reason: string; fix?: string }
+  | KnowledgePageCursorRefusal
+  | KnowledgePageTokenRefusal
   | KnowledgePageSkippedResult;
 
 export interface UpdateKnowledgePageInput {
@@ -3303,6 +3357,10 @@ export type SaveKnowledgePageResult =
       /** Section update only, not on a replay: the read's token over the new content. */
       reviewToken?: string;
       warnings?: string[];
+      /** The code of each warning, in the same order. */
+      warningCodes?: KnowledgePageWarningCode[];
+      /** The older Sessions the read before a first version did not show (`unread_history`). */
+      unreadHistory?: number;
       /** Source Sessions cut from sections that cited more than the limit, oldest first, by section heading. */
       droppedSourceSessionIds?: Array<{ heading: string; sessionIds: string[] }>;
       size?: KnowledgePageSize;
@@ -3310,8 +3368,8 @@ export type SaveKnowledgePageResult =
     }
   | { outcome: "not_found"; slug: string; reason: string }
   | { outcome: "invalid_sources"; reason: string; sessionIds: string[] }
-  | { outcome: "invalid_review_token"; reason: string; fix?: string }
-  | { outcome: "invalid_cursor"; reason: string }
+  | KnowledgePageTokenRefusal
+  | KnowledgePageCursorRefusal
   /** The idempotencyKey already saved different sections for this page; nothing was written. */
   | { outcome: "idempotency_conflict"; reason: string }
   /** removeHeadings the page has no section for, as sent; nothing was written. */
