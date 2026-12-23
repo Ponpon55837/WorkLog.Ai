@@ -2,7 +2,7 @@ import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
 import type { Completeness, Page, ScanCompleteness } from "./query-contract.js";
-import type { AnswerBudget, CountedSources, ListFrame } from "./agent-answer.js";
+import type { AnswerBudget, AnswerId, AnswerLabel, CountedSources, ListFrame } from "./agent-answer.js";
 
 export * from "./agent-answer.js";
 export * from "./applies-to.js";
@@ -2894,24 +2894,53 @@ export interface KnowledgeCandidate {
   overlaps?: KnowledgeCandidateOverlap[];
 }
 
+/** A source Session in the candidate context, in the share of the answer it was given. */
 export interface KnowledgeCandidateSourceSession {
   id: string;
   title: string;
-  summary: string;
   completedAt: string;
-  workSummary?: Pick<WorkSummarySections, "outcomes" | "decisions" | "nextSteps">;
-  handoff?: string;
-  handoffTruncated?: boolean;
+  /** How many items each section stores, whatever `workSummary` shows of them. */
+  sections: Record<KnowledgeCandidateSection, number>;
+  /** A handoff text exists; `work_get_session` reads it. */
+  hasHandoff: boolean;
+  /** The longest prefix of decisions, then outcomes, then nextSteps that fits, its last item cut if need be. */
+  workSummary?: Record<KnowledgeCandidateSection, string[]>;
+  /** The start of the summary, when none of the three sections has an item. */
+  summary?: string;
+  /** Something shown is cut, or an item is not shown. */
+  truncated?: true;
 }
+
+export type KnowledgeCandidateSection = "decisions" | "outcomes" | "nextSteps";
 
 export type ExistingKnowledge = Partial<
   Record<"active" | "archived" | "rejected" | "proposed", Partial<Record<KnowledgeKind, string[]>>>
 >;
 
+/** A candidate request as its context gives it: sources counted, an id too wide for an answer marked, names cut. */
+export type KnowledgeCandidateContextRequest = Omit<
+  CountedSources<KnowledgeCandidateRequest>,
+  "id" | "projectId" | "projectName" | "failureReason"
+> &
+  AnswerId<"id" | "projectId"> &
+  AnswerLabel<"projectName" | "failureReason">;
+
+export interface KnowledgeCandidateContextQuery {
+  requestId?: string;
+  projectRoot?: string;
+  /** B, and F of an answer with what the caller adds to it; without it, the answer as this read returns it. */
+  budget?: Pick<AnswerBudget<never, object>, "capacity" | "frame">;
+}
+
 export interface KnowledgeCandidateContext {
   outcome: "knowledge_candidate_context";
-  request: KnowledgeCandidateRequest;
+  /** `sourceSessionCount` = listed + `unlistedSessionCount` + `unavailableSessionCount`. */
+  request: KnowledgeCandidateContextRequest;
   sessions: KnowledgeCandidateSourceSession[];
+  /** Sources left out: past the tenth, or with an id too wide for an answer. */
+  unlistedSessionCount?: number;
+  /** Sources voided or deleted since the request. */
+  unavailableSessionCount?: number;
   omittedWorkSummarySections: Array<"scope" | "verification">;
   sessionReadWith: "work_get_session";
   existingKnowledge: ExistingKnowledge;
@@ -2954,8 +2983,8 @@ export type CancelKnowledgeCandidateRequestResult =
 export type KnowledgeCandidateContextResult =
   | KnowledgeCandidateContext
   | { outcome: "not_found"; requestId?: string; reason: string }
-  | { outcome: "request_not_open"; request: KnowledgeCandidateRequest; reason: string }
-  | KnowledgeCandidateSkippedResult;
+  | { outcome: "request_not_open"; request: KnowledgeCandidateContextRequest; reason: string }
+  | (KnowledgeCandidateSkippedResult & { projectRootTruncated?: true });
 
 export type SubmitKnowledgeCandidatesResult =
   | {

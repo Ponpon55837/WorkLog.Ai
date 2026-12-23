@@ -11,6 +11,36 @@ import type { Completeness } from "./query-contract.js";
  */
 export const AGENT_ANSWER_CHARACTERS = 24_000;
 
+/**
+ * The least room a context leaves for the server status the MCP adds, so its rows are the same for every status up to
+ * this width, and for a caller that gives no budget.
+ */
+export const SERVER_STATUS_RESERVE = 200;
+
+/** The widest JSON text (quotes included) of an id an answer shows; a wider one is counted or marked instead. */
+export const AGENT_ID_WIDTH = 66;
+
+/** The widest JSON text (quotes included) of a title or a name an answer shows beside its content. */
+export const AGENT_LABEL_WIDTH = 202;
+
+/** `{ [key]: id }`, or the mark `{ [key]Omitted: "too_wide" }`: a cut id would name another record, so none is given. */
+export function answerId<Key extends string>(key: Key, id: string): AnswerId<Key> {
+  return (serializedLength(id) <= AGENT_ID_WIDTH ? { [key]: id } : { [`${key}Omitted`]: "too_wide" }) as AnswerId<Key>;
+}
+export type AnswerId<Key extends string> = { [K in Key]?: string } & { [K in `${Key}Omitted`]?: "too_wide" };
+
+/** `{ [key]: text }` within `width`, with the mark `[key]Truncated` when cut; nothing for an absent text. */
+export function answerLabel<Key extends string>(
+  key: Key,
+  text: string | undefined,
+  width: number = AGENT_LABEL_WIDTH,
+): AnswerLabel<Key> {
+  if (text === undefined) return {} as AnswerLabel<Key>;
+  const shown = clipToJsonWidth(text, width);
+  return { [key]: shown.text, ...(shown.truncated ? { [`${key}Truncated`]: true } : {}) } as AnswerLabel<Key>;
+}
+export type AnswerLabel<Key extends string> = { [K in Key]?: string } & { [K in `${Key}Truncated`]?: true };
+
 /** The length of a value's JSON, which the MCP returns as the text of its answer. */
 export function serializedLength(value: unknown): number {
   return JSON.stringify(value).length;
@@ -172,6 +202,25 @@ export function fittedBudget<Item, Row extends object, Frame = ListFrame>(source
       weigh: (item) => itemWeight(row(item)),
     },
   };
+}
+
+/**
+ * Max-min fair shares of `room` (progressive filling): in rising order of demand, each takes
+ * `min(demand, floor(room left / takers left))`, so what the short ones leave goes to the long ones. Every share is at
+ * least `min(demand, floor(room / n))` and the shares sum to at most `room`. O(n log n), the sort.
+ */
+export function maxMinShares(demands: readonly number[], room: number): number[] {
+  const shares = demands.map(() => 0);
+  let left = room;
+  demands
+    .map((demand, index) => ({ demand, index }))
+    .sort((a, b) => a.demand - b.demand)
+    .forEach(({ demand, index }, taken) => {
+      const share = Math.min(demand, Math.floor(left / (demands.length - taken)));
+      shares[index] = share;
+      left -= share;
+    });
+  return shares;
 }
 
 /**

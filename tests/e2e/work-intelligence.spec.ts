@@ -117,7 +117,7 @@ async function submitKnowledgeCandidateForReview(
       throw new Error("Expected an eligible fixture Session for the Knowledge candidate.");
     }
     const submitted = store.submitKnowledgeCandidates({
-      requestId: context.request.id,
+      requestId: context.request.id!,
       candidates: [
         {
           sourceSessionId: sourceSession.id,
@@ -3820,7 +3820,7 @@ test.describe("Work Intelligence browser regression", () => {
         throw new Error(`Expected candidate context, got ${context.outcome}`);
       }
       const submitted = store.submitKnowledgeCandidates({
-        requestId: context.request.id,
+        requestId: context.request.id!,
         candidates: [
           {
             sourceSessionId: context.sessions[0]!.id,

@@ -63,10 +63,6 @@ const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {
     measured: 195_494,
     reason: "answers with the whole Knowledge record",
   },
-  work_get_knowledge_candidate_context: {
-    measured: 3_658_357,
-    reason: "ten Sessions with every text, no answer budget",
-  },
   work_submit_knowledge_candidates: {
     measured: 1_405_923,
     reason: "answers with every stored candidate",

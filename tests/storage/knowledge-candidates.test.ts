@@ -125,7 +125,10 @@ describe("Knowledge candidates", () => {
       throw new Error("Expected candidate context");
     }
     expect(candidateContext.request.status).toBe("processing");
-    expect(candidateContext.sessions.find((session) => session.id === first)?.handoff).toContain("sprinkler lease");
+    // The handoff is told, not copied: the full text is one read of the Session away.
+    expect(candidateContext.sessions.find((session) => session.id === first)?.hasHandoff).toBe(true);
+    expect(candidateContext.sessions.find((session) => session.id === second)?.hasHandoff).toBe(false);
+    expect(JSON.stringify(store.getSessionDetail(first))).toContain("sprinkler lease");
 
     const token = `ghs_${"U".repeat(36)}`;
     expect(
@@ -225,7 +228,9 @@ describe("Knowledge candidates", () => {
       omittedWorkSummarySections: ["scope", "verification"],
       sessionReadWith: "work_get_session",
     });
-    expect(Object.keys(context.sessions[0]!.workSummary ?? {})).toEqual(["outcomes", "decisions", "nextSteps"]);
+    // In the order they are filled: decisions first, nextSteps cut first.
+    expect(Object.keys(context.sessions[0]!.workSummary ?? {})).toEqual(["decisions", "outcomes", "nextSteps"]);
+    expect(context.sessions[0]!.sections).toEqual({ decisions: 1, outcomes: 0, nextSteps: 0 });
   });
 
   it("flags submitted candidates that overlap the project's Knowledge or earlier candidates, advisory only", () => {

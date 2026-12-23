@@ -5,6 +5,8 @@ import type {
   DecideKnowledgeCandidateInput,
   DecideKnowledgeCandidateResult,
   KnowledgeCandidate,
+  KnowledgeCandidateContextQuery,
+  KnowledgeCandidateContextRequest,
   KnowledgeCandidateContextResult,
   KnowledgeCandidateBacklog,
   KnowledgeCandidateBacklogCounts,
@@ -15,7 +17,9 @@ import type {
   KnowledgeCandidateListResult,
   KnowledgeCandidateRequest,
   KnowledgeCandidateRequestStatus,
+  KnowledgeCandidateSection,
   KnowledgeCandidateSkippedResult,
+  KnowledgeCandidateSourceSession,
   KnowledgeCandidateStatus,
   KnowledgeKind,
   PolicyDecision,
@@ -24,10 +28,25 @@ import type {
   RecordKnowledgeResult,
   RequestKnowledgeCandidatesResult,
   SubmitKnowledgeCandidatesResult,
-  WorkSummarySections,
 } from "@work-intelligence/core";
-import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
-import { nowIso } from "@work-intelligence/shared";
+import {
+  AGENT_ANSWER_CHARACTERS,
+  AGENT_ID_WIDTH,
+  AGENT_LABEL_WIDTH,
+  answerId,
+  answerLabel,
+  clipToJsonWidth,
+  COMPLETE,
+  combineCompleteness,
+  countedSources,
+  fitRow,
+  itemWeight,
+  maxMinShares,
+  serializedLength,
+  SERVER_STATUS_RESERVE,
+  WIDEST_INTEGER,
+} from "@work-intelligence/core";
+import { nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { readCandidatePage } from "./knowledge-candidate-pages.js";
 import {
@@ -65,7 +84,9 @@ const DECIDED_CANDIDATE_TITLES = {
 const EXISTING_KNOWLEDGE_CHAR_CAP = 12_000;
 const EXISTING_TITLE_LIMIT = 120;
 const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = ["active", "archived", "rejected", "proposed"];
-const HANDOFF_BUDGET = 40_000;
+/** The sections a Session shows, in the order its share is filled. */
+const CONTEXT_SECTIONS = ["decisions", "outcomes", "nextSteps"] as const satisfies readonly KnowledgeCandidateSection[];
+const SUMMARY_PREVIEW_LIMIT = 240;
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 const OPEN_STATUSES: readonly KnowledgeCandidateRequestStatus[] = ["pending", "processing", "failed"];
 const OPEN_STATUSES_SQL = `(${OPEN_STATUSES.map((status) => `'${status}'`).join(", ")})`;
@@ -96,6 +117,14 @@ type RequestRow = {
   failure_reason: string | null;
   source_session_ids_json: string;
   candidate_count: number;
+};
+
+type SourceSessionRow = {
+  id: string;
+  title: string;
+  summary: string;
+  completed_at: string;
+  work_summary_json: string | null;
 };
 
 type TitleRow = { kind: KnowledgeKind; title: string };
@@ -247,6 +276,100 @@ function skipped(decision: PolicyDecision): KnowledgeCandidateSkippedResult {
 
 function requestNotFound(requestId: string) {
   return { outcome: "not_found" as const, requestId, reason: "Knowledge candidate request does not exist." };
+}
+
+const idFits = (id: string): boolean => serializedLength(id) <= AGENT_ID_WIDTH;
+
+function toContextRequest(request: KnowledgeCandidateRequest): KnowledgeCandidateContextRequest {
+  const { id, projectId, projectName, failureReason, ...rest } = countedSources(request);
+  return {
+    ...answerId("id", id),
+    ...answerId("projectId", projectId),
+    ...answerLabel("projectName", projectName),
+    ...rest,
+    ...answerLabel("failureReason", failureReason),
+  };
+}
+
+/** The stored sections, each read on its own (one that is no list has no item); undefined when the JSON is unreadable. */
+function contextSections(json: string | null): Record<KnowledgeCandidateSection, unknown[]> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json ?? "{}");
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const list = (section: KnowledgeCandidateSection): unknown[] => {
+    const stored = (parsed as Partial<Record<KnowledgeCandidateSection, unknown>>)[section];
+    return Array.isArray(stored) ? stored : [];
+  };
+  return { decisions: list("decisions"), outcomes: list("outcomes"), nextSteps: list("nextSteps") };
+}
+
+/** A source Session with every item it stores: what it asks of the answer. */
+function toSourceSession(row: SourceSessionRow, hasHandoff: boolean): KnowledgeCandidateSourceSession {
+  const stored = contextSections(row.work_summary_json);
+  const texts = (section: KnowledgeCandidateSection) =>
+    (stored?.[section] ?? []).filter((item): item is string => typeof item === "string");
+  const workSummary = { decisions: texts("decisions"), outcomes: texts("outcomes"), nextSteps: texts("nextSteps") };
+  const sections = {
+    decisions: stored?.decisions.length ?? 0,
+    outcomes: stored?.outcomes.length ?? 0,
+    nextSteps: stored?.nextSteps.length ?? 0,
+  };
+  const title = clipToJsonWidth(row.title, AGENT_LABEL_WIDTH);
+  const empty = CONTEXT_SECTIONS.every((section) => workSummary[section].length === 0);
+  const summary = empty ? truncateAtCodeUnitLimit(row.summary, SUMMARY_PREVIEW_LIMIT) : undefined;
+  const cut =
+    stored === undefined ||
+    title.truncated ||
+    summary?.truncated === true ||
+    CONTEXT_SECTIONS.some((section) => workSummary[section].length < sections[section]);
+  return {
+    id: row.id,
+    title: title.text,
+    completedAt: row.completed_at,
+    sections,
+    hasHandoff,
+    ...(summary ? { summary: summary.text } : { workSummary }),
+    ...(cut ? { truncated: true } : {}),
+  };
+}
+
+/** f: a Session without its content, marked as cut. */
+function bareSession(session: KnowledgeCandidateSourceSession): KnowledgeCandidateSourceSession {
+  return {
+    ...session,
+    ...(session.workSummary ? { workSummary: { decisions: [], outcomes: [], nextSteps: [] } } : { summary: "" }),
+    truncated: true,
+  };
+}
+
+/**
+ * A Session in at most `room` characters, for `room` >= f: the longest prefix of its decisions, outcomes and nextSteps
+ * that fits, the item it ends in cut to what is left. One pass over what it shows: O(room).
+ */
+function fitSession(session: KnowledgeCandidateSourceSession, room: number): KnowledgeCandidateSourceSession {
+  if (serializedLength(session) <= room) return session;
+  const fitted = bareSession(session);
+  let left = room - serializedLength(fitted);
+  if (session.summary !== undefined) {
+    return { ...fitted, summary: clipToJsonWidth(session.summary, left + serializedLength("")).text };
+  }
+  const shown = fitted.workSummary!;
+  for (const section of CONTEXT_SECTIONS) {
+    for (const item of session.workSummary![section]) {
+      const separator = shown[section].length > 0 ? 1 : 0;
+      const { text, truncated } = clipToJsonWidth(item, left - separator);
+      // A cut that keeps no character of the item shows nothing of it.
+      if (truncated && text.length <= 1) return fitted;
+      shown[section].push(text);
+      if (truncated) return fitted;
+      left -= serializedLength(text) + separator;
+    }
+  }
+  return fitted;
 }
 
 export function loadExistingKnowledge(
@@ -441,15 +564,40 @@ export class KnowledgeCandidateService {
     return writeFor(this.db, decision, write);
   }
 
-  public context(input: { requestId?: string; projectRoot?: string }): KnowledgeCandidateContextResult {
+  /**
+   * The request's source Sessions and the titles already known, in at most B characters:
+   *
+   *   s = floor((B - F - |server| - K) / max(n, 1)),   f + 1 <= s
+   *
+   * F is the answer without its Sessions and titles, K the titles (at most `EXISTING_KNOWLEDGE_CHAR_CAP`, and less when
+   * a wide server status would leave a Session under f), n <= 10 the listed Sessions, f a Session without content. The
+   * room is dealt max-min (`maxMinShares`), so each Session has at least s or all it asks for. O(text read + n log n).
+   */
+  public context({ budget, ...input }: KnowledgeCandidateContextQuery): KnowledgeCandidateContextResult {
+    const capacity = budget?.capacity ?? AGENT_ANSWER_CHARACTERS;
+    /** F of an answer, the server status counted: at least the reserve, more once the caller adds more. */
+    const frameLength = (answer: object): number =>
+      Math.max(serializedLength(answer) - 1 + SERVER_STATUS_RESERVE, budget?.frame(answer) ?? 0);
+    const refuse = <Refusal extends Exclude<KnowledgeCandidateContextResult, KnowledgeCandidateContext>>(
+      refusal: Refusal,
+    ): KnowledgeCandidateContextResult => {
+      if (refusal.outcome !== "skipped") return refusal;
+      // A stored project folder has no limit of its own.
+      const room = capacity - (frameLength(refusal) - serializedLength(refusal));
+      return fitRow(refusal as Extract<KnowledgeCandidateContextResult, { outcome: "skipped" }>, room, {
+        lists: [],
+        textMarks: { projectRootTruncated: true },
+        texts: (row, cut) => ({ ...row, projectRoot: cut(row.projectRoot ?? ""), projectRootTruncated: true }),
+      });
+    };
     this.recoverStale();
     let asked: PolicyDecision | undefined;
     const request = this.resolveRequest(input, (decision) => (asked = decision));
     if ("outcome" in request) {
-      return request;
+      return refuse(request);
     }
     if (!OPEN_STATUSES.includes(request.status)) {
-      return { outcome: "request_not_open", request, reason: CLOSED_REASON };
+      return { outcome: "request_not_open", request: toContextRequest(request), reason: CLOSED_REASON };
     }
     // Compare and set: another process may have closed the request since it was read above.
     const claim = (): KnowledgeCandidateContextResult | undefined =>
@@ -462,68 +610,47 @@ export class KnowledgeCandidateService {
           .run(nowIso(), request.id);
         if (Number(claimed.changes) > 0) return undefined;
         const current = this.getRequest(request.id);
-        return current
-          ? { outcome: "request_not_open", request: current, reason: CLOSED_REASON }
-          : requestNotFound(request.id);
+        if (current) return { outcome: "request_not_open", request: toContextRequest(current), reason: CLOSED_REASON };
+        const { requestId, ...missing } = requestNotFound(request.id);
+        return { ...missing, ...answerId("requestId", requestId) };
       });
     const refused = writeFor(this.db, asked, claim);
     if (refused) return refused;
-    const perSessionBudget = Math.floor(HANDOFF_BUDGET / Math.max(request.sourceSessionIds.length, 1));
-    const sessions = request.sourceSessionIds.flatMap((sessionId) => {
-      const row = this.db
-        .prepare(
-          `SELECT id, title, summary, completed_at, work_summary_json FROM sessions
-           WHERE id = ? AND voided_at IS NULL`,
-        )
-        .get(sessionId) as
-        | { id: string; title: string; summary: string; completed_at: string; work_summary_json: string | null }
-        | undefined;
-      if (!row) {
-        return [];
-      }
-      const handoff = (
-        this.db
-          .prepare("SELECT content FROM raw_snapshots WHERE session_id = ? ORDER BY captured_at ASC")
-          .all(sessionId) as Array<{ content: string }>
-      )
-        .map((snapshot) => snapshot.content)
-        .join("\n\n");
-      let workSummary: KnowledgeCandidateContext["sessions"][number]["workSummary"];
-      try {
-        const parsed = JSON.parse(row.work_summary_json ?? "{}") as Partial<WorkSummarySections>;
-        workSummary = Array.isArray(parsed.outcomes)
-          ? { outcomes: parsed.outcomes, decisions: parsed.decisions ?? [], nextSteps: parsed.nextSteps ?? [] }
-          : undefined;
-      } catch {
-        workSummary = undefined;
-      }
-      return [
-        {
-          id: row.id,
-          title: row.title,
-          summary: row.summary,
-          completedAt: row.completed_at,
-          ...(workSummary ? { workSummary } : {}),
-          ...(handoff ? { handoff: handoff.slice(0, perSessionBudget) } : {}),
-          ...(handoff.length > perSessionBudget ? { handoffTruncated: true } : {}),
-        },
-      ];
-    });
+    const { sessions, unlisted, unavailable } = this.sourceSessions(request.sourceSessionIds);
     const known = loadExistingKnowledge(this.db, request.projectId);
     const proposed = loadProposedKnowledge(this.db, request.projectId);
-    const { existingKnowledge, omitted } = capExistingKnowledge(
-      [...known.entries, ...proposed.entries],
-      known.omitted + proposed.omitted,
-    );
-    return {
+    const answered = toContextRequest(this.getRequest(request.id)!);
+    const answerWith = (
+      listed: KnowledgeCandidateSourceSession[],
+      { existingKnowledge, omitted }: ReturnType<typeof capExistingKnowledge>,
+    ): KnowledgeCandidateContext => ({
       outcome: "knowledge_candidate_context",
-      request: this.getRequest(request.id)!,
-      sessions,
+      request: answered,
+      sessions: listed,
+      ...(unlisted > 0 ? { unlistedSessionCount: unlisted } : {}),
+      ...(unavailable > 0 ? { unavailableSessionCount: unavailable } : {}),
       omittedWorkSummarySections: ["scope", "verification"],
       sessionReadWith: "work_get_session",
       existingKnowledge,
-      ...(omitted > 0 ? { existingKnowledgeOmitted: omitted } : {}),
-    };
+      ...(omitted !== 0 ? { existingKnowledgeOmitted: omitted } : {}),
+    });
+    const widestBare = Math.max(0, ...sessions.map((session) => itemWeight(bareSession(session))));
+    const titles = capExistingKnowledge(
+      [...known.entries, ...proposed.entries],
+      known.omitted + proposed.omitted,
+      Math.min(
+        EXISTING_KNOWLEDGE_CHAR_CAP,
+        capacity -
+          frameLength(answerWith([], { existingKnowledge: {}, omitted: WIDEST_INTEGER })) -
+          sessions.length * widestBare,
+      ),
+    );
+    const shares = maxMinShares(sessions.map(itemWeight), capacity - frameLength(answerWith([], titles)));
+    // A weight counts the comma after the Session, so its text has one character less.
+    return answerWith(
+      sessions.map((session, index) => fitSession(session, shares[index]! - 1)),
+      titles,
+    );
   }
 
   public submit(input: { requestId: string; candidates: KnowledgeCandidateInput[] }): SubmitKnowledgeCandidatesResult {
@@ -891,6 +1018,34 @@ export class KnowledgeCandidateService {
     }
     const decision = this.dependencies.checkProjectById(request.projectId);
     return decision.allowed ? request : skipped(decision);
+  }
+
+  /** The first ten live sources whose id fits an answer, in the request's order, and how many of the others are live. */
+  private sourceSessions(ids: readonly string[]): {
+    sessions: KnowledgeCandidateSourceSession[];
+    unlisted: number;
+    unavailable: number;
+  } {
+    const read = this.db.prepare(
+      `SELECT id, title, summary, completed_at, work_summary_json FROM sessions
+       WHERE id = ? AND voided_at IS NULL`,
+    );
+    const live = this.db.prepare("SELECT 1 FROM sessions WHERE id = ? AND voided_at IS NULL");
+    const handoff = this.db.prepare(
+      "SELECT EXISTS (SELECT 1 FROM raw_snapshots WHERE session_id = ? AND content <> '') AS found",
+    );
+    const sessions: KnowledgeCandidateSourceSession[] = [];
+    let unlisted = 0;
+    let unavailable = 0;
+    for (const id of ids) {
+      if (sessions.length < MAX_SOURCE_SESSIONS && idFits(id)) {
+        const row = read.get(id) as SourceSessionRow | undefined;
+        if (row) sessions.push(toSourceSession(row, (handoff.get(id) as { found: number }).found === 1));
+        else unavailable += 1;
+      } else if (live.get(id)) unlisted += 1;
+      else unavailable += 1;
+    }
+    return { sessions, unlisted, unavailable };
   }
 
   private getRequest(id: string): KnowledgeCandidateRequest | undefined {

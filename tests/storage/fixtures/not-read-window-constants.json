@@ -57,7 +57,7 @@
     },
     "packages/storage/src/knowledge-candidates.ts": {
       "EXISTING_TITLE_LIMIT": "text",
-      "HANDOFF_BUDGET": "text"
+      "SUMMARY_PREVIEW_LIMIT": "text"
     },
     "packages/storage/src/knowledge-page-service.ts": {
       "CONTEXT_CHAR_BUDGET": "text",

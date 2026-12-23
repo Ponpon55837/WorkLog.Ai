@@ -4,10 +4,13 @@ import {
   KEYSET_CURSOR_SHAPES,
   LIGHTEST_OUTSTANDING_ITEM,
   OUTSTANDING_ITEMS_PAGE_LIMIT,
+  answerId,
+  answerLabel,
   countedSources,
   cursorLength,
   itemWeight,
   listFrameLength,
+  maxMinShares,
   serializedLength,
   widestCompleteness,
 } from "../../packages/core/src/index.js";
@@ -68,5 +71,46 @@ describe("countedSources", () => {
     const request = { id: "r1", status: "pending", sourceSessionIds: ["s1", "s2", "s3"] };
     expect(countedSources(request)).toEqual({ id: "r1", status: "pending", sourceSessionCount: 3 });
     expect(countedSources({ id: "r2", sourceSessionIds: [] })).toEqual({ id: "r2", sourceSessionCount: 0 });
+  });
+});
+
+describe("maxMinShares", () => {
+  it("gives the long demands what the short ones leave", () => {
+    expect(maxMinShares([], 100)).toEqual([]);
+    expect(maxMinShares([90, 10, 20], 100)).toEqual([70, 10, 20]);
+    expect(maxMinShares([90, 10, 80], 100)).toEqual([45, 10, 45]);
+    expect(maxMinShares([5, 5], 100)).toEqual([5, 5]);
+  });
+
+  it("stays within the room, under each demand, and at or over min(demand, floor(room / n))", () => {
+    for (let a = 0; a <= 12; a += 1)
+      for (let b = 0; b <= 12; b += 1)
+        for (let c = 0; c <= 12; c += 1)
+          for (let room = 0; room <= 24; room += 1) {
+            const demands = [a, b, c];
+            const shares = maxMinShares(demands, room);
+            const sum = shares.reduce((total, share) => total + share, 0);
+            const fair = shares.every((share, index) => {
+              const demand = demands[index]!;
+              return share <= demand && share >= Math.min(demand, Math.floor(room / 3));
+            });
+            if (sum > room || !fair)
+              throw new Error(`${JSON.stringify(demands)} in ${room}: ${JSON.stringify(shares)}`);
+          }
+  });
+});
+
+describe("answerId and answerLabel", () => {
+  it("gives an id whole or says that it is too wide, measured as JSON", () => {
+    expect(answerId("id", "x".repeat(64))).toEqual({ id: "x".repeat(64) });
+    expect(answerId("id", "x".repeat(65))).toEqual({ idOmitted: "too_wide" });
+    expect(answerId("projectId", '"'.repeat(33))).toEqual({ projectIdOmitted: "too_wide" });
+  });
+
+  it("cuts a label to its width and marks it", () => {
+    expect(answerLabel("title", undefined)).toEqual({});
+    expect(answerLabel("title", "t".repeat(200))).toEqual({ title: "t".repeat(200) });
+    expect(answerLabel("title", "t".repeat(201))).toEqual({ title: `${"t".repeat(199)}…`, titleTruncated: true });
+    expect(answerLabel("title", "title", 5)).toEqual({ title: "ti…", titleTruncated: true });
   });
 });
