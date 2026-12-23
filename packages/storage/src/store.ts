@@ -2783,7 +2783,10 @@ export class WorkIntelligenceStore {
                started_at = @startedAt, updated_at = @updatedAt, content_updated_at = @updatedAt, redaction_count = @redactionCount,
                agent_client = @agentClient, agent_model = @agentModel, external_session_id = @externalSessionId,
                request_fingerprint = @requestFingerprint,
-               ${receiptRevisionAssignment("voided_at IS NULL AND @becomesVisible = 1", "@completedAt")}
+               ${receiptRevisionAssignment("voided_at IS NULL AND @becomesVisible = 1", "@completedAt", {
+                 json: "@changedFiles",
+                 confirmed: "@changedFilesConfirmed",
+               })}
              WHERE id = @id`,
           )
           .run({

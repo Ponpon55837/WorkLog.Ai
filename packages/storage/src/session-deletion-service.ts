@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { DeleteSessionResult, SessionDeletionCounts } from "@work-intelligence/core";
+import { shrinkReviewBases } from "./knowledge-page-progress.js";
 import { nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
@@ -119,6 +120,8 @@ export class SessionDeletionService {
           .run(sessionId);
         // Items go first so their append-only events cascade only after the item itself is gone.
         this.db.prepare("DELETE FROM outstanding_items WHERE source_session_id = ?").run(sessionId);
+        // Read before the row goes: the stored bases lose its id and the paths only it gave.
+        shrinkReviewBases(this.db, session.project_id, sessionId);
         // Everything else cascades with the Session row.
         this.db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
 
