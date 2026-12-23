@@ -1,7 +1,7 @@
 # 兩個讀取 context 的字數配額與回條上界：驗收素材
 
-不變式：每個 MCP 寫入操作的回覆 `max(|text|, |structuredContent|) ≤ B = 24,000` 字元。這裡只有模型、量測與錯版，
-沒有改產品。資料全部是自己造的。
+不變式：每個 MCP 寫入操作的回覆 `max(|text|, |structuredContent|) ≤ B = 24,000` 字元。這裡只有模型、量測與錯版；
+產品的改動在批次 D6。資料全部是自己造的。
 
 ## 怎麼跑
 
@@ -34,7 +34,7 @@ done
 | `run-receipts.mjs`、`receipt-bounds.md` | 第 3 題：8 個寫入操作的欄位、來源、上界與實際造出的回覆 |
 | `run-wide-ids.mjs` | 第 4 題：22 個讀取乘 10 種 id，各放一個 30,000 字元的 id |
 | `run-blank-previews.mjs` | 第 5 題：三段皆空的 Session 在各個預覽裡看不看得出來 |
-| `baseline.json` | 今天的紅項 |
+| `baseline.json` | 還紅的項目；`run-blank-previews` 剩下的兩項是知識頁 context，不在批次 D6 的範圍 |
 
 ## 公式
 

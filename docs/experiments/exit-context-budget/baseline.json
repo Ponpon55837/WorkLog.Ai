@@ -1,11 +1,8 @@
 {
   "run-blank-previews": {
     "red": [
-      "scope only: agent review context shows content or marks its absence",
       "scope only: knowledge page context shows content or marks its absence",
-      "verification only: agent review context shows content or marks its absence",
-      "verification only: knowledge page context shows content or marks its absence",
-      "nextSteps only: agent review context shows content or marks its absence"
+      "verification only: knowledge page context shows content or marks its absence"
     ],
     "uncovered": []
   },
