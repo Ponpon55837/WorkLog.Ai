@@ -1,0 +1,599 @@
+import {
+  AGENT_REVIEW_REQUEST_STATUSES,
+  KNOWLEDGE_CANDIDATE_REQUEST_STATUSES,
+  METADATA_BACKFILL_REQUEST_STATUSES,
+  METADATA_BACKFILL_SCOPE_TYPES,
+  OUTSTANDING_CLEANUP_REQUEST_STATUSES,
+  REPORT_SECTION_KEYS,
+  REPORT_SYNTHESIS_SCOPE_TYPES,
+  REPORT_SYNTHESIS_STATUSES,
+  WORK_REPORT_PERIODS,
+  countedSources,
+  type AgentReviewRequest,
+  type AgentReviewUnchecked,
+  type CalendarRangeIssue,
+  type KnowledgeCandidateRequest,
+  type MetadataBackfillRequest,
+  type OutstandingCleanupRequest,
+  type ReportSynthesisRequest,
+} from "@work-intelligence/core";
+import { AGENT_REVIEW_UNCHECKED_GUIDANCE, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import {
+  NOT_FOUND,
+  REDACTIONS,
+  SERVER,
+  SKIPPED,
+  answerBounds,
+  notFoundReceipt,
+  putRedactions,
+  putServer,
+  skippedReceipt,
+  storedInstant,
+  type ReceiptSurroundings,
+} from "./receipt-blocks.js";
+import {
+  BOOL,
+  COUNT,
+  DISPLAY_TEXT,
+  ID,
+  INSTANT,
+  Receipt,
+  TRUE,
+  UNKNOWN_CODE,
+  count,
+  displayText,
+  groupBy,
+  groupsOf,
+  oneOf,
+  within,
+  type Leaf,
+  type Shape,
+} from "./receipt-shape.js";
+
+type Result<Method extends keyof WorkIntelligenceStore> = WorkIntelligenceStore[Method] extends (
+  ...args: never[]
+) => infer R
+  ? R
+  : never;
+/** A range the store refuses is answered as invalid input before any receipt (`isCalendarRangeIssue`). */
+export type ReportRequestResult = Exclude<Result<"requestReportSynthesis">, CalendarRangeIssue>;
+type ReportRetryResult = Result<"retryReportSynthesisRequest">;
+type ReportCancelResult = Result<"cancelReportSynthesisRequest">;
+type ReportSaveResult = Result<"saveReportSummary">;
+type CleanupResult = Result<"requestOutstandingCleanup">;
+type ReviewResult = Result<"requestAgentReview">;
+type CandidatesResult = Result<"requestKnowledgeCandidates">;
+type BackfillResult = Result<"requestMetadataBackfill">;
+type BackfillCancelResult = Result<"cancelMetadataBackfillRequest">;
+
+type StoredRequest =
+  | ReportSynthesisRequest
+  | MetadataBackfillRequest
+  | KnowledgeCandidateRequest
+  | AgentReviewRequest
+  | OutstandingCleanupRequest;
+
+const ID_OMITTED = oneOf("too_wide");
+
+/** What every stored request holds; its source Sessions or items are read with the request's list or context. */
+const REQUEST = {
+  id: ID,
+  idOmitted: ID_OMITTED,
+  projectName: DISPLAY_TEXT,
+  projectNameTruncated: TRUE,
+  requestedAt: INSTANT,
+  startedAt: INSTANT,
+  completedAt: INSTANT,
+  failureReason: DISPLAY_TEXT,
+  failureReasonTruncated: TRUE,
+} as const satisfies Shape;
+
+const DAY: Leaf = { width: `"2026-01-01"`.length };
+const DAY_FORM = /^\d{4}-\d{2}-\d{2}$/;
+
+const REPORT_REQUEST = {
+  ...REQUEST,
+  status: oneOf(...REPORT_SYNTHESIS_STATUSES),
+  scopeType: oneOf(...REPORT_SYNTHESIS_SCOPE_TYPES),
+  period: oneOf(...WORK_REPORT_PERIODS),
+  range: { from: DAY, to: DAY },
+  sourceSessionCount: COUNT,
+} as const satisfies Shape;
+
+const BACKFILL_REQUEST = {
+  ...REQUEST,
+  status: oneOf(...METADATA_BACKFILL_REQUEST_STATUSES),
+  scopeType: oneOf(...METADATA_BACKFILL_SCOPE_TYPES),
+  sourceSessionCount: COUNT,
+} as const satisfies Shape;
+
+const CANDIDATE_REQUEST = {
+  ...REQUEST,
+  status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES),
+  sourceSessionCount: COUNT,
+  candidateCount: COUNT,
+} as const satisfies Shape;
+
+const CLEANUP_COUNTS = ["itemCount", "examinedCount", "proposalCount"] as const;
+const CLEANUP_REQUEST = {
+  ...REQUEST,
+  status: oneOf(...OUTSTANDING_CLEANUP_REQUEST_STATUSES),
+  itemCount: COUNT,
+  examinedCount: COUNT,
+  proposalCount: COUNT,
+} as const satisfies Shape & Record<(typeof CLEANUP_COUNTS)[number], Leaf>;
+
+const REVIEW_COUNTS = [
+  "itemCount",
+  "omittedCount",
+  "decisionCount",
+  "candidateCount",
+  "knowledgeCount",
+  "appliedCount",
+  "skippedCount",
+  "openCount",
+] as const;
+const REVIEW_REQUEST = {
+  ...REQUEST,
+  status: oneOf(...AGENT_REVIEW_REQUEST_STATUSES),
+  itemCount: COUNT,
+  omittedCount: COUNT,
+  decisionCount: COUNT,
+  candidateCount: COUNT,
+  knowledgeCount: COUNT,
+  appliedCount: COUNT,
+  skippedCount: COUNT,
+  openCount: COUNT,
+} as const satisfies Shape & Record<(typeof REVIEW_COUNTS)[number], Leaf>;
+
+const day = (value: unknown): string => (typeof value === "string" && DAY_FORM.test(value) ? value : UNKNOWN_CODE);
+
+function putRequest(
+  receipt: Pick<Receipt<{ readonly request: typeof REQUEST & { readonly status: Leaf } }>, "put">,
+  request: StoredRequest,
+): void {
+  const id = within(request.id, ID);
+  receipt.put("request.id", id);
+  if (!id) receipt.put("request.idOmitted", "too_wide");
+  receipt.put("request.status", request.status);
+  if (request.projectName) {
+    const name = displayText(request.projectName);
+    receipt.put("request.projectName", name.text);
+    if (name.truncated || ("projectNameTruncated" in request && request.projectNameTruncated)) {
+      receipt.put("request.projectNameTruncated", true);
+    }
+  }
+  receipt.put("request.requestedAt", storedInstant(request.requestedAt));
+  if ("startedAt" in request) receipt.put("request.startedAt", storedInstant(request.startedAt));
+  receipt.put("request.completedAt", storedInstant(request.completedAt));
+  if ("failureReason" in request && request.failureReason) {
+    const reason = displayText(request.failureReason);
+    receipt.put("request.failureReason", reason.text);
+    if (reason.truncated) receipt.put("request.failureReasonTruncated", true);
+  }
+}
+
+function putReportRequest(
+  receipt: Pick<Receipt<{ readonly request: typeof REPORT_REQUEST }>, "put">,
+  request: ReportSynthesisRequest,
+): void {
+  putRequest(receipt, request);
+  receipt.put("request.scopeType", request.scopeType);
+  receipt.put("request.period", request.period);
+  receipt.put("request.range.from", day(request.range.from));
+  receipt.put("request.range.to", day(request.range.to));
+  receipt.put("request.sourceSessionCount", count(countedSources(request).sourceSessionCount));
+}
+
+function putBackfillRequest(
+  receipt: Pick<Receipt<{ readonly request: typeof BACKFILL_REQUEST }>, "put">,
+  request: MetadataBackfillRequest,
+): void {
+  putRequest(receipt, request);
+  receipt.put("request.scopeType", request.scopeType);
+  receipt.put("request.sourceSessionCount", count(countedSources(request).sourceSessionCount));
+}
+
+function putCleanupRequest(
+  receipt: Pick<Receipt<{ readonly request: typeof CLEANUP_REQUEST }>, "put">,
+  request: OutstandingCleanupRequest,
+): void {
+  putRequest(receipt, request);
+  for (const key of CLEANUP_COUNTS) receipt.put(`request.${key}`, count(request[key]));
+}
+
+/** An answer that is only a code: the description says what each means and what to do. */
+const codeOnly = (outcome: string) => ({ outcome: oneOf(outcome), server: SERVER });
+/** A refusal the request's state decides alone, so the state is the reason. */
+const refusedByStatus = (outcome: string, statuses: readonly string[]) => ({
+  ...codeOnly(outcome),
+  status: oneOf(...statuses),
+});
+
+function codeReceipt(outcome: string, around: ReceiptSurroundings): Record<string, unknown> {
+  const receipt = new Receipt(codeOnly(outcome));
+  receipt.put("outcome", outcome);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+function statusReceipt(
+  shape: ReturnType<typeof refusedByStatus>,
+  result: { outcome: string; status: string },
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  const receipt = new Receipt(shape);
+  receipt.put("outcome", result.outcome);
+  receipt.put("status", result.status);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const REPORT_REQUEST_SHAPES = {
+  report_synthesis_request: {
+    outcome: oneOf("report_synthesis_request"),
+    duplicate: BOOL,
+    request: REPORT_REQUEST,
+    server: SERVER,
+  },
+  idempotency_conflict: codeOnly("idempotency_conflict"),
+  skipped: SKIPPED,
+} as const satisfies Record<ReportRequestResult["outcome"], Shape>;
+
+export function toReportRequestReceipt(
+  result: ReportRequestResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "idempotency_conflict") return codeReceipt(result.outcome, around);
+  const receipt = new Receipt(REPORT_REQUEST_SHAPES.report_synthesis_request);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  putReportRequest(receipt, result.request);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const REPORT_RETRY_SHAPES = {
+  report_synthesis_request_retried: {
+    outcome: oneOf("report_synthesis_request_retried"),
+    duplicate: BOOL,
+    previousRequestId: ID,
+    previousRequestIdOmitted: ID_OMITTED,
+    request: REPORT_REQUEST,
+    server: SERVER,
+  },
+  report_synthesis_retry_rejected: refusedByStatus("report_synthesis_retry_rejected", REPORT_SYNTHESIS_STATUSES),
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<ReportRetryResult["outcome"], Shape>;
+
+export function toReportRetryReceipt(result: ReportRetryResult, around: ReceiptSurroundings): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "report_synthesis_retry_rejected") {
+    return statusReceipt(REPORT_RETRY_SHAPES.report_synthesis_retry_rejected, result, around);
+  }
+  const receipt = new Receipt(REPORT_RETRY_SHAPES.report_synthesis_request_retried);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  const previous = within(result.previousRequestId, ID);
+  receipt.put("previousRequestId", previous);
+  if (!previous) receipt.put("previousRequestIdOmitted", "too_wide");
+  putReportRequest(receipt, result.request);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const REPORT_CANCEL_SHAPES = {
+  report_synthesis_request_cancelled: {
+    outcome: oneOf("report_synthesis_request_cancelled"),
+    duplicate: BOOL,
+    request: REPORT_REQUEST,
+    server: SERVER,
+  },
+  report_synthesis_cancel_rejected: refusedByStatus("report_synthesis_cancel_rejected", REPORT_SYNTHESIS_STATUSES),
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<ReportCancelResult["outcome"], Shape>;
+
+export function toReportCancelReceipt(
+  result: ReportCancelResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "report_synthesis_cancel_rejected") {
+    return statusReceipt(REPORT_CANCEL_SHAPES.report_synthesis_cancel_rejected, result, around);
+  }
+  const receipt = new Receipt(REPORT_CANCEL_SHAPES.report_synthesis_request_cancelled);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  putReportRequest(receipt, result.request);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+/** The blocks one summary may hold: 30 themes, verification and comparison, 50 of each other section. */
+const MAX_SUMMARY_BLOCKS = 290;
+const BLOCK_GROUPS = groupsOf(REPORT_SECTION_KEYS, COUNT, MAX_SUMMARY_BLOCKS);
+
+const REPORT_SAVE_SHAPES = {
+  report_summary_saved: {
+    outcome: oneOf("report_summary_saved"),
+    duplicate: BOOL,
+    summary: { id: ID, idOmitted: ID_OMITTED, sourceSessionCount: COUNT },
+    redactions: REDACTIONS,
+    server: SERVER,
+  },
+  report_summary_sources_incomplete: {
+    outcome: oneOf("report_summary_sources_incomplete"),
+    // Two lists in step: a block's 0-based index in its section, and how many of its ids the top-level list lacks.
+    incompleteBlocks: BLOCK_GROUPS,
+    missingSessionCounts: BLOCK_GROUPS,
+    server: SERVER,
+  },
+  report_summary_request_not_ready: refusedByStatus("report_summary_request_not_ready", REPORT_SYNTHESIS_STATUSES),
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<ReportSaveResult["outcome"], Shape>;
+
+/** Which version was stored; its text is the request's own, masked as `redactions` counts, and shown in the Web UI. */
+export function toReportSaveReceipt(result: ReportSaveResult, around: ReceiptSurroundings): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "report_summary_request_not_ready") {
+    return statusReceipt(REPORT_SAVE_SHAPES.report_summary_request_not_ready, result, around);
+  }
+  if (result.outcome === "report_summary_sources_incomplete") {
+    const receipt = new Receipt(REPORT_SAVE_SHAPES.report_summary_sources_incomplete);
+    receipt.put("outcome", result.outcome);
+    receipt.put(
+      "incompleteBlocks",
+      groupBy(
+        BLOCK_GROUPS,
+        result.incompleteBlocks.map(({ section, blockIndex }) => [section, blockIndex] as const),
+      ),
+    );
+    receipt.put(
+      "missingSessionCounts",
+      groupBy(
+        BLOCK_GROUPS,
+        result.incompleteBlocks.map(
+          ({ section, missingSessionIds }) => [section, count(missingSessionIds.length)] as const,
+        ),
+      ),
+    );
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  const receipt = new Receipt(REPORT_SAVE_SHAPES.report_summary_saved);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  const id = within(result.summary.id, ID);
+  receipt.put("summary.id", id);
+  if (!id) receipt.put("summary.idOmitted", "too_wide");
+  receipt.put("summary.sourceSessionCount", count(countedSources(result.summary).sourceSessionCount));
+  putRedactions(receipt, result.redactions);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+/** The refusals `requestForRoot` can answer with; the others of the type belong to submitting and withdrawing. */
+const CLEANUP_REFUSALS = ["idempotency_conflict", "too_many_items", "active_request_exists"] as const;
+
+const CLEANUP_SHAPES = {
+  outstanding_cleanup_request_created: {
+    outcome: oneOf("outstanding_cleanup_request_created"),
+    duplicate: BOOL,
+    request: CLEANUP_REQUEST,
+    server: SERVER,
+  },
+  outstanding_cleanup_request_active: {
+    outcome: oneOf("outstanding_cleanup_request_active"),
+    request: CLEANUP_REQUEST,
+    server: SERVER,
+  },
+  not_needed: codeOnly("not_needed"),
+  rejected: { outcome: oneOf("rejected"), reason: oneOf(...CLEANUP_REFUSALS), server: SERVER },
+  skipped: SKIPPED,
+} as const satisfies Record<CleanupResult["outcome"], Shape>;
+
+export function toCleanupRequestReceipt(result: CleanupResult, around: ReceiptSurroundings): Record<string, unknown> {
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "not_needed") return codeReceipt(result.outcome, around);
+  if (result.outcome === "rejected") {
+    const receipt = new Receipt(CLEANUP_SHAPES.rejected);
+    receipt.put("outcome", result.outcome);
+    receipt.put("reason", result.reason);
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  if (result.outcome === "outstanding_cleanup_request_active") {
+    const receipt = new Receipt(CLEANUP_SHAPES.outstanding_cleanup_request_active);
+    receipt.put("outcome", result.outcome);
+    putCleanupRequest(receipt, result.request);
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  const receipt = new Receipt(CLEANUP_SHAPES.outstanding_cleanup_request_created);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  putCleanupRequest(receipt, result.request);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+/** The product's own text (`AGENT_REVIEW_UNCHECKED_GUIDANCE`); how many it is about is `comparisonBudget`. */
+const UNCHECKED_REASON = `${AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget}${AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry}`;
+const UNCHECKED = { comparisonBudget: COUNT, reason: oneOf(UNCHECKED_REASON) } as const satisfies Shape;
+
+function putUnchecked(
+  receipt: Pick<Receipt<{ readonly unchecked: typeof UNCHECKED }>, "put">,
+  unchecked: AgentReviewUnchecked | undefined,
+): void {
+  if (!unchecked) return;
+  receipt.put("unchecked.comparisonBudget", count(unchecked.comparisonBudget));
+  receipt.put("unchecked.reason", UNCHECKED_REASON);
+}
+
+const REVIEW_SHAPES = {
+  agent_review_request: {
+    outcome: oneOf("agent_review_request"),
+    duplicate: BOOL,
+    request: REVIEW_REQUEST,
+    remaining: COUNT,
+    unchecked: UNCHECKED,
+    server: SERVER,
+  },
+  agent_review_not_needed: codeOnly("agent_review_not_needed"),
+  agent_review_unchecked: { outcome: oneOf("agent_review_unchecked"), unchecked: UNCHECKED, server: SERVER },
+  rejected: { outcome: oneOf("rejected"), reason: oneOf("idempotency_conflict"), server: SERVER },
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<ReviewResult["outcome"], Shape>;
+
+export function toReviewRequestReceipt(result: ReviewResult, around: ReceiptSurroundings): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "agent_review_not_needed") return codeReceipt(result.outcome, around);
+  if (result.outcome === "rejected") {
+    const receipt = new Receipt(REVIEW_SHAPES.rejected);
+    receipt.put("outcome", result.outcome);
+    receipt.put("reason", result.reason);
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  if (result.outcome === "agent_review_unchecked") {
+    const receipt = new Receipt(REVIEW_SHAPES.agent_review_unchecked);
+    receipt.put("outcome", result.outcome);
+    putUnchecked(receipt, result.unchecked);
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  const receipt = new Receipt(REVIEW_SHAPES.agent_review_request);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  putRequest(receipt, result.request);
+  for (const key of REVIEW_COUNTS) receipt.put(`request.${key}`, count(result.request[key]));
+  // From the stored request, so the request sent again reads the same number.
+  if (result.request.omittedCount > 0) receipt.put("remaining", count(result.request.omittedCount));
+  putUnchecked(receipt, result.unchecked);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const CANDIDATES_SHAPES = {
+  knowledge_candidate_request: {
+    outcome: oneOf("knowledge_candidate_request"),
+    duplicate: BOOL,
+    request: CANDIDATE_REQUEST,
+    remaining: { uncoveredSessions: COUNT, highValueSessions: COUNT },
+    server: SERVER,
+  },
+  knowledge_candidates_not_needed: codeOnly("knowledge_candidates_not_needed"),
+  skipped: SKIPPED,
+} as const satisfies Record<CandidatesResult["outcome"], Shape>;
+
+export function toCandidatesRequestReceipt(
+  result: CandidatesResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "knowledge_candidates_not_needed") return codeReceipt(result.outcome, around);
+  const receipt = new Receipt(CANDIDATES_SHAPES.knowledge_candidate_request);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  putRequest(receipt, result.request);
+  receipt.put("request.sourceSessionCount", count(countedSources(result.request).sourceSessionCount));
+  receipt.put("request.candidateCount", count(result.request.candidateCount));
+  if (result.remaining) {
+    receipt.put("remaining.uncoveredSessions", count(result.remaining.uncoveredSessions));
+    receipt.put("remaining.highValueSessions", count(result.remaining.highValueSessions));
+  }
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const BACKFILL_REQUEST_SHAPES = {
+  metadata_backfill_request: {
+    outcome: oneOf("metadata_backfill_request"),
+    duplicate: BOOL,
+    request: BACKFILL_REQUEST,
+    server: SERVER,
+  },
+  metadata_backfill_not_needed: {
+    outcome: oneOf("metadata_backfill_not_needed"),
+    scannedSessions: COUNT,
+    server: SERVER,
+  },
+  idempotency_conflict: codeOnly("idempotency_conflict"),
+  skipped: SKIPPED,
+} as const satisfies Record<BackfillResult["outcome"], Shape>;
+
+export function toBackfillRequestReceipt(result: BackfillResult, around: ReceiptSurroundings): Record<string, unknown> {
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "idempotency_conflict") return codeReceipt(result.outcome, around);
+  if (result.outcome === "metadata_backfill_not_needed") {
+    const receipt = new Receipt(BACKFILL_REQUEST_SHAPES.metadata_backfill_not_needed);
+    receipt.put("outcome", result.outcome);
+    receipt.put("scannedSessions", count(result.scannedSessions));
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  const receipt = new Receipt(BACKFILL_REQUEST_SHAPES.metadata_backfill_request);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  putBackfillRequest(receipt, result.request);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const BACKFILL_CANCEL_SHAPES = {
+  metadata_backfill_request_cancelled: {
+    outcome: oneOf("metadata_backfill_request_cancelled"),
+    duplicate: BOOL,
+    request: BACKFILL_REQUEST,
+    server: SERVER,
+  },
+  metadata_backfill_cancel_rejected: refusedByStatus(
+    "metadata_backfill_cancel_rejected",
+    METADATA_BACKFILL_REQUEST_STATUSES,
+  ),
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<BackfillCancelResult["outcome"], Shape>;
+
+export function toBackfillCancelReceipt(
+  result: BackfillCancelResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "metadata_backfill_cancel_rejected") {
+    return statusReceipt(BACKFILL_CANCEL_SHAPES.metadata_backfill_cancel_rejected, result, around);
+  }
+  const receipt = new Receipt(BACKFILL_CANCEL_SHAPES.metadata_backfill_request_cancelled);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  putBackfillRequest(receipt, result.request);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+/**
+ * The widest answer of each outcome in either channel: the largest is within AGENT_ANSWER_CHARACTERS.
+ *
+ * @internal test-only
+ */
+export const REQUEST_RECEIPT_BOUNDS = {
+  work_request_report_synthesis: answerBounds(REPORT_REQUEST_SHAPES),
+  work_retry_report_synthesis: answerBounds(REPORT_RETRY_SHAPES),
+  work_cancel_report_synthesis: answerBounds(REPORT_CANCEL_SHAPES),
+  work_save_report_summary: answerBounds(REPORT_SAVE_SHAPES),
+  work_request_outstanding_cleanup: answerBounds(CLEANUP_SHAPES),
+  work_request_agent_review: answerBounds(REVIEW_SHAPES),
+  work_request_knowledge_candidates: answerBounds(CANDIDATES_SHAPES),
+  work_request_metadata_backfill: answerBounds(BACKFILL_REQUEST_SHAPES),
+  work_cancel_metadata_backfill: answerBounds(BACKFILL_CANCEL_SHAPES),
+};
