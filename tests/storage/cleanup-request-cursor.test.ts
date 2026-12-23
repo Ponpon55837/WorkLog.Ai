@@ -326,7 +326,7 @@ describe("cleanup requests' keyset list (pages cut by the answer budget)", () =>
     const { owner } = seed(f, 500, `budget-${"x".repeat(150)}`);
     const pages = readAll(f.store, { budget: ANSWER });
     expect(pages.length).toBeGreaterThan(1);
-    expect(pages.flatMap((page) => page.items)).toHaveLength(500);
+    expect(pages.flatMap((page) => page.items.map((request) => request.id))).toEqual(sqlOrder(f.db, owner.id));
     for (const page of pages) {
       expect(page.items.length).toBeGreaterThan(0);
       expect(answerLength(page)).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);

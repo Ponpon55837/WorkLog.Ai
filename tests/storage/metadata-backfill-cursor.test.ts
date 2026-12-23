@@ -161,10 +161,15 @@ describe("work_preview_metadata_backfill by keyset cursor", () => {
   // Card 1 acceptance 3.
   it("cuts every page to the longest prefix within the budget, none empty, the last complete", () => {
     const f = fixture();
-    seedGaps(f, 160, `budget-${"y".repeat(120)}`);
+    const { ids } = seedGaps(f, 160, `budget-${"y".repeat(120)}`);
+    // The preview's order from the seed's own facts: newest completion (hour index % 7) first, then latest inserted.
+    const ordered = ids
+      .map((id, index) => ({ id, index }))
+      .sort((left, right) => (right.index % 7) - (left.index % 7) || right.index - left.index)
+      .map(({ id }) => id);
     const pages = readAll((cursor) => f.store.previewMetadataBackfillByCursor({ cursor, budget: PREVIEW_ANSWER }));
     expect(pages.length).toBeGreaterThan(1);
-    expect(sessionsOf(pages)).toHaveLength(160);
+    expect(sessionsOf(pages)).toEqual(ordered);
     for (const page of pages) {
       expect(page.items.length).toBeGreaterThan(0);
       expect(JSON.stringify(page).length).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);

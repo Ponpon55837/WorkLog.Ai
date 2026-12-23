@@ -79,7 +79,10 @@ async function connect(projectName = "Synthetic Request Project") {
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   cleanups.push(() => client.close());
   const db = (store as unknown as { db: DatabaseSync }).db;
-  /** `count` requests, each with `sources` saved Session IDs (the Agent reads their count only). */
+  /**
+   * `count` requests, each with `sources` saved Session IDs (the Agent reads their count only). Returns their IDs in
+   * list order: the times never decrease, so newest insert first.
+   */
   const seed = (name: ListName, count: number, sources = 3) => {
     const list = LISTS[name];
     const insert = db.prepare(
@@ -87,15 +90,20 @@ async function connect(projectName = "Synthetic Request Project") {
          source_session_ids_json)
        VALUES (?, ?, 'project', ?, ${list.values} ?, ?, ?)`,
     );
-    for (let index = 0; index < count; index += 1)
+    const ids: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const id = `request-${String(index).padStart(4, "0")}-${"x".repeat((index * 37) % 60)}`;
       insert.run(
-        `request-${String(index).padStart(4, "0")}-${"x".repeat((index * 37) % 60)}`,
+        id,
         `key-${index}`,
         project.id,
         index % 3 === 0 ? "cancelled" : "completed",
         new Date(Date.UTC(2026, 0, 1, 0, Math.floor(index / 3))).toISOString(),
         JSON.stringify(Array.from({ length: sources }, (_, source) => `session-${index}-${source}`)),
       );
+      ids.unshift(id);
+    }
+    return ids;
   };
   return { client, store, db, projectRoot, project, seed };
 }
@@ -210,10 +218,10 @@ describe("the request lists, the backfill preview and the backfill context read 
   // Card 1 acceptance 3 through the MCP: within B, none empty, each but the last the longest prefix that fits.
   it.each(Object.keys(LISTS) as ListName[])("%s reads 600 requests in budget-cut answers", async (name) => {
     const { client, seed } = await connect();
-    seed(name, 600, 500);
+    const ordered = seed(name, 600, 500);
     const answers = await readAll(client, name, {});
     const frame = listFrameLength(LISTS[name].outcome, LISTS[name].shape);
-    expect(new Set(answers.flatMap((answer) => answer.value.items.map((item) => item.id))).size).toBe(600);
+    expect(answers.flatMap((answer) => answer.value.items.map((item) => item.id))).toEqual(ordered);
     expect(answers.length).toBeGreaterThan(1);
     for (const [index, answer] of answers.entries()) {
       expect(answer.value.items.length).toBeGreaterThan(0);

@@ -78,11 +78,11 @@ async function readAll(client: Client, operation: string, args: Record<string, u
 /**
  * Card 1 acceptance 3 for a list: every answer within B and none empty, each one but the last cut by the budget and the
  * longest prefix that fits (F at the longest cursor, plus the next item, is over B), the last complete, and no more
- * answers than `ceil(W / (B - F - w_max)) + 1`.
+ * answers than `ceil(W / (B - F - w_max)) + 1`. Together the answers list `ordered`, the IDs in the list's order.
  */
-function expectBudgetPages(answers: Answer[], frame: number, total: number): void {
+function expectBudgetPages(answers: Answer[], frame: number, ordered: readonly string[]): void {
   const items = answers.flatMap((answer) => answer.value.items);
-  expect(new Set(items.map((item) => item.id)).size).toBe(total);
+  expect(items.map((item) => item.id)).toEqual(ordered);
   const weights = items.map(itemWeight);
   const bound = Math.ceil(
     weights.reduce((sum, weight) => sum + weight, 0) / (AGENT_ANSWER_CHARACTERS - frame - Math.max(...weights)),
@@ -101,6 +101,15 @@ function expectBudgetPages(answers: Answer[], frame: number, total: number): voi
   }
   // A complete page carries no completeness field (the Agent form leaves a complete one out).
   expect(answers.at(-1)!.value.completeness).toBeUndefined();
+}
+
+/** At least one page boundary falls between two rows of one time, so only the key's unique tail can order them. */
+function expectTieAcrossPages(answers: Answer[], times: ReadonlyMap<string, string>): void {
+  const split = answers.slice(1).filter((answer, index) => {
+    const before = times.get(answers[index]!.value.items.at(-1)!.id);
+    return before !== undefined && before === times.get(answer.value.items[0]!.id);
+  });
+  expect(split.length).toBeGreaterThan(0);
 }
 
 function scopedFrame(outcome: string, shape: KeysetCursorShape, project: Record<string, unknown>): number {
@@ -149,13 +158,17 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
   // weighed without them would hold too many digests (the exact sizes cut it).
   it("reads 121 Session digests in budget-cut answers, each the longest prefix that fits", async () => {
     const { client, projectRoot, store, project } = await connect();
+    // Newest completion first, then latest insert: the times never decrease, so the list is the inserts reversed.
+    const ordered: string[] = [];
+    const times = new Map<string, string>();
     for (let index = 0; index < 121; index += 1) {
+      const completedAt = new Date(Date.UTC(2026, 0, 1, 0, Math.floor(index / 3))).toISOString();
       const result = store.finalizeSession({
         projectRoot,
         idempotencyKey: `session-${index}`,
         title: `Synthetic Session ${index}`,
         summary: `Summary ${index} `.padEnd(80 + ((index * 53) % 400), "s"),
-        completedAt: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+        completedAt,
         workSummary: {
           outcomes: [],
           scope: [],
@@ -167,6 +180,8 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
         verification: { status: "passed" },
       });
       if (result.outcome !== "finalized") throw new Error(result.outcome);
+      ordered.unshift(result.session.id);
+      times.set(result.session.id, completedAt);
     }
     const answers = await readAll(client, "work_list_sessions", { projectRoot });
     for (const answer of answers) {
@@ -177,8 +192,9 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
     expectBudgetPages(
       answers,
       scopedFrame("sessions", KEYSET_CURSOR_SHAPES.sessionsList, answers[0]!.value.project!),
-      121,
+      ordered,
     );
+    expectTieAcrossPages(answers, times);
   });
 
   // Card 1 acceptance 3 for Knowledge, full view: each record's trust (here a later Session that changed its appliesTo)
@@ -202,8 +218,11 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
     const insert = db.prepare(
       `INSERT INTO knowledge (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
     );
+    // Newest edit first: the template (stamped now) leads, then the copies, whose times never decrease, reversed.
+    const copies: string[] = [];
+    const times = new Map<string, string>();
     for (let index = 1; index < 90; index += 1) {
-      const stamp = new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString();
+      const stamp = new Date(Date.UTC(2026, 0, 1, 0, Math.floor(index / 3))).toISOString();
       const row: Record<string, unknown> = {
         ...template,
         id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
@@ -214,6 +233,8 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
         updated_at: stamp,
       };
       insert.run(...(columns.map((column) => row[column]) as never[]));
+      copies.unshift(row.id as string);
+      times.set(row.id as string, stamp);
     }
     const later = store.finalizeSession({
       projectRoot,
@@ -231,7 +252,9 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
     // The template was recorded after the later Session; every inserted copy predates it.
     expect(items.filter((item) => item.possiblyStale !== undefined)).toHaveLength(89);
     const scope = (answers[0]!.value as unknown as { project: Record<string, unknown> }).project;
-    expectBudgetPages(answers, scopedFrame("knowledge", KEYSET_CURSOR_SHAPES.knowledgeList, scope), 90);
+    const ordered = [template.id as string, ...copies];
+    expectBudgetPages(answers, scopedFrame("knowledge", KEYSET_CURSOR_SHAPES.knowledgeList, scope), ordered);
+    expectTieAcrossPages(answers, times);
   });
 
   // The compact view has no exact pass (its weight is exact already), so its pages show the cut by weight alone.
@@ -253,8 +276,11 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
     const insert = db.prepare(
       `INSERT INTO knowledge (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
     );
+    // Newest edit first: the template (stamped now) leads, then the copies, whose times never decrease, reversed.
+    const copies: string[] = [];
+    const times = new Map<string, string>();
     for (let index = 1; index < 300; index += 1) {
-      const stamp = new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString();
+      const stamp = new Date(Date.UTC(2026, 0, 1, 0, Math.floor(index / 3))).toISOString();
       const row: Record<string, unknown> = {
         ...template,
         id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
@@ -264,12 +290,15 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
         updated_at: stamp,
       };
       insert.run(...(columns.map((column) => row[column]) as never[]));
+      copies.unshift(row.id as string);
+      times.set(row.id as string, stamp);
     }
     const answers = await readAll(client, "work_search_knowledge", { projectRoot, view: "compact" });
     const first = answers[0]!.value as unknown as { project: Record<string, unknown>; view: string; readFull: string };
     const viewFields = JSON.stringify({ view: first.view, readFull: first.readFull }).length - 1;
     const frame = scopedFrame("knowledge", KEYSET_CURSOR_SHAPES.knowledgeList, first.project) + viewFields;
-    expectBudgetPages(answers, frame, 300);
+    expectBudgetPages(answers, frame, [template.id as string, ...copies]);
+    expectTieAcrossPages(answers, times);
   });
 
   it("caps a page at limit when the reader asks for fewer items", async () => {

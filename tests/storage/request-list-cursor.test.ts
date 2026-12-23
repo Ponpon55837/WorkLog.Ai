@@ -317,11 +317,11 @@ for (const table of Object.keys(TABLES) as Table[]) {
     // Card 1 acceptance 3.
     it("cuts every page to the longest prefix within the budget, none empty, the last complete", () => {
       const f = fixture();
-      seed(f, table, 500, `budget-${"x".repeat(150)}`);
+      const { owner } = seed(f, table, 500, `budget-${"x".repeat(150)}`);
       const answer = answerOf(table);
       const pages = readAll(table, f.store, { budget: answer });
       expect(pages.length).toBeGreaterThan(1);
-      expect(pages.flatMap((page) => page.items)).toHaveLength(500);
+      expect(idsOf(pages)).toEqual(sqlOrder(f.db, table, owner.id));
       for (const page of pages) {
         expect(page.items.length).toBeGreaterThan(0);
         const sent = JSON.stringify({

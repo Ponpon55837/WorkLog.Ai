@@ -55,16 +55,22 @@ async function connect(projectName = "Synthetic Cleanup Project") {
     `INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, item_count)
      VALUES (?, ?, ?, ?, ?, ?)`,
   );
+  /** Inserts `count` requests and returns their IDs in list order: the times never decrease, so newest insert first. */
   const seed = (count: number) => {
-    for (let index = 0; index < count; index += 1)
+    const ids: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const id = `request-${String(index).padStart(4, "0")}-${"x".repeat((index * 37) % 60)}`;
       insert.run(
-        `request-${String(index).padStart(4, "0")}-${"x".repeat((index * 37) % 60)}`,
+        id,
         project.id,
         `key-${index}`,
         index % 3 === 0 ? "cancelled" : "completed",
         new Date(Date.UTC(2026, 0, 1, 0, Math.floor(index / 3))).toISOString(),
         index,
       );
+      ids.unshift(id);
+    }
+    return ids;
   };
   return { client, projectRoot, project, seed };
 }
@@ -128,10 +134,10 @@ describe("work_list_outstanding_cleanup_requests reads by cursor only", () => {
     ["across the tracked projects", false],
   ])("reads 600 requests %s in budget-cut answers", async (_, scoped) => {
     const { client, projectRoot, project, seed } = await connect(`Cleanup ${"p".repeat(120)}`);
-    seed(600);
+    const ordered = seed(600);
     const answers = await readAll(client, scoped ? { projectRoot } : {});
     const items = answers.flatMap((answer) => answer.value.items);
-    expect(new Set(items.map((item) => item.id)).size).toBe(600);
+    expect(items.map((item) => item.id)).toEqual(ordered);
     const frame = listFrameLength(
       "outstanding_cleanup_requests",
       KEYSET_CURSOR_SHAPES.cleanupRequests,
