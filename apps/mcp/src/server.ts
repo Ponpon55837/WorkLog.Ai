@@ -170,6 +170,18 @@ import { describeUnknownArguments, parseMcpInput } from "./input.js";
 import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
 import type { ReceiptSurroundings } from "./receipt-blocks.js";
 import { scopeProject, withoutProjectFields } from "./project-scope.js";
+import {
+  toBackfillCancelReceipt,
+  toBackfillRequestReceipt,
+  toCandidatesRequestReceipt,
+  toCleanupRequestReceipt,
+  toReportCancelReceipt,
+  toReportRequestReceipt,
+  toReportRetryReceipt,
+  toReportSaveReceipt,
+  toReviewRequestReceipt,
+  type ReportRequestResult,
+} from "./request-receipt.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
 import {
@@ -962,6 +974,8 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid outstanding cleanup request.",
     run: (input) => store.requestOutstandingCleanup(input),
+    receipt: (result, _input, around) =>
+      toCleanupRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestOutstandingCleanup"]>, around),
   });
 
   registerStoreTool("work_get_outstanding_cleanup_context", {
@@ -994,13 +1008,15 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_agent_review", {
     title: "Request Agent review",
     description:
-      "Only when the user explicitly asks you to review this tracked project's pending Agent decisions, Knowledge candidates and active Knowledge in doubt; never on your own initiative. Creates the Web UI's snapshot request, or returns the open one (duplicate: true); agent_review_not_needed when nothing is pending; agent_review_unchecked when nothing could be placed but some Knowledge was not checked for staleness (not nothing to review: tell the user unchecked.reason). remaining/request.omittedCount count only the 500-item cap's leftovers, for another request; unchecked (also on a created request) is never in them; follow unchecked.reason, never retry or page with the same arguments. Request only: it applies no verdict. " +
+      "Only when the user explicitly asks you to review this tracked project's pending Agent decisions, Knowledge candidates and active Knowledge in doubt; never on your own initiative. Creates the Web UI's snapshot request, or returns the open one (duplicate: true); agent_review_not_needed when nothing is pending; agent_review_unchecked when nothing could be placed but some Knowledge was not checked for staleness (not nothing to review: tell the user unchecked.comparisonBudget and reason). remaining/request.omittedCount count only the 500-item cap's leftovers, for another request; unchecked (also on a created request) is never in them; follow unchecked.reason, never retry with the same arguments. It gives no verdict. " +
       agentReviewContract,
     inputShape: requestAgentReviewInputSchema.shape,
     schema: requestAgentReviewInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid Agent review request.",
     run: (input) => store.requestAgentReview(input),
+    receipt: (result, _input, around) =>
+      toReviewRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestAgentReview"]>, around),
   });
 
   registerStoreTool("work_get_agent_review_context", {
@@ -1447,13 +1463,15 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_knowledge_candidates", {
     title: "Request Knowledge candidates",
     description:
-      "Open a request to propose Knowledge from a tracked project's recorded Sessions that no earlier request covered (up to 10, highest value first: confirmed decisions, recovered verification, later work built on them, repeated reads; Sessions without such signals only when no valuable one is left), or return the project's open request. The new request reports remaining counts. Returns knowledge_candidates_not_needed when no Session is left uncovered. " +
+      "Open a request to propose Knowledge from a tracked project's recorded Sessions that no earlier request covered (up to 10, highest value first: confirmed decisions, recovered verification, later work built on them, repeated reads; Sessions without such signals only when no valuable one is left), or return the project's open request. A new one has remaining counts. knowledge_candidates_not_needed: none left uncovered. work_get_knowledge_candidate_context reads the Sessions. " +
       implementationDetail,
     inputShape: mcpRequestKnowledgeCandidatesInputSchema.shape,
     schema: mcpRequestKnowledgeCandidatesInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid knowledge candidate request.",
     run: (input) => store.requestKnowledgeCandidates(input.projectRoot),
+    receipt: (result, _input, around) =>
+      toCandidatesRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestKnowledgeCandidates"]>, around),
   });
 
   registerStoreTool("work_get_knowledge_candidate_context", {
@@ -1622,7 +1640,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_report_synthesis", {
     title: "Create a report synthesis request",
     description:
-      "Create a pending report synthesis request when the user asks for an AI-organized report and none is pending, exactly like the Reports page button. Scope with projectRoot or projectId (omit both for all tracked projects); date defaults to today in the server's local time zone. For a custom interval, pass period=custom with both from and to (YYYY-MM-DD, up to 366 days). Then get its context and save the summary. " +
+      "Create a pending report synthesis request when the user asks for an AI-organized report and none is pending. Scope with projectRoot or projectId (omit both for all tracked projects); date defaults to today in the server's local time zone. For a custom interval, pass period=custom with both from and to (YYYY-MM-DD, up to 366 days). Then get its context (it reads the counted Sessions) and save the summary. idempotency_conflict: use a new key. " +
       implementationDetail,
     inputShape: mcpCreateReportSynthesisRequestInputObjectSchema.shape,
     schema: mcpCreateReportSynthesisRequestInputSchema,
@@ -1633,6 +1651,7 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE,
     invalidMessage: "Invalid report synthesis request payload.",
     run: (input) => store.requestReportSynthesis(input),
+    receipt: (result, _input, around) => toReportRequestReceipt(result as ReportRequestResult, around),
   });
 
   registerStoreTool("work_list_report_synthesis_requests", {
@@ -1689,22 +1708,24 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_save_report_summary", {
     title: "Save an Agent report summary",
     description:
-      "Save a grounded report summary with themes, highlights, verification, supported comparison, risks, decisions, current-state/open-item blocks (legacy nextSteps field), agent/model metadata, prompt version, and sourceSessionIds. Original Sessions, Events, Evidence, Knowledge, and handoff snapshots are never modified; previous summaries stay in history. Retries for the same completed request are idempotent. " +
+      "Save a grounded report summary. Source records are never modified; previous summaries stay in history. Sent again for a completed request it saves nothing (duplicate). The receipt has summary.id and counts, not the text: the user reads it on the Reports page. report_summary_request_not_ready: status failed or cancelled: retry it; completed: its version was deleted, request a new one. " +
       implementationDetail +
       " " +
-      "Sensitive values in report text are masked; the result reports counts by type only and never returns a token fragment. " +
+      "Sensitive values are masked and counted by type only. " +
       reportSynthesisContract,
     inputShape: saveReportSummaryInputSchema.shape,
     schema: saveReportSummaryInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid report summary payload.",
     run: (input) => store.saveReportSummary(input),
+    receipt: (result, _input, around) =>
+      toReportSaveReceipt(result as ReturnType<WorkIntelligenceStore["saveReportSummary"]>, around),
   });
 
   registerStoreTool("work_retry_report_synthesis", {
     title: "Retry a failed report synthesis request",
     description:
-      "Create a fresh pending attempt for the newest failed or cancelled report synthesis request, keeping the previous attempt as history. A still-processing request must not be duplicated. The new attempt reads the same days as the old one; timeZone is used only when the old request has no recorded calendar (it was made before calendars were stored), and the server's zone otherwise. " +
+      "Create a fresh pending attempt for the newest failed or cancelled report synthesis request, keeping the previous attempt as history; other states return report_synthesis_retry_rejected with status. The new attempt reads the same days as the old one; timeZone is used only when the old request has no recorded calendar (it was made before calendars were stored), and the server's zone otherwise. " +
       implementationDetail,
     inputShape: retryReportSynthesisRequestInputSchema.shape,
     schema: retryReportSynthesisRequestInputSchema,
@@ -1712,18 +1733,22 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid report synthesis retry payload.",
     run: (input) =>
       store.retryReportSynthesisRequest(input.requestId, input.timeZone ? { timeZone: input.timeZone } : {}),
+    receipt: (result, _input, around) =>
+      toReportRetryReceipt(result as ReturnType<WorkIntelligenceStore["retryReportSynthesisRequest"]>, around),
   });
 
   registerStoreTool("work_cancel_report_synthesis", {
     title: "Cancel a report synthesis request",
     description:
-      "Cancel a pending or processing report synthesis request when the user no longer wants a new report. Existing reports, summaries, and history remain unchanged; completed requests cannot be cancelled. " +
+      "Cancel a pending or processing report synthesis request when the user no longer wants a new report. Existing reports and history stay; other states return report_synthesis_cancel_rejected with status. " +
       implementationDetail,
     inputShape: cancelReportSynthesisRequestInputSchema.shape,
     schema: cancelReportSynthesisRequestInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid report synthesis cancellation payload.",
     run: (input) => store.cancelReportSynthesisRequest(input.requestId),
+    receipt: (result, _input, around) =>
+      toReportCancelReceipt(result as ReturnType<WorkIntelligenceStore["cancelReportSynthesisRequest"]>, around),
   });
 
   registerStoreTool("work_preview_metadata_backfill", {
@@ -1762,13 +1787,15 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_metadata_backfill", {
     title: "Create a metadata backfill request",
     description:
-      "Create a pending metadata backfill request covering the current gaps when the user asks to fill metadata and none is pending, exactly like the Projects page button. Scope with projectRoot or projectId (omit both for all tracked projects). Returns metadata_backfill_not_needed when there are no gaps. " +
+      "Create a pending metadata backfill request covering the current gaps when the user asks to fill metadata and none is pending. Scope with projectRoot or projectId (omit both for all tracked projects). metadata_backfill_not_needed: no gaps. idempotency_conflict: use a new key. " +
       implementationDetail,
     inputShape: mcpCreateMetadataBackfillRequestInputSchema.shape,
     schema: mcpCreateMetadataBackfillRequestInputSchema,
     annotations: ADDITIVE,
     invalidMessage: "Invalid metadata backfill request payload.",
     run: (input) => store.requestMetadataBackfill(input),
+    receipt: (result, _input, around) =>
+      toBackfillRequestReceipt(result as ReturnType<WorkIntelligenceStore["requestMetadataBackfill"]>, around),
   });
 
   registerStoreTool("work_list_metadata_backfill_requests", {
@@ -1855,13 +1882,15 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_cancel_metadata_backfill", {
     title: "Cancel a metadata backfill request",
     description:
-      "Cancel a pending or processing metadata backfill request when there is nothing to correct or the user no longer wants to proceed. Existing Session metadata is unchanged. " +
+      "Cancel a pending or processing metadata backfill request when there is nothing to correct or the user no longer wants it; other states return metadata_backfill_cancel_rejected with status. " +
       implementationDetail,
     inputShape: cancelMetadataBackfillRequestInputSchema.shape,
     schema: cancelMetadataBackfillRequestInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid metadata backfill cancellation payload.",
     run: (input) => store.cancelMetadataBackfillRequest(input.requestId),
+    receipt: (result, _input, around) =>
+      toBackfillCancelReceipt(result as ReturnType<WorkIntelligenceStore["cancelMetadataBackfillRequest"]>, around),
   });
 
   registerStoreTool("work_preview_handoff_import", {

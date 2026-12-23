@@ -1058,8 +1058,8 @@ describe("Work Intelligence MCP server", () => {
 
     expect(await callJson(client, "work_save_report_summary", bad)).toMatchObject({
       outcome: "report_summary_sources_incomplete",
-      requestId: created.request.id,
-      incompleteBlocks: [{ section: "highlights", blockIndex: 0, missingSessionIds: [second.session.id] }],
+      incompleteBlocks: { highlights: [0] },
+      missingSessionCounts: { highlights: [1] },
     });
     expect(store.getReportSynthesisRequest(created.request.id)).toMatchObject({ request: { status: "processing" } });
     bad.sourceSessionIds = [first.session.id, second.session.id];
@@ -2202,12 +2202,16 @@ describe("Work Intelligence MCP server", () => {
       },
     });
 
-    const report = await callJson<{ outcome: string; request: { id: string; projectId?: string } }>(
+    const report = await callJson<{ outcome: string; request: { id: string } }>(
       client,
       "work_request_report_synthesis",
       { projectRoot: root, period: "week" },
     );
-    expect(report).toMatchObject({ outcome: "report_synthesis_request", request: { projectId: project.id } });
+    expect(report).toMatchObject({
+      outcome: "report_synthesis_request",
+      request: { scopeType: "project", projectName: "Request project" },
+    });
+    expect(store.getReportSynthesisRequest(report.request.id)).toMatchObject({ request: { projectId: project.id } });
 
     const backfill = await callJson<{ outcome: string }>(client, "work_request_metadata_backfill", {
       projectRoot: root,
