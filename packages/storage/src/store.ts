@@ -335,7 +335,13 @@ import {
   sessionUnchanged,
   toAgentSessionDetail,
 } from "./session-agent-read-service.js";
-import { SessionRecordService, type MetadataObservation, type RecordFolder } from "./session-record-service.js";
+import {
+  completes,
+  sessionCompleted,
+  SessionRecordService,
+  type MetadataObservation,
+  type RecordFolder,
+} from "./session-record-service.js";
 import { SessionDecisionService } from "./session-decision-service.js";
 import { nextStepsRewrite, OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
@@ -2739,9 +2745,20 @@ export class WorkIntelligenceStore {
           ...(preservesSegmentBase ? [SEGMENT_BASE_FIELD] : []),
           // Where the work began is said once and kept: completing the record does not rewrite it.
           START_SOURCE_FIELD,
+          // So is what an earlier completion or correction replaced.
+          "git",
         ];
         // Only a fact the server wrote is kept: an event of the same field that an Agent sent is replaced like the rest.
         deleteEventsExceptServerFacts(this.db, sessionId, keptEventFields);
+        if (completes(rewritten.verification, sanitizedVerification?.value)) {
+          // G as the record held it before the update above.
+          const held = {
+            commitSha: rewritten.commitSha ?? null,
+            branch: rewritten.gitBranch ?? null,
+            checkout: rewritten.checkout ?? null,
+          };
+          sessionCompleted(this.db, sessionId, held, facts, createdAt);
+        }
         if (sanitizedVerification && !sameVerification(rewritten.verification, sanitizedVerification.value)) {
           this.sessionRecords.insertVerificationUpdate(
             sessionId,
