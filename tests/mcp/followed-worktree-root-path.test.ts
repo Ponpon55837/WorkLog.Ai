@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { git } from "../helpers/monorepo.js";
 
@@ -15,6 +16,7 @@ import { git } from "../helpers/monorepo.js";
  */
 const cleanups: Array<() => unknown> = [];
 let store: WorkIntelligenceStore;
+// Both as a stored root is spelled: `canonicalizeProjectRoot` lowercases a Windows path.
 let registered: string;
 let worktree: string;
 let knowledgeId: string;
@@ -24,14 +26,14 @@ let call: (operation: string, args: Record<string, unknown>) => Promise<string>;
 beforeAll(async () => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-root-path-")));
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
-  registered = join(base, "orchard");
-  mkdirSync(registered);
+  mkdirSync(join(base, "orchard"));
+  registered = canonicalizeProjectRoot(join(base, "orchard"));
   git(registered, "init", "-q", "-b", "main");
   writeFileSync(join(registered, "a.txt"), "a\n");
   git(registered, "add", ".");
   git(registered, "commit", "-q", "-m", "first");
-  worktree = join(base, "picker");
-  git(registered, "worktree", "add", "-q", "-b", "picker", worktree);
+  git(registered, "worktree", "add", "-q", "-b", "picker", join(base, "picker"));
+  worktree = canonicalizeProjectRoot(join(base, "picker"));
   store = new WorkIntelligenceStore(join(base, "work.sqlite"), { backup: { directory: join(base, "backups") } });
   cleanups.push(() => store.close());
   const projectId = store.addProject("Orchard", registered).id;
