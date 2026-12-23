@@ -806,7 +806,11 @@ export class SessionRecordService {
                changed_files_confirmed = @changedFilesConfirmed,
                changed_files_provenance_json = @changedFilesProvenance,
                changed_file_changes_json = @changedFileChanges,
-               redaction_count = redaction_count + @redactionCount
+               redaction_count = redaction_count + @redactionCount,
+               ${receiptRevisionAssignment(`voided_at IS NULL AND ${sessionNotInProgressSql("")}`, "completed_at", {
+                 json: "@changedFiles",
+                 confirmed: "@changedFilesConfirmed",
+               })}
            WHERE id = @id`,
           )
           .run({
