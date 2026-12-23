@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   REPORT_SECTION_KEYS,
@@ -270,6 +270,12 @@ function storedCalendar(row: ReportSynthesisRequestRow): StoredReportCalendar | 
 /** The idempotency key of the one retry of a request: a function of the retried request alone. */
 function retryIdempotencyKey(requestId: string): string {
   return `retry:${requestId}`;
+}
+
+/** The id of that retry, by the same rule: two machines that each retried a request hold one retry once they merge. */
+function retryRequestId(requestId: string): string {
+  const hex = createHash("sha256").update(`report-retry:${requestId}`).digest("hex");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join("-");
 }
 
 /** The group a request or a summary row belongs to. */
@@ -864,7 +870,7 @@ export class ReportSynthesisService {
     const stored = storedCalendar(row);
     const timeZone = stored?.timeZone ?? readingZone(options.timeZone);
     const instants = stored ? [...stored.instants] : reportCalendarInstants(timeZone, row.period, range);
-    const nextId = randomUUID();
+    const nextId = retryRequestId(row.id);
     const retryKey = retryIdempotencyKey(row.id);
     return runImmediateSqlTransaction(this.db, (): RetryReportSynthesisRequestResult => {
       // A request is retried once: the retry's key is a function of the retried request, so the transition below
