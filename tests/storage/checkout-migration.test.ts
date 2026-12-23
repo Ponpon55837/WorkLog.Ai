@@ -29,7 +29,9 @@ function schema67(): DatabaseSync {
   db.exec(`CREATE TABLE schema_migrations (
     version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL
   ); INSERT INTO schema_migrations VALUES (68, 'held back', ''), (69, 'held back too', ''),
-    (70, 'held back also', '')`);
+    (70, 'held back also', ''),
+    -- Migration 71 adds a column to \`sessions\`, which this file does not test.
+    (71, 'session-request-fingerprint', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
@@ -244,10 +246,12 @@ describe("undoing migration 68", () => {
     initializeWorkIntelligenceDatabase(undone, ":memory:");
     seedSessionStampWorld(undone);
     undone.exec("UPDATE sessions SET title = 'Edited', commit_sha = 'abc1234', git_branch = 'main' WHERE id = 's2'");
-    const sessions = rowsOf(undone, "SELECT * FROM sessions ORDER BY id").map(({ checkout, ...row }) => {
-      expect(checkout).toBeNull();
-      return row;
-    });
+    const sessions = rowsOf(undone, "SELECT * FROM sessions ORDER BY id").map(
+      ({ checkout, request_fingerprint: _fingerprint, ...row }) => {
+        expect(checkout).toBeNull();
+        return row;
+      },
+    );
     undoMigrationsAfter(undone, 67);
     const wanted = schemaOf(real);
     const actual = schemaOf(undone);

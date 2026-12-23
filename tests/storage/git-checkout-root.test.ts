@@ -31,7 +31,9 @@ function world69(): DatabaseSync {
   db.exec(DATABASE_SCHEMA);
   db.exec(`CREATE TABLE schema_migrations (
     version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL
-  ); INSERT INTO schema_migrations VALUES (70, 'held back', '')`);
+  ); INSERT INTO schema_migrations VALUES (70, 'held back', ''),
+    -- Migration 71 adds a column to \`sessions\`, which this file does not test.
+    (71, 'session-request-fingerprint', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");

@@ -113,6 +113,14 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "fixture": "c3f3fbbf7ab97528650f65153f4e3c04",
+        "sessions": 5000
+      },
+      "issue": "#706",
+      "reason": "Migration 71 adds sessions.request_fingerprint, local to the database, and a finalize stores it: one more schema_migrations row and one more column. The recall evaluator reads both (its quick_check takes a step per row and column). No answer changed."
     }
   ],
   "getContext (large report source request)": [
@@ -4158,6 +4166,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "rows": 32778,
+        "bytes": 2362948,
+        "vmSteps": 3455180
+      },
+      "issue": "#706",
+      "reason": "Migration 71 adds sessions.request_fingerprint, local to the database, and a finalize stores it: one more schema_migrations row and one more column. The recall evaluator reads both (its quick_check takes a step per row and column). No answer changed."
     }
   ],
   "searchKnowledge (staleness)": [

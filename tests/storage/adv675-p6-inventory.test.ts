@@ -46,7 +46,16 @@ const EXPECTED: Record<string, Record<string, number>> = {
   "agent-review-service.ts": { redactText: 1, redactStored: 1, redactStoredCopy: 1 },
   // re-read (the cleanup), and the copies of a block a write hid (hideSessionCopies: the stretches it was given authorise)
   "database-redaction.ts": { redactStoredColumn: 1, redactStoredDiagramSource: 1 },
-  "diagram-service.ts": { redactText: 2, redactNewDiagramSource: 1 }, // new: void reason, title and source of a new diagram
+  // new: void reason, title and source of a new diagram and of one a rewritten start record replaces
+  "diagram-service.ts": { redactText: 3, redactNewDiagramSource: 2 },
+  // new: the print of a finalize request, its text masked as the write stores it (nothing of it is stored or returned)
+  "finalize-fingerprint.ts": {
+    redactFields: 1,
+    redactNewDiagramSource: 1,
+    redactText: 2,
+    redactCallerName: 1,
+    redactChangedFilesProvenance: 1,
+  },
   "handoff-importer.ts": { redactText: 1 }, // new: the file read, masked before the cut
   "knowledge-candidates.ts": { redactFields: 1 }, // new
   "knowledge-page-service.ts": { redactStored: 1, redactText: 3 }, // Wn: a page version's title, question and sections

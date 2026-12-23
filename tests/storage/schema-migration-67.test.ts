@@ -35,7 +35,9 @@ function schema66(): DatabaseSync {
   -- Migration 69 adds a column to \`work_events\`, which this file does not test either.
   INSERT INTO schema_migrations VALUES (69, 'work-event-origin', 'fixture');
   -- Migration 70 replaces a trigger of 68, which is not made here.
-  INSERT INTO schema_migrations VALUES (70, 'project-git-checkout-root', 'fixture')`);
+  INSERT INTO schema_migrations VALUES (70, 'project-git-checkout-root', 'fixture');
+  -- Migration 71 generates the \`sessions\` guard again from the list of stamps 67 makes, which is not there yet.
+  INSERT INTO schema_migrations VALUES (71, 'session-request-fingerprint', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
@@ -204,8 +206,8 @@ describe("undoing migration 67", () => {
     seedSessionStampWorld(undone);
     undone.exec("UPDATE sessions SET title = 'Edited' WHERE id = 's2'");
     const sessions = rowsOf(undone, "SELECT * FROM sessions ORDER BY id").map(
-      ({ change_seq, checkout: _checkout, ...row }) => {
-        // `checkout` is migration 68's column: the rewind to 66 takes it away too, so the rows are compared without it.
+      ({ change_seq, checkout: _checkout, request_fingerprint: _fingerprint, ...row }) => {
+        // `checkout` and `request_fingerprint` are the columns of 68 and 71: the rewind to 66 takes it away too, so the rows are compared without it.
         expect(change_seq).toBeTypeOf("number");
         return row;
       },

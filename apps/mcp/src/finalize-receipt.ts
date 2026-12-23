@@ -525,7 +525,11 @@ function finalizedReceipt(
   receipt.put("session.voidedAt", instant(session.voided?.at));
 
   const next: NextCode[] = [];
-  if (inProgress) next.push("complete_start_record");
+  // Only a start record sent is one the Agent still has to complete: a completion sent again to a record someone set back
+  // to in progress is answered as it stands.
+  if (inProgress && !input.completedAt && input.verification?.status === "in_progress") {
+    next.push("complete_start_record");
+  }
   if (!session.startedAt && !input.completedAt) next.push("started_at_missing");
   if (result.verificationFollowUp) next.push("verification_missing");
   if (result.changedFilesFollowUp) next.push("changed_files_unconfirmed");
