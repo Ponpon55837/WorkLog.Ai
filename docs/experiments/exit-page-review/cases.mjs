@@ -3,6 +3,7 @@
 // what a property cannot say, over the finished run.
 const agent = "one";
 const HARBOR = ["src/harbor.ts"];
+const ELSE = ["src/else.ts"];
 const labels = (label, count) => Array.from({ length: count }, (_, i) => `${label}.${i}`);
 const section = (heading, text, ...cites) => ({ heading, text, cites });
 
@@ -20,6 +21,10 @@ const firstVersion = [session("s0"), { op: "request", on: "a" }, read(), save(ci
 
 const K1 = "K1 fresh hides nothing";
 const ENDS = "K3 reading and marking ends";
+const CLAIMS = "K2 a claim names only listed Sessions";
+const UNREAD = "K2 unread history is not new data";
+const COUNTED = "K2 irrelevant is only counted";
+const COUNTS = "K2 the counts are right";
 const REPEATS = "K3 nothing marked is given again";
 const STALE = "K4 a stale credential moves nothing";
 const WARNED = "K4 a stale credential is warned about";
@@ -38,6 +43,12 @@ const eachOnce = (expected) => (run) => {
   return wrong.length === 0 || { notOfferedOnce: wrong.length, of: expected.length, first: wrong[0] };
 };
 
+/** What machine a's read number `index` said it did not list. */
+const saidAt = (index, name, expected) => (run) => {
+  const said = run.reads.filter(({ on }) => on === "a")[index]?.counts[name] ?? 0;
+  return said === expected || { said, expected };
+};
+
 const dropped = labels("d", 80);
 const quarters = ["Harbor", "Lantern", "Orchard", "Quay"].map((heading, i) =>
   section(heading, 2, ...dropped.slice(i * 20, i * 20 + 20)),
@@ -48,8 +59,103 @@ export const CASES = [
   {
     name: "80 citations nobody was shown are dropped by a Web edit",
     steps: [...firstVersion, burst("d", 80), web(quarters), web(cited)],
-    about: [K1, ENDS, REPEATS],
+    about: [K1, CLAIMS, ENDS, REPEATS],
+    also: {
+      "none of the 80 is offered": (run) => {
+        const offered = dropped.filter((label) => timesOffered(run, "a").has(label));
+        return offered.length === 0 || { offered: offered.length };
+      },
+      "the page does not say they were read": (run) =>
+        run.statusOf("a").claimed === undefined || { claimed: run.statusOf("a").claimed },
+    },
+  },
+  {
+    name: "80 Sessions already read are cited and dropped by Web edits",
+    steps: [...firstVersion, burst("d", 80), read(), mark(), read(), mark(), web(quarters), web(cited)],
+    about: [K1, CLAIMS, ENDS, REPEATS],
     also: { "each of the 80 is offered once": eachOnce(dropped) },
+  },
+  {
+    name: "Web edits drop a source and put it back while a late Session waits",
+    steps: [
+      ...firstVersion,
+      session("s1", ["src/lantern.ts"]),
+      read(),
+      mark(),
+      session("late", HARBOR, { ago: 60 }),
+      web([section("Harbor", 2, "s1")]),
+      web(cited),
+    ],
+    about: [K1, ENDS, REPEATS],
+    also: { "the late one is offered once": eachOnce(["late"]) },
+  },
+  {
+    name: "a Web edit cites a source that makes a passed Session matter",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      mark(),
+      session("late", ELSE, { ago: 60 }),
+      session("s2", ELSE),
+      web([section("Harbor", 2, "s0", "s2")]),
+    ],
+    about: [K1, ENDS, REPEATS],
+    also: { "the passed one is offered once": eachOnce(["late"]) },
+  },
+  {
+    name: "a citation's files change before a Web edit drops it",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      web([section("Harbor", 2, "s0", "s1")]),
+      { op: "files", on: "a", label: "s1", files: ["src/harbor.ts", "src/lantern.ts"] },
+      web(cited),
+    ],
+    about: [K1, ENDS, REPEATS],
+    also: { "it is offered once": eachOnce(["s1"]) },
+  },
+  {
+    name: "a citation's files change, and a Web edit keeps it before another drops it",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      web([section("Harbor", 2, "s0", "s1")]),
+      { op: "files", on: "a", label: "s1", files: ["src/harbor.ts", "src/lantern.ts"] },
+      web([section("Harbor", 3, "s0", "s1")]),
+      web(cited),
+    ],
+    about: [K1, ENDS, REPEATS],
+    also: { "it is offered once": eachOnce(["s1"]) },
+  },
+  {
+    name: "a citation's files change before new Sessions come, and only Web edits follow",
+    steps: [
+      ...firstVersion,
+      { op: "files", on: "a", label: "s0", files: ["src/harbor.ts", "src/lantern.ts"] },
+      burst("n", 3),
+      web([section("Harbor", 2, "s0")]),
+    ],
+    about: [K1, ENDS],
+    also: {
+      "the author judged the new ones": (run) => {
+        const offered = labels("n", 3).filter((label) => timesOffered(run, "a").has(label));
+        return offered.length === 0 || { offered: offered.length };
+      },
+    },
+  },
+  {
+    name: "a Web edit while a late Session waits",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      mark(),
+      session("late", null, { ago: 60 }),
+      web([section("Harbor", 2, "s0")]),
+    ],
+    about: [K1, ENDS],
+    also: { "the late one is offered once": eachOnce(["late"]) },
   },
   {
     name: "80 citations nobody was shown are dropped by a save without a credential",
@@ -118,18 +224,27 @@ export const CASES = [
       { op: "files", on: "a", label: "old.0", files: ["src/harbor.ts", "src/lantern.ts"] },
       session("s1"),
     ],
-    about: [K1, "K2 a claim names only listed Sessions", "K2 unread history is not new data", ENDS],
+    about: [K1, CLAIMS, UNREAD, COUNTS, ENDS],
     also: {
-      "the page says how many are unread": (run) => {
-        const expected = OLD - run.reads[0].listed.length;
-        const said = run.statusOf("a").counts;
-        return (expected > 0 && said?.unread === expected) || { said: said ?? "no count field", expected };
-      },
-      "unread history is never offered": (run) => {
+      "the read says how many are unread": (run) => saidAt(0, "unreadHistory", OLD - run.reads[0].listed.length)(run),
+      // old.0 has other files since, so it is a new arrival; the rest stay unread.
+      "of the unread history only the changed one is offered": (run) => {
         const offered = [...timesOffered(run, "a").keys()].filter((label) => label.startsWith("old."));
-        return offered.length === 0 || { offered };
+        return (offered.length === 1 && offered[0] === "old.0") || { offered };
       },
     },
+  },
+  {
+    name: "unread history stays unread when a source gains its file",
+    steps: [
+      burst("old", OLD - 1, ["src/old.ts"], 60),
+      session("s0"),
+      { op: "request", on: "a" },
+      read(),
+      save(cited),
+      { op: "files", on: "a", label: "s0", files: ["src/harbor.ts", "src/old.ts"] },
+    ],
+    about: [K1, UNREAD, ENDS],
   },
   ...["bundle", "stream"].map((entry) => ({
     name: `two machines with the same content on different versions import each other (${entry})`,
@@ -186,7 +301,133 @@ export const CASES = [
       { op: "link", on: "a", left: "s2", right: "s0", linked: true },
       { op: "files", on: "a", label: "s0", files: ["src/harbor.ts", "src/three.ts"] },
     ],
-    about: [K1, "K2 irrelevant is only counted", ENDS],
+    about: [K1, COUNTED, ENDS],
+  },
+  {
+    name: "an unrelated late arrival is counted, not listed",
+    steps: [...firstVersion, session("s1"), read(), mark(), session("late", ELSE, { ago: 60 }), read()],
+    about: [K1, COUNTED, COUNTS],
+    also: { "one is counted": saidAt(2, "confirmedUnrelated", 1) },
+  },
+  {
+    name: "a late arrival passed on partial evidence returns when a source gains its file",
+    steps: [
+      ...firstVersion,
+      session("bare", null),
+      read(),
+      save([section("Harbor", 1, "s0", "bare")]),
+      session("late", ELSE, { ago: 60 }),
+      read(),
+      mark(),
+      { op: "files", on: "a", label: "s0", files: [...HARBOR, ...ELSE] },
+    ],
+    about: [K1, COUNTED, COUNTS, ENDS],
+    also: {
+      "it is counted as partial": saidAt(2, "partialEvidence", 1),
+      "the late one is offered once": eachOnce(["late"]),
+    },
+  },
+  {
+    name: "a voided source is no evidence that a late arrival is unrelated",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      save([section("Harbor", 1, "s0", "s1")]),
+      { op: "void", on: "a", label: "s1", voided: true },
+      session("late", ELSE, { ago: 60 }),
+      read(),
+    ],
+    about: [K1, COUNTED, COUNTS, ENDS],
+    also: { "it is counted as partial": saidAt(2, "partialEvidence", 1) },
+  },
+  {
+    name: "a late arrival counted as unrelated returns when the only source is voided",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      mark(),
+      session("late", ELSE, { ago: 60 }),
+      read(),
+      mark(),
+      { op: "void", on: "a", label: "s0", voided: true },
+    ],
+    about: [K1, ENDS, REPEATS],
+    also: { "the late one is offered once": eachOnce(["late"]) },
+  },
+  {
+    name: "a cited source is voided between a read and its mark",
+    steps: [...firstVersion, session("s1"), read(), { op: "void", on: "a", label: "s0", voided: true }, mark()],
+    about: [K1, STALE, WARNED],
+    also: { "the unmarked one is offered again": (run) => timesOffered(run, "a").get("s1") === 2 },
+  },
+  {
+    name: "a save without a credential cites a source that makes a passed Session matter",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      mark(),
+      session("late", ELSE, { ago: 60 }),
+      read(),
+      mark(),
+      session("s2", ELSE),
+      save([section("Harbor", 2, "s0", "s2")], { how: "blind" }),
+    ],
+    about: [K1, ENDS, REPEATS],
+    also: { "the passed one is offered once": eachOnce(["late"]) },
+  },
+  {
+    // The decided limit: nothing offers it again. The model may still offer it.
+    name: "a save with a credential cites a source that makes a passed Session matter",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      mark(),
+      session("late", ELSE, { ago: 60 }),
+      read(),
+      mark(),
+      session("s2", ELSE),
+      read(),
+      save([section("Harbor", 2, "s0", "s2")]),
+    ],
+    about: [K1, ENDS, REPEATS],
+  },
+  {
+    name: "a late Session arrives between a read and a save that cites a source sharing its file",
+    steps: [
+      ...firstVersion,
+      session("s1", ELSE),
+      read(),
+      session("late", ELSE, { ago: 60 }),
+      save([section("Harbor", 2, "s0", "s1")]),
+    ],
+    about: [K1, ENDS, REPEATS],
+    also: { "the late one is offered once": eachOnce(["late"]) },
+  },
+  {
+    name: "more Sessions return than one read lists, with a new one waiting",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      mark(),
+      burst("r", 70, ELSE, 60),
+      read(),
+      mark(),
+      session("s2"),
+      { op: "files", on: "a", label: "s0", files: [...HARBOR, ...ELSE] },
+    ],
+    about: [K1, ENDS, REPEATS],
+    also: { "each of the 70 is offered once": eachOnce(labels("r", 70)) },
+  },
+  {
+    name: "the maintaining Session does not hide one before it",
+    steps: [...firstVersion, session("s1"), session("m", HARBOR, { maintains: true })],
+    about: [K1, CLAIMS, ENDS],
+    also: { "the one before it is offered once": eachOnce(["s1"]) },
   },
   {
     name: "Sessions that finished in the same millisecond arrive after the mark",
@@ -213,6 +454,6 @@ export const CASES = [
   {
     name: "a mark names a Session that was never listed",
     steps: [...firstVersion, session("s1"), mark({ how: "beyond" })],
-    about: [K1, "K2 a claim names only listed Sessions"],
+    about: [K1, CLAIMS],
   },
 ];
