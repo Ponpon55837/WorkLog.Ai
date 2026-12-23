@@ -315,6 +315,16 @@
     }
   },
   "getKnowledgePageContext": {
+    "[].page.readFrom": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's page says where its first read started (`knowledge_page_versions.read_from_*`); a page written before schema 72 has no record of it and answers `unknown`. The base build has no such field.",
+      "digests": {
+        "W": "bce92bd8a56a80bc44edb2053e610ba0ff0846180dc4d7bbe314c273c9708d7c",
+        "S": "bce92bd8a56a80bc44edb2053e610ba0ff0846180dc4d7bbe314c273c9708d7c",
+        "M": "bce92bd8a56a80bc44edb2053e610ba0ff0846180dc4d7bbe314c273c9708d7c"
+      }
+    },
     "[].reviewToken.payload.qd": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
