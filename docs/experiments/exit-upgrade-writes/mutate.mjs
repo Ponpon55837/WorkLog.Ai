@@ -11,6 +11,17 @@ const OUTER =
   'try {\n            db.exec("ROLLBACK");\n        }\n        catch {\n            // Keep the original error.\n        }\n        abandon(afterCommit);';
 const NESTED = 'db.exec("ROLLBACK TO nested_write");';
 
+/** An upgrade that archives the Knowledge `ids` selects, as a migration of the chain rule could do it. */
+const archives = (ids) => [
+  [
+    "schema-migrations.js",
+    PRINT_COLUMN,
+    `${PRINT_COLUMN} db.exec("UPDATE knowledge SET status = 'archived' WHERE status = 'active' AND id IN (${ids})");`,
+  ],
+];
+const REPLACED =
+  "SELECT b.supersedes_id FROM knowledge b JOIN knowledge a ON a.id = b.supersedes_id WHERE b.status = 'active'";
+
 /** name -> [file of packages/storage/dist, the text, what takes its place] */
 const PATCHES = {
   "empty-print-conflicts": [["store.js", VERDICT, 'return "differs";']],
@@ -62,6 +73,27 @@ const PATCHES = {
   ],
   "same-commit-confirms": [
     ["git-facts.js", "return same ? held : {", "return same ? { ...held, checkout: 'main' } : {"],
+  ],
+  "chain-keeps-one-branch": archives(
+    "SELECT a.id FROM knowledge a JOIN knowledge b ON b.supersedes_id = a.supersedes_id AND b.id > a.id",
+  ),
+  "chain-ignores-cycles": archives(`${REPLACED} AND a.project_id = b.project_id`),
+  "chain-ignores-projects": archives(`${REPLACED} AND a.project_id <> b.project_id`),
+  // Not a wrong version: the rule an import applies, applied once to every row that is there.
+  "chain-rule-at-upgrade": [
+    [
+      "schema-migrations.js",
+      PRINT_COLUMN,
+      `${PRINT_COLUMN}
+      const every = db.prepare("SELECT id FROM knowledge").all().map(({ id }) => id);
+      for (const id of supersededKnowledge(db, every))
+        db.prepare("UPDATE knowledge SET status = 'archived' WHERE id = ?").run(id);`,
+    ],
+    [
+      "schema-migrations.js",
+      "export const SCHEMA_MIGRATION_VERSIONS",
+      'import { supersededKnowledge } from "./knowledge-service.js";\nexport const SCHEMA_MIGRATION_VERSIONS',
+    ],
   ],
   "migrations-commit-alone": [
     ["schema-migrations.js", RECORDED, `${RECORDED} db.exec("COMMIT"); db.exec("BEGIN IMMEDIATE");`],
