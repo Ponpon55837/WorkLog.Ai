@@ -8,9 +8,14 @@ import { TABLES } from "./tables.mjs";
 import { ProductWorld } from "./world.mjs";
 
 const table = TABLES[TABLE_NAME];
-if (!table || TABLE_NAME === "metadata_backfill") throw new Error("--table names one of the four tables of this folder.");
-const first = Number(FLAGS.seed ?? 1);
-const count = Number(FLAGS.count ?? (FLAGS.seed ? 1 : 40));
+if (!table || TABLE_NAME === "metadata_backfill")
+  throw new Error("--table names one of the four tables of this folder.");
+// Forty orders keep a run under a minute, and 61 to 100 with 22 (two open candidate requests in one project) reach every
+// property these tables are known to break.
+const range = (from, length) => Array.from({ length }, (_, index) => from + index);
+const seeds = FLAGS.seed
+  ? range(Number(FLAGS.seed), Number(FLAGS.count ?? 1))
+  : [22, ...range(61, Number(FLAGS.count ?? 40))];
 const report = new Report("product-sequences");
 
 function run(seed, steps, only) {
@@ -25,7 +30,7 @@ function run(seed, steps, only) {
 // One pass over the seeds; the first sequence that breaks a property is the one that is shrunk.
 const bad = new Map();
 let steps = 0;
-for (let seed = first; seed < first + count; seed += 1) {
+for (const seed of seeds) {
   at(`seed ${seed}`);
   const sequence = generate(table, { seed, steps: 25 });
   steps += sequence.length;
@@ -39,9 +44,10 @@ for (let seed = first; seed < first + count; seed += 1) {
     bad.set(property, `seed ${seed}, shrunk to ${small.length} steps: ${JSON.stringify(detail)}\n${show(small)}`);
   }
 }
-console.log(`${TABLE_NAME}: ${count} sequences, ${steps} steps`);
+console.log(`${TABLE_NAME}: ${seeds.length} sequences, ${steps} steps`);
 for (const property of PROPERTIES) {
-  if (property === "one-open-per-scope" && !table.oneOpen) report.uncovered(property, "the product has no such contract");
+  if (property === "one-open-per-scope" && !table.oneOpen)
+    report.uncovered(property, "the product has no such contract");
   else if (property === "published-is-completed" && !table.publishes) continue;
   else report.check(property, !bad.has(property), bad.get(property));
 }

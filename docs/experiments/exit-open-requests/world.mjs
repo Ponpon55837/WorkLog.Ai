@@ -19,6 +19,7 @@ export const migrations = await import(
   pathToFileURL(join(PRODUCT_ROOT, "packages/storage/dist/schema-migrations.js")).href
 );
 export const TABLE = "metadata_backfill_requests";
+export const CANDIDATES = "knowledge_candidate_requests";
 
 const scratch = mkdtempSync(join(tmpdir(), "wi-exit-open-requests-"));
 process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
@@ -52,27 +53,31 @@ const COLUMNS = {
   completedAt: "completed_at",
   reason: "failure_reason",
 };
-const SELECT = `SELECT ${Object.entries(COLUMNS)
-  .map(([name, column]) => `${column} AS ${name}`)
-  .join(", ")} FROM ${TABLE} ORDER BY id`;
+/** A candidate request has no key and always a project. */
+const columnsOf = (table) => Object.entries(COLUMNS).filter(([name]) => table === TABLE || name !== "key");
 
-export const rowsIn = (db) =>
+export const rowsIn = (db, table = TABLE) =>
   db
-    .prepare(SELECT)
+    .prepare(
+      `SELECT ${columnsOf(table)
+        .map(([name, column]) => `${column} AS ${name}`)
+        .join(", ")} FROM ${table} ORDER BY id`,
+    )
     .all()
     .map((row) => ({ ...row }));
 
-export function insertRow(db, row, sources = "[]") {
-  const values = Object.keys(COLUMNS).map((name) => row[name] ?? null);
+export function insertRow(db, row, sources = "[]", table = TABLE) {
+  const stored = columnsOf(table).map(([name, column]) => [column, row[name] ?? null]);
+  stored.push(["source_session_ids_json", sources]);
+  if (table === TABLE) stored.push(["scope_type", row.scopeType ?? (row.projectId === null ? "all" : "project")]);
   db.prepare(
-    `INSERT INTO ${TABLE} (${Object.values(COLUMNS).join(", ")}, scope_type, source_session_ids_json)
-     VALUES (${values.map(() => "?").join(", ")}, ?, ?)`,
-  ).run(...values, row.scopeType ?? (row.projectId === null ? "all" : "project"), sources);
+    `INSERT INTO ${table} (${stored.map(([column]) => column).join(", ")}) VALUES (${stored.map(() => "?").join(", ")})`,
+  ).run(...stored.map(([, value]) => value));
 }
 
-/** Makes a database one of an older version for this table: without the partial unique index batch b3 adds. */
-export function withoutOpenIndex(db) {
-  const names = db.prepare(`SELECT name FROM pragma_index_list('${TABLE}') WHERE "unique" = 1 AND partial = 1`).all();
+/** Makes a database one of an older version for `table`: without the partial unique index batch b3 adds. */
+export function withoutOpenIndex(db, table = TABLE) {
+  const names = db.prepare(`SELECT name FROM pragma_index_list('${table}') WHERE "unique" = 1 AND partial = 1`).all();
   for (const { name } of names) db.exec(`DROP INDEX ${name}`);
   return names.length > 0;
 }
@@ -184,6 +189,24 @@ export class ProductMachine {
     this.store.close();
     if (this.#copy) rmSync(this.#copy, { recursive: true, force: true });
   }
+}
+
+/**
+ * Closes `machine` as a database from before the migration that consolidates `table` (after 65, which last touched
+ * these tables), with the rows `seed` writes, so opening its path again runs it. False when the product has no such migration or index yet.
+ */
+export function beforeUpgrade(machine, table, seed) {
+  const step = migrations.SCHEMA_MIGRATION_VERSIONS.findLast(
+    (version) => version > 65 && migrations.schemaMigrationSql(version, machine.db)?.includes(table),
+  );
+  const indexed = withoutOpenIndex(machine.db, table);
+  const found = step !== undefined && indexed;
+  if (found) {
+    machine.db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(step);
+    seed(machine.db);
+  }
+  machine.close();
+  return found;
 }
 
 const built = new Map();

@@ -3,11 +3,9 @@
 // A row is { id, key, projectId, status, requestedAt, startedAt, completedAt, reason }; times are canonical ISO text, so
 // text order is time order. A scope is a projectId; null (all projects) is a scope like any other.
 
-const OPEN = new Set(["pending", "processing"]);
-export const isOpen = (row) => OPEN.has(row.status);
+import { OPEN_STATUSES, scopeOf } from "./merge.mjs";
 
-/** null and a project named "null" must not share a scope. */
-const scopeOf = (row) => JSON.stringify(row.projectId);
+export const isOpen = (row) => OPEN_STATUSES.metadata_backfill.includes(row.status);
 
 export function openByScope(rows) {
   const scopes = new Map();
@@ -29,6 +27,31 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 export function revived(before, after) {
   const now = byId(after);
   return before.filter((row) => !isOpen(row) && now.has(row.id) && isOpen(now.get(row.id))).map((row) => row.id);
+}
+
+/** Completed before a step and not after it (none may be). */
+export function uncompleted(before, after) {
+  const now = byId(after);
+  return before
+    .filter((row) => row.status === "completed" && now.has(row.id) && now.get(row.id).status !== "completed")
+    .map((row) => row.id);
+}
+
+/** Open requests an import wrote (none may be): one that is open after it is the row that was here before it. */
+export function carried(before, after) {
+  const was = byId(before);
+  return after.filter((row) => isOpen(row) && !(was.has(row.id) && same(was.get(row.id), row))).map((row) => row.id);
+}
+
+/** The scopes whose request created last was open before an upgrade and is not the open one after it. */
+export function misplaced(before, after) {
+  const now = openByScope(after);
+  return [...openByScope(before)]
+    .filter(([scope, held]) => {
+      const newest = held.toSorted((a, b) => (`${a.requestedAt} ${a.id}` < `${b.requestedAt} ${b.id}` ? 1 : -1))[0];
+      return !now.get(scope)?.some((row) => row.id === newest.id);
+    })
+    .map(([scope]) => scope);
 }
 
 /** What a step wrote, by id. */

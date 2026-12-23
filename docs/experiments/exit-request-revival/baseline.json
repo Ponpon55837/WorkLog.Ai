@@ -1,14 +1,42 @@
 {
   "product-cases agent_review": {
     "red": [
+      "agent_review, completed there, cancelled here later, newer-wins [bundle]: no completion is lost",
+      "agent_review, completed there, cancelled here later, newer-wins [bundle]: the completed one keeps every column",
+      "agent_review, completed there, cancelled here later, newer-wins [bundle]: the other one is as the strategy says",
+      "agent_review, completed there, cancelled here later, newer-wins [bundle]: what completing wrote arrives",
+      "agent_review, completed there, cancelled here later, newer-wins [stream]: no completion is lost",
+      "agent_review, completed there, cancelled here later, newer-wins [stream]: the completed one keeps every column",
+      "agent_review, completed there, cancelled here later, newer-wins [stream]: the other one is as the strategy says",
+      "agent_review, completed there, cancelled here later, newer-wins [stream]: what completing wrote arrives",
+      "agent_review, completed there, failed here later, newer-wins [bundle]: no completion is lost",
+      "agent_review, completed there, failed here later, newer-wins [bundle]: the completed one keeps every column",
+      "agent_review, completed there, failed here later, newer-wins [bundle]: the other one is as the strategy says",
+      "agent_review, completed there, failed here later, newer-wins [bundle]: what completing wrote arrives",
+      "agent_review, completed there, failed here later, newer-wins [bundle]: no open request is written",
+      "agent_review, completed there, failed here later, newer-wins [stream]: no completion is lost",
+      "agent_review, completed there, failed here later, newer-wins [stream]: the completed one keeps every column",
+      "agent_review, completed there, failed here later, newer-wins [stream]: the other one is as the strategy says",
+      "agent_review, completed there, failed here later, newer-wins [stream]: what completing wrote arrives",
+      "agent_review, completed there, failed here later, newer-wins [stream]: no open request is written",
       "agent_review, cancelled here, read later there [bundle]: stays cancelled",
+      "agent_review, cancelled here, read later there [bundle]: no open request is written",
       "agent_review, cancelled here, read later there [stream]: stays cancelled",
+      "agent_review, cancelled here, read later there [stream]: no open request is written",
       "agent_review, completed here, read later there [bundle]: stays completed",
       "agent_review, completed here, read later there [bundle]: keeps what completing wrote",
+      "agent_review, completed here, read later there [bundle]: no open request is written",
       "agent_review, completed here, read later there [stream]: stays completed",
       "agent_review, completed here, read later there [stream]: keeps what completing wrote",
+      "agent_review, completed here, read later there [stream]: no open request is written",
+      "agent_review, failed on both, read again there [bundle]: the new attempt is not carried",
+      "agent_review, failed on both, read again there [bundle]: no open request is written",
+      "agent_review, failed on both, read again there [stream]: the new attempt is not carried",
+      "agent_review, failed on both, read again there [stream]: no open request is written",
       "agent_review, failed on both, cancelled here, read again there [bundle]: stays cancelled",
+      "agent_review, failed on both, cancelled here, read again there [bundle]: no open request is written",
       "agent_review, failed on both, cancelled here, read again there [stream]: stays cancelled",
+      "agent_review, failed on both, cancelled here, read again there [stream]: no open request is written",
       "agent_review, cancelled here at the time it was read there [bundle]: both agree after a file each way",
       "agent_review, cancelled here at the time it was read there [stream]: both agree after a file each way",
       "agent_review, cancelled here by a clock that is behind [bundle]: both agree after a file each way",
@@ -16,26 +44,65 @@
       "agent_review, completed there and cancelled here at one time [bundle]: both agree after a file each way",
       "agent_review, completed there and cancelled here at one time [stream]: both agree after a file each way",
       "agent_review, cancelled on both at one time, read before at two [bundle]: both agree after a file each way",
-      "agent_review, cancelled on both at one time, read before at two [stream]: both agree after a file each way"
+      "agent_review, cancelled on both at one time, read before at two [stream]: both agree after a file each way",
+      "agent_review, an open request this machine never had [bundle]: merge does not add it",
+      "agent_review, an open request this machine never had [bundle]: newer-wins does not add it",
+      "agent_review, an open request this machine never had [bundle]: no open request is written",
+      "agent_review, an open request this machine never had [stream]: merge does not add it",
+      "agent_review, an open request this machine never had [stream]: newer-wins does not add it",
+      "agent_review, an open request this machine never had [stream]: no open request is written",
+      "agent_review, partly answered there, still open [bundle]: no open request is written",
+      "agent_review, partly answered there, still open [stream]: no open request is written",
+      "agent_review, cancelled there and asked again there [bundle]: no open request is written",
+      "agent_review, cancelled there and asked again there [stream]: no open request is written"
     ],
     "uncovered": [
       "agent_review, timed out here, read later there",
       "agent_review, retried here, read later there",
-      "agent_review, an old file whose review was still awaited"
+      "agent_review, an old file whose review was still awaited",
+      "agent_review, an old file whose review was still awaited, unknown here"
     ]
   },
   "product-cases knowledge_candidate": {
     "red": [
+      "knowledge_candidate, completed there, cancelled here later, newer-wins [bundle]: no completion is lost",
+      "knowledge_candidate, completed there, cancelled here later, newer-wins [bundle]: the completed one keeps every column",
+      "knowledge_candidate, completed there, cancelled here later, newer-wins [bundle]: the other one is as the strategy says",
+      "knowledge_candidate, completed there, cancelled here later, newer-wins [bundle]: what completing wrote arrives",
+      "knowledge_candidate, completed there, cancelled here later, newer-wins [stream]: no completion is lost",
+      "knowledge_candidate, completed there, cancelled here later, newer-wins [stream]: the completed one keeps every column",
+      "knowledge_candidate, completed there, cancelled here later, newer-wins [stream]: the other one is as the strategy says",
+      "knowledge_candidate, completed there, cancelled here later, newer-wins [stream]: what completing wrote arrives",
+      "knowledge_candidate, completed there, failed here later, newer-wins [bundle]: no completion is lost",
+      "knowledge_candidate, completed there, failed here later, newer-wins [bundle]: the completed one keeps every column",
+      "knowledge_candidate, completed there, failed here later, newer-wins [bundle]: the other one is as the strategy says",
+      "knowledge_candidate, completed there, failed here later, newer-wins [bundle]: what completing wrote arrives",
+      "knowledge_candidate, completed there, failed here later, newer-wins [bundle]: no open request is written",
+      "knowledge_candidate, completed there, failed here later, newer-wins [stream]: no completion is lost",
+      "knowledge_candidate, completed there, failed here later, newer-wins [stream]: the completed one keeps every column",
+      "knowledge_candidate, completed there, failed here later, newer-wins [stream]: the other one is as the strategy says",
+      "knowledge_candidate, completed there, failed here later, newer-wins [stream]: what completing wrote arrives",
+      "knowledge_candidate, completed there, failed here later, newer-wins [stream]: no open request is written",
       "knowledge_candidate, cancelled here, read later there [bundle]: stays cancelled",
+      "knowledge_candidate, cancelled here, read later there [bundle]: no open request is written",
       "knowledge_candidate, cancelled here, read later there [stream]: stays cancelled",
+      "knowledge_candidate, cancelled here, read later there [stream]: no open request is written",
       "knowledge_candidate, completed here, read later there [bundle]: stays completed",
       "knowledge_candidate, completed here, read later there [bundle]: keeps what completing wrote",
       "knowledge_candidate, completed here, read later there [bundle]: takes no second submission",
+      "knowledge_candidate, completed here, read later there [bundle]: no open request is written",
       "knowledge_candidate, completed here, read later there [stream]: stays completed",
       "knowledge_candidate, completed here, read later there [stream]: keeps what completing wrote",
       "knowledge_candidate, completed here, read later there [stream]: takes no second submission",
+      "knowledge_candidate, completed here, read later there [stream]: no open request is written",
+      "knowledge_candidate, failed on both, read again there [bundle]: the new attempt is not carried",
+      "knowledge_candidate, failed on both, read again there [bundle]: no open request is written",
+      "knowledge_candidate, failed on both, read again there [stream]: the new attempt is not carried",
+      "knowledge_candidate, failed on both, read again there [stream]: no open request is written",
       "knowledge_candidate, failed on both, cancelled here, read again there [bundle]: stays cancelled",
+      "knowledge_candidate, failed on both, cancelled here, read again there [bundle]: no open request is written",
       "knowledge_candidate, failed on both, cancelled here, read again there [stream]: stays cancelled",
+      "knowledge_candidate, failed on both, cancelled here, read again there [stream]: no open request is written",
       "knowledge_candidate, cancelled here at the time it was read there [bundle]: both agree after a file each way",
       "knowledge_candidate, cancelled here at the time it was read there [stream]: both agree after a file each way",
       "knowledge_candidate, cancelled here by a clock that is behind [bundle]: both agree after a file each way",
@@ -44,47 +111,94 @@
       "knowledge_candidate, completed there and cancelled here at one time [stream]: both agree after a file each way",
       "knowledge_candidate, cancelled on both at one time, read before at two [bundle]: both agree after a file each way",
       "knowledge_candidate, cancelled on both at one time, read before at two [stream]: both agree after a file each way",
+      "knowledge_candidate, an open request this machine never had [bundle]: merge does not add it",
+      "knowledge_candidate, an open request this machine never had [bundle]: newer-wins does not add it",
+      "knowledge_candidate, an open request this machine never had [bundle]: no open request is written",
+      "knowledge_candidate, an open request this machine never had [stream]: merge does not add it",
+      "knowledge_candidate, an open request this machine never had [stream]: newer-wins does not add it",
+      "knowledge_candidate, an open request this machine never had [stream]: no open request is written",
       "knowledge_candidate, each machine asked on its own [bundle]: one open per project",
-      "knowledge_candidate, each machine asked on its own [stream]: one open per project"
+      "knowledge_candidate, each machine asked on its own [bundle]: no open request is written",
+      "knowledge_candidate, each machine asked on its own [stream]: one open per project",
+      "knowledge_candidate, each machine asked on its own [stream]: no open request is written",
+      "knowledge_candidate, cancelled there and asked again there [bundle]: no open request is written",
+      "knowledge_candidate, cancelled there and asked again there [stream]: no open request is written"
     ],
     "uncovered": [
       "knowledge_candidate, timed out here, read later there",
       "knowledge_candidate, retried here, read later there",
-      "knowledge_candidate, an old file whose review was still awaited"
+      "knowledge_candidate, partly answered there, still open",
+      "knowledge_candidate, an old file whose review was still awaited",
+      "knowledge_candidate, an old file whose review was still awaited, unknown here"
     ]
   },
   "product-cases outstanding_cleanup": {
     "red": [
+      "outstanding_cleanup, completed there, cancelled here later, newer-wins [bundle]: no completion is lost",
+      "outstanding_cleanup, completed there, cancelled here later, newer-wins [bundle]: the completed one keeps every column",
+      "outstanding_cleanup, completed there, cancelled here later, newer-wins [bundle]: the other one is as the strategy says",
+      "outstanding_cleanup, completed there, cancelled here later, newer-wins [stream]: no completion is lost",
+      "outstanding_cleanup, completed there, cancelled here later, newer-wins [stream]: the completed one keeps every column",
+      "outstanding_cleanup, completed there, cancelled here later, newer-wins [stream]: the other one is as the strategy says",
       "outstanding_cleanup, cancelled here by a clock that is behind [bundle]: both agree after a file each way",
       "outstanding_cleanup, cancelled here by a clock that is behind [stream]: both agree after a file each way",
       "outstanding_cleanup, completed there and cancelled here at one time [bundle]: both agree after a file each way",
       "outstanding_cleanup, completed there and cancelled here at one time [stream]: both agree after a file each way",
-      "outstanding_cleanup, an old file whose review was still awaited [bundle]: is closed, as the upgrade closes it",
-      "outstanding_cleanup, an old file whose review was still awaited [stream]: is closed, as the upgrade closes it"
+      "outstanding_cleanup, an open request this machine never had [bundle]: merge does not add it",
+      "outstanding_cleanup, an open request this machine never had [bundle]: newer-wins does not add it",
+      "outstanding_cleanup, an open request this machine never had [bundle]: no open request is written",
+      "outstanding_cleanup, an open request this machine never had [stream]: merge does not add it",
+      "outstanding_cleanup, an open request this machine never had [stream]: newer-wins does not add it",
+      "outstanding_cleanup, an open request this machine never had [stream]: no open request is written",
+      "outstanding_cleanup, cancelled there and asked again there [bundle]: no open request is written",
+      "outstanding_cleanup, cancelled there and asked again there [stream]: no open request is written",
+      "outstanding_cleanup, an old file whose review was still awaited, unknown here [bundle]: it is open, so it is not added",
+      "outstanding_cleanup, an old file whose review was still awaited, unknown here [stream]: it is open, so it is not added"
     ],
     "uncovered": [
+      "outstanding_cleanup, completed there, failed here later, merge",
+      "outstanding_cleanup, completed there, failed here later, newer-wins",
       "outstanding_cleanup, timed out here, read later there",
       "outstanding_cleanup, retried here, read later there",
       "outstanding_cleanup, failed on both, read again there",
       "outstanding_cleanup, failed on both, cancelled here, read again there",
       "outstanding_cleanup, cancelled here at the time it was read there",
-      "outstanding_cleanup, cancelled on both at one time, read before at two"
+      "outstanding_cleanup, cancelled on both at one time, read before at two",
+      "outstanding_cleanup, partly answered there, still open"
     ]
   },
   "product-cases report_synthesis": {
     "red": [
+      "report_synthesis, completed there, cancelled here later, merge [bundle]: the preview counts what is written",
+      "report_synthesis, completed there, cancelled here later, merge [stream]: the preview counts what is written",
+      "report_synthesis, completed there, failed here later, merge [bundle]: the preview counts what is written",
+      "report_synthesis, completed there, failed here later, merge [stream]: the preview counts what is written",
       "report_synthesis, cancelled here, read later there [bundle]: stays cancelled",
+      "report_synthesis, cancelled here, read later there [bundle]: no open request is written",
       "report_synthesis, cancelled here, read later there [stream]: stays cancelled",
+      "report_synthesis, cancelled here, read later there [stream]: no open request is written",
       "report_synthesis, timed out here, read later there [bundle]: stays failed",
+      "report_synthesis, timed out here, read later there [bundle]: no open request is written",
       "report_synthesis, timed out here, read later there [stream]: stays failed",
+      "report_synthesis, timed out here, read later there [stream]: no open request is written",
       "report_synthesis, retried here, read later there [bundle]: the replaced one stays closed",
       "report_synthesis, retried here, read later there [bundle]: only the retry is open",
+      "report_synthesis, retried here, read later there [bundle]: no open request is written",
       "report_synthesis, retried here, read later there [stream]: the replaced one stays closed",
       "report_synthesis, retried here, read later there [stream]: only the retry is open",
+      "report_synthesis, retried here, read later there [stream]: no open request is written",
       "report_synthesis, cancelled here at the time it was read there [bundle]: both agree after a file each way",
       "report_synthesis, cancelled here at the time it was read there [stream]: both agree after a file each way",
       "report_synthesis, cancelled on both at one time, read before at two [bundle]: both agree after a file each way",
       "report_synthesis, cancelled on both at one time, read before at two [stream]: both agree after a file each way",
+      "report_synthesis, an open request this machine never had [bundle]: merge does not add it",
+      "report_synthesis, an open request this machine never had [bundle]: newer-wins does not add it",
+      "report_synthesis, an open request this machine never had [bundle]: no open request is written",
+      "report_synthesis, an open request this machine never had [stream]: merge does not add it",
+      "report_synthesis, an open request this machine never had [stream]: newer-wins does not add it",
+      "report_synthesis, an open request this machine never had [stream]: no open request is written",
+      "report_synthesis, cancelled there and asked again there [bundle]: no open request is written",
+      "report_synthesis, cancelled there and asked again there [stream]: no open request is written",
       "report_synthesis, completed there, open here, merged [bundle]: both agree after a file each way",
       "report_synthesis, completed there, open here, merged [bundle]: the preview counts what is written",
       "report_synthesis, completed there, open here, merged [stream]: both agree after a file each way",
@@ -93,16 +207,19 @@
     "uncovered": [
       "report_synthesis, failed on both, read again there",
       "report_synthesis, failed on both, cancelled here, read again there",
+      "report_synthesis, partly answered there, still open",
       "report_synthesis, each machine asked on its own",
-      "report_synthesis, an old file whose review was still awaited"
+      "report_synthesis, an old file whose review was still awaited",
+      "report_synthesis, an old file whose review was still awaited, unknown here"
     ]
   },
   "product-sequences agent_review": {
     "red": [
       "closed-stays-closed",
       "closed-content-kept",
-      "settles-closed",
-      "settles-open"
+      "completed-stays-completed",
+      "no-open-one-carried",
+      "settles-closed"
     ],
     "uncovered": []
   },
@@ -110,26 +227,36 @@
     "red": [
       "closed-stays-closed",
       "closed-content-kept",
+      "completed-stays-completed",
+      "no-open-one-carried",
       "one-open-per-scope",
-      "settles-closed",
-      "settles-open"
+      "settles-closed"
     ],
     "uncovered": []
   },
   "product-sequences outstanding_cleanup": {
-    "red": [],
+    "red": [
+      "completed-stays-completed",
+      "no-open-one-carried"
+    ],
     "uncovered": []
   },
   "product-sequences report_synthesis": {
     "red": [
       "closed-stays-closed",
       "closed-content-kept",
+      "no-open-one-carried",
       "preview-equals-writes",
-      "settles-closed",
-      "settles-open"
+      "settles-closed"
     ],
     "uncovered": [
       "one-open-per-scope"
+    ]
+  },
+  "upgrade": {
+    "red": [],
+    "uncovered": [
+      "the product's migration"
     ]
   }
 }
