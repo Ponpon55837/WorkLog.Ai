@@ -286,6 +286,73 @@ for (const locale of ["zh-TW", "en-US"] as const) {
   }
 }
 
+for (const locale of ["zh-TW", "en-US"] as const) {
+  for (const width of [960, 375]) {
+    test(`the actions of a snoozed reminder stay inside the box ${locale} ${width} @cross-browser`, async ({
+      page,
+      request,
+    }) => {
+      await page.addInitScript((value: string) => localStorage.setItem("work-intelligence:locale", value), locale);
+      await page.setViewportSize({ width, height: 900 });
+      const source = (await (
+        await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision`)
+      ).json()) as AttentionList;
+      await page.route("**/api/attention?*view=suppressed*", async (route) => {
+        const preference = { ...source.items[0]!.preference, state: "snoozed", snoozedUntil: "2026-11-30T22:48:00Z" };
+        const items = [{ ...source.items[0]!, preference }];
+        await route.fulfill({ json: { ...source, total: 1, items, pageInfo: { ...source.pageInfo, total: 1 } } });
+      });
+      await page.goto(
+        `/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionView=suppressed`,
+      );
+      const box = page.getByTestId("attention-box");
+      const restore = box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true });
+      const open = box.getByRole("link", { name: textIn(locale, "attention.openSource"), exact: true });
+      const note = box.locator(".attention-row__note");
+      await expect(restore).toBeVisible();
+
+      // The width of the date depends on the machine's fonts, so longer texts stand in for wider ones.
+      for (const repeat of [1, 3, 12]) {
+        await note.evaluate(
+          (element, times) => (element.textContent = `${element.textContent} `.repeat(times)),
+          repeat,
+        );
+        const bounds = (await box.boundingBox())!;
+        for (const action of [note, restore, open]) {
+          const own = (await action.boundingBox())!;
+          expect(own.x).toBeGreaterThanOrEqual(bounds.x);
+          expect(own.x + own.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+        }
+        await restore.click({ trial: true });
+        await open.click({ trial: true });
+      }
+    });
+  }
+}
+
+test("the actions of a project group stay inside the box beside any label en-US 375 @cross-browser", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("work-intelligence:locale", "en-US"));
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto(`/dashboard?attentionProject=${fixture.projectId}`);
+  const box = page.getByTestId("attention-box");
+  const expand = box.getByRole("button", { name: textIn("en-US", "attention.expandGroup", { count: 3 }) });
+  await expect(expand).toBeVisible();
+  const row = box.locator(".attention__group-row").first();
+  const open = row.getByRole("link", { name: textIn("en-US", "attention.openSource"), exact: true });
+  const label = row.locator(".ui-label");
+  await label.evaluate((element) => (element.textContent = `${element.textContent} `.repeat(2)));
+
+  const bounds = (await box.boundingBox())!;
+  for (const action of [expand, open]) {
+    const own = (await action.boundingBox())!;
+    expect(own.x).toBeGreaterThanOrEqual(bounds.x);
+    expect(own.x + own.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    await action.click({ trial: true });
+  }
+});
+
 test("stale reminder save keeps the row and exposes refresh @cross-browser", async ({ page }) => {
   await page.route("**/api/attention/preferences", (route) =>
     route.fulfill({ status: 409, json: { code: "conflict", error: "Source changed. Refresh before saving." } }),

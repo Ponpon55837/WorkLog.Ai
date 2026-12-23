@@ -65,7 +65,13 @@ const to = computed(() => attentionRoute(props.item));
 </script>
 
 <template>
-  <UiBoxRow tag="li" :class="['attention-row', { 'attention-row--nested': nested }]" :title="title" :meta="meta">
+  <UiBoxRow
+    tag="li"
+    wrap-trailing
+    :class="['attention-row', { 'attention-row--nested': nested }]"
+    :title="title"
+    :meta="meta"
+  >
     <template #trailing>
       <UiLabel :tone="reasonTone">{{ reasonLabel }}</UiLabel>
       <span v-if="item.preference?.snoozedUntil" class="attention-row__note">{{
@@ -127,16 +133,8 @@ const to = computed(() => attentionRoute(props.item));
 }
 
 @media (max-width: 639px) {
-  .attention-row {
-    flex-wrap: wrap;
-  }
-
   .attention-row :deep(.ui-box-row__main) {
     flex-basis: 100%;
-  }
-
-  .attention-row :deep(.ui-box-row__trailing) {
-    margin-left: auto;
   }
 }
 </style>

@@ -324,6 +324,7 @@ defineExpose({ reveal });
         <li v-else class="attention__group" data-testid="attention-group">
           <UiBoxRow
             tag="div"
+            wrap-trailing
             class="attention__group-row"
             :title="groupTitle(entry.group)"
             :meta="groupMeta(entry.group)"
@@ -441,16 +442,8 @@ defineExpose({ reveal });
 }
 
 @media (max-width: 639px) {
-  .attention__group-row {
-    flex-wrap: wrap;
-  }
-
   .attention__group-row :deep(.ui-box-row__main) {
     flex-basis: 100%;
-  }
-
-  .attention__group-row :deep(.ui-box-row__trailing) {
-    margin-left: auto;
   }
 }
 </style>
