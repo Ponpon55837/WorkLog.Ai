@@ -284,6 +284,52 @@ describe("Agent review context", () => {
     expect(JSON.stringify(context).length).toBeLessThanOrEqual(24_000);
   });
 
+  it("gives the start of the summary for a Session that stores no outcome and no decision, and never splits an emoji", () => {
+    const fixture = setup();
+    const { sessionId } = finalize(fixture, "a", []);
+    proposeCandidate(fixture, sessionId, "Candidate title");
+    openReview(fixture);
+    const store = (sections: object, summary: string, title = "Session a") =>
+      fixture.db
+        .prepare("UPDATE sessions SET work_summary_json = ?, summary = ?, title = ? WHERE id = ?")
+        .run(JSON.stringify(sections), summary, title, sessionId);
+    const read = () => {
+      const [context] = contextPages(fixture, { projectRoot: fixture.root });
+      return { session: context!.sessions[0]!, truncated: context!.truncated };
+    };
+    const empty = { outcomes: [], otherDecisions: [] };
+    for (const sections of [{ scope: ["Scope."] }, { verification: ["Checked."] }, { nextSteps: ["Next."] }, {}]) {
+      store(sections, "All in here.");
+      const { session, truncated } = read();
+      expect(session).toEqual({
+        ...empty,
+        id: sessionId,
+        title: "Session a",
+        completedAt: BASE_TIME,
+        summary: "All in here.",
+      });
+      expect(truncated).toBe(false);
+    }
+    store({ scope: ["Scope."] }, `${"s".repeat(238)}😀😀`, `${"t".repeat(159)}😀`);
+    expect(read()).toMatchObject({
+      session: {
+        ...empty,
+        title: `${"t".repeat(159)}…`,
+        titleTruncated: true,
+        summary: `${"s".repeat(238)}…`,
+        summaryTruncated: true,
+      },
+      truncated: true,
+    });
+    // A cut summary is enough for the page to say that something was cut.
+    store({}, "s".repeat(241));
+    expect(read()).toMatchObject({ session: { summaryTruncated: true }, truncated: true });
+    for (const sections of [{ outcomes: ["Kept."] }, { decisions: ["Kept."] }]) {
+      store(sections, "Not needed.");
+      expect(read().session).not.toHaveProperty("summary");
+    }
+  });
+
   it("lists each source Session once for the items of a page, with the decisions not shown as items", () => {
     const fixture = setup();
     const first = finalize(fixture, "a", ["Decision one", "Decision two"]);
