@@ -1,20 +1,48 @@
 import type { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { compactChangeStatusFollowUp } from "./change-status-follow-up.js";
+import { ID_RULE } from "./agent-form.js";
 import { IN_PROGRESS_HINT } from "./finalize-receipt.js";
+import {
+  NOT_FOUND,
+  REDACTIONS,
+  SERVER,
+  SESSION,
+  SKIPPED,
+  answerBounds,
+  notFoundReceipt,
+  putRedactions,
+  putServer,
+  putSession,
+  skippedReceipt,
+  type ReceiptSurroundings,
+} from "./receipt-blocks.js";
+import { BOOL, COUNT, Receipt, TRUE, count, oneOf, type Shape } from "./receipt-shape.js";
 
 type MetadataResult = ReturnType<WorkIntelligenceStore["updateSessionMetadata"]>;
 type SummaryResult = ReturnType<WorkIntelligenceStore["updateSessionSummary"]>;
 type TitleResult = ReturnType<WorkIntelligenceStore["updateSessionTitle"]>;
 type WorkSummaryResult = ReturnType<WorkIntelligenceStore["updateSessionWorkSummary"]>;
+type VoidResult = ReturnType<WorkIntelligenceStore["setSessionVoid"]>;
+type LinkResult = ReturnType<WorkIntelligenceStore["linkSessions"]>;
 type WorkSessionRecord = Extract<MetadataResult, { outcome: "updated" }>["session"];
 type WorkSummarySections = NonNullable<WorkSessionRecord["workSummary"]>;
 type WorkSummarySectionName = keyof WorkSummarySections;
+
+/** What `work_link_sessions` wrote, with the Session as it reads right after the write. */
+export type LinkedSessionResult =
+  | (Extract<LinkResult, { outcome: "session_link_updated" }> & { session: WorkSessionRecord | undefined })
+  | Exclude<LinkResult, { outcome: "session_link_updated" }>;
 
 type SubmittedSection = ReadonlyArray<string | { text: string }>;
 
 interface MetadataReceiptRequest {
   changedFiles?: readonly string[];
   changedFileChanges?: readonly unknown[];
+}
+
+interface LinkRequest {
+  sessionId: string;
+  relatedSessionId: string;
 }
 
 interface SummaryReceiptRequest {
@@ -151,3 +179,91 @@ export function toSessionWorkSummaryReceipt(input: WorkSummaryReceiptRequest, re
     ...redactionsIfAny(result),
   };
 }
+
+const VOID_SHAPES = {
+  session_void_updated: {
+    outcome: oneOf("session_void_updated"),
+    duplicate: BOOL,
+    session: SESSION,
+    redactions: REDACTIONS,
+    server: SERVER,
+  },
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<VoidResult["outcome"], Shape>;
+
+/** The Session's void state now (`session.voidedAt`); the reason and the record are read with work_get_session. */
+export function toSessionVoidReceipt(result: VoidResult, around: ReceiptSurroundings): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  const receipt = new Receipt(VOID_SHAPES.session_void_updated);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  putSession(receipt, result.session);
+  putRedactions(receipt, result.redactions);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const LINK_SHAPES = {
+  session_link_updated: {
+    outcome: oneOf("session_link_updated"),
+    duplicate: BOOL,
+    session: SESSION,
+    links: COUNT,
+    linksPartial: TRUE,
+    server: SERVER,
+  },
+  invalid_link: {
+    outcome: oneOf("invalid_link"),
+    code: oneOf("same_session", "related_not_found", "related_not_tracked"),
+    idRule: oneOf(ID_RULE),
+    server: SERVER,
+  },
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<LinkResult["outcome"], Shape>;
+
+/** The store names the cause of a refused link in a sentence only; the tests hold this to the sentences it writes. */
+function invalidLinkCode(input: LinkRequest, reason: string) {
+  if (input.sessionId === input.relatedSessionId) return "same_session";
+  return reason.includes("not tracked") ? "related_not_tracked" : "related_not_found";
+}
+
+/** The Session and how many links it has; the links themselves are read with work_get_session. */
+export function toSessionLinkReceipt(
+  input: LinkRequest,
+  result: LinkedSessionResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "invalid_link") {
+    const receipt = new Receipt(LINK_SHAPES.invalid_link);
+    const code = invalidLinkCode(input, result.reason);
+    receipt.put("outcome", result.outcome);
+    receipt.put("code", code);
+    if (code === "related_not_found") receipt.put("idRule", ID_RULE);
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  const receipt = new Receipt(LINK_SHAPES.session_link_updated);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  if (result.session) putSession(receipt, result.session);
+  // The store reads one page of links; a Session with more has at least this many.
+  receipt.put("links", count(result.links.items.length));
+  if (result.links.completeness.state !== "complete") receipt.put("linksPartial", true);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+/**
+ * The widest answer of each outcome in either channel: the largest is within AGENT_ANSWER_CHARACTERS.
+ *
+ * @internal test-only
+ */
+export const SESSION_RECEIPT_BOUNDS = {
+  work_void_session: answerBounds(VOID_SHAPES),
+  work_link_sessions: answerBounds(LINK_SHAPES),
+};

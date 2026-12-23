@@ -14,6 +14,8 @@ import { clipToJsonWidth } from "@work-intelligence/core";
 export type Leaf = { readonly width: number; readonly codes?: readonly string[] };
 export type Shape = { readonly [key: string]: Leaf | Shape };
 
+type Groups<Element> = Readonly<Record<string, readonly Element[]>>;
+
 /** Every path of a shape that ends in a leaf, as `put` takes it: a closed union, so a misspelled key does not compile. */
 export type PathOf<S> = {
   [K in keyof S & string]: S[K] extends Leaf ? K : `${K}.${PathOf<S[K]>}`;
@@ -33,7 +35,7 @@ export function boundOf(node: Leaf | Shape): number {
 }
 
 /** What a stored or imported code this version does not know reads as. */
-const UNKNOWN_CODE = "other";
+export const UNKNOWN_CODE = "other";
 
 /** One of a closed set of literals, or the one code for any other value. */
 export const oneOf = (...values: readonly string[]): Leaf => ({
@@ -45,9 +47,41 @@ export const subsetOf = (...values: readonly string[]): Leaf => ({
   width: 2 + values.reduce((sum, value) => sum + value.length + 2, 0) + Math.max(0, values.length - 1),
 });
 
+/**
+ * An object from codes to elements (positions in a list the request sent), where each element is under one code: at
+ * most `max` elements in all, each at most `element` wide. `codes` names every key the answer may use; when the codes
+ * come from data it includes `UNKNOWN_CODE`. `groupBy` makes the value.
+ *
+ *   2 + Σ over codes c of (|c| + 5) + (k − 1) + max · (b(element) + 1)
+ *
+ * @internal test-only
+ */
+export const groupsOf = (codes: readonly string[], element: Leaf | Shape, max: number): Leaf => ({
+  width:
+    2 +
+    codes.reduce((sum, code) => sum + code.length + 5, 0) +
+    Math.max(0, codes.length - 1) +
+    max * (boundOf(element) + 1),
+  codes,
+});
+
 /** The one way a code from data enters an answer: itself when the leaf knows it, else the fixed unknown code. */
 export function codeOf(leaf: Leaf, value: string): string {
   return leaf.codes === undefined || leaf.codes.includes(value) ? value : UNKNOWN_CODE;
+}
+
+/**
+ * The value of a `groupsOf` leaf: each element under its code, in the order given; undefined when there is none. O(n).
+ *
+ * @internal test-only
+ */
+export function groupBy<Element extends string | number>(
+  leaf: Leaf,
+  entries: Iterable<readonly [code: string, element: Element]>,
+): Groups<Element> | undefined {
+  const groups: Record<string, Element[]> = {};
+  for (const [code, element] of entries) (groups[codeOf(leaf, code)] ??= []).push(element);
+  return Object.keys(groups).length > 0 ? groups : undefined;
 }
 
 /** The widest count an answer writes; a larger one reads as this (no stored list reaches it). */
@@ -90,7 +124,10 @@ export class Receipt<S extends Shape> {
    * any value (a receipt is built after the write is committed and must not fail). A path the shape does not name does
    * not compile.
    */
-  put(path: PathOf<S>, value: string | number | boolean | readonly string[] | undefined): void {
+  put(
+    path: PathOf<S>,
+    value: string | number | boolean | readonly string[] | Groups<string | number> | undefined,
+  ): void {
     if (value === undefined) return;
     const keys = path.split(".");
     const last = keys.pop()!;
