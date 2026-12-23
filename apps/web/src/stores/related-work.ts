@@ -1,8 +1,8 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
-import { useQuery } from "@pinia/colada";
 import type { RelatedWorkResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { queryKeys } from "./query-keys";
 
 export const useRelatedWorkStore = defineStore("related-work", () => {

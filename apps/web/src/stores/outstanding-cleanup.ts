@@ -1,5 +1,5 @@
 import { computed, ref } from "vue";
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import type {
   CreateOutstandingCleanupRequestInput,
@@ -9,6 +9,7 @@ import type {
   PageInfo,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { ApiError } from "../api/client";
 import { errorMessage } from "../utils/format";
 import { pageSizeToQuery, type ListPageSize } from "../utils/labels";

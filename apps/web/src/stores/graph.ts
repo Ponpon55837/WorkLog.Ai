@@ -1,9 +1,9 @@
 import { computed, nextTick, ref, watch } from "vue";
-import { useQuery } from "@pinia/colada";
 import { defineStore } from "pinia";
 import type { GraphNode, GraphPathResult, GraphQuery, GraphQueryResult, GraphResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useToast } from "../composables/useToast";
+import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";

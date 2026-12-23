@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import type {
@@ -14,6 +14,7 @@ import { ApiError } from "../api/client";
 import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
+import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { totalCount } from "../utils/project-data-import";
 import { queryKeys } from "./query-keys";

@@ -6,7 +6,11 @@ export const queryKeys = {
   app: {
     health: ["app", "health"] as const,
   },
-  attention: { list: ["attention", "list"] as const },
+  attention: {
+    list: ["attention", "list"] as const,
+    /** The sidebar count's own entry under the list prefix: one entry keeps one `enabled`, so no two queries share a key. */
+    overview: ["attention", "list", "overview"] as const,
+  },
   dashboard: {
     summary: ["dashboard"] as const,
     overview: ["dashboard", "overview"] as const,
@@ -33,6 +37,7 @@ export const queryKeys = {
     candidates: ["knowledge", "candidates"] as const,
     candidatesPendingTotal: ["knowledge", "candidates", "pending-total"] as const,
     pages: ["knowledge", "pages"] as const,
+    pagesCycle: ["knowledge", "pages", "cycle"] as const,
     pageVersions: ["knowledge", "page-versions"] as const,
     /** One version by ID: version rows are never rewritten, so nothing invalidates it. */
     pageVersion: ["knowledge", "page-version"] as const,
@@ -89,5 +94,6 @@ export const queryKeys = {
     reports: reportsViewKey,
     sessions: ["view", "sessions"] as const,
     systemStatus: ["view", "system-status"] as const,
+    desktopLanguage: ["view", "system-status", "desktop-language"] as const,
   },
 };

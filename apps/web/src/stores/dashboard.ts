@@ -1,8 +1,8 @@
-import { useQuery } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { AttentionResult, KnowledgePageListResult, TimelineResult, WorkReport } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { countKnowledgeEvents, countRevisedPages } from "../utils/dashboard-cycle";
 import { queryKeys } from "./query-keys";
 
@@ -18,7 +18,7 @@ export const useDashboardStore = defineStore("dashboard", () => {
     },
   });
   const attentionQuery = useQuery<AttentionResult>({
-    key: [...queryKeys.attention.list, { projectId: "", kind: "", page: 1, pageSize: 10 }],
+    key: queryKeys.attention.overview,
     enabled: overviewEnabled,
     query: ({ signal }) => useApi().client.getAttention({ page: 1, pageSize: 10 }, signal),
   });
@@ -33,9 +33,9 @@ export const useDashboardStore = defineStore("dashboard", () => {
     // Only the totals are read; one stream row is the smallest page.
     query: ({ signal }) => useApi().client.getTimeline({ ...weekRange.value!, limit: 1 }, signal),
   });
-  // Shares the Knowledge page list's cache entry, so a Knowledge page change refreshes the count too.
+  // Under the Knowledge page list's prefix, so a Knowledge page change refreshes the count too.
   const pagesQuery = useQuery<KnowledgePageListResult>({
-    key: () => [...queryKeys.knowledge.pages, ""],
+    key: queryKeys.knowledge.pagesCycle,
     enabled: cycleEnabled,
     query: ({ signal }) => useApi().client.listKnowledgePages(undefined, signal),
   });

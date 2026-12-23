@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
@@ -25,6 +25,7 @@ import type { ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { useCursorPages } from "../composables/useCursorPages";
 import { useToast } from "../composables/useToast";
+import { useQuery } from "../composables/useStoreQuery";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 

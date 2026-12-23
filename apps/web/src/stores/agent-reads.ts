@@ -1,8 +1,8 @@
 import { computed, ref, watch } from "vue";
-import { useQuery } from "@pinia/colada";
 import { defineStore, storeToRefs } from "pinia";
 import type { AgentReadAuditPage, AgentReadReferences, AgentReadStats } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import type { ListPageSize } from "../utils/labels";
 import { queryKeys } from "./query-keys";

@@ -48,13 +48,13 @@ describe("attention view state", () => {
     await Promise.resolve();
     expect(harness.calls.length).toBe(count);
   });
-  it("shares the unfiltered shell read and never claims complete coverage after an error", async () => {
+  it("reads the shell count through its own entry and never claims complete coverage after an error", async () => {
     const dashboard = useDashboardStore();
     await dashboard.loadDashboardData();
     const store = useAttentionStore();
     store.setActive(true);
     await vi.waitFor(() => expect(store.loaded).toBe(true));
-    expect(harness.count("/api/attention")).toBe(1);
+    expect(harness.count("/api/attention")).toBe(2);
     harness.setResponder(() => jsonResponse({ code: "service_unavailable" }, 503));
     await store.reload();
     expect(store.error).toBeTruthy();

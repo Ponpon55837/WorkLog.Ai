@@ -1,8 +1,8 @@
-import { useQuery } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { HotspotGroup, HotspotQuery, HotspotResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage, toDateInputValue } from "../utils/format";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";

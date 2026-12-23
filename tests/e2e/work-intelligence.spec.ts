@@ -2224,7 +2224,7 @@ test.describe("Work Intelligence browser regression", () => {
   });
 
   test("shows stale MCP connections and refreshes them from the system status API", async ({ page }) => {
-    let statusRequests = 0;
+    let current = 0;
     const mcpStatuses = [
       {
         restartRequired: true,
@@ -2271,12 +2271,11 @@ test.describe("Work Intelligence browser regression", () => {
     await page.route("**/api/system/status", async (route) => {
       const response = await route.fetch();
       const status = (await response.json()) as { mcp: Record<string, unknown> };
-      statusRequests += 1;
       await route.fulfill({
         response,
         json: {
           ...status,
-          mcp: mcpStatuses[Math.min(statusRequests - 1, mcpStatuses.length - 1)],
+          mcp: mcpStatuses[current],
         },
       });
     });
@@ -2289,6 +2288,7 @@ test.describe("Work Intelligence browser regression", () => {
         .getByText("磁碟上的 Work Intelligence MCP 建置已更新，請重新連線 MCP。", { exact: true }),
     ).toBeVisible();
 
+    current += 1;
     await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.updateAvailable"));
     await expect(page.getByText(tt("systemStatus.mcpNeedsToReconnect"))).toHaveCount(0);
@@ -2307,17 +2307,19 @@ test.describe("Work Intelligence browser regression", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
 
+    current += 1;
     await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
     await expect(page.getByText(tt("systemStatus.mcpNeedsToReconnect"))).toHaveCount(0);
     await expect(page.getByText(tt("status.currentVersion"))).toBeVisible();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.noReconnectNeeded"));
 
+    current += 1;
     await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.cannotConfirm"));
 
+    current += 1;
     await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.noConnectionsToConfirmYet"));
-    expect(statusRequests).toBeGreaterThanOrEqual(4);
   });
 
   test("has no critical or serious axe violations on primary and management pages @accessibility", async ({ page }) => {

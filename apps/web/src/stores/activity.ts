@@ -1,8 +1,8 @@
-import { useQuery } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { ActivityDay, ActivityQuery, ActivityResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { activityRange } from "../utils/activity-calendar";
 import { errorMessage } from "../utils/format";
 import { queryKeys } from "./query-keys";

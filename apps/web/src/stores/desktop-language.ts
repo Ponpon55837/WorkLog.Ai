@@ -1,8 +1,9 @@
-import { useMutation, useQuery } from "@pinia/colada";
+import { useMutation } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type { SystemStatus } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { queryKeys } from "./query-keys";
 import { usePreferencesStore } from "./preferences";
 import type { Locale } from "../i18n";
@@ -15,9 +16,9 @@ function toLocale(shellLocale: "zh-TW" | "en"): Locale {
 export const useDesktopLanguageStore = defineStore("desktop-language", () => {
   const preferencesStore = usePreferencesStore();
   const statusLoadEnabled = ref(false);
-  // The System status page's own query (same key); waits for loadStatus() so a first load on that page asks once, not twice.
+  // Its own entry beside the System status page's, which that page cancels when it is left.
   const statusQuery = useQuery({
-    key: queryKeys.views.systemStatus,
+    key: queryKeys.views.desktopLanguage,
     enabled: statusLoadEnabled,
     query: ({ signal }): Promise<SystemStatus> => useApi().client.getSystemStatus(signal),
   });
