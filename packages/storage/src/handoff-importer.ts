@@ -43,6 +43,8 @@ export interface HandoffDiscoveryOptions {
   handoffDirectory?: string;
   excludePaths?: string[];
   maxFiles?: number;
+  /** The registered project root, whose folder name a path in a handoff may begin with; the folder read by default. */
+  registeredRoot?: string;
 }
 
 function normalizeRelativePath(projectRoot: string, value: string, label: string): string {
@@ -136,7 +138,7 @@ function excludedCandidate(sourcePath: string): HandoffImportCandidate {
   );
 }
 
-function parseCandidate(projectRoot: string, filePath: string, sourcePath: string): HandoffImportCandidate {
+function parseCandidate(registeredRoot: string, filePath: string, sourcePath: string): HandoffImportCandidate {
   try {
     // Remove private blocks before the length cut (and before parsing the title and summary, which are cut again)
     // so a block straddling a cut cannot lose its closing tag.
@@ -147,7 +149,7 @@ function parseCandidate(projectRoot: string, filePath: string, sourcePath: strin
         : notRegularFileCandidate(sourcePath);
     }
     const content = redactText(file.text).value.slice(0, MAX_HANDOFF_CONTENT_LENGTH);
-    const parsed = parseHandoffContent(content, projectRoot, sourcePath);
+    const parsed = parseHandoffContent(content, registeredRoot, sourcePath);
     const time = handoffCompletedAt(file.modifiedAt, parsed.recordedDate);
     const dated = "completedAt" in time;
     return {
@@ -248,7 +250,7 @@ export function discoverHandoffCandidates(
         });
         continue;
       }
-      candidates.push(parseCandidate(projectRoot, filePath, sourcePath));
+      candidates.push(parseCandidate(options.registeredRoot ?? projectRoot, filePath, sourcePath));
     }
   };
 
