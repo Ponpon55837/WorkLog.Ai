@@ -11,6 +11,7 @@ export * from "./day-boundaries.js";
 export * from "./report-calendar.js";
 export * from "./attention.js";
 export * from "./bounded-text.js";
+export * from "./json-width.js";
 export * from "./file-history.js";
 export * from "./instant.js";
 export * from "./keyset-cursor.js";
@@ -3919,6 +3920,8 @@ export interface AgentReviewContextQuery {
   requestId?: string;
   projectRoot?: string;
   cursor?: string;
+  /** What the caller adds to the answer (F) and how it weighs an item; without it, the answer as this read returns it. */
+  budget?: AnswerBudget<AgentReviewContextItem, AgentReviewContext>;
 }
 
 export interface AgentReviewKnowledgeDraft {

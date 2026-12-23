@@ -5,19 +5,19 @@
 | 操作 | 回覆 | 沒有匯入值時的上界 | 實際造出 | 匯入後沒有上界的欄位（放 30,000 字元量到） |
 | --- | --- | ---: | ---: | --- |
 | `work_request_outstanding_cleanup` | the open request | 1551 | 1464 | projects.id: 30449 |
-| `work_request_outstanding_cleanup` | refused: unregistered folder, 5 matching projects | 40379（超過 B） | 34231 | projects.name: 30536 |
+| `work_request_outstanding_cleanup` | refused: unregistered folder, 5 matching projects | 8869 | 6696 | projects.name: 753 |
 | `work_request_agent_review` | the request | 1739 | 1284 | projects.id: 30537<br>projects.name: 30564<br>failure_reason: 30591 |
-| `work_request_agent_review` | refused: unregistered folder, 5 matching projects | 40379（超過 B） | 34201 | projects.name: 30538 |
+| `work_request_agent_review` | refused: unregistered folder, 5 matching projects | 8869 | 6696 | projects.name: 755 |
 | `work_update_session_title` | the title written | 7794 | 6861 | sessions.title: 33010 |
 | `work_update_session_title` | not found | 1842 | 1369 | 無 |
 | `work_attach_evidence` | the evidence | 20461 | 20161 | evidence.summary: 30392<br>projects.id: 30344 |
 | `work_attach_evidence` | not found | 1842 | 1369 | 無 |
 | `work_request_knowledge_candidates` | the request | 1797 | 1586 | projects.id: 30839<br>projects.name: 30866<br>source_session_ids_json: 30839<br>failure_reason: 30893 |
-| `work_request_knowledge_candidates` | refused: unregistered folder, 5 matching projects | 40379（超過 B） | 34201 | projects.name: 30538 |
+| `work_request_knowledge_candidates` | refused: unregistered folder, 5 matching projects | 8869 | 6696 | projects.name: 755 |
 | `work_mark_knowledge_page_checked` | the page checked | 1743 | 1676 | knowledge_pages.checked_through_session_id: 30352 |
-| `work_mark_knowledge_page_checked` | refused: unregistered folder, 5 matching projects | 40379（超過 B） | 34201 | projects.name: 30538 |
+| `work_mark_knowledge_page_checked` | refused: unregistered folder, 5 matching projects | 8869 | 6696 | projects.name: 755 |
 | `work_request_metadata_backfill` | the request, 500 Sessions with gaps | 22693 | 22517 | projects.id: 32309<br>projects.name: 32336<br>idempotency_key: 30545<br>source_session_ids_json: 41306 |
-| `work_request_metadata_backfill` | refused: unregistered folder, 5 matching projects | 40379（超過 B） | 34201 | projects.name: 30538 |
+| `work_request_metadata_backfill` | refused: unregistered folder, 5 matching projects | 8869 | 6696 | projects.name: 755 |
 | `work_cancel_metadata_backfill` | the request, 500 Sessions with gaps | 22703 | 22625 | projects.id: 32417<br>projects.name: 32444<br>source_session_ids_json: 41414<br>idempotency_key: 30653 |
 | `work_cancel_metadata_backfill` | not found | 1842 | 1369 | 無 |
 
@@ -47,7 +47,7 @@
 | projectRoot | 6002 | projectRoot sent (a relative one also gets the working folder), at most 1000 units |  |
 | projectStatus | 14 | closed set |  |
 | reason | 260 | text written by the product |  |
-| matchingProjects | 33826 | 5 projects: name 120 units, rootPath 1,000 units, status |  |
+| matchingProjects | 2316 | 5 projects: name and rootPath cut at 200 characters of JSON text, status, truncated |  |
 | server | 184 | server value, supervised, update available |  |
 
 ## `work_request_agent_review`：the request
@@ -85,7 +85,7 @@
 | projectRoot | 6002 | projectRoot sent (a relative one also gets the working folder), at most 1000 units |  |
 | projectStatus | 14 | closed set |  |
 | reason | 260 | text written by the product |  |
-| matchingProjects | 33826 | 5 projects: name 120 units, rootPath 1,000 units, status |  |
+| matchingProjects | 2316 | 5 projects: name and rootPath cut at 200 characters of JSON text, status, truncated |  |
 | server | 184 | server value, supervised, update available |  |
 
 ## `work_update_session_title`：the title written
@@ -197,7 +197,7 @@
 | projectRoot | 6002 | projectRoot sent (a relative one also gets the working folder), at most 1000 units |  |
 | projectStatus | 14 | closed set |  |
 | reason | 260 | text written by the product |  |
-| matchingProjects | 33826 | 5 projects: name 120 units, rootPath 1,000 units, status |  |
+| matchingProjects | 2316 | 5 projects: name and rootPath cut at 200 characters of JSON text, status, truncated |  |
 | server | 184 | server value, supervised, update available |  |
 
 ## `work_mark_knowledge_page_checked`：the page checked
@@ -224,7 +224,7 @@
 | projectRoot | 6002 | projectRoot sent (a relative one also gets the working folder), at most 1000 units |  |
 | projectStatus | 14 | closed set |  |
 | reason | 260 | text written by the product |  |
-| matchingProjects | 33826 | 5 projects: name 120 units, rootPath 1,000 units, status |  |
+| matchingProjects | 2316 | 5 projects: name and rootPath cut at 200 characters of JSON text, status, truncated |  |
 | server | 184 | server value, supervised, update available |  |
 
 ## `work_request_metadata_backfill`：the request, 500 Sessions with gaps
@@ -254,7 +254,7 @@
 | projectRoot | 6002 | projectRoot sent (a relative one also gets the working folder), at most 1000 units |  |
 | projectStatus | 14 | closed set |  |
 | reason | 260 | text written by the product |  |
-| matchingProjects | 33826 | 5 projects: name 120 units, rootPath 1,000 units, status |  |
+| matchingProjects | 2316 | 5 projects: name and rootPath cut at 200 characters of JSON text, status, truncated |  |
 | server | 184 | server value, supervised, update available |  |
 
 ## `work_cancel_metadata_backfill`：the request, 500 Sessions with gaps
