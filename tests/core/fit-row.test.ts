@@ -217,4 +217,14 @@ describe("a budget whose rows are fitted", () => {
     };
     expect(read(7)).toEqual(read());
   });
+
+  it("takes the room from the page's own frame when the read names no wider one", () => {
+    const { budget } = fittedBudget({
+      capacity: 1_000,
+      frame: () => 100,
+      row: (item: { body: string }) => item,
+      form: { lists: [] },
+    });
+    expect(budget.frame({}) + budget.weigh({ body: "b".repeat(2_000) })).toBe(1_000);
+  });
 });
