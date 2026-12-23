@@ -66,6 +66,14 @@ export function skippedByProjectId(projectId: string, decision?: PolicyDecision)
   return refusal(decision, { projectId });
 }
 
+/**
+ * The project as an answer to a request by folder shows it: `rootPath` is the folder the request named, which for a
+ * followed worktree is not the registered root. A copy for the answer only: matching still reads the registered one.
+ */
+export function projectAsAsked(project: ProjectRecord, decision: Pick<PolicyDecision, "canonicalRoot">): ProjectRecord {
+  return { ...project, rootPath: decision.canonicalRoot };
+}
+
 /** @internal test-only */
 export function trackedProject(decision: PolicyDecision | undefined): ProjectRecord | undefined {
   return decision?.allowed ? decision.project : undefined;

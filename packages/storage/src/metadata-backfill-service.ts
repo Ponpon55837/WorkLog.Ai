@@ -46,7 +46,7 @@ import {
   PROJECT_NAME_SQL,
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
-import { refusal } from "./policy-helper.js";
+import { projectAsAsked, refusal } from "./policy-helper.js";
 import type { MetadataObservation } from "./session-record-service.js";
 
 interface MetadataBackfillStoreReader {
@@ -334,7 +334,7 @@ export class MetadataBackfillService {
       if (!decision.allowed || !decision.project) {
         return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
-      project = decision.project;
+      project = projectAsAsked(decision.project, decision);
       projectId = project.id;
     }
 
