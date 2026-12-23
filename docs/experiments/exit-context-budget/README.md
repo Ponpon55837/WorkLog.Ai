@@ -30,7 +30,7 @@ done
 | `run-model.mjs` | 模型在窮舉與隨機輸入上符合契約；兩種分配的比較 |
 | `run-mutants.mjs` | 11 個錯版，各自因它破壞的性質變紅，並印出縮小後的反例 |
 | `world.mjs`、`answer-view.mjs`、`report.mjs` | 經正式 MCP handler 建資料與呼叫；讀產品回覆；輸出與離開碼 |
-| `run-context.mjs` | 兩個 context 對新契約，今天是紅的 |
+| `run-context.mjs` | 兩個 context 對新契約；候選 context 已全綠，報告 context 還是紅的 |
 | `run-receipts.mjs`、`receipt-bounds.md` | 第 3 題：8 個寫入操作的欄位、來源、上界與實際造出的回覆 |
 | `run-wide-ids.mjs` | 第 4 題：22 個讀取乘 10 種 id，各放一個 30,000 字元的 id |
 | `run-blank-previews.mjs` | 第 5 題：三段皆空的 Session 在各個預覽裡看不看得出來 |

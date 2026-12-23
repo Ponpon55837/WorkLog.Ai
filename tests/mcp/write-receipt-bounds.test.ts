@@ -22,12 +22,7 @@ const MEASURED_ELSEWHERE: Readonly<Record<string, string>> = {
  * The operations whose receipt is over the limit today, each with its largest measured size. This list only shrinks:
  * a row that now fits fails, and so does an operation over the limit without a row.
  */
-const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {
-  work_get_knowledge_candidate_context: {
-    measured: 3_658_357,
-    reason: "ten Sessions with every text, no answer budget",
-  },
-};
+const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {};
 
 describe("every write operation has a receipt measurement", () => {
   it("covers exactly the operations the write dispatchers serve", async () => {
