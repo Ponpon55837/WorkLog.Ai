@@ -81,6 +81,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 - An import preview no longer fails when a Knowledge audit in the file holds the content `"null"`. A decision that waits for confirmation no longer returns `reviewedAt`.
 - A call repeated with the same `idempotencyKey`, or one that names a key another project holds, is now answered as `duplicate` or `idempotency_conflict` even when Git cannot confirm the commit prefix it sends (the repository's refusal is decided last, inside the write transaction, so two such calls racing each other agree). `work_update_session_metadata` takes a commit another writer stored in the meantime as the call repeated.
 - `pnpm doctor`, the database commands (`pnpm db:*`), the service commands and `pnpm eval:recall` did nothing and exited 0 when the checkout was started through a symlinked path. The check for "started from the command line" now compares real paths.
+- Two machines that exchange exports keep the latest Knowledge text and one retry of a report request, a closed Knowledge candidate request takes no late submission, and a cleanup or Agent review request no longer stays open after the Sessions of its last open items are deleted.
 
 ## [1.7.36] - 2026-12-23
 

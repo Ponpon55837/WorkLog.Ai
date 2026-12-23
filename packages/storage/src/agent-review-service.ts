@@ -98,6 +98,7 @@ import {
 } from "./query/pending-decisions.js";
 import { refusal } from "./policy-helper.js";
 import { writeFor } from "./observation-stamp.js";
+import { settledStatus } from "./request-settlement.js";
 
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -233,6 +234,8 @@ const MAX_COMPLETION_PAGES = 12;
 const OPEN_STATUSES = "('pending', 'processing', 'failed')";
 /** The request statuses whose undecided items are still open (and whose fingerprints migration 57 carries). */
 export const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
+/** Why a request was cancelled by itself: deleting Sessions left it no item, so it has no verdict to complete with. */
+const NO_ITEMS_LEFT_REASON = "要審查的項目都已隨來源 Session 刪除，沒有留下任何審查結果。";
 const SESSION_TITLE_LIMIT = 160;
 const SESSION_OUTCOMES_SHOWN = 3;
 const SESSION_OUTCOME_LIMIT = 240;
@@ -640,6 +643,12 @@ export class AgentReviewService {
       ...conventionWarnings(outcome.applied.results),
       ...(request.status === "completed" ? { completion: { knowledgePages: this.completionOf(request.id) } } : {}),
     };
+  }
+
+  /** Closes an open request whose items all have an outcome or are gone, in the caller's write transaction. */
+  public settle(requestId: string, at: string): void {
+    const status = settledStatus(this.db, "review", requestId);
+    if (status) this.close(this.requestRow(requestId)!, status, at);
   }
 
   public cancel(requestId: string): CancelAgentReviewRequestResult {
@@ -1295,21 +1304,26 @@ export class AgentReviewService {
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(submissionId, request.id, request.project_id, input.idempotencyKey, hash, JSON.stringify(results.value), at);
-    const openLeft = (
-      this.db
-        .prepare("SELECT COUNT(*) AS count FROM agent_review_request_items WHERE request_id = ? AND outcome IS NULL")
-        .get(request.id) as { count: number }
-    ).count;
-    if (input.complete === true || openLeft === 0) {
-      this.db
-        .prepare(
-          `UPDATE agent_review_requests
-           SET status = 'completed', completed_at = ?, failure_reason = NULL, completion_pages_json = ?
-           WHERE id = ?`,
-        )
-        .run(at, JSON.stringify(this.storedCompletionPages(request)), request.id);
-    }
+    if (input.complete === true) this.close(request, "completed", at);
+    else this.settle(request.id, at);
     return { results: results.value, redactions: combineRedactionSummaries(...redactions) };
+  }
+
+  private close(request: RequestRow, status: "completed" | "cancelled", at: string): void {
+    const completed = status === "completed";
+    this.db
+      .prepare(
+        `UPDATE agent_review_requests
+         SET status = ?, completed_at = ?, failure_reason = ?, completion_pages_json = ?
+         WHERE id = ? AND status IN ${OPEN_STATUSES}`,
+      )
+      .run(
+        status,
+        at,
+        completed ? null : NO_ITEMS_LEFT_REASON,
+        completed ? JSON.stringify(this.storedCompletionPages(request)) : null,
+        request.id,
+      );
   }
 
   /** Only an unchanged pending row is written; anything else is skipped. */
