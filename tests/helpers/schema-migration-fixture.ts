@@ -99,6 +99,21 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 71) {
+    // As for 68: the guard names every business column, so it goes before the column does.
+    db.exec(`DROP TRIGGER trg_stamp_sessions_alone;
+    ALTER TABLE sessions DROP COLUMN request_fingerprint;
+    CREATE TRIGGER trg_stamp_sessions_alone BEFORE UPDATE OF walk_seq ON sessions BEGIN SELECT 1; END;`);
+    db.exec(
+      stampedTableSql(db, {
+        table: "sessions",
+        stamps: ["walk_seq", "change_seq"],
+        previous: ["walk_seq", "change_seq"],
+      }),
+    );
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 69) {
     // The column is its own CHECK's only name, so it can be dropped without touching a trigger.
     db.exec("ALTER TABLE work_events DROP COLUMN origin");

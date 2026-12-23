@@ -2211,6 +2211,23 @@ const MIGRATIONS: SchemaMigration[] = [
         UPDATE projects SET follow_worktrees = 0 WHERE id = NEW.id;
       END;`,
   },
+  {
+    version: 71,
+    name: "session-request-fingerprint",
+    // What a same-key finalize is compared with: a hash of the request last accepted for the record. Nothing is filled in:
+    // an existing row keeps NULL and is compared as before, and a replay writes nothing, so it never gets one. The column
+    // is local, as `checkout` is: an export does not carry it and an import does not write it. `sessions` gains a business
+    // column, so its guard is generated again from the table, as 68 did.
+    before: (db) => {
+      db.exec("ALTER TABLE sessions ADD COLUMN request_fingerprint TEXT;");
+    },
+    sql: (db) =>
+      stampedTableSql(db, {
+        table: "sessions",
+        stamps: ["walk_seq", "change_seq"],
+        previous: ["walk_seq", "change_seq"],
+      }),
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
