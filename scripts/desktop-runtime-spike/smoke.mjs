@@ -23,6 +23,11 @@ import process from "node:process";
 import console from "node:console";
 import { pathToFileURL } from "node:url";
 import { checkBundledSqlite } from "../check-sqlite-version.mjs";
+import {
+  readEnginesNode,
+  UNSUPPORTED_NODE_EXIT_CODE,
+  unsupportedNodeMessage,
+} from "../../plugins/work-intelligence/scripts/node-range.mjs";
 import { median, parseSpikeArguments, platformTag, readJson, repositoryRoot } from "./common.mjs";
 import {
   McpSession,
@@ -430,6 +435,22 @@ async function checkUnsafeAcl(ctx) {
   );
 }
 
+/**
+ * A runtime whose Node.js is outside engines.node must be refused, not run: the server starts through the launcher and
+ * has to end with the refusal code and say why, before it listens.
+ */
+async function checkRefusal(ctx, refusal) {
+  const port = await freePort();
+  const area = scratch(ctx.workRoot, `refused-${port}`, port);
+  const run = await runShim(ctx.shim, ["serve"], { env: area.env, cwd: area.root });
+  check(
+    `node floor: the server refuses this runtime's Node.js with exit ${UNSUPPORTED_NODE_EXIT_CODE}`,
+    run.code === UNSUPPORTED_NODE_EXIT_CODE && `${run.stdout}${run.stderr}`.includes(refusal),
+    `exit ${run.code}: ${excerpt(`${run.stdout}${run.stderr}`)}`,
+  );
+  check("node floor: the refused server never listened", await portIsFree(port), `port ${port}`);
+}
+
 function directoryBytes(prefix, manifest) {
   return manifest.files.filter((file) => file.path.startsWith(prefix)).reduce((total, file) => total + file.size, 0);
 }
@@ -511,13 +532,28 @@ async function main() {
       "fixed in 3.51.3, 3.50.7, 3.44.6",
     );
 
-    const verification = await measureVerification(ctx);
-    const starts = await measureStarts(ctx);
-    const serverRun = await checkServer(ctx, info);
-    const mcpIdle = await checkMcp(ctx, serverRun.area);
-    await checkHooks(ctx, serverRun.area);
-    await checkTampering(ctx, serverRun.area);
-    await checkUnsafeAcl(ctx);
+    // The expected outcome follows from the one rule: a runtime inside engines.node runs everything below; one outside
+    // it (an Electron whose embedded Node.js is older than the floor) must be refused, and nothing else can be measured.
+    const refusal = unsupportedNodeMessage(
+      readEnginesNode(join(repositoryRoot, "package.json")),
+      info.nodeVersion ?? "",
+    );
+    let verification = {};
+    let starts = {};
+    let serverIdle;
+    let mcpIdle;
+    if (refusal === undefined) {
+      verification = await measureVerification(ctx);
+      starts = await measureStarts(ctx);
+      const serverRun = await checkServer(ctx, info);
+      serverIdle = serverRun.idle;
+      mcpIdle = await checkMcp(ctx, serverRun.area);
+      await checkHooks(ctx, serverRun.area);
+      await checkTampering(ctx, serverRun.area);
+      await checkUnsafeAcl(ctx);
+    } else {
+      await checkRefusal(ctx, refusal);
+    }
     const sizes = await measureSizes(ctx);
 
     const failed = results.filter((result) => !result.ok).length;
@@ -533,6 +569,7 @@ async function main() {
         electronVersion: info.electronVersion,
         execPath: info.execPath,
         acl: info.verification?.acl,
+        refusedByNodeFloor: refusal !== undefined,
       },
       sqlite: {
         version: info.sqlite?.version,
@@ -542,10 +579,10 @@ async function main() {
       },
       sizes,
       timings: { ...verification, ...starts },
-      idle: {
+      idle: serverIdle && {
         idleSeconds: ctx.idleSeconds,
-        serverRssBytes: serverRun.idle.rssBytes,
-        serverCpuPercent: serverRun.idle.cpuPercent,
+        serverRssBytes: serverIdle.rssBytes,
+        serverCpuPercent: serverIdle.cpuPercent,
         mcpRssBytes: mcpIdle.rssBytes,
         mcpCpuPercent: mcpIdle.cpuPercent,
       },

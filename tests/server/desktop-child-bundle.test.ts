@@ -16,7 +16,8 @@ async function bundled(testBuild: boolean): Promise<string> {
     ...options,
     define,
     entryPoints: [ENTRY],
-    outfile: join("virtual", "desktop-child.js"),
+    // Splitting needs an outdir; the output files of every chunk are joined below, so the scan covers them all.
+    outdir: join("virtual"),
     write: false,
     logLevel: "silent",
   });

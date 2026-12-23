@@ -5,7 +5,7 @@ import { delimiter, posix, resolve, win32 } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
 import { databasePathFor } from "@work-intelligence/shared/database-location";
 import {
   powerShellSingleQuoted,
@@ -13,7 +13,10 @@ import {
   windowsSystemTool,
 } from "@work-intelligence/shared/windows-system-tool";
 import type { UserServiceManager, UserServiceState, UserServiceStatus } from "@work-intelligence/core";
-import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
+import {
+  unsupportedNodeMessage,
+  UNSUPPORTED_NODE_EXIT_CODE,
+} from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 
 /** @internal test-only */
 export type UserServicePlatform = "darwin" | "linux" | "win32" | "unsupported";
@@ -326,13 +329,8 @@ function renderLaunchAgent(plan: RenderServicePlan, runnerPath: string): string 
     `  <string>${escapeXml(plan.repositoryRoot)}</string>`,
     "  <key>RunAtLoad</key>",
     "  <true/>",
-    // Restarted only after a failure, as systemd's Restart=on-failure: the runner exits 0 when it refuses an unsupported
-    // Node.js, so a refusal is not restarted every 10 seconds.
     "  <key>KeepAlive</key>",
-    "  <dict>",
-    "    <key>SuccessfulExit</key>",
-    "    <false/>",
-    "  </dict>",
+    "  <true/>",
     "  <key>StandardOutPath</key>",
     `  <string>${escapeXml(plan.logPath)}</string>`,
     "  <key>StandardErrorPath</key>",
@@ -365,6 +363,8 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
     `ExecStart=${command}`,
     "Restart=on-failure",
     "RestartSec=5",
+    // The Node.js gate's refusal is permanent: restarting every 5 seconds only fills server.log until the user reinstalls.
+    `RestartPreventExitStatus=${UNSUPPORTED_NODE_EXIT_CODE}`,
     "",
     "[Install]",
     "WantedBy=default.target",
@@ -527,15 +527,10 @@ function runExecutable(executable: string, args: string[]): string {
   });
 }
 
-/** The comparison the store, bootstrap, the standalone launcher and doctor use for the Node.js minimum. */
-export function meetsNodeMinimum(version: string): boolean {
-  return satisfiesNodeRange(`>=${MINIMUM_NODE_VERSION}`, version);
-}
-
 /**
- * The Node.js an installed service starts, read from its configuration and asked for its version. Installation pins
+ * The Node.js an installed service starts, read from its configuration and asked for `--version`. Installation pins
  * process.execPath, so a service installed on an older Node.js keeps it after the checkout moves on; undefined when no
- * configuration is installed or it names no executable.
+ * configuration is installed or it names no executable. The judgment is the one every entry point makes.
  */
 export function readUserServiceNode(options: UserServiceOptions = {}): UserServiceNode | undefined {
   const paths = resolveServicePaths(options);
@@ -557,14 +552,18 @@ export function readUserServiceNode(options: UserServiceOptions = {}): UserServi
     // A moved or removed executable reports no version.
   }
   const version = /^v?(\d+\.\d+\.\d+\S*)/.exec(output.trim())?.[1] ?? null;
-  return { executable, version, supported: version !== null && meetsNodeMinimum(version) };
+  return {
+    executable,
+    version,
+    supported: version !== null && unsupportedNodeMessage(SUPPORTED_NODE_RANGE, version) === undefined,
+  };
 }
 
-/** What to tell the user about the Node.js a service runs on, or undefined when it meets the minimum. */
+/** What to tell the user about the Node.js a service runs on, or undefined when it is in range. */
 export function userServiceNodeProblem(node: UserServiceNode | undefined, installCommand: string): string | undefined {
   if (!node || node.supported) return undefined;
   const found = node.version === null ? "無法執行" : `是 ${node.version}`;
-  return `登入啟動服務使用的 Node.js（${node.executable}）${found}，需要 Node.js ${MINIMUM_NODE_VERSION} 以上；服務會在啟動時停止。請在 Node.js ${MINIMUM_NODE_VERSION} 以上的終端機重新執行 ${installCommand}。`;
+  return `登入啟動服務使用的 Node.js（${node.executable}）${found}，需要 Node.js ${SUPPORTED_NODE_RANGE}；服務會在啟動時停止。請在符合的 Node.js 終端機重新執行 ${installCommand}。`;
 }
 
 function resolveCurrentUserId(platform: SupportedPlatform, options: UserServiceOptions): string {

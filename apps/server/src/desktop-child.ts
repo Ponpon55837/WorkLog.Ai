@@ -127,7 +127,7 @@ const STORE_OPEN_FAILURES = {
   },
   DATABASE_FILE_MISSING: { code: "DB_MISSING", detail: "the database file is missing" },
   DATABASE_NEEDS_RECOVERY: { code: "DB_NEEDS_RECOVERY", detail: UNFINISHED_CHANGE_DETAIL },
-  NODE_SQLITE_UNSUPPORTED: { code: "REPAIR_REQUIRED", detail: "this Node.js is older than the minimum" },
+  NODE_SQLITE_UNSUPPORTED: { code: "REPAIR_REQUIRED", detail: "this Node.js is outside the supported range" },
 } as const satisfies Record<DatabaseInitializationErrorCode, ChildFailure>;
 
 const PORT_ERRNO_CODES = new Set(["EADDRINUSE", "EACCES", "EADDRNOTAVAIL"]);

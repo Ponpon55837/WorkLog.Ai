@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
-import { commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { commandName, SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { configDirectory, databasePathFor, STANDALONE } from "@work-intelligence/shared/database-location";
 import { isDriveRelativePath } from "@work-intelligence/shared/database-path";
@@ -17,7 +17,7 @@ import type {
   SystemAgentConnections,
   UserServiceStatus,
 } from "@work-intelligence/core";
-import { satisfiesNodeRange } from "../../../scripts/standalone/node-range.mjs";
+import { satisfiesNodeRange, unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 import { DEFAULT_SERVER_PORT } from "./server-port.js";
 import { getSqliteRuntimeStatus } from "./sqlite-runtime.js";
 import { claudePluginEnabled, codexPluginEnabled } from "./agent-plugins.js";
@@ -586,7 +586,8 @@ export function versionRequirementSatisfied(installed: string | undefined, requi
   if (!installed) return false;
   if (!required.trim().startsWith(">=")) return installed === required;
   try {
-    return satisfiesNodeRange(required, installed);
+    // A space after `>=` is valid in package.json engines; the Node.js comparator reads each bound as one token.
+    return satisfiesNodeRange(required.trim().replace(/^>=\s+/, ">="), installed);
   } catch {
     return false;
   }
@@ -620,8 +621,8 @@ async function probeSqlite(): Promise<SqliteProbe> {
 }
 
 /**
- * An error when Node.js cannot run the store (no node:sqlite, no FTS5, below the minimum: the store refuses to open on
- * the same comparison). Otherwise a warning when its SQLite has the WAL-reset bug, judged by the same status
+ * An error when Node.js cannot run the store (no node:sqlite, no FTS5, outside the supported range: the store refuses to open
+ * on the same comparison). Otherwise a warning when its SQLite has the WAL-reset bug, judged by the same status
  * `/api/health` and `/api/system/status` report; a Node.js linked against an older system SQLite gets here.
  */
 export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe): DoctorFinding {
@@ -629,8 +630,8 @@ export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe): DoctorFin
     ? "缺少內建的 node:sqlite"
     : !sqlite.fts5
       ? "SQLite 缺少搜尋索引需要的 FTS5"
-      : !versionRequirementSatisfied(nodeVersion, `>=${MINIMUM_NODE_VERSION}`)
-        ? `目前版本低於 ${MINIMUM_NODE_VERSION}`
+      : unsupportedNodeMessage(SUPPORTED_NODE_RANGE, nodeVersion) !== undefined
+        ? `目前版本不在支援範圍 ${SUPPORTED_NODE_RANGE}`
         : undefined;
   const walReset = sqlite.version ? getSqliteRuntimeStatus(sqlite.version) : undefined;
   const walResetAffected = walReset !== undefined && !walReset.walResetFixed;
@@ -640,11 +641,11 @@ export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe): DoctorFin
     detail:
       `目前版本 ${nodeVersion}，node:sqlite ${sqlite.sqlite ? "可用" : "無法使用"}，FTS5 ${sqlite.fts5 ? "可用" : "無法使用"}` +
       `${walReset ? `，SQLite ${walReset.version}${walResetAffected ? "（可能受 WAL-reset 資料庫損毀問題影響）" : ""}` : ""}` +
-      `；需要 Node.js ${MINIMUM_NODE_VERSION} 以上。`,
+      `；需要 Node.js ${SUPPORTED_NODE_RANGE}。`,
     recommendation: missing
-      ? `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：${missing}）。`
+      ? `請改用符合 ${SUPPORTED_NODE_RANGE} 的 Node.js（原因：${missing}）。`
       : walResetAffected
-        ? `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上的官方版本，它內建已修正的 SQLite；若 Node.js 使用系統的 SQLite，${walReset.fixedIn ? `請讓它達到 ${walReset.fixedIn} 以上。` : "請升級到已修正 WAL-reset 的版本。"}`
+        ? `請改用符合 ${SUPPORTED_NODE_RANGE} 的官方 Node.js，它內建已修正的 SQLite；若 Node.js 使用系統的 SQLite，${walReset.fixedIn ? `請讓它達到 ${walReset.fixedIn} 以上。` : "請升級到已修正 WAL-reset 的版本。"}`
         : undefined,
   };
 }
@@ -895,7 +896,7 @@ export async function collectDoctorFindings(
       environment: databaseDriveRelative ? { ...environment, WORK_INTELLIGENCE_DB: undefined } : environment,
     };
     const userService = options.userServiceStatus ?? getUserServiceStatus(serviceOptions);
-    // The service runs on the Node.js it was installed with, which can be below the minimum after an upgrade.
+    // The service runs on the Node.js it was installed with, which can be out of range after an upgrade.
     const userServiceNode =
       options.userServiceNode === undefined
         ? readUserServiceNode(serviceOptions)

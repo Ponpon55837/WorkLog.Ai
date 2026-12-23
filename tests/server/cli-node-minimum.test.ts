@@ -6,8 +6,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
 import { databasePath } from "../../apps/server/src/config.js";
 import { isolatedEnvironment } from "../helpers/isolated-environment.js";
-import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+
+/** The lowest supported release, read from the range. */
+const MINIMUM_NODE_VERSION = /^>=(\d+\.\d+\.\d+)/.exec(SUPPORTED_NODE_RANGE)![1]!;
 
 const RUNNING_NODE_VERSION = process.versions.node;
 const scratch = mkdtempSync(join(tmpdir(), "wi-cli-node-minimum-"));
@@ -98,7 +101,7 @@ describe("the database CLI on a Node.js below the minimum", () => {
     }
 
     expect(exitCode).toBe(1);
-    expect(messages.error.join("\n")).toContain(`需要 Node.js ${MINIMUM_NODE_VERSION} 以上`);
+    expect(messages.error.join("\n")).toContain(`需要 Node.js ${SUPPORTED_NODE_RANGE}`);
     expect(untouched).not.toHaveBeenCalled();
     // No backup, checkpoint, -wal or -shm, staging file or folder, or export: both folders are as they were.
     expect({ database: folderState(dirname(databasePath)), scratch: folderState(scratch) }).toEqual(before);

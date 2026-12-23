@@ -18,7 +18,7 @@ pnpm service:install
 
 服務使用目前工作目錄中的專案與 production build。預設共用 `data/work-intelligence.sqlite`，備份放在同一資料夾下的 `backups/`。如果安裝時設定 `WORK_INTELLIGENCE_DB` 或 `WORK_INTELLIGENCE_BACKUP_DIR`，預覽會顯示解析後的完整路徑，服務會沿用該資料庫與備份位置。Web、MCP、CLI 與自動啟動服務因此可共用同一份記錄。
 
-安裝時會保存當下找到的 Node.js 與 pnpm 絕對路徑，之後服務一直用這個 Node.js 執行。因此 `service:install` 需要在 Node.js 24.22.3 以上的終端機執行；版本較舊時會直接結束，不寫入設定、也不建立資料夾。若搬移 repo、更新 Node.js／pnpm 安裝位置，或更改資料庫環境變數，請重新執行 `pnpm service:install` 並確認新的預覽。
+安裝時會保存當下找到的 Node.js 與 pnpm 絕對路徑，之後服務一直用這個 Node.js 執行。因此 `service:install` 需要在支援範圍內的 Node.js 終端機執行；版本不符時會直接結束，不寫入設定、也不建立資料夾。若搬移 repo、更新 Node.js／pnpm 安裝位置，或更改資料庫環境變數，請重新執行 `pnpm service:install` 並確認新的預覽。升級 Node.js 後一定要重新執行：服務保存的是安裝當時的 Node.js 路徑，用 nvm、fnm、volta 升級後舊版本通常還在，服務會繼續用舊版啟動；舊版不在 `engines.node` 內時，server 拒絕啟動，service runner 把原因寫進日誌一次後停著等服務管理器停止它，不會反覆重啟；升級 Node.js 後重新執行 `pnpm service:install`。`pnpm check` 與 `pnpm service:status` 會對服務設定檔裡的 Node.js 執行 `--version`，並用同一個範圍判斷。
 
 Linux 有兩點要注意：
 
@@ -37,7 +37,7 @@ Windows 有三點要注意：
 pnpm service:restart
 ```
 
-`git pull` 並執行 `pnpm bootstrap`（或 `pnpm build`）之後，用 `service:restart` 讓新版生效。它不改寫服務設定，只停止舊的 server 再啟動，並等待 `/api/health` 回報這個 checkout 的版本；30 秒內沒有回應、或回報的版本不同時會以錯誤結束並指出日誌位置。如果服務保存的 Node.js 低於 24.22.3 或已經不存在，`service:restart` 不會重啟，會請你重新執行 `pnpm service:install`。服務設定無法被服務管理器載入時（Linux 上 1.7.30 以前寫入的設定檔），`service:restart` 也會拒絕並以錯誤結束，請改執行 `pnpm service:install` 重新寫入。`pnpm bootstrap` 偵測到服務已安裝時只會提醒，不會自動重啟。
+`git pull` 並執行 `pnpm bootstrap`（或 `pnpm build`）之後，用 `service:restart` 讓新版生效。它不改寫服務設定，只停止舊的 server 再啟動，並等待 `/api/health` 回報這個 checkout 的版本；30 秒內沒有回應、或回報的版本不同時會以錯誤結束並指出日誌位置。如果服務保存的 Node.js 不在支援範圍（24.24.0 以上的 24.x，或 26.15.1 以上）或已經不存在，`service:restart` 不會重啟，會請你重新執行 `pnpm service:install`。服務設定無法被服務管理器載入時（Linux 上 1.7.30 以前寫入的設定檔），`service:restart` 也會拒絕並以錯誤結束，請改執行 `pnpm service:install` 重新寫入。`pnpm bootstrap` 偵測到服務已安裝時只會提醒，不會自動重啟。
 
 Windows 的工作排程器「結束」只會停止工作本身的 conhost，底下的 service runner 與 server 仍會占用連接埠，新版因此無法啟動、舊版繼續服務。`service:restart`、`service:install` 與 `service:uninstall` 停止工作後，會另外結束這個 repo 的 `scripts/service-runner.mjs` 程序樹，只比對這個 repo 的 runner 路徑，不會動到手動執行的 `pnpm start`。
 
@@ -91,7 +91,7 @@ pnpm service:uninstall
 
 - **狀態是「無法判定」**：確認目前使用者的服務管理器可用，再執行 `pnpm service:status` 和 `pnpm check`。Linux 請在已登入的使用者 session 中執行 `systemctl --user status work-intelligence.service`；macOS 可用 `launchctl print gui/$(id -u)/ai.workintelligence.server`；Windows 可在工作排程器查看 `Work Intelligence`。
 - **已安裝但沒有執行**：查看上表的服務日誌。也可檢查預設連接埠 `3210` 是否被另一個 Work Intelligence 或其他程式占用；先停止衝突的程序，再執行 `pnpm service:restart`。
-- **服務用的 Node.js 太舊**：1.8 需要 Node.js 24.22.3 以上。以舊版 Node.js 安裝的服務在啟動時會在日誌寫一行說明後停止，不會反覆重啟（1.8 以前安裝的 macOS 服務除外，它會每 10 秒重試一次）。`pnpm service:status` 會列出服務使用的 Node.js，`pnpm check` 會把太舊或無法執行的版本列為錯誤。改用 Node.js 24.22.3 以上的終端機，重新執行 `pnpm service:install` 即可。
+- **服務用的 Node.js 太舊**：1.8 需要 Node.js 24.24.0 以上的 24.x，或 26.15.1 以上。以舊版 Node.js 安裝的服務在啟動時會在日誌寫一次原因，之後停著不重啟（行程仍在，但沒有 server）。`pnpm service:status` 會列出服務使用的 Node.js，`pnpm check` 會把太舊或無法執行的版本列為錯誤。改用符合這個範圍的 Node.js 終端機，重新執行 `pnpm service:install` 即可。
 - **Linux 的設定檔已寫入，但服務無法啟動**：1.7.30 以前寫入的設定檔無法載入，`systemctl --user status work-intelligence.service` 會顯示 `bad-setting`，`journalctl --user` 有 `WorkingDirectory= path is not absolute`，`pnpm service:status` 顯示「已安裝，但服務設定無法載入」。更新後重新執行 `pnpm service:install`；`service:restart` 不改寫設定，修不好這個狀態。
 - **Windows 服務已安裝但沒有執行，日誌也沒有新內容**：1.7.31 以前安裝時，路徑若含成對的 `%名稱%`，工作排程器執行的是展開後的路徑；pnpm 路徑含 `&` 時 runner 無法啟動 server。更新 repo、執行 `pnpm build` 後重新執行 `pnpm service:install`；路徑被拒絕時，依[疑難排解](troubleshooting.md#windows-登入服務已安裝但沒有執行)先移除舊服務，再把 repo 或資料搬到其他資料夾。
 - **找不到 pnpm 或執行檔**：在安裝 pnpm 的終端機重新執行 `pnpm build` 與 `pnpm service:install`，並確認預覽列出的 Node.js、pnpm 與 repo 路徑存在。

@@ -55,6 +55,14 @@
       },
       "issue": "#659",
       "reason": "The Node and SQLite the baseline was measured with, moved into the ledger (#659 帳本卡)"
+    },
+    {
+      "to": {
+        "node": "v26.15.1",
+        "sqlite": "3.54.1"
+      },
+      "issue": "#659",
+      "reason": "The supported range now starts at Node 26.15.1 (main, 1.7.34); the engine the ledger is measured with moves with it. All 104 cases measured the same on 26.14.0 and 26.15.1, SQLite 3.54.1 on both."
     }
   ],
   "(fixture)": [

@@ -1,7 +1,7 @@
 export interface BootstrapDependencies {
   nodeVersion: string;
-  /** `engines.node` from package.json. */
-  requiredNode: string | undefined;
+  /** engines.node from package.json. */
+  requiredNode: string;
   pnpmVersion: () => string | undefined;
   requiredPnpm: string | undefined;
   interactive: boolean;

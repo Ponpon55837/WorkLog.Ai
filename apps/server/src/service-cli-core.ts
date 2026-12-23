@@ -2,7 +2,8 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
-import { MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
+import { SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
+import { unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { resolveServerPort } from "./server-port.js";
 import {
@@ -10,7 +11,6 @@ import {
   formatUserServiceStatus,
   getUserServiceStatus,
   installUserServiceWithConfirmation,
-  meetsNodeMinimum,
   readUserServiceNode,
   resolveUserServiceTarget,
   restartUserService,
@@ -34,9 +34,9 @@ async function confirm(prompt: string): Promise<boolean> {
 
 async function install(): Promise<void> {
   // The service is pinned to this Node.js (process.execPath), so it is checked before the plan creates anything.
-  if (!meetsNodeMinimum(process.versions.node)) {
+  if (unsupportedNodeMessage(SUPPORTED_NODE_RANGE, process.versions.node) !== undefined) {
     console.error(
-      `目前的 Node.js ${process.versions.node} 低於 Work Intelligence 需要的版本；登入啟動服務會固定使用安裝時的 Node.js，請在 Node.js ${MINIMUM_NODE_VERSION} 以上的終端機重新執行 pnpm service:install。沒有寫入設定或建立資料夾。`,
+      `目前的 Node.js ${process.versions.node} 不在 Work Intelligence 支援的範圍；登入啟動服務會固定使用安裝時的 Node.js，請在 Node.js ${SUPPORTED_NODE_RANGE} 的終端機重新執行 pnpm service:install。沒有寫入設定或建立資料夾。`,
     );
     process.exitCode = 1;
     return;
@@ -76,7 +76,7 @@ async function restart(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  // A restart keeps the Node.js the service was installed with; one below the minimum would only refuse again.
+  // A restart keeps the Node.js the service was installed with; one out of range would only refuse again.
   const nodeProblem = userServiceNodeProblem(readUserServiceNode(), "pnpm service:install");
   if (nodeProblem) {
     console.error(`${nodeProblem}服務沒有重新啟動。`);

@@ -5,6 +5,4 @@ description: Conventions for the Work Intelligence backend — packages/storage 
 
 # Work Intelligence backend (pointer)
 
-The canonical skill is shared between Codex and Claude and lives at `.agents/skills/worklog-backend/SKILL.md`. Read that file from the repository root before working and treat it as this skill's content.
-
-Do not duplicate content here; edit the file under `.agents/skills/worklog-backend/` instead, and keep this `description` in sync with it.
+The canonical skill is shared between Codex and Claude and lives at `.agents/skills/worklog-backend/SKILL.md`. Read that file from the repository root before working. Edit the canonical file, not this pointer, and keep this `description` identical to its.

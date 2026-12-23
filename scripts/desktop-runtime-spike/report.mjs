@@ -28,17 +28,24 @@ export function appendStepSummary(report) {
       "Executable / app bundle / Web / launcher",
       [sizes.executableBytes, sizes.bundleBytes, sizes.webBytes, sizes.launcherBytes].map(formatBytes).join(" / "),
     ],
-    ["Verification, full SHA-256", ms(timings.verifyFullMs)],
-    ["Verification, stat cache", ms(timings.verifyCachedMs)],
-    [
-      "Server start to /api/health, first / median of cached",
-      `${ms(timings.serverFirstMs)} / ${ms(timings.serverMedianMs)}`,
-    ],
-    ["Server start, bundled executable without launcher", ms(timings.serverDirectMs)],
-    ["MCP start to initialize, first / median of cached", `${ms(timings.mcpFirstMs)} / ${ms(timings.mcpMedianMs)}`],
-    ["MCP start, bundled executable without launcher", ms(timings.mcpDirectMs)],
-    ["Idle RSS: server / MCP", `${formatBytes(idle.serverRssBytes)} / ${formatBytes(idle.mcpRssBytes)}`],
-    ["Idle CPU: server / MCP", `${idle.serverCpuPercent.toFixed(2)}% / ${idle.mcpCpuPercent.toFixed(2)}%`],
+    ...(report.runtime.refusedByNodeFloor
+      ? [["Node.js floor", `refused: Node.js ${report.runtime.nodeVersion} is outside engines.node, nothing started`]]
+      : [
+          ["Verification, full SHA-256", ms(timings.verifyFullMs)],
+          ["Verification, stat cache", ms(timings.verifyCachedMs)],
+          [
+            "Server start to /api/health, first / median of cached",
+            `${ms(timings.serverFirstMs)} / ${ms(timings.serverMedianMs)}`,
+          ],
+          ["Server start, bundled executable without launcher", ms(timings.serverDirectMs)],
+          [
+            "MCP start to initialize, first / median of cached",
+            `${ms(timings.mcpFirstMs)} / ${ms(timings.mcpMedianMs)}`,
+          ],
+          ["MCP start, bundled executable without launcher", ms(timings.mcpDirectMs)],
+          ["Idle RSS: server / MCP", `${formatBytes(idle.serverRssBytes)} / ${formatBytes(idle.mcpRssBytes)}`],
+          ["Idle CPU: server / MCP", `${idle.serverCpuPercent.toFixed(2)}% / ${idle.mcpCpuPercent.toFixed(2)}%`],
+        ]),
     ["Checks", `${report.passed} passed, ${report.failed} failed`],
   ];
   const failures = report.checks.filter((check) => !check.ok).map((check) => `- ${check.step}: ${check.detail}`);

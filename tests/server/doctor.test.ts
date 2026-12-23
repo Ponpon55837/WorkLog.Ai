@@ -25,9 +25,12 @@ import {
   readMcpBuildIdentity,
   registerMcpProcess,
 } from "../../packages/shared/src/mcp-runtime.js";
-import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { getSqliteRuntimeStatus } from "../../apps/server/src/sqlite-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
+
+/** The lowest supported release, read from the range. */
+const MINIMUM_NODE_VERSION = /^>=(\d+\.\d+\.\d+)/.exec(SUPPORTED_NODE_RANGE)![1]!;
 
 const temporaryDirectories: string[] = [];
 const UNUSED_PORT = "65533";
@@ -65,6 +68,8 @@ function collectDoctorFindings(options: Parameters<typeof collectDoctorFindingsF
     ...options,
     environment: { WORK_INTELLIGENCE_PORT: UNUSED_PORT, ...(options.environment ?? process.env) },
     userServiceStatus: options.userServiceStatus ?? isolatedUserServiceStatus(directory),
+    // Never read the real login service's configuration.
+    userServiceNode: options.userServiceNode ?? null,
   });
 }
 
@@ -99,13 +104,13 @@ describe("pnpm doctor read-only checks", () => {
   it("names the missing node:sqlite capability, or the minimum, as the reason Node.js is unsupported", () => {
     const capable = { sqlite: true, fts5: true, version: "3.54.1" };
     expect(nodeFinding(MINIMUM_NODE_VERSION, capable)).toMatchObject({ severity: "ok", recommendation: undefined });
-    expect(nodeFinding("26.14.0", capable)).toMatchObject({ severity: "ok", recommendation: undefined });
+    expect(nodeFinding("26.15.1", capable)).toMatchObject({ severity: "ok", recommendation: undefined });
 
     // Below the minimum: the store refuses to open on the same comparison (tests/storage/node-sqlite-gate.test.ts).
     for (const version of ["24.14.0", "24.22.2", "24.6.0"]) {
       expect(nodeFinding(version, capable)).toMatchObject({
         severity: "error",
-        recommendation: `請改用 Node.js ${MINIMUM_NODE_VERSION} 以上（原因：目前版本低於 ${MINIMUM_NODE_VERSION}）。`,
+        recommendation: `請改用符合 ${SUPPORTED_NODE_RANGE} 的 Node.js（原因：目前版本不在支援範圍 ${SUPPORTED_NODE_RANGE}）。`,
       });
     }
     expect(nodeFinding(MINIMUM_NODE_VERSION, { ...capable, fts5: false }).recommendation).toContain("FTS5");
@@ -224,7 +229,7 @@ describe("pnpm doctor read-only checks", () => {
   });
 
   it.each([
-    [{ executable: "/opt/node-24.14.0/bin/node", version: "24.14.0", supported: false }, "是 24.14.0"],
+    [{ executable: "/opt/node-24.22.3/bin/node", version: "24.22.3", supported: false }, "是 24.22.3"],
     [{ executable: "/opt/removed/bin/node", version: null, supported: false }, "無法執行"],
   ])("reports a login service pinned to a Node.js it cannot run on (%o)", async (userServiceNode, found) => {
     const directory = temporaryDirectory();

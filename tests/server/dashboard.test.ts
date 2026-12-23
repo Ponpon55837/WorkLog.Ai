@@ -153,6 +153,31 @@ describe("pnpm dashboard", () => {
     expect(notBuilt.stderr).toContain("pnpm build");
   });
 
+  it("says the Node.js refusal instead of timing out when this Node.js is outside engines.node", async () => {
+    const home = temporaryDirectory();
+    const checkout = join(home, "old-node");
+    mkdirSync(join(checkout, "scripts"), { recursive: true });
+    mkdirSync(join(checkout, "plugins/work-intelligence/scripts"), { recursive: true });
+    mkdirSync(join(checkout, "apps/server/dist"), { recursive: true });
+    mkdirSync(join(checkout, "apps/web/dist"), { recursive: true });
+    cpSync(dashboardScript, join(checkout, "scripts/dashboard.mjs"));
+    cpSync(
+      join(repositoryRoot, "plugins/work-intelligence/scripts/node-range.mjs"),
+      join(checkout, "plugins/work-intelligence/scripts/node-range.mjs"),
+    );
+    writeFileSync(join(checkout, "package.json"), JSON.stringify({ type: "module", engines: { node: ">=999.0.0" } }));
+    writeFileSync(join(checkout, "apps/server/dist/index.js"), "");
+    writeFileSync(join(checkout, "apps/web/dist/index.html"), "");
+    const started = Date.now();
+    const refused = await run(join(checkout, "scripts/dashboard.mjs"), [], {
+      HOME: home,
+      WORK_INTELLIGENCE_PORT: String(await freePort()),
+    });
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("需要 Node.js >=999.0.0");
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
   it("is reachable through the plugin launcher, which skips the unbuilt marketplace clone", async () => {
     const home = temporaryDirectory();
     // Codex runs the plugin inside its own clone of the repository; scripts/dashboard.mjs exists there but unbuilt.

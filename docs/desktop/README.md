@@ -372,7 +372,7 @@ R4 的補充用法：
 2. **官方 SQLite 說明**：「3.51.3 起修復、3.50.7 與 3.44.6 回補」來自 R3 的引用，R4 未重新抓取原文，採用前應確認。
 3. **實機驗收**：Windows 11 與 macOS 實機結果全部為待實機驗收，包括 T1 的現代資料夾選擇視窗（`docs/release-checklist.md`「Windows 11：現代資料夾選擇視窗」）。
 4. **`apps/desktop` 界線與各元件的介面**：僅為草案，待原型決定。
-5. **電子與更新工具版本**（已解決）：`apps/desktop/package.json` 已鎖定為精確版本（Electron 45.3.2、electron-builder 26.18.1；見 DT-28 列）；版本選擇的依據見 ADR-25。
+5. **電子與更新工具版本**（已解決）：`apps/desktop/package.json` 已鎖定為精確版本（Electron 45.8.2，內嵌 Node.js 24.24.0；electron-builder 26.18.1；見 DT-28 列）；版本選擇的依據見 ADR-25。
 6. **1.6.41 之外的 PR**：本文件未檢查其他分支對上述程式的修改。
 
 ---

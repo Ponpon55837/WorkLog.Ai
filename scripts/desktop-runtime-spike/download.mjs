@@ -81,7 +81,8 @@ export function extractArchive(archive, destination) {
 
 async function resolveNodeVersion(request) {
   if (/^v\d+\.\d+\.\d+$/.test(request)) return request;
-  if (!/^\d+$/.test(request)) throw new Error(`--node-version must be a major ("24") or a version ("v24.22.3")`);
+  if (!/^\d+$/.test(request))
+    throw new Error(`--node-version must be a major ("24") or a version ("${DEFAULT_NODE_VERSION}")`);
   const index = await (await fetchOk(`${NODE_DIST}/index.json`)).json();
   const release = index.find((entry) => entry.lts && entry.version.startsWith(`v${request}.`));
   if (!release) throw new Error(`no LTS release of Node.js ${request} in ${NODE_DIST}/index.json`);

@@ -1,11 +1,12 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, posix, win32 } from "node:path";
 import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { MINIMUM_NODE_VERSION } from "../../packages/shared/src/index.js";
+import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import {
   configuredNodeExecutable,
   createUserServicePlan,
@@ -15,10 +16,10 @@ import {
   getUserServiceStatusAsync,
   installUserServiceWithConfirmation,
   readUserServiceNode,
+  userServiceNodeProblem,
   resolveUserServiceTarget,
   restartUserService,
   uninstallUserService,
-  userServiceNodeProblem,
   type UserServicePlatform,
 } from "../../apps/server/src/user-service.js";
 
@@ -123,12 +124,14 @@ describe("user-level login service definitions", () => {
 
     if (platform === "darwin") {
       expect(contents).toContain("<key>RunAtLoad</key>");
-      // Restarted only after a failure, so the runner's refusal of an unsupported Node.js (exit 0) stays stopped.
-      expect(contents).toMatch(/<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>\s*<\/dict>/);
+      // Always restarted: the runner stays up and waits when the server refuses its Node.js (exit 78), so nothing loops.
+      expect(contents).toMatch(/<key>KeepAlive<\/key>\s*<true\/>/);
       expect(contents).toContain("<key>ProgramArguments</key>");
     } else if (platform === "linux") {
       expect(contents).toContain("WantedBy=default.target");
       expect(contents).toContain("Restart=on-failure");
+      // 78: the Node.js gate's refusal is permanent, so systemd must not retry it every 5 seconds.
+      expect(contents).toContain("RestartPreventExitStatus=78");
       expect(contents).toContain("ExecStart=");
     } else {
       expect(contents).toContain("<LogonTrigger>");
@@ -658,7 +661,7 @@ describe("the Node.js a login service runs on", () => {
   );
 
   it.runIf(process.platform !== "win32")(
-    "reports a service installed on a Node.js below the minimum, or on one that no longer runs",
+    "asks the Node.js the installed configuration names and judges it with the one range",
     () => {
       const root = temporaryDirectory();
       const options = {
@@ -670,7 +673,7 @@ describe("the Node.js a login service runs on", () => {
       expect(readUserServiceNode(options)).toBeUndefined();
       const plan = createUserServicePlan({
         ...options,
-        nodeExecutable: "/opt/node-24.14.0/bin/node",
+        nodeExecutable: "/opt/node-24.22.3/bin/node",
         packageManagerExecutable: "/usr/bin/pnpm",
       });
       mkdirSync(dirname(plan.configPath), { recursive: true });
@@ -680,14 +683,12 @@ describe("the Node.js a login service runs on", () => {
         ...options,
         runCommand: (command, args) => {
           asked.push([command, ...args]);
-          return "v24.14.0\n";
+          return "v24.22.3\n";
         },
       });
-      expect(asked).toEqual([["/opt/node-24.14.0/bin/node", "--version"]]);
-      expect(old).toEqual({ executable: "/opt/node-24.14.0/bin/node", version: "24.14.0", supported: false });
-      expect(userServiceNodeProblem(old, "pnpm service:install")).toContain(
-        `需要 Node.js ${MINIMUM_NODE_VERSION} 以上`,
-      );
+      expect(asked).toEqual([["/opt/node-24.22.3/bin/node", "--version"]]);
+      expect(old).toEqual({ executable: "/opt/node-24.22.3/bin/node", version: "24.22.3", supported: false });
+      expect(userServiceNodeProblem(old, "pnpm service:install")).toContain(">=24.24.0 <25 || >=26.15.1");
       const gone = readUserServiceNode({
         ...options,
         runCommand: () => {
@@ -696,35 +697,71 @@ describe("the Node.js a login service runs on", () => {
       });
       expect(gone).toMatchObject({ version: null, supported: false });
       expect(userServiceNodeProblem(gone, "pnpm service:install")).toContain("無法執行");
-      const current = readUserServiceNode({ ...options, runCommand: () => `v${MINIMUM_NODE_VERSION}\n` });
-      expect(current?.supported).toBe(true);
-      expect(userServiceNodeProblem(current, "pnpm service:install")).toBeUndefined();
+      for (const version of ["26.14.0", "25.9.0", "22.23.5", "26.15.1-pre"]) {
+        expect(readUserServiceNode({ ...options, runCommand: () => `v${version}\n` })?.supported, version).toBe(false);
+      }
+      for (const version of ["24.24.0", "26.15.1"]) {
+        const current = readUserServiceNode({ ...options, runCommand: () => `v${version}\n` });
+        expect(current?.supported, version).toBe(true);
+        expect(userServiceNodeProblem(current, "pnpm service:install")).toBeUndefined();
+      }
     },
   );
 
-  it("stops the runner before the server starts on a Node.js below the minimum, with the status no manager restarts", () => {
-    const root = temporaryDirectory();
-    const logPath = join(root, "logs", "server.log");
-    mkdirSync(dirname(logPath));
-    // The fixture root has no scripts/start.mjs, so a started server shows up as exit code 1.
-    const run = (preload: string[]) =>
-      spawnSync(
-        process.execPath,
-        [...preload, RUNNER, root, join(root, "db.sqlite"), join(root, "backups"), process.execPath, logPath],
-        { cwd: root, encoding: "utf8" },
-      );
-    const refused = run([
-      '--import=data:text/javascript,Object.defineProperty(process.versions,"node",{value:"24.22.2"})',
-    ]);
-    expect(refused.status).toBe(0);
-    expect(refused.stderr).toContain(`needs Node.js ${MINIMUM_NODE_VERSION} or later`);
-    const log = readFileSync(logPath, "utf8");
-    expect(log).toContain("24.22.2");
-    expect(log).not.toContain("Starting the server");
-    expect(existsSync(join(root, "backups"))).toBe(false);
-
-    const started = run([]);
-    expect(started.status).toBe(1);
-    expect(readFileSync(logPath, "utf8")).toContain("Starting the server");
+  it("adds the Node.js and the problem to the status text", () => {
+    const status = getUserServiceStatus({
+      platform: "unsupported",
+      homeDirectory: "/tmp/work-intelligence-unsupported",
+      repositoryRoot: "/workspace/WorkLog.Ai",
+      environment: { HOME: "/tmp/work-intelligence-unsupported" },
+    });
+    const text = formatUserServiceStatus(status, {
+      executable: "/opt/n/bin/node",
+      version: "26.14.0",
+      supported: false,
+    });
+    expect(text).toContain("Node.js：/opt/n/bin/node（26.14.0）");
+    expect(text).toContain("注意：");
+    expect(formatUserServiceStatus(status)).not.toContain("注意：");
   });
+
+  // Signals cannot be caught on Windows, where the scheduler ends the runner's process tree instead (as in
+  // tests/scripts/service-runner.test.ts, which covers the same wait with a stand-in start.mjs).
+  it.skipIf(process.platform === "win32")(
+    "on a Node.js out of range, the real start.mjs refuses before any data, and the runner says so once and waits",
+    async () => {
+      const root = temporaryDirectory();
+      const logPath = join(root, "logs", "server.log");
+      const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+      // NODE_OPTIONS reaches the runner and the server it starts.
+      const olderNode =
+        "--import=data:text/javascript,Object.defineProperty(process.versions,%22node%22,{value:%2224.22.2%22})";
+      const runner = spawn(
+        process.execPath,
+        [RUNNER, repositoryRoot, join(root, "data", "db.sqlite"), join(root, "backups"), process.execPath, logPath],
+        { cwd: root, stdio: "ignore", env: { ...process.env, NODE_OPTIONS: olderNode } },
+      );
+      const exited = new Promise<number | null>((resolve) => runner.once("exit", (code) => resolve(code)));
+      const readLog = (): string => (existsSync(logPath) ? readFileSync(logPath, "utf8") : "");
+      try {
+        const deadline = Date.now() + 20_000;
+        while (!readLog().includes("Not restarting") && runner.exitCode === null && Date.now() < deadline) {
+          await delay(50);
+        }
+        // An observation window for an exit that must not come: a service manager would restart on it.
+        expect(await Promise.race([exited, delay(1_000, "running")]), readLog()).toBe("running");
+        runner.kill("SIGTERM");
+        expect(await exited).toBe(0);
+      } finally {
+        runner.kill("SIGKILL");
+      }
+      const log = readLog();
+      expect(log.match(/需要 Node\.js /g), log).toHaveLength(1);
+      expect(log).toContain(`需要 Node.js ${SUPPORTED_NODE_RANGE}，目前是 24.22.2`);
+      expect(log.match(/Not restarting/g)).toHaveLength(1);
+      expect(existsSync(join(root, "data"))).toBe(false);
+      expect(existsSync(join(root, "backups"))).toBe(false);
+    },
+    30_000,
+  );
 });
