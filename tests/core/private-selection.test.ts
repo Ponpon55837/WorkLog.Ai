@@ -9,6 +9,7 @@ import {
   PRIVATE_SELECTION_FIELDS,
   privateBlocksOf,
   privateSelectionFieldOf,
+  projectListRow,
 } from "../../packages/core/src/private-selection.js";
 
 describe("privateSelectionFieldOf", () => {
@@ -131,5 +132,28 @@ describe("cutToItems", () => {
       ]),
     ).toEqual([[[1, 2, 0]], [], [[0, 2, 0]], [[1, 2, 1]]]);
     expect(cutToItems(items, [])).toEqual([[], [], [], []]);
+  });
+});
+
+describe("projectListRow", () => {
+  const before = ["one", "two", "two"];
+  const after = ["ONE", "TWO", "2"];
+
+  it("gives a row the item now at its own place, also where two items hold the same words", () => {
+    expect(before.map((text, position) => projectListRow(before, after, { position, text }))).toEqual(after);
+  });
+
+  it("is undefined for a row whose words are not those of its place", () => {
+    expect(projectListRow(before, after, { position: 0, text: "two" })).toBeUndefined();
+  });
+
+  it("is undefined for a place the list does not have", () => {
+    for (const position of [-1, 3, 0.5]) {
+      expect(projectListRow(before, after, { position, text: "one" }), String(position)).toBeUndefined();
+    }
+  });
+
+  it("refuses a list whose length changed", () => {
+    expect(() => projectListRow(before, ["ONE"], { position: 0, text: "one" })).toThrow(RangeError);
   });
 });
