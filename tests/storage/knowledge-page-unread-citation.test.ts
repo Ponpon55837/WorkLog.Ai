@@ -193,6 +193,51 @@ describe("a cited Session whose files changed after the page last listed it", ()
 
     expect(page.pending()).toContain(changed);
   });
+
+  it.each([
+    ["the whole page", "listed"],
+    ["one section", "listed"],
+    ["the whole page after a mark", "listed"],
+    ["the whole page, its change read before the edit", "read"],
+    ["the whole page, changed and read again after the edit", "read again"],
+  ])("is listed once an Agent drops it after a Web edit kept it, unless a read listed it: %s", (how, expected) => {
+    const page = machines()();
+    const kept = page.finalize(HARBOR, at(9));
+    const changed = page.finalize(LANTERN, at(10));
+    page.create([kept, changed]);
+    page.files(changed, HARBOR);
+    if (expected === "read") page.mark();
+    page.web(sections([kept, changed], "Kept."));
+    if (expected === "read again") page.files(changed, [...HARBOR, "src/quay.ts"]);
+    if (expected === "read again" || how.endsWith("a mark")) page.mark();
+
+    page.save(how === "one section" ? { upsertSections: sections([kept]) } : { sections: sections([kept]) });
+
+    expect(page.pending()).toEqual(expected === "listed" ? [changed] : []);
+    page.mark();
+    expect(page.pending()).toEqual([]);
+  });
+
+  it.each(["late", "returned"])("is listed once an Agent drops it after a Web edit that left a %s one", (other) => {
+    const page = machines()();
+    const kept = page.finalize(HARBOR, at(9));
+    const changed = page.finalize(LANTERN, at(10));
+    page.create([kept, changed]);
+    // Before the page's position and sharing no file with it, so only a later source of its file returns it.
+    if (other === "returned") page.finalize(["src/quay.ts"], at(8));
+    page.mark();
+    page.files(changed, HARBOR);
+    if (other === "late") page.finalize(HARBOR, at(8));
+    else page.files(kept, [...HARBOR, "src/quay.ts"]);
+    page.web(sections([kept, changed], "Kept."));
+    expect(page.pending()).toHaveLength(1);
+
+    page.save({ sections: sections([kept]) });
+
+    expect(page.pending()).toEqual([changed]);
+    page.mark();
+    expect(page.pending()).toEqual([]);
+  });
 });
 
 it("imports the same file of a page never written twice with nothing to report", () => {

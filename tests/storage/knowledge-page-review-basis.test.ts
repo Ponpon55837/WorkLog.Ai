@@ -431,7 +431,7 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     expect(env.stored().w).not.toContain(linked);
   });
 
-  it("a Web edit while Sessions are returned moves neither the basis nor the revision", () => {
+  it("a Web edit while Sessions are returned moves only the position, and notes the changed source as unread", () => {
     const env = setup();
     const { a, b } = env.base();
     const x = env.finalize(["src/z.ts"], at(1));
@@ -442,7 +442,9 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     env.tick();
     env.store.updateKnowledgePage({ pageId: env.pageOf().id, sections: [section("A", [a]), section("B", [b])] });
 
-    expect(env.stored()).toEqual({ ...before, c: expect.any(String) });
+    const after = env.stored();
+    expect(after.r).toBe(before.r);
+    expect(JSON.parse(after.w!)).toEqual({ ...JSON.parse(before.w!), unread: [b] });
     expect(env.listed()).toContain(x);
   });
 
