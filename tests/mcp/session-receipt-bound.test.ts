@@ -6,10 +6,15 @@ import { sessionTextResult, textResult } from "../../apps/mcp/src/result.js";
 import {
   SESSION_RECEIPT_BOUNDS,
   toSessionLinkReceipt,
+  toSessionMetadataReceipt,
+  toSessionSummaryReceipt,
+  toSessionTitleReceipt,
   toSessionVoidReceipt,
+  toSessionWorkSummaryReceipt,
 } from "../../apps/mcp/src/session-update-receipt.js";
 import { AGENT_ANSWER_CHARACTERS, SENSITIVE_DATA_KINDS } from "../../packages/core/src/index.js";
-import { openWorld, wide, type Answer, type World } from "./write-receipt-bounds/harness.js";
+import { UNCONFIRMED_KEY_REASON } from "../../packages/storage/src/session-text-writes.js";
+import { openWorld, times, wide, type Answer, type World } from "./write-receipt-bounds/harness.js";
 
 // The receipts of the operations on one stored Session:
 //   R1  max(T, S) ≤ bound(shape) + what structuredContent adds ≤ AGENT_ANSWER_CHARACTERS, for every stored value
@@ -148,6 +153,438 @@ describe("static bounds", () => {
         expect(bound, `${operation}, ${outcome}`).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
       }
     }
+  });
+});
+
+/** Every private tag leaf at its widest: ten names of the longest path, and more names than the store lists. */
+const EVERY_TAG = { fields: times(12, () => "a".repeat(40)), unclosed: 9_999_999, stray: 9_999_999 };
+const EVERY_TAG_RECEIPT = { ...EVERY_TAG, fields: EVERY_TAG.fields.slice(0, 10), fieldsOmitted: 2 };
+const widestUpdate = { session: WIDEST_SESSION, redactions: EVERY_KIND, privateTagWarnings: EVERY_TAG } as any;
+const WIDEST_UPDATE_RECEIPT = {
+  session: WIDEST_SESSION_RECEIPT,
+  redactions: EVERY_KIND,
+  privateTagWarnings: EVERY_TAG_RECEIPT,
+  server: SERVER,
+};
+const STARTED = { ...(WIDEST_SESSION as object), verification: { status: "in_progress" } };
+const HINT = "Start record: finalize again with the same idempotencyKey to complete it.";
+const SECRET = `sk-${"a".repeat(40)}`;
+const RANK = Array.from({ length: 20 }, (_, index) => index);
+
+describe("work_update_session_metadata", () => {
+  const ids = (label: string) => times(30, (index) => `${label}${index}`);
+  const missing = (id: string) => `${id}: Knowledge was not found in this project.`;
+
+  it("writes every leaf at its widest, and no id, path or sentence", () => {
+    const applied = ids("a");
+    const contradicted = ids("c");
+    const result = {
+      outcome: "updated",
+      ...widestUpdate,
+      gitOmitted: "multiple_worktrees",
+      timestampWarnings: [IMPORTED, IMPORTED, IMPORTED],
+      changedFileChangesFollowUp: { missingPaths: [IMPORTED], missingCount: 9_999_999, message: IMPORTED },
+      knowledgeFeedback: { applied: 9_999_999, contradicted: 9_999_999 },
+      knowledgeWarnings: [...[...applied, ...contradicted].map(missing), ...times(9, () => IMPORTED)],
+    };
+    const receipt = toSessionMetadataReceipt(
+      {
+        changedFiles: [IMPORTED],
+        startedAt: "2026-06-09T08:00:00.000Z",
+        completedAt: "2026-05-01T08:00:00.000Z",
+        appliedKnowledgeIds: applied,
+        contradictedKnowledgeIds: contradicted,
+      },
+      { ...result, session: { ...WIDEST_SESSION, changedFiles: { length: 9_999_999 } } } as any,
+      AROUND,
+    );
+    const places = times(30, (index) => index);
+    expect(made("work_update_session_metadata", receipt)).toEqual({
+      outcome: "updated",
+      ...WIDEST_UPDATE_RECEIPT,
+      session: { ...WIDEST_SESSION_RECEIPT, changedFilesDiffer: true },
+      gitOmitted: "multiple_worktrees",
+      timestampWarnings: ["completed_before_started", "started_after_completed", "long_segment"],
+      changedFileChangesFollowUp: { code: "change_status_missing", missingCount: 9_999_999 },
+      knowledgeFeedback: { applied: 9_999_999, contradicted: 9_999_999 },
+      knowledgeWarnings: { applied_not_found: places, contradicted_not_found: places },
+      knowledgeWarningsOmitted: 9,
+    });
+    const started = toSessionMetadataReceipt({}, { ...result, session: STARTED } as any, AROUND);
+    expect(made("work_update_session_metadata", started).hint).toBe(HINT);
+  });
+
+  it("names each Knowledge id not recorded by its first place in its list, against the store's own warnings", async () => {
+    const world = await opened();
+    const known = times(2, (index) => {
+      const result = world.store.recordKnowledge({
+        projectRoot: world.root,
+        idempotencyKey: `known-${index}`,
+        kind: "gotcha",
+        title: `Known ${index}`,
+        body: `Synthetic body ${index}.`,
+      });
+      if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
+      return result.knowledge.id;
+    });
+    const id = world.seedSession("knowledge").id;
+    const args = {
+      sessionId: id,
+      // `x: y` begins with another id and the store's separator.
+      appliedKnowledgeIds: ["x", known[0], "x", "x: y", known[1]],
+      contradictedKnowledgeIds: [known[1], wide(200)],
+    };
+    const first = await call(world, "work_update_session_metadata", args);
+    expect(first).toMatchObject({
+      knowledgeFeedback: { applied: 1, contradicted: 1 },
+      knowledgeWarnings: { applied_not_found: [0, 3], in_both_lists: [4], contradicted_not_found: [1] },
+    });
+    expect(first).not.toHaveProperty("knowledgeWarningsOmitted");
+    const again = await call(world, "work_update_session_metadata", args);
+    // Nothing is written by the second call, but the store counts it as a write of the row.
+    const { updatedAt, writeRevision } = again.session;
+    expect(again).toEqual({ ...first, session: { ...first.session, updatedAt, writeRevision } });
+  });
+
+  it("says which time was not applied, and that a segment is long", async () => {
+    const world = await opened();
+    const times_ = { startedAt: "2026-05-01T08:00:00.000Z", completedAt: "2026-05-01T09:00:00.000Z" };
+    const id = world.seedSession("times", times_).id;
+    const correct = async (args: Any) =>
+      (await call(world, "work_update_session_metadata", { sessionId: id, ...args })).timestampWarnings;
+    expect(await correct({ completedAt: "2026-05-01T08:30:00+00:00" })).toBeUndefined();
+    expect(await correct({ completedAt: "2026-04-01T09:00:00.000Z" })).toEqual(["completed_before_started"]);
+    expect(await correct({ startedAt: "2026-05-02T09:00:00.000Z" })).toEqual(["started_after_completed"]);
+    expect(await correct({ startedAt: "2026-04-01T09:00:00.000Z" })).toEqual(["long_segment"]);
+    expect(await correct({ completedAt: "2026-03-01T09:00:00.000Z" })).toEqual([
+      "completed_before_started",
+      "long_segment",
+    ]);
+    expect(world.store.getSessionById(id)).toMatchObject({
+      startedAt: "2026-04-01T09:00:00.000Z",
+      completedAt: "2026-05-01T08:30:00.000Z",
+    });
+    expect(await correct({ completedAtNow: true })).toEqual(["long_segment"]);
+  });
+
+  it("holds over an imported record with the widest request", async () => {
+    const world = await opened();
+    const id = world.seedSession("wide", { changedFiles: times(200, (index) => `src/${index}.ts`) }).id;
+    importedText(world, id);
+    const args = {
+      sessionId: id,
+      changedFiles: times(200, (index) => `lib/${index}/${wide(150)}.ts`),
+      changedFilesMode: "merge",
+      verification: { status: "failed", summary: wide(2_000), gaps: times(10, (index) => `${index}${wide(290)}`) },
+      appliedKnowledgeIds: times(30, (index) => `${wide(190)}${index}`),
+      contradictedKnowledgeIds: times(30, (index) => `${wide(190)}c${index}`),
+    };
+    const receipt = await call(world, "work_update_session_metadata", args);
+    expect(receipt).toMatchObject({
+      session: { changedFilesCount: 400, changedFilesDiffer: true },
+      changedFileChangesFollowUp: { code: "change_status_missing", missingCount: 400 },
+      knowledgeWarnings: { applied_not_found: times(30, (index) => index) },
+    });
+    const wideId = importedId(world, id);
+    const renamed = await call(world, "work_update_session_metadata", { ...args, sessionId: wideId });
+    expect(renamed.session).toMatchObject({ idOmitted: "too_wide" });
+  });
+
+  it("each refusal has its own shape", async () => {
+    const receipt = (result: Any) =>
+      made("work_update_session_metadata", toSessionMetadataReceipt({}, result as any, AROUND));
+    expect(receipt(skipped)).toEqual(SKIPPED_RECEIPT);
+    expect(receipt({ outcome: "not_found", sessionId: WIDE_ID })).toEqual(NOT_FOUND_RECEIPT);
+    expect(
+      receipt({
+        outcome: "rejected",
+        code: "commit_unresolvable",
+        field: "git.commitSha",
+        reason: IMPORTED,
+        fix: IMPORTED,
+      }),
+    ).toEqual({
+      outcome: "rejected",
+      code: "commit_unresolvable",
+      field: "git.commitSha",
+      action: "git.commitSha did not name one commit here: send the full id or omit it",
+      server: SERVER,
+    });
+    const world = await opened();
+    const id = world.seedSession("refused").id;
+    expect(
+      await call(world, "work_update_session_metadata", { sessionId: id, git: { commitSha: "abcdef1" } }),
+    ).toMatchObject({ outcome: "rejected", code: expect.stringMatching(/^commit_/), field: "git.commitSha" });
+    world.store.updateProject(world.projectId, { status: "paused" });
+    expect(await call(world, "work_update_session_metadata", { sessionId: id, changedFiles: [] })).toMatchObject({
+      outcome: "skipped",
+      projectStatus: "paused",
+    });
+  });
+});
+
+describe("work_update_session_summary", () => {
+  it("writes every leaf at its widest, and no text", () => {
+    const result = { outcome: "summary_updated", duplicate: false, ...widestUpdate, maskedRequest: IMPORTED };
+    const receipt = (more: Any) =>
+      made("work_update_session_summary", toSessionSummaryReceipt({ summary: "x" }, { ...result, ...more }, AROUND));
+    expect(receipt({})).toEqual({
+      outcome: "summary_updated",
+      duplicate: false,
+      masked: true,
+      ...WIDEST_UPDATE_RECEIPT,
+    });
+    expect(receipt({ session: STARTED }).hint).toBe(HINT);
+  });
+
+  it("holds over an imported record, and says the same of the request sent again", async () => {
+    const world = await opened();
+    const id = world.seedSession("summary").id;
+    importedText(world, id);
+    const args = { sessionId: id, idempotencyKey: wide(300), summary: `${SECRET} ${wide(19_900)}` };
+    const first = await call(world, "work_update_session_summary", args);
+    expect(first).toMatchObject({ duplicate: false, masked: true, redactions: { total: 1 } });
+    expect(await call(world, "work_update_session_summary", args)).toEqual({ ...first, duplicate: true });
+    const wideId = importedId(world, id);
+    const plain = await call(world, "work_update_session_summary", {
+      sessionId: wideId,
+      idempotencyKey: "plain",
+      summary: "As sent.",
+    });
+    expect(plain.session).toMatchObject({ idOmitted: "too_wide" });
+    expect(plain).not.toHaveProperty("masked");
+  });
+
+  it("each refusal has its own shape, and keeps what the next request needs", async () => {
+    const receipt = (result: Any) =>
+      made("work_update_session_summary", toSessionSummaryReceipt({ summary: "x" }, result as any, AROUND));
+    expect(receipt(skipped)).toEqual(SKIPPED_RECEIPT);
+    expect(receipt({ outcome: "not_found" })).toEqual(NOT_FOUND_RECEIPT);
+    const refused = { sessionId: WIDE_ID, idempotencyKey: IMPORTED, message: IMPORTED };
+    const currentVersion = WIDEST_SESSION_RECEIPT.writeRevision;
+    expect(
+      receipt({ outcome: "private_selection_rejected", reason: "field_not_written", currentVersion, ...refused }),
+    ).toEqual({ outcome: "private_selection_rejected", reason: "field_not_written", currentVersion, server: SERVER });
+    expect(receipt({ outcome: "summary_update_idempotency_conflict", reason: IMPORTED, ...refused })).toEqual({
+      outcome: "summary_update_idempotency_conflict",
+      cause: "content_differs",
+      server: SERVER,
+    });
+
+    const world = await opened();
+    const id = world.seedSession("refused").id;
+    const update = (args: Any) =>
+      call(world, "work_update_session_summary", { sessionId: id, idempotencyKey: "key", summary: "One.", ...args });
+    await update({});
+    expect(await update({ summary: "Two." })).toMatchObject({
+      outcome: "summary_update_idempotency_conflict",
+      cause: "content_differs",
+    });
+    database(world).prepare("UPDATE session_summary_updates SET summary = 'kept by an earlier version'").run();
+    const unconfirmed = world.store.updateSessionSummary({ sessionId: id, idempotencyKey: "key", summary: "One." });
+    expect(unconfirmed).toMatchObject({ reason: UNCONFIRMED_KEY_REASON });
+    expect(await update({})).toMatchObject({ cause: "unconfirmed" });
+
+    const revision = () => world.store.getSessionById(id)!.writeRevision!;
+    const selection = (blocks: Any[], baseVersion = revision()) => ({ privateSelection: { baseVersion, blocks } });
+    const text = { idempotencyKey: "private", summary: "One <private>a</private>." };
+    const block = { start: 4, end: 24 };
+    const rejected = { outcome: "private_selection_rejected" };
+    const required = await update(text);
+    expect(required).toMatchObject({ ...rejected, reason: "version_required" });
+    expect(required).not.toHaveProperty("currentVersion");
+    for (const [reason, sent] of [
+      ["stale_version", selection([block], "00000000.1")],
+      ["not_a_block", selection([{ start: 0, end: 3 }])],
+      ["field_not_written", selection([{ ...block, field: "gaps" }])],
+    ] as const) {
+      expect(await update({ ...text, ...sent }), reason).toMatchObject({
+        ...rejected,
+        reason,
+        currentVersion: revision(),
+      });
+    }
+    // Nothing was written by the refusals: the selection made against that version is taken.
+    const taken = await update({ ...text, ...selection([block]) });
+    expect(taken).toMatchObject({ outcome: "summary_updated", masked: true });
+    expect(taken.session.writeRevision).toBe(revision());
+    world.store.updateProject(world.projectId, { status: "ignored" });
+    expect(await update({})).toMatchObject({ outcome: "skipped", projectStatus: "ignored" });
+  });
+
+  it("names the fields that hold a tag as text", async () => {
+    const world = await opened();
+    const id = world.seedSession("tags").id;
+    const receipt = await call(world, "work_update_session_summary", {
+      sessionId: id,
+      idempotencyKey: "tags",
+      summary: "One <private>open and </private></private>",
+      privateSelection: { baseVersion: world.store.getSessionById(id)!.writeRevision, blocks: [] },
+    });
+    expect(receipt.privateTagWarnings).toMatchObject({ fields: ["summary"], unclosed: expect.any(Number) });
+  });
+});
+
+describe("work_update_session_title", () => {
+  it("cuts both titles to a display text and marks each cut", () => {
+    const result = { outcome: "title_updated", duplicate: false, ...widestUpdate, previousTitle: IMPORTED };
+    const receipt = made("work_update_session_title", toSessionTitleReceipt({ title: "x" }, result as any, AROUND));
+    // 33 escapes of six characters, the mark and the quotes: 201 of 202.
+    const cut = `${wide(33)}…`;
+    expect(receipt).toEqual({
+      outcome: "title_updated",
+      duplicate: false,
+      previousTitle: cut,
+      previousTitleTruncated: true,
+      title: cut,
+      titleTruncated: true,
+      ...WIDEST_UPDATE_RECEIPT,
+    });
+    // 200 characters are whole; one more is cut.
+    const at = (title: string) =>
+      made(
+        "work_update_session_title",
+        toSessionTitleReceipt({ title: "x" }, { ...result, previousTitle: title } as any, AROUND),
+      );
+    expect(at("t".repeat(200))).toMatchObject({ previousTitle: "t".repeat(200) });
+    expect(at("t".repeat(200))).not.toHaveProperty("previousTitleTruncated");
+    expect(at("t".repeat(201)).previousTitleTruncated).toBe(true);
+    const started = toSessionTitleReceipt({ title: "x" }, { ...result, session: STARTED } as any, AROUND);
+    expect(made("work_update_session_title", started).hint).toBe(HINT);
+  });
+
+  it("holds over an imported record, and says the same of the request sent again", async () => {
+    const world = await opened();
+    const id = world.seedSession("title").id;
+    importedText(world, id);
+    const args = { sessionId: id, title: `${SECRET} ${wide(240)}` };
+    const first = await call(world, "work_update_session_title", args);
+    expect(first).toMatchObject({ duplicate: false, previousTitleTruncated: true, titleTruncated: true });
+    expect(first.title).toContain("[REDACTED:");
+    const again = await call(world, "work_update_session_title", args);
+    // A title has no key: sent again it replaces itself, so the title before it is itself.
+    expect(again).toMatchObject({ duplicate: true, previousTitle: first.title, title: first.title });
+    const wideId = importedId(world, id);
+    const renamed = await call(world, "work_update_session_title", { sessionId: wideId, title: "Short" });
+    expect(renamed.session).toMatchObject({ idOmitted: "too_wide" });
+    expect(renamed).not.toHaveProperty("title");
+  });
+
+  it("each refusal has its own shape, and a voided Session its own cause", async () => {
+    const receipt = (result: Any) =>
+      made("work_update_session_title", toSessionTitleReceipt({ title: "x" }, result as any, AROUND));
+    expect(receipt(skipped)).toEqual(SKIPPED_RECEIPT);
+    expect(receipt({ outcome: "not_found" })).toEqual(NOT_FOUND_RECEIPT);
+    const world = await opened();
+    const id = world.seedSession("voided").id;
+    world.store.setSessionVoid({ sessionId: id, voided: true, reason: "Test" });
+    expect(await call(world, "work_update_session_title", { sessionId: id, title: "New" })).toMatchObject({
+      outcome: "skipped",
+      projectStatus: "tracked",
+      cause: "session_voided",
+    });
+    world.store.updateProject(world.projectId, { status: "paused" });
+    const paused = await call(world, "work_update_session_title", { sessionId: id, title: "New" });
+    expect(paused).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
+    expect(paused).not.toHaveProperty("cause");
+  });
+});
+
+describe("work_update_session_work_summary", () => {
+  const sections = (make: (label: string, index: number) => string) =>
+    Object.fromEntries(
+      ["outcomes", "scope", "decisions", "verification", "nextSteps"].map((name) => [
+        name,
+        RANK.map((index) => make(name, index)),
+      ]),
+    );
+
+  it("writes every leaf at its widest, and no text", () => {
+    const result = {
+      outcome: "work_summary_updated",
+      duplicate: false,
+      ...widestUpdate,
+      maskedRequest: {},
+      outstandingItems: { created: 9_999_999, retained: 9_999_999, reworded: 9_999_999, closed: 9_999_999 },
+      nextStepsWarnings: {
+        items: RANK.map((index) => ({ index, category: index === 3 ? IMPORTED : "unverified_platform" })),
+        message: IMPORTED,
+      },
+    };
+    const input = { workSummary: sections(() => IMPORTED) };
+    const receipt = made("work_update_session_work_summary", toSessionWorkSummaryReceipt(input, result as any, AROUND));
+    expect(receipt).toEqual({
+      outcome: "work_summary_updated",
+      duplicate: false,
+      masked: { outcomes: RANK, scope: RANK, decisions: RANK, verification: RANK, nextSteps: RANK },
+      outstandingItems: result.outstandingItems,
+      nextStepsWarnings: { unverified_platform: RANK.filter((index) => index !== 3), other: [3] },
+      ...WIDEST_UPDATE_RECEIPT,
+    });
+    const started = toSessionWorkSummaryReceipt(input, { ...result, session: STARTED } as any, AROUND);
+    expect(made("work_update_session_work_summary", started).hint).toBe(HINT);
+  });
+
+  it("holds over an imported record, and says the same of the request sent again", async () => {
+    const world = await opened();
+    const id = world.seedSession("work").id;
+    importedText(world, id);
+    // The places are those of the list sent: the first, the last and two between.
+    const secret = (index: number) => [0, 3, 10, 19].includes(index);
+    const workSummary = sections((name, index) => `${name} ${index} ${secret(index) ? SECRET : wide(1_500)}`);
+    const args = { sessionId: id, idempotencyKey: wide(300), workSummary };
+    const first = await call(world, "work_update_session_work_summary", args);
+    const places = [0, 3, 10, 19];
+    expect(first).toMatchObject({
+      duplicate: false,
+      masked: { outcomes: places, scope: places, decisions: places, verification: places, nextSteps: places },
+      redactions: { total: 20, byKind: { openai_token: 20 } },
+      outstandingItems: { created: 20, retained: 0, reworded: 0, closed: 0 },
+    });
+    const again = await call(world, "work_update_session_work_summary", args);
+    // What the first write did to the outstanding items is not kept: a repeat does nothing to them.
+    const { outstandingItems: _once, ...same } = first;
+    expect(again).toEqual({ ...same, duplicate: true });
+    const wideId = importedId(world, id);
+    const patched = await call(world, "work_update_session_work_summary", {
+      sessionId: wideId,
+      idempotencyKey: "patch",
+      mode: "patch",
+      workSummary: { decisions: [{ text: `Use ${SECRET}`, origin: "user_requested" }, "Plain."] },
+    });
+    expect(patched).toMatchObject({ session: { idOmitted: "too_wide" }, masked: { decisions: [0] } });
+  });
+
+  it("each refusal has its own shape, and keeps what the next request needs", async () => {
+    const receipt = (result: Any) =>
+      made("work_update_session_work_summary", toSessionWorkSummaryReceipt({ workSummary: {} }, result as any, AROUND));
+    expect(receipt(skipped)).toEqual(SKIPPED_RECEIPT);
+    expect(receipt({ outcome: "not_found" })).toEqual(NOT_FOUND_RECEIPT);
+    const world = await opened();
+    const id = world.seedSession("refused").id;
+    const update = (args: Any) =>
+      call(world, "work_update_session_work_summary", {
+        sessionId: id,
+        idempotencyKey: "key",
+        mode: "patch",
+        workSummary: { scope: ["One."] },
+        ...args,
+      });
+    await update({});
+    const other = { workSummary: { scope: ["Two."] } };
+    const conflict = { outcome: "work_summary_update_idempotency_conflict" };
+    expect(await update(other)).toMatchObject({ ...conflict, cause: "content_differs" });
+    database(world).prepare("UPDATE session_work_summary_updates SET work_summary_json = '{}'").run();
+    expect(await update(other)).toMatchObject({ ...conflict, cause: "unconfirmed" });
+    const tagged = { idempotencyKey: "tags", workSummary: { scope: ["One <private>a</private>."] } };
+    expect(await update(tagged)).toMatchObject({ outcome: "private_selection_rejected", reason: "version_required" });
+    const stale = { privateSelection: { baseVersion: "00000000.1", blocks: [] } };
+    expect(await update({ ...tagged, ...stale })).toMatchObject({
+      reason: "stale_version",
+      currentVersion: world.store.getSessionById(id)!.writeRevision,
+    });
+    world.store.setSessionVoid({ sessionId: id, voided: true, reason: "Test" });
+    expect(await update(other)).toMatchObject({ outcome: "skipped", cause: "session_voided" });
   });
 });
 
