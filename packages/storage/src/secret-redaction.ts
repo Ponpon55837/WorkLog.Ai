@@ -44,7 +44,7 @@ type Detector = {
   pattern?: RegExp;
   scan?: (text: string, from: number, visit: MatchVisitor) => void;
   masksGroup?: boolean;
-  accept?: (groups: ReadonlyArray<string | undefined>, next: string) => boolean;
+  accept?: (groups: ReadonlyArray<string | undefined>, text: string, end: number) => boolean;
   /** Text the detector cannot match without: it gates the detector, and all of them together gate a value or a document. */
   literal: RegExp;
 };
@@ -98,16 +98,6 @@ function isIdentifierLike(value: string): boolean {
   );
 }
 
-function isAssignedSecretValue(groups: ReadonlyArray<string | undefined>, next: string): boolean {
-  const value = groups[1] ?? "";
-  return (
-    value.length >= 8 &&
-    (next === "" || SECRET_VALUE_TERMINATOR.test(next)) &&
-    !isIdentifierLike(value) &&
-    !TYPE_KEYWORDS.has(value.toLowerCase())
-  );
-}
-
 interface KeyedRule {
   keyword: string;
   /** Only a 40-character base64 value is an AWS secret access key. */
@@ -149,6 +139,8 @@ const KEYED_KEY_LITERAL = new RegExp(
     .join("|"),
   "i",
 );
+/** A key the key-name scanner or the connection-key rule reads on its own, so the value before it must not claim it. */
+const OTHER_ASSIGNMENT = new RegExp(`(?:${KEYED_KEY_LITERAL.source}|AccountKey)s?[:=]`, "i");
 const KEYED_PLACEHOLDERS = new Set([
   ...GENERIC_PLACEHOLDERS,
   "include",
@@ -250,6 +242,21 @@ function looksLikeCredential(value: string): boolean {
   }
   return (
     Number(lower) + Number(upper) + Number(digit) >= 2 && (digit || value.length >= BARE_TOKEN_LETTERS_ONLY_LENGTH)
+  );
+}
+
+function isAssignedSecretValue(groups: ReadonlyArray<string | undefined>, text: string, end: number): boolean {
+  const value = groups[1] ?? "";
+  // A marker ends a value only when it stands on a later line than its key: on the key's line, and when the value
+  // holds another key, the key-name scanner reads it and masks more than an early end would.
+  const endsAtMarker =
+    text.startsWith(REDACTED_MARKER_PREFIX, end) && /[\r\n]/.test(groups[0] ?? "") && !OTHER_ASSIGNMENT.test(value);
+  const next = endsAtMarker ? "" : text.charAt(end);
+  return (
+    value.length >= 8 &&
+    (next === "" || SECRET_VALUE_TERMINATOR.test(next)) &&
+    !isIdentifierLike(value) &&
+    !TYPE_KEYWORDS.has(value.toLowerCase())
   );
 }
 
@@ -628,7 +635,7 @@ function eachMatch(detector: Detector, past: number, text: string, from: number,
     if (end === match.index) pattern.lastIndex = end + 1;
     const groups = match.slice(1) as Array<string | undefined>;
     let range: SecretRange | undefined;
-    if (!detector.accept || detector.accept(groups, text.charAt(end))) {
+    if (!detector.accept || detector.accept(groups, text, end)) {
       const start = detector.masksGroup ? match.index + (groups[0] ?? "").length : match.index;
       range = { start, end: detector.masksGroup ? start + (groups[1] ?? "").length : end };
     }
