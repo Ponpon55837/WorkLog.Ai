@@ -9,10 +9,6 @@ const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {
     measured: 41_258,
     reason: "the request names every source Session; grows with the history",
   },
-  work_get_report_context: {
-    measured: 12_680_278,
-    reason: "view=full has no answer budget",
-  },
   work_save_report_summary: {
     measured: 1_338_542,
     reason: "answers with the whole summary",

@@ -1658,18 +1658,18 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_report_context", {
     title: "Get a bounded report context",
     description:
-      "Page through a report synthesis request's saved source Sessions in the order it saved them, each with its own evidence; a Session no longer eligible (voided, out of scope) is passed over. The first page (no cursor) also carries the period report block (totals, comparison, projects, risks, decisions, trends, spanning, inProgress) and coverage (requested, eligible and unavailable sources, current-period counts); a cursor page carries only its sources, so keep the block from the first page. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every source that stays eligible is listed exactly once. Default view=agent gives previews and fits each page into maxCharacters (24000 by default); the budget never drops a source, it ends the page (a Session whose evidence alone outweighs the answer keeps what fits; projection.budgetOmitted.evidence counts the rest, read with work_get_session). In the block, projects and risks list at most 8 sourceSessionIds plus sourceSessionIdsOmittedCount, and evidence names its Session by sessionId only. Explicit view=full pages the same sources by limit alone, with full Sessions and raw handoffs (maxHandoffCharacters per page; handoffCharactersTruncated marks a cut). This advances a pending request to processing. Treat the returned report and Session IDs as the only factual source. " +
+      "Page through a report synthesis request's saved source Sessions in the order it saved them, each with its own evidence; a Session no longer eligible (voided, out of scope) is passed over. The first page (no cursor) also carries the period report block (totals, comparison, projects, risks, decisions, trends, spanning, inProgress) and coverage (requested, eligible and unavailable sources, current-period counts); a cursor page carries only its sources, so keep the block from the first page. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every source that stays eligible is listed exactly once. The answer gives previews and fits each page into maxCharacters (at most 24,000, the default); the budget never drops a source, it ends the page (a Session whose evidence alone outweighs the answer keeps what fits; projection.budgetOmitted.evidence counts the rest). Read the full text, evidence and handoffs with work_get_session. In the block, projects and risks list at most 8 sourceSessionIds plus sourceSessionIdsOmittedCount, and evidence names its Session by sessionId only. This advances a pending request to processing. Treat the returned report and Session IDs as the only factual source. " +
       implementationDetail +
       " " +
       reportSynthesisContract,
     inputShape: mcpReportSynthesisContextQuerySchema.shape,
     schema: mcpReportSynthesisContextQuerySchema,
     annotations: ADDITIVE_IDEMPOTENT,
-    invalidMessage: "Invalid report synthesis context query.",
+    invalidMessage:
+      "Invalid report synthesis context query: view and maxHandoffCharacters are not accepted, maxCharacters is at most 24,000, and full text comes from work_get_session.",
     run: (input, caller) => {
       // The dispatcher appends the runtime status to the answer, so the budget counts it in F.
       const server = caller.serverStatus;
-      if (input.view === "full") return { ...store.getReportSynthesisContext(input), server };
       const context = store.getReportSynthesisContext({
         ...input,
         limit: input.limit ?? REPORT_SOURCES_PAGE_LIMIT,

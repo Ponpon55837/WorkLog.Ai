@@ -104,10 +104,10 @@ export const requestCases: OperationCase[] = [
   },
   {
     operation: "work_get_report_context",
-    input: "maxCharacters 60,000, or view=full with maxHandoffCharacters 200,000",
+    input: "maxCharacters 24,000, its largest",
     paths: [
       {
-        name: "default view and budget",
+        name: "default budget",
         outcome: "report_context",
         run: (world) => {
           reportHistory(world);
@@ -115,23 +115,11 @@ export const requestCases: OperationCase[] = [
         },
       },
       {
-        name: "maxCharacters 60,000",
+        name: "smallest budget, 12,000",
         outcome: "report_context",
         run: (world) => {
           reportHistory(world);
-          return world.call("work_get_report_context", { requestId: reportRequest(world).id, maxCharacters: 60_000 });
-        },
-      },
-      {
-        name: "view=full",
-        outcome: "report_context",
-        run: (world) => {
-          reportHistory(world);
-          return world.call("work_get_report_context", {
-            requestId: reportRequest(world).id,
-            view: "full",
-            maxHandoffCharacters: 200_000,
-          });
+          return world.call("work_get_report_context", { requestId: reportRequest(world).id, maxCharacters: 12_000 });
         },
       },
       {
