@@ -59,6 +59,7 @@ import {
   arrivalFilter,
   basisDigest,
   mayReturn,
+  knownRevision,
   movedBasis,
   NOT_IN_PROGRESS,
   pageBasis,
@@ -67,17 +68,14 @@ import {
   readPageBasis,
   readReadableSessions,
   idsOf,
-  readUnreadCitations,
+  readChangedCitations,
   returnedAmong,
   serializeBasis,
-  stillUnread,
-  unlistedCitation,
   citedSessionFiles,
   type PageBasis,
   type PageEvidence,
   type ProgressSession,
   type ReviewBasis,
-  type UnreadCitation,
   type SessionFileColumns,
 } from "./knowledge-page-progress.js";
 import { currentDataRevision } from "./session-receipt.js";
@@ -513,8 +511,8 @@ interface ReviewTokenContent {
   /** Where the read of a page never written started: `''` means nothing earlier was left out. */
   readStart?: CoveragePoint;
   /**
-   * The data revision this read vouches for: it named every cited Session received up to it that no read had listed.
-   * A focused read lists none, so its token has none and leaves the reviewed revision and the unread Sessions alone.
+   * The data revision this read vouches for: it named every cited Session received after `w` up to it.
+   * A focused read lists none, so its token has none and leaves the reviewed revision and `w` alone.
    */
   revision?: number;
   /** `basisDigest` at the read: another value means something a move depends on changed. */
@@ -1393,13 +1391,12 @@ export class KnowledgePageService {
       if (this.hasPendingLate(row, readRevision)) continue;
       const finished = cursorOf.get(sessionId) as { id: string; completed_at: string };
       const stored = parseBasis(row.review_basis_json);
-      // The basis as the finished Session left it: what it changed was judged by the maintenance it reports.
+      // Nothing waits, so every passed Session was listed or is unrelated to what the page cites now; `w` stays.
       const { basis } = readPageBasis(this.db, projectId, publicSections(row));
       this.writeProgress(row.id, {
         position: reviewedThrough(after, { id: finished.id, completedAt: finished.completed_at }),
         revision: Math.max(row.reviewed_through_revision, readRevision),
-        // The content is the one written before, so what its writer knew stays as it was, whatever the revision does.
-        basis: movedBasis(basis, stored, stored?.unread ?? [], stored?.w ?? row.reviewed_through_revision),
+        basis: serializeBasis({ ...basis, h: stored?.h, w: knownRevision(row.reviewed_through_revision, stored) }),
         label: finished.id,
       });
       acknowledged.push(slug);
@@ -1863,8 +1860,8 @@ export class KnowledgePageService {
       }
       const newSessionCount = (position ? completions.length - start : 0) + lateSessionCount;
       const reviewSections: KnowledgePageReviewSection[] = [];
-      // Only a read names what none has listed: a Web edit or an import that kept such a source leaves the page as shown.
-      const unlisted = read && unlistedCitation(row.reviewed_through_revision, parseBasis(row.review_basis_json));
+      // Only a read names them: a Web edit or an import that kept such a source leaves the page as shown.
+      const known = read && knownRevision(row.reviewed_through_revision, parseBasis(row.review_basis_json));
       for (const section of sections) {
         const baseline = baselineOf(section, row.sourced_through);
         const sources = [...new Set(section.sourceSessionIds)].flatMap((sourceSessionId) => {
@@ -1875,7 +1872,10 @@ export class KnowledgePageService {
           } else {
             if (!baseline) {
               reasons.add("source_state_unknown");
-            } else if (source.content_updated_at >= baseline || unlisted?.(source.id, source.receipt_revision)) {
+            } else if (
+              source.content_updated_at >= baseline ||
+              (known !== undefined && source.receipt_revision > known)
+            ) {
               reasons.add("source_updated_after_save");
             }
             for (const event of voidEvents.get(sourceSessionId) ?? []) {
@@ -2087,7 +2087,7 @@ export class KnowledgePageService {
           ),
           // What the first read claimed, whether or not this write marks any Session.
           revision: this.revisionAfterMove(current, read.revision),
-          known: read.revision ?? currentDataRevision(this.db),
+          known: this.knownByWrite(read.revision),
           sections: redacted.value,
           ...(checked ? { label: checked.id } : {}),
         });
@@ -2137,19 +2137,19 @@ export class KnowledgePageService {
     const { basis, unreturned, ...claims } = read;
     const page = this.findPageById(before.id)!;
     const kept = advanced
-      ? { ...claims, ...(this.returnsMore(before, page) ? NOTHING_LISTED : {}) }
+      ? { ...claims, ...(this.returnsAfter(page, claims.revision) ? NOTHING_LISTED : {}) }
       : { ...claims, ...heldConditions(basis, unreturned) };
     return this.issueReviewToken(page, kept, this.currentVersionId(page));
   }
 
-  /** Whether an update returned Sessions that were not returned before it: its token's read listed none of them. */
-  private returnsMore(before: PageRow, after: PageRow): boolean {
-    const returnedOf = (row: PageRow) =>
-      this.returnedSessions(row, readPageBasis(this.db, row.project_id, publicSections(row)).basis);
-    const now = returnedOf(after);
-    if (now.length === 0) return false;
-    const known = new Set(returnedOf(before).map((session) => session.id));
-    return now.some((session) => !known.has(session.id));
+  /**
+   * Whether a mark with the receipt would pass returned Sessions its read did not list: those of the written row with
+   * the read's revision standing in for the reviewed one, `max(r′, R)`.
+   */
+  private returnsAfter(row: PageRow, claimed: number | undefined): boolean {
+    const reviewed = Math.max(row.reviewed_through_revision, claimed ?? 0);
+    const now = readPageBasis(this.db, row.project_id, publicSections(row));
+    return this.returnedSessions({ ...row, reviewed_through_revision: reviewed }, now.basis).length > 0;
   }
 
   private needsSourceCheck(row: PageRow, headings: readonly string[]): boolean {
@@ -2260,26 +2260,21 @@ export class KnowledgePageService {
     }
     const { cursor, through, move, sections } = change;
     const next = readPageBasis(this.db, before.project_id, sections).basis;
-    const carried = this.unreadCitations(before, was.basis.cited);
-    const unread =
+    // Only a move by a whole read's token checks the content to its revision.
+    const w =
       move && read.revision !== undefined
-        ? stillUnread(
-            this.db,
-            { projectId: before.project_id, position, h: stored?.h, basis: was.basis },
-            carried,
-            read.revision,
-          )
-        : carried;
+        ? Math.max(knownRevision(before.reviewed_through_revision, stored), this.knownByWrite(read.revision))
+        : stored?.w;
+    const cites = new Set(next.cited);
+    const dropped = was.basis.cited.filter((id) => !cites.has(id));
+    const changed = readChangedCitations(this.db, before.project_id, dropped, w ?? before.reviewed_through_revision);
     const target =
       move && position ? (through ? laterCoverage(through, position) : reviewedThrough(position, cursor)) : position;
     this.writeProgress(before.id, {
       position: target,
       revision: move ? this.revisionAfterMove(before, read.revision) : before.reviewed_through_revision,
       // A page never written has no passed Sessions, so no basis.
-      basis:
-        before.version === 0
-          ? null
-          : movedBasis(next, stored, idsOf(unread), read.revision ?? stored?.w ?? before.reviewed_through_revision),
+      basis: before.version === 0 ? null : movedBasis(was.basis, next, new Set(idsOf(changed)), stored?.h, w),
       ...(move && cursor ? { label: cursor.id } : {}),
     });
     return "advanced";
@@ -2372,10 +2367,10 @@ export class KnowledgePageService {
     return late.returned.length > 0 || late.rows.length > 0 || late.cut;
   }
 
-  private unreadCitations(row: PageRow, cited: readonly string[]): UnreadCitation[] {
-    const stored = parseBasis(row.review_basis_json);
-    const page = { projectId: row.project_id, reviewedRevision: row.reviewed_through_revision, stored };
-    return readUnreadCitations(this.db, page, cited);
+  /** `w` of a write: what its read claimed, never past the data revision; without a claim, everything here now. */
+  private knownByWrite(claimed: number | undefined): number {
+    const revision = currentDataRevision(this.db);
+    return claimed === undefined ? revision : Math.min(claimed, revision);
   }
 
   private checkedCursor(projectId: string, throughSessionId: string): CompletedSessionCursor | InvalidCursorResult {
@@ -2660,7 +2655,7 @@ export class KnowledgePageService {
               : options.keepReviewedPoint
                 ? current.reviewed_through_revision
                 : this.revisionWithoutToken(current),
-            known: read?.revision ?? currentDataRevision(this.db),
+            known: this.knownByWrite(read?.revision),
             sections: saved,
           });
         } else if (read) {
@@ -2681,24 +2676,27 @@ export class KnowledgePageService {
 
   /**
    * A Web edit is the user's own check: the position moves to the save time. What the page cited before the edit was
-   * judged with it, unless it was received again since: kept, it stays unread; dropped, it also stays among the stored
-   * basis's cited ones, so it returns. While any other Session returns, the revision stays and the basis gains only
-   * those unread ones; the revision also stays while another arrival waits.
+   * judged with it, unless it changed since (`e > w`). While another Session returns, the revision and the stored basis
+   * stay; the revision also stays while another arrival waits. It never raises `w`.
    */
   private moveByWebEdit(before: PageRow, now: string, saved: readonly KnowledgePageSection[]): void {
     const next = readPageBasis(this.db, before.project_id, saved);
     const readRevision = currentDataRevision(this.db);
-    const citedBefore = new Set(citedSessionIds(publicSections(before)));
-    const other = (session: { id: string }) => !citedBefore.has(session.id);
+    const stored = parseBasis(before.review_basis_json);
+    const w = knownRevision(before.reviewed_through_revision, stored);
+    const judged = new Set(citedSessionIds(publicSections(before)));
+    const changed = readChangedCitations(this.db, before.project_id, [...judged], w);
+    for (const { id } of changed) judged.delete(id);
+    const other = (session: { id: string }) => !judged.has(session.id);
     const returns = this.returnedSessions(before, next.basis).some(other);
     const late = this.arrivedSessions(before, this.reviewedPoint(before), readRevision, next);
-    const waits = returns || late.cut || late.rows.some(other);
-    const unread = this.unreadCitations(before, [...citedBefore]);
-    const stored = parseBasis(before.review_basis_json);
+    // A changed source the edit drops waits too, though the old position may not reach it.
+    const cites = new Set(next.basis.cited);
+    const waits = returns || late.cut || late.rows.some(other) || changed.some(({ id }) => !cites.has(id));
     this.writeProgress(before.id, {
       position: { completedAt: now },
       revision: waits ? before.reviewed_through_revision : Math.max(before.reviewed_through_revision, readRevision),
-      basis: movedBasis(returns && stored ? stored : next.basis, stored, idsOf(unread), readRevision),
+      basis: serializeBasis({ ...(returns && stored ? stored : next.basis), h: stored?.h, w }),
     });
   }
 
@@ -3004,7 +3002,8 @@ export class KnowledgePageService {
     const through =
       this.readPoint(row, token.through) ??
       // The page moved off a Session deleted since: nothing moves for a stale token, so its position claims nothing.
-      (this.isStale(row, token, readPageBasis(this.db, row.project_id, publicSections(row)))
+      // A page never written has moved off nothing.
+      (row.version > 0 && this.isStale(row, token, readPageBasis(this.db, row.project_id, publicSections(row)))
         ? this.reviewedPoint(row)
         : undefined);
     if (!through) return { refusal: UNREAD_REVIEW_POINT_RESULT };

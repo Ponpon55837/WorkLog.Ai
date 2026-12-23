@@ -10,7 +10,6 @@ import type {
   SaveKnowledgePageInput,
 } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
-import { currentDataRevision } from "../../packages/storage/src/session-receipt.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const SLUG = "architecture";
@@ -432,7 +431,7 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     expect(env.stored().w).not.toContain(linked);
   });
 
-  it("a Web edit while Sessions are returned moves only the position, and notes the changed source as unread", () => {
+  it("a Web edit while Sessions are returned moves only the position", () => {
     const env = setup();
     const { a, b } = env.base();
     const x = env.finalize(["src/z.ts"], at(1));
@@ -446,17 +445,13 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     const after = env.stored();
     expect(after.r).toBe(before.r);
     expect(after.c).toBe(new Date().toISOString());
-    const { w: known, ...basis } = JSON.parse(after.w!) as { w: number };
-    const { w: knownBefore, ...basisBefore } = JSON.parse(before.w!) as { w: number };
-    expect(basis).toEqual({ ...basisBefore, unread: [b] });
-    // The editor saw the page as it was then, so only what arrives later changed without them.
-    expect(known).toBeGreaterThanOrEqual(env.revisionOf(b));
-    expect(known).toBeLessThanOrEqual(currentDataRevision(databaseOf(env.store)));
-    expect(knownBefore).toBeLessThan(env.revisionOf(b));
+    // The basis and `w` stay: only a whole read checks the changed source.
+    expect(JSON.parse(after.w!)).toEqual(JSON.parse(before.w!));
+    expect((JSON.parse(after.w!) as { w: number }).w).toBeLessThan(env.revisionOf(b));
     expect(env.listed()).toContain(x);
   });
 
-  it("a section update without a cursor rewrites the basis only", () => {
+  it("a section update without a cursor stores the basis its read was judged by, and nothing else", () => {
     const env = setup();
     env.base();
     const y = env.finalize(["src/y.ts"], at(13));
@@ -466,7 +461,8 @@ describe("the basis a Knowledge page's progress is judged against", () => {
 
     const after = env.stored();
     expect({ c: after.c, r: after.r }).toEqual({ c: before.c, r: before.r });
-    expect((JSON.parse(after.w!) as { files: string[] }).files).toContain("src/y.ts");
+    // What only the new source makes related still returns.
+    expect((JSON.parse(after.w!) as { files: string[] }).files).toEqual(["src/a.ts", "src/b.ts"]);
   });
 
   it("returns a Session recorded after the page was written, earlier than its start, when a source gains its file", () => {
@@ -1004,7 +1000,7 @@ describe("a Web edit that changes the cited sources", () => {
     ...[0, 20, 40, 60].filter(() => cited.length > 0).map((from) => section(`Q${from}`, cited.slice(from, from + 20))),
   ];
 
-  it.each(["unread", "listed and marked"])("does not give 80 %s Sessions again once it uncites them", (what) => {
+  it.each(["unread", "listed and marked"])("gives 80 %s Sessions once in all when it uncites them", (what) => {
     const env = setup();
     const { a, b } = env.base();
     const cited = many(env, 80, ["src/a.ts"], 2);
@@ -1013,8 +1009,15 @@ describe("a Web edit that changes the cited sources", () => {
     webEdit(env, withQuotes(a, b, cited));
     webEdit(env, withQuotes(a, b));
 
-    expect(env.state()).toBe("fresh/0");
-    expect(env.listed()).toEqual([]);
+    const given: string[] = [];
+    for (let round = 0; round < 3; round += 1) {
+      const context = env.read();
+      given.push(...context.sessions.map(({ id }) => id));
+      env.markRead(context);
+    }
+    // Never read, so relevance takes them over once; read and marked, they are judged already.
+    expect(given.sort()).toEqual(what === "unread" ? [...cited].sort() : []);
+    expect([env.state(), env.listed()]).toEqual(["fresh/0", []]);
   });
 
   it("changes nothing to be read when only the text changes, or when nothing is cited of what was recorded", () => {

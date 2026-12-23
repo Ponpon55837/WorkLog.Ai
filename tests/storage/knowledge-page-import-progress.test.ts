@@ -223,7 +223,7 @@ describe("a Knowledge page's progress through a file", () => {
   it.each([
     ["deleting a cited Session does not hide a pending one", "delete", "has_new_data/1"],
     ["voiding a cited Session is not a deletion", "void", "has_new_data/1"],
-    ["changing a citation is the documented limit", "cite", "fresh/0"],
+    ["changing a citation returns what it makes related", "cite", "has_new_data"],
   ])("the peer %s", (_, what, expected) => {
     const env = setup();
     const { left, a, b } = env.written();

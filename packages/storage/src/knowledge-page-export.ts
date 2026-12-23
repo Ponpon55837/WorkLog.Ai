@@ -9,11 +9,12 @@ import {
   arrivalFilter,
   atOrBefore,
   mayReturn,
+  knownRevision,
   NOT_IN_PROGRESS,
   parseBasis,
+  readChangedCitations,
   readPageBasis,
   readReadableSessions,
-  readUnreadCitations,
   returnedAmong,
   type PagePoint,
   type ReviewBasis,
@@ -56,14 +57,13 @@ function firstPending(db: DatabaseSync, page: ProgressColumns, now: ReviewBasis,
     before && mayReturn(now, before)
       ? returnedAmong(readReadableSessions(db, page.project_id), now, before, position, page.reviewed_through_revision)
       : [];
-  const cited = new Set(now.cited);
-  const unread = readUnreadCitations(
+  const changed = readChangedCitations(
     db,
-    { projectId: page.project_id, reviewedRevision: page.reviewed_through_revision, stored: before },
+    page.project_id,
     now.cited,
-    // One no section cites is among the arrivals or the returned ones while the page can want it.
-  ).filter(({ id, visible, ...key }) => visible && cited.has(id) && atOrBefore({ id, ...key }, position));
-  return [...(arrival ? [arrival] : []), ...returned, ...unread].sort(byKey)[0];
+    knownRevision(page.reviewed_through_revision, before),
+  ).filter((source) => source.visible && atOrBefore(source, position));
+  return [...(arrival ? [arrival] : []), ...returned, ...changed].sort(byKey)[0];
 }
 
 /** `p` when nothing is pending, else the key of the last readable Session before the first pending one. */
