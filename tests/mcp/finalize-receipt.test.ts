@@ -87,10 +87,15 @@ describe("finalize receipt", () => {
   });
 
   it("omits executionStatus and adds a completion code while verification is in_progress", () => {
-    const receipt = toFinalizeReceipt(
-      { changedFiles: [] },
-      finalized({ session: { ...SESSION, verification: { status: "in_progress" } } }),
-    ) as { session: Record<string, unknown>; next?: string[] };
+    const open = finalized({ session: { ...SESSION, verification: { status: "in_progress" } } });
+    const receipt = toFinalizeReceipt({ changedFiles: [], verification: { status: "in_progress" } }, open) as {
+      session: Record<string, unknown>;
+      next?: string[];
+    };
+    // A completion sent again to a record set back to in progress is not asked to complete it once more.
+    expect(toFinalizeReceipt({ changedFiles: [], verification: { status: "passed" } }, open)).not.toHaveProperty(
+      "next",
+    );
     expect(receipt.session).not.toHaveProperty("executionStatus");
     expect(receipt.session).toMatchObject({ verificationStatus: "in_progress" });
     expect(receipt.next).toEqual(["complete_start_record"]);

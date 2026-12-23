@@ -174,6 +174,33 @@ describe("what a completion does not do", () => {
     expect(after.git).toEqual([]);
   });
 
+  it("keeps the identity facts when a rewrite gives a completion time and stays in progress", () => {
+    const f = fixture();
+    const s = start(f, "a");
+    // A fingerprint that reads back, as a start leaves one.
+    f.db.prepare("UPDATE work_events SET details_json = ? WHERE id = ?").run(
+      JSON.stringify({
+        field: "baselineFingerprint",
+        capturedAt: at(1),
+        worktree: "d".repeat(64),
+        paths: [{ path: "src/a.ts", index: "e".repeat(40), worktree: "f".repeat(40) }],
+      }),
+      `${s.id}-print`,
+    );
+
+    const rewritten = f.store.finalizeSession({
+      projectRoot: s.owner.root,
+      idempotencyKey: s.key,
+      title: "Fictional start",
+      summary: "Fictional work goes on.",
+      completedAt: at(2),
+      verification: { status: "in_progress" },
+    });
+
+    expect(rewritten).toMatchObject({ outcome: "finalized", duplicate: false });
+    expect(stored(f.db, s.id)).toMatchObject({ status: "in_progress", local: 2 });
+  });
+
   it("keeps the value observed at an earlier completion when the record is opened and completed again", () => {
     const f = fixture();
     const s = start(f, "a");

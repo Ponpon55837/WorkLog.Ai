@@ -636,21 +636,43 @@ export class SessionRepository {
   }
 
   /**
-   * What a call already made left under a key, as much as telling a repeat from a new write needs: the summary and the
-   * verification status. One read; the whole record is not built.
+   * The record under a key with the print of the request it was last written from, which is not part of the record and
+   * so reaches no reader of Sessions. One read.
+   */
+  public getByIdempotencyKeyWithFingerprint(
+    idempotencyKey: string,
+    projectId: string,
+  ): { record: WorkSessionRecord; fingerprint: string | null } | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT ${sessionColumns("s", ["change_seq", "request_fingerprint"])}, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${SESSION_BY_KEY}
+         WHERE s.idempotency_key = ? AND s.project_id = ?`,
+      )
+      .get(idempotencyKey, projectId) as (SessionRow & { request_fingerprint: string | null }) | undefined;
+    if (!row) return undefined;
+    const { request_fingerprint: fingerprint, ...session } = row;
+    return { record: this.withRevision(session), fingerprint };
+  }
+
+  /**
+   * What a call already made left under a key, as much as telling a repeat from a new write needs: the print of its
+   * request, its summary and its verification status. One read; the whole record is not built.
    */
   public storedCallOf(
     idempotencyKey: string,
     projectId: string,
-  ): { summary: string; verification?: { status?: unknown } } | undefined {
+  ): { fingerprint: string | null; summary: string; verification?: { status?: unknown } } | undefined {
     const row = this.db
       .prepare(
-        `SELECT s.summary, s.verification_json FROM ${SESSION_BY_KEY} WHERE s.idempotency_key = ? AND s.project_id = ?`,
+        `SELECT s.request_fingerprint, s.summary, s.verification_json FROM ${SESSION_BY_KEY}
+         WHERE s.idempotency_key = ? AND s.project_id = ?`,
       )
-      .get(idempotencyKey, projectId) as { summary: string; verification_json: string | null } | undefined;
+      .get(idempotencyKey, projectId) as
+      { request_fingerprint: string | null; summary: string; verification_json: string | null } | undefined;
     if (!row) return undefined;
     const verification = parseJson<{ status?: unknown } | undefined>(row.verification_json, undefined);
-    return { summary: row.summary, ...(verification ? { verification } : {}) };
+    return { fingerprint: row.request_fingerprint, summary: row.summary, ...(verification ? { verification } : {}) };
   }
 
   /** True when another project's Session holds the key; only the fact is read, never the record. */

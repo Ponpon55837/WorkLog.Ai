@@ -382,6 +382,7 @@ import {
   redactValue,
   type UnpairedTags,
 } from "./secret-redaction.js";
+import { finalizeFingerprint } from "./finalize-fingerprint.js";
 import { storedShape } from "./stored-json-shapes.js";
 import {
   hiddenBlocks,
@@ -471,6 +472,8 @@ export type FinalizeObservation =
       readonly project: ProjectRecord;
       readonly standing: Standing;
       readonly paths: FinalizePaths;
+      /** The print of the request, made once: the write transaction compares and stores this one. */
+      readonly fingerprint: string;
       readonly capturedHandoff?: { content: string; sourcePath?: string; redactions?: RedactionSummary };
       /** Absent for a call the record already answers, which asks Git nothing. */
       readonly gitRead?: { commit?: CommitResolution; head?: HeadObservation };
@@ -2382,7 +2385,10 @@ export class WorkIntelligenceStore {
     const paths = this.finalizePaths(input, standing.root);
     const text = this.finalizeText(input);
     // A selection the write refuses asks Git nothing.
-    if ("reason" in text.selection) return { decision, project, standing, paths };
+    if ("reason" in text.selection) {
+      return { answer: privateSelectionRejected("", input.idempotencyKey, text.selection.reason, "") };
+    }
+    const fingerprint = this.fingerprintOf(input, text, text.selection.blocks);
     const capturedHandoff = this.captureHandoff(standing.root, input);
     // The call is one of three operations: it makes a new record, it completes a start record in place, or it repeats
     // a call already made. Only the first two store Git facts, and resolving a commit prefix asks the repository, whose
@@ -2390,10 +2396,10 @@ export class WorkIntelligenceStore {
     // (outcome = replay ?? reject(request) ?? resolve(prefix) ?? write): a record that exists must answer as it did.
     // A key another project holds is a refusal by the store, which the write transaction decides.
     const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
-    const verdict = this.callVerdict(input, text, before);
+    const verdict = this.callVerdict(input, text, fingerprint, before);
     const answeredFromStore = verdict === "replay" || verdict === "differs";
     const gitRead = answeredFromStore ? undefined : this.readGit(standing, input.git, Boolean(input.completedAt));
-    return { decision, project, standing, paths, capturedHandoff, gitRead };
+    return { decision, project, standing, paths, fingerprint, capturedHandoff, gitRead };
   }
 
   /** The default argument observes, so a caller outside a write transaction passes the request and context alone. */
@@ -2403,7 +2409,7 @@ export class WorkIntelligenceStore {
     observed: FinalizeObservation = this.observeFinalize(input),
   ): FinalizeSessionResult {
     if ("answer" in observed) return observed.answer;
-    const { decision, project, standing, gitRead, capturedHandoff } = observed;
+    const { decision, project, standing, fingerprint, gitRead, capturedHandoff } = observed;
     const root = standing.root;
     const { pathResolver, normalizedBaselineChangedFiles, claimedBaselineIdentities, rawChangedFileChanges } =
       observed.paths;
@@ -2413,9 +2419,8 @@ export class WorkIntelligenceStore {
     const normalizedDecisionInputs = normalizeWorkSummaryDecisions(input.workSummary?.decisions);
     const text = this.finalizeText(input);
     const { normalizedWorkSummary, selection, selectionItems } = text;
-    if ("reason" in selection) {
-      return privateSelectionRejected("", input.idempotencyKey, selection.reason, "");
-    }
+    // The observation answers a selection the write refuses.
+    if ("reason" in selection) throw new Error("An invalid private selection reached the write.");
     let sanitizedTitle!: MaskedSessionText["title"];
     let sanitizedSummary!: MaskedSessionText["summary"];
     let sanitizedWorkSummary!: MaskedSessionText["workSummary"];
@@ -2492,7 +2497,8 @@ export class WorkIntelligenceStore {
       const gate = atWrite(this.db, { ...decision, project });
       if ("moved" in gate) return refusal(gate.moved, { projectRoot: root });
       const { holds } = gate;
-      const existing = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
+      const stored = this.sessions.getByIdempotencyKeyWithFingerprint(input.idempotencyKey, project.id);
+      const existing = stored?.record;
       if (!existing && this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) {
         // The column is unique across projects: say the key is taken, and nothing about whose it is.
         return {
@@ -2505,7 +2511,12 @@ export class WorkIntelligenceStore {
       // for storing. A replay is answered with the masking under which the record holds it.
       const asNew = this.maskSessionText(input, text, "new");
       const asUpdate = existing ? this.maskSessionText(input, text, { selected: selection.blocks }) : undefined;
-      const verdict = this.callVerdict(input, text, existing);
+      const verdict = this.callVerdict(
+        input,
+        text,
+        fingerprint,
+        stored && { ...stored.record, fingerprint: stored.fingerprint },
+      );
       const storedAs = verdict === "replay" ? this.sameSummaryText(input, text, existing!.summary) : undefined;
       const rewritten = verdict === "rewrite" ? existing : undefined;
       useSessionText(rewritten ? asUpdate! : (storedAs ?? asNew));
@@ -2529,8 +2540,10 @@ export class WorkIntelligenceStore {
             sessionId: existing.id,
             existingSummary: existing.summary,
             reason:
-              "同一 idempotencyKey 已經完成過，但這次 summary 不同；請使用 work_update_session_summary 明確更新同一筆 Session。",
-            suggestedTool: "work_update_session_summary",
+              "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
+            ...(this.sameSummaryText(input, text, existing.summary)
+              ? {}
+              : { suggestedTool: "work_update_session_summary" as const }),
           };
         }
         const notNeeded = this.outstandingItems.notNeededByActorSession(existing.id);
@@ -2665,7 +2678,9 @@ export class WorkIntelligenceStore {
           : []),
         ...segmentLengthWarnings(startedAtStored ?? undefined, completedAt),
       ];
-      const preservesStartFingerprint = startRecordInput && storedStartFingerprint !== undefined;
+      // A rewrite that leaves the record in progress, with a completion time or not, keeps what a start said of it.
+      const staysInProgress = input.verification?.status === "in_progress";
+      const preservesStartFingerprint = staysInProgress && storedStartFingerprint !== undefined;
       // The segment's start is kept only as the HEAD of a checkout the request is confirmed to name, with where that was.
       // claimed ⟺ a start record that is new, a commit that was observed in a checkout, and that checkout is the one the
       // request names; `ref` and `headCommit` are one observation, and `local` is the identity of the checkout named now.
@@ -2684,7 +2699,7 @@ export class WorkIntelligenceStore {
               local: localIdentityOf(this.db, project.id, standing),
             }
           : undefined;
-      const preservesSegmentBase = startRecordInput && rewritten !== undefined;
+      const preservesSegmentBase = staysInProgress && rewritten !== undefined;
       // Git facts are resolved only for a call that writes; a record that appeared after the question was asked has none.
       if (!facts) throw new Error("The record for this idempotencyKey changed while the call was made; send it again.");
       const storedGit = storedGitOf(facts);
@@ -2706,6 +2721,7 @@ export class WorkIntelligenceStore {
         agentClient: agentClient?.value ?? null,
         agentModel: agentModel?.value ?? null,
         externalSessionId: input.externalSessionId ?? null,
+        requestFingerprint: fingerprint,
       };
       if (rewritten) {
         sessionId = rewritten.id;
@@ -2718,6 +2734,7 @@ export class WorkIntelligenceStore {
                changed_file_changes_json = @changedFileChanges, verification_json = @verification,
                started_at = @startedAt, updated_at = @updatedAt, content_updated_at = @updatedAt, redaction_count = @redactionCount,
                agent_client = @agentClient, agent_model = @agentModel, external_session_id = @externalSessionId,
+               request_fingerprint = @requestFingerprint,
                receipt_revision = CASE WHEN @becomesVisible = 1 THEN ${NEXT_RECEIPT_REVISION_SQL} ELSE receipt_revision END
              WHERE id = @id`,
           )
@@ -2763,12 +2780,14 @@ export class WorkIntelligenceStore {
                id, project_id, external_session_id, idempotency_key, title, summary,
                work_summary_json, status, execution_status, completed_at, created_at, commit_sha, git_branch, checkout,
                changed_files_json, changed_files_confirmed, changed_files_provenance_json, changed_file_changes_json, verification_json,
-               started_at, updated_at, content_updated_at, redaction_count, agent_client, agent_model, receipt_revision
+               started_at, updated_at, content_updated_at, redaction_count, agent_client, agent_model, receipt_revision,
+               request_fingerprint
              ) VALUES (
                @id, @projectId, @externalSessionId, @idempotencyKey, @title, @summary,
                @workSummary, 'finalized', 'completed', @completedAt, @createdAt, @commitSha, @gitBranch, @checkout,
                @changedFiles, @changedFilesConfirmed, @changedFilesProvenance, @changedFileChanges, @verification,
-               @startedAt, @createdAt, @createdAt, @redactionCount, @agentClient, @agentModel, ${NEXT_RECEIPT_REVISION_SQL}
+               @startedAt, @createdAt, @createdAt, @redactionCount, @agentClient, @agentModel, ${NEXT_RECEIPT_REVISION_SQL},
+               @requestFingerprint
              )`,
           )
           .run({
@@ -2907,9 +2926,13 @@ export class WorkIntelligenceStore {
 
       linkedIds = [...linkedSessionIds];
       const knowledgeFeedback = this.applyKnowledgeFeedback(project.id, sessionId, completedAt, input);
-      const diagramRedactions = input.diagrams?.length
-        ? this.diagrams.attachWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt)
-        : undefined;
+      // A start record rewritten in place holds the diagrams of this request, as a new record of it would.
+      const diagramRedactions =
+        rewritten && input.diagrams
+          ? this.diagrams.replaceWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt)
+          : input.diagrams?.length
+            ? this.diagrams.attachWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt)
+            : undefined;
 
       const knowledgePagesAcknowledged = input.maintainedKnowledgePages?.length
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
@@ -3368,25 +3391,39 @@ export class WorkIntelligenceStore {
 
   /**
    * What this call is to the record stored under its key. The observation and the write ask the same function, each
-   * with the row it read:
+   * with the row it read and the one print of the request:
    *
    *   absent   there is no record: a new one is made
-   *   rewrite  a start record, and a call that completes it or says something else: rewritten in place
-   *   replay   the record already holds this call: it answers, and nothing is written
-   *   differs  a completed record, and a different call: refused, so a late retry never downgrades it
+   *   replay   the record was written from this request: it answers, and nothing is written
+   *   rewrite  a start record and another request: rewritten in place
+   *   differs  a completed record and another request: refused, so a late retry never downgrades it
    *
-   * Only absent and rewrite store Git facts, so only they ask Git.
+   * A record written before requests were printed: a start record is rewritten; a completed one replays a call with the
+   * summary it holds. Only absent and rewrite store Git facts, so only they ask Git.
    */
   private callVerdict(
     input: FinalizeSessionInput,
     text: FinalizeText,
-    stored: { summary: string; verification?: { status?: unknown } } | undefined,
+    fingerprint: string,
+    stored: { fingerprint: string | null; summary: string; verification?: { status?: unknown } } | undefined,
   ): "absent" | "rewrite" | "replay" | "differs" {
     if (!stored) return "absent";
-    const open = stored.verification?.status === "in_progress";
-    if (open && input.verification?.status !== "in_progress") return "rewrite";
-    if (this.sameSummaryText(input, text, stored.summary)) return "replay";
-    return open ? "rewrite" : "differs";
+    if (stored.fingerprint === fingerprint) return "replay";
+    if (stored.verification?.status === "in_progress") return "rewrite";
+    if (stored.fingerprint !== null) return "differs";
+    return this.sameSummaryText(input, text, stored.summary) ? "replay" : "differs";
+  }
+
+  /** The print of the request, its text masked as the request itself names: by its selection, or as new text. */
+  private fingerprintOf(input: FinalizeSessionInput, text: FinalizeText, selected: SelectedByField): string {
+    const masked = this.maskSessionText(input, text, input.privateSelection ? { selected } : "new");
+    return finalizeFingerprint(input, {
+      title: masked.title.value,
+      summary: masked.summary.value,
+      workSummary: masked.workSummary.value,
+      verification: masked.verification?.value,
+      decisions: normalizeWorkSummaryDecisions(input.workSummary?.decisions),
+    });
   }
 
   /** The masking of this call whose summary is the stored one: as a new record stores it, or as a rewrite does. */

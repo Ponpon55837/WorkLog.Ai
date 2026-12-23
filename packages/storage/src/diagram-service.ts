@@ -18,6 +18,10 @@ import { redactNewDiagramSource } from "./diagram-source-redaction.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
+import { advancedAtSql } from "./version-rank.js";
+
+/** `finalizeSessionInputSchema.diagrams` allows no more. */
+const MAX_FINALIZE_DIAGRAMS = 5;
 
 export interface DiagramDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -112,6 +116,57 @@ export class DiagramService {
       );
       summary = summary ? combineRedactionSummaries(summary, redactions) : redactions;
     });
+    return summary;
+  }
+
+  /**
+   * The diagrams of a finalize key become those of this request, for a start record rewritten in place:
+   *
+   *   same content      the row stays as it is, a void included
+   *   other content     the row takes it and is no longer void; its rank rises above the row it replaces
+   *   no row            a new one
+   *   a row past them   removed, by its exact key (a request holds five at most)
+   */
+  public replaceWithFinalize(
+    sessionId: string,
+    projectId: string,
+    finalizeKey: string,
+    diagrams: ReadonlyArray<DiagramContentInput>,
+    changedAt: string,
+  ): RedactionSummary | undefined {
+    let summary: RedactionSummary | undefined;
+    diagrams.forEach((diagram, index) => {
+      const idempotencyKey = `${finalizeKey}:diagram:${index}`;
+      const written = this.write(sessionId, projectId, { ...diagram, idempotencyKey }, changedAt);
+      summary = summary ? combineRedactionSummaries(summary, written.redactions) : written.redactions;
+      if (!written.conflict) return;
+      const { kind, formatVersion } = diagramContentInputSchema.parse(diagram);
+      this.db
+        .prepare(
+          `UPDATE session_diagrams SET title = @title, kind = @kind, format_version = @formatVersion, source = @source,
+             voided_at = NULL, void_reason = NULL, state_changed_at = ${advancedAtSql("session_diagrams", "@now")}
+           WHERE id = @id`,
+        )
+        .run({
+          id: written.diagram.id,
+          title: redactText(diagram.title.trim()).value,
+          kind,
+          formatVersion,
+          source: redactNewDiagramSource(diagram.source, kind).value,
+          now: changedAt,
+        });
+    });
+    const extra = Array.from(
+      { length: MAX_FINALIZE_DIAGRAMS - diagrams.length },
+      (_, offset) => `${finalizeKey}:diagram:${diagrams.length + offset}`,
+    );
+    if (extra.length > 0) {
+      this.db
+        .prepare(
+          `DELETE FROM session_diagrams WHERE session_id = ? AND idempotency_key IN (${extra.map(() => "?").join(", ")})`,
+        )
+        .run(sessionId, ...extra);
+    }
     return summary;
   }
 

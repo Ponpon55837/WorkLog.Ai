@@ -51,6 +51,7 @@ const LEDGER: Record<string, Classification[]> = {
   "database-redaction.ts ${read.table} $": [MASKING],
   "database-redaction.ts ${table} $": [MASKING],
   "database-redaction.ts sessions redaction_count": [LOCAL],
+  "diagram-service.ts session_diagrams title": [advances("replace diagrams")],
   "diagram-service.ts session_diagrams voided_at": [now("void diagram")],
   "knowledge-candidates.ts knowledge_candidate_requests status": [
     now("read candidate context"),
