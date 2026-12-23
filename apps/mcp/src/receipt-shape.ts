@@ -1,4 +1,4 @@
-import { clipToJsonWidth } from "@work-intelligence/core";
+import { AGENT_ID_WIDTH, AGENT_LABEL_WIDTH, clipToJsonWidth } from "@work-intelligence/core";
 
 /*
  * A bounded answer is a word of a finite grammar. A shape names every key the answer may hold and, for each leaf, the
@@ -84,7 +84,7 @@ export const COUNT: Leaf = { width: String(MAX_COUNT).length };
 export const TRUE: Leaf = { width: 4 };
 export const BOOL: Leaf = { width: 5 };
 /** An id whose JSON text is at most this wide (a UUID's is 38; a 64-character id without escapes fits). Never cut. */
-export const ID: Leaf = { width: 66 };
+export const ID: Leaf = { width: AGENT_ID_WIDTH };
 export const INSTANT: Leaf = { width: 26 };
 
 const INSTANT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -99,11 +99,8 @@ export const instant = (value: unknown): string | undefined =>
   typeof value === "string" && INSTANT_FORM.test(value) ? value : undefined;
 export const count = (value: unknown): number => Math.min(Math.max(0, Math.trunc(Number(value) || 0)), MAX_COUNT);
 
-/** The characters of JSON text a display text (a project's name or folder, a title) takes at most, without its quotes. */
-const DISPLAY_TEXT_WIDTH = 200;
-
 /** The leaf `displayText` fills. */
-export const DISPLAY_TEXT: Leaf = { width: DISPLAY_TEXT_WIDTH + 2 };
+export const DISPLAY_TEXT: Leaf = { width: AGENT_LABEL_WIDTH };
 
 /** A text shown only for a person to recognise something by: whole when it fits, else cut and marked by the caller. */
 export function displayText(value: string): { text: string; truncated: boolean } {

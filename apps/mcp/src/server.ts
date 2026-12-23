@@ -13,6 +13,7 @@ import {
   itemWeight,
   KEYSET_CURSOR_SHAPES,
   listFrameLength,
+  serializedLength,
   widestCompleteness,
   WIDEST_INTEGER,
   type AgentKnowledgeQueryResult,
@@ -1555,14 +1556,22 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_knowledge_candidate_context", {
     title: "Get Knowledge candidate context",
     description:
-      "Start processing a Knowledge candidate request (the newest open one of projectRoot, or requestId) and return its source Sessions — summary, the outcomes, decisions, and nextSteps of workSummary (scope and verification are left out; read them with work_get_session view handoff), and raw handoff text within a 40,000-character budget — plus existingKnowledge: titles grouped by status (active, archived, rejected, proposed) and kind, covering the project's Knowledge, rejected candidates and candidates still proposed from earlier requests, so proposals neither repeat nor revive them. Failed or interrupted requests can be processed again. " +
+      "Start processing a Knowledge candidate request (the newest open one of projectRoot, or requestId) and return its source Sessions within one answer (about 24,000 characters): each Session's stored item counts (sections), as much of workSummary (decisions, then outcomes, then nextSteps) as its share holds, or the start of its summary when all three are empty, and hasHandoff. A Session marked truncated is incomplete: read it in full with work_get_session (view handoff, also for scope and verification) before proposing candidates from it. unlistedSessionCount and unavailableSessionCount (voided) count the sources not shown. Plus existingKnowledge: titles grouped by status (active, archived, rejected, proposed) and kind, covering the project's Knowledge, rejected candidates and candidates still proposed from earlier requests, so proposals neither repeat nor revive them. Failed or interrupted requests can be processed again. " +
       implementationDetail,
     inputShape: knowledgeCandidateContextQuerySchemaBase.shape,
     schema: knowledgeCandidateContextQuerySchema,
     validationNotes: ["At least one of requestId or projectRoot is required; both may be supplied."],
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid knowledge candidate context query.",
-    run: (input) => store.getKnowledgeCandidateContext(input),
+    run: (input, { serverStatus: server }) =>
+      store.getKnowledgeCandidateContext({
+        ...input,
+        // The dispatcher appends the runtime status to the answer, so the budget counts it in F.
+        budget: {
+          capacity: AGENT_ANSWER_CHARACTERS,
+          frame: (frame) => serializedLength({ ...frame, server }) - 1,
+        },
+      }),
   });
 
   registerStoreTool("work_submit_knowledge_candidates", {

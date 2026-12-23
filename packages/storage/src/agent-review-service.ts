@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   AGENT_ANSWER_CHARACTERS,
+  SERVER_STATUS_RESERVE,
   KEYSET_CURSOR_SHAPES,
   WIDEST_INTEGER,
   addedLength,
@@ -232,11 +233,6 @@ const REVIEW_CONTEXT_ITEMS: KeysetSpec<Pick<ItemRow, "position">> = {
   defaultLimit: REVIEW_CONTEXT_PAGE_LIMIT,
   maxLimit: REVIEW_CONTEXT_PAGE_LIMIT,
 };
-/**
- * The least room a page leaves for the server status the MCP adds. A page's rows are the same for every status up to
- * this width, and for a caller that gives no budget.
- */
-const SERVER_STATUS_RESERVE = 200;
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_COMPLETION_PAGES = 12;
 const OPEN_STATUSES = "('pending', 'processing', 'failed')";

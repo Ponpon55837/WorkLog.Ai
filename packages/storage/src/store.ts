@@ -26,6 +26,7 @@ import type {
   ContextQueryResult,
   DecideKnowledgeCandidateInput,
   DecideKnowledgeCandidateResult,
+  KnowledgeCandidateContextQuery,
   KnowledgeCandidateContextResult,
   KnowledgeCandidateInput,
   KnowledgeCandidateListResult,
@@ -1808,10 +1809,7 @@ export class WorkIntelligenceStore {
     return this.knowledgeCandidates.cancel(requestId);
   }
 
-  public getKnowledgeCandidateContext(input: {
-    requestId?: string;
-    projectRoot?: string;
-  }): KnowledgeCandidateContextResult {
+  public getKnowledgeCandidateContext(input: KnowledgeCandidateContextQuery): KnowledgeCandidateContextResult {
     return this.knowledgeCandidates.context(input);
   }
 
