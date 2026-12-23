@@ -85,7 +85,8 @@ import {
 } from "@work-intelligence/project-policy";
 import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-timestamps.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
-import { sessionColumns, type SessionRow } from "./session-repository.js";
+import { sessionColumns, sessionNotInProgressSql, type SessionRow } from "./session-repository.js";
+import { readStartSource } from "./start-source.js";
 import { privateTagWarningsOf } from "./private-tag-warnings.js";
 import {
   commitInTransaction,
@@ -136,7 +137,7 @@ import {
   updateLogEntryOf,
   type SelectedByField,
 } from "./session-text-writes.js";
-import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
+import { receiptRevisionAssignment } from "./session-receipt.js";
 import {
   alignSessionDecisionTexts,
   replaceSessionDecisions,
@@ -264,6 +265,74 @@ function printedSelection(selection: PrivateSelection | undefined, fallback?: Pr
     ]),
   ];
 }
+/**
+ * A record passes from in progress to done: `completes(prev, next) <=> prev.status = in_progress and next.status !=
+ * in_progress`. The one predicate of every completion entry. O(1).
+ */
+export function completes(prev: VerificationSummary | undefined, next: VerificationSummary | undefined): boolean {
+  return prev?.status === "in_progress" && next?.status !== "in_progress";
+}
+
+/** The one statement that writes G = (commit, branch, checkout). */
+function writeStoredGit(db: DatabaseSync, sessionId: string, git: StoredGit): void {
+  db.prepare("UPDATE sessions SET commit_sha = ?, git_branch = ?, checkout = ? WHERE id = ?").run(
+    git.commitSha,
+    git.branch,
+    git.checkout,
+    sessionId,
+  );
+}
+
+function sameStoredGit(a: StoredGit, b: StoredGit): boolean {
+  return a.commitSha === b.commitSha && a.branch === b.branch && a.checkout === b.checkout;
+}
+
+/** What a completion says of the value it replaced, by how the new one is known. */
+function replacedGitNote(previous: StoredGit, facts: GitFacts, occurredAt: string) {
+  const [summary, said] =
+    facts.observed !== undefined
+      ? [
+          "完成時伺服器觀察到的 Git 資訊與先前不同；原本的值保留在此事件。",
+          { observed: { commitSha: facts.observed.commitSha ?? null, branch: facts.observed.branch ?? null } },
+        ]
+      : facts.claimed !== undefined
+        ? [
+            "完成時改為 Agent 自述的 Git 資訊；原本的值保留在此事件。",
+            { claimed: { commitSha: facts.claimed.commitSha ?? null, branch: facts.claimed.branch ?? null } },
+          ]
+        : ["完成時沒有可信的 Git 觀察，這筆記錄的 Git 資訊改為未知；原本的值保留在此事件。", {}];
+  return serverFact({ type: "note", summary, details: { field: "git", previous, ...said }, occurredAt });
+}
+
+/**
+ * Inside the write transaction, once for each record that completes, whichever entry completes it. `held` is G as read
+ * before any write of this transaction, `facts` what is known of G at completion (none for a Web or REST verification:
+ * no request context, so no observation of that time). G' = facts; the value replaced is kept in a server event unless
+ * it is already held (nothing, or what the start source says); the identity of the checkout is dropped. O(1): at most
+ * one read of the start source, one update, one insert and one delete.
+ */
+export function sessionCompleted(
+  db: DatabaseSync,
+  sessionId: string,
+  held: StoredGit,
+  facts: GitFacts,
+  at: string,
+): void {
+  const next = storedGitOf(facts);
+  if (!sameStoredGit(held, next)) {
+    writeStoredGit(db, sessionId, next);
+    const start = readStartSource(db, sessionId);
+    const kept =
+      (held.commitSha === null && held.branch === null && held.checkout === null) ||
+      (start !== undefined &&
+        held.commitSha === (start.headCommit ?? null) &&
+        held.branch === (start.branch ?? null) &&
+        held.checkout === start.ref);
+    if (!kept) insertEvent(db, sessionId, replacedGitNote(held, facts, at), at);
+  }
+  deleteLocalFacts(db, sessionId);
+}
+
 export class SessionRecordService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -273,7 +342,7 @@ export class SessionRecordService {
   /**
    * Inside the write transaction: stores a verification the write sends whole, in place of the stored one. The stored
    * value is read here and nowhere else; it is the previous value as it stands, not read again by any rule. A record
-   * that leaves in progress here keeps no identity of a checkout.
+   * that leaves in progress here goes through `sessionCompleted`, with `facts` asked only then.
    */
   private applyVerification(
     sessionId: string,
@@ -282,9 +351,18 @@ export class SessionRecordService {
     selected: SelectedByField,
     source: VerificationUpdateSource,
     updatedAt: string,
+    facts: () => GitFacts = () => ({}),
   ) {
-    const row = this.db.prepare("SELECT verification_json FROM sessions WHERE id = ?").get(sessionId) as
-      { verification_json: string | null } | undefined;
+    const row = this.db
+      .prepare("SELECT verification_json, commit_sha, git_branch, checkout FROM sessions WHERE id = ?")
+      .get(sessionId) as
+      | {
+          verification_json: string | null;
+          commit_sha: string | null;
+          git_branch: string | null;
+          checkout: string | null;
+        }
+      | undefined;
     const previous = parseJson<VerificationSummary | undefined>(row?.verification_json ?? null, undefined);
     const result = redactUpdatedValue(
       normalizeVerification(verification),
@@ -295,11 +373,18 @@ export class SessionRecordService {
     const unchanged = sameVerification(previous, next);
     if (!unchanged) {
       this.db
-        .prepare("UPDATE sessions SET verification_json = ?, redaction_count = redaction_count + ? WHERE id = ?")
-        .run(JSON.stringify(next), result.redactions.total, sessionId);
+        .prepare(
+          `UPDATE sessions SET verification_json = ?, redaction_count = redaction_count + ?,
+             ${receiptRevisionAssignment("voided_at IS NULL AND ?", "completed_at")}
+           WHERE id = ?`,
+        )
+        .run(JSON.stringify(next), result.redactions.total, next.status === "in_progress" ? 0 : 1, sessionId);
       this.touchSession(sessionId, updatedAt, { content: true });
       this.insertVerificationUpdate(sessionId, source, previous, next, updatedAt);
-      if (previous?.status === "in_progress" && next.status !== "in_progress") deleteLocalFacts(this.db, sessionId);
+      if (row && completes(previous, next)) {
+        const held = { commitSha: row.commit_sha, branch: row.git_branch, checkout: row.checkout };
+        sessionCompleted(this.db, sessionId, held, facts(), updatedAt);
+      }
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
     }
     const sentVerification = normalizeVerification(verification);
@@ -670,6 +755,15 @@ export class SessionRecordService {
           sentCommit = commit.commitSha;
         }
       }
+      const sentGit: SentGit | undefined =
+        sentCommit === undefined && input.git?.branch === undefined
+          ? undefined
+          : {
+              ...(sentCommit === undefined ? {} : { commitSha: sentCommit }),
+              ...(input.git?.branch === undefined ? {} : { branch: input.git.branch }),
+            };
+      // A start record that this write completes takes its facts here, and `sessionCompleted` stores them.
+      let completion: GitFacts | undefined;
       if (input.verification) {
         verificationWrite = this.applyVerification(
           input.sessionId,
@@ -678,39 +772,21 @@ export class SessionRecordService {
           new Map(),
           "agent",
           updatedAt,
+          () =>
+            (completion = completionFacts(standing, sentGit, completedAtFromServerClock, () =>
+              movedFolder ? undefined : holds(headBefore),
+            )),
         );
       }
-      // G = (commit, branch, checkout) is one fact, replaced as a whole: a commit or branch that differs from the one the
-      // record holds is a claim (no checkout saw the pair), and the same value sent again changes nothing.
-      const completes =
-        verificationWrite?.previous?.status === "in_progress" && verificationWrite.next.status !== "in_progress";
-      const sentGit: SentGit | undefined =
-        sentCommit === undefined && input.git?.branch === undefined
-          ? undefined
-          : {
-              ...(sentCommit === undefined ? {} : { commitSha: sentCommit }),
-              ...(input.git?.branch === undefined ? {} : { branch: input.git.branch }),
-            };
+      // Otherwise G = (commit, branch, checkout) is one fact, replaced as a whole: a commit or branch that differs from
+      // the one the record holds is a claim (no checkout saw the pair), and the same value sent again changes nothing.
+      const completed = completes(verificationWrite?.previous, verificationWrite?.next);
       const heldGit: StoredGit | undefined =
-        completes || sentGit !== undefined
+        !completed && sentGit !== undefined
           ? { commitSha: held.commit_sha, branch: held.git_branch, checkout: held.checkout ?? null }
           : undefined;
-      let completion: GitFacts | undefined;
-      let nextGit: StoredGit | undefined = heldGit;
-      if (completes) {
-        completion = completionFacts(standing, sentGit, completedAtFromServerClock, () =>
-          movedFolder ? undefined : holds(headBefore),
-        );
-        nextGit = storedGitOf(completion);
-      } else if (heldGit) {
-        nextGit = nextGitFacts(heldGit, sentGit);
-      }
-      const gitChanged =
-        heldGit !== undefined &&
-        nextGit !== undefined &&
-        (nextGit.commitSha !== heldGit.commitSha ||
-          nextGit.branch !== heldGit.branch ||
-          nextGit.checkout !== heldGit.checkout);
+      const nextGit = heldGit && nextGitFacts(heldGit, sentGit);
+      const gitChanged = heldGit !== undefined && nextGit !== undefined && !sameStoredGit(heldGit, nextGit);
       if (!leavesChangedFiles) {
         const changedFilesConfirmed =
           normalizedChangedFiles.files.length > 0 ||
@@ -735,13 +811,11 @@ export class SessionRecordService {
           });
       }
       if (gitChanged && nextGit) {
-        this.db
-          .prepare("UPDATE sessions SET commit_sha = ?, git_branch = ?, checkout = ? WHERE id = ?")
-          .run(nextGit.commitSha, nextGit.branch, nextGit.checkout, input.sessionId);
+        writeStoredGit(this.db, input.sessionId, nextGit);
       }
       // The start record already said what was observed (its start source); a correction that replaces what the
       // record held says what it replaced.
-      if (gitChanged && !completes && heldGit && nextGit) {
+      if (gitChanged && heldGit && nextGit) {
         insertEvent(
           this.db,
           input.sessionId,
@@ -759,13 +833,14 @@ export class SessionRecordService {
         );
       }
       completionOmitted = gitOmittedOf(completion);
-      if (completes) {
-        this.db
-          .prepare(`UPDATE sessions SET receipt_revision = ${NEXT_RECEIPT_REVISION_SQL} WHERE id = ?`)
-          .run(input.sessionId);
-      }
       if (nextCompletedAt !== current.completedAt) {
-        this.db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run(nextCompletedAt, input.sessionId);
+        this.db
+          .prepare(
+            `UPDATE sessions SET completed_at = ?,
+               ${receiptRevisionAssignment(`voided_at IS NULL AND ${sessionNotInProgressSql("")}`, "?")}
+             WHERE id = ?`,
+          )
+          .run(nextCompletedAt, nextCompletedAt, input.sessionId);
         insertEvent(
           this.db,
           input.sessionId,
@@ -1645,12 +1720,15 @@ export class SessionRecordService {
         const occurredAt = nowIso();
         this.db
           .prepare(
-            "UPDATE sessions SET voided_at = ?, void_reason = ?, redaction_count = redaction_count + ? WHERE id = ?",
+            `UPDATE sessions SET voided_at = ?, void_reason = ?, redaction_count = redaction_count + ?,
+               ${receiptRevisionAssignment(`? IS NULL AND ${sessionNotInProgressSql("")}`, "completed_at")}
+             WHERE id = ?`,
           )
           .run(
             input.voided ? occurredAt : null,
             input.voided ? (reason ?? null) : null,
             reasonResult.redactions.total,
+            input.voided ? occurredAt : null,
             input.sessionId,
           );
         this.insertVoidAudit("session", input.sessionId, input.sessionId, projectId, input.voided, reason, occurredAt);

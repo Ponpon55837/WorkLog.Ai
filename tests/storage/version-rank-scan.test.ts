@@ -117,6 +117,7 @@ const LEDGER: Record<string, Classification[]> = {
   "schema-migrations.ts session_diagrams state_changed_at": [UPGRADE],
   "schema-migrations.ts knowledge_candidates decided_at": [UPGRADE],
   "schema-migrations.ts report_synthesis_requests time_zone": times(2, UPGRADE),
+  "project-data-transfer.ts sessions receipt_revision": [LOCAL],
   "schema-migrations.ts agent_review_request_items decision_sequence": [UPGRADE],
   "schema-migrations.ts knowledge session_id": [UPGRADE],
   "session-decision-service.ts session_decisions position": times(3, DECISION_PLACE),
@@ -133,7 +134,7 @@ const LEDGER: Record<string, Classification[]> = {
   "session-record-service.ts sessions content_updated_at": [now("link", "void diagram", "void evidence")],
   "session-record-service.ts sessions changed_files_json": [now("metadata")],
   "session-record-service.ts sessions commit_sha": [now("git metadata")],
-  "session-record-service.ts sessions receipt_revision": [LOCAL],
+  "session-record-service.ts sessions receipt_revision": times(3, LOCAL),
   "session-record-service.ts sessions completed_at": [now("git metadata")],
   "session-record-service.ts sessions started_at": [now("git metadata")],
   "session-record-service.ts sessions summary": [now("summary")],
@@ -152,6 +153,9 @@ const LEDGER: Record<string, Classification[]> = {
   "stored-times.ts ${quoteIdentifier(table)} $": [MASKING],
 };
 
+/** `receiptRevisionAssignment` writes this column inside a statement keyed by another first column: each call counts. */
+const SHARED_RECEIPT_REVISION = /(?<!function )\breceiptRevisionAssignment\(/g;
+
 /** `UPDATE t SET column` and the upsert form, over line breaks; `t` may be a template hole, and `$` stands for a column that is one. */
 const STATEMENT =
   /\bUPDATE\s+(?:OR\s+\w+\s+)?(\$\{[^}]+\}|\w+)\s+SET\s+(\$|\w+)|\bINSERT\s+INTO\s+(\w+)[^`]*?\bDO\s+UPDATE\s+SET\s+(\w+)/g;
@@ -164,6 +168,10 @@ function statements(): Record<string, number> {
       const table = match[1] ?? match[3]!;
       if (!table.startsWith("$") && !(RANKED_TABLES as string[]).includes(table)) continue;
       const key = `${file} ${table} ${match[2] ?? match[4]!}`;
+      found[key] = (found[key] ?? 0) + 1;
+    }
+    for (const _call of readFileSync(join(STORAGE, file), "utf8").matchAll(SHARED_RECEIPT_REVISION)) {
+      const key = `${file} sessions receipt_revision`;
       found[key] = (found[key] ?? 0) + 1;
     }
   }
