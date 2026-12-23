@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import type { PageInfo, SessionListResult, SessionVoidedFilter, WorkSessionRecord } from "@work-intelligence/core";
 import { parseListSearchTerms } from "@work-intelligence/core";
+import { redactCallerName } from "./secret-redaction.js";
 import { localDayStartIso } from "@work-intelligence/shared";
 import {
   listSearchMoreGuard,
@@ -314,8 +315,9 @@ export class SessionRepository {
     }
 
     if (options.agentClient) {
-      clauses.push("s.agent_client = ?");
-      parameters.push(options.agentClient);
+      // A name stored before it was masked on write still matches as given.
+      clauses.push("s.agent_client IN (?, ?)");
+      parameters.push(redactCallerName(options.agentClient)?.value ?? options.agentClient, options.agentClient);
     }
 
     if (options.trackedOnly) {

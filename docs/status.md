@@ -4,7 +4,11 @@
 
 > 回到 [README](../README.zh-TW.md)（[English](../README.md)）
 
-- 最後更新：2026-12-19
+- 最後更新：2026-12-23
+
+## 1.7.36（遮蔽範圍與 HTTP 請求目標）
+
+- 遮蔽擴及更多 Agent 回報的文字；HTTP server 只接受 origin-form 的請求目標。升級後執行 `pnpm db:redact` 清理舊資料。資料庫維持 schema 46。詳見 [1.7.36 更新說明](releases/1.7.36.md)。
 
 ## 1.7.35（Electron 45.8.2）
 

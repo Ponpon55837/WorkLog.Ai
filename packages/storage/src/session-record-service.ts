@@ -74,7 +74,7 @@ import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-time
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import type { SessionRow } from "./session-repository.js";
 import { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
-import { redactStored } from "./stored-json-shapes.js";
+import { redactChangedFilesProvenance, redactStored } from "./stored-json-shapes.js";
 import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
 import {
   replaceSessionDecisions,
@@ -348,6 +348,7 @@ export class SessionRecordService {
       input.changedFileChanges,
       pathResolver,
     );
+    const sanitizedProvenance = redactChangedFilesProvenance(input.changedFilesProvenance);
     const leavesChangedFiles =
       input.changedFiles === undefined &&
       input.changedFilesProvenance === undefined &&
@@ -360,8 +361,8 @@ export class SessionRecordService {
     const normalizedChangedFiles = leavesChangedFiles
       ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
       : changedFilesMode === "merge"
-        ? mergeChangedFiles(project.rootPath, current, incomingChangedFiles, input.changedFilesProvenance, pathResolver)
-        : normalizeChangedFiles(project.rootPath, incomingChangedFiles, input.changedFilesProvenance, pathResolver);
+        ? mergeChangedFiles(project.rootPath, current, incomingChangedFiles, sanitizedProvenance.value, pathResolver)
+        : normalizeChangedFiles(project.rootPath, incomingChangedFiles, sanitizedProvenance.value, pathResolver);
     const changedFileChanges = leavesChangedFiles
       ? current.changedFileChanges
       : changedFilesMode === "merge"
@@ -406,7 +407,13 @@ export class SessionRecordService {
       }
     }
     timestampWarnings.push(...segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt));
+    // Normalizing and merging change the document, so what is stored is masked as well; an untouched list is not.
+    const storedProvenance = leavesChangedFiles
+      ? { value: normalizedChangedFiles.provenance, redactions: { total: 0, byKind: {} } }
+      : redactChangedFilesProvenance(normalizedChangedFiles.provenance);
     const redactions = combineRedactionSummaries(
+      sanitizedProvenance.redactions,
+      storedProvenance.redactions,
       previousVerificationResult?.redactions ?? { total: 0, byKind: {} },
       nextVerificationResult?.redactions ?? { total: 0, byKind: {} },
     );
@@ -437,7 +444,7 @@ export class SessionRecordService {
           id: input.sessionId,
           changedFiles: JSON.stringify(normalizedChangedFiles.files),
           changedFilesConfirmed: changedFilesConfirmed ? 1 : 0,
-          changedFilesProvenance: JSON.stringify(normalizedChangedFiles.provenance),
+          changedFilesProvenance: JSON.stringify(storedProvenance.value),
           changedFileChanges: JSON.stringify(changedFileChanges),
           verification: nextVerification ? JSON.stringify(nextVerification) : null,
           commitSha: normalizeCommitSha(input.git?.commitSha) ?? current.commitSha ?? null,
@@ -603,8 +610,14 @@ export class SessionRecordService {
       }
       const previousInput = redactText(currentRow.summary ?? "");
       const previousSummary = previousInput.value;
-      const appliedSummary = mode === "append" ? `${previousSummary.trim()}\n\n${summary}` : summary;
-      const redactions = combineRedactionSummaries(sanitizedInput.redactions, previousInput.redactions);
+      // Appending puts two masked texts together, and one secret can span them.
+      const applied = redactText(mode === "append" ? `${previousSummary.trim()}\n\n${summary}` : summary);
+      const appliedSummary = applied.value;
+      const redactions = combineRedactionSummaries(
+        sanitizedInput.redactions,
+        previousInput.redactions,
+        applied.redactions,
+      );
       const createdAt = nowIso();
       this.db
         .prepare("UPDATE sessions SET summary = ?, redaction_count = redaction_count + ? WHERE id = ?")
@@ -685,23 +698,26 @@ export class SessionRecordService {
       }
 
       const duplicate = current.title === title;
+      let redactions = sanitized.redactions;
       if (!duplicate) {
         const updatedAt = nowIso();
+        // The event holds both titles, and one secret can span them.
+        const eventSummary = redactText(`標題由「${current.title}」改為「${title}」。`);
+        const eventDetails = redactStored("work_events", "details_json", {
+          field: "title",
+          previous: current.title,
+          next: title,
+        });
+        redactions = combineRedactionSummaries(redactions, eventSummary.redactions, eventDetails.redactions);
         this.db
           .prepare("UPDATE sessions SET title = ?, redaction_count = redaction_count + ? WHERE id = ?")
-          .run(title, sanitized.redactions.total, input.sessionId);
+          .run(title, redactions.total, input.sessionId);
         this.db
           .prepare(
             `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at)
              VALUES (?, ?, 'note', ?, ?, ?)`,
           )
-          .run(
-            randomUUID(),
-            input.sessionId,
-            `標題由「${current.title}」改為「${title}」。`,
-            JSON.stringify({ field: "title", previous: current.title, next: title }),
-            updatedAt,
-          );
+          .run(randomUUID(), input.sessionId, eventSummary.value, JSON.stringify(eventDetails.value), updatedAt);
         this.touchSession(input.sessionId, updatedAt, { content: true });
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       }
@@ -715,7 +731,7 @@ export class SessionRecordService {
         duplicate,
         session,
         previousTitle: current.title,
-        redactions: sanitized.redactions,
+        redactions,
       };
     });
   }

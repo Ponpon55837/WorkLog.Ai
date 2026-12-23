@@ -59,6 +59,7 @@ import {
 } from "./knowledge-candidate-overlap.js";
 import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
+import { redactStored } from "./stored-json-shapes.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { toDecision, type SessionDecisionRow } from "./session-decision-service.js";
@@ -1122,13 +1123,19 @@ export class AgentReviewService {
         ...(decided.conventionWithdrawn ? { conventionWithdrawn: true as const } : {}),
       });
     }
-    const results = input.verdicts.map((verdict) => resultByKey.get(itemKey(verdict.itemKind, verdict.itemId))!);
+    // Item ids are the caller's text; the response and a replay both return the stored form.
+    const results = redactStored(
+      "agent_review_submissions",
+      "results_json",
+      input.verdicts.map((verdict) => resultByKey.get(itemKey(verdict.itemKind, verdict.itemId))!),
+    );
+    redactions.push(results.redactions);
     this.db
       .prepare(
         `INSERT INTO agent_review_submissions (id, request_id, project_id, idempotency_key, payload_hash, results_json, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(submissionId, request.id, request.project_id, input.idempotencyKey, hash, JSON.stringify(results), at);
+      .run(submissionId, request.id, request.project_id, input.idempotencyKey, hash, JSON.stringify(results.value), at);
     const openLeft = (
       this.db
         .prepare("SELECT COUNT(*) AS count FROM agent_review_request_items WHERE request_id = ? AND outcome IS NULL")
@@ -1141,9 +1148,9 @@ export class AgentReviewService {
            SET status = 'completed', completed_at = ?, failure_reason = NULL, completion_pages_json = ?
            WHERE id = ?`,
         )
-        .run(at, JSON.stringify(this.completionPages(request.id, request.project_id)), request.id);
+        .run(at, JSON.stringify(this.storedCompletionPages(request)), request.id);
     }
-    return { results, redactions: combineRedactionSummaries(...redactions) };
+    return { results: results.value, redactions: combineRedactionSummaries(...redactions) };
   }
 
   /** Only an unchanged pending row is written; anything else is skipped. */
@@ -1292,6 +1299,12 @@ export class AgentReviewService {
   private completionOf(requestId: string): AgentReviewKnowledgePage[] {
     const row = this.requestRow(requestId)!;
     return parseStoredPages(row.completion_pages_json) ?? this.completionPages(row.id, row.project_id);
+  }
+
+  /** The titles are masked page by page; the list is one document of its own. */
+  private storedCompletionPages(request: RequestRow): AgentReviewKnowledgePage[] {
+    const pages = this.completionPages(request.id, request.project_id);
+    return redactStored("agent_review_requests", "completion_pages_json", pages).value;
   }
 
   private completionPages(requestId: string, projectId: string): AgentReviewKnowledgePage[] {

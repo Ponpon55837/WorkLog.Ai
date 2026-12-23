@@ -1,13 +1,12 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { RedactionSummary, SensitiveDataKind } from "@work-intelligence/core";
+import type { ProjectDataTable, RedactionSummary, SensitiveDataKind } from "@work-intelligence/core";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { redactDiagramSource } from "./diagram-source-redaction.js";
+import { REDACTABLE_FIELDS, redactStoredColumn } from "./project-data-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
-import { redactJsonText, redactText } from "./secret-redaction.js";
-import { storedShape } from "./stored-json-shapes.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 
 export type DatabaseRedactionErrorCode =
@@ -32,54 +31,7 @@ export interface DatabaseRedactionResult {
 }
 
 /** @internal test-only */
-export const REDACTED_TEXT_FIELDS = {
-  sessions: ["title", "summary", "work_summary_json", "verification_json", "void_reason"],
-  work_events: ["summary", "details_json"],
-  raw_snapshots: ["content"],
-  evidence: ["kind", "reference", "summary", "void_reason"],
-  void_audit: ["reason"],
-  session_verification_updates: ["previous_json", "resulting_json"],
-  session_summary_updates: ["summary", "previous_summary", "resulting_summary"],
-  session_work_summary_updates: ["work_summary_json", "previous_work_summary_json", "resulting_work_summary_json"],
-  knowledge: ["title", "body", "tags_json", "references_json", "applies_to_json", "review_json"],
-  knowledge_audit: ["before_json", "after_json", "changed_fields_json"],
-  knowledge_candidate_requests: ["failure_reason"],
-  knowledge_candidates: [
-    "title",
-    "body",
-    "tags_json",
-    "references_json",
-    "applies_to_json",
-    "rationale",
-    "review_reason",
-  ],
-  report_synthesis_requests: ["failure_reason"],
-  report_presentations: ["state_json"],
-  report_summaries: [
-    "title",
-    "executive_summary",
-    "themes_json",
-    "highlights_json",
-    "verification_json",
-    "comparison_json",
-    "risks_json",
-    "decisions_json",
-    "next_steps_json",
-    "generated_by_agent",
-    "generated_by_model",
-  ],
-  metadata_backfill_requests: ["failure_reason"],
-  session_decisions: ["text", "review_reason"],
-  outstanding_items: ["text"],
-  outstanding_cleanup_request_items: ["text"],
-  outstanding_cleanup_proposals: ["reason"],
-  agent_review_request_items: ["reason"],
-  knowledge_pages: ["title", "question", "sections_json"],
-  knowledge_page_versions: ["title", "question", "sections_json"],
-  session_diagrams: ["title", "source", "void_reason"],
-} as const;
-
-type DataTable = keyof typeof REDACTED_TEXT_FIELDS;
+export const REDACTED_TEXT_FIELDS = REDACTABLE_FIELDS;
 
 function tableExists(database: DatabaseSync, table: string): boolean {
   return Boolean(database.prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
@@ -120,12 +72,12 @@ function applyToDatabase(database: DatabaseSync, apply: boolean): DatabaseRedact
   const dirty = new Set<string>();
   const dirtyKnowledge = new Set<string>();
 
-  for (const table of Object.keys(REDACTED_TEXT_FIELDS) as DataTable[]) {
+  for (const table of Object.keys(REDACTED_TEXT_FIELDS) as ProjectDataTable[]) {
     if (!tableExists(database, table)) {
       continue;
     }
     const availableColumns = columnsFor(database, table);
-    const textFields = REDACTED_TEXT_FIELDS[table].filter((field) => availableColumns.has(field));
+    const textFields = (REDACTED_TEXT_FIELDS[table] ?? []).filter((field) => availableColumns.has(field));
     if (textFields.length === 0) {
       continue;
     }
@@ -159,12 +111,9 @@ function applyToDatabase(database: DatabaseSync, apply: boolean): DatabaseRedact
           values.push(value == null ? (value as null) : String(value));
           continue;
         }
-        const sanitized =
-          table === "session_diagrams" && field === "source"
-            ? redactDiagramSource(value, String(row.kind))
-            : field.endsWith("_json")
-              ? redactJsonText(value, storedShape(table, field))
-              : redactText(value);
+        const sanitized = redactStoredColumn(table, field, value, row, (source) =>
+          redactDiagramSource(source, "architecture"),
+        );
         values.push(sanitized.value);
         rowRedactions += sanitized.redactions.total;
         addSummary(redactions, sanitized.redactions);

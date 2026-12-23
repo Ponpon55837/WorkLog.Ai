@@ -25,20 +25,6 @@ const NOT_PROJECT_DATA: Record<string, string> = {
   change_revisions: "single-row internal database and notification revision bookkeeping, not project data",
 };
 
-const NO_FREE_TEXT: Record<string, string> = {
-  projects: "name, root path, and https repository URL (credentials rejected) are chosen by the user in the Web UI",
-  session_links: "ids, relation, and source only",
-  attention_preferences: "source ids, fingerprints, display intent, revision and times only; no searchable content",
-  knowledge_feedback: "ids, kind, and time only",
-  outstanding_item_events: "item/session ids, status transitions, source, and time only",
-  outstanding_cleanup_requests: "ids, idempotency key, status, and times only",
-  outstanding_cleanup_submissions: "ids, idempotency key, payload hash, and time only",
-  outstanding_cleanup_proposal_evidence: "ids, version fingerprints, and times only",
-  agent_review_requests:
-    "ids, idempotency key, status, counts, and times only; the failure reason is a fixed system message",
-  agent_review_submissions: "ids, idempotency key, payload hash, per-item outcome codes, and time only",
-};
-
 function userTables(db: DatabaseSync): string[] {
   return (
     db
@@ -65,10 +51,7 @@ describe("project data coverage", () => {
     expect(PROJECT_DATA_TABLES.filter((table) => !userTables(db).includes(table))).toEqual([]);
   });
 
-  it("lets db:redact scan the free text of every project data table", () => {
-    const scanned = new Set(Object.keys(REDACTED_TEXT_FIELDS));
-    // A new table with text must join REDACTED_TEXT_FIELDS in database-redaction.ts, or NO_FREE_TEXT with a reason.
-    expect(PROJECT_DATA_TABLES.filter((table) => !scanned.has(table) && !(table in NO_FREE_TEXT))).toEqual([]);
+  it("lets db:redact scan only columns that exist", () => {
     for (const [table, fields] of Object.entries(REDACTED_TEXT_FIELDS)) {
       const existing = new Set(columns(db, table));
       expect({ table, missing: fields.filter((field) => !existing.has(field)) }).toEqual({ table, missing: [] });

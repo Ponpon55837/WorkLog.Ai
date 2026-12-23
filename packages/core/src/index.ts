@@ -3204,9 +3204,11 @@ export type CancelOutstandingCleanupRequestResult =
 
 export const AGENT_REVIEW_REQUEST_STATUSES = ["pending", "processing", "completed", "failed", "cancelled"] as const;
 export type AgentReviewRequestStatus = (typeof AGENT_REVIEW_REQUEST_STATUSES)[number];
-export type AgentReviewItemKind = "decision" | "candidate" | "knowledge";
+export const AGENT_REVIEW_ITEM_KINDS = ["decision", "candidate", "knowledge"] as const;
+export type AgentReviewItemKind = (typeof AGENT_REVIEW_ITEM_KINDS)[number];
 export type AgentReviewVerdictKind = "confirm" | "reject" | "promote" | "accept" | "archive" | "supersede";
-export type AgentReviewItemOutcome = "applied" | "skipped_stale" | "skipped_reviewed";
+export const AGENT_REVIEW_ITEM_OUTCOMES = ["applied", "skipped_stale", "skipped_reviewed"] as const;
+export type AgentReviewItemOutcome = (typeof AGENT_REVIEW_ITEM_OUTCOMES)[number];
 export type AgentReviewItemState = "open" | "applied" | "skipped" | "stale" | "reviewed";
 
 export interface AgentReviewRequest {
@@ -3397,10 +3399,18 @@ export type AgentReviewContextResult =
   | { outcome: "request_not_open"; request: AgentReviewRequest; reason: string }
   | AgentReviewFailure;
 
+export const AGENT_REVIEW_RESULT_OUTCOMES = [
+  ...AGENT_REVIEW_ITEM_OUTCOMES,
+  "not_in_request",
+  "knowledge_rejected",
+] as const;
+export const AGENT_REVIEW_KNOWLEDGE_OUTCOMES = ["not_found", "rejected", "skipped"] as const;
+export const AGENT_REVIEW_PAGE_REASONS = ["cites_reviewed_session", "queued_for_update"] as const;
+
 export interface AgentReviewVerdictResult {
   itemKind: AgentReviewItemKind;
   itemId: string;
-  outcome: AgentReviewItemOutcome | "not_in_request" | "knowledge_rejected";
+  outcome: (typeof AGENT_REVIEW_RESULT_OUTCOMES)[number];
   knowledgeId?: string;
   knowledgeOutcome?: string;
   knowledgeReason?: string;
@@ -3410,7 +3420,7 @@ export interface AgentReviewVerdictResult {
 export interface AgentReviewKnowledgePage {
   slug: string;
   title: string;
-  reasons: Array<"cites_reviewed_session" | "queued_for_update">;
+  reasons: Array<(typeof AGENT_REVIEW_PAGE_REASONS)[number]>;
 }
 
 export type AgentReviewPageState = "pending" | "updated" | "checked" | "unchanged";

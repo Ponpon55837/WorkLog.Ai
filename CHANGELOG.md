@@ -4,6 +4,19 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+## [1.7.36] - 2026-12-23
+
+[繁體中文更新說明](docs/releases/1.7.36.md).
+
+### Security
+
+- Secret masking covers more of the text an Agent reports, by the same rules on writes, export, import and `db:redact`. After upgrading, run `pnpm db:redact` to clean up existing data (it previews; `pnpm db:redact --apply` writes).
+- The HTTP server parses the request target in origin-form only.
+
+### Changed
+
+- A request target that does not start with a single `/`, including absolute-form `http://host/path`, is answered with 400 `invalid_input`, except for `OPTIONS`. A client that sends absolute-form must send the path instead.
+
 ## [1.7.35] - 2026-12-19
 
 [繁體中文更新說明](docs/releases/1.7.35.md).

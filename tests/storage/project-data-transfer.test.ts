@@ -1463,6 +1463,38 @@ describe("portable project data transfer", () => {
     expect(importedBundle.tables.sessions.find((item) => item.id === source.sessionIds[0])?.redaction_count).toBe(6);
   });
 
+  it("treats a Session whose references differ only by masking as the same row, in both directions", () => {
+    const source = createSource();
+    const token = `gh${""}o_${"D".repeat(36)}`;
+    const sourceDb = new DatabaseSync(source.store.databasePath);
+    try {
+      sourceDb
+        .prepare("UPDATE sessions SET changed_files_provenance_json = ? WHERE id = ?")
+        .run(
+          JSON.stringify([{ path: "README.md", sources: ["agent"], references: [`run ${token}`] }]),
+          source.sessionIds[0],
+        );
+    } finally {
+      sourceDb.close();
+    }
+    const masked = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    expect(JSON.stringify(masked)).not.toContain(token);
+    expect(source.store.importProjectData({ bundle: masked, remap: [] }).conflicts.sessions).toBe(0);
+
+    const unmasked = structuredClone(masked);
+    const session = unmasked.tables.sessions.find((item) => item.id === source.sessionIds[0]);
+    if (!session) throw new Error("The fixture should include the Session.");
+    session.changed_files_provenance_json = String(session.changed_files_provenance_json).replace(
+      "[REDACTED:github_token]",
+      token,
+    );
+    expect(String(session.changed_files_provenance_json)).toContain(token);
+    const destination = new WorkIntelligenceStore(":memory:");
+    stores.push(destination);
+    destination.importProjectData({ bundle: masked, remap: [] });
+    expect(destination.importProjectData({ bundle: unmasked, remap: [] }).conflicts.sessions).toBe(0);
+  });
+
   it("keeps redaction_count equal across an export, an import into a fresh database and a second export", () => {
     const source = createSource();
     const connection = "postgres://worker:supersecretpw@db.example.test/work";
