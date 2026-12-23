@@ -2492,6 +2492,7 @@ export type HandoffImportReason =
   | "no_explicit_completion"
   | "invalid_date"
   | "already_imported"
+  | "changed_since_import"
   | "unreadable"
   | "not_regular_file"
   | "invalid_path"

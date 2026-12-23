@@ -510,6 +510,11 @@ export type FinalizeSessionContext = {
   observedChangedFileChanges?: GitObservedChanges;
   /** Captured by the caller outside the write lock: the start state for a start record, the current state for a completion. */
   baselineFingerprint?: CapturedFingerprint;
+  /**
+   * A completion time the server infers for the request (a handoff file's modified time). The record takes it where the
+   * request gives none; it is not part of what the request says, so it is not part of the request's print.
+   */
+  inferredCompletedAt?: string;
 };
 
 export type TrackedScopeInput = { projectRoot?: string; projectId?: string };
@@ -563,9 +568,49 @@ function normalizeHandoffSelectionPath(projectRoot: string, value: string): stri
   return normalized;
 }
 
+/**
+ * The finalize request that imports a candidate, the same one for the preview's comparison and the import. A file that
+ * records no date gives no completion time of its own: the file's modified time goes beside the request.
+ */
+function handoffRequest(
+  projectId: string,
+  root: string,
+  candidate: HandoffImportCandidate,
+): { input: FinalizeSessionInput; context: FinalizeSessionContext } {
+  const input: FinalizeSessionInput = {
+    projectRoot: root,
+    idempotencyKey: handoffImportIdempotencyKey(projectId, candidate.sourcePath),
+    externalSessionId: `handoff:${candidate.sourcePath}`.slice(0, 300),
+    title: candidate.title,
+    summary: candidate.summary,
+    handoffPath: candidate.sourcePath,
+    handoffContent: candidate.content,
+    completedAt: candidate.recordedDate ? candidate.completedAt : undefined,
+    changedFiles: candidate.changedFiles.length > 0 ? candidate.changedFiles : undefined,
+    changedFilesProvenance:
+      candidate.changedFiles.length > 0
+        ? candidate.changedFiles.map((path) => ({
+            path,
+            sources: ["handoff" as const],
+            references: [candidate.sourcePath],
+          }))
+        : undefined,
+    verification: candidate.verification,
+    events: [
+      {
+        type: "closing",
+        summary: `Historical handoff imported from ${candidate.sourcePath}.`,
+        details: { source: "handoff-import", sourcePath: candidate.sourcePath },
+      },
+    ],
+  };
+  return { input, context: candidate.recordedDate ? {} : { inferredCompletedAt: candidate.completedAt } };
+}
+
 function toHandoffPreviewItem(
   candidate: HandoffImportCandidate,
   existingSession?: WorkSessionRecord,
+  changedSinceImport = false,
 ): HandoffImportPreviewItem {
   if (existingSession) {
     return {
@@ -574,8 +619,10 @@ function toHandoffPreviewItem(
       summaryPreview: candidate.summary ? truncateText(candidate.summary, 360) : undefined,
       recordedDate: candidate.recordedDate,
       decision: "already_imported",
-      reason: "already_imported",
-      detail: "This handoff already has an idempotent imported Session.",
+      reason: changedSinceImport ? "changed_since_import" : "already_imported",
+      detail: changedSinceImport
+        ? "此交接已匯入；目前檔案算出的內容與當時送出的不同，這次不會匯入。"
+        : "This handoff already has an idempotent imported Session.",
       verificationStatus: candidate.verification?.status,
       changedFiles: candidate.changedFiles,
       changedFilesStatus: candidate.changedFilesStatus,
@@ -1257,15 +1304,31 @@ export class WorkIntelligenceStore {
       handoffDirectory: options.handoffDirectory,
       excludePaths: options.excludePaths,
       maxFiles: options.maxFiles,
+      // The files are read from the folder of the request; a path that begins with the project's folder name means the
+      // same from every checkout, so the name is the registered root's.
+      registeredRoot: project.rootPath,
     });
     // The lookup comes before the date decision: a handoff imported before its date stopped reading (an upgrade
     // given a reading for it) stays "already imported" rather than skipped.
     const items = discovery.candidates.map((candidate) => {
       const existing =
         candidate.decision === "eligible" || candidate.reason === "invalid_date"
-          ? this.getSessionByIdempotencyKey(handoffImportIdempotencyKey(project.id, candidate.sourcePath), project.id)
+          ? this.sessions.getByIdempotencyKeyWithFingerprint(
+              handoffImportIdempotencyKey(project.id, candidate.sourcePath),
+              project.id,
+            )
           : undefined;
-      return toHandoffPreviewItem(candidate, existing);
+      // Only a record that holds a print can say the request differs: one written before prints is just "imported".
+      const changed =
+        candidate.decision === "eligible" &&
+        existing !== undefined &&
+        existing.fingerprint !== null &&
+        this.handoffVerdict(handoffRequest(project.id, root, candidate).input, {
+          fingerprint: existing.fingerprint,
+          summary: existing.record.summary,
+          verification: existing.record.verification,
+        }) !== "replay";
+      return toHandoffPreviewItem(candidate, existing?.record, changed);
     });
     const preview: HandoffImportPreview = {
       outcome: "preview",
@@ -1329,33 +1392,8 @@ export class WorkIntelligenceStore {
       }
 
       try {
-        const result = this.finalizeSession({
-          projectRoot: plan.root,
-          idempotencyKey: handoffImportIdempotencyKey(plan.project.id, candidate.sourcePath),
-          externalSessionId: `handoff:${candidate.sourcePath}`.slice(0, 300),
-          title: candidate.title,
-          summary: candidate.summary,
-          handoffPath: candidate.sourcePath,
-          handoffContent: candidate.content,
-          completedAt: candidate.completedAt,
-          changedFiles: candidate.changedFiles.length > 0 ? candidate.changedFiles : undefined,
-          changedFilesProvenance:
-            candidate.changedFiles.length > 0
-              ? candidate.changedFiles.map((path) => ({
-                  path,
-                  sources: ["handoff" as const],
-                  references: [candidate.sourcePath],
-                }))
-              : undefined,
-          verification: candidate.verification,
-          events: [
-            {
-              type: "closing",
-              summary: `Historical handoff imported from ${candidate.sourcePath}.`,
-              details: { source: "handoff-import", sourcePath: candidate.sourcePath },
-            },
-          ],
-        });
+        const request = handoffRequest(plan.project.id, plan.root, candidate);
+        const result = this.finalizeSession(request.input, request.context);
         if (result.outcome !== "finalized") {
           failures.push({
             sourcePath: candidate.sourcePath,
@@ -2373,7 +2411,7 @@ export class WorkIntelligenceStore {
     return head && { ...head, place: localIdentityOf(this.db, decision.project.id, standing) };
   }
 
-  public observeFinalize(input: FinalizeSessionInput): FinalizeObservation {
+  public observeFinalize(input: FinalizeSessionInput, context: FinalizeSessionContext = {}): FinalizeObservation {
     const decision = this.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
       return { answer: refusal(decision, { projectRoot: decision.canonicalRoot }) };
@@ -2398,7 +2436,8 @@ export class WorkIntelligenceStore {
     const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
     const verdict = this.callVerdict(input, text, fingerprint, before);
     const answeredFromStore = verdict === "replay" || verdict === "differs";
-    const gitRead = answeredFromStore ? undefined : this.readGit(standing, input.git, Boolean(input.completedAt));
+    const completionGiven = Boolean(input.completedAt ?? context.inferredCompletedAt);
+    const gitRead = answeredFromStore ? undefined : this.readGit(standing, input.git, completionGiven);
     return { decision, project, standing, paths, fingerprint, capturedHandoff, gitRead };
   }
 
@@ -2406,7 +2445,7 @@ export class WorkIntelligenceStore {
   public finalizeSession(
     input: FinalizeSessionInput,
     context: FinalizeSessionContext = {},
-    observed: FinalizeObservation = this.observeFinalize(input),
+    observed: FinalizeObservation = this.observeFinalize(input, context),
   ): FinalizeSessionResult {
     if ("answer" in observed) return observed.answer;
     const { decision, project, standing, fingerprint, gitRead, capturedHandoff } = observed;
@@ -2414,8 +2453,10 @@ export class WorkIntelligenceStore {
     const { pathResolver, normalizedBaselineChangedFiles, claimedBaselineIdentities, rawChangedFileChanges } =
       observed.paths;
     const baselineChangedFileIdentities = new Set(normalizedBaselineChangedFiles.map(changedFileIdentity));
-    const startRecordInput = !input.completedAt && input.verification?.status === "in_progress";
-    const completingInput = !input.completedAt && !startRecordInput;
+    // The completion time the call gives: the request's own, or the one the server infers for it.
+    const given = input.completedAt ?? context.inferredCompletedAt;
+    const startRecordInput = !given && input.verification?.status === "in_progress";
+    const completingInput = !given && !startRecordInput;
     const normalizedDecisionInputs = normalizeWorkSummaryDecisions(input.workSummary?.decisions);
     const text = this.finalizeText(input);
     const { normalizedWorkSummary, selection, selectionItems } = text;
@@ -2485,7 +2526,7 @@ export class WorkIntelligenceStore {
     });
     let sessionId: string = randomUUID();
     const createdAt = nowIso();
-    const completedAt = input.completedAt ?? createdAt;
+    const completedAt = given ?? createdAt;
     const events = [
       ...sanitizedEvents.value,
       {
@@ -2524,14 +2565,14 @@ export class WorkIntelligenceStore {
       const rewritten = verdict === "rewrite" ? existing : undefined;
       useSessionText(rewritten ? asUpdate! : (storedAs ?? asNew));
       const startRecordStart =
-        rewritten && rewritten.startedAt === undefined && !input.completedAt && !input.startedAt
+        rewritten && rewritten.startedAt === undefined && !given && !input.startedAt
           ? {
               at: rewritten.completedAt < rewritten.createdAt ? rewritten.completedAt : rewritten.createdAt,
               tool: "start_record",
             }
           : undefined;
       const observedCandidate =
-        input.completedAt || input.startedAt
+        given || input.startedAt
           ? undefined
           : earliestObservedStart(completedAt, context.observedStartedAt, startRecordStart);
       const resolvedStart = resolveStartedAtWithSource(input.startedAt, input.events, completedAt, observedCandidate);
@@ -2594,7 +2635,7 @@ export class WorkIntelligenceStore {
         claim = { commitSha: commit.commitSha };
       }
       if (gitRead && input.git?.branch !== undefined) claim = { ...claim, branch: input.git.branch };
-      const facts = gitRead && completionFacts(standing, claim, !input.completedAt, () => holds(gitRead.head));
+      const facts = gitRead && completionFacts(standing, claim, !given, () => holds(gitRead.head));
       const observedChanges = holds(context.observedChangedFileChanges);
       const capturedFingerprint = holds(context.baselineFingerprint);
       const rememberedHead = holds(this.seenHere(context.segmentBase?.head, project.id, standing));
@@ -2672,7 +2713,7 @@ export class WorkIntelligenceStore {
       const effectiveStart = keepsStoredStart ? undefined : resolvedStart;
       const startedAtStored = effectiveStart?.value ?? keptStart;
       const timestampWarnings = [
-        ...suppliedCompletedAtWarnings(input.completedAt),
+        ...suppliedCompletedAtWarnings(given),
         ...(input.startedAt && input.startedAt > completedAt
           ? [startedAfterCompletedWarning(input.startedAt, completedAt)]
           : []),
@@ -3049,7 +3090,7 @@ export class WorkIntelligenceStore {
         try {
           // A backfill saves work from an earlier conversation, so this Agent's recent reads did not serve it.
           const unreportedKnowledge =
-            !input.completedAt && session.startedAt && session.agentClient
+            !given && session.startedAt && session.agentClient
               ? findUnreportedKnowledge(this.db, {
                   projectId: session.projectId,
                   sessionId: session.id,
@@ -3395,6 +3436,16 @@ export class WorkIntelligenceStore {
       ...(verification?.tags ?? []).map((tag) => ({ ...tag, path: `verification.${tag.path}` })),
     ];
     return { title, summary, workSummary, verification, tags };
+  }
+
+  /** What the request of a handoff file is to the record already imported from it. */
+  private handoffVerdict(
+    input: FinalizeSessionInput,
+    stored: { fingerprint: string; summary: string; verification?: { status?: unknown } },
+  ) {
+    const text = this.finalizeText(input);
+    if ("reason" in text.selection) throw new Error("A handoff request selects no private text.");
+    return this.callVerdict(input, text, this.fingerprintOf(input, text, text.selection.blocks), stored);
   }
 
   /**
