@@ -3847,7 +3847,8 @@ export type AgentReviewRequestStatus = (typeof AGENT_REVIEW_REQUEST_STATUSES)[nu
 export const AGENT_REVIEW_ITEM_KINDS = ["decision", "candidate", "knowledge"] as const;
 export type AgentReviewItemKind = (typeof AGENT_REVIEW_ITEM_KINDS)[number];
 export type AgentReviewVerdictKind = "confirm" | "reject" | "promote" | "accept" | "archive" | "supersede";
-export type AgentReviewItemOutcome = "applied" | "skipped_stale" | "skipped_reviewed";
+export const AGENT_REVIEW_ITEM_OUTCOMES = ["applied", "skipped_stale", "skipped_reviewed"] as const;
+export type AgentReviewItemOutcome = (typeof AGENT_REVIEW_ITEM_OUTCOMES)[number];
 export const AGENT_REVIEW_ITEM_STATES = ["open", "applied", "skipped", "stale", "reviewed"] as const;
 export type AgentReviewItemState = (typeof AGENT_REVIEW_ITEM_STATES)[number];
 
@@ -4068,10 +4069,17 @@ export type AgentReviewContextResult =
   | { outcome: "invalid_cursor"; reason: string }
   | AgentReviewFailure;
 
+export const AGENT_REVIEW_RESULT_OUTCOMES = [
+  ...AGENT_REVIEW_ITEM_OUTCOMES,
+  "not_in_request",
+  "knowledge_rejected",
+] as const;
+export const AGENT_REVIEW_KNOWLEDGE_OUTCOMES = ["not_found", "rejected", "skipped"] as const;
+
 export interface AgentReviewVerdictResult {
   itemKind: AgentReviewItemKind;
   itemId: string;
-  outcome: AgentReviewItemOutcome | "not_in_request" | "knowledge_rejected";
+  outcome: (typeof AGENT_REVIEW_RESULT_OUTCOMES)[number];
   knowledgeId?: string;
   knowledgeOutcome?: string;
   knowledgeReason?: string;

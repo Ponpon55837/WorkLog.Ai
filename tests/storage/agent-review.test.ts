@@ -766,6 +766,23 @@ describe("Agent review verdicts", () => {
     expect(JSON.stringify(fixture.db.prepare("SELECT * FROM session_decisions").all())).not.toContain(token);
   });
 
+  it("stores and replays a masked item id that no item has", () => {
+    const fixture = setup();
+    finalize(fixture, "a", ["Alpha decision"]);
+    const request = openReview(fixture);
+    const token = `gh${""}o_${"C".repeat(36)}`;
+    const first = submitted(fixture, request.id, [decisionVerdict(token, "confirm")]);
+    const replay = submitted(fixture, request.id, [decisionVerdict(token, "confirm")]);
+    expect(first.results).toEqual([
+      { itemKind: "decision", itemId: "[REDACTED:github_token]", outcome: "not_in_request" },
+    ]);
+    expect(first.redactions?.total).toBe(1);
+    expect(replay.results).toEqual(first.results);
+    expect(replay.duplicate).toBe(true);
+    expect(JSON.stringify(fixture.db.prepare("SELECT * FROM agent_review_submissions").all())).not.toContain(token);
+    expect(JSON.stringify(fixture.store.exportProjectData({ type: "all" }))).not.toContain(token);
+  });
+
   it("replays an identical submission and rejects the same key with another payload", () => {
     const fixture = setup();
     const { decisionIds } = finalize(fixture, "a", ["Alpha decision", "Beta decision"]);

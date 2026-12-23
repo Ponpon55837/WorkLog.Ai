@@ -26,6 +26,11 @@ const ENTRIES: Record<string, "new" | "append" | "update" | "stored"> = {
   redactStoredDiagramSource: "stored",
   ruledItems: "stored",
   redactArchitectureDiagramSource: "stored",
+  redactStoredColumn: "stored",
+  redactCallerName: "new",
+  redactChangedFilesProvenance: "new",
+  redactStoredChangedFilesProvenance: "stored",
+  redactChangedFilesProvenanceJson: "stored",
 };
 const DEFINING = new Set([
   "secret-redaction.ts",
@@ -36,20 +41,24 @@ const DEFINING = new Set([
 
 // file -> entry -> calls. "Wn" marks whole-field updates that still call a new-class entry: the card after this one.
 const EXPECTED: Record<string, Record<string, number>> = {
-  "agent-review-service.ts": { redactText: 1 }, // new: the verdict's reason
+  "agent-read-audit-service.ts": { redactCallerName: 1 }, // new
+  // new: the verdict's reason, and the results that repeat the ids it sent; copy: page titles kept with the request
+  "agent-review-service.ts": { redactText: 1, redactStored: 1, redactStoredCopy: 1 },
   // re-read (the cleanup), and the copies of a block a write hid (hideSessionCopies: the stretches it was given authorise)
-  "database-redaction.ts": {
-    redactStoredDiagramSource: 2,
-    redactJsonText: 2,
-    redactStoredText: 2,
-  },
+  "database-redaction.ts": { redactStoredColumn: 1, redactStoredDiagramSource: 1 },
   "diagram-service.ts": { redactText: 2, redactNewDiagramSource: 1 }, // new: void reason, title and source of a new diagram
   "handoff-importer.ts": { redactText: 1 }, // new: the file read, masked before the cut
   "knowledge-candidates.ts": { redactFields: 1 }, // new
   "knowledge-page-service.ts": { redactStored: 1, redactText: 3 }, // Wn: a page version's title, question and sections
   "knowledge-service.ts": { redactStoredCopy: 2, redactFields: 3 }, // copy: audit before/after; new: create; Wn: update (2)
   "outstanding-cleanup-service.ts": { redactText: 1 }, // new: a proposal's reason
-  "project-data-export.ts": { redactStoredText: 2, redactJsonText: 1 }, // re-read (export and import share redactRow)
+  // re-read: redactStoredColumn picks one of the other three by column; export and import call it through redactRow
+  "project-data-export.ts": {
+    redactStoredColumn: 1,
+    redactStoredText: 1,
+    redactJsonText: 1,
+    redactChangedFilesProvenanceJson: 1,
+  },
   "report-presentation-service.ts": { redactFields: 1, redactStored: 1 }, // Wn: the presentation state is replaced whole
   "report-synthesis-service.ts": { redactFields: 1 }, // new: a synthesis result
   "session-text-writes.ts": { ruledItems: 1 }, // the content rules alone: a hidden block as its copies hold it
@@ -62,6 +71,8 @@ const EXPECTED: Record<string, Record<string, number>> = {
     redactNewText: 1,
     redactText: 3,
     redactValue: 1, // new: an appended print, void reasons; the old replay rule (2)
+    redactChangedFilesProvenance: 1, // new: what the request sends
+    redactStoredChangedFilesProvenance: 1, // copy: merged with what is stored
   },
   "store.ts": {
     redactNewText: 2,
@@ -71,6 +82,9 @@ const EXPECTED: Record<string, Record<string, number>> = {
     redactFields: 1,
     redactText: 5,
     redactValue: 1, // new: events, handoff, evidence, diagrams of the call
+    redactCallerName: 2, // new
+    redactChangedFilesProvenance: 1, // new: what the request sends
+    redactStoredChangedFilesProvenance: 1, // copy: normalized from what was masked above
   },
 };
 
@@ -79,9 +93,20 @@ it("classifies every masking call of the storage package", () => {
   for (const file of readdirSync(SRC).filter((name) => name.endsWith(".ts") && !DEFINING.has(name))) {
     const text = readFileSync(join(SRC, file), "utf8").replace(/^import [\s\S]*?;$/gm, "");
     for (const name of Object.keys(ENTRIES)) {
-      const calls = text.match(new RegExp(`(?<![\\w.])${name}\\(`, "g"))?.length ?? 0;
+      const calls = text.match(new RegExp(`(?<![\\w.]|function )${name}\\(`, "g"))?.length ?? 0;
       if (calls > 0) (found[file] ??= {})[name] = calls;
     }
   }
   expect(found).toEqual(EXPECTED);
+});
+
+// An entry missing from ENTRIES would be invisible to the count above.
+it("lists every exported masking function as an entry", () => {
+  const exported = [...DEFINING, "project-data-export.ts"]
+    .filter((name) => readdirSync(SRC).includes(name))
+    .flatMap((name) => [...readFileSync(join(SRC, name), "utf8").matchAll(/^export function (redact\w+)/gm)])
+    .map((match) => match[1]!);
+  // redactRow masks a whole row and calls redactStoredColumn; redactableFields only lists columns.
+  const callers = new Set(["redactRow", "redactableFields"]);
+  expect(exported.filter((name) => !(name in ENTRIES) && !callers.has(name))).toEqual([]);
 });

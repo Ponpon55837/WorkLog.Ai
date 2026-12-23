@@ -1,5 +1,9 @@
 import {
+  AGENT_REVIEW_ITEM_KINDS,
+  AGENT_REVIEW_KNOWLEDGE_OUTCOMES,
   AGENT_REVIEW_PAGE_REASONS,
+  AGENT_REVIEW_RESULT_OUTCOMES,
+  CHANGED_FILE_SOURCES,
   KNOWLEDGE_CONVENTION_ACTORS,
   KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS,
   KNOWLEDGE_KINDS,
@@ -11,7 +15,16 @@ import {
   type StoredJsonShape,
   type StoredNameRule,
 } from "@work-intelligence/core";
-import { redactStoredValue, redactValue, type RedactedValue, type StoredShape } from "./secret-redaction.js";
+import {
+  redactJsonText,
+  redactStoredText,
+  redactStoredValue,
+  redactValue,
+  type CopiedBlocks,
+  type RedactedText,
+  type RedactedValue,
+  type StoredShape,
+} from "./secret-redaction.js";
 
 // Nothing here may import `@work-intelligence/schema` (zod): export masks with these shapes, and the backup worker
 // loads export on its own. The names are decided in the zod schemas; each entry here is `storedShapeOf` of the schema
@@ -46,6 +59,16 @@ const KNOWLEDGE_PAGE_SECTIONS: StoredJsonShape = {
 const AGENT_REVIEW_PAGES: StoredJsonShape = {
   item: { props: { reasons: { item: oneOf(AGENT_REVIEW_PAGE_REASONS) } } },
 };
+/** `storedAgentReviewResultsSchema`. */
+const AGENT_REVIEW_RESULTS: StoredJsonShape = {
+  item: {
+    props: {
+      itemKind: oneOf(AGENT_REVIEW_ITEM_KINDS),
+      outcome: oneOf(AGENT_REVIEW_RESULT_OUTCOMES),
+      knowledgeOutcome: oneOf(AGENT_REVIEW_KNOWLEDGE_OUTCOMES),
+    },
+  },
+};
 /** `storedKnowledgeReviewSchema`. */
 const KNOWLEDGE_REVIEW: StoredJsonShape = {
   props: { reason: oneOf(["contradicted"]), sessionId: reference, at: time },
@@ -74,6 +97,10 @@ const KNOWLEDGE_SNAPSHOT: StoredJsonShape = {
       },
     },
   },
+};
+/** A changed-file entry without its path; without the names, a range in one entry could overwrite another's sources. */
+const CHANGED_FILE_PROVENANCE: StoredJsonShape = {
+  item: { props: { sources: { item: oneOf(CHANGED_FILE_SOURCES) } } },
 };
 /** Lists of text, or free-form details: no string in them is a name. */
 const TEXT_ONLY = null;
@@ -107,6 +134,7 @@ export const STORED_JSON_SHAPES: {
   knowledge_audit: { before_json: KNOWLEDGE_SNAPSHOT, after_json: KNOWLEDGE_SNAPSHOT, changed_fields_json: TEXT_ONLY },
   knowledge_candidates: { tags_json: TEXT_ONLY, references_json: TEXT_ONLY, applies_to_json: TEXT_ONLY },
   agent_review_requests: { completion_pages_json: AGENT_REVIEW_PAGES },
+  agent_review_submissions: { results_json: AGENT_REVIEW_RESULTS },
   report_presentations: { state_json: REPORT_PRESENTATION },
   report_summaries: {
     themes_json: REPORT_BLOCKS,
@@ -174,6 +202,58 @@ export function reportBlockShapes(): Record<ReportSectionKey, StoredShape | unde
   return Object.fromEntries(
     REPORT_SECTION_KEYS.map((key) => [key, storedShape("report_summaries", REPORT_BLOCK_COLUMNS[key])]),
   ) as Record<ReportSectionKey, StoredShape | undefined>;
+}
+
+function hasPath(entry: unknown): entry is { path: string } {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return false;
+  return typeof (entry as { path?: unknown }).path === "string";
+}
+
+/**
+ * A path links an entry to its changed file, so it is kept as written. Everything else is masked as one document,
+ * because one secret can span several references. An unchanged document is returned as given.
+ */
+function maskProvenance<T>(value: T, mask: <V>(document: V, shape: StoredShape) => RedactedValue<V>): RedactedValue<T> {
+  const shape = compile(CHANGED_FILE_PROVENANCE);
+  if (!Array.isArray(value)) return mask(value, shape);
+  const rest = value.map((entry: unknown) => {
+    if (!hasPath(entry)) return entry;
+    const { path: _path, ...others } = entry;
+    return others;
+  });
+  const masked = mask(rest, shape);
+  if (JSON.stringify(masked.value) === JSON.stringify(rest)) return { value, redactions: masked.redactions };
+  const restored = value.map((entry: unknown, index) =>
+    hasPath(entry) ? { path: entry.path, ...(masked.value[index] as object) } : masked.value[index],
+  );
+  return { value: restored as T, redactions: masked.redactions };
+}
+
+/** The provenance a caller sends: new text. */
+export function redactChangedFilesProvenance<T>(value: T): RedactedValue<T> {
+  return maskProvenance(value, redactValue);
+}
+
+/** Provenance put together from what is stored or already masked: content rules only. */
+export function redactStoredChangedFilesProvenance<T>(value: T): RedactedValue<T> {
+  return maskProvenance(value, redactStoredValue);
+}
+
+/** `sessions.changed_files_provenance_json` read back later; `blocks` as for `redactJsonText`. */
+export function redactChangedFilesProvenanceJson(text: string, blocks: boolean | CopiedBlocks = false): RedactedText {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return redactStoredText(text, undefined, blocks);
+  }
+  // A repeated key hides text from the parsed value, so text that does not serialize back is masked as written.
+  if (JSON.stringify(value) !== text) return redactJsonText(text, compile(CHANGED_FILE_PROVENANCE), blocks);
+  const masked = maskProvenance(value, <V>(document: V, shape: StoredShape) => {
+    const result = redactJsonText(JSON.stringify(document), shape, blocks);
+    return { value: JSON.parse(result.value) as V, redactions: result.redactions };
+  });
+  return { value: masked.value === value ? text : JSON.stringify(masked.value), redactions: masked.redactions };
 }
 
 /** Masks a value about to be stored in `table.column` as one document, with that column's shape. */

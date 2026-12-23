@@ -118,7 +118,7 @@ import {
 } from "./secret-redaction.js";
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import { storedShape } from "./stored-json-shapes.js";
+import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
 import { hideSessionCopies } from "./database-redaction.js";
 import {
   hiddenBlocks,
@@ -585,6 +585,9 @@ export class SessionRecordService {
     const { decision, project, label, standing, pathResolver, incomingChangedFileChanges, commitRead, headBefore } =
       observed;
     const root = standing.root;
+    // Masked on entry, so a resent reference merges with the masked one already stored.
+    const sanitizedProvenance = redactChangedFilesProvenance(input.changedFilesProvenance);
+    let provenanceRedactions = sanitizedProvenance.redactions;
     const leavesChangedFiles =
       input.changedFiles === undefined &&
       input.changedFilesProvenance === undefined &&
@@ -619,8 +622,8 @@ export class SessionRecordService {
       const normalizedChangedFiles = leavesChangedFiles
         ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
         : changedFilesMode === "merge"
-          ? mergeChangedFiles(root, current, incomingChangedFiles, input.changedFilesProvenance, pathResolver)
-          : normalizeChangedFiles(root, incomingChangedFiles, input.changedFilesProvenance, pathResolver);
+          ? mergeChangedFiles(root, current, incomingChangedFiles, sanitizedProvenance.value, pathResolver)
+          : normalizeChangedFiles(root, incomingChangedFiles, sanitizedProvenance.value, pathResolver);
       const changedFileChanges = leavesChangedFiles
         ? current.changedFileChanges
         : changedFilesMode === "merge"
@@ -717,21 +720,26 @@ export class SessionRecordService {
           changedFilesMode !== "merge" ||
           (input.changedFileChanges?.length ?? 0) > 0 ||
           isChangedFilesMetadataConfirmed(held.changed_files_json, held.changed_files_confirmed);
+        // Normalizing and merging change the document, so what is stored is masked as well; an untouched list is not.
+        const storedProvenance = redactStoredChangedFilesProvenance(normalizedChangedFiles.provenance);
+        provenanceRedactions = combineRedactionSummaries(provenanceRedactions, storedProvenance.redactions);
         this.db
           .prepare(
             `UPDATE sessions
            SET changed_files_json = @changedFiles,
                changed_files_confirmed = @changedFilesConfirmed,
                changed_files_provenance_json = @changedFilesProvenance,
-               changed_file_changes_json = @changedFileChanges
+               changed_file_changes_json = @changedFileChanges,
+               redaction_count = redaction_count + @redactionCount
            WHERE id = @id`,
           )
           .run({
             id: input.sessionId,
             changedFiles: JSON.stringify(normalizedChangedFiles.files),
             changedFilesConfirmed: changedFilesConfirmed ? 1 : 0,
-            changedFilesProvenance: JSON.stringify(normalizedChangedFiles.provenance),
+            changedFilesProvenance: JSON.stringify(storedProvenance.value),
             changedFileChanges: JSON.stringify(changedFileChanges),
+            redactionCount: provenanceRedactions.total,
           });
       }
       if (gitChanged && nextGit) {
@@ -826,10 +834,12 @@ export class SessionRecordService {
     return {
       outcome: "updated",
       session,
-      redactions:
+      redactions: combineRedactionSummaries(
+        provenanceRedactions,
         verificationWritten && !verificationWritten.unchanged
           ? verificationWritten.redactions
           : { total: 0, byKind: {} },
+      ),
       ...(privateTagWarnings ? { privateTagWarnings } : {}),
       ...(timestampWarnings.length > 0 ? { timestampWarnings } : {}),
       ...(changedFileChangesFollowUp ? { changedFileChangesFollowUp } : {}),

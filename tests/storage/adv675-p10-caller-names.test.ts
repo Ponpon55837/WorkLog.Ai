@@ -1,6 +1,6 @@
 // adv-675 part 10 (item 2): a name a caller gives itself or its model is text a caller writes, so it is stored
-// masked like the rest: on the write, in a lookup by name (which masks what it was given the same way, so it finds
-// what the write stored), and for rows an older version stored, by `db:redact`, export and import.
+// masked like the rest: on the write, in a lookup by name (which matches the name as stored now and as given, so it
+// also finds a row stored before names were masked), and for rows an older version stored, by `db:redact`, export and import.
 // Synthetic data only.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +43,7 @@ function write(store: WorkIntelligenceStore, root: string, key: string, extra: A
 }
 
 describe("item 2: the names a caller gives are masked", () => {
-  it("the stored name is E(first 100 characters of the trimmed name), and E of that again is the same", () => {
+  it("the stored name is the first 100 characters of E(the trimmed name), and E of that again is the same", () => {
     for (const name of [
       CLIENT,
       MODEL,
@@ -53,9 +53,10 @@ describe("item 2: the names a caller gives are masked", () => {
       `   ${"n".repeat(120)}`,
     ]) {
       const stored = redactCallerName(name)!.value;
-      expect(stored).toBe(redactText(name.trim().slice(0, 100), 100).value);
+      expect(stored).toBe(redactText(name.trim(), 100).value.slice(0, 100));
       expect(stored.length).toBeLessThanOrEqual(100);
-      expect(stored).not.toContain(KEY);
+      // Masked before it is cut: no part of the key is left at the end.
+      expect(stored).not.toContain("AKIA");
       expect(redactCallerName(stored)!.value).toBe(stored);
     }
     expect(redactCallerName("claude-code")).toEqual({ value: "claude-code", redactions: { total: 0, byKind: {} } });
@@ -93,6 +94,8 @@ describe("item 2: the names a caller gives are masked", () => {
     ]);
     const listed = f.store.listAgentReads({ agentClient: CLIENT }) as Any;
     expect(listed.items.map((item: Any) => item.agentClient)).toEqual([CLIENT_STORED]);
+    f.db.prepare("UPDATE agent_read_audit SET agent_client = ? WHERE agent_client = ?").run(CLIENT, CLIENT_STORED);
+    expect((f.store.listAgentReads({ agentClient: CLIENT }) as Any).items).toHaveLength(1);
   });
 
   it("rows an older version stored are masked by db:redact, by export and by import", () => {

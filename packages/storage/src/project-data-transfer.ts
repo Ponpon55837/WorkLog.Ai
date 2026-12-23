@@ -43,7 +43,7 @@ import {
   buildProjectDataExport,
   ProjectDataTransferError,
   readProjectDataRows,
-  REDACTABLE_FIELDS,
+  redactableFields,
   SessionRedactionTally,
   rowsByIds,
   runReadTransaction,
@@ -980,7 +980,7 @@ function equalRows(
     return true;
   }
   return (
-    REDACTABLE_FIELDS[table] !== undefined &&
+    redactableFields(table).length > 0 &&
     sameComparableColumns(table, importedForm(table, local).row, imported, ignored)
   );
 }

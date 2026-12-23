@@ -12,11 +12,11 @@ import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
 import { acquireMaintenanceLock } from "./database-initialization.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
+import { REDACTABLE_FIELDS, redactStoredColumn } from "./project-data-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
 import type { HiddenBlock } from "./session-text-writes.js";
-import { ONE_MARKER, redactJsonText, redactStoredText, type CopiedBlocks } from "./secret-redaction.js";
-import { storedShape } from "./stored-json-shapes.js";
+import { ONE_MARKER, type CopiedBlocks, type RedactedText } from "./secret-redaction.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 
@@ -85,65 +85,26 @@ export interface DatabaseRedactionResult {
 }
 
 /** @internal test-only */
-export const REDACTED_TEXT_FIELDS = {
-  sessions: [
-    "title",
-    "summary",
-    "work_summary_json",
-    "verification_json",
-    "void_reason",
-    "agent_client",
-    "agent_model",
-  ],
-  work_events: ["summary", "details_json"],
-  raw_snapshots: ["content"],
-  evidence: ["kind", "reference", "summary", "void_reason"],
-  void_audit: ["reason"],
-  session_verification_updates: ["previous_json", "resulting_json"],
-  session_summary_updates: ["summary", "previous_summary", "resulting_summary"],
-  session_work_summary_updates: ["work_summary_json", "previous_work_summary_json", "resulting_work_summary_json"],
-  knowledge: ["title", "body", "tags_json", "references_json", "applies_to_json", "review_json"],
-  knowledge_audit: ["before_json", "after_json", "changed_fields_json"],
-  knowledge_candidate_requests: ["failure_reason"],
-  knowledge_candidates: [
-    "title",
-    "body",
-    "tags_json",
-    "references_json",
-    "applies_to_json",
-    "rationale",
-    "review_reason",
-  ],
-  report_synthesis_requests: ["failure_reason"],
-  report_presentations: ["state_json"],
-  report_summaries: [
-    "title",
-    "executive_summary",
-    "themes_json",
-    "highlights_json",
-    "verification_json",
-    "comparison_json",
-    "risks_json",
-    "decisions_json",
-    "next_steps_json",
-    "generated_by_agent",
-    "generated_by_model",
-    "prompt_version",
-  ],
-  metadata_backfill_requests: ["failure_reason"],
-  session_decisions: ["text", "review_reason"],
-  outstanding_items: ["text"],
-  outstanding_cleanup_request_items: ["text"],
-  outstanding_cleanup_proposals: ["reason"],
-  agent_review_requests: ["completion_pages_json"],
-  agent_review_request_items: ["reason"],
-  knowledge_pages: ["title", "question", "sections_json"],
-  knowledge_page_versions: ["title", "question", "sections_json"],
-  session_diagrams: ["title", "source", "void_reason"],
-  agent_read_audit: ["agent_client"],
-} as const;
+export const REDACTED_TEXT_FIELDS = { ...REDACTABLE_FIELDS, agent_read_audit: ["agent_client"] } as const;
 
 type DataTable = keyof typeof REDACTED_TEXT_FIELDS;
+
+function redactCell(
+  table: DataTable,
+  field: string,
+  value: string,
+  row: Readonly<Record<string, unknown>>,
+  blocks: boolean | CopiedBlocks,
+): RedactedText {
+  return redactStoredColumn(
+    table,
+    field,
+    value,
+    row,
+    (source) => redactStoredDiagramSource(source, "architecture", blocks),
+    blocks,
+  );
+}
 
 interface RowScope {
   /** The column holding the row's Session, when it is not `session_id` or `source_session_id`. */
@@ -191,6 +152,7 @@ const ROW_SCOPE: { readonly [Table in DataTable]: RowScope } = {
   agent_review_request_items: {
     parent: { key: "request_id", table: "agent_review_requests", time: "requested_at" },
   },
+  agent_review_submissions: { time: "created_at" },
   knowledge_pages: { time: "updated_at" },
   knowledge_page_versions: { time: "created_at" },
   session_diagrams: { time: "created_at" },
@@ -440,12 +402,7 @@ export function hideSessionCopies(
           if (found.length === 0) continue;
           blocks = () => [found];
         } else if (!holds(row, field)) continue;
-        const result =
-          table === "session_diagrams" && field === "source"
-            ? redactStoredDiagramSource(value, String(row.kind), blocks)
-            : field.endsWith("_json")
-              ? redactJsonText(value, storedShape(table, field), blocks)
-              : redactStoredText(value, undefined, blocks);
+        const result = redactCell(table, field, value, row, blocks);
         mask(row, field, result.value);
       }
     }
@@ -609,12 +566,7 @@ function applyToDatabase(
           values.push(value == null ? (value as null) : String(value));
           continue;
         }
-        const sanitized =
-          table === "session_diagrams" && field === "source"
-            ? redactStoredDiagramSource(value, String(row.kind), blocks)
-            : field.endsWith("_json")
-              ? redactJsonText(value, storedShape(table, field), blocks)
-              : redactStoredText(value, undefined, blocks);
+        const sanitized = redactCell(table, field, value, row, blocks);
         const hidden = sanitized.redactions.byKind.private_block ?? 0;
         if (blocks && hidden > 0) {
           const record = owner ? "" : String(row.id ?? "");

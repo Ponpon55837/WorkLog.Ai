@@ -376,7 +376,7 @@ import {
   redactValue,
   type UnpairedTags,
 } from "./secret-redaction.js";
-import { storedShape } from "./stored-json-shapes.js";
+import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
 import {
   hiddenBlocks,
   leavesTagsAsText,
@@ -2420,6 +2420,8 @@ export class WorkIntelligenceStore {
       redactions: combineRedactionSummaries(...eventResults.map((event) => event.redactions)),
     };
     const sanitizedHandoff = capturedHandoff ? redactText(capturedHandoff.content) : undefined;
+    // Masked on entry, so a resent reference merges with the masked one already stored.
+    const sanitizedProvenance = redactChangedFilesProvenance(input.changedFilesProvenance);
     const agentClient = redactCallerName(context.agentClient);
     const agentModel = redactCallerName(input.agentModel);
     let redactions!: ReturnType<typeof combineRedactionSummaries>;
@@ -2437,6 +2439,7 @@ export class WorkIntelligenceStore {
         sanitizedEvents.redactions,
         sanitizedHandoff?.redactions ?? { total: 0, byKind: {} },
         capturedHandoff?.redactions ?? { total: 0, byKind: {} },
+        sanitizedProvenance.redactions,
         agentClient?.redactions ?? { total: 0, byKind: {} },
         agentModel?.redactions ?? { total: 0, byKind: {} },
       );
@@ -2629,7 +2632,7 @@ export class WorkIntelligenceStore {
                 : [],
             ),
           ],
-          input.changedFilesProvenance,
+          sanitizedProvenance.value,
           pathResolver,
         ),
         excludedIdentities,
@@ -2688,6 +2691,9 @@ export class WorkIntelligenceStore {
       // Git facts are resolved only for a call that writes; a record that appeared after the question was asked has none.
       if (!facts) throw new Error("The record for this idempotencyKey changed while the call was made; send it again.");
       const storedGit = storedGitOf(facts);
+      // Normalizing reorders and merges references, so the document to be stored is masked as well.
+      const storedProvenance = redactStoredChangedFilesProvenance(normalizedChangedFiles.provenance);
+      const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
       const sessionColumns = {
         title: sanitizedTitle.value,
         summary: sanitizedSummary.value,
@@ -2698,11 +2704,11 @@ export class WorkIntelligenceStore {
         checkout: storedGit.checkout,
         changedFiles: JSON.stringify(normalizedChangedFiles.files),
         changedFilesConfirmed: input.changedFiles !== undefined || normalizedChangedFiles.files.length > 0 ? 1 : 0,
-        changedFilesProvenance: JSON.stringify(normalizedChangedFiles.provenance),
+        changedFilesProvenance: JSON.stringify(storedProvenance.value),
         changedFileChanges: JSON.stringify(storedChangedFileChanges),
         verification: sanitizedVerification ? JSON.stringify(sanitizedVerification.value) : null,
         startedAt: startedAtStored ?? null,
-        redactionCount: redactions.total,
+        redactionCount: writtenRedactions.total,
         agentClient: agentClient?.value ?? null,
         agentModel: agentModel?.value ?? null,
         externalSessionId: input.externalSessionId ?? null,
@@ -2917,7 +2923,9 @@ export class WorkIntelligenceStore {
         ...(decision.member ? { attributed: true as const } : {}),
         ...(facts.omitted ? { gitOmitted: facts.omitted } : {}),
         ...(effectiveStart ? { startedAtSource: effectiveStart.source satisfies StartedAtSource } : {}),
-        redactions: diagramRedactions ? combineRedactionSummaries(redactions, diagramRedactions) : redactions,
+        redactions: diagramRedactions
+          ? combineRedactionSummaries(writtenRedactions, diagramRedactions)
+          : writtenRedactions,
         verificationFollowUp: getVerificationFollowUp(session),
         changedFilesFollowUp: input.changedFiles === undefined ? getChangedFilesFollowUp(session) : undefined,
         ...changedFileChangesFollowUpEntry(session),

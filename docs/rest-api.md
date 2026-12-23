@@ -28,7 +28,7 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 
 | HTTP 狀態 | `code` | 說明 |
 | --- | --- | --- |
-| 400 | `invalid_input` | JSON、查詢參數或輸入資料驗證失敗。 |
+| 400 | `invalid_input` | JSON、查詢參數或輸入資料驗證失敗；request-target 不是以單一 `/` 開頭的路徑（包含 `http://…` 這種 absolute-form）。 |
 | 403 | `origin_not_allowed` | 請求來源不在允許清單。 |
 | 404 | `not_found` | 找不到 API 路由或一般資源。 |
 | 409 | `conflict` | 一般資源狀態衝突。 |

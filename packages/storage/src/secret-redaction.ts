@@ -2265,12 +2265,19 @@ function storedTags(masked: readonly string[]): { unclosed: number; stray: numbe
 const CALLER_NAME_LIMIT = 100;
 
 /**
- * The name a caller gives itself or its model, as it is stored: trimmed, cut to the limit and masked like any text a
- * caller writes. A lookup by name masks what it was given the same way, so it finds what a write stored.
+ * The name a caller gives itself or its model, as stored. It is masked before it is cut, so the cut never leaves part
+ * of a match behind.
  */
 export function redactCallerName(name: string | null | undefined): RedactedText | undefined {
-  const given = name?.trim().slice(0, CALLER_NAME_LIMIT);
-  return given ? redactText(given, CALLER_NAME_LIMIT) : undefined;
+  const given = name?.trim();
+  if (!given) return undefined;
+  const masked = redactText(given, CALLER_NAME_LIMIT);
+  return { value: masked.value.slice(0, CALLER_NAME_LIMIT), redactions: masked.redactions };
+}
+
+/** What a lookup by a caller's name matches: the name as stored now, and as given, for a row stored before it was masked. */
+export function storedCallerNames(name: string): string[] {
+  return [...new Set([redactCallerName(name)?.value ?? name, name])];
 }
 
 /** Masks a text one write sent whole and new. */
