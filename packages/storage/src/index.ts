@@ -38,7 +38,7 @@ export {
 } from "./database-redaction.js";
 export { combineRedactionSummaries, redactText, redactValue } from "./secret-redaction.js";
 export { weighTaskPaths, type InferredPathSource, type WeightedTaskPath } from "./inferred-task-paths.js";
-export { toSessionDigest, toSessionDigests } from "./digest.js";
+export { DIGEST_ITEM_LENGTH, DIGEST_OPEN_ITEMS, toSessionDigest, toSessionDigests } from "./digest.js";
 export type { SessionDigest } from "@work-intelligence/core";
 // The Agent form of a result (decision D3), for the MCP server, which reads core only through storage.
 export { omitWhenComplete } from "@work-intelligence/core";
