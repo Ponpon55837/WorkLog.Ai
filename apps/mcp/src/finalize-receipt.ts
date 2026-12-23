@@ -246,7 +246,7 @@ const SHAPES = {
     outcome: oneOf("skipped"),
     projectStatus: oneOf("tracked", "paused", "ignored", "unregistered"),
     matchingProjects: COUNT,
-    cause: oneOf("ambiguous_checkout", "worktree_not_followed"),
+    cause: oneOf("ambiguous_checkout", "worktree_not_followed", "project_changed"),
     server: SERVER,
   },
   private_selection_rejected: {

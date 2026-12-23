@@ -241,6 +241,7 @@ describe("one project, followed into two linked worktrees", () => {
       expect(await write(), name).toMatchObject({
         outcome: "skipped",
         reason: expect.stringContaining("settings changed"),
+        cause: "project_changed",
       });
       expect(tables.map(count), name).toEqual(before);
     }
