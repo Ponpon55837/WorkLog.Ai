@@ -13,8 +13,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { workerData } from "node:worker_threads";
 import { randomOf } from "./sequences.mjs";
 
-/** Where a page or a read says how many Sessions it only counts. Set these to the names the implementation chooses. */
-export const COUNT_FIELDS = { unread: "unreadHistoryCount", irrelevant: "irrelevantSessionCount" };
 const SLUG = "architecture";
 
 const ROOT = resolve(process.env.WI_PRODUCT_ROOT ?? join(dirname(fileURLToPath(import.meta.url)), "../../.."));
@@ -158,16 +156,32 @@ export class ProductWorld {
   async status(on) {
     const { store, projectId, root } = this.machines[on];
     const page = store.listKnowledgePages({ projectId }).items.find((item) => item.slug === SLUG);
-    if (!page?.version) return { version: 0, fresh: false, newCount: 0 };
-    const read = store.getKnowledgePageContext({ projectRoot: root, slug: SLUG });
+    if (!page?.version) return { version: 0, fresh: false, newCount: 0, late: [], news: [] };
+    const read = this.#review(on, () => store.getKnowledgePageContext({ projectRoot: root, slug: SLUG }));
     return {
       version: page.version,
       fresh: page.status === "fresh",
       newCount: page.newSessionCount,
-      pending: read.mode === "full" ? undefined : this.#listed(read).asNew,
-      counts: countsIn(page) ?? countsIn(read),
+      late: this.#withReason(read, "late"),
+      news: this.#withReason(read, "new"),
       claimed: page.checkedThrough && this.#label(page.checkedThrough.sessionId),
     };
+  }
+
+  /** A pending update request turns the read into a full one, without reasons; this looks past the request. */
+  #review(on, read) {
+    const { db } = this.machines[on];
+    db.exec("SAVEPOINT look");
+    try {
+      db.prepare("UPDATE knowledge_pages SET update_requested_at = NULL WHERE slug = ?").run(SLUG);
+      return read();
+    } finally {
+      db.exec("ROLLBACK TO look; RELEASE look");
+    }
+  }
+
+  #withReason(read, reason) {
+    return read.sessions.filter(({ reasons }) => reasons.includes(reason)).map(({ id }) => this.#label(id));
   }
 
   #listed(read) {
@@ -260,7 +274,13 @@ export class ProductWorld {
       ...(only ? { reviewOnly: true } : {}),
     });
     if (read.outcome !== "knowledge_page_context") return { refused: read.outcome };
-    return { full: read.mode === "full", token: read.reviewToken, ...this.#listed(read) };
+    const { unreadHistory, confirmedUnrelated, partialEvidence } = read.notListed ?? {};
+    return {
+      full: read.mode === "full",
+      token: read.reviewToken,
+      counts: { unreadHistory, confirmedUnrelated, partialEvidence },
+      ...this.#listed(read),
+    };
   }
 
   async _mark(machine, { token, through }) {
@@ -331,11 +351,4 @@ export class ProductWorld {
     for (const machine of Object.values(this.machines)) await machine.close();
     rmSync(this.directory, { recursive: true, force: true });
   }
-}
-
-function countsIn(answer) {
-  const [unread, irrelevant] = [answer[COUNT_FIELDS.unread], answer[COUNT_FIELDS.irrelevant]];
-  return unread === undefined && irrelevant === undefined
-    ? undefined
-    : { unread: unread ?? 0, irrelevant: irrelevant ?? 0 };
 }
