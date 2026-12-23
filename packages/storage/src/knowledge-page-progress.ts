@@ -8,12 +8,15 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgePageSection } from "@work-intelligence/core";
-import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
+import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LIVE_LINK_SQL } from "./query/validity.js";
-import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
+import { parseChangedFiles, parseJson } from "./stored-json.js";
+
+/** A Session row without this is one a read can list. */
+export const NOT_IN_PROGRESS = "COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress'";
 
 /** A position in completion order; without an id it covers its whole instant. */
 export interface PagePoint {
@@ -252,4 +255,116 @@ export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId
       page.id,
     );
   }
+}
+
+/** What the progress of a page asks of one Session. */
+export interface ProgressSession {
+  id: string;
+  completedAt: string;
+  /** Its receipt revision on this machine. */
+  revision: number;
+  visible: boolean;
+  /** F(s): undefined is unknown. */
+  files: ReadonlySet<string> | undefined;
+  /** The same as a cited source (`citedSessionFiles`). */
+  citedFiles: ReadonlySet<string> | undefined;
+}
+
+/**
+ * The Sessions already passed that can matter under the basis now and could not under the stored one:
+ * `visible ∧ key ≤ p ∧ e ≤ r ∧ (no h ∨ e > h) ∧ candidate(x, N) ∧ ¬candidate(x, W)`, in no order.
+ */
+export function returnedAmong(
+  sessions: Iterable<ProgressSession>,
+  now: ReviewBasis,
+  before: ReviewBasis,
+  position: PagePoint,
+  reviewedRevision: number,
+): ProgressSession[] {
+  const isCandidate = candidateUnder(now);
+  const wasCandidate = candidateUnder(before);
+  const returned: ProgressSession[] = [];
+  for (const session of sessions) {
+    const { id, revision, files } = session;
+    if (!session.visible || revision > reviewedRevision) continue;
+    if (before.h !== undefined && revision <= before.h) continue;
+    if (!atOrBefore(session, position)) continue;
+    if (isCandidate(id, files) && !wasCandidate(id, files)) returned.push(session);
+  }
+  return returned;
+}
+
+export interface ProgressSessionRow extends SessionFileColumns {
+  completed_at: string;
+  receipt_revision: number;
+  visible: number;
+  voided_at: string | null;
+}
+
+export const progressSession = (row: ProgressSessionRow): ProgressSession => ({
+  id: row.id,
+  completedAt: row.completed_at,
+  revision: row.receipt_revision,
+  visible: row.visible === 1,
+  files: sessionFiles(row),
+  citedFiles: citedSessionFiles(row),
+});
+
+/** The light columns of a project's Sessions, the readable ones only. One read of the project's completion index. */
+export function readReadableSessions(db: DatabaseSync, projectId: string): ProgressSession[] {
+  const rows = db
+    .prepare(
+      `SELECT id, completed_at, receipt_revision, changed_files_json, changed_files_confirmed, voided_at, 1 AS visible
+       FROM ${throughIndex("idx_sessions_project_voided_completed", "sessions")}
+       WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}`,
+    )
+    .all(projectId) as unknown as ProgressSessionRow[];
+  return rows.map(progressSession);
+}
+
+/**
+ * The arrivals a page has not reviewed that can matter to it (`candidateUnder` its basis now, as SQL): revision above
+ * the reviewed one, key at or before the position, not cited. `related` is undefined when every one of them can.
+ */
+export function arrivalFilter(
+  page: { projectId: string; reviewedRevision: number },
+  after: PagePoint,
+  readRevision: number,
+  basis: ReviewBasis,
+) {
+  const range = `s.project_id = ? AND s.receipt_revision > 0 AND s.receipt_revision > ? AND s.receipt_revision <= ?
+         AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}
+         AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?)
+         AND s.id NOT IN (SELECT value FROM json_each(?))`;
+  const citedJson = idListJson(basis.cited);
+  const rangeValues = [
+    page.projectId,
+    page.reviewedRevision,
+    readRevision,
+    after.completedAt,
+    after.completedAt,
+    after.id ?? null,
+    after.id ?? null,
+    citedJson,
+  ];
+  if (basis.lack) return { range, rangeValues, related: undefined, relatedValues: [] };
+  // Each link side is a seek on the (session_id, related_session_id) key per cited Session, and the cited Sessions are
+  // an id list read first: an `OR` of two `IN` lists left the choice between the two link indexes, or a scan of the
+  // links, to the planner statistics (docs/architecture.md, "資料庫沒有規劃器統計").
+  const related = `(
+           EXISTS (
+             SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
+             WHERE l.session_id = s.id AND l.related_session_id = c.value AND ${LIVE_LINK_SQL("l")}
+           )
+           OR EXISTS (
+             SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
+             WHERE l.session_id = c.value AND l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")}
+           )
+           OR NOT (${changedFilesConfirmedSql("s.changed_files_json", "s.changed_files_confirmed")})
+           OR EXISTS (
+             SELECT 1 FROM json_each(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END) f
+             WHERE f.value IN (SELECT value FROM json_each(?))
+           )
+         )`;
+  return { range, rangeValues, related, relatedValues: [citedJson, citedJson, JSON.stringify(basis.files)] };
 }

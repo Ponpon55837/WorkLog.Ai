@@ -13,7 +13,7 @@ import {
   type ExportRowSource,
   existingRow,
   exportRowSources,
-  exportRows,
+  fileRows,
   ProjectDataTransferError,
   redactRow,
   runReadTransaction,
@@ -121,7 +121,7 @@ function writeTable(
 ): void {
   writer.write(`${first ? "" : ","}${JSON.stringify(source.table)}:[`);
   let index = 0;
-  for (const row of exportRows(db, source)) {
+  for (const row of fileRows(db, source)) {
     writer.write(index === 0 ? JSON.stringify(emit(row)) : `,${JSON.stringify(emit(row))}`);
     index += 1;
   }

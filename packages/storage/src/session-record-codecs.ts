@@ -33,6 +33,7 @@ import type {
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { isFullOid } from "@work-intelligence/schema";
 import { LOCAL_FACT_KEYS } from "./server-facts.js";
+import { parseChangedFiles, parseJson } from "./stored-json.js";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
 
@@ -149,27 +150,6 @@ export type KnowledgeAuditRow = {
   changed_fields_json: string;
   occurred_at: string;
 };
-
-export function parseJson<T>(value: string | null, fallback: T): T {
-  if (!value) {
-    return fallback;
-  }
-
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-/** The column has no CHECK constraint, so a legacy row may hold malformed JSON or non-string entries. */
-export function parseChangedFiles(json: string | null | undefined): string[] {
-  const parsed = parseJson<unknown>(json ?? null, []);
-  if (!Array.isArray(parsed)) return [];
-  return parsed.every((file) => typeof file === "string")
-    ? (parsed as string[])
-    : parsed.filter((file): file is string => typeof file === "string");
-}
 
 export function normalizeWorkSummaryDecisions(
   value: WorkSummaryDecisionEntry[] | undefined,
@@ -878,3 +858,5 @@ export function getWorkSummaryFollowUp(session: WorkSessionRecord): WorkSummaryF
       "Work summary sections were not supplied. Provide outcomes (confirmed results), scope (important changed areas), decisions (explicit choices only), verification (actual results and unverified coverage), and nextSteps (objective current open state/limitations only; no future recommendations) as concise arrays. Use [] when a section has no supported facts.",
   };
 }
+
+export { parseChangedFiles, parseJson };
