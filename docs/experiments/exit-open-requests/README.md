@@ -30,6 +30,8 @@ merge(a, b) = 鍵較大的那一列                              全序上的 ma
 - 還在進行中的請求是那台機器自己的工作，不要求兩台相同。
 - 同一把 idempotencyKey 在兩台各建一筆不同的請求，匯入會回報衝突，永遠不會相同。這是現有行為，隨機順序不產生這種情況。
 
+引用請求的列（結論、候選、摘要、審查與清理的子列）另有規則，見 `../exit-request-revival/README.md` 的「引用請求的列」。
+
 **已知限制**：候選請求兩台都完成後，`candidate_count` 可能和實際的候選列數不同，因為列取聯集、請求只留一份。
 
 「匯入不帶進行中」與「層優先於秩」是兩道獨立的防線。拿掉任一道，終止的列仍不會復活；所以錯版各看自己的性質（`no-open-one-carried`、`completed-stays-completed`）。
@@ -39,6 +41,7 @@ merge(a, b) = 鍵較大的那一列                              全序上的 ma
 回補與候選兩張表加唯一索引之前，每個範圍只留一筆進行中：
 
 ```
+先補完成 = 有候選（報告是摘要）的請求就是 completed，見 ../exit-request-revival/references.mjs 的 completionSql
 留下   = 進行中的列裡 (requested_at, id) 最大的一筆
 其餘   = 回補寫 failed；候選寫 cancelled；completed_at = NULL、固定的 failure_reason，其他欄不動
 必要條件：寫入的狀態，層 > 0
@@ -126,6 +129,8 @@ git grep -n -E "(FROM|JOIN) $T|(throughIndex|perTrackedProject)\(\"[a-z_]*($T|ou
 git grep -n -E "OPEN_STATUS(ES|_LIST)|OPEN_REQUEST_STATUSES|OPEN_CLEANUP_REQUESTS|status (NOT )?IN \('pending'" -- $P "$X"
 # 5 匯入判斷請求列的地方：32 處，1 個檔案
 git grep -n -E "openRequests|OpenRequests|OPEN_REQUEST_STATUSES|completeRequestsOfSummaries|normalizeLegacyCleanupRows|compareCompletion|versionRank\(table|review_request_id|MISSING_REQUEST_REASON|requestTable" -- packages/storage/src/project-data-transfer.ts
+# 6 匯入讀到「引用請求的欄位」的地方：29 處，1 個檔案
+git grep -n -E "review_request_id|cleanup_(request|proposal)_id|(submission|proposal|request_item)_id" -- packages/storage/src/project-data-transfer.ts
 ```
 
 第 1、3 項找不到匯入本身：它用變數組表名（第 2 項的 `project-data-transfer.ts:3424`、`:3437`，讀取在 `:518`、`:1028`、`:1050`）。
@@ -138,11 +143,16 @@ git grep -n -E "openRequests|OpenRequests|OPEN_REQUEST_STATUSES|completeRequests
 | `:1042` `OpenRequests`、`:1082` `orderOpenRequests` | 範圍被占用才擋 | 進行中的列一律不寫，這層可以拿掉 |
 | `:2204` `compareCompletion`、`:2270` `planExistingRow`、`version-rank.ts` | 只有報告分層，其他比秩 | 五張表同一個鍵 |
 | `:2408` `normalizeLegacyCleanupRows` | 規劃前把 `awaiting_review` 改成 `completed`，所以本機沒有的會被新增 | 先判斷進行中，再改寫 |
-| `:1415`、`:1434`、`:1730` 引用檢查 | 見下 | 見下 |
-| `:3336`、`:3456` `completeRequestsOfSummaries` | 摘要在規劃之後才完成請求，預覽少算 | 算 digest 之前就列為更新 |
+| `:1415` 決策與候選的 `review_request_id` | 請求不在就是衝突 | 收下，引用依規則留空或保留本機的 |
+| `:1434` 審查的提交與項目 | 請求不在就是衝突 | 請求沒帶就跟著不帶，不算衝突 |
+| `:1457` 待結項事件的 `cleanup_request_id`、`cleanup_proposal_id` | 同上 | 同上；待結項的狀態照常帶過去 |
+| `:1527`–`:1670` 清理的提交、項目、提案、提案證據 | 同上 | 同上 |
+| `:1730` 候選與摘要的 `request_id` | 請求不在就是衝突 | 讀檔時先補完成，請求就會一起帶來 |
+| `:2150` `DECISION_REVIEW_COLUMNS`、`:2187` `keepLocalVerdict`、`:2214` `planExistingRow` | 較新的列整列覆蓋，引用會被清空；只差引用時略過（決策）或衝突（候選） | 引用由規則決定，不參與新舊比較；只差引用且本機是空的就補上 |
+| `:3336`、`:3456` `completeRequestsOfSummaries` | 摘要在規劃之後才完成請求，預覽少算；時間取最早的摘要 | 算 digest 之前就列為更新；定案的時間是最晚的子列 |
 | `:3424`、`:3437` | 實際寫入 | 不用改 |
 
-**容易踩到的地方：審查了一部分、還沒完成的請求。** `session_decisions.review_request_id` 引用一筆仍在進行中的審查請求。匯入不再帶那筆請求後，`:1415` 會把引用它的決策當成衝突而不匯入，使用者已確認的決策就到不了另一台。今天是綠的，案例「partly answered there, still open」守著它。`:1434` 的提交與項目、`:1730` 的候選是同一類。
+**容易踩到的地方：審查了一部分、還沒完成的請求。** 匯入不再帶那筆請求後，`:1415` 會把引用它的決策當成衝突，使用者已確認的決策就到不了另一台。案例「partly answered there, still open」與 `run-product-references.mjs` 守著它。
 
 其他寫入點：建立（`metadata-backfill-repository.ts:44` 等五處）、升級（`schema-migrations.ts`）、刪除專案（`project-deletion-service.ts:529`、`:213`，請求要先於專案刪除）、範圍檢查（`metadata-backfill-service.ts` 的 `applyMetadataBackfill`）。
 

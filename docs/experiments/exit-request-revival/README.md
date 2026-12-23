@@ -38,6 +38,50 @@
 
 清理不會復活，是因為進行中的列只有 `requested_at`，秩不會變大，不是有人擋著。舊檔的 `awaiting_review` 遇到本機仍是 `pending` 的同一筆時，不會依升級規則關閉。
 
+## 引用請求的列
+
+規則只有一份：`references.mjs`。
+
+```
+完成(r)        = status 是 completed ∨ 存在 request_id = r 的候選或摘要
+completed_at   = max(那些列的 created_at)        candidate_count = 那些列的數目
+可用(x)        = x 在本機，或這次會寫入
+同一個裁決(l, r) = 狀態、裁決時間、reviewed_by、knowledge_id 都相同
+ref'           = 可用(row.ref) ? row.ref : 同一個裁決(本機, row) ? 本機.ref : NULL
+```
+
+- **補完成**：升級時在收斂之前跑（`completionSql`），讀檔時也用同一條。先收斂再補，已完成的那筆會占掉名額，真正等著做的那筆反而被關掉；`run-upgrade.mjs` 有兩個對照。
+- **`ON DELETE SET NULL`**：列照收。請求還沒關閉時引用留空；請求關閉後再匯入一次就補上。同一個裁決裡引用只會從空變成有值，所以不怕匯入的順序。
+- **`ON DELETE CASCADE`**：跟著請求走。請求沒帶就一起不帶，算在「未帶入的進行中請求」，不算衝突。
+
+| 外鍵 | 指向 | ON DELETE | 規則 |
+| --- | --- | --- | --- |
+| `session_decisions.review_request_id` | 審查請求 | SET NULL | 留空或補上 |
+| `knowledge_candidates.review_request_id` | 審查請求 | SET NULL | 留空或補上 |
+| `knowledge_candidates.request_id` | 候選請求 | CASCADE | 補完成 |
+| `report_summaries.request_id` | 報告請求 | CASCADE | 補完成 |
+| `agent_review_submissions`、`agent_review_request_items` 的 `request_id` | 審查請求 | CASCADE | 跟著請求走 |
+| `outstanding_cleanup_submissions`、`_request_items`、`_proposals` 的 `request_id` | 清理請求 | CASCADE | 跟著請求走 |
+| `outstanding_item_events.cleanup_request_id` | 清理請求 | CASCADE | 跟著請求走 |
+| 上面四種列彼此的引用：`examined_submission_id`、`request_item_id`、`submission_id`、`outstanding_cleanup_proposal_evidence.proposal_id`、`outstanding_item_events.cleanup_proposal_id` | 清理的子列 | CASCADE | 跟著請求走 |
+
+沒有任何表引用 `metadata_backfill_requests`。清單由 `run-references.mjs` 從真實的結構讀出來核對，多一個外鍵就紅。
+
+**審查請求被弄回進行中，能不能由項目推回完成**：能推回一部分。`allJudged` =「有項目，而且每一項都有結論」。
+
+- 清理不會被弄回進行中：進行中的列只有 `requested_at`，秩不會比完成的大。
+- 審查由最後一項完成的，公式找得到。
+- 審查用 `complete: true` 提早完成的，找不到：弄回進行中以後，它和從來沒完成過的請求是同樣的狀態、同樣的項目結論。案例「review completed with items left」量到留在原機器的是 1 筆提交、3 筆項目，沒有事件；決策都到得了。那台再完成一次就會一起帶過去。
+- 反例：最後一項的 Session 被刪除，剩下的都有結論，但請求從沒完成過。公式會說完成；這時已經沒有東西可審，所以沒有損失。
+
+**已知限制**
+
+- 清理的裁決已套用、請求還沒完成時，另一台看得到新的狀態，但少一筆事件。來源機器在完成之前就不用了，那筆事件就永遠缺。
+- 另一台在引用補上之前改了同一筆決策的其他欄位時，要「去、回、去」三次檔案才補上；沒有改就只要一次。
+- 沒有交出任何候選就完成的候選請求，被弄回進行中後看不出來。沒有列會失去，只是會再做一次。
+
+**還沒定案**：`merge` 策略不改既有列，但會把候選加進本機仍在進行中的同一筆請求。那筆請求依公式是完成，依 `merge` 是不變。今天它仍是進行中，再完成一次就有兩份候選。只發生在舊版匯入留下「同一筆在兩台都進行中」的資料庫。`run-product-references.mjs` 把它列為未涵蓋。
+
 ## 怎麼跑
 
 先 `pnpm build`，在 repo 根目錄執行。資料全是合成的，暫存檔在系統暫存區，結束時刪除。
@@ -47,7 +91,9 @@
 | `run-join.mjs` | 合併在五張表上可交換、可結合、冪等：小的列全部窮舉，再加每表 5000 次五份隨機列任意順序；可重試的一定占用名額 | 47 綠 | 約 2 秒 |
 | `run-model.mjs` | 五張表各 3000 個隨機順序守住全部性質；回補與候選再從舊庫、途中升級跑一次；合法重開仍可用 | 9 綠 | 約 15 秒 |
 | `run-mutants.mjs` | 每個錯版在每張適用的表上都讓它破壞的性質變紅 | 53 綠 | 約 40 秒 |
-| `run-upgrade.mjs` | 真實 store 上收斂候選與回補：每個範圍只剩最新、索引建得起來、重跑零寫入；每一個被收掉的 id 走過每一個入口（讀取、提交內容；回補再加同一把 key 重建、取消），請求表一列都不變 | 28 綠 2 未涵蓋（兩張表的產品 migration，等 b3） | 約 3 秒 |
+| `run-references.mjs` | 外鍵清單和真實結構相同；引用的規則在兩台機器能到達的每一個狀態都成立；5 個錯版各自變紅 | 36 綠 | 約 2 秒 |
+| `run-product-references.mjs` | 引用的具名案例 × 兩個入口：審查一部分、來回、補上、較新的列、由人改判、清理、補完成 | 84 綠 24 紅 3 未涵蓋 | 約 5 秒 |
+| `run-upgrade.mjs` | 真實 store 上先補完成再收斂候選與回補：每個範圍只剩最新、索引建得起來、重跑零寫入；每一個被收掉的 id 走過每一個入口（讀取、提交內容；回補再加同一把 key 重建、取消），請求表一列都不變 | 36 綠 2 未涵蓋（兩張表的產品 migration，等 b3） | 約 3 秒 |
 | `run-product-cases.mjs --table agent_review` | 具名案例 × 兩個入口 | 124 綠 54 紅 4 未涵蓋 | 約 8 秒 |
 | `run-product-cases.mjs --table outstanding_cleanup` | 同上 | 98 綠 20 紅 9 未涵蓋 | 約 5 秒 |
 | `run-product-cases.mjs --table knowledge_candidate` | 同上 | 120 綠 58 紅 5 未涵蓋 | 約 8 秒 |
@@ -58,12 +104,12 @@
 | `run-product-sequences.mjs --table report_synthesis` | 同上 | 8 綠 6 紅 2 未涵蓋 | 約 35 秒 |
 
 - 結束碼：0 全綠，1 有紅，2 腳本自己失敗或超過 55 秒（印出卡在哪一步），3 沒有紅但有未涵蓋。
-- `--baseline`：紅與未涵蓋和 `baseline.json` 完全相同時 0。`--record` 改寫它自己那一格，不要同時跑兩個。
+- `--baseline`：紅與未涵蓋和 `baseline.json` 完全相同時 0。`run-join`、`run-model`、`run-mutants`、`run-references` 應該全綠，沒有基準，不收這個旗標。`--record` 改寫它自己那一格，不要同時跑兩個。
 - **修好以後不加 `--baseline`：全部不能有紅。** 有未涵蓋的那幾個以 3 結束（那張表沒有這個操作），其餘是 0。
 - `--seed N`、`--count N` 給隨機腳本。`WI_PRODUCT_ROOT=<另一份已建置的 checkout>` 驗收別的工作目錄。
 - 腳本全部同步執行，沒有等待、沒有子行程。
 
-`tables.mjs` 是狀態與轉移的資料；`truth.mjs` 是契約的純謂詞；`model.mjs` 是參考狀態機；`sequences.mjs` 產生、執行、縮小順序，模型與產品共用；`world.mjs` 接正式 store。前四個都不匯入產品。
+`tables.mjs` 是狀態與轉移的資料；`references.mjs` 是引用請求的列的規則；`truth.mjs` 是契約的純謂詞；`model.mjs` 是參考狀態機；`sequences.mjs` 產生、執行、縮小順序，模型與產品共用；`world.mjs` 接正式 store。除了 `world.mjs` 都不匯入產品。
 
 ## 基準變了什麼
 
@@ -82,7 +128,9 @@
 - 一台完成、另一台稍後取消或失敗：審查、候選、清理在 `newer-wins` 變紅；報告在 `merge` 時預覽少算一筆更新。
 - 本機沒有的進行中請求：四張表都會被新增。
 - 兩台都完成：請求列等於其中一份，結果列取聯集。全綠。
-- 審查了一部分、還沒完成：引用它的決策要到得了。今天綠，b3 容易弄壞，見 `../exit-open-requests/README.md`。
+- 審查了一部分、還沒完成：引用它的決策要到得了。今天綠，b3 容易弄壞。
+- 引用請求的列（`run-product-references.mjs`，新的一格）：24 紅都是新案例。今天會帶進行中的請求，所以引用不是空的、子列也跟著帶；較新的列會把引用清空；只差引用時不會補；被弄回進行中的候選請求仍以進行中帶過去。
+- `run-upgrade.mjs` 多 8 綠：收斂前多一筆「有候選、卻是進行中、而且最晚建立」的請求。舊的檢查名稱不變。
 
 ## 代價
 
