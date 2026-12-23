@@ -3,8 +3,8 @@
  *
  *   an item recorded as failed => nothing of that item is stored
  *   the call throws          => the database is as it was, the request's status included
- *   Git is asked before the write transaction opens
- *   an error of the environment (busy, read-only, full disk, I/O, not a database) ends the batch; it is not an item's
+ *   Git is asked, and every file read, before the write transaction opens
+ *   an error of the environment (a SQLite result code that is not about the row) ends the batch; it is not an item's
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ import { git } from "../helpers/monorepo.js";
 import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 const REFUSED = "synthetic refusal";
-/** The message of a full disk, raised by a trigger: the statement is undone and the transaction stays. */
+/** What a full disk says. */
 const FULL = "database or disk is full";
 
 /** Every row of every table, the search index's own tables included. */
@@ -82,9 +82,30 @@ const statusOf = (f: Fixture, requestId: string) =>
   ).status;
 
 /** Refuses a row of `table` written for one item: the events of a handoff, the verification history of a backfill. */
-function refuse(f: Fixture, table: "work_events" | "session_verification_updates", where: string, message: string) {
+function refuse(
+  f: Fixture,
+  table: "work_events" | "session_verification_updates",
+  where: string,
+  message: string,
+  errcode?: number,
+) {
   f.db.exec(`CREATE TRIGGER refuse BEFORE INSERT ON ${table} WHEN ${where}
     BEGIN SELECT RAISE(ABORT, '${message}'); END`);
+  if (errcode === undefined) return;
+  // A trigger always answers SQLITE_CONSTRAINT; the statement throws the code asked for instead.
+  const prepare = f.db.prepare.bind(f.db);
+  vi.spyOn(f.db, "prepare").mockImplementation((sql) => {
+    const statement = prepare(sql);
+    const run = statement.run.bind(statement) as (...values: unknown[]) => ReturnType<typeof statement.run>;
+    statement.run = ((...values: unknown[]) => {
+      try {
+        return run(...values);
+      } catch (error) {
+        throw (error as Error).message === message ? Object.assign(error as Error, { errcode }) : error;
+      }
+    }) as typeof statement.run;
+    return statement;
+  });
 }
 
 const titled = (title: string) => `(SELECT title FROM sessions WHERE id = NEW.session_id) = '${title}'`;
@@ -203,7 +224,7 @@ describe("an error of the environment", () => {
   ])("ends a handoff batch at %s", (_name, item) => {
     const f = fixture();
     const batch = handoffs(f, 3);
-    refuse(f, "work_events", titled(`H${item}`), FULL);
+    refuse(f, "work_events", titled(`H${item}`), FULL, 13);
     const before = dump(f.db);
 
     expect(() => batch.run()).toThrow(FULL);
@@ -216,11 +237,38 @@ describe("an error of the environment", () => {
   ])("ends a backfill at %s", (_name, item) => {
     const f = fixture();
     const { ids, requestId } = gaps(f, 3);
-    refuse(f, "session_verification_updates", `NEW.session_id = '${ids[item]}'`, FULL);
+    refuse(f, "session_verification_updates", `NEW.session_id = '${ids[item]}'`, FULL, 13);
     const before = dump(f.db);
 
     expect(() => f.store.applyMetadataBackfill({ requestId, updates: ids.map((id) => update(id)) })).toThrow(FULL);
     expect(dump(f.db)).toEqual(before);
+  });
+});
+
+describe("words of an environment error in an item's own failure", () => {
+  // The path is the caller's text, and the refusal quotes it.
+  const outside = "../SQLITE_BUSY ENOSPC disk I/O error file is not a database/a.ts";
+
+  it("fails only the Session it belongs to", () => {
+    const f = fixture();
+    const { ids, requestId } = gaps(f, 3);
+    const updates = ids.map((id, index) => (index === 1 ? { ...update(id), changedFiles: [outside] } : update(id)));
+
+    expect(f.store.applyMetadataBackfill({ requestId, updates })).toMatchObject({
+      updated: [{ id: ids[0] }, { id: ids[2] }],
+      failures: [{ sessionId: ids[1], reason: expect.stringContaining("SQLITE_BUSY") }],
+    });
+  });
+
+  it("fails only the handoff it belongs to", () => {
+    const f = fixture();
+    const batch = handoffs(f, 3);
+    refuse(f, "work_events", titled("H2"), "SQLITE_FULL: database is locked");
+
+    expect(batch.run()).toMatchObject({
+      imported: [{ title: "H1" }, { title: "H3" }],
+      failures: [{ sourcePath: ".openspec/handoffs/h2.md", reason: "import_failed" }],
+    });
   });
 });
 
@@ -292,6 +340,23 @@ describe("Git of a batch", () => {
     });
 
     expect(result).toMatchObject({ failures: [], updated: [{ id, commitSha: head }] });
+  });
+});
+
+describe("the files of a handoff batch", () => {
+  it("are read before the write transaction opens", () => {
+    const f = fixture();
+    const batch = handoffs(f, 3);
+    const inside: string[] = [];
+    const observe = f.store.observeFinalize.bind(f.store);
+    vi.spyOn(f.store, "observeFinalize").mockImplementation((input, context) => {
+      if (f.db.isTransaction) inside.push(input.title);
+      return observe(input, context);
+    });
+
+    expect(batch.run()).toMatchObject({ imported: [{ title: "H1" }, { title: "H2" }, { title: "H3" }] });
+    expect(f.store.observeFinalize).toHaveBeenCalledTimes(3);
+    expect(inside).toEqual([]);
   });
 });
 

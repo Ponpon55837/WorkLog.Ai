@@ -73,22 +73,17 @@ function matches(candidate: SqliteError, classifier: ErrorClassifier): boolean {
   );
 }
 
-function someInErrorChain(error: unknown, classifier: ErrorClassifier): boolean {
-  const pending = [error];
-  const seen = new Set<unknown>();
-  while (pending.length > 0) {
-    const candidate = pending.pop();
-    if (!candidate || typeof candidate !== "object" || seen.has(candidate)) {
-      continue;
-    }
-    seen.add(candidate);
-    const sqliteError = candidate as SqliteError;
-    if (matches(sqliteError, classifier)) {
-      return true;
-    }
-    if (sqliteError.cause !== undefined) pending.push(sqliteError.cause);
+/** The error and its causes, each once: a chain may be cyclic. */
+function errorChain(error: unknown): SqliteError[] {
+  const chain = new Set<SqliteError>();
+  for (let next = error; next && typeof next === "object" && !chain.has(next); next = (next as SqliteError).cause) {
+    chain.add(next);
   }
-  return false;
+  return [...chain];
+}
+
+function someInErrorChain(error: unknown, classifier: ErrorClassifier): boolean {
+  return errorChain(error).some((candidate) => matches(candidate, classifier));
 }
 
 /** The disk failed a read or write (SQLITE_IOERR, SQLITE_CANTOPEN): a newer Work Intelligence would not get past it. */
@@ -115,6 +110,18 @@ const NOT_DATABASE: ErrorClassifier = {
 /** The file is not a SQLite database or is damaged; permissions and locks are other causes and other answers. */
 export function isNotDatabaseError(error: unknown): boolean {
   return someInErrorChain(error, NOT_DATABASE);
+}
+
+/** SQLITE_ERROR, SQLITE_TOOBIG, SQLITE_CONSTRAINT, SQLITE_MISMATCH: what a statement can fail with because of its row. */
+const ROW_CODES: ReadonlySet<number> = new Set([1, 18, 19, 20]);
+
+/**
+ * environment(e) <=> some error of the cause chain has a SQLite result code outside `ROW_CODES`: the next row would
+ * meet it too, so a batch ends there. Only the code decides. An item's message can quote the caller's path, and a
+ * path can hold any of the words the classifiers above fall back to.
+ */
+export function isDatabaseEnvironmentError(error: unknown): boolean {
+  return errorChain(error).some(({ errcode }) => typeof errcode === "number" && !ROW_CODES.has(errcode & 0xff));
 }
 
 export function databaseUnavailableMessage(reason: DatabaseUnavailableReason): string {

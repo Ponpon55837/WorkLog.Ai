@@ -321,7 +321,7 @@ import {
   setImmediateTransactionGate,
 } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
-import { databaseUnavailableReason, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
+import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { KnowledgeCandidateService } from "./knowledge-candidates.js";
 import { DiagramService } from "./diagram-service.js";
@@ -538,6 +538,17 @@ type HandoffImportPlan = {
   items: HandoffImportPreviewItem[];
   preview: HandoffImportPreview;
 };
+
+type ObservedHandoff = ReturnType<typeof handoffRequest> & { readonly observed: FinalizeObservation };
+
+/** What an import takes from outside its write transaction: the files, and what each finalize observes, by path. */
+export type HandoffImportObservation =
+  | { readonly answer: SkippedResult }
+  | {
+      readonly plan: HandoffImportPlan;
+      readonly selected: ReadonlyMap<string, ObservedHandoff | { readonly failure: unknown } | undefined>;
+      readonly invalid: readonly HandoffImportFailure[];
+    };
 
 /**
  * local(q) = sha256(JSON([3, database, project, real(D(C)), real(C), S, created(C)])): the same folder of the same
@@ -1350,40 +1361,64 @@ export class WorkIntelligenceStore {
     return "preview" in plan ? plan.preview : plan;
   }
 
-  public importHandoffs(input: HandoffImportApplyInput): HandoffImportBatchResult {
+  /** Reads every file of the batch, and each selected one's folder, once: the write transaction reads none. */
+  public observeHandoffImport(input: HandoffImportApplyInput): HandoffImportObservation {
     const plan = this.buildHandoffImportPlan(input);
-    if (!("preview" in plan)) {
-      return plan;
-    }
+    if (!("preview" in plan)) return { answer: plan };
 
-    const candidateByPath = new Map(
-      plan.candidates.map((candidate) => [changedFileIdentity(candidate.sourcePath), candidate]),
+    // Only what the preview calls eligible is written, so only that is observed.
+    const eligible = new Map(
+      plan.candidates
+        .filter((_candidate, index) => plan.items[index]!.decision === "eligible")
+        .map((candidate) => [changedFileIdentity(candidate.sourcePath), candidate]),
     );
-    const itemByPath = new Map(plan.items.map((item) => [changedFileIdentity(item.sourcePath), item]));
-    const selectedPaths = new Set<string>();
-    const failures: HandoffImportFailure[] = [];
+    const selected = new Map<string, ObservedHandoff | { failure: unknown } | undefined>();
+    const invalid: HandoffImportFailure[] = [];
     for (const sourcePath of input.sourcePaths) {
+      let path: string;
       try {
-        const normalized = normalizeHandoffSelectionPath(plan.root, sourcePath);
-        selectedPaths.add(changedFileIdentity(normalized));
+        path = changedFileIdentity(normalizeHandoffSelectionPath(plan.root, sourcePath));
       } catch (error) {
-        failures.push({
+        invalid.push({
           sourcePath,
           reason: "invalid_path",
           detail: error instanceof Error ? error.message : "The selected handoff path is invalid.",
         });
+        continue;
+      }
+      if (selected.has(path)) continue;
+      const candidate = eligible.get(path);
+      if (!candidate) {
+        selected.set(path, undefined);
+        continue;
+      }
+      try {
+        const request = handoffRequest(plan.project.id, plan.root, candidate);
+        selected.set(path, { ...request, observed: this.observeFinalize(request.input, request.context) });
+      } catch (failure) {
+        selected.set(path, { failure });
       }
     }
+    return { plan, selected, invalid };
+  }
+
+  public importHandoffs(
+    input: HandoffImportApplyInput,
+    observation: HandoffImportObservation = this.observeHandoffImport(input),
+  ): HandoffImportBatchResult {
+    if ("answer" in observation) return observation.answer;
+    const { plan, selected } = observation;
+    const failures: HandoffImportFailure[] = [...observation.invalid];
+    const itemByPath = new Map(plan.items.map((item) => [changedFileIdentity(item.sourcePath), item]));
 
     const imported: WorkSessionRecord[] = [];
     const skipped: HandoffImportPreviewItem[] = [];
     // One transaction for the batch: a call that throws stored nothing of it. Five hundred handoffs of nearly 4 MB each
     // can hold the write lock longer than another writer waits for it.
     runImmediateSqlTransaction(this.db, () => {
-      for (const selectedPath of selectedPaths) {
-        const candidate = candidateByPath.get(selectedPath);
+      for (const [selectedPath, handoff] of selected) {
         const item = itemByPath.get(selectedPath);
-        if (!candidate || !item) {
+        if (!item) {
           failures.push({
             sourcePath: selectedPath,
             reason: "source_not_found",
@@ -1391,17 +1426,17 @@ export class WorkIntelligenceStore {
           });
           continue;
         }
-        if (item.decision !== "eligible") {
+        if (!handoff) {
           skipped.push(item);
           continue;
         }
 
         try {
-          const request = handoffRequest(plan.project.id, plan.root, candidate);
-          const result = this.finalizeSession(request.input, request.context);
+          if ("failure" in handoff) throw handoff.failure;
+          const result = this.finalizeSession(handoff.input, handoff.context, handoff.observed);
           if (result.outcome !== "finalized") {
             failures.push({
-              sourcePath: candidate.sourcePath,
+              sourcePath: item.sourcePath,
               reason: "import_failed",
               detail: result.reason,
             });
@@ -1418,9 +1453,9 @@ export class WorkIntelligenceStore {
           }
         } catch (error) {
           // The environment's error is the batch's, not this file's.
-          if (databaseUnavailableReason(error) || isDiskIoError(error) || isNotDatabaseError(error)) throw error;
+          if (isDatabaseEnvironmentError(error)) throw error;
           failures.push({
-            sourcePath: candidate.sourcePath,
+            sourcePath: item.sourcePath,
             reason: "import_failed",
             detail: error instanceof Error ? error.message : "The handoff could not be imported.",
           });

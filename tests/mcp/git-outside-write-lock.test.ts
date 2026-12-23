@@ -171,20 +171,30 @@ describe("Git runs outside the write lock", () => {
     expect(stored(good).commitSha).toBe(head);
   });
 
-  it("an import of a handoff in a Git checkout asks Git nothing, though it writes under one outer lock", async () => {
-    const { root, call, seen, probe } = await world();
+  it("an import of a handoff asks Git nothing and reads its files before the outer lock", async () => {
+    const { root, store, call, seen, probe } = await world();
     mkdirSync(join(root, ".openspec", "handoffs"), { recursive: true });
     writeFileSync(
       join(root, ".openspec", "handoffs", "2026-01-02-ladder.md"),
       "# Ladder\n\nDate: 2026-01-02\n\n## Summary\n\nFixed the orchard ladder.\n\nStatus: completed\n",
     );
     probe();
+    const inside: boolean[] = [];
+    const { db } = store as unknown as { db: DatabaseSync };
+    for (const name of ["observeHandoffImport", "observeFinalize"] as const) {
+      const observe = store[name].bind(store) as (...values: unknown[]) => unknown;
+      vi.spyOn(store as Any, name).mockImplementation((...values: unknown[]) => {
+        inside.push(db.isTransaction);
+        return observe(...values);
+      });
+    }
     const imported = await call("work_write_idempotent", "work_import_handoffs", {
       projectRoot: root,
       sourcePaths: [".openspec/handoffs/2026-01-02-ladder.md"],
     });
     expect(imported).toMatchObject({ outcome: "imported", failures: [] });
     expect((imported.imported as unknown[]).length).toBe(1);
+    expect(inside).toEqual([false, false]);
     allFree(seen, 0);
   });
 

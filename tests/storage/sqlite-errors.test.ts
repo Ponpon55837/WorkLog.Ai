@@ -8,6 +8,7 @@ import {
   databaseUnavailableReason,
   isDatabaseBusyError,
 } from "../../packages/storage/src/index.js";
+import { isDatabaseEnvironmentError } from "../../packages/storage/src/sqlite-errors.js";
 
 // Constructed errors stand in for conditions a test cannot cause on every platform (a full disk above all).
 const SQLITE_IOERR_WRITE = 10 | (3 << 8);
@@ -100,5 +101,21 @@ describe("database unavailable classification", () => {
     for (const message of [DATABASE_BUSY_MESSAGE, DATABASE_READ_ONLY_MESSAGE, DATABASE_DISK_FULL_MESSAGE]) {
       expect(message).not.toMatch(/sqlite|readonly database|disk is full/i);
     }
+  });
+});
+
+describe("an error of the environment, not of a row", () => {
+  it("is every SQLite result code but the four a row can cause", () => {
+    for (let code = 1; code <= 26; code += 1) {
+      const row = [1, 18, 19, 20].includes(code);
+      expect(isDatabaseEnvironmentError(sqliteError(code, "any text")), `code ${code}`).toBe(!row);
+      expect(isDatabaseEnvironmentError(sqliteError(code | (7 << 8), "any text")), `extended ${code}`).toBe(!row);
+    }
+  });
+
+  it("is found in the chain of causes, and never by its words", () => {
+    expect(isDatabaseEnvironmentError(new Error("outer", { cause: sqliteError(13, "full") }))).toBe(true);
+    expect(isDatabaseEnvironmentError(new Error("SQLITE_BUSY: database is locked"))).toBe(false);
+    expect(isDatabaseEnvironmentError(undefined)).toBe(false);
   });
 });

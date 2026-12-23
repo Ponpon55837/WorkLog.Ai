@@ -1825,7 +1825,8 @@ export function createWorkIntelligenceMcpServer(
     schema: handoffImportApplyInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid handoff import payload.",
-    run: (input) => store.importHandoffs(input),
+    observe: (input) => store.observeHandoffImport(input),
+    run: (input, _context, observed) => store.importHandoffs(input, observed),
   });
 
   registerToolDispatchers(server, registeredStoreTools);

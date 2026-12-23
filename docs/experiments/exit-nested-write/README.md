@@ -72,7 +72,7 @@ git grep -nE "\bcatch\b" -- packages/storage/src apps/mcp/src
 
 | 位置                                                                                                   | 判斷                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `store.ts` `importHandoffs` 的逐檔迴圈                                                                 | **走得到**。巢狀之外只有讀取（`observeFinalize`）。下一個寫入一定先進巢狀入口，會被拒絕；沒有下一個時外層提交前會檢查。讀取丟出環境類錯誤時整批以原錯誤結束 |
+| `store.ts` `importHandoffs` 的逐檔迴圈                                                                 | **走得到**。檔案與資料夾在交易之前就讀完（`observeHandoffImport`），迴圈內只有資料庫讀寫。下一個寫入一定先進巢狀入口，會被拒絕；沒有下一個時外層提交前會檢查。錯誤代碼屬於環境類時整批以原錯誤結束 |
 | `metadata-backfill-service.ts` `applyMetadataBackfill` 的逐筆迴圈                                      | 走不到。寫入後的讀回在巢狀之內，之外沒有讀取。迴圈後的 `getMetadataBackfillContext` 先呼叫 `recoverStale`，也是巢狀入口 |
 | `metadata-backfill-service.ts` `observeMetadataBackfill`                                               | 走不到。MCP 在交易開始前就呼叫，結果當參數傳入                                                                                |
 | `recoverStale`（回補、報告、候選、審查）、`syncIndexForRead`、`syncPaths`                              | 走不到。只接 schema 改變，其他照丟；那個錯由外層的閘門產生，巢狀不跑閘門                                                      |

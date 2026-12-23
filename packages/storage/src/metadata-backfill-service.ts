@@ -34,7 +34,7 @@ import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
-import { databaseUnavailableReason, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
+import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
@@ -909,7 +909,7 @@ export class MetadataBackfillService {
         }
       } catch (error) {
         // The environment's error is the batch's, not this Session's.
-        if (databaseUnavailableReason(error) || isDiskIoError(error) || isNotDatabaseError(error)) throw error;
+        if (isDatabaseEnvironmentError(error)) throw error;
         failures.push({
           sessionId: update.sessionId,
           reason: error instanceof Error ? error.message : "Session metadata update failed.",
