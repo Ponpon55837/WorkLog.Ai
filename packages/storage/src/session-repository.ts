@@ -169,8 +169,13 @@ export type SessionListQuery = Omit<
   timeZone?: string;
 };
 
-export const SESSION_NOT_IN_PROGRESS_SQL = `COALESCE(CASE WHEN json_valid(s.verification_json)
-  THEN json_extract(s.verification_json, '$.status') END, '') <> 'in_progress'`;
+/** The row is not in progress; `row` qualifies its column (`s.`, or nothing in an `UPDATE` of the table itself). */
+export function sessionNotInProgressSql(row: string): string {
+  return `COALESCE(CASE WHEN json_valid(${row}verification_json)
+  THEN json_extract(${row}verification_json, '$.status') END, '') <> 'in_progress'`;
+}
+
+export const SESSION_NOT_IN_PROGRESS_SQL = sessionNotInProgressSql("s.");
 
 /**
  * The Sessions of a commit prefix, as the driving table: a range read of `idx_sessions_commit_sha`, and a second one for

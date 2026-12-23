@@ -68,7 +68,8 @@ import {
   type RespelledTimes,
 } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
-import { NEXT_RECEIPT_REVISION_SQL } from "./session-receipt.js";
+import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
+import { deleteLocalFacts, LOCAL_FACT_KEYS } from "./server-facts.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
@@ -2837,6 +2838,21 @@ function makePlan(
     else importedPageVersions.set(pageId, [version]);
   }
   let decisionSets = emptyDecisionSets();
+  // The Session as the import leaves it: the file's row where it is written, else the one stored here.
+  let writtenSessions: Map<string, ProjectDataRow> | undefined;
+  const leavesInProgress = (sessionId: string): boolean => {
+    writtenSessions ??= new Map(
+      rows.sessions.flatMap(({ row, disposition }) =>
+        disposition === "add" || disposition === "update" ? [[String(row.id), row]] : [],
+      ),
+    );
+    const session =
+      writtenSessions.get(sessionId) ??
+      existingRowsById.sessions.get(sessionId) ??
+      rowsByIds(db, "sessions", "id", [sessionId])[0];
+    return session !== undefined && !isInProgressRow(hydrateRow(session));
+  };
+
   for (const table of TABLE_ORDER) {
     if (table === "projects") {
       continue;
@@ -2970,6 +2986,11 @@ function makePlan(
             });
           }
         }
+      }
+      // A file made while the record was in progress must not give a finished one its identity back (#706 A4 N2).
+      if (table === "work_events" && isLocalFactEvent(hydrateRow(row)) && leavesInProgress(String(row.session_id))) {
+        addPlan(table, row, "skip");
+        continue;
       }
       addPlan(table, row, "add");
     }
@@ -3230,6 +3251,29 @@ function updatableColumns(table: ProjectDataTable): string[] {
  */
 const CHECKOUT_KEPT_ASSIGNMENT = "checkout = CASE WHEN commit_sha IS ? AND git_branch IS ? THEN checkout ELSE NULL END";
 
+/** An updated Session moves its receipt revision by the one rule; the new values are what the file says. */
+const IMPORTED_REVISION_ASSIGNMENT = receiptRevisionAssignment("? IS NULL AND ?", "?");
+
+/** Whether the stored verification of a Session row says it is still in progress; unreadable JSON does not. */
+function isInProgressRow(row: ProjectDataRow): boolean {
+  try {
+    const verification = JSON.parse(String(row.verification_json ?? "null")) as { status?: unknown } | null;
+    return verification?.status === "in_progress";
+  } catch {
+    return false;
+  }
+}
+
+/** A work event of K_local (`LOCAL_FACT_KEYS`): a file carries no origin, so the field alone tells it. */
+function isLocalFactEvent(row: ProjectDataRow): boolean {
+  try {
+    const details = JSON.parse(String(row.details_json ?? "null")) as { field?: unknown } | null;
+    return LOCAL_FACT_KEYS.has(details?.field);
+  } catch {
+    return false;
+  }
+}
+
 function updateRow(table: ProjectDataTable, row: ProjectDataRow, statement: InsertStatement): void {
   const full = hydrateRow(row);
   const checkoutGuards =
@@ -3239,7 +3283,20 @@ function updateRow(table: ProjectDataTable, row: ProjectDataRow, statement: Inse
           projectDataColumnValue(table, full, "git_branch") ?? null,
         ]
       : [];
-  statement.run(...rowValues(table, full, updatableColumns(table)), ...checkoutGuards, String(row.id));
+  const revisionValues =
+    table === "sessions"
+      ? [
+          projectDataColumnValue(table, full, "voided_at") ?? null,
+          isInProgressRow(full) ? 0 : 1,
+          projectDataColumnValue(table, full, "completed_at") ?? null,
+        ]
+      : [];
+  statement.run(
+    ...rowValues(table, full, updatableColumns(table)),
+    ...checkoutGuards,
+    ...revisionValues,
+    String(row.id),
+  );
 }
 
 /** Two steps, so no step reuses a number still in use. */
@@ -3375,7 +3432,7 @@ export class ProjectDataTransferService {
             if (!statement) {
               const assignments = [
                 ...updatableColumns(table).map((column) => `${column} = ?`),
-                ...(table === "sessions" ? [CHECKOUT_KEPT_ASSIGNMENT] : []),
+                ...(table === "sessions" ? [CHECKOUT_KEPT_ASSIGNMENT, IMPORTED_REVISION_ASSIGNMENT] : []),
               ];
               statement = this.db.prepare(`UPDATE ${table} SET ${assignments.join(", ")} WHERE id = ?`);
               updateStatements.set(table, statement);
@@ -3386,6 +3443,10 @@ export class ProjectDataTransferService {
       }
       const written = (table: ProjectDataTable) =>
         plan.rows[table].filter((entry) => entry.disposition === "add" || entry.disposition === "update");
+      // A record the file takes out of progress keeps no identity of a checkout (the file never carries one).
+      for (const { row, disposition } of plan.rows.sessions) {
+        if (disposition === "update" && !isInProgressRow(hydrateRow(row))) deleteLocalFacts(this.db, String(row.id));
+      }
       syncPageVersionCounters(this.db, [
         ...new Set([
           ...written("knowledge_page_versions").map((entry) => String(entry.row.page_id)),
