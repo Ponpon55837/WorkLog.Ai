@@ -326,7 +326,7 @@ describe("an imported text wider than an answer in the frame", () => {
     }
   });
 
-  it("cuts the request of a cleanup context and keeps its items whole", async () => {
+  it("marks the id of a cleanup context's request and keeps its items whole", async () => {
     let projectRoot = "";
     const client = await imported((tables) => {
       projectRoot = String(tables.projects![0]!.root_path);
@@ -338,7 +338,10 @@ describe("an imported text wider than an answer in the frame", () => {
     );
     expect(rows).toHaveLength(SESSIONS);
     expect(JSON.stringify(rows)).not.toMatch(/Truncated":true|…/);
-    for (const page of pages) expect(page).toMatchObject({ truncated: true, textTruncated: true });
+    for (const page of pages) {
+      expect(page).toMatchObject({ truncated: false, request: { idOmitted: "too_wide" } });
+      expect(page.request).not.toHaveProperty("id");
+    }
   });
 
   it("keeps the titles, the rows and a wide frame of a review context within one answer", async () => {

@@ -34,7 +34,7 @@ done
 | `run-receipts.mjs`、`receipt-bounds.md` | 第 3 題：8 個寫入操作的欄位、來源、上界與實際造出的回覆 |
 | `run-wide-ids.mjs` | 第 4 題：22 個讀取乘 10 種 id，各放一個 30,000 字元的 id |
 | `run-blank-previews.mjs` | 第 5 題：三段皆空的 Session 在各個預覽裡看不看得出來 |
-| `baseline.json` | 還紅的項目；`run-blank-previews` 剩下的兩項是知識頁 context，不在批次 D6 的範圍 |
+| `baseline.json` | 還紅的項目；`run-blank-previews` 剩下的兩項是知識頁 context、`run-wide-ids` 剩下的 9 項是單筆讀取，不在批次 D 的範圍 |
 
 ## 公式
 
@@ -49,4 +49,8 @@ done
 - f 與 F 取決於這裡假設的欄位名（`model.mjs`）。n = 10 時，每個 Session 多一個字元，總共多 10 個。
 - `answer-view.mjs` 依內容找欄位，不綁欄位名；實作若把同一個意思放在完全不同的形狀，讀法要跟著改。
 - `receipt-bounds.md` 的寬度是逐欄位讀程式得到的，再用造出來的回覆核對：欄位都在表裡、都不超過宣告的寬度。
+- `receipt-bounds.md` 記的是批次 D 之前的回覆，不再更新：現在每個寫入操作的形狀與上界由產品自己宣告
+  （`apps/mcp/src/*-receipt.ts`），由 `tests/mcp/*-bound*.test.ts` 核對。所以 `run-receipts.mjs` 還紅的 6 項
+  「every field is in the shape」只表示回條多了 `…Truncated`、`…Omitted` 與計數，大小的項目全綠。
+- 匯入不再帶進行中的請求。舊版本匯入過的資料庫仍可能有，`world.mjs` 因此在匯入後把檔案裡的請求列補進資料庫。
 - `run-wide-ids.mjs` 的多數紅項是讀取，不在上面的不變式內；它們說明哪些地方以為 id 很短。

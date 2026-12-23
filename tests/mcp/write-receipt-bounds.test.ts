@@ -5,7 +5,7 @@ import { knowledgeCases } from "./write-receipt-bounds/knowledge.js";
 import { requestCases } from "./write-receipt-bounds/requests.js";
 import { reviewCases } from "./write-receipt-bounds/reviews.js";
 import { sessionCases } from "./write-receipt-bounds/sessions.js";
-import { verifyReceiptBounds, type KnownExcess } from "./write-receipt-bounds/verify.js";
+import { verifyReceiptBounds } from "./write-receipt-bounds/verify.js";
 
 // Invariant: for every write operation and every legal input, max(T, S) ≤ AGENT_ANSWER_CHARACTERS.
 // This file measures Sessions, Knowledge and reviews; write-receipt-bounds/requests.test.ts measures the requests and
@@ -17,12 +17,6 @@ const CASES = [...sessionCases, ...knowledgeCases, ...reviewCases];
 const MEASURED_ELSEWHERE: Readonly<Record<string, string>> = {
   work_finalize_session: "finalize-receipt-bound.test.ts (at most 2,000 characters)",
 };
-
-/**
- * The operations whose receipt is over the limit today, each with its largest measured size. This list only shrinks:
- * a row that now fits fails, and so does an operation over the limit without a row.
- */
-const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {};
 
 describe("every write operation has a receipt measurement", () => {
   it("covers exactly the operations the write dispatchers serve", async () => {
@@ -37,5 +31,5 @@ describe("every write operation has a receipt measurement", () => {
 });
 
 describe("a Session, Knowledge or review write receipt is at most one Agent answer", () => {
-  verifyReceiptBounds(CASES, KNOWN_EXCEEDS);
+  verifyReceiptBounds(CASES);
 });
