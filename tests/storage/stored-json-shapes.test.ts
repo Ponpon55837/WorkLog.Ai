@@ -5,6 +5,7 @@ import {
   insightQuestionsSchema,
   reportPresentationStateSchema,
   storedAgentReviewPagesSchema,
+  storedAgentReviewResultsSchema,
   storedKnowledgePageSectionsSchema,
   storedKnowledgeReviewSchema,
   storedKnowledgeSnapshotSchema,
@@ -22,7 +23,13 @@ import {
   redactValue,
   type StoredShape,
 } from "../../packages/storage/src/secret-redaction.js";
-import { STORED_JSON_SHAPES, storedShape } from "../../packages/storage/src/stored-json-shapes.js";
+import {
+  redactChangedFilesProvenance,
+  redactChangedFilesProvenanceJson,
+  redactStoredChangedFilesProvenance,
+  STORED_JSON_SHAPES,
+  storedShape,
+} from "../../packages/storage/src/stored-json-shapes.js";
 import { SECRET_FAMILIES, xorshift, type Random } from "./fixtures/redaction-differential.js";
 import { STORED_DOCUMENTS, textSlots } from "./fixtures/stored-documents.js";
 
@@ -54,6 +61,7 @@ const COLUMN_SCHEMAS: Readonly<Record<string, Parameters<typeof storedShapeOf>[0
   "knowledge_candidates.references_json": null,
   "knowledge_candidates.applies_to_json": null,
   "agent_review_requests.completion_pages_json": storedAgentReviewPagesSchema,
+  "agent_review_submissions.results_json": storedAgentReviewResultsSchema,
   "report_presentations.state_json": reportPresentationStateSchema,
   ...Object.fromEntries(
     ["themes", "highlights", "verification", "comparison", "risks", "decisions", "next_steps"].map((section) => [
@@ -68,6 +76,7 @@ const NAME_COUNTS = new Map<unknown, number>([
   [verificationSchema, 1],
   [storedReportBlocksSchema, 1],
   [storedAgentReviewPagesSchema, 1],
+  [storedAgentReviewResultsSchema, 3],
   [reportPresentationStateSchema, 3],
   [storedKnowledgePageSectionsSchema, 3],
   [storedKnowledgeReviewSchema, 3],
@@ -107,7 +116,9 @@ describe("stored JSON shapes", () => {
     const listed = Object.entries(STORED_JSON_SHAPES).flatMap(([table, columns]) =>
       Object.keys(columns ?? {}).map((column) => `${table}.${column}`),
     );
-    expect(listed.sort()).toEqual(jsonColumns(REDACTABLE_FIELDS).sort());
+    // Provenance keeps each path, which no shape can express, so it has a masking function of its own.
+    const shaped = jsonColumns(REDACTABLE_FIELDS).filter((field) => field !== "sessions.changed_files_provenance_json");
+    expect(listed.sort()).toEqual(shaped.sort());
     expect(jsonColumns(REDACTED_TEXT_FIELDS).sort()).toEqual(jsonColumns(REDACTABLE_FIELDS).sort());
     expect(Object.keys(COLUMN_SCHEMAS).sort()).toEqual(listed.sort());
     expect(() => storedShape("sessions", "title_json")).toThrow("No stored shape");
@@ -306,5 +317,66 @@ describe("structural round trip of every column with names", () => {
     }
     expect(checked).toBe(2 * 300 * Object.keys(STORED_DOCUMENTS).length);
     expect(valid).toBeGreaterThan(checked * 0.9);
+  });
+});
+
+describe("masking changed-file provenance", () => {
+  const token = j("gh", "p_", "Q".repeat(36));
+  const document = [
+    { path: `src/${token}.ts`, sources: ["agent"], references: [`run ${token}`, j("<priv", "ate>x</priv", "ate>")] },
+    { path: "b.ts", sources: ["git", "agent"] },
+  ];
+
+  it("masks the references and keeps paths and sources", () => {
+    const masked = redactChangedFilesProvenance(document);
+    expect(masked.redactions.total).toBe(2);
+    expect(masked.value.map(({ path, sources }) => ({ path, sources }))).toEqual(
+      document.map(({ path, sources }) => ({ path, sources })),
+    );
+    expect(JSON.stringify(masked.value[0]!.references)).not.toContain(token);
+    const again = redactChangedFilesProvenance(masked.value);
+    expect(again.value).toBe(masked.value);
+    expect(again.redactions.total).toBe(0);
+  });
+
+  it("masks stored text as it masks the value, and returns a clean document byte for byte", () => {
+    const text = JSON.stringify(document);
+    // A read of stored text authorises no private block; the explicit cleanup hides what the write would have.
+    expect(redactChangedFilesProvenanceJson(text).value).toBe(
+      JSON.stringify(redactStoredChangedFilesProvenance(document).value),
+    );
+    expect(redactChangedFilesProvenanceJson(text).redactions.byKind.private_block).toBeUndefined();
+    expect(redactChangedFilesProvenanceJson(text, true).value).toBe(
+      JSON.stringify(redactChangedFilesProvenance(document).value),
+    );
+    const clean = '[{"sources":["agent"],"path":"a.ts","references":["git diff"]}]';
+    expect(redactChangedFilesProvenanceJson(clean).value).toBe(clean);
+  });
+
+  it.each([
+    ["a range that crosses into another entry's references", ["redis://cache:6379"], ["@x/y"]],
+    ["a block that opens in one entry and ends in another", [`opens ${BEGIN}`], [`${END} closes`]],
+  ])("keeps every source with %s", (_case, first, second) => {
+    const spanning = [
+      { path: "a.ts", sources: ["agent"], references: first },
+      { path: "b.ts", sources: ["git"], references: second },
+    ];
+    const masked = redactChangedFilesProvenance(spanning).value;
+    expect(masked.map((entry) => entry.sources)).toEqual([["agent"], ["git"]]);
+    expect(redactChangedFilesProvenance(masked).value).toEqual(masked);
+  });
+
+  it.each([
+    (value: string) => JSON.stringify(`x ${value}`),
+    (value: string) => JSON.stringify({ a: value }),
+    (value: string) => JSON.stringify([[value]]),
+    (value: string) => JSON.stringify([{ path: 1, note: value }]),
+    (value: string) => JSON.stringify([{ path: "p", references: value }]),
+    (value: string) => `not json ${value}`,
+    (value: string) => `[{"path":"p","references":["${value}"],"references":["ok"]}]`,
+  ])("leaves no credential in a document of another shape %#", (write) => {
+    const masked = redactChangedFilesProvenanceJson(write(token));
+    expect(masked.value).not.toContain(token);
+    expect(masked.redactions.total).toBeGreaterThan(0);
   });
 });

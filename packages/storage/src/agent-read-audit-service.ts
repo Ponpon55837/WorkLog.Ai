@@ -13,7 +13,7 @@ import { throughIndex } from "./database-schema.js";
 import { createPageInfo } from "./pagination.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
-import { redactCallerName } from "./secret-redaction.js";
+import { redactCallerName, storedCallerNames } from "./secret-redaction.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 
 export type {
@@ -438,8 +438,9 @@ export class AgentReadAuditService {
       parameters.push(options.projectId);
     }
     if (options.agentClient) {
-      clauses.push("a.agent_client = ?");
-      parameters.push(redactCallerName(options.agentClient)?.value ?? "");
+      const names = storedCallerNames(options.agentClient);
+      clauses.push(`a.agent_client IN (${names.map(() => "?").join(", ")})`);
+      parameters.push(...names);
     }
     return { where: clauses.join(" AND "), parameters, walk, count };
   }

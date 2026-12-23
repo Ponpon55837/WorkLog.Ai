@@ -79,7 +79,6 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "agent_read_audit.outcome",
     "agent_read_audit.error_code",
     "agent_review_requests.failure_reason",
-    "agent_review_submissions.results_json",
     "database_maintenance_runs.started_at",
     "database_maintenance_runs.completed_at",
     "database_maintenance_runs.backup_file_name",
@@ -113,7 +112,6 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
       "sessions.commit_sha",
       "sessions.git_branch",
       "sessions.changed_files_json",
-      "sessions.changed_files_provenance_json",
       "sessions.changed_file_changes_json",
     ],
   "the search index, rebuilt from the masked columns": [

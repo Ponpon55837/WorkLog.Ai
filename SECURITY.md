@@ -23,7 +23,9 @@ Web UI 與本機 API 會使用你明確註冊的專案根目錄，以便顯示�
 - **重讀已保存的文字**（匯出、匯入、`db:redact`、升級）：沒有寫入發生，所以不會新增 `private_block` 標記；仍以文字保存的區塊照原文匯出。已經換成標記的內容無法復原。
 - 舊資料裡仍以文字保存的區塊（例如舊版資料庫，或從舊匯出檔匯入的資料），1.7.28 以前會在匯出與 `db:redact` 時被遮蔽，現在不會。要遮蔽它們，請明確執行 `pnpm db:redact --private-blocks` 並指定範圍（`--all`、`--project <id>`、`--session <id>`、`--before <時間>`、`--field <表.欄>`，可合併）。整理涵蓋所有保存文字的資料（Session 與它的事件、佐證、圖表、更新紀錄，Knowledge 與候選，Knowledge 頁面與版本，報告摘要與簡報設定，未結項與審查項目），用的是和寫入相同的遮蔽規則。範圍的定義：`--project` 指該專案的資料；`--session` 指屬於該 Session 的資料，不屬於任何 Session 的資料（例如 Knowledge 頁面、報告）不會被 `--session` 選到；`--before` 對屬於 Session 的資料比 Session 的完成時間，對其他資料比該筆資料自己最後寫入的時間；多個範圍同時給時取交集。不加 `--apply` 時只預覽，列出 Session（或不屬於 Session 的那筆資料的 id）、欄位與區塊數，不顯示內容；加上 `--apply` 會先備份再遮蔽。沒有範圍時不會執行。
 
-呼叫端寫入的文字都經過同一套遮蔽，包含 Agent 回報的 client 名稱與模型 id（`agentClient`、`agentModel`，Session 與 Agent 讀取稽核都一樣）以及報告摘要的 `promptVersion`；名稱先去掉前後空白、取前 100 字再遮蔽，查詢時用同一個函式處理查詢條件，所以用原本的名稱仍找得到。只有伺服器要拿來和外部的值逐字比對的欄位照原樣保存：`idempotencyKey`、`externalSessionId`、專案 slug，以及要對照工作目錄的路徑、分支名稱與變更檔清單。
+呼叫端寫入的文字都經過同一套遮蔽，包含變更檔佐證的引用（`changedFilesProvenance[].references`）、Agent 回報的 client 名稱與模型 id（`agentClient`、`agentModel`，Session 與 Agent 讀取稽核都一樣）、Agent 審查回報的結果與完成清單，以及報告摘要的 `promptVersion`。名稱先去掉前後空白、遮蔽，再取前 100 字；依名稱篩選時同時比對遮蔽後與原本的名稱，所以用原本的名稱仍找得到。
+
+照原樣保存、不遮蔽的有：伺服器要拿來和外部的值逐字比對的 `idempotencyKey`、`externalSessionId`、Knowledge 頁 slug、專案名稱、專案根目錄、repository URL、分支名稱、commit SHA、變更檔清單與佐證裡的 `path`、handoff 檔案的路徑與檔名；伺服器寫入的工作事件裡的變更檔路徑（匯出與 `db:redact` 會遮蔽）；以及少數由伺服器用固定值與 id 寫入的欄位（只有手動改過的匯入檔能在裡面放其他文字）。請不要把憑證放進這些值。
 
 保存成 JSON 的欄位遮蔽的是文件的值，不是它的寫法：字串裡的跳脫（`\/`、`\u0041`）與字串之間的空白、縮排都先讀成 `JSON.stringify` 的寫法再偵測，所以同一份資料不管怎麼寫，被遮蔽的內容都相同。沒有被改到的字串與空白照原樣保留。
 

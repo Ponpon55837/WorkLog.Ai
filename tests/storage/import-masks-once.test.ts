@@ -49,7 +49,12 @@ describe("an import masks each row once (#675 part 9)", () => {
             row[field] = JSON.stringify({
               version: 1,
               nodes: [
-                { id: "a", label: text.slice(0, 200), description: glueFragments(random, 4).slice(0, 1_000) },
+                // A blank label is no valid diagram.
+                {
+                  id: "a",
+                  label: text.trim() ? text.slice(0, 200) : "A",
+                  description: glueFragments(random, 4).slice(0, 1_000),
+                },
                 { id: "b", label: "B" },
               ],
               edges: [{ id: "e", from: "a", to: "b" }],

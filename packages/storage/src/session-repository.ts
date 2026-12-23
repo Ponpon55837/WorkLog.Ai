@@ -44,7 +44,7 @@ import {
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
-import { redactCallerName } from "./secret-redaction.js";
+import { storedCallerNames } from "./secret-redaction.js";
 
 type RequestSourceRow = SessionRow & { position: number };
 
@@ -752,8 +752,9 @@ export class SessionRepository {
     }
 
     if (options.agentClient) {
-      clauses.push("s.agent_client = ?");
-      parameters.push(redactCallerName(options.agentClient)?.value ?? "");
+      const names = storedCallerNames(options.agentClient);
+      clauses.push(`s.agent_client IN (${names.map(() => "?").join(", ")})`);
+      parameters.push(...names);
     }
 
     // A list of tracked projects reads its one project here, once: the check is a clause (`0` when the project is not

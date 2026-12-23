@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,6 +12,7 @@ import {
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactRow } from "../../packages/storage/src/project-data-export.js";
+import { redactCallerName, redactText } from "../../packages/storage/src/secret-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 // Fictional data only; credential-shaped text is joined at runtime. Every write API stores each field as its own
@@ -458,5 +459,245 @@ describe("redaction of names between a private key's header and footer", () => {
       });
       expect(storedKnowledgeSnapshotSchema.safeParse(snapshot).success).toBe(true);
     }
+  });
+});
+
+const credential = (letter: string) => join2("gh", "p_", letter.repeat(36));
+
+function trackedFileStore() {
+  const root = mkdtempSync(join(tmpdir(), "wi-redaction-writes-"));
+  roots.push(root);
+  const databasePath = join(root, "writes.sqlite");
+  const store = new WorkIntelligenceStore(databasePath);
+  stores.push(store);
+  const project = store.addProject("Writes", root);
+  store.updateProject(project.id, { status: "tracked" });
+  const finalize = (
+    key: string,
+    extra: Partial<Parameters<WorkIntelligenceStore["finalizeSession"]>[0]> = {},
+    context: Parameters<WorkIntelligenceStore["finalizeSession"]>[1] = {},
+  ) => {
+    const result = store.finalizeSession(
+      { projectRoot: root, idempotencyKey: key, title: `Session ${key}`, summary: "Synthetic.", ...extra },
+      context,
+    );
+    if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    return result;
+  };
+  const pending = () => redactDatabase({ databasePath }).redactions.total;
+  return { store, root, project, databasePath, finalize, pending };
+}
+
+const entry = (path: string, ...references: string[]) => ({ path, sources: ["agent" as const], references });
+
+/** Every text cell of every table, leaving out the two keys that are matched as given. */
+function storedCells(store: WorkIntelligenceStore): string {
+  const db = dbOf(store);
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    .all() as Array<{ name: string }>;
+  return tables
+    .filter(({ name }) => !name.startsWith("search_fts_"))
+    .flatMap(({ name }) => db.prepare(`SELECT * FROM ${name}`).all() as Array<Record<string, unknown>>)
+    .flatMap((row) =>
+      Object.entries(row).filter(([column]) => column !== "source_path" && column !== "external_session_id"),
+    )
+    .map(([, value]) => String(value))
+    .join("\n");
+}
+
+describe("caller text on every Session write path", () => {
+  it("masks it before storing, so db:redact finds nothing after these writes", () => {
+    const { store, root, finalize, pending } = trackedFileStore();
+    const tokens = ["A", "B", "C", "D", "E", "F", "G"].map(credential);
+    const [client, model, first, replaced, appended, backfilled, handoff] = tokens;
+
+    const finalized = finalize(
+      "writes",
+      {
+        agentModel: `model ${model}`,
+        changedFilesProvenance: [entry("a.ts", `run ${first}`, join2("<priv", "ate>x</priv", "ate>"))],
+      },
+      { agentClient: `client ${client}` },
+    );
+    expect(finalized.redactions?.byKind).toEqual({ github_token: 3, private_block: 1 });
+    expect(pending()).toBe(0);
+    const sessionId = finalized.session.id;
+
+    const update = (mode: "replace" | "merge", reference: string) => {
+      const result = store.updateSessionMetadata({
+        sessionId,
+        changedFiles: ["a.ts"],
+        changedFilesProvenance: [entry("a.ts", reference)],
+        changedFilesMode: mode,
+      });
+      if (result.outcome !== "updated") throw new Error(`Expected an update: ${result.outcome}`);
+      return result;
+    };
+    expect(update("replace", `run ${replaced}`).redactions?.total).toBe(1);
+    expect(pending()).toBe(0);
+    expect(update("merge", `ran ${appended}`).redactions?.total).toBe(1);
+    expect(pending()).toBe(0);
+    const resent = update("merge", `ran ${appended}`);
+    expect(resent.redactions?.total).toBe(1);
+    const references = () => store.getSessionById(sessionId)!.changedFilesProvenance[0]!.references!;
+    expect(references()).toHaveLength(2);
+    expect(update("merge", references()[1]!).redactions?.total).toBe(0);
+    expect(references()).toHaveLength(2);
+
+    const unfinished = finalize("backfill").session.id;
+    const request = store.createMetadataBackfillRequest({});
+    if (request.outcome !== "metadata_backfill_request") throw new Error("Expected a backfill request.");
+    store.getMetadataBackfillContext({ requestId: request.request.id });
+    const applied = store.applyMetadataBackfill({
+      requestId: request.request.id,
+      updates: [
+        { sessionId: unfinished, changedFiles: ["b.ts"], changedFilesProvenance: [entry("b.ts", `ran ${backfilled}`)] },
+      ],
+    });
+    expect(applied).toMatchObject({ outcome: "backfill_applied", failures: [], skipped: [] });
+    expect(pending()).toBe(0);
+
+    const directory = join(root, ".openspec", "handoffs");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, `${handoff}.md`), "# Done\n\nStatus: complete\n\nChanged `src/c.ts`.\n", "utf8");
+    const imported = store.importHandoffs({ projectRoot: root, sourcePaths: [`.openspec/handoffs/${handoff}.md`] });
+    expect(imported).toMatchObject({ outcome: "imported", failures: [], skipped: [] });
+    expect(pending()).toBe(0);
+
+    const exported = store.exportProjectData({ type: "all" });
+    const portable = JSON.stringify(exported, (key, value: unknown) =>
+      key === "source_path" || key === "external_session_id" ? undefined : value,
+    );
+    for (const token of tokens) {
+      expect(storedCells(store)).not.toContain(token);
+      expect(portable).not.toContain(token);
+      expect(JSON.stringify(store.getSessionById(sessionId))).not.toContain(token);
+    }
+    const counts = (bundle: typeof exported) => bundle.tables.sessions.map((session) => session.redaction_count);
+    expect(counts(store.exportProjectData({ type: "all" }))).toEqual(counts(exported));
+  });
+
+  it("keeps a path as written, still matching its file", () => {
+    const { finalize, pending } = trackedFileStore();
+    const path = `src/${credential("P")}.ts`;
+    const { session } = finalize("path", { changedFiles: [path], changedFilesProvenance: [entry(path, "git diff")] });
+    expect(session.changedFiles).toEqual([path]);
+    expect(session.changedFilesProvenance).toEqual([entry(path, "git diff")]);
+    expect(pending()).toBe(0);
+  });
+
+  const body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj";
+
+  it("stores the normalized document of a first write in its masked form", () => {
+    const { store, finalize, pending } = trackedFileStore();
+    finalize("reordered", {
+      changedFiles: ["b.ts", "a.ts"],
+      changedFilesProvenance: [entry("a.ts", CLOSE), entry("b.ts", `${OPEN} ${body}`)],
+    });
+    expect(storedCells(store)).not.toContain(body);
+    expect(pending()).toBe(0);
+  });
+
+  it("stores a merged document in its masked form", () => {
+    const { store, finalize, pending } = trackedFileStore();
+    const { session } = finalize("merged", { changedFilesProvenance: [entry("a.ts", `${OPEN} ${body}`)] });
+    const result = store.updateSessionMetadata({
+      sessionId: session.id,
+      changedFiles: ["a.ts"],
+      changedFilesProvenance: [entry("a.ts", CLOSE)],
+      changedFilesMode: "merge",
+    });
+    expect(result.outcome === "updated" && result.redactions?.total).toBeGreaterThan(0);
+    expect(JSON.stringify(store.getSessionById(session.id))).not.toContain(body);
+    expect(pending()).toBe(0);
+  });
+
+  it("stores an updated summary in its masked form", () => {
+    const { store, finalize, pending } = trackedFileStore();
+    const { session } = finalize("appended", { summary: `log ${OPEN}\n${body}` });
+    const append = () =>
+      store.updateSessionSummary({
+        sessionId: session.id,
+        idempotencyKey: "append",
+        mode: "append",
+        summary: `${body}\n${CLOSE} done`,
+      });
+    const result = append();
+    expect(result.outcome === "summary_updated" && result.redactions?.total).toBeGreaterThan(0);
+    expect(store.getSessionById(session.id)!.summary).not.toContain(body);
+    expect(pending()).toBe(0);
+    expect(append()).toMatchObject({ outcome: "summary_updated", duplicate: true });
+  });
+
+  it("stores the event of a title change in its masked form", () => {
+    const { store, finalize, pending } = trackedFileStore();
+    const { session } = finalize("titled", { title: join2("move to redis://cache", ":6379") });
+    const result = store.updateSessionTitle({ sessionId: session.id, title: "@scope/pkg cache" });
+    expect(result).toMatchObject({ outcome: "title_updated", session: { title: "@scope/pkg cache" } });
+    expect(pending()).toBe(0);
+  });
+
+  it("finds Sessions by a client name as given, whether it was masked when stored or not", () => {
+    const { store, finalize } = trackedFileStore();
+    const name = `client ${credential("H")}`;
+    finalize("client", {}, { agentClient: name });
+    expect(store.listSessions({ agentClient: name })).toHaveLength(1);
+    dbOf(store).prepare("UPDATE sessions SET agent_client = ?").run(name);
+    expect(store.listSessions({ agentClient: name })).toHaveLength(1);
+  });
+
+  it("masks a name before cutting it, into a form that masking leaves alone", () => {
+    const credentials = [
+      [credential("N"), "NNNN"],
+      ["API_KEY=abcdef123456", "abcd"],
+      ["password: hunter2hunter2", "hunt"],
+    ] as const;
+    for (let padding = 0; padding < 110; padding += 1) {
+      for (const [secret, part] of credentials) {
+        const stored = redactCallerName(`${"c".repeat(padding)} ${secret} tail`)!.value;
+        expect(stored.length).toBeLessThanOrEqual(100);
+        expect(stored).not.toContain(part);
+        expect(redactCallerName(stored)!.value).toBe(stored);
+        expect(redactText(stored).value).toBe(stored);
+      }
+    }
+    expect(redactCallerName("x".repeat(150))!.value).toBe("x".repeat(100));
+    expect(redactCallerName("  ")).toBeUndefined();
+  });
+});
+
+describe("Agent review text stored beside the request", () => {
+  it("masks the completion list as one document", () => {
+    const { store, root, finalize, pending } = trackedFileStore();
+    const { session } = finalize("review", {
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: [{ text: "Synthetic decision", origin: "agent_autonomous" }],
+        verification: [],
+        nextSteps: [],
+      },
+    });
+    for (const [slug, title] of [
+      ["first", OPEN],
+      ["second", CLOSE],
+    ] as const) {
+      store.requestKnowledgePageUpdate({ projectRoot: root, slug, title, question: "What holds?" });
+    }
+    const request = store.requestAgentReview({ projectRoot: root, idempotencyKey: "review" });
+    if (request.outcome !== "agent_review_request") throw new Error(`Got ${request.outcome}.`);
+    const decisionId = store.getSessionDetail(session.id)!.decisions![0]!.id;
+    store.submitAgentReviewVerdicts({
+      requestId: request.request.id,
+      idempotencyKey: "submit",
+      complete: true,
+      verdicts: [{ itemKind: "decision", itemId: decisionId, verdict: "confirm", reason: "Holds." }],
+    });
+    const stored = dbOf(store).prepare("SELECT completion_pages_json AS json FROM agent_review_requests").get() as {
+      json: string;
+    };
+    expect(stored.json).toContain("[REDACTED:private_key]");
+    expect(pending()).toBe(0);
   });
 });

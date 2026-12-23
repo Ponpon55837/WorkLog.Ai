@@ -68,6 +68,53 @@ describe("database redaction", () => {
     }
   });
 
+  it("masks changed-file references in stored rows and leaves their paths", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-provenance-redaction-"));
+    tempDirs.push(directory);
+    const databasePath = join(directory, "test.sqlite");
+    const store = new WorkIntelligenceStore(databasePath);
+    const project = store.addProject("Provenance fixture", directory);
+    store.updateProject(project.id, { status: "tracked" });
+    const finalized = store.finalizeSession({
+      projectRoot: directory,
+      idempotencyKey: "provenance",
+      title: "Provenance",
+      summary: "Saved",
+      changedFiles: ["a.ts"],
+    });
+    store.close();
+    if (finalized.outcome !== "finalized") throw new Error("Expected session");
+    const token = `gh${""}p_${"E".repeat(36)}`;
+    const path = `src/${token}.ts`;
+    const seed = new DatabaseSync(databasePath);
+    seed
+      .prepare("UPDATE sessions SET changed_files_provenance_json = ?")
+      .run(JSON.stringify([{ path, sources: ["agent"], references: [`run ${token}`] }]));
+    seed.close();
+    const stored = (): { provenance: string; count: number } => {
+      const read = new DatabaseSync(databasePath, { readOnly: true });
+      try {
+        return read
+          .prepare("SELECT changed_files_provenance_json AS provenance, redaction_count AS count FROM sessions")
+          .get() as { provenance: string; count: number };
+      } finally {
+        read.close();
+      }
+    };
+    const before = stored();
+
+    expect(redactDatabase({ databasePath })).toMatchObject({ affectedSessions: 1, redactions: { total: 1 } });
+    expect(stored()).toEqual(before);
+    const backup = { directory: join(directory, "backups") };
+    expect(redactDatabase({ databasePath, apply: true, backup }).redactions.total).toBe(1);
+
+    const [entry] = JSON.parse(stored().provenance) as Array<{ path: string; references: string[] }>;
+    expect(entry!.path).toBe(path);
+    expect(entry!.references.join()).not.toContain(token);
+    expect(stored().count).toBe(before.count + 1);
+    expect(redactDatabase({ databasePath }).redactions.total).toBe(0);
+  });
+
   it("keeps dry-run read-only and backs up before one transactional rewrite", () => {
     const directory = mkdtempSync(join(tmpdir(), "work-intelligence-redaction-"));
     tempDirs.push(directory);

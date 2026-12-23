@@ -44,8 +44,10 @@ import {
   OUTSTANDING_ITEM_STATUSES,
   OUTSTANDING_ITEMS_PAGE_LIMIT,
   OUTSTANDING_ITEM_CLOSED_BY,
+  AGENT_REVIEW_KNOWLEDGE_OUTCOMES,
   AGENT_REVIEW_PAGE_REASONS,
   AGENT_REVIEW_REQUEST_STATUSES,
+  AGENT_REVIEW_RESULT_OUTCOMES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
   OUTSTANDING_CLEANUP_PROPOSAL_KINDS,
   OUTSTANDING_CLEANUP_PROPOSAL_STATUSES,
@@ -1357,6 +1359,15 @@ export const storedAgentReviewPagesSchema = z.array(
     slug: z.string(),
     title: z.string(),
     reasons: z.array(z.enum(AGENT_REVIEW_PAGE_REASONS)),
+  }),
+);
+/** `agent_review_submissions.results_json` as stored: an item id is whatever the caller sent. */
+export const storedAgentReviewResultsSchema = z.array(
+  z.object({
+    itemKind: z.enum(AGENT_REVIEW_ITEM_KINDS),
+    itemId: z.string(),
+    outcome: z.enum(AGENT_REVIEW_RESULT_OUTCOMES),
+    knowledgeOutcome: z.enum(AGENT_REVIEW_KNOWLEDGE_OUTCOMES).optional(),
   }),
 );
 /** A Knowledge record as `knowledge_audit` stores it before and after a change. */
