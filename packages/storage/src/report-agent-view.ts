@@ -1,5 +1,8 @@
 import type {
+  AnswerId,
+  AnswerLabel,
   Completeness,
+  ProjectRecord,
   ReportBlock,
   ReportEvidence,
   ReportInsight,
@@ -17,15 +20,19 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import {
+  AGENT_LABEL_WIDTH,
   KEYSET_CURSOR_SHAPES,
+  answerId,
+  answerLabel,
   combineCompleteness,
   itemWeight,
   serializedLength,
   widestCompleteness,
 } from "@work-intelligence/core";
+import { truncateAtCodeUnitLimit } from "@work-intelligence/shared";
 
 /*
- * The Agent's report reads (`work_get_report`, `work_get_report_context` with view agent). A read is a keyset walk over
+ * The Agent's report reads (`work_get_report` with view agent, `work_get_report_context`). A read is a keyset walk over
  * source Sessions, each with its own evidence (`ReportSource`): a page is the longest prefix of sources whose previews
  * and evidence fit the answer with its frame (`k = max{ j : F + w1 + ... + wj <= B }`, `k >= 1`). F is the first page's
  * period block (bounded on its own, below) or, on a cursor page, the page's envelope alone.
@@ -39,8 +46,13 @@ export interface ReportAgentProjection {
   omittedFields: string[];
   /** Block entries left out so the block fits the answer; the sources are never cut here, they page. */
   budgetOmitted: Record<string, number>;
-  readWith: { source: "work_get_session"; details: "work_get_report" | "work_get_report_context"; view: "full" };
+  readWith: { source: "work_get_session"; details: "work_get_report"; view: "full" };
 }
+
+/** The context has one form, so its projection names no view; full text is one read of the Session away. */
+type ReportContextProjection = Omit<ReportAgentProjection, "view" | "readWith"> & {
+  readWith: { source: "work_get_session" };
+};
 
 export type BoundedSourceIds<T extends { sourceSessionIds: string[] }> = T & { sourceSessionIdsOmittedCount?: number };
 
@@ -61,12 +73,33 @@ export type AgentReport = Omit<ReportBlock, "completeness"> & AgentSources;
 /** A cursor page of `work_get_report`: its sources only. */
 export type AgentReportPage = { outcome: "report_page" } & AgentSources;
 
-export type AgentReportBlock = Omit<ReportBlock, "projects" | "risks"> & {
-  projects: Array<BoundedSourceIds<ReportProjectSummary>>;
-  risks: Array<BoundedSourceIds<ReportInsight>>;
-};
+/** The period's block in a context: its free texts cut to a label, its lists cut by the answer. */
+export type AgentReportBlock = Omit<ReportBlock, "project" | "timezone" | "periodSummary" | "projects" | "risks"> &
+  AnswerLabel<"timezone" | "periodSummary"> & {
+    project?: Omit<ProjectRecord, "id" | "name" | "rootPath" | "repositoryUrl"> &
+      AnswerId<"id"> &
+      AnswerLabel<"name" | "rootPath" | "repositoryUrl">;
+    projects: Array<BoundedSourceIds<ReportProjectSummary>>;
+    risks: Array<BoundedSourceIds<ReportInsight>>;
+  };
 
-type AgentRequest = Omit<ReportSynthesisRequest, "sourceSessionIds">;
+type AgentRequest = Omit<
+  ReportSynthesisRequest,
+  | "id"
+  | "idempotencyKey"
+  | "projectId"
+  | "projectName"
+  | "timeZone"
+  | "calendarKey"
+  | "failureReason"
+  | "sourceSessionIds"
+> &
+  AnswerId<"id" | "projectId" | "calendarKey"> &
+  AnswerLabel<"idempotencyKey" | "projectName" | "timeZone" | "failureReason">;
+
+/** A source in the context. An id no read accepts is marked, so its Session is still listed once. */
+type ContextSourcePreview = Omit<ReportSourcePreview, "id"> & AnswerId<"id">;
+type ContextEvidence = Omit<AgentReportEvidence, "sessionId"> & AnswerId<"sessionId">;
 
 export type AgentReportContext = Omit<
   ReportSynthesisContextResult,
@@ -74,18 +107,21 @@ export type AgentReportContext = Omit<
 > & {
   request: AgentRequest;
   report?: AgentReportBlock;
-  sessions: ReportSourcePreview[];
-  evidence: AgentReportEvidence[];
-  projection: ReportAgentProjection;
+  sessions: ContextSourcePreview[];
+  evidence: ContextEvidence[];
+  projection: ReportContextProjection;
 };
 
 export type AgentReportNotReady = Omit<ReportSynthesisRequestNotReadyResult, "request"> & {
   request: AgentRequest;
   sourceSessionCount: number;
-  projection: ReportAgentProjection;
+  projection: ReportContextProjection;
 };
 
 const BLOCK_SOURCE_ID_LIMIT = 8;
+/** The JSON text of the longest Session id a read or a saved report takes: 200 units, each up to six characters. */
+const SOURCE_ID_WIDTH = 1_202;
+const PERIOD_SUMMARY_WIDTH = 602;
 const MIN_CHARACTERS = 12_000;
 const MAX_CHARACTERS = 60_000;
 
@@ -104,6 +140,22 @@ function preview(session: WorkSessionRecord): ReportSourcePreview {
 
 function agentEvidence({ sessionTitle: _title, projectName: _project, ...evidence }: ReportEvidence) {
   return evidence;
+}
+
+/** `preview` in the context: cut between code points, an id no read accepts marked. Never wider than `preview`. */
+function contextPreview(session: WorkSessionRecord): ContextSourcePreview {
+  const { id, title: _title, summary: _summary, ...rest } = preview(session);
+  return {
+    ...answerId("id", id, SOURCE_ID_WIDTH),
+    title: truncateAtCodeUnitLimit(session.title, 120).text,
+    summary: truncateAtCodeUnitLimit(session.summary, 240).text,
+    ...rest,
+  };
+}
+
+function contextEvidence(evidence: ReportEvidence): ContextEvidence {
+  const { sessionId, ...rest } = agentEvidence(evidence);
+  return { ...answerId("sessionId", sessionId, SOURCE_ID_WIDTH), ...rest };
 }
 
 /**
@@ -129,11 +181,7 @@ function clampCharacters(maxCharacters: number): number {
   return Math.min(Math.max(Math.trunc(maxCharacters), MIN_CHARACTERS), MAX_CHARACTERS);
 }
 
-function projection(
-  maxCharacters: number,
-  details: "work_get_report" | "work_get_report_context",
-  omittedFields: string[],
-): ReportAgentProjection {
+function projection(maxCharacters: number, omittedFields: string[]): ReportAgentProjection {
   return {
     version: 2,
     view: "agent",
@@ -141,8 +189,13 @@ function projection(
     maxCharacters: clampCharacters(maxCharacters),
     omittedFields,
     budgetOmitted: {},
-    readWith: { source: "work_get_session", details, view: "full" },
+    readWith: { source: "work_get_session", details: "work_get_report", view: "full" },
   };
+}
+
+function contextProjection(maxCharacters: number, omittedFields: string[]): ReportContextProjection {
+  const { view: _view, ...rest } = projection(maxCharacters, omittedFields);
+  return { ...rest, readWith: { source: "work_get_session" } };
 }
 
 /** The completeness the page can carry at its longest: the cursor's longest form and, if cut, the block's window. */
@@ -172,24 +225,36 @@ function blockFields(
 }
 
 /**
- * Bounds the block so its frame fits the answer: drops block entries, last first, until F <= B, and counts each drop.
- * The rest of the envelope is bounded by the input schemas; a frame still over B fails closed.
+ * Bounds the block so its frame fits the answer: over the fields in the order given, drops entries, last first, until
+ * F <= B, and counts each drop. What stays is the longest prefix, in the fields' reverse order, whose weights fit
+ * beside the rest and the counts. Each entry is weighed once and the frame twice: O(|frame|). A frame whose envelope
+ * alone is over B fails closed; the context's cannot be (its texts are labels), `work_get_report`'s can.
  */
 function boundFrame(
-  frame: { projection: ReportAgentProjection },
+  frame: { projection: Pick<ReportAgentProjection, "maxCharacters" | "budgetOmitted"> },
   fields: Array<[string, unknown[]]>,
   length: (frame: object) => number = frameLength,
 ): void {
-  const measure = () => length(frame);
-  let characters = measure();
+  const { maxCharacters, budgetOmitted } = frame.projection;
+  let characters = length(frame);
   for (const [key, items] of fields) {
-    while (items.length && characters > frame.projection.maxCharacters) {
-      items.pop();
-      frame.projection.budgetOmitted[key] = (frame.projection.budgetOmitted[key] ?? 0) + 1;
-      characters = measure();
+    if (characters <= maxCharacters) return;
+    if (items.length === 0) continue;
+    const before = budgetOmitted[key] ?? 0;
+    let marks = serializedLength(budgetOmitted);
+    let kept = items.length;
+    while (kept > 0 && characters > maxCharacters) {
+      kept -= 1;
+      // The first entry of a list has no separator before it.
+      characters -= serializedLength(items[kept]) + (kept > 0 ? 1 : 0);
+      budgetOmitted[key] = before + items.length - kept;
+      const counted = serializedLength(budgetOmitted);
+      characters += counted - marks;
+      marks = counted;
     }
+    items.length = kept;
   }
-  if (characters > frame.projection.maxCharacters) throw new Error("Report projection envelope exceeded its budget.");
+  if (length(frame) > maxCharacters) throw new Error("Report projection envelope exceeded its budget.");
 }
 
 /**
@@ -199,10 +264,9 @@ function boundFrame(
  * entries. This is the same longest-prefix rule, one level down: the source's evidence `e1..em` keeps
  * `max{ j : F + preview + e1 + ... + ej <= B }`.
  */
-function fitAnswer<T extends { evidence: unknown[]; projection: ReportAgentProjection }>(
-  answer: T,
-  fields: Array<[string, unknown[]]>,
-): T {
+function fitAnswer<
+  T extends { evidence: unknown[]; projection: Pick<ReportAgentProjection, "maxCharacters" | "budgetOmitted"> },
+>(answer: T, fields: Array<[string, unknown[]]>): T {
   boundFrame(answer, [["evidence", answer.evidence], ...fields], (frame) => serializedLength(frame));
   return answer;
 }
@@ -252,27 +316,25 @@ function reportFrame(
     sessions: [],
     evidence: [],
     completeness: widestFor(window),
-    projection: projection(maxCharacters, "work_get_report", ["completedWork", "sessionDetails"]),
+    projection: projection(maxCharacters, ["completedWork", "sessionDetails"]),
   };
   boundFrame(frame, blockFields(frame));
   return frame;
 }
 
-function cursorPageFrame(maxCharacters: number, details: "work_get_report" | "work_get_report_context") {
+function cursorPageFrame(maxCharacters: number) {
   return {
     sessions: [],
     evidence: [],
     completeness: widestFor(undefined),
-    projection: projection(maxCharacters, details, ["completedWork", "sessionDetails"]),
+    projection: projection(maxCharacters, ["completedWork", "sessionDetails"]),
   };
 }
 
 /** F of a `work_get_report` page: the first page's bounded block, or a cursor page's envelope. */
 export function agentReportFrameLength(report: WorkReport | undefined, maxCharacters: number): number {
   return frameLength(
-    report
-      ? reportFrame(report, maxCharacters)
-      : { outcome: "report_page", ...cursorPageFrame(maxCharacters, "work_get_report") },
+    report ? reportFrame(report, maxCharacters) : { outcome: "report_page", ...cursorPageFrame(maxCharacters) },
   );
 }
 
@@ -289,7 +351,7 @@ export function toAgentReport(input: ReportSourcesResult, maxCharacters: number)
     return fitAnswer(
       {
         outcome: "report_page" as const,
-        ...cursorPageFrame(maxCharacters, "work_get_report"),
+        ...cursorPageFrame(maxCharacters),
         ...page,
         completeness: input.completeness,
       },
@@ -324,24 +386,65 @@ function boundSourceIds<T extends { sourceSessionIds: string[] }>(item: T): Boun
   };
 }
 
+/** `value` with each field named in `shown` given in its place by what `shown` has for it. */
+function withShown(value: object, shown: Readonly<Record<string, object>>): object {
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, field]) =>
+      Object.hasOwn(shown, key) ? Object.entries(shown[key]!) : [[key, field]],
+    ),
+  );
+}
+
 function agentRequest(request: ReportSynthesisRequest): AgentRequest {
   const { sourceSessionIds: _ids, ...rest } = request;
-  return rest;
+  return withShown(rest, {
+    id: answerId("id", request.id),
+    idempotencyKey: answerLabel("idempotencyKey", request.idempotencyKey),
+    ...(request.projectId === undefined ? {} : { projectId: answerId("projectId", request.projectId) }),
+    projectName: answerLabel("projectName", request.projectName),
+    timeZone: answerLabel("timeZone", request.timeZone),
+    // A stored key is a version and a hash, wider than a record's id.
+    ...(request.calendarKey === undefined
+      ? {}
+      : { calendarKey: answerId("calendarKey", request.calendarKey, AGENT_LABEL_WIDTH) }),
+    failureReason: answerLabel("failureReason", request.failureReason),
+  }) as AgentRequest;
+}
+
+function contextBlock(report: ReportBlock): AgentReportBlock {
+  const { project } = report;
+  const block = {
+    ...blockCopy(report),
+    projects: report.projects.map(boundSourceIds),
+    risks: report.risks.map(boundSourceIds),
+  };
+  return withShown(block, {
+    ...(project
+      ? {
+          project: {
+            project: withShown(project, {
+              id: answerId("id", project.id),
+              name: answerLabel("name", project.name),
+              rootPath: answerLabel("rootPath", project.rootPath),
+              repositoryUrl: answerLabel("repositoryUrl", project.repositoryUrl),
+            }),
+          },
+        }
+      : {}),
+    timezone: answerLabel("timezone", report.timezone),
+    periodSummary: answerLabel("periodSummary", report.periodSummary, PERIOD_SUMMARY_WIDTH),
+  }) as AgentReportBlock;
 }
 
 const CONTEXT_OMITTED = ["request.sourceSessionIds", "report.completedWork", "sessionDetails", "handoffSummaries"];
 
-/** The frame of a context page in the Agent view: request, the first page's bounded block and coverage, empty sources. */
+/** The frame of a context page: request, the first page's bounded block and coverage, empty sources. */
 function contextFrame(
   { request, report, coverage }: ReportSynthesisContextFrame,
   maxCharacters: number,
   extra: object,
 ): Omit<AgentReportContext, "completeness"> & { completeness: Completeness } {
-  const block: AgentReportBlock | undefined = report && {
-    ...blockCopy(report),
-    projects: report.projects.map(boundSourceIds),
-    risks: report.risks.map(boundSourceIds),
-  };
+  const block = report && contextBlock(report);
   const result = {
     ...extra,
     outcome: "report_context" as const,
@@ -351,13 +454,13 @@ function contextFrame(
     sessions: [],
     evidence: [],
     completeness: widestFor(report?.completeness),
-    projection: projection(maxCharacters, "work_get_report_context", CONTEXT_OMITTED),
+    projection: contextProjection(maxCharacters, CONTEXT_OMITTED),
   };
   if (block) boundFrame(result, blockFields(block));
   return result;
 }
 
-/** F of a context page in the Agent view; `extra` is what the MCP adds to every answer (its server status). */
+/** F of a context page; `extra` is what the MCP adds to every answer (its server status). */
 export function agentContextFrameLength(
   frame: ReportSynthesisContextFrame,
   maxCharacters: number,
@@ -380,15 +483,19 @@ export function toAgentReportContext(
       ...input,
       request: agentRequest(input.request),
       sourceSessionCount: input.request.sourceSessionIds.length,
-      projection: projection(maxCharacters, "work_get_report_context", ["request.sourceSessionIds"]),
+      projection: contextProjection(maxCharacters, ["request.sourceSessionIds"]),
     };
+  }
+  if (input.outcome === "skipped" && input.projectId !== undefined) {
+    const { projectId, ...refused } = input;
+    return { ...extra, ...refused, ...answerId("projectId", projectId) };
   }
   if (input.outcome !== "report_context") return { ...extra, ...input };
   const { report, completeness } = input;
   const answer = {
     ...contextFrame(input, maxCharacters, extra),
-    sessions: input.sessions.map(preview),
-    evidence: input.evidence.map(agentEvidence),
+    sessions: input.sessions.map(contextPreview),
+    evidence: input.evidence.map(contextEvidence),
     completeness: report ? combineCompleteness(completeness, [report.completeness]) : completeness,
   };
   return fitAnswer(answer, answer.report ? blockFields(answer.report) : []);

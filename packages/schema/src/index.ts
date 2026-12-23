@@ -1064,8 +1064,12 @@ export const reportSynthesisContextQuerySchema = z.object({
   maxHandoffCharacters: z.number().int().min(1_000).max(200_000).default(40_000),
 });
 
-// view=full pages the same sources by limit alone: with raw handoffs, one answer of every source would be too large.
-export const mcpReportSynthesisContextQuerySchema = reportSynthesisContextQuerySchema.extend(agentReportViewShape);
+/** The Agent's context has one form, within one answer: no view and no raw handoffs, which `work_get_session` reads. */
+export const mcpReportSynthesisContextQuerySchema = reportSynthesisContextQuerySchema
+  .omit({ maxHandoffCharacters: true })
+  .extend({
+    maxCharacters: z.number().int().min(12_000).max(AGENT_ANSWER_CHARACTERS).default(AGENT_ANSWER_CHARACTERS),
+  });
 
 // The zone is used only when the request has no stored calendar (a request from before stored calendars).
 export const retryReportSynthesisRequestInputSchema = z.object({

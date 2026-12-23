@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -73,19 +74,26 @@ function readAll(store: WorkIntelligenceStore, maxCharacters: number) {
   }
 }
 
-/** One `work_get_report_context` view=agent call, as the MCP makes it. */
-function agentContext(store: WorkIntelligenceStore, requestId: string, maxCharacters = 24_000, cursor?: string) {
+/** One `work_get_report_context` call, as the MCP makes it. */
+function agentContext(
+  store: WorkIntelligenceStore,
+  requestId: string,
+  maxCharacters = 24_000,
+  cursor?: string,
+  extra: object = {},
+) {
   const view = toAgentReportContext(
     store.getReportSynthesisContext({
       requestId,
       ...(cursor ? { cursor } : {}),
       budget: {
         capacity: maxCharacters,
-        frame: (frame) => agentContextFrameLength(frame, maxCharacters),
+        frame: (frame) => agentContextFrameLength(frame, maxCharacters, extra),
         weigh: agentSourceWeight,
       },
     }),
     maxCharacters,
+    extra,
   );
   if (view.outcome !== "report_context") throw new Error(view.outcome);
   return view;
@@ -226,6 +234,9 @@ describe("Agent report context pages", () => {
     const created = store.createReportSynthesisRequest({ ...WEEK });
     if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request");
     const first = agentContext(store, created.request.id, 12_000);
+    // An ordinary request is given as stored, but for its sources.
+    const { sourceSessionIds: _ids, status: _status, ...request } = created.request;
+    expect(first.request).toMatchObject(request);
     expect(first.request).not.toHaveProperty("sourceSessionIds");
     expect(first).not.toHaveProperty("handoffSummaries");
     expect(first.report).toMatchObject({ totals: { sessions: 30 }, periodSummary: expect.any(String) });
@@ -251,6 +262,100 @@ describe("Agent report context pages", () => {
     expect(pages.flatMap((page) => page.sessions.map((session) => session.id))).toEqual(
       created.request.sourceSessionIds,
     );
+  });
+
+  it("fits the smallest answer with the widest texts and ids an import can bring, and lists every source once", () => {
+    const { store, ids } = setup(30, "z".repeat(220));
+    const project = store.listProjects()[0]!;
+    const created = store.createReportSynthesisRequest({ ...WEEK, projectId: project.id });
+    if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request");
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    db.exec("PRAGMA foreign_keys = OFF");
+    // JSON writes this unit as six characters; an emoji sits across each preview's limit.
+    const wide = "\u0001".repeat(30_000);
+    const wideId = "w".repeat(3_000);
+    const longId = "l".repeat(200);
+    const rename = db.prepare("UPDATE sessions SET id = ?, title = ?, summary = ? WHERE id = ?");
+    rename.run(wideId, `${"t".repeat(118)}😀😀`, `${"s".repeat(238)}😀😀`, ids[3]!);
+    rename.run(longId, wide, wide, ids[4]!);
+    db.prepare("UPDATE projects SET name = ?, repository_url = ?").run(wide, wide);
+    const requestId = "r".repeat(200);
+    const sources = created.request.sourceSessionIds.map((id) =>
+      id === ids[3] ? wideId : id === ids[4] ? longId : id,
+    );
+    db.prepare(
+      "UPDATE report_synthesis_requests SET id = ?, idempotency_key = ?, failure_reason = ?, source_session_ids_json = ?",
+    ).run(requestId, wide, wide, JSON.stringify(sources));
+
+    const server = { message: "m".repeat(1_500) };
+    const read = (cursor?: string) => {
+      const answer = agentContext(store, requestId, 12_000, cursor, { server });
+      expect(JSON.stringify(answer).length).toBeLessThanOrEqual(12_000);
+      return answer;
+    };
+    const pages = [read()];
+    for (let last = pages[0]!; last.completeness.state === "partial" && "nextCursor" in last.completeness;) {
+      last = read(last.completeness.nextCursor);
+      pages.push(last);
+    }
+    const [first] = pages;
+    expect(first!.request).toMatchObject({
+      idOmitted: "too_wide",
+      projectNameTruncated: true,
+      idempotencyKeyTruncated: true,
+      failureReasonTruncated: true,
+    });
+    expect(first!.report!.project).toMatchObject({ nameTruncated: true, repositoryUrlTruncated: true });
+    const listed = pages.flatMap(({ sessions }) => sessions);
+    expect(listed.map((session) => session.id ?? session.idOmitted)).toEqual(
+      sources.map((id) => (id === wideId ? "too_wide" : id)),
+    );
+    const cut = listed.find((session) => session.idOmitted)!;
+    expect(cut.title).toBe(`${"t".repeat(118)}…`);
+    expect(cut.summary).toBe(`${"s".repeat(238)}…`);
+
+    store.cancelReportSynthesisRequest(requestId);
+    const closed = toAgentReportContext(store.getReportSynthesisContext({ requestId }), 12_000, { server });
+    expect(closed).toMatchObject({ outcome: "report_synthesis_request_not_ready", sourceSessionCount: 30 });
+    expect(JSON.stringify(closed).length).toBeLessThanOrEqual(12_000);
+  });
+
+  it("keeps as much evidence of an over-heavy source as every answer size holds, separators and counts included", () => {
+    const { store, ids } = setup(1);
+    for (let index = 0; index < 150; index += 1) {
+      store.attachEvidence({ sessionId: ids[0]!, kind: "test", reference: `r-${index}`, summary: "Hive." });
+    }
+    const created = store.createReportSynthesisRequest({ ...WEEK });
+    if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request");
+    const context = store.getReportSynthesisContext({ requestId: created.request.id });
+    const total = context.outcome === "report_context" ? context.evidence.length : 0;
+    // One entry is under 300 characters, so these sizes meet every position of the cut within an entry.
+    for (let size = 12_000; size < 12_300; size += 1) {
+      const answer = toAgentReportContext(context, size);
+      if (answer.outcome !== "report_context") throw new Error(answer.outcome);
+      const { evidence, projection } = answer;
+      expect(evidence.length + projection.budgetOmitted.evidence!).toBe(total);
+      expect(JSON.stringify(answer).length).toBeLessThanOrEqual(size);
+      expect(JSON.stringify(answer).length + JSON.stringify(evidence.at(-1)).length + 3).toBeGreaterThan(size);
+    }
+  });
+
+  it("marks a refused project's id when it is too wide", () => {
+    const { store } = setup(1);
+    const project = store.listProjects()[0]!;
+    const created = store.createReportSynthesisRequest({ ...WEEK, projectId: project.id });
+    if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request");
+    store.updateProject(project.id, { status: "paused" });
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    db.exec("PRAGMA foreign_keys = OFF");
+    const projectId = "p".repeat(3_000);
+    db.prepare("UPDATE projects SET id = ?").run(projectId);
+    db.prepare("UPDATE report_synthesis_requests SET project_id = ?").run(projectId);
+    const refused = store.getReportSynthesisContext({ requestId: created.request.id });
+    expect(refused).toMatchObject({ outcome: "skipped", projectId });
+    const answer = toAgentReportContext(refused, 24_000);
+    expect(answer).toMatchObject({ outcome: "skipped", projectIdOmitted: "too_wide" });
+    expect(answer).not.toHaveProperty("projectId");
   });
 
   it("passes other outcomes through", () => {
