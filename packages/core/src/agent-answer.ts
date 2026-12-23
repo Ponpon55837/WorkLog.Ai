@@ -1,6 +1,7 @@
 import type { OutstandingItem } from "./index.js";
 import { INSTANT_LAYOUT } from "./instant.js";
 import { KEYSET_CURSOR_SHAPES, cursorLength, type KeysetCursorShape } from "./keyset-cursor.js";
+import { clipToJsonWidth } from "./json-width.js";
 import type { Completeness } from "./query-contract.js";
 
 /**
@@ -34,7 +35,7 @@ export interface AnswerBudget<Item, Frame = ListFrame> {
 }
 
 /** The widest integer a JSON answer can hold, as the cursor length bound takes it. */
-const WIDEST_INTEGER = Number.MIN_SAFE_INTEGER;
+export const WIDEST_INTEGER = Number.MIN_SAFE_INTEGER;
 
 /**
  * The longest completeness a page of a list can carry: the longer partial reason, the longest cursor of its list and,
@@ -73,6 +74,104 @@ export function listFrameLength(outcome: string, shape: KeysetCursorShape, frame
 /** w: an item's size in the answer, with the separator before it. */
 export function itemWeight(item: unknown): number {
   return serializedLength(item) + 1;
+}
+
+/**
+ * What an answer may cut from a row that does not fit an answer of its own. `lists` in the order they are kept: the
+ * prefix runs over their concatenation, so the last one is cut first. `mark` gives the fields that tell a cut list's
+ * length, for one the row does not already count. `texts` passes each text through `cut`, the least needed first, and
+ * marks what came back shorter; `textMarks` holds every such mark.
+ */
+export interface RowForm<Row> {
+  readonly lists: ReadonlyArray<{
+    readonly key: keyof Row;
+    mark?(row: Row, total: number, shown: number): Partial<Row>;
+  }>;
+  readonly textMarks: Partial<Row>;
+  texts(row: Row, cut: (text: string) => string): Row;
+}
+
+/**
+ * A row in at most `room` characters (I2). One that fits is returned itself; else it is `f` (the row without its lists,
+ * every mark counted) and the longest prefix of the lists' items `k = max{ j : f + w1 + ... + wj <= room }`, k >= 0.
+ * Only when `f` alone is too wide are its texts cut, each by no more than what is still over. The shape is a function of
+ * the row and `room` alone, so a caller that gives every page the same `room` shows a row the same on each (I3).
+ * One pass over the row: O(|row|) characters. What no form can cut (ids, times, counts) must fit by itself; the test
+ * of each entry's widest row holds that.
+ */
+export function fitRow<Row extends object>(row: Row, room: number, form: RowForm<Row>): Row {
+  if (serializedLength(row) <= room) return row;
+  const itemsOf = (key: keyof Row) => row[key] as readonly unknown[] | undefined;
+  const lists = form.lists.filter(({ key }) => itemsOf(key) !== undefined);
+  const bare: Row = { ...row };
+  for (const { key, mark } of lists) {
+    Object.assign(bare, { [key]: [] }, mark?.(row, itemsOf(key)!.length, 0));
+  }
+  let over = serializedLength({ ...bare, ...form.textMarks }) - room;
+  const fixed =
+    serializedLength(bare) <= room
+      ? bare
+      : form.texts(bare, (text) => {
+          if (over <= 0) return text;
+          const width = serializedLength(text);
+          const cut = clipToJsonWidth(text, Math.max(width - over, serializedLength("")));
+          over -= width - serializedLength(cut.text);
+          return cut.text;
+        });
+  let left = room - serializedLength(fixed);
+  let full = false;
+  const fitted: Row = { ...fixed };
+  for (const { key, mark } of lists) {
+    const items = itemsOf(key)!;
+    let shown = 0;
+    while (!full && shown < items.length) {
+      const weight = serializedLength(items[shown]) + (shown > 0 ? 1 : 0);
+      full = weight > left;
+      if (full) break;
+      left -= weight;
+      shown += 1;
+    }
+    if (shown < items.length) {
+      Object.assign(fitted, { [key]: items.slice(0, shown) }, mark?.(row, items.length, shown));
+    } else {
+      // A whole list says nothing of a cut: the mark counted above gives way to what the row itself holds.
+      for (const field of Object.keys(mark?.(row, items.length, 0) ?? {}) as Array<keyof Row>) {
+        if (row[field] === undefined) delete fitted[field];
+        else fitted[field] = row[field];
+      }
+      fitted[key] = row[key];
+    }
+  }
+  return fitted;
+}
+
+/**
+ * The budget of a list whose rows can be wider than an answer: each item is weighed as `fitRow` gives it in
+ * `R = capacity - F - 1` (the frame leaves out the separator a weight counts), so the first row of a page, which paging
+ * always takes, fits too. `rowFrame` is the widest frame any page of the read has, for a frame that is wider on the
+ * first page than on the others; R comes from it, so it is one number for the whole read.
+ */
+export function fittedBudget<Item, Row extends object, Frame = ListFrame>(source: {
+  capacity: number;
+  frame(frame: Frame): number;
+  rowFrame?(frame: Frame): number;
+  row(item: Item): Row;
+  form: RowForm<Row>;
+}): { budget: AnswerBudget<Item, Frame>; row(item: Item): Row } {
+  // Storage asks for the frame before it weighs the first row.
+  let room = 0;
+  const row = (item: Item) => fitRow(source.row(item), room, source.form);
+  return {
+    row,
+    budget: {
+      capacity: source.capacity,
+      frame: (frame) => {
+        room = source.capacity - (source.rowFrame ?? source.frame)(frame) - 1;
+        return source.frame(frame);
+      },
+      weigh: (item) => itemWeight(row(item)),
+    },
+  };
 }
 
 /**

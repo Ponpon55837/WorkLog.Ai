@@ -5,18 +5,23 @@ import {
   AGENT_ANSWER_CHARACTERS,
   answerFrameLength,
   countedSources,
+  fitRow,
+  fittedBudget,
   isCalendarRangeIssue,
   itemWeight,
   KEYSET_CURSOR_SHAPES,
   listFrameLength,
   widestCompleteness,
+  WIDEST_INTEGER,
   type AgentKnowledgeQueryResult,
   type AgentOutstandingItem,
   type CompactKnowledgeItem,
   type Completeness,
   type KnowledgeListFrame,
   type KnowledgeRecord,
+  type ListFrame,
   type MetadataBackfillItem,
+  type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
   type OutstandingItem,
   type SessionDigest,
@@ -132,6 +137,7 @@ import {
   type GitObservedChanges,
   type SeenHead,
 } from "@work-intelligence/storage";
+import { BACKFILL_ROW, KNOWLEDGE_ROW, OUTSTANDING_ROW, REVIEW_ROW } from "./answer-rows.js";
 import { agentForm } from "./agent-form.js";
 import {
   registerAgentResources,
@@ -340,19 +346,16 @@ function sessionsAnswer<Item>(page: {
 
 /**
  * The answer of `work_search_knowledge`, and with no items its frame F (`answerFrameLength`): a scoped read names its
- * project once (with its root) instead of the projects and every item's project fields.
+ * project once (with its root) instead of the projects; its items come without the project fields.
  */
-function knowledgeAnswer<Item extends { projectId: string; projectName?: string }>(
-  result: AgentKnowledgeQueryResult<Item>,
-  compact: boolean,
-) {
+function knowledgeAnswer<Item>(result: AgentKnowledgeQueryResult<Item>, compact: boolean) {
   const { project } = result;
   return {
     outcome: result.outcome,
     ...(project ? { project: scopeProject(project) } : { projects: result.projects }),
     ...(compact ? COMPACT_KNOWLEDGE_VIEW : {}),
     ...(result.match ? { match: result.match } : {}),
-    items: project ? result.items.map(withoutProjectFields) : result.items,
+    items: result.items,
     completeness: result.completeness,
     ...(result.relaxedMatches
       ? { relaxedMatches: project ? result.relaxedMatches.map(withoutProjectFields) : result.relaxedMatches }
@@ -1014,6 +1017,7 @@ export function createWorkIntelligenceMcpServer(
           // The dispatcher appends the runtime status to the answer, so the budget counts it in F.
           frame: (frame) => answerFrameLength({ ...frame, server }),
           weigh: itemWeight,
+          fit: (item, room) => fitRow(item, room, REVIEW_ROW),
         },
       }),
   });
@@ -1089,24 +1093,26 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding item query.",
     run: (input) => {
       const projectAtTop = input.projectRoot !== undefined;
-      const result = store.walkOutstandingItems({
-        ...input,
-        budget: {
-          capacity: AGENT_ANSWER_CHARACTERS,
-          frame: (frame) =>
-            listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds, {
-              ...(projectAtTop && frame.project ? { project: frame.project } : {}),
-              ...(frame.total === undefined ? {} : { total: frame.total }),
-            }),
-          weigh: (item) => itemWeight(agentOutstandingItem(item, projectAtTop)),
-        },
+      const frame = ({ project, total }: ListFrame) =>
+        listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds, {
+          ...(projectAtTop && project ? { project } : {}),
+          ...(total === undefined ? {} : { total }),
+        });
+      const { budget, row } = fittedBudget({
+        capacity: AGENT_ANSWER_CHARACTERS,
+        frame,
+        // Only the first page has a total; its widest is counted on every page, so a row has the same room on each.
+        rowFrame: ({ project }) => frame({ project, total: WIDEST_INTEGER }),
+        row: (item: OutstandingItem) => agentOutstandingItem(item, projectAtTop),
+        form: OUTSTANDING_ROW,
       });
+      const result = store.walkOutstandingItems({ ...input, budget });
       if (result.outcome !== "outstanding_items") return result;
       const { outcome, project, items, completeness, total } = result;
       return {
         outcome,
         ...(projectAtTop && project ? { project } : {}),
-        items: items.map((item) => agentOutstandingItem(item, projectAtTop)),
+        items: items.map(row),
         completeness,
         ...(total === undefined ? {} : { total }),
       };
@@ -1390,29 +1396,39 @@ export function createWorkIntelligenceMcpServer(
       const { view, ...query } = input;
       const compact = view === "compact";
       const scoped = input.projectRoot !== undefined || input.projectId !== undefined;
-      const budget = {
-        capacity: AGENT_ANSWER_CHARACTERS,
-        frame: (frame: KnowledgeListFrame) =>
-          answerFrameLength(
-            knowledgeAnswer(
-              {
-                outcome: "knowledge",
-                ...frame,
-                items: [],
-                completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList),
-              },
-              compact,
-            ),
+      const frame = (frame: KnowledgeListFrame) =>
+        answerFrameLength(
+          knowledgeAnswer(
+            {
+              outcome: "knowledge",
+              ...frame,
+              items: [],
+              completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList),
+            },
+            compact,
           ),
-        weigh: (item: KnowledgeRecord | CompactKnowledgeItem) => itemWeight(scoped ? withoutProjectFields(item) : item),
-      };
-      const request = { ...query, limit: input.limit ?? KNOWLEDGE_ITEMS_PAGE_LIMIT, budget };
+        );
+      const request = { ...query, limit: input.limit ?? KNOWLEDGE_ITEMS_PAGE_LIMIT };
       if (compact) {
-        const result = store.searchKnowledgeCompactForAgent(request);
-        return result.outcome === "knowledge" ? knowledgeAnswer(result, true) : result;
+        const row = (item: CompactKnowledgeItem) => (scoped ? withoutProjectFields(item) : item);
+        const result = store.searchKnowledgeCompactForAgent({
+          ...request,
+          budget: { capacity: AGENT_ANSWER_CHARACTERS, frame, weigh: (item) => itemWeight(row(item)) },
+        });
+        return result.outcome === "knowledge"
+          ? knowledgeAnswer({ ...result, items: result.items.map(row) }, true)
+          : result;
       }
-      const result = store.searchKnowledgeForAgent(request);
-      return result.outcome === "knowledge" ? knowledgeAnswer(result, false) : result;
+      const { budget, row } = fittedBudget({
+        capacity: AGENT_ANSWER_CHARACTERS,
+        frame,
+        row: (item: KnowledgeRecord) => (scoped ? withoutProjectFields(item) : item),
+        form: KNOWLEDGE_ROW,
+      });
+      const result = store.searchKnowledgeForAgent({ ...request, budget });
+      return result.outcome === "knowledge"
+        ? knowledgeAnswer({ ...result, items: result.items.map(row) }, false)
+        : result;
     },
   });
 
@@ -1707,25 +1723,27 @@ export function createWorkIntelligenceMcpServer(
     annotations: READ_ONLY,
     invalidMessage: "Invalid metadata backfill preview query.",
     run: (input) => {
+      const { budget, row } = fittedBudget({
+        capacity: AGENT_ANSWER_CHARACTERS,
+        frame: (frame: ListFrame) =>
+          answerFrameLength(
+            backfillPreviewAnswer({
+              outcome: "backfill_preview",
+              ...(frame.project ? { project: frame.project } : {}),
+              items: [],
+              completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillPreview),
+            }),
+          ),
+        row: (item: MetadataBackfillItem) => item,
+        form: BACKFILL_ROW,
+      });
       const result = store.previewMetadataBackfillByCursor({
         ...input,
         limit: input.limit ?? BACKFILL_PREVIEW_PAGE_LIMIT,
-        budget: {
-          capacity: AGENT_ANSWER_CHARACTERS,
-          frame: (frame) =>
-            answerFrameLength(
-              backfillPreviewAnswer({
-                outcome: "backfill_preview",
-                ...(frame.project ? { project: frame.project } : {}),
-                items: [],
-                completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillPreview),
-              }),
-            ),
-          weigh: (item) => itemWeight(item),
-        },
+        budget,
       });
       if (result.outcome !== "backfill_preview") return result;
-      return backfillPreviewAnswer(result);
+      return backfillPreviewAnswer({ ...result, items: result.items.map(row) });
     },
   });
 
@@ -1773,26 +1791,33 @@ export function createWorkIntelligenceMcpServer(
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid metadata backfill context query.",
     run: (input, { serverStatus: server }) => {
+      const { budget, row } = fittedBudget({
+        capacity: AGENT_ANSWER_CHARACTERS,
+        frame: (frame: { request: MetadataBackfillRequest }) =>
+          answerFrameLength(
+            backfillContextAnswer({
+              outcome: "metadata_backfill_context",
+              request: countedSources(frame.request),
+              items: [],
+              completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),
+              server,
+            }),
+          ),
+        row: (item: MetadataBackfillItem) => item,
+        form: BACKFILL_ROW,
+      });
       const result = store.getMetadataBackfillContext({
         ...input,
         limit: input.limit ?? BACKFILL_CONTEXT_PAGE_LIMIT,
-        budget: {
-          capacity: AGENT_ANSWER_CHARACTERS,
-          frame: (frame) =>
-            answerFrameLength(
-              backfillContextAnswer({
-                outcome: "metadata_backfill_context",
-                request: countedSources(frame.request),
-                items: [],
-                completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),
-                server,
-              }),
-            ),
-          weigh: (item) => itemWeight(item),
-        },
+        budget,
       });
       if (result.outcome !== "metadata_backfill_context") return result;
-      return backfillContextAnswer({ ...result, request: countedSources(result.request), server });
+      return backfillContextAnswer({
+        ...result,
+        request: countedSources(result.request),
+        items: result.items.map(row),
+        server,
+      });
     },
   });
 
