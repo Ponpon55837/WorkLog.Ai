@@ -43,6 +43,26 @@ const PATCHES = {
         seen.add(sessionId + JSON.stringify(resulting));`,
     ],
   ],
+  "write-in-two-parts": [
+    [
+      "server-facts.js",
+      "export function insertEvent(db, sessionId, event, fallbackOccurredAt) {",
+      'export function insertEvent(db, sessionId, event, fallbackOccurredAt) { db.exec("COMMIT"); db.exec("BEGIN IMMEDIATE");',
+    ],
+  ],
+  "upgrade-trusts-old-events": [
+    ["schema-migrations.js", "ADD COLUMN origin TEXT DEFAULT 'unverified'", "ADD COLUMN origin TEXT DEFAULT 'server'"],
+  ],
+  "upgrade-confirms-old-commits": [
+    [
+      "schema-migrations.js",
+      PRINT_COLUMN,
+      `${PRINT_COLUMN} db.exec("UPDATE sessions SET checkout = 'main' WHERE commit_sha IS NOT NULL");`,
+    ],
+  ],
+  "same-commit-confirms": [
+    ["git-facts.js", "return same ? held : {", "return same ? { ...held, checkout: 'main' } : {"],
+  ],
   "migrations-commit-alone": [
     ["schema-migrations.js", RECORDED, `${RECORDED} db.exec("COMMIT"); db.exec("BEGIN IMMEDIATE");`],
   ],

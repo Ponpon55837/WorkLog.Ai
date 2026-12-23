@@ -17,7 +17,6 @@ import {
   openMcp,
   openRest,
   prepareSample,
-  recordTables,
   snapshot,
   START_KEYS,
   startRequest,
@@ -25,6 +24,7 @@ import {
   wording,
   writeHandoff,
 } from "./world.mjs";
+import { recordTables } from "./watch.mjs";
 
 const SCHEMA = 46;
 const CLASSES = ["expected", "undocumented", "error"];

@@ -168,6 +168,22 @@ export async function importTwice(way, world, text, strategy) {
   return { breaches, changes };
 }
 
+/** Imports `text` one way, once. */
+export async function importOnce(way, world, text, strategy) {
+  if (way === "command line") {
+    const file = join(world.folder, "import.json");
+    writeFileSync(file, text);
+    await cli(NEW, world, ["import", file, "--strategy", strategy]);
+    return;
+  }
+  const entry = await openRest(NEW, world);
+  try {
+    await (await WAYS[way](entry, text, strategy)).apply();
+  } finally {
+    await entry.close();
+  }
+}
+
 /** The rows of two export files that differ: `table.column` or `table: only in …`, with how many. */
 export function fileDifferences(left, right) {
   const found = new Map();

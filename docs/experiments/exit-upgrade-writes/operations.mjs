@@ -86,7 +86,6 @@ const SUPERSEDING = {
 };
 const section = (id, content) => [{ heading: "Modules", content, sourceSessionIds: [id] }];
 
-/** What finalize does with a record of an older release (its print is NULL); `send` is the entry's way to say it. */
 /** The Knowledge request the older release answered when the sample was made (tests/fixtures/upgrade/seed.mjs). */
 const oldRule = (sessionId) => ({
   idempotencyKey: "alpha-lease-rule",
