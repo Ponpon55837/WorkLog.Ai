@@ -1,12 +1,16 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ID_RULE } from "../../apps/mcp/src/agent-form.js";
 import {
   BATCH_LIMITS,
   BATCH_RECEIPT_BOUNDS,
+  HANDOFF_SKIP_CODES,
   NOTICE_KEYS,
   toAgentReviewVerdictsReceipt,
   toCleanupProposalsReceipt,
+  toHandoffImportReceipt,
   toKnowledgeCandidatesReceipt,
   toOutstandingItemsReceipt,
 } from "../../apps/mcp/src/batch-receipt.js";
@@ -19,6 +23,7 @@ import {
   SENSITIVE_DATA_KINDS,
 } from "../../packages/core/src/index.js";
 import {
+  handoffImportApplyInputSchema,
   metadataBackfillApplyInputSchema,
   resolveOutstandingItemsInputSchema,
   submitAgentReviewVerdictsInputSchema,
@@ -42,6 +47,7 @@ const CLEANUP = "work_submit_outstanding_cleanup_proposals";
 const VERDICTS = "work_submit_agent_review_verdicts";
 const CANDIDATES = "work_submit_knowledge_candidates";
 const BACKFILL = "work_apply_metadata_backfill";
+const HANDOFF_IMPORT = "work_import_handoffs";
 
 const IMPORTED = wide(30_000);
 const WIDE_ID = wide(200);
@@ -129,9 +135,6 @@ function rename(world: World, statements: ReadonlyArray<[sql: string, ...values:
   db.exec("PRAGMA foreign_keys = ON");
 }
 
-/** The places of a code → positions object. */
-const placesOf = (groups: Record<string, number[]> | undefined): number[] => positionsOf(groups);
-
 /** R4: the written places are the ones no list names, and the lists name each other place once. */
 const accounts = (json: Any, sent: number) => {
   const named = positionsOf(json.failures, json.skipped);
@@ -163,6 +166,7 @@ describe("static bounds", () => {
       backfill_applied: 4_066,
       metadata_backfill_request_not_ready: 361,
     });
+    expect(BATCH_RECEIPT_BOUNDS[HANDOFF_IMPORT]).toEqual({ imported: 17_966, skipped: 253 });
   });
 
   it("the limits are what the input schemas accept, and no more", () => {
@@ -187,6 +191,12 @@ describe("static bounds", () => {
     accepts(submitOutstandingCleanupProposalsInputSchema, (count) => cleanup(count, 1))(BATCH_LIMITS.examinedItems);
     accepts(submitOutstandingCleanupProposalsInputSchema, (count) => cleanup(1, count))(
       BATCH_LIMITS.evidencePerProposal,
+    );
+    accepts(metadataBackfillApplyInputSchema, (count) => ({ updates: ids(count).map((sessionId) => ({ sessionId })) }))(
+      BATCH_LIMITS.backfillUpdates,
+    );
+    accepts(handoffImportApplyInputSchema, (count) => ({ projectRoot: "/orchard", sourcePaths: ids(count) }))(
+      BATCH_LIMITS.importPaths,
     );
     accepts(submitAgentReviewVerdictsInputSchema, (count) => ({
       requestId: "r",
@@ -1178,7 +1188,7 @@ describe(BACKFILL, () => {
       remaining: 100,
       remainingReadWith: "work_get_metadata_backfill_context",
     });
-    expect(placesOf(answer.json.privateTagWarnings as Any as Record<string, number[]>)).toHaveLength(100);
+    expect(positionsOf(answer.json.privateTagWarnings as Any as Record<string, number[]>)).toHaveLength(100);
   });
 
   it("names a skip by the store's cause, else by the project's status", async () => {
@@ -1219,6 +1229,154 @@ describe(BACKFILL, () => {
     within(BACKFILL, answer);
     expect(Object.keys(answer.json).sort()).toEqual(["outcome", "request", "server"]);
     expect(answer.json.request).toMatchObject({ id: request.id, status: "cancelled" });
+  });
+});
+
+const handoff = (title: string, lines = "Status: complete\nRecorded date: 2026-09-14", body = "Synthetic work.") =>
+  `# ${title}\n\n${lines}\n\n## Summary\n${body}\n`;
+const HANDOFF_DIR = ".openspec/handoffs";
+
+/** Writes handoff files and returns their `sourcePaths`. */
+function files(world: World, contents: Record<string, string>): string[] {
+  mkdirSync(join(world.root, HANDOFF_DIR), { recursive: true });
+  return Object.entries(contents).map(([name, content]) => {
+    writeFileSync(join(world.root, HANDOFF_DIR, name), content, "utf8");
+    return `${HANDOFF_DIR}/${name}`;
+  });
+}
+
+/** R4: each place of `sourcePaths` is counted as imported or under exactly one code. */
+const places = (json: Any, sent: number) => {
+  const named = positionsOf(json.skipped, json.failures);
+  expect(new Set(named).size).toBe(named.length);
+  expect(named.every((place) => place >= 0 && place < sent)).toBe(true);
+  expect(named.length + json.imported).toBe(sent);
+  expect(json.selected).toBe(sent);
+};
+
+describe(HANDOFF_IMPORT, () => {
+  it("has a code for every reason a file is left out for", () => {
+    expect([...HANDOFF_SKIP_CODES].sort()).toEqual([
+      "already_imported",
+      "blocked",
+      "changed_since_import",
+      "excluded_by_user",
+      "invalid_date",
+      "no_explicit_completion",
+      "not_regular_file",
+      "pending",
+      "planning_only",
+      "unreadable",
+    ]);
+  });
+
+  it("puts every place under one code, and merges the places of one file", async () => {
+    const world = await opened();
+    const paths = files(world, {
+      "fresh.md": handoff("Fresh"),
+      "blocked.md": handoff("Blocked", "Status: blocked"),
+      "pending.md": handoff("Pending", "Status: pending"),
+      "planning.md": handoff("Planning", "Status: planning-only"),
+      "open.md": handoff("Open", "Recorded date: 2026-09-14"),
+      "undated.md": handoff("Undated", "Status: complete\nRecorded date: 2026-02-30"),
+      "excluded.md": handoff("Excluded"),
+      "old.md": handoff("Old"),
+      "changed.md": handoff("Changed"),
+      "large.md": handoff("Large", "Status: complete", "x".repeat(4 * 1024 * 1024)),
+      "refused.md": handoff("Refused"),
+    });
+    const first = await call(world, HANDOFF_IMPORT, { projectRoot: world.root, sourcePaths: paths.slice(7, 9) });
+    expect(first).toMatchObject({ imported: 2 });
+    files(world, { "changed.md": handoff("Changed", undefined, "Other synthetic work.") });
+    database(world).exec(`CREATE TRIGGER refuse BEFORE INSERT ON work_events
+      WHEN (SELECT title FROM sessions WHERE id = NEW.session_id) = 'Refused'
+      BEGIN SELECT RAISE(ABORT, 'Synthetic refusal.'); END`);
+
+    const missing = `${HANDOFF_DIR}/missing.md`;
+    const sourcePaths = [...paths, `./${paths[0]}`, "../outside.md", "../outside.md", missing, missing];
+    const args = { projectRoot: world.root, excludePaths: [paths[6]!], sourcePaths };
+    const answer = await call(world, HANDOFF_IMPORT, args);
+
+    places(answer, sourcePaths.length);
+    expect(answer).toMatchObject({ imported: 2 });
+    expect(answer.sessionIds).toHaveLength(1);
+    expect(answer.skipped).toEqual({
+      blocked: [1],
+      pending: [2],
+      planning_only: [3],
+      no_explicit_completion: [4],
+      invalid_date: [5],
+      excluded_by_user: [6],
+      already_imported: [7],
+      changed_since_import: [8],
+      unreadable: [9],
+    });
+    expect(answer.existingSessionIds.sort()).toEqual([...first.sessionIds].sort());
+    expect(answer.failures).toEqual({ not_found: [12, 13, 14, 15], failed: [10] });
+  });
+
+  it("names the first 100 Sessions of 500 files and counts the rest, then and on resends", async () => {
+    const world = await opened();
+    const sourcePaths = files(
+      world,
+      Object.fromEntries(times(500, (index) => [`handoff-${index}.md`, handoff(`Synthetic ${index}`)])),
+    );
+    const args = { projectRoot: world.root, maxFiles: 500, sourcePaths };
+    const answer = await call(world, HANDOFF_IMPORT, args);
+    places(answer, 500);
+    expect(answer).toMatchObject({ imported: 500, sessionIdsOmitted: 400 });
+    expect(answer.sessionIds).toHaveLength(100);
+
+    const again = await call(world, HANDOFF_IMPORT, args);
+    places(again, 500);
+    expect(again).toMatchObject({ imported: 0, existingSessionIdsOmitted: 400 });
+    expect(again.skipped).toEqual({ already_imported: range(500) });
+    expect(await call(world, HANDOFF_IMPORT, args)).toEqual(again);
+  });
+
+  it("lists 500 places that name one file, and 500 paths the project does not hold", async () => {
+    const world = await opened();
+    const [blocked] = files(world, { "blocked.md": handoff("Blocked", "Status: blocked") });
+    const same = await call(world, HANDOFF_IMPORT, {
+      projectRoot: world.root,
+      sourcePaths: times(500, () => blocked!),
+    });
+    places(same, 500);
+    expect(same.skipped).toEqual({ blocked: range(500) });
+
+    const outside = await call(world, HANDOFF_IMPORT, {
+      projectRoot: world.root,
+      sourcePaths: times(500, (index) => `../${plain(900)}-${index}.md`),
+    });
+    places(outside, 500);
+    expect(outside.failures).toEqual({ not_found: range(500) });
+  });
+
+  it("stays within one answer with every list full, and leaves out ids it cannot hold", () => {
+    const session = (index: number) => ({ id: index === 0 ? WIDE_ID : `${index}`.padStart(64, "s") });
+    const result = {
+      outcome: "imported",
+      selectedCount: 500,
+      imported: times(500, session),
+      skipped: times(500, (index) => ({ reason: "no_explicit_completion", existingSessionId: session(index).id })),
+      failures: times(500, () => ({ reason: "source_not_found", detail: IMPORTED })),
+      positions: {
+        imported: times(500, () => [499]),
+        skipped: times(500, () => [499]),
+        failures: times(500, () => [499]),
+      },
+    } as any;
+    const receipt = made(HANDOFF_IMPORT, toHandoffImportReceipt(result, AROUND));
+    expect(receipt.sessionIds).toHaveLength(100);
+    expect(receipt).toMatchObject({ sessionIdsOmitted: 400, existingSessionIdsOmitted: 400 });
+    expect(sizeOf(receipt.sessionIds)).toBeLessThan(sizeOf(result.imported));
+  });
+
+  it("answers a project that is not tracked with the skipped shape", async () => {
+    const world = await opened();
+    world.store.updateProject(world.projectId, { status: "paused" });
+    const answer = await call(world, HANDOFF_IMPORT, { projectRoot: world.root, sourcePaths: ["a.md"] });
+    expect(answer.outcome).toBe("skipped");
   });
 });
 

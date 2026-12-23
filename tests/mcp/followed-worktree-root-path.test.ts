@@ -108,7 +108,6 @@ describe("project.rootPath in an answer to a followed worktree", () => {
     ["work_get_graph_path", () => graphEnds()],
     ["work_get_graph_path", () => ({ ...graphEnds(), includeDerived: true })],
     ["work_preview_handoff_import", () => ({})],
-    ["work_import_handoffs", () => ({ sourcePaths: [] })],
   ])("%s is that folder", async (operation, args) => {
     const roots = rootPaths(await call(operation, { projectRoot: worktree, ...args() }));
     expect(roots.length).toBeGreaterThan(0);
@@ -123,6 +122,7 @@ describe("project.rootPath in an answer to a followed worktree", () => {
     ["work_list_outstanding_cleanup_requests", {}],
     ["work_get_file_history", { paths: ["a.txt"] }],
     ["work_preview_metadata_backfill", {}],
+    ["work_import_handoffs", { sourcePaths: [] }],
   ])("%s answers with no root", async (operation, args) => {
     expect(rootPaths(await call(operation, { projectRoot: worktree, ...args }))).toEqual([]);
   });
@@ -130,6 +130,13 @@ describe("project.rootPath in an answer to a followed worktree", () => {
   // The MCP answer of the preview leaves the root out; the storage result is what another reader of it gets.
   it("is that folder in the backfill preview the store returns", () => {
     expect(store.previewMetadataBackfill({ projectRoot: worktree })).toMatchObject({ project: { rootPath: worktree } });
+  });
+
+  // The MCP answer of the import is a receipt with no project; the storage result, which REST answers with, has one.
+  it("is that folder in the handoff import result the store returns", () => {
+    expect(store.importHandoffs({ projectRoot: worktree, sourcePaths: [] })).toMatchObject({
+      project: { rootPath: worktree },
+    });
   });
 
   it("stays the registered root for a request from the registered root", async () => {

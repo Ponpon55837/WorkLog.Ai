@@ -2608,6 +2608,11 @@ export interface HandoffImportResult {
   imported: WorkSessionRecord[];
   skipped: HandoffImportPreviewItem[];
   failures: HandoffImportFailure[];
+  /**
+   * For each entry of the three lists, in step with it, the 0-based places in `sourcePaths` it is the result of: paths
+   * that name one file are one entry. Every place is in exactly one.
+   */
+  positions: { imported: number[][]; skipped: number[][]; failures: number[][] };
 }
 
 export type HandoffImportPreviewResult = HandoffImportPreview | SkippedResult;
