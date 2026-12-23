@@ -106,7 +106,7 @@ describe("WorkIntelligenceStore", () => {
     expect(first.session.changedFiles).toEqual(["packages/project-policy/src/index.ts"]);
 
     const second = store.finalizeSession({ ...input, title: "A retry with the same key" });
-    expect(second).toMatchObject({ outcome: "finalized", duplicate: true, session: { id: first.session.id } });
+    expect(second).toMatchObject({ outcome: "idempotency_conflict", sessionId: first.session.id });
     expect(store.listSessions()).toHaveLength(1);
 
     const detail = store.getSessionDetail(first.session.id);
@@ -133,18 +133,16 @@ describe("WorkIntelligenceStore", () => {
       { ...base, idempotencyKey: "agent-c", title: "Voided" },
       { agentClient: "voided-only-client" },
     );
-    if (
-      first.outcome !== "finalized" ||
-      retry.outcome !== "finalized" ||
-      bare.outcome !== "finalized" ||
-      voided.outcome !== "finalized"
-    ) {
+    if (first.outcome !== "finalized" || bare.outcome !== "finalized" || voided.outcome !== "finalized") {
       throw new Error("Expected finalized results");
     }
 
     expect(first.session).toMatchObject({ agentClient: "fiction-client", agentModel: "fiction-model-1" });
-    expect(retry.duplicate).toBe(true);
-    expect(retry.session).toMatchObject({ agentClient: "fiction-client", agentModel: "fiction-model-1" });
+    expect(retry.outcome).toBe("idempotency_conflict");
+    expect(store.getSessionById(first.session.id)).toMatchObject({
+      agentClient: "fiction-client",
+      agentModel: "fiction-model-1",
+    });
     expect(bare.session.agentClient).toBeUndefined();
     expect(bare.session.agentModel).toBeUndefined();
 

@@ -363,7 +363,8 @@ describe("Work Intelligence MCP server", () => {
     });
     expect(feedbackCount()).toBe(3);
 
-    const retry = await callJson<Receipt & { duplicate: boolean }>(client, "work_finalize_session", payload);
+    const sent = { ...payload, appliedKnowledgeIds: [alpha] };
+    const retry = await callJson<Receipt & { duplicate: boolean }>(client, "work_finalize_session", sent);
     expect(retry.duplicate).toBe(true);
     expect(retry.unreportedKnowledge?.items).toEqual([{ id: delta }]);
     expect(retry).not.toHaveProperty("knowledgeFeedback");
@@ -372,7 +373,9 @@ describe("Work Intelligence MCP server", () => {
       sessionId: saved.session.id,
       appliedKnowledgeIds: [delta],
     });
-    expect(await callJson(client, "work_finalize_session", payload)).not.toHaveProperty("unreportedKnowledge");
+    const again = await callJson(client, "work_finalize_session", sent);
+    expect(again).toMatchObject({ duplicate: true });
+    expect(again).not.toHaveProperty("unreportedKnowledge");
   });
 
   it("fills a missing startedAt from the first call this server saw, once per segment", async () => {

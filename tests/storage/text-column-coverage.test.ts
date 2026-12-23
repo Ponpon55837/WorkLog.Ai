@@ -57,6 +57,7 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "outstanding_cleanup_request_items.source_fingerprint",
     "outstanding_cleanup_submissions.payload_hash",
     "project_data_import_audits.source_digest",
+    "sessions.request_fingerprint",
   ],
   "from a caller: a key its next request is matched against as given": [
     "agent_review_requests.idempotency_key",

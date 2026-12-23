@@ -196,15 +196,67 @@ describe("Session diagrams", () => {
   });
 
   it("stores diagrams sent with finalize and lists them in the Session detail", () => {
-    const { store, finalize } = setup();
+    const { store, root, finalize } = setup();
     const result = finalize("with-diagrams", [
       { title: "First", ...native, source: flow },
       { title: "Second", ...native, source: flow },
     ]);
     const detail = store.getSessionDetail(result.session.id);
     expect(detail?.diagrams.map((diagram) => diagram.title)).toEqual(["First", "Second"]);
-    finalize("with-diagrams", [{ title: "First", ...native, source: flow }]);
+    // Other diagrams make it another call: a completed record refuses it and keeps what it has.
+    const again = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "with-diagrams",
+      title: "Session with-diagrams",
+      summary: "with-diagrams summary.",
+      changedFiles: [],
+      verification: { status: "passed" },
+      diagrams: [{ title: "First", ...native, source: flow }],
+    });
+    expect(again.outcome).toBe("idempotency_conflict");
     expect(store.getSessionDetail(result.session.id)?.diagrams).toHaveLength(2);
+  });
+
+  it("gives a rewritten start record the diagrams of the request, and touches no row that already holds them", () => {
+    const { store, root } = setup();
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const sketch = (title: string) => ({ title, ...native, source: flow });
+    let calls = 0;
+    const send = (diagrams?: DiagramContentInput[]) => {
+      calls += 1;
+      const result = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: "rewritten",
+        title: "Fictional start",
+        summary: `Fictional step ${calls}.`,
+        changedFiles: [],
+        verification: { status: "in_progress" },
+        ...(diagrams ? { diagrams } : {}),
+      });
+      if (result.outcome !== "finalized") throw new Error(result.outcome);
+      return result.session.id;
+    };
+    const rows = () =>
+      db.prepare("SELECT * FROM session_diagrams ORDER BY idempotency_key").all() as Array<Record<string, unknown>>;
+
+    send([sketch("First"), sketch("Second")]);
+    for (const row of rows()) store.setDiagramVoid({ diagramId: String(row.id), voided: true, reason: "Wrong." });
+    const [first, second] = rows();
+
+    send([sketch("First"), sketch("Second changed")]);
+    const [kept, changed] = rows();
+    expect(kept).toEqual(first);
+    expect(changed).toMatchObject({ id: second!.id, title: "Second changed", voided_at: null, void_reason: null });
+    expect(String(changed!.state_changed_at) > String(second!.state_changed_at)).toBe(true);
+
+    send();
+    expect(rows()).toEqual([kept, changed]);
+
+    send([sketch("First")]);
+    expect(rows()).toEqual([first]);
+
+    send([]);
+    expect(rows()).toEqual([]);
   });
 
   it("voids and restores a diagram without deleting it, and skips paused projects", () => {

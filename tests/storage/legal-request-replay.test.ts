@@ -85,6 +85,7 @@ describe("legal write requests replayed against the current server", () => {
     const random = seededRandom(SEED);
     const sessions: string[] = [];
     const keys: string[] = [];
+    const sent = new Map<string, ReturnType<typeof finalizeRequest>>();
     const knowledgeIds: string[] = [];
     const outcomes: Array<{ kind: string; outcome: string }> = [];
     const otherSession = store.finalizeSession(finalizeRequest(otherRoot, "quarry-1"));
@@ -157,11 +158,11 @@ describe("legal write requests replayed against the current server", () => {
         if (result.outcome === "finalized") {
           sessions.push(result.session.id);
           keys.push(key);
+          sent.set(key, request);
         }
       } else if (operation === "retry") {
         const key = pick(random, keys);
-        const stored = store.getSessionByIdempotencyKey(key)!;
-        const result = store.finalizeSession(finalizeRequest(projectRoot, key, { summary: stored.summary }));
+        const result = store.finalizeSession(sent.get(key)!);
         record("finalize", result);
         expect(result.outcome === "finalized" && result.duplicate).toBe(true);
       } else if (operation === "metadata") {
