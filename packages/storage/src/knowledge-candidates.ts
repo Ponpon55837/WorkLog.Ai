@@ -68,6 +68,8 @@ const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = ["active", "ar
 const HANDOFF_BUDGET = 40_000;
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 const OPEN_STATUSES: readonly KnowledgeCandidateRequestStatus[] = ["pending", "processing", "failed"];
+const OPEN_STATUSES_SQL = `(${OPEN_STATUSES.map((status) => `'${status}'`).join(", ")})`;
+const CLOSED_REASON = "This request is already completed or cancelled.";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface RequestInfo {
@@ -241,6 +243,10 @@ function sanitizeCandidate(candidate: KnowledgeCandidateInput) {
 
 function skipped(decision: PolicyDecision): KnowledgeCandidateSkippedResult {
   return refusal(decision, { projectRoot: decision.canonicalRoot });
+}
+
+function requestNotFound(requestId: string) {
+  return { outcome: "not_found" as const, requestId, reason: "Knowledge candidate request does not exist." };
 }
 
 export function loadExistingKnowledge(
@@ -443,19 +449,25 @@ export class KnowledgeCandidateService {
       return request;
     }
     if (!OPEN_STATUSES.includes(request.status)) {
-      return { outcome: "request_not_open", request, reason: "This request is already completed or cancelled." };
+      return { outcome: "request_not_open", request, reason: CLOSED_REASON };
     }
-    const claim = (): undefined => {
-      runImmediateTransaction(this.db, () =>
-        this.db
+    // Compare and set: another process may have closed the request since it was read above.
+    const claim = (): KnowledgeCandidateContextResult | undefined =>
+      runImmediateTransaction(this.db, () => {
+        const claimed = this.db
           .prepare(
-            "UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL WHERE id = ?",
+            `UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL
+             WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
           )
-          .run(nowIso(), request.id),
-      );
-    };
-    const moved = writeFor(this.db, asked, claim);
-    if (moved) return moved;
+          .run(nowIso(), request.id);
+        if (Number(claimed.changes) > 0) return undefined;
+        const current = this.getRequest(request.id);
+        return current
+          ? { outcome: "request_not_open", request: current, reason: CLOSED_REASON }
+          : requestNotFound(request.id);
+      });
+    const refused = writeFor(this.db, asked, claim);
+    if (refused) return refused;
     const perSessionBudget = Math.floor(HANDOFF_BUDGET / Math.max(request.sourceSessionIds.length, 1));
     const sessions = request.sourceSessionIds.flatMap((sessionId) => {
       const row = this.db
@@ -516,26 +528,12 @@ export class KnowledgeCandidateService {
 
   public submit(input: { requestId: string; candidates: KnowledgeCandidateInput[] }): SubmitKnowledgeCandidatesResult {
     const request = this.getRequest(input.requestId);
-    if (!request) {
-      return {
-        outcome: "not_found",
-        requestId: input.requestId,
-        reason: "Knowledge candidate request does not exist.",
-      };
-    }
+    if (!request) return requestNotFound(input.requestId);
     const decision = this.dependencies.checkProjectById(request.projectId);
     if (!decision.allowed) {
       return skipped(decision);
     }
-    if (!OPEN_STATUSES.includes(request.status)) {
-      return (
-        this.replaySubmission(request, input.candidates) ?? {
-          outcome: "request_not_open",
-          request,
-          reason: "This request is already completed or cancelled.",
-        }
-      );
-    }
+    if (!OPEN_STATUSES.includes(request.status)) return this.closedAnswer(request, input.candidates);
     const sources = new Set(request.sourceSessionIds);
     const outside = input.candidates.find((candidate) => !sources.has(candidate.sourceSessionId));
     if (outside) {
@@ -554,6 +552,15 @@ export class KnowledgeCandidateService {
       sanitizedCandidates.map((candidate) => candidate.value),
     );
     const stored = runImmediateTransaction(this.db, () => {
+      // A request takes one submission: this state change decides it, in the transaction that writes the candidates.
+      const completed = this.db
+        .prepare(
+          `UPDATE knowledge_candidate_requests
+           SET status = 'completed', completed_at = ?, candidate_count = ?, failure_reason = NULL
+           WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
+        )
+        .run(createdAt, sanitizedCandidates.length, request.id);
+      if (Number(completed.changes) === 0) return undefined;
       const insert = this.db.prepare(
         `INSERT INTO knowledge_candidates (
            id, request_id, project_id, session_id, kind, title, body, tags_json, references_json,
@@ -579,14 +586,12 @@ export class KnowledgeCandidateService {
         );
         return id;
       });
-      this.db
-        .prepare(
-          `UPDATE knowledge_candidate_requests
-           SET status = 'completed', completed_at = ?, candidate_count = ?, failure_reason = NULL WHERE id = ?`,
-        )
-        .run(createdAt, storedIds.length, request.id);
       return { ids: storedIds, next: this.openNextRequest(request.projectId) };
     });
+    if (!stored) {
+      const current = this.getRequest(request.id);
+      return current ? this.closedAnswer(current, input.candidates) : requestNotFound(request.id);
+    }
     return {
       outcome: "knowledge_candidates_submitted",
       request: this.getRequest(request.id)!,
@@ -599,9 +604,7 @@ export class KnowledgeCandidateService {
 
   public cancel(requestId: string): CancelKnowledgeCandidateRequestResult {
     const request = this.getRequest(requestId);
-    if (!request) {
-      return { outcome: "not_found", requestId, reason: "Knowledge candidate request does not exist." };
-    }
+    if (!request) return requestNotFound(requestId);
     const decision = this.dependencies.checkProjectById(request.projectId);
     if (!decision.allowed) {
       return skipped(decision);
@@ -742,6 +745,16 @@ export class KnowledgeCandidateService {
       candidate: this.getCandidate(candidate.id)!,
       knowledge: recorded.knowledge,
     };
+  }
+
+  /** What a submission to a closed request gets: the first answer when it is the same submission, else a refusal. */
+  private closedAnswer(
+    request: KnowledgeCandidateRequest,
+    candidates: KnowledgeCandidateInput[],
+  ): SubmitKnowledgeCandidatesResult {
+    return (
+      this.replaySubmission(request, candidates) ?? { outcome: "request_not_open", request, reason: CLOSED_REASON }
+    );
   }
 
   private replaySubmission(
