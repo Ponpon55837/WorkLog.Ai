@@ -1,5 +1,4 @@
 import {
-  CURSOR_DATABASE_HASH_LENGTH,
   VERIFICATION_STATUSES,
   type ExecutionStatus,
   type FinalizeRejectionCode,
@@ -9,6 +8,15 @@ import {
   type TransientNextStepCategory,
 } from "@work-intelligence/core";
 import { isCommitSha, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import {
+  REVISION,
+  SERVER,
+  SKIPPED,
+  STRUCTURED_EXTRA,
+  putServer,
+  skippedReceipt,
+  type ReceiptSurroundings,
+} from "./receipt-blocks.js";
 import {
   BOOL,
   COUNT,
@@ -34,18 +42,6 @@ type RelatedOutstandingItems = NonNullable<FinalizedResult["relatedOutstandingIt
 /** The request as the store read it; the receipt reads `changedFiles`, `startedAt` and `completedAt` of it. */
 type FinalizeReceiptRequest = Partial<FinalizeSessionInput>;
 
-/** What the caller's wrapper knows and the store does not. */
-export interface FinalizeReceiptSurroundings {
-  server?: {
-    restartRequired: boolean;
-    monitoringAvailable: boolean;
-    updateAvailable?: boolean;
-    launcher?: { version: number; restartRequired: boolean };
-  };
-  /** How many registered projects match an unregistered folder; the list itself is `work_get_project_status`'s. */
-  matchingProjects?: number;
-}
-
 /**
  * The finalize receipt's one limit (UTF-16 code units): max(T, S) ≤ 2,000 over every receipt the tool can return,
  * T the text block, S the JSON text of structuredContent.
@@ -64,8 +60,6 @@ const EXECUTION_STATUSES = ["completed"] as const satisfies readonly ExecutionSt
 const PROJECT_ID: Leaf = { width: 38 };
 /** A full object id: 40 or 64 hexadecimal digits. */
 const OID: Leaf = { width: 66 };
-/** A Session's `writeRevision`: the database hash, a dot and a safe integer (`sessionRevision`), in quotes. */
-const REVISION: Leaf = { width: CURSOR_DATABASE_HASH_LENGTH + 1 + String(Number.MAX_SAFE_INTEGER).length + 2 };
 
 /**
  * What the Agent does for each `next` code, with the tool to call: the table the tool description prints, so a code
@@ -173,13 +167,6 @@ const UNRESOLVED_ACTIONS = {
 } as const satisfies Record<UnresolvedCode, string>;
 const UNRESOLVED_CODE_LIST = Object.keys(UNRESOLVED_ACTIONS) as Array<keyof typeof UNRESOLVED_ACTIONS>;
 
-const SERVER = {
-  restartRequired: BOOL,
-  monitoringAvailable: BOOL,
-  updateAvailable: BOOL,
-  launcher: { version: COUNT, restartRequired: BOOL },
-} as const satisfies Shape;
-
 /** The keys every list may hold beside its items. */
 const LIST = { omitted: COUNT, partial: TRUE } as const satisfies Shape;
 
@@ -222,13 +209,7 @@ const FINALIZED = {
 
 const SHAPES = {
   finalized: FINALIZED,
-  skipped: {
-    outcome: oneOf("skipped"),
-    projectStatus: oneOf("tracked", "paused", "ignored", "unregistered"),
-    matchingProjects: COUNT,
-    cause: oneOf("ambiguous_checkout", "worktree_not_followed", "project_changed"),
-    server: SERVER,
-  },
+  skipped: SKIPPED,
   private_selection_rejected: {
     outcome: oneOf("private_selection_rejected"),
     sessionId: ID,
@@ -253,19 +234,6 @@ const SHAPES = {
     server: SERVER,
   },
 } as const satisfies Record<FinalizeResult["outcome"], Shape>;
-
-/**
- * What structuredContent holds beside the receipt (`buildSessionStructuredContent`, kept for clients that read them):
- * `sessionId`, `executionStatus`, `changedFilesCount`, `verification`. Their widest JSON text, separators included.
- */
-const STRUCTURED_EXTRA =
-  `,"sessionId":`.length +
-  ID.width +
-  `,"executionStatus":"completed"`.length +
-  `,"changedFilesCount":`.length +
-  COUNT.width +
-  `,"verification":{"status":""}`.length +
-  Math.max(...VERIFICATION_STATUSES.map((status) => status.length));
 
 const NEXT_STEP_CATEGORIES = [
   "uncommitted",
@@ -333,21 +301,6 @@ export const FINALIZE_RECEIPT_GUIDE = [
     (action) => `- ${UNRESOLVED_CODE_LIST.filter((code) => UNRESOLVED_ACTIONS[code] === action).join(", ")}: ${action}`,
   ),
 ].join("\n");
-
-/** The server's status, in any receipt whose shape has one. */
-function putServer(
-  receipt: Pick<Receipt<{ readonly server: typeof SERVER }>, "put">,
-  server: FinalizeReceiptSurroundings["server"],
-): void {
-  if (!server) return;
-  receipt.put("server.restartRequired", server.restartRequired);
-  receipt.put("server.monitoringAvailable", server.monitoringAvailable);
-  receipt.put("server.updateAvailable", server.updateAvailable);
-  if (server.launcher) {
-    receipt.put("server.launcher.version", count(server.launcher.version));
-    receipt.put("server.launcher.restartRequired", server.launcher.restartRequired);
-  }
-}
 
 type Candidate = Record<string, string | number | true | undefined>;
 
@@ -428,7 +381,7 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
 function finalizedReceipt(
   input: FinalizeReceiptRequest,
   result: FinalizedResult,
-  around: FinalizeReceiptSurroundings,
+  around: ReceiptSurroundings,
 ): Record<string, unknown> {
   const { session } = result;
   const receipt = new Receipt(SHAPES.finalized);
@@ -569,18 +522,10 @@ function finalizedReceipt(
 export function toFinalizeReceipt(
   input: FinalizeReceiptRequest,
   result: FinalizeResult,
-  around: FinalizeReceiptSurroundings = {},
+  around: ReceiptSurroundings = {},
 ): Record<string, unknown> {
   if (result.outcome === "finalized") return finalizedReceipt(input, result, around);
-  if (result.outcome === "skipped") {
-    const receipt = new Receipt(SHAPES.skipped);
-    receipt.put("outcome", "skipped");
-    receipt.put("projectStatus", result.projectStatus);
-    if (count(around.matchingProjects) > 0) receipt.put("matchingProjects", count(around.matchingProjects));
-    if (result.cause) receipt.put("cause", result.cause);
-    putServer(receipt, around.server);
-    return receipt.value;
-  }
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
   if (result.outcome === "idempotency_conflict") {
     const receipt = new Receipt(SHAPES.idempotency_conflict);
     receipt.put("outcome", "idempotency_conflict");

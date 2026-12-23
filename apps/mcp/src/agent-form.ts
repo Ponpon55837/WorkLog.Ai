@@ -1,10 +1,6 @@
 import { omitWhenComplete } from "@work-intelligence/core";
 
-/**
- * Added to every result that reports an ID miss: an Agent that shortened an ID otherwise only learns that it "does not exist".
- *
- * @internal test-only (exported so tests compare the exact sentence)
- */
+/** Added to every result that reports an ID miss: an Agent that shortened an ID otherwise only learns that it "does not exist". */
 export const ID_RULE = "IDs match whole; a prefix or short form is not accepted.";
 
 /** Outcomes that say a given ID matched nothing (in this project or this request). */

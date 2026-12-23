@@ -158,7 +158,7 @@ import {
   serverInstructions,
   workRecordContract,
 } from "./contracts.js";
-import { FINALIZE_RECEIPT_GUIDE, toFinalizeReceipt, type FinalizeReceiptSurroundings } from "./finalize-receipt.js";
+import { FINALIZE_RECEIPT_GUIDE, toFinalizeReceipt } from "./finalize-receipt.js";
 import { toKnowledgePageCheckedReceipt, toKnowledgePageSaveReceipt } from "./knowledge-page-receipt.js";
 import { matchingProjectCount, withMatchingProjects } from "./matching-projects.js";
 import {
@@ -168,6 +168,7 @@ import {
 } from "./finalize-observation.js";
 import { describeUnknownArguments, parseMcpInput } from "./input.js";
 import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
+import type { ReceiptSurroundings } from "./receipt-blocks.js";
 import { scopeProject, withoutProjectFields } from "./project-scope.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
@@ -178,10 +179,13 @@ import {
   type StoreResolution,
 } from "./store-access.js";
 import {
+  toSessionLinkReceipt,
   toSessionMetadataReceipt,
   toSessionSummaryReceipt,
   toSessionTitleReceipt,
+  toSessionVoidReceipt,
   toSessionWorkSummaryReceipt,
+  type LinkedSessionResult,
 } from "./session-update-receipt.js";
 
 interface StoreToolDefinition<S extends z.ZodType, O extends object = object> {
@@ -215,7 +219,7 @@ interface StoreToolDefinition<S extends z.ZodType, O extends object = object> {
   /** Runs after the write commits, so reminders that storage attaches after the commit are included. */
   present?: (result: unknown, input: z.infer<S>) => unknown;
   /** In place of `present` and the wrappers after it: the whole answer as one bounded value. */
-  receipt?: (result: unknown, input: z.infer<S>, around: FinalizeReceiptSurroundings) => unknown;
+  receipt?: (result: unknown, input: z.infer<S>, around: ReceiptSurroundings) => unknown;
 }
 
 export type { McpStartupFailure } from "./store-access.js";
@@ -1319,24 +1323,32 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_void_session", {
     title: "Void or restore a work session",
     description:
-      "Void a Session that was recorded by mistake or as a test (voided: true, with a reason), or restore it (voided: false). This is a reversible soft-delete: the Session stays readable with work_get_session and every change is audited, but a voided Session leaves Session lists, reports, the graph, context, and recall. Sensitive values in reasons are masked; results report counts by type only. Only void when the user asks or confirms; never void to hide real but unwanted work. Non-tracked projects are skipped quietly.",
+      "Void a Session that was recorded by mistake or as a test (voided: true, with a reason), or restore it (voided: false). This is reversible and audited: the Session stays readable with work_get_session, but leaves Session lists, reports, the graph, context, and recall. Sensitive values in reasons are masked. The receipt has session.voidedAt while void; duplicate: nothing written. Only void when the user asks or confirms; never void to hide real but unwanted work. Non-tracked projects are skipped quietly.",
     inputShape: setSessionVoidInputSchemaBase.shape,
     schema: setSessionVoidInputSchema,
     validationNotes: ["voided=true requires a non-empty reason; voided=false may omit it."],
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid session void payload.",
     run: (input) => store.setSessionVoid(input),
+    receipt: (result, _input, around) =>
+      toSessionVoidReceipt(result as ReturnType<WorkIntelligenceStore["setSessionVoid"]>, around),
   });
 
   registerStoreTool("work_link_sessions", {
     title: "Link related work sessions",
     description:
-      "Link two tracked Sessions so finding one leads to the other: relation continues means sessionId continues relatedSessionId's work (e.g. the implementation of a planning Session), related is a plain association. A pair has one link; a new relation replaces the old one, and linked: false removes it. Links appear in work_get_session and in the graph. When finalizing, you can pass parentSessionId or relatedSessionIds instead. Link only when the relationship is confirmed by the user or the records themselves.",
+      "Link two tracked Sessions so finding one leads to the other: relation continues means sessionId continues relatedSessionId's work (e.g. the implementation of a planning Session), related is a plain association. A pair has one link; a new relation replaces the old one, and linked: false removes it. Read links with work_get_session or the graph; the receipt counts them (linksPartial: there are more). Finalize takes parentSessionId or relatedSessionIds instead. Link only when the user or the records confirm it.",
     inputShape: linkSessionsInputSchema.shape,
     schema: linkSessionsInputSchema,
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid session link payload.",
-    run: (input) => store.linkSessions(input),
+    run: (input) => {
+      const result = store.linkSessions(input);
+      return result.outcome === "session_link_updated"
+        ? { ...result, session: store.getSessionById(result.sessionId) }
+        : result;
+    },
+    receipt: (result, input, around) => toSessionLinkReceipt(input, result as LinkedSessionResult, around),
   });
 
   registerStoreTool("work_void_evidence", {

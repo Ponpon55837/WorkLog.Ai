@@ -35,14 +35,6 @@ const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {
     measured: 395_205,
     reason: "echoes every section redaction changed",
   },
-  work_void_session: {
-    measured: 985_698,
-    reason: "answers with the whole stored Session",
-  },
-  work_link_sessions: {
-    measured: 133_483,
-    reason: "lists every link of the Session with titles; grows with the stored links",
-  },
   work_resolve_outstanding_items: {
     measured: 1_442_422,
     reason: "repeats the sent ids and lists each unknown one again with its reason",
