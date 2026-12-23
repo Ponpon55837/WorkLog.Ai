@@ -7,6 +7,8 @@
 1. **工作知識頁卡在骨架，永遠不恢復。** 從總覽點「工作知識」，在待確認決策的第一次回答回來前剛好有一次更新（Agent 寫入、切回分頁），請求被中止，沒有人重發。使用者看到「正在載入工作知識…」一直不動，分頁列也沒有；離開再回來才會好。最小反例：`knowledge-decision-review.spec.mjs` 第一個測試。
 2. **英文、寬 375 時，「Restore reminder」點不到。** 延後時間的文字較長時，按鈕被推出方框外；同一列的「Open source」整個看不到。最小反例：`attention-restore.spec.mjs` 第一個測試。
 3. **焦點會跳過一列。** 完成一筆未結項後，若舊清單多畫一次，焦點落在「下一列的下一列」。最小反例：`focus-intent.spec.mjs` 第二個測試。
+4. **用滑鼠選字，在對話框外放開，編輯框就關掉，剛輸入的文字不見，沒有訊息。** 最小反例：`session-editor-order.spec.mjs` 的 `repro`。
+5. **離開總覽後，側欄「總覽」的數字不再隨通知更新。** 兩個查詢共用一筆快取，後來的那個把它停用了。見「三種修法」。
 
 ## 任務書問的兩個已知根因
 
@@ -46,7 +48,47 @@
 
 第 2 案的範圍不只這一頁。實測從總覽到知識頁再回到各頁後，知識清單、慣例、候選、報告、彙整、圖譜、用量、Agent 讀取、活動等查詢都是「啟用但沒有觀察者」：Agent 的寫入不會更新畫面，第一次載入中遇到更新就會卡住。
 
-「建議」欄裡，第 1、5、6 案各有一個綠色測試示範；第 2、7 案沒有實作，只是推論。
+「建議」欄裡，第 1、5、6 案各有一個綠色測試示範；第 2 案見「三種修法」；第 7 案沒有實作，只是推論。
+
+## 三種修法（第 2 案）
+
+根因：`useQuery` 以當下的元件為觀察者，而 store 由第一個用到它的元件建立。`variants.mjs` 在建置時換掉 `useQuery`／`defineStore` 的來源，產品檔案一個都沒改。
+
+量法（`refresh-cost.spec.mjs`）：從總覽巡完八頁、開過三筆 Session，再回到每一頁各送一次通知。同一頁在新分頁直接開啟時讀的請求當作「需要」。下表是八頁加總，每案兩次結果相同。
+
+| 做法 | 第一個反例 | 八頁共送出 | 少讀（該更新而沒更新） | 沒人看卻重抓 | 要改的檔案 | store 對外介面 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 現在 | 紅 10/10 | 86 | 18 | 每次 1 個 | － | － |
+| 甲 `store` | 綠 10/10 | 102 | 2 | 每次 1 個 | 新增 1，改 31 個檔案的匯入 | 不變 |
+| 乙 `component` | 綠 10/10 | 102 | 2 | 每次 1 個 | 新增 1，改同樣 31 個；其中 30 個 store 還要換 `defineStore` | 型別不變；但在元件裡呼叫就等於登記 |
+| 丙 `refetch-all` | 綠 10/10 | 不能用 | － | － | 1 | 不變 |
+
+需要的總數是 97。每頁一次通知平均從 10.8 個變成 12.8 個，多出的 16 個全是現在漏掉的。
+
+- **建議甲。** 結果和乙一樣，但簡單得多。包裝只有一行：`defineQuery(() => useQuery(options))()`，在 store 裡呼叫時由 store 的範圍當觀察者。
+- **甲沒有變成「永遠重抓」，是因為各頁離開時已經把 `enabled` 關掉。** 新 store 若忘了關就會一直重抓，所以不變式是「看不到就停用」。唯一沒關的是知識候選清單（`candidatesEnabled` 只開不關），今天就已經每次多抓一個。
+- **乙省不下那一個請求**：對話框層從頭到尾掛著，也用同一個 store，所以仍算有人在看。它還要處理 store 互相引用。
+- **丙（更簡單的做法）：沒有。** 試過只改一行，讓通知連沒有觀察者的查詢也重抓。查詢函式讀的是「現在選的 Session」，重跑舊的鍵就把目前這筆寫進別筆的快取（實測 3 筆），之後 Session 關不掉。
+- **回到舊頁時資料是最新的**，四種做法都是：回頁時 `enabled` 由關變開，會重讀。現在的錯只發生在「停在頁面上時來了通知」。例外是下一點。
+- **甲、乙都修不到的 2 個**：總覽 store 與提醒 store 共用同一筆快取，總覽與知識頁清單也是。1.4.9 一筆快取只記最後一個使用者的 `enabled`，離開頁面時停用，連帶停掉還在看的那個。套件 2.0.1（#697）、2.0.3（#706）改成逐一計算；沒有試升級。只靠現有版本，就讓兩者用不同的鍵。
+
+回歸（把修法套進既有測試，沒有改測試）：單元測試 802 個，甲、乙全過。瀏覽器測試（Chromium）294 個，甲、乙沒有多出任何失敗。現在的版本在這台機器上也失敗同樣三個：兩個是第 6 案，另一個是 `work-intelligence` 的「shows outstanding-item loading, empty, and error states」（等一個只出現 250 毫秒的載入畫面，沒有往下查）。
+
+**官方說法。** 文件警告：[「Most of the time, it's a bad idea to consume a query within a store, as it will make the query _immortal_」](https://github.com/posva/pinia-colada/blob/main/docs/guide/queries.md)，並建議用 `enabled` 暫停。這個專案已經這樣做，所以甲的代價有限。[`defineQuery`](https://github.com/posva/pinia-colada/blob/main/docs/advanced/reusable-queries.md) 是官方的共用做法；在另一個 `defineQuery` 的 setup 裡第一次呼叫會壞掉（[#689](https://github.com/posva/pinia-colada/issues/689)）。文件沒有寫「觀察者是第一個元件」，那是讀原始碼得到的。
+
+## 兩個分頁編輯同一筆 Session
+
+`session-editor-order.spec.mjs` 用閘門排「儲存、另一方的更新通知、重新載入」的全部六種先後。開始前有一次讀取卡在半路，拿的是舊資料。
+
+| 先後 | 結果 |
+| --- | --- |
+| 儲存→通知→載入、儲存→載入→通知 | 各 10/10 沒有遺失 |
+| 通知→儲存→載入、通知→載入→儲存 | 各 10/10 沒有遺失 |
+| 載入→儲存→通知、載入→通知→儲存 | 各 10/10 沒有遺失 |
+
+每次都是：儲存被拒、顯示說明、輸入的文字還在欄位裡、再存一次就成功。原測試開追蹤檔、同時跑別的測試當負載，再跑 20 次也全過。**所以當時那一次沒有重現，這三件事的先後不是原因。**
+
+找到另一條確定會遺失的路：在欄位裡按下滑鼠、拖到框外放開，瀏覽器把點擊算在兩者的共同外層，也就是背景，`UiDialog` 的 `@click.self` 就關掉對話框（10/10；在框內放開 10/10 正常）。所有用 `UiDialog` 的表單共用這段程式（讀碼）。建議：按下與放開都在背景上才關閉。畫面結果和那一次失敗相同（關閉、沒有訊息、文字不見），但沒有證據說那一次就是它：測試沒有拖曳。
 
 ## 怎麼跑
 
@@ -61,7 +103,12 @@ node docs/experiments/exit-e2e-flaky/run.mjs --case report-midnight --repeat 10
 node docs/experiments/exit-e2e-flaky/run.mjs --case dashboard-insights --repeat 10
 node docs/experiments/exit-e2e-flaky/run.mjs --case attention-restore
 node docs/experiments/exit-e2e-flaky/run.mjs --case focus-intent --repeat 10
+node docs/experiments/exit-e2e-flaky/run.mjs --case session-editor-order --repeat 3
+node docs/experiments/exit-e2e-flaky/run.mjs --case knowledge-decision-review --repeat 10 --variant store
+node docs/experiments/exit-e2e-flaky/run.mjs --case refresh-cost --repeat 1 --variant store
 ```
+
+`--variant` 可用 `head`、`store`、`component`、`refetch-all`，會先把網頁建置到暫存資料夾。`EXIT_FLAKY_VERBOSE=1` 會列出是哪些請求。
 
 結束碼：0 每次都和宣告的一樣、1 有一次不一樣、2 腳本自己失敗或超過 52 秒（印出卡在哪一步）。紅色測試必須以 CI 上那句訊息失敗才算數；重現自己的步驟逾時不算。同時最多跑兩個，四核心跑三個會逾時。
 
@@ -92,7 +139,8 @@ node docs/experiments/exit-e2e-flaky/history.mjs --logs ci > docs/experiments/ex
 ## 未查
 
 - **`keyboard-layers`（WebKit）沒有穩定重現。** 三輪約 170 次只看到一次：面板拿到焦點 5 毫秒後，對話框裡帶 `autofocus` 的輸入框又把焦點拿回去。記呼叫堆疊的兩輪都沒再發生，不知道是誰呼叫的。
-- **`session-editor-two-tabs` 在本機 16 次失敗 1 次**：第 9 步按下儲存後，編輯框關掉、沒有錯誤訊息，頁面仍是舊摘要，剛輸入的文字不見。沒有當時的追蹤檔，兩輪都沒重現。近 60 次 CI 沒有出現。
+- **`session-editor-two-tabs` 那一次失敗的原因。** 本機共 55 次只失敗 1 次，那次沒有追蹤檔。已排除的先後見上。
+- 沒有試升級 Pinia Colada 2.x。
 - `accessibility-states` 本機 16 個測試一次全過，近 60 次 CI 也沒有出現，沒有查。
 - CI 產物六份只有一份能下載，其餘主機被網路設定擋下。第 1 案的順序由那一份追蹤檔證實，其他 13 次只有相同訊息。
 - 第 3、4、5 案在 CI 當時的先後沒有追蹤檔；根因由重現得到相同訊息、程式差異與時間推得。

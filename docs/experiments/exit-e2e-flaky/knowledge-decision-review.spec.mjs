@@ -3,7 +3,7 @@
 // has no observer for good, while the knowledge page still waits for it.
 //   red <=> the store was created on another page AND the invalidation falls while the first answer is in flight.
 import { expect, test } from "@playwright/test";
-import { gate, GREEN, holdChangeStream, RED, refreshAll, seed } from "./order.mjs";
+import { gate, GREEN, holdChangeStream, redUntilRepaired, refreshAll, seed, variant } from "./order.mjs";
 
 /** Holds the first list request until `release`, and reports when it arrived and when the browser gave it up. */
 async function holdFirst(page) {
@@ -29,7 +29,7 @@ const decisionsTab = (page) => page.getByRole("tab", { name: "待確認決策" }
 
 test(
   "repro: from the overview, refreshed while the first answer is in flight",
-  RED("element(s) not found"),
+  redUntilRepaired("element(s) not found"),
   async ({ page, request }) => {
     await seed(request, { decisions: 1 });
     const first = await holdFirst(page);
@@ -39,9 +39,11 @@ test(
     await first.arrived.wait();
     await refreshAll(page);
     first.release.open();
-    await expect(page.locator("#main-content, main").first()).toContainText("正在載入工作知識");
-    // Not slowness: a second refresh does not ask again either.
-    await refreshAll(page);
+    if (variant === "head") {
+      await expect(page.locator("#main-content, main").first()).toContainText("正在載入工作知識");
+      // Not slowness: a second refresh does not ask again either.
+      await refreshAll(page);
+    }
     await expect(decisionsTab(page)).toBeVisible();
   },
 );

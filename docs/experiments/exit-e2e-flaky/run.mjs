@@ -1,5 +1,6 @@
 // Runs one case many times and compares every verdict with the one its test declares.
-//   node docs/experiments/exit-e2e-flaky/run.mjs --case <name> [--repeat 5] [--browser firefox]
+//   node docs/experiments/exit-e2e-flaky/run.mjs --case <name> [--repeat 5] [--browser firefox] [--variant store]
+// With a variant, the web app is built with that repair first (variants.mjs); the reds of the case are then expected green.
 // Exit code: 0 every run as declared, 1 some run was not, 2 this script failed or ran out of time.
 /* global fetch, AbortSignal, setTimeout, clearTimeout */
 import { spawn } from "node:child_process";
@@ -8,6 +9,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { build, VARIANTS } from "./variants.mjs";
 
 const LIMIT_MS = 52_000;
 const FOLDER = resolve("docs/experiments/exit-e2e-flaky");
@@ -30,9 +32,9 @@ async function freePort() {
   return port;
 }
 
-function start(args, env) {
+function start(args, env, cwd) {
   // Its own process group, so its workers and browsers end with it.
-  const child = spawn(process.execPath, args, { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, args, { env, cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   children.add(child);
   child.output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (child.output += chunk));
@@ -116,7 +118,16 @@ function verdicts(report) {
             errors.some((text) => text.includes(wanted.description)) &&
             !errors.some((text) => text.includes("STEP TIMEOUT"))
           : wanted?.type === "expect-green" && result?.status === "passed";
-        all.push({ title: spec.title, red, asDeclared, status: result?.status ?? "not run", error: errors[0] });
+        const measured = run.annotations.flatMap((note) => (note.type === "measured" ? [note.description] : []));
+        all.push({
+          title: spec.title,
+          red,
+          asDeclared,
+          measured,
+          status: result?.status ?? "not run",
+          error: errors[0],
+          stack: errors.join("\n"),
+        });
       }
     }
   };
@@ -131,6 +142,8 @@ function print(all) {
     console.log(
       `${good === runs.length ? "as declared" : "NOT AS DECLARED"}  ${label} ${good}/${runs.length}  ${title}`,
     );
+    for (const line of runs[0].measured) console.log(`    ${line}`);
+    if (process.env.EXIT_FLAKY_VERBOSE) for (const run of runs) if (run.error) console.log(run.stack);
     const sample = runs.find((run) => !run.asDeclared) ?? runs.find((run) => run.red);
     if (sample?.error) console.log(`    ${sample.status}: ${sample.error.split("\n").slice(0, 3).join(" | ")}`);
   }
@@ -144,10 +157,14 @@ async function main(temp) {
   const browser = option("browser", "chromium");
   if (!["chromium", "firefox", "webkit"].includes(browser))
     throw new Error("--browser takes chromium, firefox or webkit");
+  const variant = option("variant", "");
+  if (variant && !VARIANTS.includes(variant)) throw new Error(`--variant takes one of ${VARIANTS.join(", ")}`);
+  current = `building ${variant}`;
+  const served = variant ? await build(variant, temp) : process.cwd();
   current = "starting the server";
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const server = start([resolve("tests/e2e/server.mjs")], serverEnv(temp, port));
+  const server = start([resolve("tests/e2e/server.mjs")], serverEnv(temp, port), served);
   await healthy(baseUrl, server);
   current = `running ${name} ${repeat} times`;
   const reportPath = join(temp, "report.json");
@@ -164,6 +181,7 @@ async function main(temp) {
       EXIT_FLAKY_BASE_URL: baseUrl,
       EXIT_FLAKY_TEMP: temp,
       EXIT_FLAKY_BROWSER: browser,
+      EXIT_FLAKY_VARIANT: variant || "head",
       PLAYWRIGHT_JSON_OUTPUT_FILE: reportPath,
     },
   );

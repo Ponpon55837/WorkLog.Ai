@@ -8,6 +8,10 @@ import process from "node:process";
 export const RED = (message) => ({ annotation: { type: "expect-red", description: message } });
 export const GREEN = { annotation: { type: "expect-green" } };
 
+/** The repair the served app was built with, or `head`; the function below gives the verdict of a red test once one is applied. */
+export const variant = process.env.EXIT_FLAKY_VARIANT ?? "head";
+export const redUntilRepaired = (message) => (variant === "head" ? RED(message) : GREEN);
+
 /** A promise with its resolver, and a limit that names the step it was waiting for. */
 export function gate(step, limitMs = 8_000) {
   const { promise, resolve } = Promise.withResolvers();
