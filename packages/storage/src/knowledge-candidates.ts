@@ -617,7 +617,9 @@ export class KnowledgeCandidateService {
       const duplicate = current.status === "cancelled";
       if (!duplicate) {
         this.db
-          .prepare("UPDATE knowledge_candidate_requests SET status = 'cancelled', completed_at = ? WHERE id = ?")
+          .prepare(
+            "UPDATE knowledge_candidate_requests SET status = 'cancelled', completed_at = ?, failure_reason = NULL WHERE id = ?",
+          )
           .run(nowIso(), requestId);
       }
       return {

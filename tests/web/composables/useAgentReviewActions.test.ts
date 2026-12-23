@@ -83,10 +83,17 @@ describe("useAgentReviewActions overturn", () => {
     expect(showToast).toHaveBeenCalledWith(t("knowledge.overturnNotAgentReviewed"), "danger");
   });
 
-  it("sends nothing for a verdict listed without its request", async () => {
+  it("reverses a verdict listed without its request, naming none", async () => {
     harness = createStoreHarness(() => ({}));
     const { overturn } = useAgentReviewActions();
-    await overturn("decision", "d1", "/work/orchard", { requestId: undefined });
+    await overturnConfirmed(overturn("decision", "d1", "/work/orchard", { requestId: undefined }));
+    expect(overturnCalls().map(({ body }) => body)).toEqual([{ projectRoot: "/work/orchard" }]);
+  });
+
+  it("sends nothing for an item whose project is not known", async () => {
+    harness = createStoreHarness(() => ({}));
+    const { overturn } = useAgentReviewActions();
+    await overturn("decision", "d1", undefined, { requestId: "r1" });
     expect(overturnCalls()).toEqual([]);
     expect(showToast).toHaveBeenCalledWith(t("knowledge.couldNotFindTheTracked"), "danger");
   });

@@ -191,6 +191,15 @@ describe("Knowledge candidates", () => {
       outcome: "knowledge_candidate_context",
       request: { status: "processing" },
     });
+    vi.setSystemTime(Date.UTC(2030, 0, 1, 2));
+    const listed = store.listKnowledgeCandidates({ projectRoot: root });
+    const timedOut = listed.outcome === "knowledge_candidates" ? listed.openRequests?.[0] : undefined;
+    expect(timedOut).toMatchObject({ status: "failed" });
+    const cancelled = store.cancelKnowledgeCandidateRequest(timedOut!.id);
+    expect(cancelled).toMatchObject({ request: { status: "cancelled" } });
+    expect(cancelled.outcome === "knowledge_candidate_request_cancelled" && cancelled.request).not.toHaveProperty(
+      "failureReason",
+    );
 
     store.updateProject(projectId, { status: "paused" });
     expect(store.requestKnowledgeCandidates(root)).toMatchObject({ outcome: "skipped" });

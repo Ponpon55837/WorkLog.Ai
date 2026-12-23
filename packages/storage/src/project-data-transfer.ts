@@ -247,7 +247,7 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   sessions: ["completed_at"],
   knowledge_page_versions: ["created_at"],
   // `reviewed_by` and the two verdict times say whether two copies hold one verdict, and so keep its citation.
-  session_decisions: ["retired_at", "reviewed_at", "reviewed_by"],
+  session_decisions: ["origin", "retired_at", "reviewed_at", "reviewed_by"],
   knowledge_candidates: ["decided_at", "reviewed_by"],
   outstanding_items: ["retired_at"],
   knowledge_feedback: ["reversed_at"],
