@@ -213,6 +213,39 @@
       "report_synthesis, an old file whose review was still awaited, unknown here"
     ]
   },
+  "product-references": {
+    "red": [
+      "decision answered while the request is open [bundle]: the verdict arrives, the reference empty",
+      "decision answered while the request is open [bundle]: the request, its submissions and its items stay behind",
+      "decision answered while the request is open [bundle]: once completed the reference arrives and both rows are equal",
+      "decision answered while the request is open [stream]: the verdict arrives, the reference empty",
+      "decision answered while the request is open [stream]: the request, its submissions and its items stay behind",
+      "decision answered while the request is open [stream]: once completed the reference arrives and both rows are equal",
+      "candidate answered while the request is open [bundle]: the verdict arrives, the reference empty",
+      "candidate answered while the request is open [bundle]: the request, its submissions and its items stay behind",
+      "candidate answered while the request is open [bundle]: the way back is no conflict",
+      "candidate answered while the request is open [bundle]: once completed the reference arrives and both rows are equal",
+      "candidate answered while the request is open [bundle]: completed, it is no conflict",
+      "candidate answered while the request is open [stream]: the verdict arrives, the reference empty",
+      "candidate answered while the request is open [stream]: the request, its submissions and its items stay behind",
+      "candidate answered while the request is open [stream]: the way back is no conflict",
+      "candidate answered while the request is open [stream]: once completed the reference arrives and both rows are equal",
+      "candidate answered while the request is open [stream]: completed, it is no conflict",
+      "decision of an equal verdict in a newer row [bundle]: the reference here stays",
+      "decision of an equal verdict in a newer row [bundle]: once completed both rows are equal",
+      "decision of an equal verdict in a newer row [stream]: the reference here stays",
+      "decision of an equal verdict in a newer row [stream]: once completed both rows are equal",
+      "cleanup verdict taken while the request is open [bundle]: the request, its rows and the event stay behind",
+      "cleanup verdict taken while the request is open [stream]: the request, its rows and the event stay behind",
+      "candidate request completed, then open again [bundle]: it arrives completed, at the time of its last child and with their number",
+      "candidate request completed, then open again [stream]: it arrives completed, at the time of its last child and with their number"
+    ],
+    "uncovered": [
+      "candidate rows and their request [bundle]: merge brings no child to a request still open here",
+      "candidate rows and their request [stream]: merge brings no child to a request still open here",
+      "the preview counts the requests left behind"
+    ]
+  },
   "product-sequences agent_review": {
     "red": [
       "closed-stays-closed",
