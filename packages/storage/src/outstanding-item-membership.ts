@@ -102,9 +102,10 @@ export function rewrittenItems(
     const list = parseJson<Record<string, unknown> | null>(json, null)?.[section];
     return Array.isArray(list) ? list : [];
   };
-  const rewritten = stored(after);
+  const original = stored(before);
+  const rewritten = after === before ? original : stored(after);
   const pairs = { before: [] as string[], after: [] as string[], at: [] as number[] };
-  stored(before).forEach((item, index) => {
+  original.forEach((item, index) => {
     const [text] = listItems([item]);
     if (text === undefined) return;
     const next = rewritten[index];
