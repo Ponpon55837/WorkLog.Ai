@@ -23,8 +23,14 @@ const sourcesLive = (facts) => {
 const MUTANTS = [
   { name: "(control) no change", rules: {} },
   {
-    name: "(control) a save with a credential passes the ones its content makes matter",
+    name: "a save with a credential passes the ones its content makes matter",
     rules: { silent: ({ credential, known }) => (credential ? known : []) },
+    red: "K1 fresh hides nothing",
+  },
+  {
+    name: "a Web edit takes a source no read reached as checked",
+    rules: { unseen: () => [] },
+    red: "80 citations nobody was shown are dropped by a Web edit: each of the 80 is offered once",
   },
   {
     name: "a save without a credential passes them too",
@@ -52,7 +58,7 @@ const MUTANTS = [
       web: (edit) => RULES.web(edit).filter((label) => !edit.cited.has(label)),
       withdraws: ({ cited, returned }) => all(cited, returned),
     },
-    red: "80 citations nobody was shown are dropped by a Web edit: none of the 80 is offered",
+    red: "80 Sessions already read are cited and dropped by Web edits: each of the 80 is offered once",
   },
   {
     name: "a Web edit says it read what it checked",

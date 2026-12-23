@@ -68,10 +68,7 @@ export const CASES = [
     steps: [...firstVersion, burst("d", 80), web(quarters), web(cited)],
     about: [K1, CLAIMS, ENDS, REPEATS],
     also: {
-      "none of the 80 is offered": (run) => {
-        const offered = dropped.filter((label) => timesOffered(run, "a").has(label));
-        return offered.length === 0 || { offered: offered.length };
-      },
+      "each of the 80 is offered once": eachOnce(dropped),
       "the page does not say they were read": (run) =>
         run.statusOf("a").claimed === undefined || { claimed: run.statusOf("a").claimed },
     },

@@ -9,7 +9,6 @@ import {
   filesKey,
   leaksOf,
   matters,
-  newlyMattering,
   relevanceOf,
   sourceFiles,
 } from "./truth.mjs";
@@ -118,8 +117,8 @@ export function generate({ seed, steps }) {
  * What one machine's page owes its readers.
  *   given    listed on this page, on either machine
  *   books    content -> what accounts for a Session under that content: `listed` to a reader, `checked` by the person who
- *            made a Web edit, `limited` by the decided limit of a save with a credential: it was unrelated
- *            when that credential was read, and that save's own content made it matter
+ *            made a Web edit, `written` into the page by a save with a credential: who writes a source in knows it, until
+ *            its files change
  *   unread   older than the first read; `firm` when that read is known
  *   adopted  what was unread when the content came with a file, and that file's citations and sources; once these are
  *            others here, each of the unread may be listed once (`reopened`)
@@ -135,7 +134,7 @@ const newLedger = () => ({
   changed: new Set(),
 });
 const bookOf = ({ books }, content) => {
-  if (!books.has(content)) books.set(content, { listed: new Set(), checked: new Set(), limited: new Set() });
+  if (!books.has(content)) books.set(content, { listed: new Set(), checked: new Set(), written: new Set() });
   return books.get(content);
 };
 const addAll = (set, labels) => labels.forEach((label) => set.add(label));
@@ -264,6 +263,7 @@ class Run {
       if (!was || filesKey(was) === filesKey(session)) continue;
       // Other files make it a new arrival here.
       ledger.unread.delete(label);
+      for (const book of ledger.books.values()) book.written.delete(label);
       if (cited.has(label)) ledger.changed.add(label);
     }
     // An edit made here keeps what accounted for the old content; an import settles it itself.
@@ -295,25 +295,16 @@ class Run {
   #checked({ facts, ledger }, before) {
     const book = bookOf(ledger, contentOf(facts.page));
     book.checked = checkedByEdit(before.facts, before.status, facts, ledger.changed);
-    book.limited = new Set();
     for (const label of citedBy(before.facts.page)) if (ledger.changed.has(label)) book.listed.delete(label);
   }
 
   #credited(step, machine, before, result) {
     const credential = this.#credentials.get(`${step.on}/${step.agent}`);
     if (!credential || !["token", "full", "part"].includes(step.how)) return;
-    if (this.#stale(step, machine, before, result, credential) || result.refused || !before.status.version) return;
-    // The page is judged against its sources as they are from here on.
-    const { facts, ledger, status } = machine;
-    const { limited } = bookOf(ledger, contentOf(facts.page));
-    const relevance = relevanceOf(facts);
-    if (status.late.length === 0) {
-      for (const label of limited) if (!matters(relevance.get(label))) limited.delete(label);
-    }
-    if (contentOf(before.facts.page) !== contentOf(facts.page)) {
-      const known = (label) => credential.files.get(label) === filesKey(before.facts.sessions.get(label));
-      addAll(limited, [...newlyMattering(before.facts, before.status, facts)].filter(known));
-    }
+    if (this.#stale(step, machine, before, result, credential) || result.refused || step.op !== "save") return;
+    const { facts, ledger } = machine;
+    const unchanged = (label) => credential.files.get(label) === filesKey(facts.sessions.get(label));
+    addAll(bookOf(ledger, contentOf(facts.page)).written, [...citedBy(facts.page)].filter(unchanged));
   }
 
   /** Whether somebody else moved what the credential rests on since its read; if so, K4. */
@@ -432,8 +423,8 @@ class Run {
 
   #judge({ facts, status, ledger }) {
     if (!status.version || !facts.page || !status.fresh) return;
-    const { listed, checked, limited } = bookOf(ledger, contentOf(facts.page));
-    const accounted = { ...ledger, evidence: new Set([...listed, ...checked, ...limited]), own: this.own };
+    const { listed, checked, written } = bookOf(ledger, contentOf(facts.page));
+    const accounted = { ...ledger, evidence: new Set([...listed, ...checked, ...written]), own: this.own };
     for (const { property, ...leak } of leaksOf(facts, accounted)) this.found(property, leak);
   }
 

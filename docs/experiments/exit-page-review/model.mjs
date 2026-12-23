@@ -26,6 +26,8 @@ export const RULES = {
   dates: (ours, theirs) => Math.max(ours, theirs),
   /** What a save passes in silence, of what its content made matter (`returned`, `known` to its read) and what waits. */
   silent: () => [],
+  /** Of the sources a Web edit starts to cite, the ones that stay unchecked: no read of the whole page reached them. */
+  unseen: (labels) => labels,
   /** What a Web edit records, and which Session it says was read. */
   web: ({ shown, cited, changed, waiting, returned }) =>
     shown.filter((label) => (cited.has(label) ? !changed.has(label) : !waiting.has(label) && !returned.has(label))),
@@ -129,12 +131,18 @@ export class ModelMachine {
     const unreadHistory = this.rules.unreadHistory(shown, listed);
     this.page.evidence = union(this.page.evidence, this.rules.onRead(listed));
     const files = new Map([...this.sessions].map(([label, session]) => [label, filesKey(session)]));
-    const token = { version: this.page.version, basis: this.#basis(), listed, late, files };
+    const token = { version: this.page.version, basis: this.#basis(), listed, late, files, upTo: this.#newest() };
     return { full, listed, token, counts: this.page.version === 0 ? { unreadHistory } : counts };
   }
 
-  #record({ listed, late }) {
+  /** The latest time anything here was received. */
+  #newest() {
+    return Math.max(0, ...[...this.sessions.values()].map((session) => session.rev));
+  }
+
+  #record({ listed, late, upTo }) {
     const { page } = this;
+    page.knownAt = Math.max(page.knownAt ?? 0, upTo);
     const cut = late.length > LIMIT;
     const recorded = [...this.rules.records(listed, page, this, { cut, late })];
     page.evidence = union(page.evidence, recorded);
@@ -174,6 +182,7 @@ export class ModelMachine {
       const first = this.rules.firstRead(token);
       page.evidence = new Set(first.evidence);
       page.unread = new Set(first.unread);
+      page.knownAt = token.upTo;
       this.#reach(token.listed);
     } else if (current) this.#record(token);
     this.#write(upsert ? merged(page.sections, sections) : sections, now);
@@ -191,11 +200,15 @@ export class ModelMachine {
     const cited = citedBy(page);
     const before = this.#standing();
     this.#write(sections, now);
+    const unseen = [...citedBy(page)].filter(
+      (label) => !cited.has(label) && !page.evidence.has(label) && this.sessions.get(label)?.rev > page.knownAt,
+    );
     const returned = this.#returned(before);
     const shown = this.#shown().map((row) => row.label);
     const checked = this.rules.web({ shown, cited, changed: page.changed, waiting: before.waiting, returned });
     const withdrawn = new Set(this.rules.withdraws({ cited, changed: page.changed, returned }));
     page.evidence = union(without(page.evidence, withdrawn), checked);
+    page.changed = union(page.changed, this.rules.unseen(unseen));
     page.position = { at: now, label: "\uffff" };
     page.claimed = this.rules.webClaims(shown);
     return {};
@@ -216,6 +229,7 @@ export class ModelMachine {
   }
 
   #write(sections, now) {
+    this.page.knownAt ??= this.#newest();
     Object.assign(this.page, { sections, version: this.page.version + 1, at: now, requested: false });
   }
 
