@@ -53,8 +53,6 @@ export const subsetOf = (...values: readonly string[]): Leaf => ({
  * come from data it includes `UNKNOWN_CODE`. `groupBy` makes the value.
  *
  *   2 + Σ over codes c of (|c| + 5) + (k − 1) + max · (b(element) + 1)
- *
- * @internal test-only
  */
 export const groupsOf = (codes: readonly string[], element: Leaf | Shape, max: number): Leaf => ({
   width:
@@ -72,8 +70,6 @@ export function codeOf(leaf: Leaf, value: string): string {
 
 /**
  * The value of a `groupsOf` leaf: each element under its code, in the order given; undefined when there is none. O(n).
- *
- * @internal test-only
  */
 export function groupBy<Element extends string | number>(
   leaf: Leaf,
@@ -108,9 +104,12 @@ export const count = (value: unknown): number => Math.min(Math.max(0, Math.trunc
 /** The characters of JSON text a display text (a project's name or folder, a title) takes at most, without its quotes. */
 const DISPLAY_TEXT_WIDTH = 200;
 
+/** The leaf `displayText` fills. */
+export const DISPLAY_TEXT: Leaf = { width: DISPLAY_TEXT_WIDTH + 2 };
+
 /** A text shown only for a person to recognise something by: whole when it fits, else cut and marked by the caller. */
 export function displayText(value: string): { text: string; truncated: boolean } {
-  return clipToJsonWidth(value, DISPLAY_TEXT_WIDTH + 2);
+  return clipToJsonWidth(value, DISPLAY_TEXT.width);
 }
 
 /** An answer under construction: every leaf goes through its shape. */

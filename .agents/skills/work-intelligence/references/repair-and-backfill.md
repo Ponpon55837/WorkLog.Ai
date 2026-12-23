@@ -11,7 +11,7 @@ Never create a replacement Session just to fix its text or metadata.
 - For `workSummary`, use `patch` when changing only confirmed sections and preserve every omitted section. Use `replace` only when supplying all five arrays. An explicit `[]` clears that section. Use a distinct idempotency key for this operation.
 - Preserve the Session ID, original finalize key, events, raw handoff snapshot, changed files and provenance, verification, Git metadata, evidence, and Knowledge unless the specific update contract says otherwise.
 - Evidence is not a substitute for correcting the main summary or structured workSummary.
-- Update results are receipts like finalize's: the Session id, times, verification status, and changed-file count, plus only what the server changed (stored text or changed files that differ from what you sent, redaction counts, `timestampWarnings`). Read the Session again only when you need its full stored text.
+- Update results are receipts like finalize's: ids, times, counts and codes. `masked` (`true`, or 0-based places by section) and `session.changedFilesDiffer` mean the stored value is not what you sent; `knowledgeWarnings` gives places in your id lists. Read stored text and files with `work_get_session`.
 
 ## Records saved at task start
 

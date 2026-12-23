@@ -161,8 +161,6 @@ const MAX_FIELDS = 10;
 /**
  * `<private>` tags a write stored as text: the fields that hold them and how many. `fieldsOmitted` counts names that
  * are no field path.
- *
- * @internal test-only
  */
 export const PRIVATE_TAGS = {
   fields: { width: 2 + MAX_FIELDS * FIELD_PATH.width + (MAX_FIELDS - 1) } as Leaf,
@@ -171,7 +169,6 @@ export const PRIVATE_TAGS = {
   stray: COUNT,
 } as const satisfies Shape;
 
-/** @internal test-only */
 export function putPrivateTags(
   receipt: Holding<{ readonly privateTagWarnings: typeof PRIVATE_TAGS }>,
   tags: { fields?: readonly string[]; unclosed?: number; stray?: number } | undefined,
@@ -200,7 +197,8 @@ export const SKIPPED = {
   outcome: oneOf("skipped"),
   projectStatus: oneOf("tracked", "paused", "ignored", "unregistered"),
   matchingProjects: COUNT,
-  cause: oneOf(...REFUSAL_CAUSES),
+  // `session_voided`: the project is recorded, but a voided Session takes no text until it is restored.
+  cause: oneOf(...REFUSAL_CAUSES, "session_voided"),
   server: SERVER,
 } as const satisfies Shape;
 

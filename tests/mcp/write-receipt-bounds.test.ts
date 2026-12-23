@@ -23,18 +23,6 @@ const MEASURED_ELSEWHERE: Readonly<Record<string, string>> = {
  * a row that now fits fails, and so does an operation over the limit without a row.
  */
 const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {
-  work_update_session_metadata: {
-    measured: 484_490,
-    reason: "echoes the merged changedFiles and lists every unknown Knowledge id",
-  },
-  work_update_session_summary: {
-    measured: 120_013,
-    reason: "echoes the stored summary when redaction changed it",
-  },
-  work_update_session_work_summary: {
-    measured: 395_205,
-    reason: "echoes every section redaction changed",
-  },
   work_resolve_outstanding_items: {
     measured: 1_442_422,
     reason: "repeats the sent ids and lists each unknown one again with its reason",
