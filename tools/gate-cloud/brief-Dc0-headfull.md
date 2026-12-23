@@ -1,4 +1,4 @@
-# 雲端驗收（A5r3-headfull）：用同一支腳本逐一驗收提交
+# 雲端驗收（Dc0-headfull）：用同一支腳本逐一驗收提交
 
 輪次：雲端驗收與複跑 第 1 輪｜產品改動：無
 
@@ -20,10 +20,10 @@ f77c820ddc011093ce5b3892038473a028e977c705e6162f162ed3e35bc194bd  tools/gate-clo
 - 用新的 worktree `$HOME/w-gate`（detached）做驗收。每個提交先 checkout 並用這個 Node `pnpm install --frozen-lockfile`（lockfile 沒變就很快），worktree 必須乾淨。
 
 ## 要驗收的提交（照順序）
-- `4be5f7ee9fe8d0aeabae2306a5cbbe5eb021aa9e`
+- `a32ce904b8f6ae713ba9b0f89b6b99eecbb9e7a6`
 
 - 另外下載 Node 24.24.0 linux-x64（同樣核對），解到 `$HOME/node-v24.24.0-linux-x64`。確認 Electron 執行檔已由 `pnpm install` 下載（缺了就跑 electron 自己的安裝腳本），版本照 lockfile。
-- 這個提交的單筆驗收由另一個工作階段跑，這裡**只跑完整套件**：`cd $HOME/w-gate && REPO=$PWD BR=HEAD NODE_DIR=$HOME/node-v26.15.1-linux-x64 N24=$HOME/node-v24.24.0-linux-x64 bash $HOME/gates/run.sh 4be5f7ee9fe8d0aeabae2306a5cbbe5eb021aa9e --head-full`。50 分鐘以上，在背景跑並等它結束。
+- 這個提交的單筆驗收由另一個工作階段跑，這裡**只跑完整套件**：`cd $HOME/w-gate && REPO=$PWD BR=HEAD NODE_DIR=$HOME/node-v26.15.1-linux-x64 N24=$HOME/node-v24.24.0-linux-x64 bash $HOME/gates/run.sh a32ce904b8f6ae713ba9b0f89b6b99eecbb9e7a6 --head-full`。50 分鐘以上，在背景跑並等它結束。
 
 ## 固定規則
 - 你在獨立的雲端機器，讀不到主會話的本機檔案；需要的都在本檔。
@@ -32,7 +32,7 @@ f77c820ddc011093ce5b3892038473a028e977c705e6162f162ed3e35bc194bd  tools/gate-clo
 - 只用合成資料；外部請求不含專案名稱或使用者資訊。用繁體中文回報，做完就結束。
 
 ## 完成條件
-標題「# 雲端驗收結果 A5r3-headfull」，內含：
+標題「# 雲端驗收結果 Dc0-headfull」，內含：
 1. `node --version`、`nproc`、三支腳本的 SHA-256。
 2. `$HOME/gates/ledger.jsonl` 的全部內容，原樣放進一個程式碼區塊。
 3. 各步驟的 rc；各測試步驟的 Test Files／Tests 兩行。
