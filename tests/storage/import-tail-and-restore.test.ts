@@ -239,7 +239,8 @@ describe("the planner's columns", () => {
     const b = machine(a.projectId);
     load(b, a, path);
     const later = finalize(b);
-    const cursor = "UPDATE knowledge_pages SET checked_through_session_id = ?";
+    const cursor = `UPDATE knowledge_pages SET (checked_through_session_id, covered_through_session_id,
+      covered_through_completed_at) = (SELECT id, id, completed_at FROM sessions WHERE id = ?)`;
     a.db.prepare(cursor).run(earlier);
     b.db.prepare(cursor).run(later);
 

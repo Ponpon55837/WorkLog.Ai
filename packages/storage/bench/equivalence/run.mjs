@@ -217,12 +217,35 @@ const seedOf = (tier) => 0x5eed + TIERS.indexOf(tier);
  */
 async function generateSynthetic(tier, directory, baseRoot) {
   seedRandomUuids(seedOf(tier));
-  if (tier === "W") {
-    const { generateWindowDatabase } = await import("../lib/synthetic-window.mjs");
-    return generateWindowDatabase({ directory, repositoryRoot: baseRoot });
+  const generate =
+    tier === "W"
+      ? (await import("../lib/synthetic-window.mjs")).generateWindowDatabase
+      : (await import("../lib/synthetic-scale.mjs")).generateScaleDatabase;
+  const generated = await generate({ tier, directory, repositoryRoot: baseRoot });
+  pagesWrittenFromARead(generated.databasePath);
+  return generated;
+}
+
+/**
+ * The generators save each page without a read, so nothing shows that its own sources were read, and this build names
+ * such sources where the base does not (tests/storage/knowledge-page-unread-citation.test.ts). The comparison is over
+ * pages written from a read of what they cite; every other Session received since stays unread. The data revision is put
+ * back, so no other case answers with another one.
+ */
+function pagesWrittenFromARead(databasePath) {
+  const database = new DatabaseSync(databasePath);
+  try {
+    database.exec(
+      `CREATE TEMP TABLE revision AS SELECT data_revision AS value FROM change_revisions WHERE singleton = 1;
+       UPDATE knowledge_pages SET reviewed_through_revision = MAX(reviewed_through_revision, COALESCE((
+         SELECT MAX(s.receipt_revision)
+         FROM json_each(knowledge_pages.sections_json) section, json_each(section.value, '$.sourceSessionIds') source
+         JOIN sessions s ON s.id = source.value), 0));
+       UPDATE change_revisions SET data_revision = (SELECT value FROM temp.revision) WHERE singleton = 1`,
+    );
+  } finally {
+    database.close();
   }
-  const { generateScaleDatabase } = await import("../lib/synthetic-scale.mjs");
-  return generateScaleDatabase({ tier, directory, repositoryRoot: baseRoot });
 }
 
 /**

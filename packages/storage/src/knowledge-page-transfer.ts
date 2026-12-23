@@ -96,38 +96,28 @@ export function advancedPosition(after: OrderedWorld, position: PagePoint, vouch
   return last ? { completedAt: last.completedAt, id: last.id } : position;
 }
 
-/**
- * Formula 2: the reviewed revision after formula 1, along the arrivals at or before the new position. `unread` are the
- * cited ones it passes that the file does not vouch for.
- */
+/** Formula 2: the reviewed revision after formula 1, along the uncited arrivals at or before the new position. */
 export function advancedRevision(
   after: OrderedWorld,
   basis: ReviewBasis,
   position: PagePoint,
   revision: number,
   vouched: Vouched,
-): { revision: number; unread: string[] } {
+): number {
   const cited = new Set(basis.cited);
   const passed: number[] = [];
-  const unread: ProgressSession[] = [];
   let stop = Number.NaN;
   for (let index = runEnd(after.byArrival, (s) => s.revision <= revision); index < after.byArrival.length; index += 1) {
     const session = after.byArrival[index]!;
-    if (!atOrBefore(session, position)) continue;
-    const known = vouched(session);
-    if (cited.has(session.id)) {
-      if (!known) unread.push(session);
-      continue;
-    }
-    if (!known) {
+    if (!atOrBefore(session, position) || cited.has(session.id)) continue;
+    if (!vouched(session)) {
       stop = session.revision;
       break;
     }
     passed.push(session.revision);
   }
   // A revision shared with the Session that stopped the run is not covered.
-  const reached = passed.reduce((r, e) => (e >= stop ? r : Math.max(r, e)), revision);
-  return { revision: reached, unread: unread.filter((s) => s.revision <= reached).map((s) => s.id) };
+  return passed.reduce((r, e) => (e >= stop ? r : Math.max(r, e)), revision);
 }
 
 export interface AdoptedProgress {
@@ -135,8 +125,6 @@ export interface AdoptedProgress {
   revision: number;
   /** The passed Sessions no one vouched for and nothing cites. */
   unlisted: string[];
-  /** The passed ones no one vouched for that the page cites. */
-  unread: string[];
 }
 
 /** Formula 3: the progress of a page whose content came from the file, from the start of this machine's Sessions. */
@@ -150,7 +138,6 @@ export function adoptedProgress(
   const candidate = candidateUnder(basis);
   const cited = new Set(basis.cited);
   const unlisted: string[] = [];
-  const unread: string[] = [];
   let count = 0;
   let reached = revision;
   let stopped = false;
@@ -163,9 +150,9 @@ export function adoptedProgress(
       break;
     }
     reached = Math.max(reached, session.revision);
-    if (!known) (cited.has(session.id) ? unread : unlisted).push(session.id);
+    if (!known && !cited.has(session.id)) unlisted.push(session.id);
   }
   const last = after.byKey[count - 1];
   const position = !stopped ? through : last ? { completedAt: last.completedAt, id: last.id } : { completedAt: "" };
-  return { position, revision: reached, unlisted, unread };
+  return { position, revision: reached, unlisted };
 }

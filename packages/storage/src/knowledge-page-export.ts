@@ -56,11 +56,13 @@ function firstPending(db: DatabaseSync, page: ProgressColumns, now: ReviewBasis,
     before && mayReturn(now, before)
       ? returnedAmong(readReadableSessions(db, page.project_id), now, before, position, page.reviewed_through_revision)
       : [];
+  const cited = new Set(now.cited);
   const unread = readUnreadCitations(
     db,
     { projectId: page.project_id, reviewedRevision: page.reviewed_through_revision, stored: before },
     now.cited,
-  ).filter((session) => atOrBefore(session, position));
+    // One no section cites is among the arrivals or the returned ones while the page can want it.
+  ).filter(({ id, visible, ...key }) => visible && cited.has(id) && atOrBefore({ id, ...key }, position));
   return [...(arrival ? [arrival] : []), ...returned, ...unread].sort(byKey)[0];
 }
 
