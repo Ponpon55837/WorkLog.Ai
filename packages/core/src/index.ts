@@ -4946,6 +4946,10 @@ export interface ProjectDataImportResult extends Omit<ProjectDataImportPreview, 
   changed: boolean;
   redactions?: RedactionSummary;
   backupFileName?: string;
+  /** This machine's records a page's new content shares no file or link with, passed without being listed. */
+  knowledgePagesConfirmedUnrelated?: number;
+  /** The same, where a cited source has no file list, so whether they relate is not established. */
+  knowledgePagesPartialEvidence?: number;
 }
 
 export type FolderPickResult =

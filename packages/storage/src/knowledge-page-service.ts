@@ -54,20 +54,23 @@ import { readPreviousVersionId, readVersionSummaries } from "./knowledge-page-ve
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
 import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./session-record-codecs.js";
-import { changedFilesConfirmedSql } from "./changed-files-confirmation.js";
 import { parseQueryWords, tokenize } from "./search-text.js";
 import {
+  arrivalFilter,
   basisDigest,
-  candidateUnder,
   mayReturn,
+  NOT_IN_PROGRESS,
   pageBasis,
   parseBasis,
   readLinkedSessions,
   readPageBasis,
+  readReadableSessions,
+  returnedAmong,
   serializeBasis,
   sessionFiles,
   type PageBasis,
   type PageEvidence,
+  type ProgressSession,
   type ReviewBasis,
   type SessionFileColumns,
 } from "./knowledge-page-progress.js";
@@ -283,9 +286,6 @@ type VersionRow = {
   created_at: string;
 };
 
-/** The light columns the returned test reads of a project's Sessions. */
-type ReturnCandidateRow = SessionFileColumns & { completed_at: string; receipt_revision: number };
-
 type CitedSessionRow = SessionFileColumns & {
   id: string;
   project_id: string;
@@ -336,7 +336,6 @@ const COVERAGE_NOT_ADVANCED_HINT =
   "Coverage did not advance: the new Sessions still count. Mark the page checked, or pass checkedThroughSessionId with the save.";
 const CURSOR_NOT_ADVANCED_WARNING =
   "The review cursor was not advanced: checkedThroughSessionId is no longer a valid cursor. Mark the page checked with a current Session if needed.";
-const NOT_IN_PROGRESS = "COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress'";
 /**
  * One project's live Sessions, read through the index that holds them in completion order. A date bound also fits the
  * project's completion index, and with statistics that called `sessions` small the planner scanned the table and
@@ -1750,7 +1749,7 @@ export class KnowledgePageService {
       }
     }
     const linked = readLinkedSessions(this.db, citedIds);
-    const sessionsByProject = new Map<string, ReturnCandidateRow[]>();
+    const sessionsByProject = new Map<string, ProgressSession[]>();
     return rows.map((row) => {
       const completions = completionsByProject.get(row.project_id) ?? [];
       const checked = row.checked_through_session_id ? checkedSessions.get(row.checked_through_session_id) : undefined;
@@ -3119,51 +3118,9 @@ export class KnowledgePageService {
     };
   }
 
-  /**
-   * The arrivals the page has not reviewed that can matter to it (`candidateUnder` its basis now, as SQL): revision
-   * above the reviewed one, key at or before the position, not cited.
-   */
-  private arrivalFilter(row: PageRow, after: CoveragePoint, readRevision: number, now: PageBasis) {
-    const range = `s.project_id = ? AND s.receipt_revision > 0 AND s.receipt_revision > ? AND s.receipt_revision <= ?
-           AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}
-           AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?)
-           AND s.id NOT IN (SELECT value FROM json_each(?))`;
-    const citedJson = idListJson(now.basis.cited);
-    const rangeValues = [
-      row.project_id,
-      row.reviewed_through_revision,
-      readRevision,
-      after.completedAt,
-      after.completedAt,
-      after.id ?? null,
-      after.id ?? null,
-      citedJson,
-    ];
-    if (now.basis.lack) return { range, rangeValues, related: undefined, relatedValues: [] };
-    // Each link side is a seek on the (session_id, related_session_id) key per cited Session, and the cited Sessions are
-    // an id list read first: an `OR` of two `IN` lists left the choice between the two link indexes, or a scan of the
-    // links, to the planner statistics (docs/architecture.md, "資料庫沒有規劃器統計").
-    const related = `(
-             EXISTS (
-               SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
-               WHERE l.session_id = s.id AND l.related_session_id = c.value AND ${LIVE_LINK_SQL("l")}
-             )
-             OR EXISTS (
-               SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
-               WHERE l.session_id = c.value AND l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")}
-             )
-             OR NOT (${changedFilesConfirmedSql("s.changed_files_json", "s.changed_files_confirmed")})
-             OR EXISTS (
-               SELECT 1 FROM json_each(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END) f
-               WHERE f.value IN (SELECT value FROM json_each(?))
-             )
-           )`;
-    return {
-      range,
-      rangeValues,
-      related,
-      relatedValues: [citedJson, citedJson, JSON.stringify(now.basis.files)],
-    };
+  private arrivalsOf(row: PageRow, after: CoveragePoint, readRevision: number, now: PageBasis) {
+    const page = { projectId: row.project_id, reviewedRevision: row.reviewed_through_revision };
+    return arrivalFilter(page, after, readRevision, now.basis);
   }
 
   /** `readRevision` comes before any Session is read, so a Session that arrives meanwhile is never counted as listed. */
@@ -3173,7 +3130,7 @@ export class KnowledgePageService {
     after: CoveragePoint,
     readRevision: number,
     now: PageBasis,
-    sessionsByProject?: Map<string, ReturnCandidateRow[]>,
+    sessionsByProject?: Map<string, ProgressSession[]>,
   ): LateSessions {
     const returned = this.contextRows(
       row.project_id,
@@ -3181,7 +3138,7 @@ export class KnowledgePageService {
     );
     const none: LateSessions = { returned, rows: [], coveredThrough: readRevision, cut: false };
     if (row.version === 0 || readRevision <= row.reviewed_through_revision) return none;
-    const { range, rangeValues, related, relatedValues } = this.arrivalFilter(row, after, readRevision, now);
+    const { range, rangeValues, related, relatedValues } = this.arrivalsOf(row, after, readRevision, now);
     const candidates = this.db
       .prepare(
         `SELECT s.id, s.title, s.completed_at, s.work_summary_json, s.receipt_revision
@@ -3207,7 +3164,7 @@ export class KnowledgePageService {
     if (now.basis.lack || !position || readRevision <= row.reviewed_through_revision) {
       return { count: 0, evidence: now.evidence };
     }
-    const { range, rangeValues, related, relatedValues } = this.arrivalFilter(row, position, readRevision, now);
+    const { range, rangeValues, related, relatedValues } = this.arrivalsOf(row, position, readRevision, now);
     const { count } = this.db
       .prepare(
         `SELECT COUNT(*) AS count FROM ${throughIndex("idx_sessions_project_receipt", "s")}
@@ -3225,33 +3182,18 @@ export class KnowledgePageService {
   private returnedSessions(
     row: PageRow,
     now: ReviewBasis,
-    sessionsByProject?: Map<string, ReturnCandidateRow[]>,
+    sessionsByProject?: Map<string, ProgressSession[]>,
   ): Array<{ id: string; completedAt: string }> {
     const before = parseBasis(row.review_basis_json);
     const position = sessionCoverage(row);
     if (row.version === 0 || !before || !position || !mayReturn(now, before)) return [];
     let sessions = sessionsByProject?.get(row.project_id);
     if (!sessions) {
-      sessions = this.db
-        .prepare(
-          `SELECT id, completed_at, receipt_revision, changed_files_json, changed_files_confirmed
-           FROM ${LIVE_SESSIONS_OF_PROJECT} WHERE ${READABLE_SESSIONS}`,
-        )
-        .all(row.project_id) as unknown as ReturnCandidateRow[];
+      sessions = readReadableSessions(this.db, row.project_id);
       sessionsByProject?.set(row.project_id, sessions);
     }
-    const isCandidate = candidateUnder(now);
-    const wasCandidate = candidateUnder(before);
-    return sessions
-      .filter((session) => {
-        const revision = session.receipt_revision;
-        if (revision > row.reviewed_through_revision) return false;
-        if (before.h !== undefined && revision <= before.h) return false;
-        if (!notAfter({ completedAt: session.completed_at, id: session.id }, position)) return false;
-        const files = sessionFiles(session);
-        return isCandidate(session.id, files) && !wasCandidate(session.id, files);
-      })
-      .map((session) => ({ id: session.id, completedAt: session.completed_at }))
+    return returnedAmong(sessions, now, before, position, row.reviewed_through_revision)
+      .map((session) => ({ id: session.id, completedAt: session.completedAt }))
       .sort(compareCursor);
   }
 

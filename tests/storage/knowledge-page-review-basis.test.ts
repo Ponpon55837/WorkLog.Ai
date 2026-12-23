@@ -602,6 +602,9 @@ describe("a Session whose own files change", () => {
       row.changed_files_confirmed = 1;
       row.updated_at = row.content_updated_at = new Date().toISOString();
     }
+    // Only the Session is changed here: an edited file would not have stopped the page before it, as an export does.
+    bundle.tables.knowledge_pages = [];
+    bundle.tables.knowledge_page_versions = [];
     env.store.importProjectData({ bundle, strategy: "newer-wins" });
   };
 

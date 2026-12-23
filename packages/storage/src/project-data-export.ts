@@ -11,6 +11,7 @@ import {
   type ProjectDataValue,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { exportedPageRow } from "./knowledge-page-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { sameReportGroupSql } from "./report-versions.js";
 import {
@@ -414,6 +415,11 @@ export function rowsByIds(
   return [...exportRows(db, byIds(table, column, ids, viaSessions))];
 }
 
+/** The rows of one table as a file carries them: a Knowledge page leaves with its position stopped (`exportedPageRow`). */
+export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
+  for (const row of exportRows(db, source)) yield source.table === "knowledge_pages" ? exportedPageRow(db, row) : row;
+}
+
 export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {
   db.exec("BEGIN");
   try {
@@ -442,9 +448,10 @@ export function readProjectDataRows(
       throw new ProjectDataTransferError("project_not_found", "找不到要匯出的專案。");
     }
     const sources = exportRowSources(db, scope);
-    return Object.fromEntries(
-      PROJECT_DATA_TABLES.map((table) => [table, [...exportRows(db, sources[table])]]),
-    ) as Record<ProjectDataTable, ProjectDataRow[]>;
+    return Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, [...fileRows(db, sources[table])]])) as Record<
+      ProjectDataTable,
+      ProjectDataRow[]
+    >;
   });
 }
 
