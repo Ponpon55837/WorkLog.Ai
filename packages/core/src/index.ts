@@ -2580,8 +2580,12 @@ export const TIMESTAMP_WARNING_CODES = ["completed_before_started", "started_aft
 export type TimestampWarningCode = (typeof TIMESTAMP_WARNING_CODES)[number];
 
 /** Why a Knowledge id was not recorded as sent; the code says which of the two lists holds it (`in_both_lists`: applied). */
-export const KNOWLEDGE_WARNING_CODES = ["applied_not_found", "contradicted_not_found", "in_both_lists"] as const;
-export type KnowledgeWarningCode = (typeof KNOWLEDGE_WARNING_CODES)[number];
+export const KNOWLEDGE_FEEDBACK_WARNING_CODES = [
+  "applied_not_found",
+  "contradicted_not_found",
+  "in_both_lists",
+] as const;
+export type KnowledgeFeedbackWarningCode = (typeof KNOWLEDGE_FEEDBACK_WARNING_CODES)[number];
 
 export interface UpdatedSessionMetadataResult {
   outcome: "updated";
@@ -2594,7 +2598,7 @@ export interface UpdatedSessionMetadataResult {
   changedFileChangesFollowUp?: ChangedFileChangesFollowUp;
   knowledgeWarnings?: string[];
   /** The id and the code of each sentence of `knowledgeWarnings`, in its order. */
-  knowledgeWarningItems?: Array<{ id: string; code: KnowledgeWarningCode }>;
+  knowledgeWarningItems?: Array<{ id: string; code: KnowledgeFeedbackWarningCode }>;
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   /** Why completing a start record stored no commit or branch, the codes of a finalize receipt (`FinalizedSessionResult`). */
   gitOmitted?: FinalizedSessionResult["gitOmitted"];

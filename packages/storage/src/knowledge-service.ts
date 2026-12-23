@@ -33,7 +33,7 @@ import type {
   RecordKnowledgeResult,
   SetKnowledgeConventionResult,
   UpdatedKnowledgeResult,
-  KnowledgeWarningCode,
+  KnowledgeFeedbackWarningCode,
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
@@ -87,7 +87,7 @@ import { writeFor } from "./observation-stamp.js";
 export interface KnowledgeFeedbackResult {
   warnings: string[];
   /** The id and the code of each warning, in the order of `warnings`. */
-  warningItems: Array<{ id: string; code: KnowledgeWarningCode }>;
+  warningItems: Array<{ id: string; code: KnowledgeFeedbackWarningCode }>;
   counts?: KnowledgeFeedbackCounts;
 }
 
@@ -796,7 +796,7 @@ export class KnowledgeService {
   ): KnowledgeFeedbackResult {
     const warnings: string[] = [];
     const warningItems: KnowledgeFeedbackResult["warningItems"] = [];
-    const warn = (id: string, code: KnowledgeWarningCode, sentence: string) => {
+    const warn = (id: string, code: KnowledgeFeedbackWarningCode, sentence: string) => {
       warnings.push(`${id}: ${sentence}`);
       warningItems.push({ id, code });
     };

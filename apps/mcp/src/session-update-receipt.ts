@@ -1,7 +1,7 @@
 import {
   INVALID_LINK_CODES,
   KEY_CONFLICT_CAUSES,
-  KNOWLEDGE_WARNING_CODES,
+  KNOWLEDGE_FEEDBACK_WARNING_CODES,
   TIMESTAMP_WARNING_CODES,
   type KeyConflictCause,
 } from "@work-intelligence/core";
@@ -107,7 +107,7 @@ const POSITION: Leaf = { width: 2 };
 
 /** `updateSessionMetadata` takes at most this many ids in each of its two Knowledge lists. */
 const MAX_KNOWLEDGE_IDS = 30;
-const KNOWLEDGE_WARNINGS = groupsOf(KNOWLEDGE_WARNING_CODES, POSITION, 2 * MAX_KNOWLEDGE_IDS);
+const KNOWLEDGE_WARNINGS = groupsOf(KNOWLEDGE_FEEDBACK_WARNING_CODES, POSITION, 2 * MAX_KNOWLEDGE_IDS);
 
 const METADATA_SHAPES = {
   updated: {
