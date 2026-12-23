@@ -1444,7 +1444,7 @@ describe("Knowledge pages", () => {
       it("keeps the new Session count of a page saved before coverage was recorded, without inventing a Session", () => {
         const { db, finalize, sectionUpdate, rawPage, page } = sectionPage();
         db.prepare(
-          "UPDATE knowledge_pages SET covered_through_completed_at = NULL, covered_through_session_id = NULL",
+          "UPDATE knowledge_pages SET covered_through_completed_at = sourced_through, covered_through_session_id = NULL",
         ).run();
         finalize("legacy-new-1");
         finalize("legacy-new-2");

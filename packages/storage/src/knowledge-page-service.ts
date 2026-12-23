@@ -156,6 +156,7 @@ type PageRow = {
   covered_through_completed_at: string | null;
   covered_through_session_id: string | null;
   reviewed_through_revision: number;
+  review_basis_json: string | null;
 };
 
 /** sourcedThrough: a string is that time, null is unknown, an absent key means the page's own sourced_through. */
@@ -426,14 +427,13 @@ interface ReviewTokenContent {
   window?: ShownWindow;
 }
 
+/** The page's stored position; a page never written has none. */
 function sessionCoverage(row: PageRow): CoveragePoint | undefined {
-  if (row.covered_through_completed_at !== null) {
-    return {
-      completedAt: row.covered_through_completed_at,
-      ...(row.covered_through_session_id !== null ? { id: row.covered_through_session_id } : {}),
-    };
-  }
-  return row.sourced_through ? { completedAt: row.sourced_through } : undefined;
+  if (row.covered_through_completed_at === null) return undefined;
+  return {
+    completedAt: row.covered_through_completed_at,
+    ...(row.covered_through_session_id !== null ? { id: row.covered_through_session_id } : {}),
+  };
 }
 
 function reviewedThrough(coverage: CoveragePoint, checked: CompletedSessionCursor | undefined): CoveragePoint {
@@ -1144,25 +1144,23 @@ export class KnowledgePageService {
     const acknowledged: string[] = [];
     const firstAfter = this.db.prepare(FIRST_SESSION_AFTER_SQL);
     const cursorOf = this.db.prepare("SELECT id, completed_at FROM sessions WHERE id = ?");
-    const moveCursor = this.db.prepare(
-      "UPDATE knowledge_pages SET checked_through_session_id = ?, reviewed_through_revision = ? WHERE id = ?",
-    );
     const readRevision = currentDataRevision(this.db);
     for (const slug of new Set(slugs)) {
       const row = this.findPage(projectId, slug);
-      const coverage = row && row.version > 0 ? sessionCoverage(row) : undefined;
-      if (!row || !coverage) continue;
-      const checked = row.checked_through_session_id
-        ? (cursorOf.get(row.checked_through_session_id) as { id: string; completed_at: string } | undefined)
-        : undefined;
-      const after = reviewedThrough(coverage, checked && { id: checked.id, completedAt: checked.completed_at });
+      const after = row && row.version > 0 ? sessionCoverage(row) : undefined;
+      if (!row || !after) continue;
       // A null id compares as unknown, so a coverage without a Session position keeps the strict time rule.
       const next = firstAfter.get(projectId, after.completedAt, after.completedAt, after.id ?? null) as
         { id: string } | undefined;
       if (next?.id !== sessionId) continue;
       // Late Sessions are still unreviewed, and one revision cannot cover this Session without covering them.
       if (this.hasPendingLate(row, after, readRevision)) continue;
-      moveCursor.run(sessionId, Math.max(row.reviewed_through_revision, readRevision), row.id);
+      const finished = cursorOf.get(sessionId) as { id: string; completed_at: string };
+      this.moveCursor(
+        row,
+        { id: finished.id, completedAt: finished.completed_at },
+        Math.max(row.reviewed_through_revision, readRevision),
+      );
       acknowledged.push(slug);
     }
     return acknowledged;
@@ -1583,11 +1581,10 @@ export class KnowledgePageService {
     }
     return rows.map((row) => {
       const completions = completionsByProject.get(row.project_id) ?? [];
-      const coverage = coverageByPage.get(row.id);
       const checked = row.checked_through_session_id ? checkedSessions.get(row.checked_through_session_id) : undefined;
       const checkedThrough = checked?.projectId === row.project_id ? checked : undefined;
       // The list counts from the page's one position, the one the context reads from (r7l decision 1).
-      const position = coverage && reviewedThrough(coverage, checkedThrough);
+      const position = coverageByPage.get(row.id);
       const start = !position
         ? completions.length
         : position.id === undefined
@@ -1766,24 +1763,17 @@ export class KnowledgePageService {
       }
       const exceeded = pageLimitExceeded(merged.sections);
       if (exceeded) return exceeded;
-      let checkedThroughId = current.checked_through_session_id;
+      let checked: CompletedSessionCursor | undefined;
       let reviewedRevision = current.reviewed_through_revision;
       if (update.checkedThroughSessionId !== undefined) {
         const cursor = this.checkedCursor(current, current.project_id, update.checkedThroughSessionId);
         if ("outcome" in cursor) return cursor;
-        checkedThroughId = cursor.id;
+        checked = cursor;
         reviewedRevision = this.revisionAfterMove(current, cursor, token.revision);
       }
       const redacted = storedSections(merged.sections);
-      const coverage = sessionCoverage(current) ?? { completedAt: "" };
       if (!hasContentChange(merged.changes) && !this.needsSourceCheck(current, merged.changes.unchanged ?? [])) {
-        if (update.checkedThroughSessionId !== undefined) {
-          this.db
-            .prepare(
-              "UPDATE knowledge_pages SET checked_through_session_id = ?, reviewed_through_revision = ? WHERE id = ?",
-            )
-            .run(checkedThroughId, reviewedRevision, current.id);
-        }
+        if (checked) this.moveCursor(current, checked, reviewedRevision);
         return { changes: merged.changes, redactions: redacted.redactions };
       }
       const version = current.version + 1;
@@ -1796,6 +1786,7 @@ export class KnowledgePageService {
         update.idempotencyKey,
         now,
       );
+      const coverage = checked ? reviewedThrough(this.reviewedPoint(current), checked) : this.reviewedPoint(current);
       this.db
         .prepare(
           `UPDATE knowledge_pages
@@ -1817,7 +1808,7 @@ export class KnowledgePageService {
           now,
           coverage.completedAt,
           coverage.id ?? null,
-          checkedThroughId,
+          checked?.id ?? current.checked_through_session_id,
           reviewedRevision,
           current.id,
         );
@@ -1884,10 +1875,30 @@ export class KnowledgePageService {
       if ("outcome" in checked) return checked;
       cursor = checked;
     }
-    this.db
-      .prepare("UPDATE knowledge_pages SET checked_through_session_id = ?, reviewed_through_revision = ? WHERE id = ?")
-      .run(cursor?.id ?? row.checked_through_session_id, this.revisionAfterMove(row, cursor, claimedRevision), pageId);
+    this.moveCursor(row, cursor, this.revisionAfterMove(row, cursor, claimedRevision));
     return undefined;
+  }
+
+  /**
+   * Stores the label, the position (never backwards) and the reviewed revision together. Without a cursor, and on a
+   * page never written, which has no position, only the revision and the label change.
+   */
+  private moveCursor(row: PageRow, cursor: CompletedSessionCursor | undefined, reviewedRevision: number): void {
+    const position =
+      cursor && row.version > 0 ? reviewedThrough(this.reviewedPoint(row), cursor) : sessionCoverage(row);
+    this.db
+      .prepare(
+        `UPDATE knowledge_pages SET checked_through_session_id = ?, covered_through_completed_at = ?,
+           covered_through_session_id = ?, reviewed_through_revision = ?
+         WHERE id = ?`,
+      )
+      .run(
+        cursor?.id ?? row.checked_through_session_id,
+        position?.completedAt ?? null,
+        position?.id ?? null,
+        reviewedRevision,
+        row.id,
+      );
   }
 
   /**
@@ -2108,9 +2119,6 @@ export class KnowledgePageService {
     const saved = sessionCoverage(row);
     if (saved && sameCoverage(saved, through)) return true;
     if (through.id === undefined) return false;
-    // The page's own position is the point every read issues while nothing after it is delivered, also once its
-    // checked Session was voided; refusing it would refuse every save until another Session arrives.
-    if (sameCoverage(this.reviewedPoint(row), through)) return true;
     return (
       this.db
         .prepare("SELECT 1 FROM sessions WHERE id = ? AND project_id = ? AND completed_at = ? AND voided_at IS NULL")
@@ -2119,14 +2127,7 @@ export class KnowledgePageService {
   }
 
   private reviewedPoint(row: PageRow): CoveragePoint {
-    const checked = row.checked_through_session_id
-      ? (this.db.prepare("SELECT id, completed_at FROM sessions WHERE id = ?").get(row.checked_through_session_id) as
-          { id: string; completed_at: string } | undefined)
-      : undefined;
-    return reviewedThrough(
-      sessionCoverage(row) ?? { completedAt: "" },
-      checked && { id: checked.id, completedAt: checked.completed_at },
-    );
+    return sessionCoverage(row) ?? { completedAt: "" };
   }
 
   private writeVersion(
@@ -2189,7 +2190,13 @@ export class KnowledgePageService {
         }
         if (options.coverage && !this.isReadPoint(current, options.coverage)) return UNREAD_REVIEW_POINT_RESULT;
         const reviewed = options.coverage || options.keepReviewedPoint ? this.reviewedPoint(current) : undefined;
-        const coverage = options.coverage && reviewed ? laterCoverage(options.coverage, reviewed) : reviewed;
+        // A Web edit is the user's own check, so it moves the position to the save time.
+        const coverage =
+          author === "web"
+            ? { completedAt: now }
+            : options.coverage && reviewed
+              ? laterCoverage(options.coverage, reviewed)
+              : reviewed;
         const reviewedRevision = options.coverage
           ? options.revision === undefined
             ? current.reviewed_through_revision
