@@ -7,6 +7,7 @@ import {
   WIDEST_INTEGER,
   addedLength,
   answerFrameLength,
+  clipToJsonWidth,
   combineCompleteness,
   itemWeight,
   serializedLength,
@@ -58,7 +59,7 @@ import type {
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
-import { nowIso } from "@work-intelligence/shared";
+import { nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
 import {
   CANDIDATE_SELECT,
   capExistingKnowledge,
@@ -168,6 +169,8 @@ type DecisionRow = SessionDecisionRow & { session_voided_at: string | null; sess
 type SessionRow = {
   id: string;
   title: string;
+  /** One character more than an excerpt gives, to tell that it is cut. */
+  summary_start: string;
   completed_at: string;
   voided_at: string | null;
   work_summary_json: string | null;
@@ -241,6 +244,9 @@ export const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending",
 /** Why a request was cancelled by itself: deleting Sessions left it no item, so it has no verdict to complete with. */
 const NO_ITEMS_LEFT_REASON = "要審查的項目都已隨來源 Session 刪除，沒有留下任何審查結果。";
 const SESSION_TITLE_LIMIT = 160;
+/** The JSON text of a Session title, quotes included. */
+const SESSION_TITLE_WIDTH = SESSION_TITLE_LIMIT + 2;
+const SESSION_SUMMARY_LIMIT = 240;
 const SESSION_OUTCOMES_SHOWN = 3;
 const SESSION_OUTCOME_LIMIT = 240;
 const SIBLING_DECISIONS_SHOWN = 5;
@@ -408,11 +414,11 @@ function itemKey(kind: AgentReviewItemKind, id: string): string {
   return `${kind}:${id}`;
 }
 
-function parseOutcomes(value: string | null): string[] {
+function parseSection(value: string | null, section: "outcomes" | "decisions"): string[] {
   try {
     const parsed: unknown = JSON.parse(value ?? "{}");
-    const outcomes = (parsed as { outcomes?: unknown }).outcomes;
-    return Array.isArray(outcomes) ? outcomes.filter((entry): entry is string => typeof entry === "string") : [];
+    const items = (parsed as Partial<Record<typeof section, unknown>>)[section];
+    return Array.isArray(items) ? items.filter((entry): entry is string => typeof entry === "string") : [];
   } catch {
     return [];
   }
@@ -1056,7 +1062,11 @@ export class AgentReviewService {
           (item) => item.textTruncated || item.titleTruncated || item.bodyTruncated || item.rationaleTruncated,
         ) ||
         pageSessions.some(
-          (session) => session.titleTruncated || session.outcomesTruncated || session.otherDecisionsTruncated,
+          (session) =>
+            session.titleTruncated ||
+            session.outcomesTruncated ||
+            session.otherDecisionsTruncated ||
+            session.summaryTruncated,
         ),
       completeness: combineCompleteness(
         page.completeness,
@@ -1199,7 +1209,10 @@ export class AgentReviewService {
     const body = bounded(record.body, BODY_LIMIT);
     const review = record.review;
     const reviewSession = review?.sessionId ? sessions.get(review.sessionId) : undefined;
-    const shown = (later ?? []).map((session) => ({ ...session, title: session.title.slice(0, SESSION_TITLE_LIMIT) }));
+    const shown = (later ?? []).map((session) => ({
+      ...session,
+      title: clipToJsonWidth(session.title, SESSION_TITLE_WIDTH).text,
+    }));
     const omitted = Math.max((record.possiblyStale?.sessionCount ?? shown.length) - shown.length, 0);
     return {
       ...base,
@@ -1232,7 +1245,9 @@ export class AgentReviewService {
           ? {
               contradicted: {
                 ...(review.sessionId ? { sessionId: review.sessionId } : {}),
-                ...(reviewSession ? { sessionTitle: reviewSession.title.slice(0, SESSION_TITLE_LIMIT) } : {}),
+                ...(reviewSession
+                  ? { sessionTitle: clipToJsonWidth(reviewSession.title, SESSION_TITLE_WIDTH).text }
+                  : {}),
                 at: review.at,
               },
             }
@@ -1248,14 +1263,17 @@ export class AgentReviewService {
     others: SiblingDecisionRow[],
   ): AgentReviewSessionContext | undefined {
     if (!session) return undefined;
-    const title = bounded(session.title, SESSION_TITLE_LIMIT);
-    const outcomes = parseOutcomes(session.work_summary_json);
+    const title = clipToJsonWidth(session.title, SESSION_TITLE_WIDTH);
+    const outcomes = parseSection(session.work_summary_json, "outcomes");
     const shownOutcomes = outcomes
       .slice(0, SESSION_OUTCOMES_SHOWN)
       .map((value) => bounded(value, SESSION_OUTCOME_LIMIT));
     const shownOthers = others
       .slice(0, SIBLING_DECISIONS_SHOWN)
       .map((row) => bounded(row.text, SIBLING_DECISION_LIMIT));
+    // With neither stored, the excerpt would read as a Session without content; its summary says what it was.
+    const blank = outcomes.length === 0 && parseSection(session.work_summary_json, "decisions").length === 0;
+    const summary = blank ? truncateAtCodeUnitLimit(session.summary_start, SESSION_SUMMARY_LIMIT) : undefined;
     return {
       id: session.id,
       title: title.text,
@@ -1269,6 +1287,7 @@ export class AgentReviewService {
       ...(others.length > shownOthers.length || shownOthers.some((value) => value.truncated)
         ? { otherDecisionsTruncated: true }
         : {}),
+      ...(summary ? { summary: summary.text, ...(summary.truncated ? { summaryTruncated: true } : {}) } : {}),
     };
   }
 
@@ -1695,7 +1714,9 @@ export class AgentReviewService {
     if (ids.length === 0) return new Map();
     const rows = this.db
       .prepare(
-        `SELECT id, title, completed_at, voided_at, work_summary_json FROM sessions
+        `SELECT id, title, substr(summary, 1, ${SESSION_SUMMARY_LIMIT + 1}) AS summary_start, completed_at, voided_at,
+           work_summary_json
+         FROM sessions
          WHERE project_id = ? AND id IN (SELECT value FROM json_each(?))`,
       )
       .all(projectId, JSON.stringify(ids)) as SessionRow[];

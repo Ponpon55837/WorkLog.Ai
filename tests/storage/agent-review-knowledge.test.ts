@@ -347,6 +347,18 @@ describe("Agent review context of a Knowledge item", () => {
     expect(item.doubt!.possiblyStale).toBeUndefined();
   });
 
+  it("cuts the titles of later and contradicting Sessions between code points", () => {
+    const fixture = setup();
+    const title = `${"t".repeat(159)}😀`;
+    const id = fixture.record("hives", ["src/hives/**"]);
+    fixture.finalize("later", ["src/hives/one.ts"], { title });
+    fixture.finalize("contradicting", [], { title, contradictedKnowledgeIds: [id] });
+    const item = fixture.context(fixture.open().id).items[0]!;
+    const shown = `${"t".repeat(159)}…`;
+    expect(item.laterSessions!.map((session) => session.title)).toEqual([shown]);
+    expect(item.doubt!.contradicted!.sessionTitle).toBe(shown);
+  });
+
   it("keeps item fields whole and pages the items when they outgrow one answer", () => {
     const fixture = setup();
     const body = "b".repeat(1_500);
