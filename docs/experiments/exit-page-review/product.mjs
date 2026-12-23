@@ -14,7 +14,7 @@ import { workerData } from "node:worker_threads";
 import { randomOf } from "./sequences.mjs";
 
 /** Where a page or a read says how many Sessions it only counts. Set these to the names the implementation chooses. */
-export const COUNT_FIELDS = { unread: "unreadHistoryCount", irrelevant: "irrelevantSessionCount" };
+export const COUNT_FIELDS = { unread: "unreadHistory", irrelevant: "irrelevant" };
 const SLUG = "architecture";
 
 const ROOT = resolve(process.env.WI_PRODUCT_ROOT ?? join(dirname(fileURLToPath(import.meta.url)), "../../.."));
@@ -334,7 +334,7 @@ export class ProductWorld {
 }
 
 function countsIn(answer) {
-  const [unread, irrelevant] = [answer[COUNT_FIELDS.unread], answer[COUNT_FIELDS.irrelevant]];
+  const [unread, irrelevant] = [answer.notListed?.[COUNT_FIELDS.unread], answer.notListed?.[COUNT_FIELDS.irrelevant]];
   return unread === undefined && irrelevant === undefined
     ? undefined
     : { unread: unread ?? 0, irrelevant: irrelevant ?? 0 };
