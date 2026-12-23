@@ -14,13 +14,16 @@ if ledger_pass "$k" '^(full|impact)$' >/dev/null; then printf 'mode\treuse\n'; e
 common() { printf 'build\tpnpm build\ntypecheck\tpnpm typecheck\nlint\tpnpm lint\nformat\tpnpm format:check\nunused\tpnpm check:unused-exports\nbaseline\tnode scripts/check-work-baseline.mjs\n'; }
 readers=$(fs_reader_tests "$c" | tr '\n' ' ')
 vitest_steps() { # $1 = files whose importers must run (vitest related); fs-reader tests run by name.
-  local cfg n t
-  for cfg in packages/storage/vitest.config.ts apps/mcp/vitest.config.ts apps/server/vitest.config.ts tests/scripts/vitest.config.ts; do
-    n=$(basename "$(dirname "$cfg")"); [ "$cfg" = tests/scripts/vitest.config.ts ] && n=scripts
+  local cfg n t d pat
+  for cfg in $(test_configs "$c"); do
+    n=$(basename "$(dirname "$cfg")"); pat=$(config_dirs "$c" "$cfg" | paste -sd'|')
+    [ -n "$pat" ] || { echo "plan: $cfg includes no tests/ folder this script can read" >&2; exit 2; }
     printf 'related-%s\tpnpm exec vitest related --run --root . --config %s --passWithNoTests --maxWorkers=4 %s\n' "$n" "$cfg" "$1"
-    t=$(for f in $readers; do case "$f" in *.test.ts) [ "$(config_for "$f")" = "$cfg" ] && echo "$f";; esac; done | tr '\n' ' ')
+    t=$(tr ' ' '\n' <<<"$readers" | grep -E "^($pat)/.*\.test\.ts$" | tr '\n' ' ')
     [ -n "${t// }" ] && printf 'readers-%s\tpnpm exec vitest run --root . --config %s --maxWorkers=4 %s\n' "$n" "$cfg" "$t"
-  done; }
+  done
+  d=$(plain_dirs "$c" | tr '\n' ' ')
+  [ -n "${d// }" ] && printf 'plain\tpnpm exec vitest run --root . --maxWorkers=4 %s\n' "$d"; }
 mode=full
 if [ -n "$base" ]; then
   bk=$(gate_key "$base") || { echo "plan: no such base $base" >&2; exit 2; }

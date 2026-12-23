@@ -31,5 +31,12 @@ fs_reader_tests() { # <commit>: every test file that reads repository files itse
     [ "$new" = "$set" ] && break; set=$new
   done
   echo "$set" | grep -E '\.test\.(ts|mjs)$'; }
-config_for() { case "$1" in tests/storage/*|tests/redesign/fixed/*) echo packages/storage/vitest.config.ts;; tests/mcp/*) echo apps/mcp/vitest.config.ts;;
-  tests/server/*) echo apps/server/vitest.config.ts;; tests/scripts/*) echo tests/scripts/vitest.config.ts;; *) echo "";; esac; }
+# owner(test file) = the tracked vitest config whose `include` holds its folder, else the root fallback. Computed from
+# the tree, so no package's tests can be missing from the gate (12-23: a list of four configs missed web, agent-setup,
+# desktop-core and shared). The stress suite is CI's own job.
+test_configs() { git ls-tree -r --name-only "$1" | grep -E '/vitest\.config\.ts$' | grep -v '^tests/stress/'; }
+config_dirs() { git show "$1:$2" | grep -oE '"tests/[A-Za-z0-9/_-]+/\*\*' | sed -E 's|^"||; s|/\*\*$||'; } # <commit> <config>
+plain_dirs() { # <commit>: test folders no config includes; their packages run them through the root config
+  local c=$1 cfg pat
+  pat=$(for cfg in $(test_configs "$c") tests/stress/vitest.config.ts; do config_dirs "$c" "$cfg"; done | paste -sd'|')
+  git ls-tree -r --name-only "$c" -- tests | grep -E '\.test\.ts$' | grep -vE "^($pat|tests/redesign/open)/" | cut -d/ -f1-2 | sort -u; }
