@@ -3,9 +3,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import {
   AGENT_ANSWER_CHARACTERS,
+  addedLength,
   answerFrameLength,
   countedSources,
   fitRow,
+  fitAnswer,
   fittedBudget,
   isCalendarRangeIssue,
   itemWeight,
@@ -434,17 +436,26 @@ function backfillPreviewAnswer(page: {
 
 /**
  * The answer of `work_get_metadata_backfill_context`, and with no items its frame F: the request, with its counted
- * sources, and the `server` status the dispatcher appends.
+ * sources. The dispatcher appends the `server` status, counted beside F.
  */
 function backfillContextAnswer<Request>(page: {
   outcome: "metadata_backfill_context";
   request: Request;
   items: MetadataBackfillItem[];
   completeness: Completeness;
-  server: McpRestartStatus;
 }) {
-  const { outcome, request, items, completeness, server } = page;
-  return { outcome, request, items, completeness, server };
+  const { outcome, request, items, completeness } = page;
+  return { outcome, request, items, completeness };
+}
+
+/** A context as it is sent (`fitAnswer`); its own `truncated` also tells of a frame that was cut. */
+function contextAnswer<Context extends { truncated: boolean }>(
+  context: Context,
+  rows: ReadonlyArray<keyof Context>,
+  added = 0,
+): Context {
+  const sent = fitAnswer(context, rows, added);
+  return sent === context ? context : { ...sent, truncated: true };
 }
 
 /** The answer budget of a request list: B, its fixed frame (no project), and each request as the Agent reads it. */
@@ -954,7 +965,7 @@ export function createWorkIntelligenceMcpServer(
         budget,
       });
       if (result.outcome !== "outstanding_cleanup_requests") return result;
-      return cleanupRequestsAnswer({ ...result, items: result.items.map(row) });
+      return fitAnswer(cleanupRequestsAnswer({ ...result, items: result.items.map(row) }), ["items"]);
     },
   });
 
@@ -979,7 +990,10 @@ export function createWorkIntelligenceMcpServer(
     schema: outstandingCleanupContextQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid outstanding cleanup context query.",
-    run: (input) => store.getOutstandingCleanupContext(input),
+    run: (input) => {
+      const result = store.getOutstandingCleanupContext(input);
+      return result.outcome === "outstanding_cleanup_context" ? contextAnswer(result, ["items", "sessions"]) : result;
+    },
   });
 
   registerStoreTool("work_submit_outstanding_cleanup_proposals", {
@@ -1019,17 +1033,21 @@ export function createWorkIntelligenceMcpServer(
     validationNotes: ["At least one of requestId or projectRoot is required; both may be supplied."],
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid Agent review context query.",
-    run: (input, { serverStatus: server }) =>
-      store.getAgentReviewContext({
+    run: (input, { serverStatus: server }) => {
+      const result = store.getAgentReviewContext({
         ...input,
         budget: {
           capacity: AGENT_ANSWER_CHARACTERS,
-          // The dispatcher appends the runtime status to the answer, so the budget counts it in F.
-          frame: (frame) => answerFrameLength({ ...frame, server }),
+          // The dispatcher appends the runtime status to the answer, so the budget counts it beside F.
+          frame: (frame) => answerFrameLength(frame) + addedLength({ server }),
           weigh: itemWeight,
           fit: (item, room) => fitRow(item, room, REVIEW_ROW),
         },
-      }),
+      });
+      return result.outcome === "agent_review_context"
+        ? contextAnswer(result, ["items", "sessions", "existingKnowledge"], addedLength({ server }))
+        : result;
+    },
   });
 
   registerStoreTool("work_submit_agent_review_verdicts", {
@@ -1098,7 +1116,8 @@ export function createWorkIntelligenceMcpServer(
         },
       });
       if (result.outcome !== "sessions") return result;
-      return sessionsAnswer({ ...result, items: result.items.map((session) => digests.get(session.id)!) });
+      const items = result.items.map((session) => digests.get(session.id)!);
+      return fitAnswer(sessionsAnswer({ ...result, items }), ["items"]);
     },
   });
 
@@ -1128,13 +1147,14 @@ export function createWorkIntelligenceMcpServer(
       const result = store.walkOutstandingItems({ ...input, budget });
       if (result.outcome !== "outstanding_items") return result;
       const { outcome, project, items, completeness, total } = result;
-      return {
+      const answer = {
         outcome,
         ...(projectAtTop && project ? { project } : {}),
         items: items.map(row),
         completeness,
         ...(total === undefined ? {} : { total }),
       };
+      return fitAnswer(answer, ["items"]);
     },
   });
 
@@ -1437,7 +1457,7 @@ export function createWorkIntelligenceMcpServer(
         });
         const result = store.searchKnowledgeCompactForAgent({ ...request, budget });
         return result.outcome === "knowledge"
-          ? knowledgeAnswer({ ...result, items: result.items.map(row) }, true)
+          ? fitAnswer(knowledgeAnswer({ ...result, items: result.items.map(row) }, true), ["items"])
           : result;
       }
       const { budget, row } = fittedBudget({
@@ -1448,7 +1468,7 @@ export function createWorkIntelligenceMcpServer(
       });
       const result = store.searchKnowledgeForAgent({ ...request, budget });
       return result.outcome === "knowledge"
-        ? knowledgeAnswer({ ...result, items: result.items.map(row) }, false)
+        ? fitAnswer(knowledgeAnswer({ ...result, items: result.items.map(row) }, false), ["items"])
         : result;
     },
   });
@@ -1667,7 +1687,7 @@ export function createWorkIntelligenceMcpServer(
         budget,
       });
       if (result.outcome !== "report_synthesis_requests") return result;
-      return requestsAnswer({ ...result, items: result.items.map(row) });
+      return fitAnswer(requestsAnswer({ ...result, items: result.items.map(row) }), ["items"]);
     },
   });
 
@@ -1768,7 +1788,7 @@ export function createWorkIntelligenceMcpServer(
         budget,
       });
       if (result.outcome !== "backfill_preview") return result;
-      return backfillPreviewAnswer({ ...result, items: result.items.map(row) });
+      return fitAnswer(backfillPreviewAnswer({ ...result, items: result.items.map(row) }), ["items"]);
     },
   });
 
@@ -1804,7 +1824,7 @@ export function createWorkIntelligenceMcpServer(
         budget,
       });
       if (result.outcome !== "metadata_backfill_requests") return result;
-      return requestsAnswer({ ...result, items: result.items.map(row) });
+      return fitAnswer(requestsAnswer({ ...result, items: result.items.map(row) }), ["items"]);
     },
   });
 
@@ -1829,9 +1849,8 @@ export function createWorkIntelligenceMcpServer(
               request: countedSources(frame.request),
               items: [],
               completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),
-              server,
             }),
-          ),
+          ) + addedLength({ server }),
         row: (item: MetadataBackfillItem) => item,
         form: BACKFILL_ROW,
       });
@@ -1841,12 +1860,15 @@ export function createWorkIntelligenceMcpServer(
         budget,
       });
       if (result.outcome !== "metadata_backfill_context") return result;
-      return backfillContextAnswer({
-        ...result,
-        request: countedSources(result.request),
-        items: result.items.map(row),
-        server,
-      });
+      return fitAnswer(
+        backfillContextAnswer({
+          ...result,
+          request: countedSources(result.request),
+          items: result.items.map(row),
+        }),
+        ["items"],
+        addedLength({ server }),
+      );
     },
   });
 

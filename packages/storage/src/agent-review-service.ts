@@ -4,6 +4,7 @@ import {
   AGENT_ANSWER_CHARACTERS,
   KEYSET_CURSOR_SHAPES,
   WIDEST_INTEGER,
+  addedLength,
   answerFrameLength,
   combineCompleteness,
   itemWeight,
@@ -963,7 +964,8 @@ export class AgentReviewService {
       frame: (frame: AgentReviewContext) => answerFrameLength(frame),
       weigh: itemWeight,
     };
-    // F + max(reserve, |server|): what the caller really adds counts once it is wider than the reserve.
+    // F + max(reserve, |server|): what the caller really adds counts once it is wider than the reserve. The frame comes
+    // without existingKnowledge, which is bounded on its own (E below) and counted beside F, not in F's limit H.
     const frameWidth = (frame: AgentReviewContext) =>
       Math.max(answerFrameLength(frame) + SERVER_STATUS_RESERVE, answer.frame(frame));
     const existing = cursor === undefined ? loadExistingKnowledge(this.db, request.projectId) : undefined;
@@ -984,7 +986,10 @@ export class AgentReviewService {
     let batch = 1;
     // R, the same on every page: what a row (an item and the excerpt it cites) has beside a frame without titles.
     const room =
-      answer.capacity - frameWidth(framed({ existingKnowledge: {}, existingKnowledgeOmitted: WIDEST_INTEGER })) - 1;
+      answer.capacity -
+      frameWidth(framed({ existingKnowledgeOmitted: WIDEST_INTEGER })) -
+      addedLength({ existingKnowledge: {} }) -
+      1;
     const excerptWidth = ({ sessionIds }: BuiltItem) =>
       sessionIds.reduce((width, id) => width + serializedLength(sessions.get(id)), 0);
     const build = (position: number): void => {
@@ -1010,10 +1015,9 @@ export class AgentReviewService {
       if (first) titles = Math.min(titles, room - serializedLength(first.item) - excerptWidth(first));
     }
     const capped = existing && capExistingKnowledge(existing.entries, existing.omitted, titles);
-    const frame = framed({
-      ...(capped ? { existingKnowledge: capped.existingKnowledge } : {}),
-      ...(capped && capped.omitted > 0 ? { existingKnowledgeOmitted: capped.omitted } : {}),
-    });
+    const known = capped ? { existingKnowledge: capped.existingKnowledge } : undefined;
+    const omitted = capped && capped.omitted > 0 ? { existingKnowledgeOmitted: capped.omitted } : {};
+    const frame = framed({ ...known, ...omitted });
     const weigh = (row: Pick<ItemRow, "position">): number => {
       if (!built.has(row.position)) build(row.position);
       const item = built.get(row.position)!;
@@ -1032,7 +1036,7 @@ export class AgentReviewService {
         cursor,
         filter: { requestId: request.id },
         budget: {
-          capacity: answer.capacity - frameWidth(frame),
+          capacity: answer.capacity - frameWidth(framed(omitted)) - (known ? addedLength(known) : 0),
           weigh,
         },
       },

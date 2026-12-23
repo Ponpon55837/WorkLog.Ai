@@ -52,9 +52,24 @@ export function widestCompleteness(shape: KeysetCursorShape, windows: readonly s
   };
 }
 
-/** F of an answer given with no items: its length minus the one separator its first item does not take. */
+/**
+ * H: the most of an answer its frame may reserve, so rows always get the other half. Beside rows, a frame of ordinary
+ * text is far narrower and never cut. A wider one (an imported text of any length, titles full of escaped characters) is legal: it
+ * is sent whole when the page's rows leave the room, else `fitAnswer` cuts it.
+ */
+export const ANSWER_FRAME_LIMIT = Math.floor(AGENT_ANSWER_CHARACTERS / 2);
+
+/**
+ * F of an answer given with no items: its length, at most H, minus the one separator its first item does not take. A
+ * read reserves the F of its widest frame w; a page's own frame a <= w that is wider than F is cut by `fitAnswer` when its rows leave no more room.
+ */
 export function answerFrameLength<Answer extends { readonly items: readonly unknown[] }>(answer: Answer): number {
-  return serializedLength(answer) - 1;
+  return Math.min(serializedLength(answer), ANSWER_FRAME_LIMIT) - 1;
+}
+
+/** What `fields` add to an answer that already has others: the `server` status, or a list bounded on its own. */
+export function addedLength(fields: object): number {
+  return serializedLength(fields) - 1;
 }
 
 /**
@@ -192,6 +207,24 @@ export function fitRow<Row extends object>(row: Row, room: number, form: RowForm
     }
   }
   return fitted;
+}
+
+/**
+ * An answer as it is sent, in at most B with the `added` characters the caller appends to it. One that fits is returned
+ * itself; else the texts of its frame (all but the fields named by `rows`) are cut in the room those fields leave, and
+ * the frame is marked `textTruncated`. No frame field is named here, so a new one needs no entry.
+ * It fits whenever the rows took at most B - F - added, F = min(w, H) for the read's widest frame w: a frame no wider
+ * than F is whole, a wider one has at least F = H left, and an answer without rows has all of B. So a few texts of any
+ * length are cut long before a cursor, an id or a time (`cutTexts`, with its known limit).
+ */
+export function fitAnswer<Answer extends object>(answer: Answer, rows: ReadonlyArray<keyof Answer>, added = 0): Answer {
+  const whole = serializedLength(answer);
+  if (whole + added <= AGENT_ANSWER_CHARACTERS) return answer;
+  const present = rows.filter((key) => answer[key] !== undefined);
+  const frame: Answer = { ...answer, ...Object.fromEntries(present.map((key) => [key, []])) };
+  const taken = whole - serializedLength(frame);
+  const cut = cutTexts(frame, AGENT_ANSWER_CHARACTERS - taken - added);
+  return { ...cut, ...Object.fromEntries(present.map((key) => [key, answer[key]])) };
 }
 
 /**
