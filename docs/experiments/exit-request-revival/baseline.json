@@ -52,16 +52,7 @@
     "uncovered": []
   },
   "product-sequences knowledge_candidate": {
-    "red": [
-      "closed-stays-closed",
-      "closed-content-kept",
-      "completed-stays-completed",
-      "no-open-one-carried",
-      "one-open-per-scope",
-      "one-open-after-a-retry",
-      "published-is-completed",
-      "settles-closed"
-    ],
+    "red": [],
     "uncovered": []
   },
   "product-sequences outstanding_cleanup": {

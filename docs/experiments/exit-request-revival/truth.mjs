@@ -5,7 +5,8 @@
 // stored beside it: { id, requestId } of a verdict, an examined item, a candidate or a summary.
 
 import { holdsLevel, rankOf, retriedAs, scopeOf } from "../exit-open-requests/merge.mjs";
-export { misjoined, uncompleted } from "../exit-open-requests/truth.mjs";
+import { misjoined as misjoinedRows } from "../exit-open-requests/truth.mjs";
+export { uncompleted } from "../exit-open-requests/truth.mjs";
 
 export { rankOf, scopeOf };
 /** Two questions, both answered by the level: does it take the place of its scope, and can a call under its id do so. */
@@ -13,6 +14,21 @@ export const holdsPlace = (table, row) => holdsLevel(table.open, row.status);
 export const canRetry = (table, row) => retriedAs(table.open, table.transitions, row.status) !== undefined;
 export const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 export const byId = (rows) => new Map(rows.map((row) => [row.id, row]));
+
+/** The number of results follows from the results, which are united: it is not part of which copy was kept. */
+export function misjoined(table, before, after, file, strategy) {
+  const told = (rows) => (table.counts ? rows.map((row) => ({ ...row, content: null })) : rows);
+  return misjoinedRows(told(before), told(after), told(file), strategy);
+}
+
+/** Completed requests that hold another number than that of their results. */
+export function miscounted(table, rows, results) {
+  if (!table.counts) return [];
+  const held = Map.groupBy(results, ({ requestId }) => requestId);
+  return rows
+    .filter((row) => row.status === "completed" && row.content !== (held.get(row.id)?.length ?? 0))
+    .map((row) => `${row.id}: ${row.content} of ${held.get(row.id)?.length ?? 0}`);
+}
 
 /** The projects that hold more than one open request, for a table whose contract is at most one. */
 export function doubledScopes(table, rows) {

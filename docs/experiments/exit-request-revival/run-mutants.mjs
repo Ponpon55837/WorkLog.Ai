@@ -53,10 +53,17 @@ const MUTANTS = [
       merge(table, ours, theirs) {
         const kept = merge(table.open, ours, theirs);
         const both = ours.status === "completed" && theirs.status === "completed";
-        return both ? { ...kept, content: [ours.content, theirs.content].toSorted()[0] } : kept;
+        const startedAt = [ours.startedAt, theirs.startedAt].toSorted()[0];
+        return both ? { ...kept, startedAt, completedAt: [ours.completedAt, theirs.completedAt].toSorted()[0] } : kept;
       },
     },
     "two-completed-one-by-key",
+  ],
+  [
+    "the number of results stays that of the copy that was kept",
+    NAMES.filter((name) => TABLES[name].counts),
+    { ...RULES, recounts: false },
+    "count-is-its-results",
   ],
   [
     "two closings at one time have no order",
