@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { storedKnowledgeSnapshotSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
-import { advancedAtSql, rankSql } from "./version-rank.js";
+import { advancedAtSql, rankSql, rankSuccessor } from "./version-rank.js";
 import type {
   ProjectDataRow,
   ProjectDataValue,
@@ -290,15 +290,21 @@ export function supersededKnowledge(
   return [...behind].filter((id) => chain.get(id)!.status === "active").sort();
 }
 
-/** Archives superseded items: each loses its convention mark and gets an audit row. */
+/**
+ * Archives superseded items: each loses its convention mark and gets an audit row. `now` is the time of the user's or
+ * Agent's action behind it. Without one the archive is automatic and dated by its row alone (`rankSuccessor`): dated by
+ * this machine's clock it would outrank, on the other machine, an edit made after the archived text.
+ */
 export function archiveKnowledge(
   db: DatabaseSync,
   ids: readonly string[],
-  at: string,
+  now?: string,
 ): { conventionsWithdrawn: number } {
   let conventionsWithdrawn = 0;
   for (const id of ids) {
-    const before = toKnowledge(knowledgeRowById(db, id)!);
+    const row = knowledgeRowById(db, id)!;
+    const at = now ?? rankSuccessor("knowledge", row);
+    const before = toKnowledge(row);
     const after: KnowledgeRecord = { ...before, status: "archived" };
     const conventionWithdrawn = withdrawConvention(after, "superseded", "system", at);
     if (conventionWithdrawn) conventionsWithdrawn += 1;
@@ -625,6 +631,7 @@ function revertConfirmation(
   current: KnowledgeRecord,
   before: PriorConfirmation,
   updatedAt: string,
+  projectUpdatedAt = updatedAt,
 ): KnowledgeRecord {
   const projectId = current.projectId;
   const baselineSession = before.lastConfirmedSessionId
@@ -660,7 +667,7 @@ function revertConfirmation(
       projectId,
     ) as { updated_at: string };
   next.updatedAt = written.updated_at;
-  db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
+  db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(projectUpdatedAt, projectId);
   insertKnowledgeAuditRow(db, {
     knowledge: next,
     before: current,
@@ -752,14 +759,17 @@ export function reversedConfirmations(
   });
 }
 
-/** Puts each planned row back to its state before the withdrawn confirmation. */
+/**
+ * Puts each planned row back to its state before the withdrawn confirmation. Always automatic, so each is dated by its
+ * row alone, as `archiveKnowledge` without a time; the project's own time is this machine's and never compared.
+ */
 export function revertConfirmations(
   db: DatabaseSync,
   reversed: ReadonlyArray<{ id: string; before: PriorConfirmation }>,
-  now: string,
 ): void {
   for (const { id, before } of reversed) {
-    revertConfirmation(db, toKnowledge(knowledgeRowById(db, id)!), before, now);
+    const row = knowledgeRowById(db, id)!;
+    revertConfirmation(db, toKnowledge(row), before, rankSuccessor("knowledge", row), nowIso());
   }
 }
 
