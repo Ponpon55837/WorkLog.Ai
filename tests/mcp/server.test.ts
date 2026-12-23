@@ -2469,9 +2469,14 @@ describe("Work Intelligence MCP server", () => {
       kind: "command",
       reference: "pnpm test",
     });
-    expect(
-      await callJson(client, "work_void_evidence", { evidenceId: evidence.evidence.id, reason: "Wrong command." }),
-    ).toMatchObject({ outcome: "evidence_void_updated", evidence: { voided: { reason: "Wrong command." } } });
+    const wrong = await callJson<{ evidence: { voidedAt: string } }>(client, "work_void_evidence", {
+      evidenceId: evidence.evidence.id,
+      reason: "Wrong command.",
+    });
+    expect(wrong).toMatchObject({ outcome: "evidence_void_updated", evidence: { id: evidence.evidence.id } });
+    expect(store.getSessionDetail(sessionId)?.evidence).toMatchObject([
+      { id: evidence.evidence.id, voided: { at: wrong.evidence.voidedAt, reason: "Wrong command." } },
+    ]);
   });
 
   it("corrects a Session title through MCP but never offers permanent deletion", async () => {
@@ -3079,7 +3084,7 @@ describe("Work Intelligence MCP server", () => {
       outcome: "knowledge_page_saved",
       duplicate: false,
       page: { slug: "pitfalls", version: 2, status: "has_new_data", newSessionCount: 1 },
-      sectionChanges: { replaced: ["build"], added: ["Release"], removed: ["Tests"] },
+      sectionChanges: { replaced: [0], added: [1], removed: [0] },
     });
     expect(receipt.page).not.toHaveProperty("sections");
     expect(receipt.page).toHaveProperty("updateRequestedAt");
@@ -3089,7 +3094,7 @@ describe("Work Intelligence MCP server", () => {
 
     expect(await callJson(client, "work_save_knowledge_page", update)).toMatchObject({
       duplicate: true,
-      sectionChanges: { replaced: ["build"], added: ["Release"], removed: ["Tests"] },
+      sectionChanges: { replaced: [0], added: [1], removed: [0] },
     });
     expect(
       await callJson(client, "work_save_knowledge_page", {
@@ -3117,7 +3122,7 @@ describe("Work Intelligence MCP server", () => {
         reviewToken: fresh.reviewToken,
         removeHeadings: ["Nope"],
       }),
-    ).toMatchObject({ outcome: "section_not_found", headings: ["Nope"] });
+    ).toMatchObject({ outcome: "section_not_found", missing: { removeHeadings: [0] } });
 
     type ContextBody = {
       page: { sections?: Array<Record<string, unknown>> };
@@ -3178,8 +3183,8 @@ describe("Work Intelligence MCP server", () => {
         splitWith: expect.stringContaining("work_request_knowledge_page_update"),
       },
     };
-    expect(receipt).toMatchObject({ outcome: "knowledge_page_saved", sectionChanges: { added: ["Fog signals"] } });
-    expect(receipt).toMatchObject(suggestion);
+    expect(receipt).toMatchObject({ outcome: "knowledge_page_saved", sectionChanges: { added: [0] } });
+    expect(receipt).toMatchObject({ size: suggestion.size, splitSuggestion: { near: ["content"], headings: 2 } });
     expect(receipt.page).not.toHaveProperty("sections");
     for (const query of [{}, { query: "fog" }, { reviewOnly: true }]) {
       expect(await callJson(client, "work_get_knowledge_page_context", { ...target, ...query })).toMatchObject(
@@ -3320,7 +3325,7 @@ describe("Work Intelligence MCP server", () => {
           { heading: "Build", content: "Run the build, then the lint.", sourceSessionIds: [later.session.id] },
         ],
       }),
-    ).toMatchObject({ outcome: "knowledge_page_saved", sectionChanges: { replaced: ["Build"] } });
+    ).toMatchObject({ outcome: "knowledge_page_saved", sectionChanges: { replaced: [0] } });
 
     const combined = await callMcpOperation(client, "work_get_knowledge_page_context", {
       ...target,
