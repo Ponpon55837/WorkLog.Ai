@@ -181,15 +181,11 @@ describe("a finalize sent again", () => {
     const before = dataRevision(f.db);
     const unconfirmed = { outcome: "idempotency_conflict", cause: "unconfirmed", sessionId: f.id };
 
-    for (const same of [f.base, { ...f.base, title: "Another title" }]) {
-      const answer = f.store.finalizeSession(same);
+    for (const sent of [f.base, { ...f.base, title: "Another title" }, { ...f.base, summary: "Another summary." }]) {
+      const answer = f.store.finalizeSession(sent);
       expect(answer).toMatchObject(unconfirmed);
       expect(answer).not.toHaveProperty("suggestedTool");
     }
-    expect(f.store.finalizeSession({ ...f.base, summary: "Another summary." })).toMatchObject({
-      ...unconfirmed,
-      suggestedTool: "work_update_session_summary",
-    });
     expect(dataRevision(f.db)).toBe(before);
   });
 

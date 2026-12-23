@@ -2587,7 +2587,8 @@ export class WorkIntelligenceStore {
             reason: unconfirmed
               ? "同一 idempotencyKey 的紀錄是升級前完成或匯入而來，沒有留下當時的請求，無法確認這次送來的內容和當時相同，這次沒有寫入任何內容；紀錄還在，請先讀取這筆 Session，缺少的內容用對應的更新工具補上。同一件工作不要改用新的 idempotencyKey。"
               : "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
-            ...(this.sameSummaryText(input, text, existing.summary)
+            // That tool replaces the summary: an unconfirmed record may hold a later correction of it.
+            ...(unconfirmed || this.sameSummaryText(input, text, existing.summary)
               ? {}
               : { suggestedTool: "work_update_session_summary" as const }),
           };

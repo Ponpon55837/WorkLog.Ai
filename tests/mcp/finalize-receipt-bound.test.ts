@@ -652,8 +652,8 @@ describe("the real MCP exit", () => {
       outcome: "idempotency_conflict",
       cause: "unconfirmed",
       sessionId,
-      suggestedTool: "work_update_session_summary",
     });
+    expect(unconfirmed.text).not.toHaveProperty("suggestedTool");
     expect(unconfirmed.structured).not.toHaveProperty("executionStatus");
 
     const rejected = await finalize(
