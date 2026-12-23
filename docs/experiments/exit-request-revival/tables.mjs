@@ -11,7 +11,10 @@ import { CONSOLIDATED_STATUS, OPEN_STATUSES } from "../exit-open-requests/merge.
  * partlyAnswered  decisions and candidates cite the request (review_request_id) while it is still open.
  * oneOpen      the product's contract is at most one open request per project.
  * allProjects  a request may have no project.
- * publishes    a stored result makes its request completed, whatever its state (`completeRequestsOfSummaries`).
+ * publishes    a stored result makes its request completed, whatever its state and under either strategy: it is a fact
+ *              the new row proves, not a change of the row that is here. Reports have it (`completeRequestsOfSummaries`);
+ *              candidates get it with batch b3.
+ * counts       the request holds the number of its results (candidate_count).
  * rereads      each read of an open request starts it again (a new started_at), also of a failed one.
  * advances     cancel and retry write max(now, rank + 1 ms) instead of now.
  * transitions  [from, to, how the rank moves, the product's function]
@@ -54,6 +57,8 @@ export const TABLES = {
     open: OPEN_STATUSES.knowledge_candidate,
     consolidated: CONSOLIDATED_STATUS.knowledge_candidate,
     unites: true,
+    publishes: true,
+    counts: true,
     oneOpen: true,
     rereads: true,
     transitions: [
@@ -67,6 +72,10 @@ export const TABLES = {
       ["pending", "cancelled", "later", "KnowledgeCandidateService.cancel"],
       ["processing", "cancelled", "later", "KnowledgeCandidateService.cancel"],
       ["failed", "cancelled", "later", "KnowledgeCandidateService.cancel"],
+      ["pending", "completed", "any", "an import or an upgrade that finds a candidate (batch b3)"],
+      ["processing", "completed", "any", "an import or an upgrade that finds a candidate (batch b3)"],
+      ["failed", "completed", "any", "an import or an upgrade that finds a candidate (batch b3)"],
+      ["cancelled", "completed", "any", "an import or an upgrade that finds a candidate (batch b3)"],
       ["pending", "cancelled", "same", "the upgrade that leaves one open per scope (batch b3)"],
       ["processing", "cancelled", "same", "the upgrade that leaves one open per scope (batch b3)"],
       ["failed", "cancelled", "same", "the upgrade that leaves one open per scope (batch b3)"],
@@ -91,7 +100,7 @@ export const TABLES = {
       // A retry closes the old request for good and creates another id: this is not a way back to open.
       ["failed", "cancelled", "later", "ReportSynthesisService.retryReportSynthesisRequest"],
       ["cancelled", "cancelled", "later", "ReportSynthesisService.retryReportSynthesisRequest"],
-      // An import that brings a summary; completed_at becomes the summary's time, which may be the earlier one.
+      // An import that brings a summary; completed_at becomes the time of its last summary.
       ["pending", "completed", "any", "completeRequestsOfSummaries"],
       ["processing", "completed", "any", "completeRequestsOfSummaries"],
       ["failed", "completed", "any", "completeRequestsOfSummaries"],

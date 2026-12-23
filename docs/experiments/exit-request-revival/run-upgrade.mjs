@@ -6,8 +6,16 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { attempt, consolidation, indexesOf, openRow, TARGETS } from "../exit-open-requests/index.mjs";
 import { randomOf } from "../exit-open-requests/sequences.mjs";
-import { beforeUpgrade, folder, insertRow, ProductMachine, rowsIn, setClock } from "../exit-open-requests/world.mjs";
-import { completedBy, completionSql, PROOFS } from "./references.mjs";
+import {
+  beforeUpgrade,
+  folder,
+  insertRow,
+  migrations,
+  ProductMachine,
+  rowsIn,
+  setClock,
+} from "../exit-open-requests/world.mjs";
+import { allJudged, completedBy, completionSql, PROOFS } from "./references.mjs";
 import { at, Report } from "./report.mjs";
 import { TABLES } from "./tables.mjs";
 import { canRetry, doubledScopes, holdsPlace, misconsolidated, same } from "./truth.mjs";
@@ -138,6 +146,7 @@ for (const table of Object.keys(OLD)) {
   }
 }
 for (const name of Object.keys(PROOFS)) sameAsTheFormula(name);
+reviews();
 control();
 withoutTheFormula();
 report.finish();
@@ -234,14 +243,14 @@ function answered(name, machine, after) {
 /** Random requests with none to three children: the statement and `completedBy` leave the same rows. */
 function sameAsTheFormula(name) {
   const { table, open } = TABLES[name];
-  const { child, counts } = PROOFS[name];
+  const { child, at: time, counts, answered: judged } = PROOFS[name];
   at(`${name}, random tables`);
   const db = new DatabaseSync(":memory:");
   const random = randomOf(659);
   const below = (count) => Math.floor(random() * count);
   // Two bare tables with the columns the statement reads: the product's demand far more of a summary.
   db.exec(`CREATE TABLE ${table} (id, status, completed_at, failure_reason, candidate_count)`);
-  db.exec(`CREATE TABLE ${child} (request_id, created_at)`);
+  db.exec(`CREATE TABLE ${child} (request_id, ${time}, outcome)`);
   const sql = completionSql(table, PROOFS[name]);
   const differs = [];
   for (let round = 0; round < 300; round += 1) {
@@ -251,10 +260,16 @@ function sameAsTheFormula(name) {
       const status = [...open, "failed", "cancelled", "completed"][below(open.length + 3)];
       const closed = status === "cancelled" || status === "completed";
       const row = { id, status, completed_at: closed ? "t0" : null, failure_reason: status, candidate_count: 0 };
-      const times = Array.from({ length: below(4) }, () => `t${1 + below(5)}`);
+      const children = Array.from({ length: below(4) }, () => {
+        const left = judged !== undefined && below(4) === 0;
+        return { at: left ? null : `t${1 + below(5)}`, outcome: left ? null : "applied" };
+      });
       db.prepare(`INSERT INTO ${table} VALUES (?, ?, ?, ?, ?)`).run(...Object.values(row));
-      for (const time of times) db.prepare(`INSERT INTO ${child} VALUES (?, ?)`).run(id, time);
-      wanted.push(completedBy(row, times, { counts }));
+      for (const { at: when, outcome } of children) {
+        db.prepare(`INSERT INTO ${child} VALUES (?, ?, ?)`).run(id, when, outcome);
+      }
+      const proves = judged === undefined || allJudged(children);
+      wanted.push(completedBy(row, proves ? children.map((entry) => entry.at) : [], { counts }));
     }
     db.exec(sql);
     const rows = db.prepare(`SELECT * FROM ${table} ORDER BY id`).all();
@@ -267,6 +282,80 @@ function sameAsTheFormula(name) {
     differs[0],
   );
   db.close();
+}
+
+/** Two review requests an older import opened again: one was completed by its last item, the other with items left. */
+function reviews() {
+  const { table } = TABLES.agent_review;
+  const upgrades = {
+    "the settled statement"(machine) {
+      machine.db.exec(completionSql(table, PROOFS.agent_review));
+      return true;
+    },
+    // Its index is there already, so the migration is found by what it says about completed items.
+    "the product's migration"(machine) {
+      const names = (version) => migrations.schemaMigrationSql(version, machine.db) ?? "";
+      const step = migrations.SCHEMA_MIGRATION_VERSIONS.find(
+        (version) =>
+          version > 65 && names(version).includes(table) && names(version).includes(PROOFS.agent_review.child),
+      );
+      if (step !== undefined) machine.db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(step);
+      return step !== undefined;
+    },
+  };
+  for (const [upgrade, run] of Object.entries(upgrades)) {
+    const name = `agent_review, ${upgrade}`;
+    at(name);
+    setClock(Date.UTC(2030, 0, 1, 8));
+    const path = join(folder("upgrade"), "work.db");
+    const machine = new ProductMachine(path);
+    // One open review per project, so each has its own.
+    const wanted = Object.entries({ judged: true, "with items left": false }).map(([project, all]) => {
+      machine.addProject(project);
+      const root = machine.projects[project].root;
+      const decisions = ["one", "two"].map((text) => ({ text: `Fictional ${text}`, origin: "agent_autonomous" }));
+      machine.store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: `session ${project}`,
+        title: FICTIONAL,
+        summary: FICTIONAL,
+        workSummary: { outcomes: [FICTIONAL], scope: [], decisions, verification: [], nextSteps: [] },
+        changedFiles: [],
+        verification: { status: "passed" },
+      });
+      const { request } = machine.store.requestAgentReview({ projectRoot: root, idempotencyKey: `review ${project}` });
+      const { items } = machine.store.getAgentReviewContext({ requestId: request.id });
+      const verdicts = items
+        .slice(0, all ? items.length : 1)
+        .map(({ itemKind, id }) => ({ itemKind, itemId: id, verdict: "confirm", reason: FICTIONAL }));
+      const answer = { requestId: request.id, idempotencyKey: `answer ${project}`, complete: true, verdicts };
+      machine.store.submitAgentReviewVerdicts(answer);
+      return { id: request.id, all, done: rowsIn(machine.db, table).find((row) => row.id === request.id) };
+    });
+    machine.db.exec(`UPDATE ${table} SET status = 'processing', started_at = requested_at, completed_at = NULL`);
+    const found = run(machine);
+    machine.close();
+    if (!found) {
+      report.uncovered(name, `no migration after 65 names ${table} and its items`);
+      continue;
+    }
+    const upgraded = new ProductMachine(path);
+    const rows = rowsIn(upgraded.db, table);
+    const of = (all) => wanted.find((entry) => entry.all === all);
+    const now = (all) => rows.find((row) => row.id === of(all).id);
+    const closed = of(true).done;
+    report.check(
+      `${name}: every item judged, it is completed at the time of the last`,
+      closed.status === "completed" && now(true).status === "completed" && now(true).completedAt === closed.completedAt,
+      now(true),
+    );
+    report.check(
+      `${name}: completed with items left, it stays open (known limitation)`,
+      of(false).done.status === "completed" && now(false).status === "processing",
+      now(false),
+    );
+    upgraded.close();
+  }
 }
 
 /** Left out, or run after the consolidation: the request that has candidates takes the place of the newest one. */

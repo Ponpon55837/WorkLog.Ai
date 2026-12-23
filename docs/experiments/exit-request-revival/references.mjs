@@ -1,7 +1,8 @@
 // What cites a request, and what an import does with it when the request stays behind. Pure: nothing imports the product.
 //
-//   completed(r)    = status is completed, or some row has request_id = r (a candidate, a summary)
-//   completed_at    = max(created_at of those rows)      candidate_count = how many there are
+//   completed(r)    = status is completed, or some row has request_id = r (a candidate, a summary),
+//                     or r is a review with items and every one of them is judged
+//   completed_at    = max(time of those rows)            candidate_count = how many there are
 //   available(x)    = x is on this machine, or this import writes it
 //   sameVerdict(l, r) = same status, time, reviewer and Knowledge
 //   ref'            = available(row.ref) ? row.ref : sameVerdict(local, row) ? local.ref : NULL
@@ -37,13 +38,17 @@ export const REFERENCES = [
   ["outstanding_item_events", "cleanup_proposal_id", "outstanding_cleanup_proposals", "CASCADE", "goes along"],
 ].map(([table, column, parent, onDelete, rule]) => ({ table, column, parent, onDelete, rule }));
 
-/** Per request table, the rows whose existence proves the completion, and the column of the request that counts them. */
+/**
+ * Per request table, the rows that prove the completion: `at` their time, `counts` the column of the request that holds
+ * their number, `answered` the column that must be set in every one of them (a review: all judged).
+ */
 export const PROOFS = {
-  knowledge_candidate: { child: "knowledge_candidates", counts: "candidate_count" },
-  report_synthesis: { child: "report_summaries" },
+  knowledge_candidate: { child: "knowledge_candidates", at: "created_at", counts: "candidate_count" },
+  report_synthesis: { child: "report_summaries", at: "created_at" },
+  agent_review: { child: "agent_review_request_items", at: "decided_at", answered: "outcome" },
 };
 
-/** The request as it is once its children speak for it; `row` itself when there is nothing to add. `times`: created_at. */
+/** The request as it is once its children speak for it; `row` itself when there is nothing to add. `times`: of the rows that prove it. */
 export function completedBy(row, times, { counts } = {}) {
   if (row.status === "completed" || times.length === 0) return row;
   const done = { status: "completed", completed_at: times.toSorted().at(-1), failure_reason: null };
@@ -51,12 +56,12 @@ export function completedBy(row, times, { counts } = {}) {
 }
 
 /** `completedBy` over a whole database, before the consolidation of an upgrade. O(open requests + their children). */
-export const completionSql = (table, { child, counts }) => {
+export const completionSql = (table, { child, at, counts, answered }) => {
   const of = `FROM ${child} x WHERE x.request_id = ${table}.id`;
   return `
   UPDATE ${table} SET status = 'completed', failure_reason = NULL,
-    completed_at = (SELECT MAX(x.created_at) ${of})${counts ? `, ${counts} = (SELECT COUNT(*) ${of})` : ""}
-  WHERE status <> 'completed' AND EXISTS (SELECT 1 ${of})`;
+    completed_at = (SELECT MAX(x.${at}) ${of})${counts ? `, ${counts} = (SELECT COUNT(*) ${of})` : ""}
+  WHERE status <> 'completed' AND EXISTS (SELECT 1 ${of})${answered ? ` AND NOT EXISTS (SELECT 1 ${of} AND x.${answered} IS NULL)` : ""}`;
 };
 
 /**

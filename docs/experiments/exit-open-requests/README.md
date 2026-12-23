@@ -24,7 +24,7 @@ merge(a, b) = 鍵較大的那一列                              全序上的 ma
 - 進行中：回補與報告是 `pending`、`processing`；審查與候選再加 `failed`；清理是 `pending` 與舊檔的 `awaiting_review`。
 - 兩個判定都由既有的狀態算出，沒有新欄位或例外。可重試的一定占用名額（五張表逐一檢查），所以重試不會多出一筆。
 - 匯入檔中進行中的列一律不寫，不論本機有沒有這一筆、策略、入口。
-- `newer-wins` 用 `merge`；`merge` 策略不改既有列。所以「雙向各匯入一次後，終止的列兩台相同」只對 `newer-wins` 成立。
+- `newer-wins` 用 `merge`；`merge` 策略不改既有列，唯一例外是匯入的候選或摘要會讓它的請求完成（由新列推出的事實，和策略無關）。所以「雙向各匯入一次後，終止的列兩台相同」只對 `newer-wins` 成立。
 - 只有一邊完成：完成的那一列整列保留，不論另一邊是失敗、取消或進行中。
 - 兩邊都完成：請求列依鍵取其中一份，另一份的請求列不保留；候選與摘要那些列取聯集。
 - 還在進行中的請求是那台機器自己的工作，不要求兩台相同。
@@ -41,7 +41,7 @@ merge(a, b) = 鍵較大的那一列                              全序上的 ma
 回補與候選兩張表加唯一索引之前，每個範圍只留一筆進行中：
 
 ```
-先補完成 = 有候選（報告是摘要）的請求就是 completed，見 ../exit-request-revival/references.mjs 的 completionSql
+先補完成 = 有候選（報告是摘要）的請求，和每一項都有結論的審查，就是 completed，見 ../exit-request-revival/references.mjs 的 completionSql
 留下   = 進行中的列裡 (requested_at, id) 最大的一筆
 其餘   = 回補寫 failed；候選寫 cancelled；completed_at = NULL、固定的 failure_reason，其他欄不動
 必要條件：寫入的狀態，層 > 0
@@ -147,9 +147,9 @@ git grep -n -E "review_request_id|cleanup_(request|proposal)_id|(submission|prop
 | `:1434` 審查的提交與項目 | 請求不在就是衝突 | 請求沒帶就跟著不帶，不算衝突 |
 | `:1457` 待結項事件的 `cleanup_request_id`、`cleanup_proposal_id` | 同上 | 同上；待結項的狀態照常帶過去 |
 | `:1527`–`:1670` 清理的提交、項目、提案、提案證據 | 同上 | 同上 |
-| `:1730` 候選與摘要的 `request_id` | 請求不在就是衝突 | 讀檔時先補完成，請求就會一起帶來 |
+| `:1730` 候選與摘要的 `request_id` | 請求不在就是衝突 | 讀檔時先補完成，請求就會一起帶來（審查用它的項目補） |
 | `:2150` `DECISION_REVIEW_COLUMNS`、`:2187` `keepLocalVerdict`、`:2214` `planExistingRow` | 較新的列整列覆蓋，引用會被清空；只差引用時略過（決策）或衝突（候選） | 引用由規則決定，不參與新舊比較；只差引用且本機是空的就補上 |
-| `:3336`、`:3456` `completeRequestsOfSummaries` | 摘要在規劃之後才完成請求，預覽少算；時間取最早的摘要 | 算 digest 之前就列為更新；定案的時間是最晚的子列 |
+| `:3336`、`:3456` `completeRequestsOfSummaries` | 摘要在規劃之後才完成請求，預覽少算；時間取最早的摘要 | 候選也要；算 digest 之前就列為更新；時間取最晚的子列 |
 | `:3424`、`:3437` | 實際寫入 | 不用改 |
 
 **容易踩到的地方：審查了一部分、還沒完成的請求。** 匯入不再帶那筆請求後，`:1415` 會把引用它的決策當成衝突，使用者已確認的決策就到不了另一台。案例「partly answered there, still open」與 `run-product-references.mjs` 守著它。

@@ -65,6 +65,8 @@
   },
   "product-cases knowledge_candidate": {
     "red": [
+      "knowledge_candidate, completed there, cancelled here later, merge [bundle]: the other one is as the strategy says",
+      "knowledge_candidate, completed there, cancelled here later, merge [stream]: the other one is as the strategy says",
       "knowledge_candidate, completed there, cancelled here later, newer-wins [bundle]: no completion is lost",
       "knowledge_candidate, completed there, cancelled here later, newer-wins [bundle]: the completed one keeps every column",
       "knowledge_candidate, completed there, cancelled here later, newer-wins [bundle]: the other one is as the strategy says",
@@ -73,6 +75,8 @@
       "knowledge_candidate, completed there, cancelled here later, newer-wins [stream]: the completed one keeps every column",
       "knowledge_candidate, completed there, cancelled here later, newer-wins [stream]: the other one is as the strategy says",
       "knowledge_candidate, completed there, cancelled here later, newer-wins [stream]: what completing wrote arrives",
+      "knowledge_candidate, completed there, failed here later, merge [bundle]: the other one is as the strategy says",
+      "knowledge_candidate, completed there, failed here later, merge [stream]: the other one is as the strategy says",
       "knowledge_candidate, completed there, failed here later, newer-wins [bundle]: no completion is lost",
       "knowledge_candidate, completed there, failed here later, newer-wins [bundle]: the completed one keeps every column",
       "knowledge_candidate, completed there, failed here later, newer-wins [bundle]: the other one is as the strategy says",
@@ -122,7 +126,9 @@
       "knowledge_candidate, each machine asked on its own [stream]: one open per project",
       "knowledge_candidate, each machine asked on its own [stream]: no open request is written",
       "knowledge_candidate, cancelled there and asked again there [bundle]: no open request is written",
-      "knowledge_candidate, cancelled there and asked again there [stream]: no open request is written"
+      "knowledge_candidate, cancelled there and asked again there [stream]: no open request is written",
+      "knowledge_candidate, completed there, open here, merged [bundle]: its result completes it",
+      "knowledge_candidate, completed there, open here, merged [stream]: its result completes it"
     ],
     "uncovered": [
       "knowledge_candidate, timed out here, read later there",
@@ -238,11 +244,17 @@
       "cleanup verdict taken while the request is open [bundle]: the request, its rows and the event stay behind",
       "cleanup verdict taken while the request is open [stream]: the request, its rows and the event stay behind",
       "candidate request completed, then open again [bundle]: it arrives completed, at the time of its last child and with their number",
-      "candidate request completed, then open again [stream]: it arrives completed, at the time of its last child and with their number"
+      "candidate request completed, then open again [stream]: it arrives completed, at the time of its last child and with their number",
+      "candidate rows and their request [bundle]: merge leaves no child with a request still open here",
+      "candidate rows and their request [bundle]: merge completes it at the time of its last child and with their number",
+      "candidate rows and their request [stream]: merge leaves no child with a request still open here",
+      "candidate rows and their request [stream]: merge completes it at the time of its last child and with their number",
+      "report rows and their request [bundle]: merge completes it at the time of its last child and with their number",
+      "report rows and their request [stream]: merge completes it at the time of its last child and with their number",
+      "review completed by its last item, then open again [bundle]: it arrives completed, at the time of its last item",
+      "review completed by its last item, then open again [stream]: it arrives completed, at the time of its last item"
     ],
     "uncovered": [
-      "candidate rows and their request [bundle]: merge brings no child to a request still open here",
-      "candidate rows and their request [stream]: merge brings no child to a request still open here",
       "the preview counts the requests left behind"
     ]
   },
@@ -264,6 +276,7 @@
       "no-open-one-carried",
       "one-open-per-scope",
       "one-open-after-a-retry",
+      "published-is-completed",
       "settles-closed"
     ],
     "uncovered": []
@@ -293,7 +306,8 @@
     "red": [],
     "uncovered": [
       "knowledge_candidate, the product's migration",
-      "metadata_backfill, the product's migration"
+      "metadata_backfill, the product's migration",
+      "agent_review, the product's migration"
     ]
   }
 }

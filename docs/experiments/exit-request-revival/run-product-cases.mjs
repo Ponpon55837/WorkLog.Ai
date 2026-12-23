@@ -106,7 +106,7 @@ const completedAndLater = Object.fromEntries(
           const kept = c.a.row(id);
           const toOther = c.bring(c.a, c.b, { strategy });
           const now = c.b.row(id);
-          // `merge` replaces no row; a summary completes its request under either strategy.
+          // `merge` replaces no row; a candidate or a summary completes its request under either strategy.
           const arrives = strategy === "newer-wins" || c.table.publishes === true;
           const checks = {
             "the case is what it says": [done.status === "completed" && closed.status === status, [done, closed]],
@@ -358,7 +358,7 @@ const CASES = {
       c.bring(c.a, c.b, { strategy: "merge" });
       if (c.table.publishes) {
         return {
-          "the summary completes it": c.is(c.b, id, "completed"),
+          "its result completes it": c.is(c.b, id, "completed"),
           "both agree after a file each way": c.settles(),
         };
       }

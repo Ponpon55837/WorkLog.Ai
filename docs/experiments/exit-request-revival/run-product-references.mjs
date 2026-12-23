@@ -49,11 +49,11 @@ class Case {
       .map((row) => ({ ...row }));
   }
 
-  /** A request asked for on a, open on both. */
-  shared() {
+  /** A request asked for on a, open on both and on `others`. */
+  shared(...others) {
     tick();
     const id = this.a.create("p1", "key-shared");
-    this.b.share(this.a, id);
+    for (const side of [this.b, ...others]) side.share(this.a, id);
     tick();
     return id;
   }
@@ -223,20 +223,32 @@ const early = (c, side, { child }) => {
 const premise = (name) => ({
   on: name,
   run(c) {
-    const id = c.shared();
+    const { child, counts } = PROOFS[name];
+    const third = c.pair().b;
+    const id = c.shared(third);
+    const stored = (side) => c.all(side, `SELECT * FROM ${c.table.table} WHERE id = ?`, id)[0];
     c.a.complete(id);
     const own = early(c, c.a, PROOFS[name]);
-    c.bring(c.a, c.b, undefined, "merge");
-    const other = early(c, c.b, PROOFS[name]);
-    const checks = {
+    tick();
+    c.b.complete(id);
+    // Both completed it, so the file of b has the child of each.
+    c.bring(c.a, c.b);
+    const open = stored(third);
+    const times = c.all(c.b, `SELECT created_at AS at FROM ${child} WHERE request_id = ?`, id).map((row) => row.at);
+    const wanted = completedBy(open, times, { counts });
+    const there = c.bring(c.b, third, undefined, "merge");
+    const row = stored(third);
+    const read = (of) => [of.status, of.completed_at, of.failure_reason, counts && of[counts]];
+    const other = early(c, third, PROOFS[name]);
+    return {
       "completing writes the child and the state together": [c.a.results().length === 1 && own.length === 0, own],
+      "merge leaves no child with a request still open here": [other.length === 0, { row, other }],
+      "merge completes it at the time of its last child and with their number": [
+        times.length === 2 && same(read(row), read(wanted)),
+        { row, wanted },
+      ],
+      "its children are no conflict": [there.conflicts[child] === undefined, there.conflicts],
     };
-    // merge changes no row that is here, and the formula makes this one completed: which holds is not settled.
-    const text = "merge brings no child to a request still open here";
-    if (other.length === 0) checks[text] = true;
-    else
-      checks[text] = { uncovered: `not settled: ${c.b.row(id).status} here, with ${other.length} child of the file` };
-    return checks;
   },
 });
 
@@ -391,8 +403,16 @@ const CASES = {
       const between = [c.a.row(id).status, allJudged(itemsOf(c, c.a, id))];
       judge(c, c.a, id, ids.slice(1), false);
       const done = c.a.row(id).status;
+      const at = c.a.row(id).completedAt;
       revive(c.a, c.table.table, id);
+      const there = c.bring(c.a, c.b);
+      const arrived = c.b.row(id);
       return {
+        "it arrives completed, at the time of its last item": [
+          arrived?.status === "completed" && arrived.completedAt === at,
+          arrived,
+        ],
+        "without a conflict": none(there.conflicts),
         "open with an item left, and the formula says so": [same(between, ["processing", false]), between],
         "the last item completes it": [done === "completed", done],
         "open again, the formula finds it": allJudged(itemsOf(c, c.a, id)),
@@ -451,8 +471,7 @@ for (const [name, { on, run }] of Object.entries(CASES)) {
     const one = new Case(on, entry);
     for (const [check, answer] of Object.entries(run(one))) {
       const [holds, detail] = [answer].flat();
-      if (holds?.uncovered) report.uncovered(`${where}: ${check}`, holds.uncovered);
-      else report.check(`${where}: ${check}`, holds, Array.isArray(answer) ? answer[1] : detail);
+      report.check(`${where}: ${check}`, holds, Array.isArray(answer) ? answer[1] : detail);
     }
     one.close();
   }

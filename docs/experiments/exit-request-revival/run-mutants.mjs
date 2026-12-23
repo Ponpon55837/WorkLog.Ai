@@ -97,10 +97,16 @@ const MUTANTS = [
     "closed-content-kept",
   ],
   [
-    "the requests a summary completes are not in the plan",
-    ["report_synthesis"],
+    "the requests a new result completes are not in the plan",
+    NAMES.filter((name) => TABLES[name].publishes),
     { ...RULES, plansPublished: false },
     "preview-equals-writes",
+  ],
+  [
+    "merge does not let a new result complete its request",
+    NAMES.filter((name) => TABLES[name].publishes),
+    { ...RULES, publishes: (_table, { strategy }) => strategy !== "merge" },
+    "published-is-completed",
   ],
   [
     "the upgrade keeps the one created first",
