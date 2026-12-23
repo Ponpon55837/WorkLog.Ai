@@ -47,9 +47,13 @@ export const useSystemStatusStore = defineStore("system-status", () => {
 
   const portSettingsOpening = computed(() => openPortSettingsMutation.isLoading.value);
 
+  /** Reads the App's language too: it asks the same question through its own entry, so a retry here has to reach both. */
   async function refreshSystemStatus(): Promise<void> {
     try {
-      await systemStatusQuery.refetch(true);
+      await Promise.all([
+        systemStatusQuery.refetch(true),
+        queryCache.invalidateQueries({ key: queryKeys.views.desktopLanguage }),
+      ]);
     } catch {
       // The query keeps the error and the view renders it.
     }
