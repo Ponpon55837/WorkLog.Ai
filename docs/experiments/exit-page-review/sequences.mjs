@@ -117,8 +117,8 @@ export function generate({ seed, steps }) {
  * What one machine's page owes its readers.
  *   given    listed on this page, on either machine
  *   books    content -> what accounts for a Session under that content: `listed` to a reader, `checked` by the person who
- *            made a Web edit, `written` into the page by a save with a credential: who writes a source in knows it, until
- *            its files change
+ *            made a Web edit, `written` into the page by a save with a credential or by a Web edit: who writes a source in
+ *            knows it, until its files change
  *   unread   older than the first read; `firm` when that read is known
  *   adopted  what was unread when the content came with a file, and that file's citations and sources; once these are
  *            others here, each of the unread may be listed once (`reopened`)
@@ -295,7 +295,9 @@ class Run {
   #checked({ facts, ledger }, before) {
     const book = bookOf(ledger, contentOf(facts.page));
     book.checked = checkedByEdit(before.facts, before.status, facts, ledger.changed);
-    for (const label of citedBy(before.facts.page)) if (ledger.changed.has(label)) book.listed.delete(label);
+    const cited = citedBy(before.facts.page);
+    for (const label of cited) if (ledger.changed.has(label)) book.listed.delete(label);
+    addAll(book.written, [...citedBy(facts.page)].filter((label) => !cited.has(label)));
   }
 
   #credited(step, machine, before, result) {
