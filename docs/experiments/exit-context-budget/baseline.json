@@ -71,13 +71,9 @@
   "run-receipts": {
     "red": [
       "work_request_outstanding_cleanup, the open request: projects.id leaves the answer at most B",
-      "work_request_outstanding_cleanup, refused: unregistered folder, 5 matching projects: the bound without imported values is at most B",
-      "work_request_outstanding_cleanup, refused: unregistered folder, 5 matching projects: projects.name leaves the answer at most B",
       "work_request_agent_review, the request: projects.id leaves the answer at most B",
       "work_request_agent_review, the request: projects.name leaves the answer at most B",
       "work_request_agent_review, the request: failure_reason leaves the answer at most B",
-      "work_request_agent_review, refused: unregistered folder, 5 matching projects: the bound without imported values is at most B",
-      "work_request_agent_review, refused: unregistered folder, 5 matching projects: projects.name leaves the answer at most B",
       "work_update_session_title, the title written: sessions.title leaves the answer at most B",
       "work_attach_evidence, the evidence: evidence.summary leaves the answer at most B",
       "work_attach_evidence, the evidence: projects.id leaves the answer at most B",
@@ -85,17 +81,11 @@
       "work_request_knowledge_candidates, the request: projects.name leaves the answer at most B",
       "work_request_knowledge_candidates, the request: source_session_ids_json leaves the answer at most B",
       "work_request_knowledge_candidates, the request: failure_reason leaves the answer at most B",
-      "work_request_knowledge_candidates, refused: unregistered folder, 5 matching projects: the bound without imported values is at most B",
-      "work_request_knowledge_candidates, refused: unregistered folder, 5 matching projects: projects.name leaves the answer at most B",
       "work_mark_knowledge_page_checked, the page checked: knowledge_pages.checked_through_session_id leaves the answer at most B",
-      "work_mark_knowledge_page_checked, refused: unregistered folder, 5 matching projects: the bound without imported values is at most B",
-      "work_mark_knowledge_page_checked, refused: unregistered folder, 5 matching projects: projects.name leaves the answer at most B",
       "work_request_metadata_backfill, the request, 500 Sessions with gaps: projects.id leaves the answer at most B",
       "work_request_metadata_backfill, the request, 500 Sessions with gaps: projects.name leaves the answer at most B",
       "work_request_metadata_backfill, the request, 500 Sessions with gaps: idempotency_key leaves the answer at most B",
       "work_request_metadata_backfill, the request, 500 Sessions with gaps: source_session_ids_json leaves the answer at most B",
-      "work_request_metadata_backfill, refused: unregistered folder, 5 matching projects: the bound without imported values is at most B",
-      "work_request_metadata_backfill, refused: unregistered folder, 5 matching projects: projects.name leaves the answer at most B",
       "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: projects.id leaves the answer at most B",
       "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: projects.name leaves the answer at most B",
       "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: source_session_ids_json leaves the answer at most B",
@@ -125,8 +115,7 @@
       "work_list_metadata_backfill_requests stays at most B and answers",
       "work_get_metadata_backfill_context stays at most B and answers",
       "work_get_agent_review_context stays at most B and answers",
-      "work_get_knowledge_candidate_context stays at most B and answers",
-      "the product takes back the reviewToken it gave"
+      "work_get_knowledge_candidate_context stays at most B and answers"
     ],
     "uncovered": []
   }

@@ -12,6 +12,7 @@ import {
 } from "@work-intelligence/core";
 import { REVIEW_CONTEXT_PAGE_LIMIT } from "@work-intelligence/schema";
 import type {
+  AgentReviewContext,
   AgentReviewContextItem,
   AgentReviewContextQuery,
   AgentReviewContextResult,
@@ -227,7 +228,10 @@ const REVIEW_CONTEXT_ITEMS: KeysetSpec<Pick<ItemRow, "position">> = {
   defaultLimit: REVIEW_CONTEXT_PAGE_LIMIT,
   maxLimit: REVIEW_CONTEXT_PAGE_LIMIT,
 };
-/** Room left for the server status the MCP adds to every write-tool response. */
+/**
+ * The least room a page leaves for the server status the MCP adds. A page's rows are the same for every status up to
+ * this width, and for a caller that gives no budget.
+ */
 const SERVER_STATUS_RESERVE = 200;
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_COMPLETION_PAGES = 12;
@@ -607,7 +611,7 @@ export class AgentReviewService {
     const moved = writeFor(this.db, asked, claim);
     if (moved) return moved;
     const request = this.request(requestRow.id)!;
-    return this.contextPage(request, input.cursor);
+    return this.contextPage(request, input);
   }
 
   public submit(input: SubmitAgentReviewVerdictsInput): SubmitAgentReviewVerdictsResult {
@@ -945,12 +949,23 @@ export class AgentReviewService {
    * the keyset's rows, each twice the last (galloping), so a page of k items builds at most 2k + 1 items' context with
    * O(log k) batched reads of what is read per page (staleness, later Sessions, overlap windows).
    */
-  private contextPage(request: AgentReviewRequest, cursor: string | undefined): AgentReviewContextResult {
+  private contextPage(
+    request: AgentReviewRequest,
+    { cursor, budget }: Pick<AgentReviewContextQuery, "cursor" | "budget">,
+  ): AgentReviewContextResult {
+    const answer = budget ?? {
+      capacity: AGENT_ANSWER_CHARACTERS,
+      frame: (frame: AgentReviewContext) => answerFrameLength(frame),
+      weigh: itemWeight,
+    };
+    // F + max(reserve, |server|): what the caller really adds counts once it is wider than the reserve.
+    const frameWidth = (frame: AgentReviewContext) =>
+      Math.max(answerFrameLength(frame) + SERVER_STATUS_RESERVE, answer.frame(frame));
     const existing = cursor === undefined ? loadExistingKnowledge(this.db, request.projectId) : undefined;
     // E <= floor(B / 2): the first page's existingKnowledge never takes more than half the answer, so the page keeps at
     // least B/2 - F' for its items (F' the rest of the frame) and E stays within B at every B.
     const capped =
-      existing && capExistingKnowledge(existing.entries, existing.omitted, Math.floor(AGENT_ANSWER_CHARACTERS / 2));
+      existing && capExistingKnowledge(existing.entries, existing.omitted, Math.floor(answer.capacity / 2));
     const frame: ContextResult = {
       outcome: "agent_review_context",
       request,
@@ -978,7 +993,7 @@ export class AgentReviewService {
         this.buildItems(request, rows, built, sessions);
       }
       const item = built.get(row.position)!;
-      let weight = itemWeight(item.item);
+      let weight = answer.weigh(item.item);
       for (const id of item.sessionIds) {
         if (shown.has(id)) continue;
         weight += serializedLength(sessions.get(id)) + (shown.size > 0 ? 1 : 0);
@@ -993,7 +1008,7 @@ export class AgentReviewService {
         cursor,
         filter: { requestId: request.id },
         budget: {
-          capacity: AGENT_ANSWER_CHARACTERS - SERVER_STATUS_RESERVE - answerFrameLength(frame),
+          capacity: answer.capacity - frameWidth(frame),
           weigh,
         },
       },

@@ -9,6 +9,23 @@ import {
   type TransientNextStepCategory,
 } from "@work-intelligence/core";
 import { isCommitSha, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import {
+  BOOL,
+  COUNT,
+  ID,
+  INSTANT,
+  Receipt,
+  TRUE,
+  boundOf,
+  codeOf,
+  count,
+  instant,
+  oneOf,
+  subsetOf,
+  within,
+  type Leaf,
+  type Shape,
+} from "./receipt-shape.js";
 
 type FinalizeResult = ReturnType<WorkIntelligenceStore["finalizeSession"]>;
 type FinalizedResult = Extract<FinalizeResult, { outcome: "finalized" }>;
@@ -37,54 +54,16 @@ export interface FinalizeReceiptSurroundings {
  */
 export const FINALIZE_RECEIPT_BUDGET = 2000;
 
-/*
- * The receipt is a word of a finite grammar. `SHAPES` names every key it may hold and, for each leaf, the widest JSON
- * text the leaf may take; `Receipt.put` writes a leaf only through that table and refuses a wider one. So for a shape σ
- *
- *   |JSON(r)| ≤ bound(σ),   bound(object) = 2 + Σ over keys k of (|JSON(k)| + 1 + bound(child k)) + (n − 1),
- *                           bound(leaf)   = its width,
- *
- * whatever the store, an import or a request put in the values: a value that would be wider is left out (its fallback
- * has a fixed width), never cut. Lists are the only parts whose size depends on the data; they are filled last from
- * what the limit leaves (`fill`), so the whole is within the limit by construction once bound(fixed part) is.
- */
-type Leaf = { readonly width: number };
-type Shape = { readonly [key: string]: Leaf | Shape };
-
-const isLeaf = (node: Leaf | Shape): node is Leaf => typeof (node as Leaf).width === "number";
-
-/** @internal test-only (the bound of a shape, by the formula above). */
-export function boundOf(node: Leaf | Shape): number {
-  if (isLeaf(node)) return node.width;
-  const keys = Object.keys(node);
-  return (
-    2 +
-    keys.reduce((sum, key) => sum + JSON.stringify(key).length + 1 + boundOf(node[key]!), 0) +
-    Math.max(0, keys.length - 1)
-  );
-}
+// `SHAPES` is the receipt's grammar (`receipt-shape.ts`). Lists are the only parts whose size depends on the data; they
+// are filled last from what the limit leaves (`fill`), so the whole is within the limit by construction once
+// bound(fixed part) is.
 
 const EXECUTION_STATUSES = ["completed"] as const satisfies readonly ExecutionStatus[];
 
-/** One of a closed set of literals. */
-const oneOf = (...values: readonly string[]): Leaf => ({ width: Math.max(...values.map((value) => value.length)) + 2 });
-/** A subset of a closed set, each member at most once. */
-const subsetOf = (...values: readonly string[]): Leaf => ({
-  width: 2 + values.reduce((sum, value) => sum + value.length + 2, 0) + Math.max(0, values.length - 1),
-});
-
-/** The widest count the receipt writes; a larger one reads as this (no stored list reaches it). */
-const MAX_COUNT = 9_999_999;
-const COUNT: Leaf = { width: String(MAX_COUNT).length };
-const TRUE: Leaf = { width: 4 };
-const BOOL: Leaf = { width: 5 };
-/** An id whose JSON text is at most this wide (a UUID's is 38; a 64-character id without escapes fits). Never cut. */
-const ID: Leaf = { width: 66 };
 /** A project's id: this product makes it with `randomUUID`, 36 characters. */
 const PROJECT_ID: Leaf = { width: 38 };
 /** A full object id: 40 or 64 hexadecimal digits. */
 const OID: Leaf = { width: 66 };
-const INSTANT: Leaf = { width: 26 };
 /** A Session's `writeRevision`: the database hash, a dot and a safe integer (`sessionRevision`), in quotes. */
 const REVISION: Leaf = { width: CURSOR_DATABASE_HASH_LENGTH + 1 + String(Number.MAX_SAFE_INTEGER).length + 2 };
 
@@ -194,23 +173,24 @@ const UNRESOLVED_ACTIONS = {
 } as const satisfies Record<UnresolvedCode, string>;
 const UNRESOLVED_CODE_LIST = Object.keys(UNRESOLVED_ACTIONS) as Array<keyof typeof UNRESOLVED_ACTIONS>;
 
-const SERVER: Shape = {
+const SERVER = {
   restartRequired: BOOL,
   monitoringAvailable: BOOL,
   updateAvailable: BOOL,
   launcher: { version: COUNT, restartRequired: BOOL },
-};
+} as const satisfies Shape;
 
 /** The keys every list may hold beside its items. */
-const LIST: Shape = { omitted: COUNT, partial: TRUE };
+const LIST = { omitted: COUNT, partial: TRUE } as const satisfies Shape;
 
-const FINALIZED: Shape = {
+const FINALIZED = {
   outcome: oneOf("finalized"),
   duplicate: BOOL,
   position: oneOf("main", "linked", "none"),
   gitOmitted: oneOf(...GIT_OMITTED_CODES),
   session: {
     id: ID,
+    // An id of this block was left out: `id` when it is absent, else `projectId`.
     idOmitted: oneOf("too_wide"),
     // Only for a folder that is not registered itself: which project the record went to.
     projectId: PROJECT_ID,
@@ -229,7 +209,7 @@ const FINALIZED: Shape = {
     voidedAt: INSTANT,
   },
   next: subsetOf(...NEXT_CODES),
-  counts: Object.fromEntries(COUNT_KEYS.map((key) => [key, COUNT])),
+  counts: Object.fromEntries(COUNT_KEYS.map((key) => [key, COUNT])) as Record<CountKey, Leaf>,
   server: SERVER,
   // Lists: the skeleton of each is part of the fixed bound, the items are not.
   unresolved: LIST,
@@ -238,7 +218,7 @@ const FINALIZED: Shape = {
   related: LIST,
   knowledgeToReview: LIST,
   unreportedKnowledge: LIST,
-};
+} as const satisfies Shape;
 
 const SHAPES = {
   finalized: FINALIZED,
@@ -354,52 +334,18 @@ export const FINALIZE_RECEIPT_GUIDE = [
   ),
 ].join("\n");
 
-const INSTANT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-
-/** The value when it is a string whose JSON text is within `leaf`, else undefined: it is then left out, not cut. */
-function within(value: unknown, leaf: Leaf): string | undefined {
-  // A string's JSON text is at least its length plus the quotes, so a long one is refused without being serialized.
-  if (typeof value !== "string" || value.length === 0 || value.length + 2 > leaf.width) return undefined;
-  return JSON.stringify(value).length <= leaf.width ? value : undefined;
-}
-const instant = (value: unknown): string | undefined =>
-  typeof value === "string" && INSTANT_FORM.test(value) ? value : undefined;
-const count = (value: unknown): number => Math.min(Math.max(0, Math.trunc(Number(value) || 0)), MAX_COUNT);
-
-/** A receipt under construction: every leaf goes through its shape. */
-class Receipt {
-  readonly value: Record<string, unknown> = {};
-
-  constructor(private readonly shape: Shape) {}
-
-  /**
-   * Writes `value` at `path` when it is defined and within its leaf; a wider value is left out, so the bound holds for
-   * any value (a receipt is built after the write is committed and must not fail). A key the shape does not name is a
-   * mistake in this file and throws for every request, so no test of the tool passes with one.
-   */
-  put(path: string, value: string | number | boolean | readonly string[] | undefined): void {
-    if (value === undefined) return;
-    const keys = path.split(".");
-    let shape: Leaf | Shape = this.shape;
-    let target = this.value;
-    for (const [index, key] of keys.entries()) {
-      if (isLeaf(shape) || !(key in shape)) throw new Error(`The finalize receipt has no key ${path}.`);
-      shape = shape[key]!;
-      if (index < keys.length - 1) target = (target[key] ??= {}) as Record<string, unknown>;
-    }
-    if (!isLeaf(shape)) throw new Error(`The finalize receipt's ${path} is not a leaf.`);
-    if (JSON.stringify(value).length <= shape.width) target[keys[keys.length - 1]!] = value;
-  }
-
-  server(server: FinalizeReceiptSurroundings["server"]): void {
-    if (!server) return;
-    this.put("server.restartRequired", server.restartRequired);
-    this.put("server.monitoringAvailable", server.monitoringAvailable);
-    this.put("server.updateAvailable", server.updateAvailable);
-    if (server.launcher) {
-      this.put("server.launcher.version", count(server.launcher.version));
-      this.put("server.launcher.restartRequired", server.launcher.restartRequired);
-    }
+/** The server's status, in any receipt whose shape has one. */
+function putServer(
+  receipt: Pick<Receipt<{ readonly server: typeof SERVER }>, "put">,
+  server: FinalizeReceiptSurroundings["server"],
+): void {
+  if (!server) return;
+  receipt.put("server.restartRequired", server.restartRequired);
+  receipt.put("server.monitoringAvailable", server.monitoringAvailable);
+  receipt.put("server.updateAvailable", server.updateAvailable);
+  if (server.launcher) {
+    receipt.put("server.launcher.version", count(server.launcher.version));
+    receipt.put("server.launcher.restartRequired", server.launcher.restartRequired);
   }
 }
 
@@ -517,7 +463,11 @@ function finalizedReceipt(
   const stored = session.checkout;
   receipt.put("session.checkout", stored === undefined ? "unknown" : stored === "main" ? "main" : "linked");
   if (result.elsewhere) receipt.put("session.elsewhere", true);
-  if (result.attributed) receipt.put("session.projectId", session.projectId);
+  if (result.attributed) {
+    const projectId = within(session.projectId, PROJECT_ID);
+    receipt.put("session.projectId", projectId);
+    if (!projectId) receipt.put("session.idOmitted", "too_wide");
+  }
   // A HEAD is shown only as a full object id of a checkout that observed it; a claim or any other text is not shown.
   if (stored !== undefined && typeof session.commitSha === "string" && isCommitSha(session.commitSha)) {
     receipt.put("session.commitSha", session.commitSha);
@@ -555,7 +505,7 @@ function finalizedReceipt(
     privateTagsStray: result.privateTagWarnings?.stray,
   };
   for (const key of COUNT_KEYS) if (count(counts[key]) > 0) receipt.put(`counts.${key}`, count(counts[key]));
-  receipt.server(around.server);
+  putServer(receipt, around.server);
 
   // An id the request named that this project does not hold is not echoed: the item says where in its list it was.
   const warnings = result.outstandingItemWarnings;
@@ -569,12 +519,12 @@ function finalizedReceipt(
     if (reason.code === "not_found" || reason.code === "other_project") {
       const index = positions[reason.list].get(reason.id);
       if (index !== undefined) unresolved.push({ list: reason.list, code: reason.code, index });
-    } else if (within(reason.id, ID)) {
+    } else if (within(reason.id, ID) && (reason.requestId === undefined || within(reason.requestId, ID))) {
       unresolved.push({
         id: reason.id,
         list: reason.list,
-        code: reason.code,
-        ...(within(reason.requestId, ID) ? { requestId: reason.requestId } : {}),
+        code: codeOf(ITEMS.unresolved.code, reason.code),
+        ...(reason.requestId !== undefined ? { requestId: reason.requestId } : {}),
       });
     }
   }
@@ -593,7 +543,7 @@ function finalizedReceipt(
       key: "nextStepsFlags",
       candidates: (result.nextStepsWarnings?.items ?? []).map((item) => ({
         index: count(item.index),
-        category: item.category,
+        category: codeOf(ITEMS.nextStepsFlags.category, item.category),
       })),
     },
     { key: "continued", ...pointers(result.continuedOutstandingItems) },
@@ -622,13 +572,18 @@ export function toFinalizeReceipt(
   around: FinalizeReceiptSurroundings = {},
 ): Record<string, unknown> {
   if (result.outcome === "finalized") return finalizedReceipt(input, result, around);
-  const receipt = new Receipt(SHAPES[result.outcome]);
-  receipt.put("outcome", result.outcome);
   if (result.outcome === "skipped") {
+    const receipt = new Receipt(SHAPES.skipped);
+    receipt.put("outcome", "skipped");
     receipt.put("projectStatus", result.projectStatus);
     if (count(around.matchingProjects) > 0) receipt.put("matchingProjects", count(around.matchingProjects));
     if (result.cause) receipt.put("cause", result.cause);
-  } else if (result.outcome === "idempotency_conflict") {
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  if (result.outcome === "idempotency_conflict") {
+    const receipt = new Receipt(SHAPES.idempotency_conflict);
+    receipt.put("outcome", "idempotency_conflict");
     // A key held by another project names no Session: nothing of that record is disclosed.
     receipt.put("cause", result.sessionId === undefined ? "key_held_elsewhere" : (result.cause ?? "content_differs"));
     if (result.sessionId !== undefined) {
@@ -637,19 +592,27 @@ export function toFinalizeReceipt(
       if (!id) receipt.put("sessionIdOmitted", "too_wide");
     }
     receipt.put("suggestedTool", result.suggestedTool);
-  } else if (result.outcome === "private_selection_rejected") {
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  if (result.outcome === "private_selection_rejected") {
+    const receipt = new Receipt(SHAPES.private_selection_rejected);
+    receipt.put("outcome", "private_selection_rejected");
     // The write was refused whole; the Session's revision as it is now is what the selection is made against again.
     const id = within(result.sessionId, ID);
     receipt.put("sessionId", id);
     if (!id) receipt.put("sessionIdOmitted", "too_wide");
     receipt.put("reason", result.reason);
     if (result.currentVersion !== undefined) receipt.put("currentVersion", within(result.currentVersion, REVISION));
-  } else {
-    receipt.put("code", result.code);
-    receipt.put("field", result.field);
-    if (result.ids) receipt.put("ids", count(result.ids.length));
+    putServer(receipt, around.server);
+    return receipt.value;
   }
-  receipt.server(around.server);
+  const receipt = new Receipt(SHAPES.rejected);
+  receipt.put("outcome", "rejected");
+  receipt.put("code", result.code);
+  receipt.put("field", result.field);
+  if (result.ids) receipt.put("ids", count(result.ids.length));
+  putServer(receipt, around.server);
   return receipt.value;
 }
 
