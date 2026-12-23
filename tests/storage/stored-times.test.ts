@@ -852,6 +852,8 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
   it("keeps each 1.7 coverage state, with only a time's spelling changed, and counts the list from the context's position (B31 state, readers)", () => {
     const here = written();
     const raw = here.db;
+    // The cited Sessions change a known file, so a Session of another file is unrelated to the page.
+    raw.exec(`UPDATE sessions SET changed_files_json = '["src/lamp.ts"]'`);
     const page = raw.prepare("SELECT id FROM knowledge_pages WHERE version > 0").get() as { id: string };
     // Two Sessions at one time; the page covers that time without an ID and its review cursor names the first.
     const t = "2026-01-05T00:00:00.000Z";
@@ -862,7 +864,7 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
         title: key,
         summary: `${key}.`,
         completedAt: t,
-        changedFiles: [],
+        changedFiles: [`src/${key}.ts`],
         verification: { status: "passed" },
       });
       if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
