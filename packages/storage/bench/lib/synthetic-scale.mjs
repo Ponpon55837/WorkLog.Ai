@@ -212,6 +212,37 @@ export function addHashHolders(store, database) {
 }
 
 /**
+ * Gives every copied Session the list its outstanding rows are of. The generator copies the template's list and writes
+ * the rows on their own, so its Sessions list an item no row stands for, which no write leaves, and an upgrade answers
+ * with the missing rows (migration 73). Called on a file that will be upgraded; the scale bench reads its file at the
+ * schema it was written in and measures it as generated. The data revision is put back, as no reader saw another list.
+ */
+export function listTheirOwnRows({ store, databasePath }) {
+  const database = new DatabaseSync(databasePath);
+  try {
+    database.exec(
+      `BEGIN IMMEDIATE;
+       CREATE TEMP TABLE revision AS SELECT data_revision AS value FROM change_revisions WHERE singleton = 1;
+       CREATE TEMP TABLE place AS
+         SELECT id, source_session_id AS session_id, text,
+                ROW_NUMBER() OVER (PARTITION BY source_session_id ORDER BY position, created_at, id) - 1 AS idx
+         FROM outstanding_items;
+       CREATE INDEX temp.place_session ON place(session_id, idx);
+       UPDATE outstanding_items SET position = place.idx
+         FROM temp.place WHERE place.id = outstanding_items.id AND place.idx <> outstanding_items.position;
+       UPDATE sessions SET work_summary_json = json_set(work_summary_json, '$.nextSteps', (
+         SELECT json_group_array(text) FROM (SELECT text FROM temp.place WHERE session_id = sessions.id ORDER BY idx)))
+         WHERE json_array_length(work_summary_json, '$.nextSteps') > 0;
+       UPDATE change_revisions SET data_revision = (SELECT value FROM temp.revision) WHERE singleton = 1;
+       COMMIT`,
+    );
+  } finally {
+    database.close();
+  }
+  store.syncSearchIndex();
+}
+
+/**
  * What the generated database holds that a bench reads: the projects, two file paths, and per project the ids the
  * generator names (`knowledge<n>`, `page<n>`, `pageSlug<n>`).
  * @typedef {{ projects: Array<{ id: string, root: string, name: string }>, hotPath: string, coldPath: string, coldProjectIndex: number, sessionIds?: string[], newestSessionIds?: string[], wideSessionId?: string, [named: string]: unknown }} ScaleRefs

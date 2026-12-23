@@ -516,7 +516,7 @@ async function runBuild() {
   const workspace = option("workspace");
   const { TIME_COLUMN_LIST, TIME_COLUMN_COPIES } = await coreModule();
   const { timeColumnCopyFollowSql } = await storageModule();
-  const { generateScaleDatabase } = await import("./lib/synthetic-scale.mjs");
+  const { generateScaleDatabase, listTheirOwnRows } = await import("./lib/synthetic-scale.mjs");
   const copySql = TIME_COLUMN_COPIES.map(timeColumnCopyFollowSql);
   const generationStarted = performance.now();
   const generated = await generateScaleDatabase({
@@ -525,6 +525,7 @@ async function runBuild() {
     repositoryRoot: baseRoot,
     log: (message) => console.error(`tier ${tier}: ${message}`),
   });
+  listTheirOwnRows(generated);
   generated.store.close();
   const checkpoint = new DatabaseSync(generated.databasePath);
   checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)");

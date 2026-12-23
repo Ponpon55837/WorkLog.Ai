@@ -334,11 +334,11 @@
     "[].reviewToken.payload.rv": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision` (W: 3875 in the file, 7447 once this build has opened it), which the base build, reading the file untouched, does not.",
+      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision` (W: 3875 in the file, 7566 once this build has opened it), which the base build, reading the file untouched, does not.",
       "digests": {
-        "W": "f96fc04c8dc56b0a79b52aa579aab0ab26c21e0474e81ee5e22e403c641c44c3",
-        "S": "4bc8a3424a41a4dd382c4709a0a4c0a64cd98ba5095716dc2a7f3d7f9e688b14",
-        "M": "16715543b95fc544631949ed12c209e56be1de8a040438022f09b68a6ac21da6"
+        "W": "1a824f79740e397a6e4e0d7411644c22ade959c096bd611d2454f585f6352bfa",
+        "S": "ac89bdc087427f299805288106c7810ace82f7a0ba6a8ba153c18594a6df4542",
+        "M": "f097c311b9fda1e51d9b4947baf8c61c593660d42eb0b19b245836e3ec396b45"
       }
     },
     "[].reviewToken.payload.t": {
@@ -406,11 +406,11 @@
     "[].reviewToken.payload.rv": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision` (W: 3875 in the file, 7447 once this build has opened it), which the base build, reading the file untouched, does not.",
+      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision` (W: 3875 in the file, 7566 once this build has opened it), which the base build, reading the file untouched, does not.",
       "digests": {
-        "W": "f96fc04c8dc56b0a79b52aa579aab0ab26c21e0474e81ee5e22e403c641c44c3",
-        "S": "4bc8a3424a41a4dd382c4709a0a4c0a64cd98ba5095716dc2a7f3d7f9e688b14",
-        "M": "16715543b95fc544631949ed12c209e56be1de8a040438022f09b68a6ac21da6"
+        "W": "1a824f79740e397a6e4e0d7411644c22ade959c096bd611d2454f585f6352bfa",
+        "S": "ac89bdc087427f299805288106c7810ace82f7a0ba6a8ba153c18594a6df4542",
+        "M": "f097c311b9fda1e51d9b4947baf8c61c593660d42eb0b19b245836e3ec396b45"
       }
     },
     "[].reviewToken.payload.t": {
@@ -483,8 +483,8 @@
       "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
       "digests": {
         "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
-        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
-        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
+        "S": "053e8cf0983c198602f66fc299a08c00c24f78361551c040426440edd79cbe20",
+        "M": "a87489eaaea98e1a22eaa5a95988a004472b990c287b6c2c49ed1cbfbadeebfd"
       }
     },
     "[].session.writeRevision": {
@@ -515,8 +515,8 @@
       "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
       "digests": {
         "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
-        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
-        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
+        "S": "053e8cf0983c198602f66fc299a08c00c24f78361551c040426440edd79cbe20",
+        "M": "a87489eaaea98e1a22eaa5a95988a004472b990c287b6c2c49ed1cbfbadeebfd"
       }
     },
     "[].session.writeRevision": {
@@ -547,8 +547,8 @@
       "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
       "digests": {
         "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
-        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
-        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
+        "S": "053e8cf0983c198602f66fc299a08c00c24f78361551c040426440edd79cbe20",
+        "M": "a87489eaaea98e1a22eaa5a95988a004472b990c287b6c2c49ed1cbfbadeebfd"
       }
     },
     "[].session.writeRevision": {
@@ -569,8 +569,8 @@
       "why": "The revision is a hash of the whole detail, whose links changed shape, so its value differs. A changed leaf is compared with nothing here; the work baseline's result hash of getSessionDetailForAgent holds this build's value.",
       "digests": {
         "W": "7c224b1676dcad1e54c2b9ee4206e66c0238927ee016889221e8ed47706ef0fe",
-        "S": "f51b880fce64d5b7f9ef238546d7e8ea02bfbe7e94405673d32161c9e04c5706",
-        "M": "033593a9a050c55d02af64d4851a2dd7428f7bff7dca2c4797878a1fec51a90b"
+        "S": "053e8cf0983c198602f66fc299a08c00c24f78361551c040426440edd79cbe20",
+        "M": "a87489eaaea98e1a22eaa5a95988a004472b990c287b6c2c49ed1cbfbadeebfd"
       }
     },
     "[].session.writeRevision": {

@@ -217,11 +217,11 @@ const seedOf = (tier) => 0x5eed + TIERS.indexOf(tier);
  */
 async function generateSynthetic(tier, directory, baseRoot) {
   seedRandomUuids(seedOf(tier));
+  const { generateScaleDatabase, listTheirOwnRows } = await import("../lib/synthetic-scale.mjs");
   const generate =
-    tier === "W"
-      ? (await import("../lib/synthetic-window.mjs")).generateWindowDatabase
-      : (await import("../lib/synthetic-scale.mjs")).generateScaleDatabase;
+    tier === "W" ? (await import("../lib/synthetic-window.mjs")).generateWindowDatabase : generateScaleDatabase;
   const generated = await generate({ tier, directory, repositoryRoot: baseRoot });
+  if (tier !== "W") listTheirOwnRows(generated);
   pagesWrittenFromARead(generated.databasePath);
   return generated;
 }
