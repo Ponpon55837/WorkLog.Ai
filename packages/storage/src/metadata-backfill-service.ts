@@ -885,6 +885,11 @@ export class MetadataBackfillService {
         continue;
       }
       seenSessionIds.add(update.sessionId);
+      // A request of one project writes only that project's Sessions; another's is not found under it.
+      if (request?.projectId && !this.inProject(update.sessionId, request.projectId)) {
+        failures.push({ sessionId: update.sessionId, reason: "Session was not found." });
+        continue;
+      }
 
       try {
         // Every distinct Session of a batch that reaches here was observed.
@@ -942,6 +947,10 @@ export class MetadataBackfillService {
       ...(request ? { request } : {}),
       ...(remainingItems ? { remainingItems } : {}),
     };
+  }
+
+  private inProject(sessionId: string, projectId: string): boolean {
+    return Boolean(this.db.prepare("SELECT 1 FROM sessions WHERE id = ? AND project_id = ?").get(sessionId, projectId));
   }
 
   private scanMetadataBackfillFollowUps(projectId: string | undefined): MetadataBackfillScan {

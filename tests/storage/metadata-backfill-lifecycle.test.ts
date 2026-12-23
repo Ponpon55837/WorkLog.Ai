@@ -137,6 +137,33 @@ describe("metadata backfill request creation", () => {
   });
 });
 
+describe("metadata backfill request scope", () => {
+  it("writes only the Sessions of the request's project, and every project's under a request for all", () => {
+    const f = fixture();
+    const owner = f.project("own");
+    const other = f.project("other");
+    const mine = gap(f, owner, "mine");
+    const theirs = gap(f, other, "theirs");
+    const update = (sessionId: string) => ({ sessionId, verification: { status: "passed" as const } });
+    const stored = (sessionId: string) =>
+      f.db.prepare("SELECT verification_json, change_seq FROM sessions WHERE id = ?").get(sessionId);
+    const untouched = stored(theirs);
+    const scoped = create(f, { projectId: owner.id }).request;
+
+    const answer = f.store.applyMetadataBackfill({ requestId: scoped.id, updates: [update(mine), update(theirs)] });
+
+    if (answer.outcome !== "backfill_applied") throw new Error(answer.outcome);
+    expect(answer.updated.map((session) => session.id)).toEqual([mine]);
+    expect(answer.failures).toEqual([{ sessionId: theirs, reason: "Session was not found." }]);
+    expect(stored(theirs)).toEqual(untouched);
+
+    const all = create(f).request;
+    const wide = f.store.applyMetadataBackfill({ requestId: all.id, updates: [update(theirs)] });
+    if (wide.outcome !== "backfill_applied") throw new Error(wide.outcome);
+    expect(wide.updated.map((session) => session.id)).toEqual([theirs]);
+  });
+});
+
 describe("metadata backfill request completion", () => {
   /** An every-project request whose two gaps are then hidden: one project paused, the other's Session voided. */
   function hidden(f: Fixture) {
