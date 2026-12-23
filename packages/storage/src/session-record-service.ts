@@ -4,6 +4,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { listTextOf, privateSelectionFieldOf } from "@work-intelligence/core";
 import type {
   ChangedFileChange,
+  InvalidLinkCode,
   LinkSessionsInput,
   LinkSessionsResult,
   OutstandingItemEventSource,
@@ -28,6 +29,7 @@ import type {
   SetEvidenceVoidResult,
   SetSessionVoidInput,
   SetSessionVoidResult,
+  TimestampWarningCode,
   UpdateSessionMetadataInput,
   UpdateSessionMetadataResult,
   UpdateSessionSummaryInput,
@@ -133,7 +135,7 @@ import {
   requestFingerprint,
   selectedBlocks,
   selectedUnder,
-  UNCONFIRMED_KEY_REASON,
+  keyConflict,
   updateLogEntryOf,
   type SelectedByField,
 } from "./session-text-writes.js";
@@ -191,6 +193,9 @@ export type MetadataObservation =
  * relative to. `decision` is the one of `folder` when it is readable and the one of the registered root otherwise.
  */
 export type RecordFolder = { readonly decision: PolicyDecision; readonly folder?: string; readonly readable: boolean };
+
+/** Why two Sessions cannot be linked: the code, and the sentence that says it. */
+export type LinkProblem = { readonly code: InvalidLinkCode; readonly reason: string };
 
 export interface SessionRecordDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -449,7 +454,7 @@ export class SessionRecordService {
     }
     const problem = this.linkProblem(input.sessionId, input.relatedSessionId);
     if (problem) {
-      return { outcome: "invalid_link", sessionId: input.sessionId, reason: problem };
+      return { outcome: "invalid_link", sessionId: input.sessionId, ...problem };
     }
     return runImmediateSqlTransaction(this.db, () => {
       // A removed link keeps its row, so an import cannot add it back; at most one direction of a pair is live.
@@ -499,17 +504,20 @@ export class SessionRecordService {
     });
   }
 
-  public linkProblem(sessionId: string, relatedSessionId: string): string | undefined {
+  public linkProblem(sessionId: string, relatedSessionId: string): LinkProblem | undefined {
     if (sessionId === relatedSessionId) {
-      return "A Session cannot be linked to itself.";
+      return { code: "same_session", reason: "A Session cannot be linked to itself." };
     }
     const related = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(relatedSessionId) as
       { project_id: string } | undefined;
     if (!related) {
-      return "The related Session does not exist.";
+      return { code: "related_not_found", reason: "The related Session does not exist." };
     }
     if (!this.dependencies.checkProjectById(related.project_id).allowed) {
-      return "The related Session belongs to a project that is not tracked.";
+      return {
+        code: "related_not_tracked",
+        reason: "The related Session belongs to a project that is not tracked.",
+      };
     }
     return undefined;
   }
@@ -687,7 +695,7 @@ export class SessionRecordService {
     // The verification is written only where the call sends one, inside the transaction below. A call that sends none
     // leaves the stored value as it is: it is not read again by any rule and not written back.
     let verificationWrite: ReturnType<SessionRecordService["applyVerification"]> | undefined;
-    const timestampWarnings: string[] = [];
+    const timestampWarnings: Array<{ code: TimestampWarningCode; message: string }> = [];
     let completionOmitted: ReturnType<typeof gitOmittedOf>;
     // Whether the read of Git depends on the folder it stood in: a complete commit id is a claim and read none.
     const askedGit =
@@ -725,9 +733,10 @@ export class SessionRecordService {
       if (requestedCompletedAt && requestedCompletedAt !== current.completedAt) {
         const effectiveStartedAt = input.startedAt ?? current.startedAt;
         if (effectiveStartedAt && effectiveStartedAt > requestedCompletedAt) {
-          timestampWarnings.push(
-            `completedAt ${requestedCompletedAt} is before startedAt ${effectiveStartedAt} and was not applied.`,
-          );
+          timestampWarnings.push({
+            code: "completed_before_started",
+            message: `completedAt ${requestedCompletedAt} is before startedAt ${effectiveStartedAt} and was not applied.`,
+          });
         } else {
           nextCompletedAt = requestedCompletedAt;
         }
@@ -737,10 +746,15 @@ export class SessionRecordService {
         if (input.startedAt <= nextCompletedAt) {
           nextStartedAt = input.startedAt;
         } else {
-          timestampWarnings.push(startedAfterCompletedWarning(input.startedAt, nextCompletedAt));
+          timestampWarnings.push({
+            code: "started_after_completed",
+            message: startedAfterCompletedWarning(input.startedAt, nextCompletedAt),
+          });
         }
       }
-      timestampWarnings.push(...segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt));
+      for (const message of segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt)) {
+        timestampWarnings.push({ code: "long_segment", message });
+      }
       // What Git showed is that of the checkout the record named when it was read; a record that names another one now
       // is stored as if Git could not be read. The labels are compared, so nothing of the disk is read here: what told
       // that the folder was the record's (`observesRecord`) is of the start, which no later write changes.
@@ -922,9 +936,16 @@ export class SessionRecordService {
           : { total: 0, byKind: {} },
       ),
       ...(privateTagWarnings ? { privateTagWarnings } : {}),
-      ...(timestampWarnings.length > 0 ? { timestampWarnings } : {}),
+      ...(timestampWarnings.length > 0
+        ? {
+            timestampWarnings: timestampWarnings.map(({ message }) => message),
+            timestampWarningCodes: timestampWarnings.map(({ code }) => code),
+          }
+        : {}),
       ...(changedFileChangesFollowUp ? { changedFileChangesFollowUp } : {}),
-      ...(knowledgeFeedback.warnings.length > 0 ? { knowledgeWarnings: knowledgeFeedback.warnings } : {}),
+      ...(knowledgeFeedback.warnings.length > 0
+        ? { knowledgeWarnings: knowledgeFeedback.warnings, knowledgeWarningItems: knowledgeFeedback.warningItems }
+        : {}),
       ...(knowledgeFeedback.counts ? { knowledgeFeedback: knowledgeFeedback.counts } : {}),
       ...(completionOmitted ? { gitOmitted: completionOmitted } : {}),
     };
@@ -1046,10 +1067,10 @@ export class SessionRecordService {
             outcome: "summary_update_idempotency_conflict",
             sessionId: input.sessionId,
             idempotencyKey: input.idempotencyKey,
-            reason:
-              verdict === "unconfirmed"
-                ? UNCONFIRMED_KEY_REASON
-                : "這個摘要更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",
+            ...keyConflict(
+              verdict,
+              "這個摘要更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",
+            ),
           };
         }
 
@@ -1185,7 +1206,11 @@ export class SessionRecordService {
       }
       if (current.voided_at) {
         return refusal(
-          { projectStatus: project.status, reason: "已作廢的 Session 不可修改標題；請先還原。" },
+          {
+            projectStatus: project.status,
+            reason: "已作廢的 Session 不可修改標題；請先還原。",
+            cause: "session_voided",
+          },
           { sessionId: input.sessionId },
         );
       }
@@ -1343,7 +1368,7 @@ export class SessionRecordService {
       }
       if (currentSession.voided_at) {
         return refusal(
-          { projectStatus: project.status, reason: "已作廢的 Session 不可更新 workSummary。" },
+          { projectStatus: project.status, reason: "已作廢的 Session 不可更新 workSummary。", cause: "session_voided" },
           { sessionId: input.sessionId },
         );
       }
@@ -1366,10 +1391,10 @@ export class SessionRecordService {
             outcome: "work_summary_update_idempotency_conflict",
             sessionId: input.sessionId,
             idempotencyKey: input.idempotencyKey,
-            reason:
-              verdict === "unconfirmed"
-                ? UNCONFIRMED_KEY_REASON
-                : "這個 workSummary 更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",
+            ...keyConflict(
+              verdict,
+              "這個 workSummary 更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",
+            ),
           };
         }
 
@@ -1546,8 +1571,11 @@ export class SessionRecordService {
             outcome: "session_edits_idempotency_conflict",
             sessionId: input.sessionId,
             idempotencyKey: input.idempotencyKey,
-            reason:
+            // A row with no print is of a summary update of an earlier version, which no save can repeat.
+            ...keyConflict(
+              "conflict",
               "這個儲存的 idempotencyKey 已經用於不同的 Session 或內容，這次沒有寫入任何內容；請使用新的 idempotencyKey。",
+            ),
           };
         }
         return {
@@ -1561,7 +1589,7 @@ export class SessionRecordService {
       }
       if (current.voided_at) {
         return refusal(
-          { projectStatus: project.status, reason: "已作廢的 Session 不可修改；請先還原。" },
+          { projectStatus: project.status, reason: "已作廢的 Session 不可修改；請先還原。", cause: "session_voided" },
           { sessionId: input.sessionId },
         );
       }

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ID_RULE } from "../../apps/mcp/src/agent-form.js";
 import type { ReceiptSurroundings } from "../../apps/mcp/src/receipt-blocks.js";
 import { sessionTextResult, textResult } from "../../apps/mcp/src/result.js";
@@ -13,7 +13,6 @@ import {
   toSessionWorkSummaryReceipt,
 } from "../../apps/mcp/src/session-update-receipt.js";
 import { AGENT_ANSWER_CHARACTERS, SENSITIVE_DATA_KINDS } from "../../packages/core/src/index.js";
-import { UNCONFIRMED_KEY_REASON } from "../../packages/storage/src/session-text-writes.js";
 import { openWorld, times, wide, type Answer, type World } from "./write-receipt-bounds/harness.js";
 
 // The receipts of the operations on one stored Session:
@@ -173,7 +172,6 @@ const RANK = Array.from({ length: 20 }, (_, index) => index);
 
 describe("work_update_session_metadata", () => {
   const ids = (label: string) => times(30, (index) => `${label}${index}`);
-  const missing = (id: string) => `${id}: Knowledge was not found in this project.`;
 
   it("writes every leaf at its widest, and no id, path or sentence", () => {
     const applied = ids("a");
@@ -183,15 +181,20 @@ describe("work_update_session_metadata", () => {
       ...widestUpdate,
       gitOmitted: "multiple_worktrees",
       timestampWarnings: [IMPORTED, IMPORTED, IMPORTED],
+      timestampWarningCodes: ["completed_before_started", "started_after_completed", "long_segment"],
       changedFileChangesFollowUp: { missingPaths: [IMPORTED], missingCount: 9_999_999, message: IMPORTED },
       knowledgeFeedback: { applied: 9_999_999, contradicted: 9_999_999 },
-      knowledgeWarnings: [...[...applied, ...contradicted].map(missing), ...times(9, () => IMPORTED)],
+      knowledgeWarnings: times(69, () => IMPORTED),
+      knowledgeWarningItems: [
+        ...applied.map((id) => ({ id, code: "applied_not_found" })),
+        ...contradicted.map((id) => ({ id, code: "contradicted_not_found" })),
+        // Ids the request does not hold have no place: they are counted.
+        ...times(9, () => ({ id: IMPORTED, code: "applied_not_found" })),
+      ],
     };
     const receipt = toSessionMetadataReceipt(
       {
         changedFiles: [IMPORTED],
-        startedAt: "2026-06-09T08:00:00.000Z",
-        completedAt: "2026-05-01T08:00:00.000Z",
         appliedKnowledgeIds: applied,
         contradictedKnowledgeIds: contradicted,
       },
@@ -265,6 +268,20 @@ describe("work_update_session_metadata", () => {
       completedAt: "2026-05-01T08:30:00.000Z",
     });
     expect(await correct({ completedAtNow: true })).toEqual(["long_segment"]);
+  });
+
+  it("a start sent with another UTC offset is not said to be refused, though its segment is long", async () => {
+    const world = await opened();
+    const id = world.seedSession("offset", {
+      startedAt: "2026-05-01T08:00:00.000Z",
+      completedAt: "2026-05-01T09:00:00.000Z",
+    }).id;
+    const receipt = await call(world, "work_update_session_metadata", {
+      sessionId: id,
+      startedAt: "2026-04-01T17:00:00+08:00",
+    });
+    expect(receipt.session.startedAt).toBe("2026-04-01T09:00:00.000Z");
+    expect(receipt.timestampWarnings).toEqual(["long_segment"]);
   });
 
   it("holds over an imported record with the widest request", async () => {
@@ -365,9 +382,11 @@ describe("work_update_session_summary", () => {
     expect(
       receipt({ outcome: "private_selection_rejected", reason: "field_not_written", currentVersion, ...refused }),
     ).toEqual({ outcome: "private_selection_rejected", reason: "field_not_written", currentVersion, server: SERVER });
-    expect(receipt({ outcome: "summary_update_idempotency_conflict", reason: IMPORTED, ...refused })).toEqual({
+    expect(
+      receipt({ outcome: "summary_update_idempotency_conflict", cause: "unconfirmed", reason: IMPORTED, ...refused }),
+    ).toEqual({
       outcome: "summary_update_idempotency_conflict",
-      cause: "content_differs",
+      cause: "unconfirmed",
       server: SERVER,
     });
 
@@ -381,8 +400,6 @@ describe("work_update_session_summary", () => {
       cause: "content_differs",
     });
     database(world).prepare("UPDATE session_summary_updates SET summary = 'kept by an earlier version'").run();
-    const unconfirmed = world.store.updateSessionSummary({ sessionId: id, idempotencyKey: "key", summary: "One." });
-    expect(unconfirmed).toMatchObject({ reason: UNCONFIRMED_KEY_REASON });
     expect(await update({})).toMatchObject({ cause: "unconfirmed" });
 
     const revision = () => world.store.getSessionById(id)!.writeRevision!;
@@ -683,12 +700,10 @@ describe("work_void_session", () => {
 describe("work_link_sessions", () => {
   it("writes every leaf at its widest, and no link", () => {
     const receipt = toSessionLinkReceipt(
-      { sessionId: WIDE_ID, relatedSessionId: WIDE_ID },
       {
         outcome: "session_link_updated",
         duplicate: false,
         sessionId: WIDE_ID,
-        session: WIDEST_SESSION,
         links: { items: { length: 9_999_999 }, completeness: { state: "partial" } },
       } as any,
       AROUND,
@@ -696,7 +711,6 @@ describe("work_link_sessions", () => {
     expect(made("work_link_sessions", receipt)).toEqual({
       outcome: "session_link_updated",
       duplicate: false,
-      session: WIDEST_SESSION_RECEIPT,
       links: 9_999_999,
       linksPartial: true,
       server: SERVER,
@@ -712,25 +726,31 @@ describe("work_link_sessions", () => {
     ];
     world.store.linkSessions({ sessionId: a, relatedSessionId: c, relation: "related", linked: true });
     const first = await call(world, "work_link_sessions", { sessionId: a, relatedSessionId: b });
-    expect(first).toMatchObject({ duplicate: false, session: { id: a }, links: 2 });
-    // The next private selection is made against the revision this write left.
-    expect(first.session.writeRevision).toBe(world.store.getSessionById(a)!.writeRevision);
+    expect(first).toMatchObject({ outcome: "session_link_updated", duplicate: false, links: 2 });
+    expect(first).not.toHaveProperty("session");
     expect(await call(world, "work_link_sessions", { sessionId: a, relatedSessionId: b })).toEqual({
       ...first,
       duplicate: true,
     });
     importedText(world, a);
     importedText(world, b);
-    const imported = await call(world, "work_link_sessions", { sessionId: a, relatedSessionId: b });
-    // The direct updates above raised the revision; nothing else of the answer follows the stored text.
-    expect(imported).toMatchObject({
-      ...first,
-      duplicate: imported.duplicate,
-      session: { ...first.session, writeRevision: imported.session.writeRevision },
-    });
+    // Nothing of the answer follows the stored text.
+    const again = { ...first, duplicate: true };
+    expect(await call(world, "work_link_sessions", { sessionId: a, relatedSessionId: b })).toEqual(again);
     const wideId = importedId(world, a);
     const renamed = await call(world, "work_link_sessions", { sessionId: wideId, relatedSessionId: c });
-    expect(renamed.session).toMatchObject({ idOmitted: "too_wide" });
+    expect(renamed).toMatchObject({ outcome: "session_link_updated" });
+  });
+
+  it("a link that was written is answered without another read of the Session", async () => {
+    const world = await opened();
+    const [a, b] = ["a", "b"].map((key) => world.seedSession(key).id) as [string, string];
+    const read = vi.spyOn(world.store, "getSessionById").mockImplementation(() => {
+      throw new Error("read after the write");
+    });
+    const receipt = await call(world, "work_link_sessions", { sessionId: a, relatedSessionId: b });
+    expect(receipt).toMatchObject({ outcome: "session_link_updated", links: 1 });
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("a Session with more links than one page says so", async () => {
@@ -745,9 +765,7 @@ describe("work_link_sessions", () => {
   });
 
   it("each refusal has its own shape, and names why the link was refused", async () => {
-    expect(
-      made("work_link_sessions", toSessionLinkReceipt({ sessionId: "a", relatedSessionId: "b" }, skipped, AROUND)),
-    ).toEqual(SKIPPED_RECEIPT);
+    expect(made("work_link_sessions", toSessionLinkReceipt(skipped, AROUND))).toEqual(SKIPPED_RECEIPT);
     const world = await opened();
     const id = world.seedSession("one").id;
     const link = (args: Any) => call(world, "work_link_sessions", args);

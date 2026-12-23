@@ -192,7 +192,6 @@ import {
   toSessionTitleReceipt,
   toSessionVoidReceipt,
   toSessionWorkSummaryReceipt,
-  type LinkedSessionResult,
 } from "./session-update-receipt.js";
 
 interface StoreToolDefinition<S extends z.ZodType, O extends object = object> {
@@ -1385,13 +1384,8 @@ export function createWorkIntelligenceMcpServer(
     schema: linkSessionsInputSchema,
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid session link payload.",
-    run: (input) => {
-      const result = store.linkSessions(input);
-      return result.outcome === "session_link_updated"
-        ? { ...result, session: store.getSessionById(result.sessionId) }
-        : result;
-    },
-    receipt: (result, input, around) => toSessionLinkReceipt(input, result as LinkedSessionResult, around),
+    run: (input) => store.linkSessions(input),
+    receipt: (result, _input, around) => toSessionLinkReceipt(result as ReturnType<typeof store.linkSessions>, around),
   });
 
   registerStoreTool("work_void_evidence", {
