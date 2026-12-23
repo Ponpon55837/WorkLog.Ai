@@ -1,7 +1,7 @@
 // The reference: one machine of each request table around the one merge of ../exit-open-requests/merge.mjs. Written from
 // tables.mjs, not from the product. A table gives its open statuses and nothing else to the merge.
 import { consolidate, keyOf, merge } from "../exit-open-requests/merge.mjs";
-import { isOpen, rankOf, same, scopeOf } from "./truth.mjs";
+import { holdsPlace, rankOf, same, scopeOf } from "./truth.mjs";
 
 const TIMEOUT_MS = 30 * 60_000;
 const iso = (ms) => new Date(ms).toISOString();
@@ -14,7 +14,7 @@ export const RULES = {
     return merge(table.open, ours, theirs, (_open, row) => this.key(table, row));
   },
   /** An open request is the work of the machine it is on: no file brings one. */
-  carries: (table, row) => !isOpen(table, row),
+  carries: (table, row) => !holdsPlace(table, row),
   consolidate: (table, rows) => consolidate(table.open, table.consolidated, rows),
   /** The requests a new result completes are part of the plan, so the preview counts them. */
   plansPublished: true,
@@ -58,7 +58,7 @@ export class Machine {
 
   #held(projectId) {
     const scope = JSON.stringify(projectId);
-    return this.rows().find((row) => isOpen(this.#table, row) && scopeOf(row) === scope);
+    return this.rows().find((row) => holdsPlace(this.#table, row) && scopeOf(row) === scope);
   }
 
   #open(row) {
@@ -86,14 +86,14 @@ export class Machine {
     this.timeOut(now);
     const row = this.#rows.get(id);
     if (!row || this.#table.noAgentState) return;
-    const starts = this.#table.rereads ? isOpen(this.#table, row) : row.status === "pending";
+    const starts = this.#table.rereads ? holdsPlace(this.#table, row) : row.status === "pending";
     if (starts) this.#set(row, { status: "processing", startedAt: iso(now), reason: null });
   }
 
   complete(id, now) {
     this.read(id, now);
     const row = this.#rows.get(id);
-    if (!row || !isOpen(this.#table, row)) return;
+    if (!row || !holdsPlace(this.#table, row)) return;
     this.#set(row, { status: "completed", completedAt: iso(now), reason: null, content: `result of ${iso(now)}` });
     const result = `result-${id}-${iso(now)}`;
     this.#results.set(result, { id: result, requestId: id, at: iso(now) });
@@ -106,7 +106,7 @@ export class Machine {
   cancel(id, now) {
     if (this.#table.advances) this.timeOut(now);
     const row = this.#rows.get(id);
-    if (!row || !isOpen(this.#table, row)) return;
+    if (!row || !holdsPlace(this.#table, row)) return;
     this.#set(row, { status: "cancelled", completedAt: this.#closedAt(row, now), reason: "cancelled" });
   }
 
@@ -199,7 +199,7 @@ export class ModelWorld {
     } else if (step.op === "timeout") this.#machines[step.on].timeOut(now);
     else if (step.op === "share") {
       const row = this.rows(step.from).find((entry) => entry.id === id);
-      if (row && step.isOpen(row)) this.#machines[step.to].share(row);
+      if (row && step.holdsPlace(row)) this.#machines[step.to].share(row);
     } else if (id !== undefined) this.#machines[step.on][step.op](id, now);
   }
 

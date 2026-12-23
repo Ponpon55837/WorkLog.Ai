@@ -4,13 +4,16 @@
 //   key(r)      = (level(status), rank, STATUS_ORDER(status), text of the row)
 //   rank(r)     = max(requested_at, started_at, completed_at)
 //   level       : open < {failed, cancelled} < completed
+//   holdsPlace(r) = level(r) = 0
+//   canRetry(r)   = some local step under the same id leads from r to level 0
+//   the contract  : each scope has at most one r with holdsPlace(r), also after any r with canRetry(r) was retried
 //   merge(l, r) = the one with the larger key: max over a total order, so commutative, associative and idempotent
 //   consolidate : of the open requests of a scope the one created last stays, the others get a status with level > 0
 //
 // A row is { id, projectId, status, requestedAt, startedAt, completedAt, reason, ... }; times are canonical ISO text, so
 // text order is time order.
 
-/** Per table, the statuses some local call still moves on under the same id. A failed review or candidate is read again. */
+/** Per table, the statuses of level 0: they hold the place of their scope. A failed review or candidate does too. */
 export const OPEN_STATUSES = {
   metadata_backfill: ["pending", "processing"],
   agent_review: ["pending", "processing", "failed"],
@@ -27,6 +30,11 @@ export const CONSOLIDATED = "another open request of this scope was kept by the 
 export const STATUS_ORDER = ["pending", "awaiting_review", "processing", "failed", "cancelled", "completed"];
 
 export const levelOf = (open, status) => (open.includes(status) ? 0 : status === "completed" ? 2 : 1);
+/** The request takes the one place its scope has. */
+export const holdsLevel = (open, status) => levelOf(open, status) === 0;
+/** The status a local step under the same id leads to that holds the place, if there is one. */
+export const retriedAs = (open, transitions, status) =>
+  transitions.find(([from, to]) => from === status && holdsLevel(open, to))?.[1];
 export const rankOf = (row) => [row.requestedAt, row.startedAt ?? "", row.completedAt ?? ""].sort().at(-1);
 export const keyOf = (open, row) => [
   levelOf(open, row.status),

@@ -44,18 +44,18 @@
 
 | 指令（`node --no-warnings docs/experiments/exit-request-revival/…`） | 證明什麼 | 今天 | 時間 |
 | --- | --- | --- | --- |
-| `run-join.mjs` | 合併在五張表上可交換、可結合、冪等：小的列全部窮舉，再加每表 5000 次五份隨機列任意順序 | 37 綠 | 約 2 秒 |
-| `run-model.mjs` | 五張表各 3000 個隨機順序守住全部性質；回補與候選再從舊庫、途中升級跑一次；合法重開仍可用 | 9 綠 | 約 12 秒 |
-| `run-mutants.mjs` | 每個錯版在每張適用的表上都讓它破壞的性質變紅 | 46 綠 | 約 30 秒 |
-| `run-upgrade.mjs` | 真實 store 上三筆進行中的候選請求收斂：只剩最新、索引建得起來、重跑零寫入、舊 requestId 得到 `request_not_open`、來源可重新要求 | 10 綠 1 未涵蓋（產品的 migration，等 b3） | 約 1 秒 |
+| `run-join.mjs` | 合併在五張表上可交換、可結合、冪等：小的列全部窮舉，再加每表 5000 次五份隨機列任意順序；可重試的一定占用名額 | 47 綠 | 約 2 秒 |
+| `run-model.mjs` | 五張表各 3000 個隨機順序守住全部性質；回補與候選再從舊庫、途中升級跑一次；合法重開仍可用 | 9 綠 | 約 15 秒 |
+| `run-mutants.mjs` | 每個錯版在每張適用的表上都讓它破壞的性質變紅 | 53 綠 | 約 40 秒 |
+| `run-upgrade.mjs` | 真實 store 上收斂候選與回補：每個範圍只剩最新、索引建得起來、重跑零寫入；每一個被收掉的 id 走過每一個入口（讀取、提交內容；回補再加同一把 key 重建、取消），請求表一列都不變 | 28 綠 2 未涵蓋（兩張表的產品 migration，等 b3） | 約 3 秒 |
 | `run-product-cases.mjs --table agent_review` | 具名案例 × 兩個入口 | 124 綠 54 紅 4 未涵蓋 | 約 8 秒 |
 | `run-product-cases.mjs --table outstanding_cleanup` | 同上 | 98 綠 20 紅 9 未涵蓋 | 約 5 秒 |
 | `run-product-cases.mjs --table knowledge_candidate` | 同上 | 120 綠 58 紅 5 未涵蓋 | 約 8 秒 |
 | `run-product-cases.mjs --table report_synthesis` | 同上 | 138 綠 34 紅 6 未涵蓋 | 約 8 秒 |
-| `run-product-sequences.mjs --table agent_review` | 產品跑隨機順序（41 組 × 25 步），自動縮小反例 | 8 綠 5 紅 | 約 35 秒 |
-| `run-product-sequences.mjs --table outstanding_cleanup` | 同上；時鐘落後與同時的反例要靠具名案例 | 11 綠 2 紅 | 約 20 秒 |
-| `run-product-sequences.mjs --table knowledge_candidate` | 同上 | 7 綠 6 紅 | 約 35 秒 |
-| `run-product-sequences.mjs --table report_synthesis` | 同上 | 8 綠 5 紅 1 未涵蓋 | 約 30 秒 |
+| `run-product-sequences.mjs --table agent_review` | 產品跑隨機順序（41 組 × 25 步），自動縮小反例 | 10 綠 5 紅 | 約 35 秒 |
+| `run-product-sequences.mjs --table outstanding_cleanup` | 同上；時鐘落後與同時的反例要靠具名案例 | 13 綠 2 紅 | 約 20 秒 |
+| `run-product-sequences.mjs --table knowledge_candidate` | 同上 | 8 綠 7 紅 | 約 35 秒 |
+| `run-product-sequences.mjs --table report_synthesis` | 同上 | 8 綠 6 紅 2 未涵蓋 | 約 35 秒 |
 
 - 結束碼：0 全綠，1 有紅，2 腳本自己失敗或超過 55 秒（印出卡在哪一步），3 沒有紅但有未涵蓋。
 - `--baseline`：紅與未涵蓋和 `baseline.json` 完全相同時 0。`--record` 改寫它自己那一格，不要同時跑兩個。
@@ -72,11 +72,13 @@
 - **每個帶著進行中列的舊案例多一條「no open request is written」**，因為現在連本機沒有的、範圍空著的都不能寫。
 - 「failed on both, read again there」原本期望失敗與新的嘗試都帶過來（綠），改成「the new attempt is not carried」（紅）：`failed` 是進行中，現在都留在那台機器。
 - 清理的「an old file whose review was still awaited」期望改了：那一列是進行中，所以本機那筆不動。原本「要被關閉」的 2 紅因此拿掉；另加「unknown here」，今天會被新增，2 紅。
-- 隨機順序的 `settles-open` 拿掉：進行中的列不再要求兩台相同。改查 `completed-stays-completed`、`no-open-one-carried`、`results-united`、`upgrade-keeps-the-newest`（最後一個只有模型）。
+- 隨機順序的 `settles-open` 拿掉：進行中的列不再要求兩台相同。改查 `completed-stays-completed`（只有一邊完成）、`two-completed-one-by-key`（兩邊都完成）、`one-open-after-a-retry`、`no-open-one-carried`、`results-united`、`upgrade-keeps-the-newest`（最後一個只有模型）。
 - 隨機順序多了「兩台同一分鐘關閉」這一步，亂數序列因此改變，預設種子由 1–40 改成 22 與 61–100，已知會破的性質仍全部抓得到。
 
-新案例帶來的：
+新案例與新性質帶來的：
 
+- `two-completed-one-by-key` 在報告是紅的：摘要讓本機的請求也完成後，兩份完成同秩但內容不同，今天沒有最後的次序。和 `settles-closed` 同一個原因。
+- `one-open-after-a-retry` 在候選是紅的：匯入放進第二筆。和 `one-open-per-scope` 同一個原因。
 - 一台完成、另一台稍後取消或失敗：審查、候選、清理在 `newer-wins` 變紅；報告在 `merge` 時預覽少算一筆更新。
 - 本機沒有的進行中請求：四張表都會被新增。
 - 兩台都完成：請求列等於其中一份，結果列取聯集。全綠。

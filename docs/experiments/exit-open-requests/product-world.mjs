@@ -1,5 +1,5 @@
 // The product behind the interface `breachesOf` runs. The upgrade is not here: run-product-cases.mjs judges it.
-import { isOpen } from "./truth.mjs";
+import { holdsPlace } from "./truth.mjs";
 import { seedIds, setClock, share, twoMachines } from "./world.mjs";
 
 export class ProductWorld {
@@ -38,8 +38,8 @@ export class ProductWorld {
   #share({ from, to }, id) {
     const row = this.rows(from).find((entry) => entry.id === id);
     const held = this.rows(to);
-    if (!row || !isOpen(row) || held.some((entry) => entry.id === id)) return;
-    if (held.some((entry) => isOpen(entry) && entry.projectId === row.projectId)) return;
+    if (!row || !holdsPlace(row) || held.some((entry) => entry.id === id)) return;
+    if (held.some((entry) => holdsPlace(entry) && entry.projectId === row.projectId)) return;
     share(this.#machines[from], this.#machines[to], id);
   }
 

@@ -4,42 +4,49 @@
 // text, so text order is time order. `content` is what completing wrote into the row itself. A result is what completing
 // stored beside it: { id, requestId } of a verdict, an examined item, a candidate or a summary.
 
-import { rankOf, scopeOf } from "../exit-open-requests/merge.mjs";
+import { holdsLevel, rankOf, retriedAs, scopeOf } from "../exit-open-requests/merge.mjs";
+export { misjoined, uncompleted } from "../exit-open-requests/truth.mjs";
 
 export { rankOf, scopeOf };
-export const isOpen = (table, row) => table.open.includes(row.status);
+/** Two questions, both answered by the level: does it take the place of its scope, and can a call under its id do so. */
+export const holdsPlace = (table, row) => holdsLevel(table.open, row.status);
+export const canRetry = (table, row) => retriedAs(table.open, table.transitions, row.status) !== undefined;
 export const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 export const byId = (rows) => new Map(rows.map((row) => [row.id, row]));
 
 /** The projects that hold more than one open request, for a table whose contract is at most one. */
 export function doubledScopes(table, rows) {
   if (!table.oneOpen) return [];
-  const open = rows.filter((row) => isOpen(table, row)).map(scopeOf);
+  const open = rows.filter((row) => holdsPlace(table, row)).map(scopeOf);
   return [...new Set(open.filter((scope, index) => open.indexOf(scope) !== index))];
+}
+
+/** The requests whose retry under the same id would give a project a second open one. */
+export function doublingRetries(table, rows) {
+  if (!table.oneOpen) return [];
+  return rows
+    .filter((row) => canRetry(table, row))
+    .filter((row) => {
+      const status = retriedAs(table.open, table.transitions, row.status);
+      const retried = rows.map((other) => (other === row ? { ...row, status } : other));
+      return doubledScopes(table, retried).includes(scopeOf(row));
+    })
+    .map((row) => `${row.id}: ${row.status}`);
 }
 
 /** Closed before a step and open after it. */
 export function revived(table, before, after) {
   const now = byId(after);
   return before
-    .filter((row) => !isOpen(table, row) && now.has(row.id) && isOpen(table, now.get(row.id)))
+    .filter((row) => !holdsPlace(table, row) && now.has(row.id) && holdsPlace(table, now.get(row.id)))
     .map((row) => `${row.id}: ${row.status} -> ${now.get(row.id).status}`);
-}
-
-/** Completed before a step, and after it either not completed or with what neither completed copy holds. */
-export function uncompleted(before, after, file = []) {
-  const [now, theirs] = [byId(after), byId(file)];
-  return before
-    .filter((row) => row.status === "completed" && now.has(row.id) && !same(row, now.get(row.id)))
-    .filter((row) => now.get(row.id).status !== "completed" || !same(now.get(row.id), theirs.get(row.id)))
-    .map((row) => `${row.id}: completed -> ${now.get(row.id).status}`);
 }
 
 /** Open requests an import wrote: one that is open after it is the row that was here before it. */
 export function carried(table, before, after) {
   const was = byId(before);
   return after
-    .filter((row) => isOpen(table, row) && !(was.has(row.id) && same(was.get(row.id), row)))
+    .filter((row) => holdsPlace(table, row) && !(was.has(row.id) && same(was.get(row.id), row)))
     .map((row) => `${row.id}: ${was.get(row.id)?.status ?? "(none)"} -> ${row.status}`);
 }
 
@@ -53,14 +60,14 @@ export function ununited(table, after, results, fileResults) {
 /** What an upgrade left other than: the request of a scope created last as it was, the other open ones closed, no time. */
 export function misconsolidated(table, before, after) {
   const now = byId(after);
-  const open = before.filter((row) => isOpen(table, row));
+  const open = before.filter((row) => holdsPlace(table, row));
   const later = (left, right) =>
     left.requestedAt === right.requestedAt ? left.id > right.id : left.requestedAt > right.requestedAt;
   return open
     .filter((row) => {
       const newest = open.every((other) => other === row || scopeOf(other) !== scopeOf(row) || later(row, other));
       const left = now.get(row.id);
-      return newest ? !same(left, row) : isOpen(table, left) || left.completedAt !== null;
+      return newest ? !same(left, row) : holdsPlace(table, left) || left.completedAt !== null;
     })
     .map((row) => `${row.id}: ${row.status} -> ${now.get(row.id).status}`);
 }
@@ -69,11 +76,11 @@ export function misconsolidated(table, before, after) {
 export function mixed(table, before, after, file) {
   const [now, theirs] = [byId(after), byId(file)];
   return before
-    .filter((row) => !isOpen(table, row) && now.has(row.id) && !same(row, now.get(row.id)))
+    .filter((row) => !holdsPlace(table, row) && now.has(row.id) && !same(row, now.get(row.id)))
     .filter((row) => {
       const [left, copy] = [now.get(row.id), theirs.get(row.id)];
       if (table.publishes && left.status === "completed") return false;
-      return !(copy && !isOpen(table, copy) && same(copy, left));
+      return !(copy && !holdsPlace(table, copy) && same(copy, left));
     })
     .map((row) => row.id);
 }
@@ -84,7 +91,7 @@ export function undoneReopenings(table, before, after, file) {
   return before
     .filter((row) => {
       const copy = theirs.get(row.id);
-      if (!copy || !isOpen(table, row) || !isOpen(table, copy) || rankOf(copy) >= rankOf(row)) return false;
+      if (!copy || !holdsPlace(table, row) || !holdsPlace(table, copy) || rankOf(copy) >= rankOf(row)) return false;
       return !same(row, now.get(row.id));
     })
     .map((row) => `${row.id}: ${row.status} -> ${now.get(row.id)?.status}`);
@@ -135,7 +142,7 @@ export function unsettled(table, left, right, strategy) {
   for (const id of new Set([...sides[0].keys(), ...sides[1].keys()])) {
     const copies = sides.map((side) => side.get(id));
     const known = copies.filter(Boolean);
-    if (known.every((row) => isOpen(table, row))) continue;
+    if (known.every((row) => holdsPlace(table, row))) continue;
     if (known.length === 1) {
       const { key } = known[0];
       const taken = key !== null && keys[copies[0] ? 1 : 0].has(key);

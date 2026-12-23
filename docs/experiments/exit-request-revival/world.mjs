@@ -1,7 +1,7 @@
 // The product behind the interface the cases and the sequences run: two real stores of ../exit-open-requests/world.mjs
 // (which also sets the clock and the ids) and, per table, the calls of its service. Every read names its columns.
 import { seedIds, setClock, twoMachines } from "../exit-open-requests/world.mjs";
-import { isOpen, scopeOf } from "./truth.mjs";
+import { holdsPlace, scopeOf } from "./truth.mjs";
 
 export { seedIds, setClock };
 
@@ -164,7 +164,7 @@ export class Side {
   }
 
   complete(id) {
-    if (!isOpen(this.#table, this.row(id))) return undefined;
+    if (!holdsPlace(this.#table, this.row(id))) return undefined;
     return this.submit(id);
   }
 
@@ -224,7 +224,7 @@ export class Side {
       name,
       file.tables[name].filter((row) => row.request_id === id),
     ]);
-    file.tables[this.#table.table] = file.tables[this.#table.table].filter((row) => !isOpen(this.#table, row));
+    file.tables[this.#table.table] = file.tables[this.#table.table].filter((row) => !holdsPlace(this.#table, row));
     const left = new Set(file.tables[this.#table.table].map((row) => row.id));
     for (const [name] of children) file.tables[name] = file.tables[name].filter((row) => left.has(row.request_id));
     this.import(file, { strategy: "merge", entry: "bundle" });
@@ -278,8 +278,8 @@ export class ProductWorld {
 
   #share(side, other, id) {
     const row = other.row(id);
-    if (!row || !isOpen(this.#table, row) || side.row(id)) return;
-    const held = side.rows().filter((entry) => isOpen(this.#table, entry) && scopeOf(entry) === scopeOf(row));
+    if (!row || !holdsPlace(this.#table, row) || side.row(id)) return;
+    const held = side.rows().filter((entry) => holdsPlace(this.#table, entry) && scopeOf(entry) === scopeOf(row));
     if (this.#table.oneOpen && held.length > 0) return;
     side.share(other, id);
   }

@@ -3,7 +3,7 @@
 #659 出口批次 b3。這一輪沒有改產品，基準是 `a32ce904b8f6ae713ba9b0f89b6b99eecbb9e7a6`。
 
 ```
-契約 1：∀ 範圍 s：|{r ∈ requests(s) : open(r)}| ≤ 1      s = project_id，NULL 也是一個範圍
+契約 1：∀ 範圍 s：Σ 占用名額(r) ≤ 1，而且任何可重試的 r 重試後仍成立      s = project_id，NULL 也是一個範圍
 契約 2：closed(r) 在匯入前 ⟹ closed(r) 在匯入後
 契約 4：apply(requestId) 寫入 Session x ⟹ request.project_id IS NULL ∨ x.project_id = request.project_id
 ```
@@ -16,13 +16,17 @@
 層(r)   進行中 < {failed, cancelled} < completed          進行中 = 本機還有路徑用同一個 id 往下走的狀態
 秩(r)   = max(requested_at, started_at, completed_at)
 鍵(r)   = (層, 秩, 狀態順序, 整列的文字)
+占用名額(r)          = 層(r) = 0
+可用同一 ID 重試(r)  = 有一個本機步驟，用同一個 id 從 r 走到層 0
 merge(a, b) = 鍵較大的那一列                              全序上的 max ⟹ 交換、結合、冪等；每次 O(列長)
 ```
 
 - 進行中：回補與報告是 `pending`、`processing`；審查與候選再加 `failed`；清理是 `pending` 與舊檔的 `awaiting_review`。
+- 兩個判定都由既有的狀態算出，沒有新欄位或例外。可重試的一定占用名額（五張表逐一檢查），所以重試不會多出一筆。
 - 匯入檔中進行中的列一律不寫，不論本機有沒有這一筆、策略、入口。
 - `newer-wins` 用 `merge`；`merge` 策略不改既有列。所以「雙向各匯入一次後，終止的列兩台相同」只對 `newer-wins` 成立。
-- 完成永遠不會變成非完成。兩邊都完成時，請求那一列等於其中一份（鍵較大的），候選與摘要那些列取聯集。
+- 只有一邊完成：完成的那一列整列保留，不論另一邊是失敗、取消或進行中。
+- 兩邊都完成：請求列依鍵取其中一份，另一份的請求列不保留；候選與摘要那些列取聯集。
 - 還在進行中的請求是那台機器自己的工作，不要求兩台相同。
 - 同一把 idempotencyKey 在兩台各建一筆不同的請求，匯入會回報衝突，永遠不會相同。這是現有行為，隨機順序不產生這種情況。
 
@@ -43,7 +47,7 @@ merge(a, b) = 鍵較大的那一列                              全序上的 ma
 - **候選不能寫 `failed`**：它在候選表是進行中（逾時後用同一個 id 再讀），寫了等於沒關，索引建不起來。最小反例：一個專案兩筆進行中，升級後仍是兩筆。這個錯版固定在兩份 `run-mutants.mjs`。
 - 只看列，不看時鐘，所以兩台有相同的列就寫出相同的結果，再跑一次零寫入。SQL 用一次 `ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY requested_at DESC, id DESC)`，O(k log k)，k 是進行中的筆數。`PARTITION BY` 把 NULL 當成同一組。
 - 不先跑逾時。最新的一筆若早已沒有回應，會被留下，下次讀取時再逾時。
-- 手上拿著被關掉的 requestId 的 Agent：回補的工作照樣寫入，但請求仍是 `failed`；候選的讀取與提交得到 `request_not_open`，它的 Session 可以重新要求。
+- 手上拿著被關掉的 requestId 的 Agent：回補的工作照樣寫入，但請求仍是 `failed`；候選的讀取與提交得到 `request_not_open`，它的 Session 可以重新要求。`../exit-request-revival/run-upgrade.mjs` 對每一個舊 id 走過每一個入口，都不會重新占用名額。
 
 `run-consolidation.mjs` 列出四種做法在今天的產品上各自讓誰看到什麼；定案的做法沒有矛盾的顯示。
 
@@ -58,7 +62,7 @@ merge(a, b) = 鍵較大的那一列                              全序上的 ma
 | `run-index.mjs` | 兩張表：索引前提、NULL 的寫法、查詢計畫、收斂 SQL 等於 `consolidate` | 23 綠 | 約 9 秒 |
 | `run-consolidation.mjs` | 四種收斂做法各自讓誰看到什麼；定案的那種沒有矛盾 | 5 綠 | 約 2 秒 |
 | `run-product-cases.mjs` | 具名案例 × 兩種範圍 × 兩個入口；一台完成、另一台稍後取消或失敗再 × 兩種策略 | 96 綠 60 紅 1 未涵蓋 | 約 7 秒 |
-| `run-product-sequences.mjs` | 產品跑同樣的隨機順序，自動縮小反例 | 3 綠 4 紅 | 約 40 秒 |
+| `run-product-sequences.mjs` | 產品跑同樣的隨機順序，自動縮小反例 | 4 綠 4 紅 | 約 40 秒 |
 | `run-preview.mjs` | 預覽數量、digest 等於實際寫入 | 76 綠 16 紅 | 約 3 秒 |
 | `run-scope.mjs` | 契約 4 | 6 綠 4 紅 | 約 1 秒 |
 
@@ -75,7 +79,7 @@ merge(a, b) = 鍵較大的那一列                              全序上的 ma
 | --- | --- | --- |
 | `run-consolidation` | 1 紅變綠 | 規則變了：檢查改問定案的「留最新建立、關成 `failed`」，注意清單顯示正確。產品沒變 |
 | `run-product-cases` | 多 24 紅 | 新案例：一台完成、另一台稍後取消或失敗，`newer-wins` 今天讓完成的變成取消或失敗（2 種狀態 × 4 組 × 3 個檢查）。`merge` 策略的同一批是綠的 |
-| `run-product-sequences` | 多 2 紅 | 新性質 `completed-stays-completed`、`no-open-one-carried` |
+| `run-product-sequences` | 多 2 紅 | 新性質 `completed-stays-completed`、`no-open-one-carried`；`two-completed-one-by-key` 也是新的，今天是綠的 |
 | `run-scope` | 多 1 紅 | 新檢查：範圍外的 Session 要回報找不到，今天是寫入 |
 | `run-preview` | 不變 | |
 

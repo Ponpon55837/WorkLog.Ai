@@ -10,7 +10,7 @@ import { ModelWorld } from "./model-world.mjs";
 import { at, Report } from "./report.mjs";
 import { breachesOf, generate, shrink, show } from "./sequences.mjs";
 
-const SKIP = "if (isOpen(theirs)) continue;";
+const SKIP = "if (holdsPlace(theirs)) continue;";
 const HELD = "openByScope(this.rows()).has(JSON.stringify(theirs.projectId))";
 /** [name, text as it is, text instead, the property that must turn red (none for the control)] */
 const MODEL_MUTANTS = [
@@ -36,7 +36,7 @@ const MODEL_MUTANTS = [
   [
     "an import skips an open request only where the scope is held here",
     SKIP,
-    `if (isOpen(theirs) && ${HELD}) continue;`,
+    `if (holdsPlace(theirs) && ${HELD}) continue;`,
     "no-open-one-carried",
   ],
   [
@@ -44,7 +44,7 @@ const MODEL_MUTANTS = [
     "for (const theirs of file) {",
     `const heldHere = new Set(openByScope(this.rows()).keys());
     for (const theirs of file) {
-      if (isOpen(theirs) && !heldHere.has(JSON.stringify(theirs.projectId)) && !this.#rows.has(theirs.id)) {
+      if (holdsPlace(theirs) && !heldHere.has(JSON.stringify(theirs.projectId)) && !this.#rows.has(theirs.id)) {
         this.#rows.set(theirs.id, { ...theirs });
       }`,
     "one-open-per-scope",
@@ -52,13 +52,13 @@ const MODEL_MUTANTS = [
   [
     "an open request that is known here is written",
     SKIP,
-    "if (isOpen(theirs) && !ours) continue;",
+    "if (holdsPlace(theirs) && !ours) continue;",
     "no-open-one-carried",
   ],
   [
     "only the bundle entry is guarded",
     SKIP,
-    'if (isOpen(theirs) && arguments[1].entry === "bundle") continue;',
+    'if (holdsPlace(theirs) && arguments[1].entry === "bundle") continue;',
     "no-open-one-carried",
   ],
   [

@@ -5,7 +5,7 @@
 //   pending | processing -> cancelled | failed           (the user; the upgrade that leaves one open per scope)
 //   closed -> closed only                                (an import may bring a later closing, never an opening)
 import { consolidate, CONSOLIDATED_STATUS, merge, OPEN_STATUSES, rankOf } from "./merge.mjs";
-import { isOpen, openByScope } from "./truth.mjs";
+import { holdsPlace, openByScope } from "./truth.mjs";
 
 const TIMEOUT_MS = 30 * 60_000;
 const TIMED_OUT = "timed out";
@@ -67,7 +67,7 @@ export class Machine {
   cancel(id, now) {
     this.#expire(now);
     const row = this.#rows.get(id);
-    if (!row || !isOpen(row)) return;
+    if (!row || !holdsPlace(row)) return;
     const after = iso(Math.max(now, Date.parse(rankOf(row)) + 1));
     this.#set(row, { status: "cancelled", completedAt: after, reason: "cancelled" });
   }
@@ -83,7 +83,7 @@ export class Machine {
   import(file, { strategy }) {
     for (const theirs of file) {
       const ours = this.#rows.get(theirs.id);
-      if (isOpen(theirs)) continue;
+      if (holdsPlace(theirs)) continue;
       if (!ours && this.rows().some((row) => row.key === theirs.key)) continue;
       if (!ours) this.#rows.set(theirs.id, { ...theirs });
       else if (strategy === "newer-wins") this.#rows.set(theirs.id, merge(OPEN, ours, theirs));

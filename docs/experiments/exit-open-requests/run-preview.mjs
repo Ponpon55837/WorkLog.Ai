@@ -4,7 +4,7 @@
 import { openRow } from "./index.mjs";
 import { at, Report } from "./report.mjs";
 import { ENTRIES } from "./sequences.mjs";
-import { isOpen, written } from "./truth.mjs";
+import { holdsPlace, written } from "./truth.mjs";
 import { insertRow, setClock, share, TABLE, twoMachines, withoutOpenIndex } from "./world.mjs";
 
 let clock = Date.UTC(2030, 0, 1, 12);
@@ -59,7 +59,7 @@ for (const [name, fill] of Object.entries(FILES)) {
       fill(machines);
       tick();
       const file = a.file();
-      const openIds = new Set(file.tables[TABLE].filter(isOpen).map((row) => row.id));
+      const openIds = new Set(file.tables[TABLE].filter(holdsPlace).map((row) => row.id));
       const how = { strategy, entry };
       const preview = b.preview(file, how);
       const before = b.rows();

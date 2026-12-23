@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { attempt, openRow } from "./index.mjs";
 import { at, Report } from "./report.mjs";
 import { ENTRIES } from "./sequences.mjs";
-import { doubledScopes, isOpen, revived, uncompleted, unsettled, wroteNothing } from "./truth.mjs";
+import { doubledScopes, holdsPlace, revived, uncompleted, unsettled, wroteNothing } from "./truth.mjs";
 import {
   beforeUpgrade,
   folder,
@@ -135,7 +135,7 @@ const CASES = {
   "an open request this machine never had"({ a, b }, scope, entry) {
     tick();
     a.create(scope);
-    const by = (strategy) => bring(a, b, { strategy, entry }).after.filter(isOpen).length === 0;
+    const by = (strategy) => bring(a, b, { strategy, entry }).after.filter(holdsPlace).length === 0;
     return { "merge does not add it": by("merge"), "newer-wins does not add it": by(NEWER) };
   },
   "an open request read later there"({ a, b }, scope, entry) {
@@ -169,7 +169,7 @@ const CASES = {
     const { after } = bring(a, b, { strategy: NEWER, entry });
     bring(b, a, { strategy: NEWER, entry });
     return {
-      "closed dominates open": [after.every((row) => !isOpen(row)), after],
+      "closed dominates open": [after.every((row) => !holdsPlace(row)), after],
       "both machines agree after a file each way": unsettled(a.rows(), b.rows(), NEWER).length === 0,
     };
   },
@@ -229,12 +229,12 @@ function judgeUpgrade(name) {
   report.check(
     `${name}: the one created last is left per scope`,
     rows
-      .filter(isOpen)
+      .filter(holdsPlace)
       .map((row) => row.id)
       .join() === "all-2,asked-last",
     rows,
   );
-  const others = rows.filter((row) => !isOpen(row));
+  const others = rows.filter((row) => !holdsPlace(row));
   const closed = others.every((row) => row.status === "failed" && row.completedAt === null);
   report.check(`${name}: the others are failed, without a time`, closed && others.length === 2, rows);
   report.check(`${name}: the index refuses a second for all projects`, refused.startsWith("UNIQUE"), refused);
