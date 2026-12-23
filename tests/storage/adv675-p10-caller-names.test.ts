@@ -13,7 +13,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fixture } from "../helpers/repro-fixture.js";
 
 type Any = Record<string, any>;
-const KEY = "AKIAABCDEFGHIJKLMNOP";
+const KEY = "AKIA" + "ABCDEFGHIJKLMNOP";
 const TOKEN = `ghp_${"a1B2".repeat(9)}`;
 const CLIENT = `  cli ${KEY}  `;
 const MODEL = `model ${TOKEN}`;

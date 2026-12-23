@@ -424,7 +424,7 @@ describe("stored appliesTo above the write limits (#659 mcp-a round 4)", () => {
   it("matches entries the write path lengthened: credential redaction and lowercasing", () => {
     const fixture = lanternFixture();
     const dotted = `docs/${"İ".repeat(600)}/x.md`;
-    const credentials = `src/${Array.from({ length: 45 }, () => "AKIAABCDEFGHIJKLMNOP").join("/")}/x.ts`;
+    const credentials = `src/${Array.from({ length: 45 }, () => "AKIA" + "ABCDEFGHIJKLMNOP").join("/")}/x.ts`;
     const lowered = fixture.record("dotted", "Dotted rule", "Fictional.", [dotted]);
     const redacted = fixture.record("redacted", "Redacted rule", "Fictional.", [credentials]);
     expect(dotted.toLowerCase().length).toBeGreaterThan(MAX_APPLIES_TO_ENTRY_LENGTH);

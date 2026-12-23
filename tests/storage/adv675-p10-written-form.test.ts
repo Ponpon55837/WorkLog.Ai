@@ -75,7 +75,7 @@ const DOCUMENTS: Array<{ name: string; value: Json }> = [
   },
   {
     name: "an access key and, in the next string, its secret",
-    value: { deep: { deeper: { keys: ["AKIAABCDEFGHIJKLMNOP", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"] } } },
+    value: { deep: { deeper: { keys: ["AKIA" + "ABCDEFGHIJKLMNOP", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"] } } },
   },
   // One string holds these; the spelling of the string must not hide them either.
   { name: "a URL with a password", value: { note: "db at https://user:hunter2hunter2@db.example/x?y=1 today" } },

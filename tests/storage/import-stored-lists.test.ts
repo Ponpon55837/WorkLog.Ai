@@ -239,7 +239,7 @@ function fragments(seed: number) {
     ...["ghp_", "sk-ant-", "sk-", "xoxb-", "AIza", "ya29.", "GOCSPX-", "sk_live_", "glpat-", "npm_", "hf_"].map(
       (prefix) => prefix + body,
     ),
-    "AKIA1234567890ABCDEF",
+    "AKIA" + "1234567890ABCDEF",
     "A".repeat(20) + "b".repeat(20),
     "aws_secret_access_key",
     "eyJ" + "a".repeat(10),

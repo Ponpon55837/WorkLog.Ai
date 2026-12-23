@@ -21,7 +21,7 @@ function sourceFiles(directory: string): string[] {
 
 describe("secret-like test fixtures", () => {
   it("never write a full-format credential literal in tests/", () => {
-    const offenders = sourceFiles(__dirname).flatMap((file) => {
+    const offenders = sourceFiles(join(__dirname, "..")).flatMap((file) => {
       const text = readFileSync(file, "utf8");
       return FULL_FORMAT_SECRETS.filter((pattern) => pattern.test(text)).map((pattern) => `${file}: ${pattern}`);
     });

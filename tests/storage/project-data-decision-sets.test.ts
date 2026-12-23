@@ -511,7 +511,7 @@ describe("decision sets on import", () => {
   });
 
   it("does not replace when the imported text is redacted and the local one is not", () => {
-    const machines = newerMachines([d("w0", "W0")], [d("m0", "Use ghp_abcdefghijklmnopqrstuvwxyz0123456789")]);
+    const machines = newerMachines([d("w0", "W0")], [d("m0", "Use gh" + "p_abcdefghijklmnopqrstuvwxyz0123456789")]);
     const input = fileOf(machines, "b", "newer-wins");
 
     const preview = machines.a.previewProjectDataImport(input);

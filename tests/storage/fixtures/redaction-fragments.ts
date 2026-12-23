@@ -9,7 +9,7 @@ export const REDACTION_FRAGMENTS: readonly string[] = [
   `AIza${BODY}`,
   `ya29.${BODY}`,
   `GOCSPX-${BODY}`,
-  "AKIA1234567890ABCDEF",
+  "AKIA" + "1234567890ABCDEF",
   "ASIA1234567890ABCDEF",
   `${"A".repeat(20)}${"b".repeat(20)}`,
   "aws_secret_access_key",

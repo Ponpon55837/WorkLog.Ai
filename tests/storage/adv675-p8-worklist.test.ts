@@ -304,7 +304,8 @@ describe("H-1: boundaries of a re-read", () => {
     },
     {
       name: "a match found while re-reading sets the place the earlier matches resume from (2)",
-      value: "AKIA1234567890ABCDEF\n&token=password=/Authorization: Bearer </private>Authorization: Bearer password=",
+      value:
+        "AKIA" + "1234567890ABCDEF\n&token=password=/Authorization: Bearer </private>Authorization: Bearer password=",
       stored:
         "[REDACTED:aws_access_key]\n&token=[REDACTED:environment_secret] Bearer </private>Authorization: Bearer [REDACTED:environment_secret]",
       spans: [
