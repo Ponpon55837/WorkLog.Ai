@@ -192,8 +192,9 @@ describe("Git runs outside the write lock", () => {
       projectRoot: root,
       sourcePaths: [".openspec/handoffs/2026-01-02-ladder.md"],
     });
-    expect(imported).toMatchObject({ outcome: "imported", failures: [] });
-    expect((imported.imported as unknown[]).length).toBe(1);
+    expect(imported).toMatchObject({ outcome: "imported", imported: 1 });
+    expect(imported.failures).toBeUndefined();
+    expect(imported.sessionIds).toHaveLength(1);
     expect(inside).toEqual([false, false]);
     allFree(seen, 0);
   });

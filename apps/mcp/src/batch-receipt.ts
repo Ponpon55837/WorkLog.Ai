@@ -12,6 +12,7 @@ import {
   type AgentReviewRejectedReason,
   type AgentReviewVerdict,
   type AgentReviewVerdictResult,
+  type HandoffImportReason,
   type KnowledgeCandidate,
   type MetadataBackfillApplyInput,
   type MetadataBackfillNotice,
@@ -64,6 +65,7 @@ type CleanupResult = ReturnType<WorkIntelligenceStore["submitOutstandingCleanupP
 type VerdictsResult = ReturnType<WorkIntelligenceStore["submitAgentReviewVerdicts"]>;
 type CandidatesResult = ReturnType<WorkIntelligenceStore["submitKnowledgeCandidates"]>;
 type BackfillApplyResult = ReturnType<WorkIntelligenceStore["applyMetadataBackfill"]>;
+type HandoffImportResult = ReturnType<WorkIntelligenceStore["importHandoffs"]>;
 
 interface ResolveRequest {
   resolvedOutstandingItemIds?: readonly string[] | undefined;
@@ -73,7 +75,7 @@ interface ResolveRequest {
 type Position = readonly [code: string, position: number];
 
 /**
- * The most entries of each list: the first six are the input schemas' (a test compares them), the others the store's.
+ * The most entries of each list: the first seven are the input schemas' (a test compares them), the others the store's.
  * @internal test-only
  */
 export const BATCH_LIMITS = {
@@ -83,6 +85,7 @@ export const BATCH_LIMITS = {
   verdicts: 50,
   candidates: 30,
   backfillUpdates: 100,
+  importPaths: 500,
   overlapsPerCandidate: 3,
   completionPages: 12,
 } as const;
@@ -726,6 +729,91 @@ function totalRedactions(notices: ReadonlyArray<{ redactions?: RedactionSummary 
   return total;
 }
 
+/** Which of the receipt's lists each reason of the store is read under; a new reason fails to compile until placed. */
+const HANDOFF_REASONS = {
+  excluded_by_user: "skipped",
+  blocked: "skipped",
+  pending: "skipped",
+  planning_only: "skipped",
+  no_explicit_completion: "skipped",
+  invalid_date: "skipped",
+  already_imported: "skipped",
+  changed_since_import: "skipped",
+  unreadable: "skipped",
+  not_regular_file: "skipped",
+  // The preview names no such file: run it again.
+  invalid_path: "not_found",
+  source_not_found: "not_found",
+  import_failed: "failed",
+} as const satisfies Record<HandoffImportReason, "skipped" | "not_found" | "failed">;
+
+/** The reasons a file of the preview is left unimported for. @internal test-only */
+export const HANDOFF_SKIP_CODES = Object.entries(HANDOFF_REASONS).flatMap(([reason, list]) =>
+  list === "skipped" ? [reason] : [],
+);
+
+/** How many Session ids each list names; the others are counted and found with work_list_sessions. */
+const IMPORT_SESSION_IDS = 100;
+const SESSION_IDS: Leaf = { width: 2 + IMPORT_SESSION_IDS * ID.width + (IMPORT_SESSION_IDS - 1) };
+const PATH_POSITION = position(BATCH_LIMITS.importPaths);
+const eachPath = (codes: readonly string[]): Leaf => groupsOf(codes, PATH_POSITION, BATCH_LIMITS.importPaths);
+
+const HANDOFF_SHAPES = {
+  imported: {
+    outcome: oneOf("imported"),
+    selected: COUNT,
+    imported: COUNT,
+    sessionIds: SESSION_IDS,
+    sessionIdsOmitted: COUNT,
+    skipped: eachPath([...HANDOFF_SKIP_CODES, UNKNOWN_CODE]),
+    existingSessionIds: SESSION_IDS,
+    existingSessionIdsOmitted: COUNT,
+    failures: eachPath(["not_found", "failed"]),
+    server: SERVER,
+  },
+  skipped: SKIPPED,
+} as const satisfies Record<HandoffImportResult["outcome"], Shape>;
+
+/** The ids a list names: the first that fit their width, at most `IMPORT_SESSION_IDS`. */
+function namedIds(ids: readonly string[]): { named: string[]; omitted: number } {
+  const named = ids.filter((id) => within(id, ID) !== undefined).slice(0, IMPORT_SESSION_IDS);
+  return { named, omitted: ids.length - named.length };
+}
+
+/**
+ * Each place of `sourcePaths` is counted in `imported` or is under one code of `skipped` or `failures`. Why a file is
+ * left out is read with work_preview_handoff_import; the Sessions with work_list_sessions. O(n) for n places.
+ */
+export function toHandoffImportReceipt(
+  result: HandoffImportResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  const shape = HANDOFF_SHAPES.imported;
+  const receipt = new Receipt(shape);
+  const { positions } = result;
+  const skipped = result.skipped.flatMap(({ reason }, index) =>
+    positions.skipped[index]!.map((place): Position => [reason ?? UNKNOWN_CODE, place]),
+  );
+  const failures = result.failures.flatMap(({ reason }, index) => {
+    const code = HANDOFF_REASONS[reason] === "not_found" ? "not_found" : "failed";
+    return positions.failures[index]!.map((place): Position => [code, place]);
+  });
+  receipt.put("outcome", result.outcome);
+  receipt.put("selected", count(result.selectedCount));
+  receipt.put("imported", count(positions.imported.reduce((sum, places) => sum + places.length, 0)));
+  const written = namedIds(result.imported.map((session) => session.id));
+  if (written.named.length > 0) receipt.put("sessionIds", written.named);
+  if (written.omitted > 0) receipt.put("sessionIdsOmitted", count(written.omitted));
+  receipt.put("skipped", groupBy(shape.skipped, skipped));
+  const existing = namedIds(result.skipped.flatMap((item) => item.existingSessionId ?? []));
+  if (existing.named.length > 0) receipt.put("existingSessionIds", existing.named);
+  if (existing.omitted > 0) receipt.put("existingSessionIdsOmitted", count(existing.omitted));
+  receipt.put("failures", groupBy(shape.failures, failures));
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
 /** The static bound of each outcome of each operation here. @internal test-only */
 export const BATCH_RECEIPT_BOUNDS = {
   work_resolve_outstanding_items: answerBounds(RESOLVE_SHAPES),
@@ -733,4 +821,5 @@ export const BATCH_RECEIPT_BOUNDS = {
   work_submit_agent_review_verdicts: answerBounds(VERDICT_SHAPES),
   work_submit_knowledge_candidates: answerBounds(CANDIDATE_SHAPES),
   work_apply_metadata_backfill: answerBounds(BACKFILL_SHAPES),
+  work_import_handoffs: answerBounds(HANDOFF_SHAPES),
 };

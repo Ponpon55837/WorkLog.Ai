@@ -853,6 +853,13 @@ REST 對應端點是 `GET /api/imports/handoffs/preview` 與 `POST /api/imports/
 - 寫入成功但需要看一下的項目：`timestampWarnings`、`gitOmitted`、`privateTagWarnings`（`unclosed`、`stray`）、`changedFileChangesFollowUp`（`change_status_missing`），代碼的意思與 `work_update_session_metadata` 相同；`redactions` 是整批加總。內容用 `work_get_session` 讀。
 - 帶 `requestId` 時另有 `request`（`id`、`status`、`completedAt`）、`remaining`（仍有缺口的筆數）與 `remainingReadWith`（用 `work_get_metadata_backfill_context` 讀是哪些）。請求已取消時回 `metadata_backfill_request_not_ready` 與 `request`。
 
+`work_import_handoffs` 回 `imported`：`selected` 是送出的 `sourcePaths` 筆數，`imported` 是匯入的位置數；其餘每個位置恰好出現在 `skipped` 或 `failures` 的一個代碼下。指到同一個檔案的多個位置算同一個檔案的結果（`sessionIds` 只列一次）。
+
+- `sessionIds` 是新建的 Session id，最多列 100 個，其餘計入 `sessionIdsOmitted`；用 `work_list_sessions` 找。
+- `skipped` 的代碼就是預覽的原因（`excluded_by_user`、`blocked`、`pending`、`planning_only`、`no_explicit_completion`、`invalid_date`、`already_imported`、`changed_since_import`、`unreadable`、`not_regular_file`）；細節用 `work_preview_handoff_import` 讀。已匯入過的檔案另把既有 Session 的 id 列在 `existingSessionIds`（最多 100 個，其餘計入 `existingSessionIdsOmitted`）。
+- `failures`：`not_found`（路徑不在專案的 handoff 目錄裡或檔案不存在；重新預覽）、`failed`（寫入時出錯；重送這些路徑一次，原句只有 REST 回應有）。
+- 專案不是 tracked 時回 `skipped` 與 `projectStatus`。
+
 ## 版本化架構圖
 
 `diagrams`／`work_attach_diagram` 支援 `kind: "architecture"`、`formatVersion: 1` 與 JSON 字串 `source`。新增寫入只接受明確指定的原生格式與版本；歷史 Mermaid 僅讀取／匯入並顯示原始碼。完整欄位、限制、冪等與資料生命週期見[架構圖格式](architecture-diagram-format.md)；Agent 先讀 `work-intelligence://agent/architecture-diagram-v1`。

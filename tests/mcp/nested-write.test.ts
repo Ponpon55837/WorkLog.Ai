@@ -54,9 +54,10 @@ async function world() {
 }
 
 type Imported = {
-  imported: Array<{ title: string }>;
-  skipped: Array<{ reason: string }>;
-  failures: Array<{ sourcePath: string; detail: string }>;
+  imported: number;
+  sessionIds?: string[];
+  skipped?: Record<string, number[]>;
+  failures?: Record<string, number[]>;
 };
 
 /** Three handoffs, and a trigger that refuses the events of the second. */
@@ -83,20 +84,25 @@ async function handoffs(action: "ABORT" | "ROLLBACK") {
 
 describe("a handoff import whose second file fails", () => {
   it("keeps only whole Sessions, and a retry imports the failed file", async () => {
-    const { db, run, sessions } = await handoffs("ABORT");
+    const { db, root, store, run, sessions } = await handoffs("ABORT");
 
     const first = await run();
-    expect(first.failures).toMatchObject([{ sourcePath: PATHS[1], detail: REFUSED }]);
+    expect(first.failures).toEqual({ failed: [1] });
     expect(sessions()).toEqual([
       { title: "First", events: 2 },
       { title: "Third", events: 2 },
     ]);
+    // The sentence is in the store's result, which REST answers with; asking again writes nothing either.
+    expect(store.importHandoffs({ projectRoot: root, sourcePaths: PATHS })).toMatchObject({
+      imported: [],
+      failures: [{ sourcePath: PATHS[1], reason: "import_failed", detail: REFUSED }],
+    });
 
     db.exec("DROP TRIGGER refuse");
     const retry = await run();
-    expect(retry.imported.map((session) => session.title)).toEqual(["Second"]);
-    expect(retry.skipped.map((item) => item.reason)).toEqual(["already_imported", "already_imported"]);
-    expect(retry.failures).toEqual([]);
+    expect(retry.sessionIds?.map((id) => store.getSessionById(id)!.title)).toEqual(["Second"]);
+    expect(retry.skipped).toEqual({ already_imported: [0, 2] });
+    expect(retry.failures).toBeUndefined();
     expect(sessions()).toEqual(NAMES.map((title) => ({ title, events: 2 })));
   });
 

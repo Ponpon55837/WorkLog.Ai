@@ -37,7 +37,13 @@ function write(root: string, summary: string) {
 }
 
 type Item = { decision: string; reason?: string; existingSessionId?: string; changedFiles: string[] };
-type Imported = { imported: Array<{ id: string }>; skipped: Item[]; failures: unknown[] };
+type Imported = {
+  imported: number;
+  sessionIds?: string[];
+  existingSessionIds?: string[];
+  skipped?: Record<string, number[]>;
+  failures?: Record<string, number[]>;
+};
 
 async function world() {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-handoff-")));
@@ -86,8 +92,8 @@ async function imported() {
   const w = await world();
   const file = write(w.root, "The fictional harbor work is done.");
   const made = await w.importFrom(w.root);
-  expect(made.failures).toEqual([]);
-  return { ...w, file, id: made.imported[0]!.id };
+  expect(made.failures).toBeUndefined();
+  return { ...w, file, id: made.sessionIds![0]! };
 }
 
 describe("a handoff that records no date", () => {
@@ -133,7 +139,8 @@ describe("a handoff that records no date", () => {
     });
     const before = dataRevision();
     const again = await importFrom(worktree);
-    expect(again).toMatchObject({ imported: [], failures: [], skipped: [{ reason: "changed_since_import" }] });
+    expect(again).toMatchObject({ imported: 0, skipped: { changed_since_import: [0] }, existingSessionIds: [id] });
+    expect(again.failures).toBeUndefined();
     expect(dataRevision()).toBe(before);
   });
 

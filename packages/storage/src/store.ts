@@ -549,7 +549,11 @@ export type HandoffImportObservation =
   | {
       readonly plan: HandoffImportPlan;
       readonly selected: ReadonlyMap<string, ObservedHandoff | { readonly failure: unknown } | undefined>;
+      /** The places of `sourcePaths` that name each file of `selected`. */
+      readonly places: ReadonlyMap<string, readonly number[]>;
       readonly invalid: readonly HandoffImportFailure[];
+      /** The place of each entry of `invalid`. */
+      readonly invalidPlaces: readonly number[];
     };
 
 /**
@@ -1380,7 +1384,9 @@ export class WorkIntelligenceStore {
     );
     const selected = new Map<string, ObservedHandoff | { failure: unknown } | undefined>();
     const invalid: HandoffImportFailure[] = [];
-    for (const sourcePath of input.sourcePaths) {
+    const invalidPlaces: number[] = [];
+    const places = new Map<string, number[]>();
+    for (const [place, sourcePath] of input.sourcePaths.entries()) {
       let path: string;
       try {
         path = changedFileIdentity(normalizeHandoffSelectionPath(plan.root, sourcePath));
@@ -1390,9 +1396,15 @@ export class WorkIntelligenceStore {
           reason: "invalid_path",
           detail: error instanceof Error ? error.message : "The selected handoff path is invalid.",
         });
+        invalidPlaces.push(place);
         continue;
       }
-      if (selected.has(path)) continue;
+      const named = places.get(path);
+      if (named) {
+        named.push(place);
+        continue;
+      }
+      places.set(path, [place]);
       const candidate = eligible.get(path);
       if (!candidate) {
         selected.set(path, undefined);
@@ -1405,7 +1417,7 @@ export class WorkIntelligenceStore {
         selected.set(path, { failure });
       }
     }
-    return { plan, selected, invalid };
+    return { plan, selected, places, invalid, invalidPlaces };
   }
 
   public importHandoffs(
@@ -1415,6 +1427,11 @@ export class WorkIntelligenceStore {
     if ("answer" in observation) return observation.answer;
     const { plan, selected } = observation;
     const failures: HandoffImportFailure[] = [...observation.invalid];
+    const positions = {
+      imported: [] as number[][],
+      skipped: [] as number[][],
+      failures: observation.invalidPlaces.map((place) => [place]),
+    };
     const itemByPath = new Map(plan.items.map((item) => [changedFileIdentity(item.sourcePath), item]));
 
     const imported: WorkSessionRecord[] = [];
@@ -1424,7 +1441,9 @@ export class WorkIntelligenceStore {
     runImmediateSqlTransaction(this.db, () => {
       for (const [selectedPath, handoff] of selected) {
         const item = itemByPath.get(selectedPath);
+        const places = [...observation.places.get(selectedPath)!];
         if (!item) {
+          positions.failures.push(places);
           failures.push({
             sourcePath: selectedPath,
             reason: "source_not_found",
@@ -1433,6 +1452,7 @@ export class WorkIntelligenceStore {
           continue;
         }
         if (!handoff) {
+          positions.skipped.push(places);
           skipped.push(item);
           continue;
         }
@@ -1441,12 +1461,14 @@ export class WorkIntelligenceStore {
           if ("failure" in handoff) throw handoff.failure;
           const result = this.finalizeSession(handoff.input, handoff.context, handoff.observed);
           if (result.outcome !== "finalized") {
+            positions.failures.push(places);
             failures.push({
               sourcePath: item.sourcePath,
               reason: "import_failed",
               detail: result.reason,
             });
           } else if (result.duplicate) {
+            positions.skipped.push(places);
             skipped.push({
               ...item,
               decision: "already_imported",
@@ -1455,11 +1477,13 @@ export class WorkIntelligenceStore {
               detail: "This handoff was imported by another retry while the batch was running.",
             });
           } else {
+            positions.imported.push(places);
             imported.push(result.session);
           }
         } catch (error) {
           // The environment's error is the batch's, not this file's.
           if (isDatabaseEnvironmentError(error)) throw error;
+          positions.failures.push(places);
           failures.push({
             sourcePath: item.sourcePath,
             reason: "import_failed",
@@ -1476,6 +1500,7 @@ export class WorkIntelligenceStore {
       imported,
       skipped,
       failures,
+      positions,
     };
   }
 

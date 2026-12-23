@@ -170,6 +170,7 @@ import {
   toAgentReviewVerdictsReceipt,
   toBackfillApplyReceipt,
   toCleanupProposalsReceipt,
+  toHandoffImportReceipt,
   toKnowledgeCandidatesReceipt,
   toOutstandingItemsReceipt,
 } from "./batch-receipt.js";
@@ -2014,13 +2015,15 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_import_handoffs", {
     title: "Import selected historical handoffs",
     description:
-      "Import the sourcePaths selected after work_preview_handoff_import. Only eligible completed handoffs are imported, each raw snapshot is preserved, and a stable idempotency key prevents duplicate Sessions. The project policy is checked before every source read.",
+      "Import the sourcePaths selected after work_preview_handoff_import. Only eligible completed handoffs are imported; snapshots are kept, stable keys prevent duplicates and policy is checked before each read. Receipt: code → 0-based places in sourcePaths.",
     inputShape: handoffImportApplyInputSchema.shape,
     schema: handoffImportApplyInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid handoff import payload.",
     observe: (input) => store.observeHandoffImport(input),
     run: (input, _context, observed) => store.importHandoffs(input, observed),
+    receipt: (result, _input, around) =>
+      toHandoffImportReceipt(result as ReturnType<WorkIntelligenceStore["importHandoffs"]>, around),
   });
 
   registerToolDispatchers(server, registeredStoreTools);
