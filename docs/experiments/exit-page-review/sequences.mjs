@@ -1,7 +1,17 @@
 // Seeded steps on two machines, the ledger of what was listed to whom, the properties after every step, and shrinking.
 // The model and the product run the same steps. A step whose Sessions or credential do not exist does nothing, so every
 // subsequence is a valid sequence.
-import { contentOf, countedOf, countsAreRight, leaksOf, relevanceOf } from "./truth.mjs";
+import {
+  checkedByEdit,
+  citedBy,
+  contentOf,
+  countsAreRight,
+  filesKey,
+  leaksOf,
+  matters,
+  newlyMattering,
+  relevanceOf,
+} from "./truth.mjs";
 
 export const MACHINES = ["a", "b"];
 const START = Date.UTC(2030, 0, 1, 12);
@@ -12,10 +22,7 @@ const POOL = ["src/harbor.ts", "src/lantern.ts", "src/orchard.ts", "docs/notes.m
 
 export const PROPERTIES = [
   "K1 fresh hides nothing",
-  "K1 (the Session that maintained the page)",
-  "K1 (section with only some source files)",
   "K2 a claim names only listed Sessions",
-  "K2 (the Session that maintained the page)",
   "K2 unread history is not new data",
   "K2 irrelevant is only counted",
   "K2 the counts are right",
@@ -106,21 +113,45 @@ export function generate({ seed, steps }) {
   return sequence;
 }
 
-/** given: listed on this page, on either machine. shownFor: content -> what was listed to the readers of that content. */
-const newLedger = () => ({ given: new Set(), shownFor: new Map(), unread: new Set(), firm: true });
-const shownFor = (ledger, content) => ledger.shownFor.get(content) ?? new Set();
+/**
+ * What one machine's page owes its readers.
+ *   given    listed on this page, on either machine
+ *   books    content -> what accounts for a Session under that content: `listed` to a reader, `checked` by the person who
+ *            made a Web edit, `limited` by the decided limit of a save with a credential: it was unrelated
+ *            when that credential was read, and that save's own content made it matter
+ *   unread   older than the first read; `firm` when that read is known
+ *   adopted  what was unread when the content came with a file, and that file's citations and sources; once these are
+ *            others here, each of the unread may be listed once (`reopened`)
+ *   changed  its files changed while the page cited it, and no read listed it since
+ */
+const newLedger = () => ({
+  given: new Set(),
+  books: new Map(),
+  unread: new Set(),
+  firm: true,
+  adopted: undefined,
+  reopened: new Set(),
+  changed: new Set(),
+});
+const bookOf = ({ books }, content) => {
+  if (!books.has(content)) books.set(content, { listed: new Set(), checked: new Set(), limited: new Set() });
+  return books.get(content);
+};
 const addAll = (set, labels) => labels.forEach((label) => set.add(label));
+const addBook = (into, from) => Object.keys(into).forEach((kind) => addAll(into[kind], [...from[kind]]));
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
-const EMPTY = { version: 0, fresh: false, newCount: 0 };
+const EMPTY = { version: 0, fresh: false, newCount: 0, late: [], news: [] };
+const pendingOf = ({ late, news }) => [...late, ...news];
 
 class Run {
+  /** property -> its first breach { index, step, detail }, and `every` one of them. */
   breaches = new Map();
   own = new Set();
   removed = new Set();
   clock = START;
   index = 0;
   step = undefined;
-  /** Every read, in order: { on, full, listed, asNew }. */
+  /** Every read, in order: { on, full, listed, asNew, counts }. */
   reads = [];
   #credentials = new Map();
   #machines = Object.fromEntries(
@@ -137,8 +168,10 @@ class Run {
   }
 
   found(property, detail) {
-    if ((this.only !== undefined && this.only !== property) || this.breaches.has(property)) return;
-    this.breaches.set(property, { index: this.index, step: this.step, detail });
+    if (this.only !== undefined && this.only !== property) return;
+    const breach = { index: this.index, step: this.step, detail };
+    if (!this.breaches.has(property)) this.breaches.set(property, { ...breach, every: [] });
+    this.breaches.get(property).every.push(breach);
   }
 
   async start() {
@@ -158,7 +191,8 @@ class Run {
       const result = await this.world.act(step.on, step.op === "burst" ? "session" : step.op, input[0]);
       for (const more of input.slice(1)) await this.world.act(step.on, "session", more);
       await this.#look(step.on, step.agent ?? "elsewhere");
-      if (step.op === "mark" || step.op === "save") this.#stale(step, machine, before, result);
+      if (step.op === "web") this.#checked(machine, before);
+      if (step.op === "mark" || step.op === "save") this.#credited(step, machine, before, result);
       if (!before.status.version && machine.status.version) this.#firstVersion(step, machine, before);
       if (step.op === "delete") {
         this.removed.add(step.label);
@@ -222,44 +256,94 @@ class Run {
     machine.status = await this.world.status(on);
     const moved = this.#lost(before.status, machine);
     if (moved.length > 0 || basisOf(before.facts) !== basisOf(machine.facts)) machine.changes.push({ by, moved });
-    // An edit made here keeps what its page's readers were shown; an import settles it itself.
+    const { ledger } = machine;
+    const cited = citedBy(before.facts.page);
+    for (const [label, session] of machine.facts.sessions) {
+      const was = before.facts.sessions.get(label);
+      if (!was || filesKey(was) === filesKey(session)) continue;
+      // Other files make it a new arrival here.
+      ledger.unread.delete(label);
+      if (cited.has(label)) ledger.changed.add(label);
+    }
+    // An edit made here keeps what accounted for the old content; an import settles it itself.
     const next = contentOf(machine.facts.page);
-    if (by !== "an import" && next !== content) {
-      const { ledger } = machine;
-      ledger.shownFor.set(next, new Set([...shownFor(ledger, content), ...shownFor(ledger, next)]));
-    }
+    if (by !== "an import" && next !== content) addBook(bookOf(ledger, next), bookOf(ledger, content));
+    this.#reopen(machine);
     const { claimed } = machine.status;
-    if (claimed && !machine.ledger.given.has(claimed)) {
-      const own = this.own.has(claimed);
-      this.found(own ? PROPERTIES[4] : PROPERTIES[3], { checkedThrough: claimed });
+    if (claimed && !ledger.given.has(claimed) && !this.own.has(claimed)) {
+      this.found("K2 a claim names only listed Sessions", { checkedThrough: claimed });
     }
+  }
+
+  #reopen({ facts, ledger }) {
+    const { adopted, reopened } = ledger;
+    if (adopted && adopted.sources !== sourcesOf(facts)) addAll(reopened, adopted.unread);
   }
 
   /** The Sessions a page was still offering and offers no more, although its content does not account for them. */
   #lost(before, { facts, status }) {
-    if (!before.pending || !status.pending || !facts.page) return [];
+    if (!facts.page || !before.version) return [];
     const relevance = relevanceOf(facts);
-    return before.pending.filter(
-      (label) => !status.pending.includes(label) && ["relevant", "unknown"].includes(relevance.get(label)),
-    );
+    const offered = new Set(pendingOf(status));
+    return pendingOf(before).filter((label) => !offered.has(label) && matters(relevance.get(label)));
   }
 
-  #stale(step, machine, before, result) {
+  /** After a Web edit the person's own check replaces the earlier ones. */
+  #checked({ facts, ledger }, before) {
+    const book = bookOf(ledger, contentOf(facts.page));
+    book.checked = checkedByEdit(before.facts, before.status, facts, ledger.changed);
+    book.limited = new Set();
+    for (const label of citedBy(before.facts.page)) if (ledger.changed.has(label)) book.listed.delete(label);
+  }
+
+  #credited(step, machine, before, result) {
     const credential = this.#credentials.get(`${step.on}/${step.agent}`);
-    if (!credential || !["token", "full", "part"].includes(step.how) || result.refused) return;
+    if (!credential || !["token", "full", "part"].includes(step.how)) return;
+    if (this.#stale(step, machine, before, result, credential) || result.refused || !before.status.version) return;
+    // The page is judged against its sources as they are from here on.
+    const { facts, ledger, status } = machine;
+    const { limited } = bookOf(ledger, contentOf(facts.page));
+    const relevance = relevanceOf(facts);
+    if (status.late.length === 0) {
+      for (const label of limited) if (!matters(relevance.get(label))) limited.delete(label);
+    }
+    if (contentOf(before.facts.page) !== contentOf(facts.page)) {
+      const known = (label) => credential.files.get(label) === filesKey(before.facts.sessions.get(label));
+      addAll(limited, [...newlyMattering(before.facts, before.status, facts)].filter(known));
+    }
+  }
+
+  /** Whether somebody else moved what the credential rests on since its read; if so, K4. */
+  #stale(step, machine, before, result, credential) {
     // What this Agent changed itself is not "changed by somebody else", and a basis that is back as it was is the one read.
     const others = machine.changes.slice(credential.changes, before.changes).filter(({ by }) => by !== step.agent);
-    if (others.length === 0) return;
     const exists = (label) => machine.facts.sessions.has(label);
-    if (basisOf(before.facts) === credential.basis && !others.some(({ moved }) => moved.some(exists))) return;
+    const moved = [...new Set(others.flatMap((change) => change.moved))].filter(exists);
+    const sources = basisChanges(credential.facts, before.facts);
+    if (others.length === 0 || (sources.length === 0 && moved.length === 0)) return false;
+    const why = {
+      on: step.on,
+      write: `${step.op} ${step.how}`,
+      changedBy: [...new Set(others.map(({ by }) => by))],
+      ...(moved.length > 0 ? { alreadyReviewed: moved } : {}),
+      ...(sources.length > 0 ? { changed: sources } : {}),
+    };
+    if (result.refused) {
+      // Only other content, or a Session that is gone, is a reason to refuse.
+      const { version, through } = credential;
+      const usable = version === before.facts.page.version && (!through || before.facts.sessions.get(through)?.shown);
+      if (usable) this.found("K4 a stale credential is warned about", { ...why, refused: result.refused });
+      return true;
+    }
     const lost = this.#lost(before.status, machine);
-    if (lost.length > 0) this.found("K4 a stale credential moves nothing", { on: step.on, noLongerOffered: lost });
-    if (!result.warned) this.found("K4 a stale credential is warned about", { on: step.on });
+    if (lost.length > 0) this.found("K4 a stale credential moves nothing", { ...why, noLongerOffered: lost });
+    if (!result.warned) this.found("K4 a stale credential is warned about", { ...why, answered: "no warning" });
+    return true;
   }
 
   #firstVersion(step, { ledger }, before) {
     const credential = ["full", "part"].includes(step.how) && this.#credentials.get(`${step.on}/${step.agent}`);
-    const existing = credential ? credential.existing : [...before.facts.sessions.keys()];
+    const existing = [...(credential ? credential.files : before.facts.sessions).keys()];
     ledger.unread = new Set(existing.filter((label) => !ledger.given.has(label)));
     ledger.firm = Boolean(credential);
   }
@@ -271,25 +355,36 @@ class Run {
     const read = await this.world.act(on, "read", { only: Boolean(only), now: this.clock });
     if (read.refused) return undefined;
     const asNew = read.asNew ?? (read.full ? [] : read.listed);
+    const relevance = status.version ? relevanceOf(facts) : new Map();
     if (!read.full && status.version) {
-      const relevance = relevanceOf(facts);
-      const old = asNew.filter((label) => ledger.firm && ledger.unread.has(label) && !ledger.given.has(label));
+      const { firm, unread, given, reopened } = ledger;
+      const old = asNew.filter((label) => firm && unread.has(label) && !given.has(label) && !reopened.has(label));
       if (old.length > 0) this.found("K2 unread history is not new data", old);
-      const passed = asNew.filter((label) => relevance.get(label) === "irrelevant");
+      // New ones are listed whatever they are; of the ones before the position, only those that matter.
+      const passed = asNew.filter((label) => status.late.includes(label) && !matters(relevance.get(label)));
       if (passed.length > 0) this.found("K2 irrelevant is only counted", passed);
     }
-    this.reads.push({ on, full: read.full, listed: read.listed, asNew });
+    const counts = read.counts ?? {};
+    if (!countsAreRight(facts, { version: status.version, listed: read.listed, said: counts })) {
+      this.found("K2 the counts are right", {
+        said: counts,
+        listed: read.listed.length,
+        sessions: facts.sessions.size,
+      });
+    }
+    this.reads.push({ on, full: read.full, listed: read.listed, asNew, counts });
     addAll(ledger.given, read.listed);
-    const content = contentOf(facts.page);
-    ledger.shownFor.set(content, new Set([...shownFor(ledger, content), ...read.listed]));
+    addAll(bookOf(ledger, contentOf(facts.page)).listed, read.listed);
+    for (const label of read.listed) ledger.changed.delete(label);
     // null: this read is marked with its credential alone.
     const through = read.through === undefined ? asNew.at(-1) : read.through;
-    const existing = [...facts.sessions.keys()];
+    const files = new Map([...facts.sessions].map(([label, session]) => [label, filesKey(session)]));
     this.#credentials.set(`${on}/${agent}`, {
       token: read.token,
       through,
-      existing,
-      basis: basisOf(facts),
+      files,
+      version: facts.page.version,
+      facts,
       changes: machine.changes.length,
     });
     await this.#look(on, agent);
@@ -304,22 +399,27 @@ class Run {
     const [source, target] = [this.#machines[from], this.#machines[to]];
     const file = await this.world.file(from);
     const hadPage = target.facts.page !== undefined;
+    const content = contentOf(target.facts.page);
     await this.world.import(to, file, { strategy, entry, now: this.clock });
     if (source.facts.page) addAll(target.ledger.given, [...source.ledger.given]);
     await this.#look(to, "an import");
     if (source.facts.page) {
       const theirs = contentOf(source.facts.page);
-      target.ledger.shownFor.set(
-        theirs,
-        new Set([...shownFor(source.ledger, theirs), ...shownFor(target.ledger, theirs)]),
-      );
+      addBook(bookOf(target.ledger, theirs), bookOf(source.ledger, theirs));
       addAll(target.ledger.unread, [...source.ledger.unread]);
+      if (!hadPage || content !== contentOf(target.facts.page)) {
+        target.ledger.adopted = { unread: [...target.ledger.unread], sources: sourcesOf(source.facts) };
+        // What the file's own page may list again, this one may too.
+        target.ledger.reopened = new Set(source.ledger.reopened);
+        this.#reopen(target);
+      }
       target.ledger.firm = source.ledger.firm && (target.ledger.firm || !hadPage);
     }
     this.#judge(target);
     const written = await this.world.exported(to);
     const again = await this.world.import(to, file, { strategy, entry, now: this.clock + 1 });
-    if (again.changed || written !== (await this.world.exported(to))) {
+    const rewritten = await this.world.exported(to);
+    if ((again.changed || written !== rewritten) && !onlyRequestReturns(written, rewritten)) {
       this.found("K5 a repeated import writes nothing", { from, to, strategy, entry });
     }
     await this.#look(to, "an import");
@@ -327,22 +427,11 @@ class Run {
     await this.#exports(to);
   }
 
-  #accounted({ facts, ledger }) {
-    return { ...ledger, evidence: shownFor(ledger, contentOf(facts.page)), own: this.own };
-  }
-
-  #judge(machine) {
-    const { facts, status, ledger } = machine;
-    if (!status.version || !facts.page) return;
-    if (status.fresh) {
-      for (const { property, ...leak } of leaksOf(facts, this.#accounted(machine))) this.found(property, leak);
-    }
-    if (status.counts && ledger.firm) {
-      const counted = countedOf(facts, ledger);
-      if (!countsAreRight(status.counts, counted)) {
-        this.found("K2 the counts are right", { said: status.counts, expected: counted });
-      }
-    }
+  #judge({ facts, status, ledger }) {
+    if (!status.version || !facts.page || !status.fresh) return;
+    const { listed, checked, limited } = bookOf(ledger, contentOf(facts.page));
+    const accounted = { ...ledger, evidence: new Set([...listed, ...checked, ...limited]), own: this.own };
+    for (const { property, ...leak } of leaksOf(facts, accounted)) this.found(property, leak);
   }
 
   async #exports(on) {
@@ -380,20 +469,50 @@ class Run {
             sections: machine.facts.page.sections.map(citable(machine.facts)),
           })
         : await this.world.act(on, "mark", { ...base, through: read.through });
-      if (!result.refused && !result.warned) addAll(marked, read.asNew);
+      const { late } = machine.status;
       await this.#look(on, agent);
+      // While late Sessions are left over, a mark holds for the late ones listed; the new ones may be given again.
+      const cut = machine.status.late.some((label) => !read.listed.includes(label));
+      const held = cut ? read.asNew.filter((label) => late.includes(label)) : read.asNew;
+      if (!result.refused && !result.warned) addAll(marked, held);
       this.#judge(machine);
       if (read.full && result.refused) throw new Error(`The page could not be saved again: ${result.refused}`);
     }
   }
 }
 
+const sourceStates = ({ page, sessions }) =>
+  [...citedBy(page)].sort().map((label) => [label, sessions.get(label)?.shown, filesKey(sessions.get(label))]);
+
 /** What a credential rests on besides progress: the content, and the state and files of the Sessions it cites. */
-function basisOf({ page, sessions }) {
-  const sources = [...new Set((page?.sections ?? []).flatMap((section) => section.sources))].sort();
-  const state = (label) => [label, sessions.get(label)?.shown, sessions.get(label)?.files];
-  return JSON.stringify([page?.sections, sources.map(state)]);
+const basisOf = (facts) => JSON.stringify([facts.page?.sections, sourceStates(facts)]);
+
+/** What of it differs, in words; nothing when the basis is the same. */
+function basisChanges(then, now) {
+  if (contentOf(then.page) !== contentOf(now.page)) return ["the content"];
+  // A source that is no longer shown has an unknown file list, so one that had none says the same before and after.
+  const say = ([, shown, files]) => (shown ? files : "null");
+  const after = sourceStates(now);
+  return sourceStates(then)
+    .map((state, i) => [state[0], say(state), say(after[i])])
+    .filter(([, was, is]) => was !== is)
+    .map(([label, was, is]) => `${label}: ${was} -> ${is}`);
 }
+
+/** What decides which Sessions matter: the citations of each section, their state and files, and the links to them. */
+function sourcesOf(facts) {
+  const cited = citedBy(facts.page);
+  const links = facts.links.filter((link) => link.some((label) => cited.has(label))).map((link) => [...link].sort());
+  const citations = (facts.page?.sections ?? []).map(({ sources }) => sources);
+  return JSON.stringify([citations, sourceStates(facts), links.map(String).sort()]);
+}
+
+const REQUEST = /"update_requested_at":("[^"]*"|null)/g;
+/** Whether all a repeated import wrote is the page's update request, which the first one had left answered. */
+const onlyRequestReturns = (first, second) =>
+  first.match(REQUEST)?.every((value) => value.endsWith("null")) === true &&
+  first !== second &&
+  first.replaceAll(REQUEST, "") === second.replaceAll(REQUEST, "");
 
 const citable =
   ({ sessions }) =>
