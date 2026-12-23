@@ -1,0 +1,667 @@
+[
+  {
+    "id": "finalize-receipt",
+    "entry": "MCP work_finalize_session",
+    "operation": "任何一次結案",
+    "old": "整份 follow-up 與清單文字",
+    "new": "固定上限的回條：代碼、筆數與 id",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "The `work_finalize_session` MCP response is now a receipt with a proven upper bound"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^(finalize|void: finalize)",
+        "place": "^answer\\.(?!outcome$|duplicate$)"
+      }
+    ]
+  },
+  {
+    "id": "key-of-another-project",
+    "entry": "MCP work_finalize_session、REST POST /api/work/finalize",
+    "operation": "key 已被另一個專案使用",
+    "old": "回答 finalized、duplicate，並帶出另一個專案的 Session",
+    "new": "idempotency_conflict，不帶對方資料，零寫入",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/mcp-tools.md",
+      "quote": "key 已被另一個專案使用時，回傳的 `outcome: \"idempotency_conflict\"` 不帶任何 Session ID、摘要或專案名稱"
+    },
+    "match": [
+      {
+        "operation": "^finalize: a key another project holds$",
+        "place": "^answer\\.outcome$",
+        "values": [["finalized"], ["idempotency_conflict"]]
+      },
+      {
+        "operation": "^finalize: a key another project holds$",
+        "place": "^answer\\.duplicate$",
+        "values": [[true], null]
+      },
+      {
+        "entry": "rest",
+        "operation": "^finalize: a key another project holds$",
+        "place": "^answer\\."
+      }
+    ]
+  },
+  {
+    "id": "same-summary-other-content",
+    "entry": "MCP work_finalize_session、REST POST /api/work/finalize",
+    "operation": "1.8 完成的紀錄，同 key、同摘要、檔案不同",
+    "old": "當成重播（內容差異被默默丟掉）",
+    "new": "idempotency_conflict，零寫入",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "is a repeat only when it sends the same content as the request that was stored"
+    },
+    "match": [
+      {
+        "operation": "same summary, other files$",
+        "place": "^answer\\.outcome$",
+        "values": [["finalized"], ["idempotency_conflict"]]
+      },
+      {
+        "operation": "same summary, other files$",
+        "place": "^answer\\.duplicate$",
+        "values": [[true], null]
+      },
+      {
+        "entry": "rest",
+        "operation": "same summary, other files$",
+        "place": "^answer\\."
+      }
+    ]
+  },
+  {
+    "id": "start-record-without-print",
+    "entry": "MCP work_finalize_session、REST POST /api/work/finalize",
+    "operation": "舊版留下的開工記錄（指紋 NULL）原樣重送",
+    "old": "重播，零寫入",
+    "new": "改寫一次（duplicate: false，完成時間移到現在），之後重播",
+    "classification": "undocumented",
+    "basis": {
+      "note": "任務書列為已接受。docs/mcp-tools.md 說原樣重送會得到 duplicate: true，沒有寫這個例外。"
+    },
+    "match": [
+      {
+        "operation": "^finalize: a start record, the same request$",
+        "place": "^answer\\.duplicate$",
+        "values": [[true], [false]]
+      },
+      {
+        "entry": "rest",
+        "operation": "^finalize: a start record, the same request( again)?$",
+        "place": "^answer\\.session\\.(completedAt|updatedAt)$"
+      },
+      {
+        "operation": "^finalize: a start record, the same request$",
+        "place": "^file\\.(projects|sessions|work_events)\\."
+      },
+      {
+        "operation": "^finalize: a start record is completed$",
+        "place": "^file\\.projects\\.changed\\.(updated_at|last_ingested_at)$"
+      }
+    ]
+  },
+  {
+    "id": "conflict-wording",
+    "entry": "REST POST /api/work/finalize",
+    "operation": "已完成的紀錄，摘要不同",
+    "old": "只說 summary 不同",
+    "new": "說內容不同；結果同樣是 idempotency_conflict、零寫入",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/mcp-tools.md",
+      "quote": "收到同一個 `idempotencyKey` 但請求內容不同（不只 summary）"
+    },
+    "match": [
+      {
+        "entry": "rest",
+        "operation": "another summary$",
+        "place": "^answer\\.reason$"
+      }
+    ]
+  },
+  {
+    "id": "position",
+    "entry": "REST POST /api/work/finalize",
+    "operation": "任何一次結案",
+    "old": "沒有 position",
+    "new": "position 說明在哪裡觀察到 Git",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "The receipt gains `position`"
+    },
+    "match": [
+      {
+        "entry": "rest",
+        "operation": "^(finalize|void: finalize)",
+        "place": "^answer\\.position$"
+      }
+    ]
+  },
+  {
+    "id": "related-items-completeness",
+    "entry": "REST POST /api/work/finalize",
+    "operation": "任何一次結案",
+    "old": "relatedOutstandingItems 沒有 completeness",
+    "new": "帶 completeness.state",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "the finalize receipt's `relatedOutstandingItems` (now `completeness`"
+    },
+    "match": [
+      {
+        "entry": "rest",
+        "operation": "^(finalize|void: finalize)",
+        "place": "^answer\\.relatedOutstandingItems\\.completeness\\.state$"
+      }
+    ]
+  },
+  {
+    "id": "write-revision",
+    "entry": "MCP 與 REST 的更新回條",
+    "operation": "任何一次更新",
+    "old": "沒有 writeRevision",
+    "new": "session.writeRevision，給下一次 privateSelection 對照",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/mcp-tools.md",
+      "quote": "開工回條、每一種更新回條、`work_get_session` 的每一種 view（含 `session_unchanged`）都帶這個值"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^(?!finalize|void: finalize|handoff)",
+        "place": "^answer\\.session\\.writeRevision$"
+      },
+      {
+        "entry": "rest",
+        "operation": "^(?!handoff)",
+        "place": "^answer\\.session\\.writeRevision$"
+      }
+    ]
+  },
+  {
+    "id": "import-write-revision",
+    "entry": "MCP work_import_handoffs、REST POST /api/imports/handoffs",
+    "operation": "匯入一份 handoff",
+    "old": "沒有 writeRevision",
+    "new": "imported[].writeRevision",
+    "classification": "undocumented",
+    "basis": {
+      "note": "文件只列開工回條、更新回條與讀取，沒有列 handoff 匯入。"
+    },
+    "match": [
+      {
+        "operation": "^handoff: a new file$",
+        "place": "^answer\\.imported\\[\\]\\.writeRevision$"
+      }
+    ]
+  },
+  {
+    "id": "commit-prefix-nobody-confirms",
+    "entry": "MCP work_update_session_metadata",
+    "operation": "無法確認的 commit 前綴",
+    "old": "照送來的文字存下",
+    "new": "rejected、commit_unresolvable，零寫入",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "a value that names no commit is refused with `commit_not_found`, `commit_ambiguous` or `commit_unresolvable` instead of being stored as sent"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^metadata: a commit prefix",
+        "place": "^answer\\.outcome$",
+        "values": [["updated"], ["rejected"]]
+      },
+      {
+        "entry": "mcp",
+        "operation": "^metadata: a commit prefix",
+        "place": "^(answer|file)\\."
+      }
+    ]
+  },
+  {
+    "id": "git-correction-note",
+    "entry": "MCP work_update_session_metadata、REST PATCH metadata",
+    "operation": "更正 commit 與 branch",
+    "old": "直接取代，不留原值",
+    "new": "多一筆 note 事件保留原值",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "becomes the Agent's claim (the observed value stays in an event)"
+    },
+    "match": [
+      {
+        "operation": "^metadata: another commit and branch$",
+        "place": "^file\\.work_events\\.added"
+      }
+    ]
+  },
+  {
+    "id": "completion-moves-receipt",
+    "entry": "REST PATCH verification、MCP work_update_session_metadata",
+    "operation": "從 verification 或 metadata 完成開工記錄",
+    "old": "receipt_revision 不動",
+    "new": "receipt_revision 前進，知識頁才會列出這筆",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "Every way of completing an `in_progress` record now does the same: the receipt revision moves, so Knowledge pages list the record"
+    },
+    "match": [
+      {
+        "operation": "^(verification|metadata): a start record is completed$",
+        "place": "^file\\.sessions\\.changed\\.receipt_revision$"
+      }
+    ]
+  },
+  {
+    "id": "restore-moves-receipt",
+    "entry": "MCP work_void_session、REST PATCH void",
+    "operation": "還原已作廢的 Session",
+    "old": "receipt_revision 不動",
+    "new": "receipt_revision 前進，知識頁把它當成晚到的 Session 再列一次",
+    "classification": "undocumented",
+    "basis": {
+      "note": "docs/mcp-tools.md 只說本機第一次寫入或匯入時記下收到修訂；CHANGELOG 只寫完成開工記錄。"
+    },
+    "match": [
+      {
+        "operation": "^void: the Session is restored$",
+        "place": "^file\\.sessions\\.changed\\.receipt_revision$"
+      }
+    ]
+  },
+  {
+    "id": "title-note",
+    "entry": "MCP work_update_session_title、REST PATCH title",
+    "operation": "更正標題",
+    "old": "note 事件的 summary 寫出新舊標題",
+    "new": "summary 固定為「標題已更新。」，新舊標題只在 details",
+    "classification": "undocumented",
+    "basis": {
+      "note": "docs/rest-api.md 說原標題記成一筆 note 事件，仍然成立；文字的改變沒有記載。"
+    },
+    "match": [
+      {
+        "operation": "^title$",
+        "place": "^file\\.work_events\\.added\\.summary$"
+      }
+    ]
+  },
+  {
+    "id": "update-log-holds-no-text",
+    "entry": "MCP work_update_session_summary／work_summary、REST 對應路徑",
+    "operation": "改寫摘要或 workSummary",
+    "old": "更新紀錄保留送來的文字、改寫前與改寫後的文字；REST 重播回 previousSummary／previousWorkSummary",
+    "new": "更新紀錄只留指紋與遮蔽計數；REST 重播不再回改寫前的文字",
+    "classification": "undocumented",
+    "basis": {
+      "note": "docs/mcp-tools.md 仍寫「舊版文字仍在 workSummary 更新紀錄中」與「超過 7 天的更新紀錄會清空當時保存的前後 workSummary」，兩句在 1.8 都不成立。"
+    },
+    "match": [
+      {
+        "operation": "^(work )?summary: replaced$",
+        "place": "^file\\.session_(work_)?summary_updates\\.added\\.(previous_|resulting_)?(work_)?summary(_json)?$"
+      },
+      {
+        "entry": "rest",
+        "operation": "^(work )?summary: (the same again|a key of the older release)$",
+        "place": "^answer\\.previous(Work)?Summary"
+      }
+    ]
+  },
+  {
+    "id": "rest-masked-request",
+    "entry": "REST PATCH summary、work-summary",
+    "operation": "改寫摘要或 workSummary",
+    "old": "沒有 maskedRequest",
+    "new": "maskedRequest：這次請求遮蔽後的文字",
+    "classification": "undocumented",
+    "basis": {
+      "note": "docs/releases/1.8.0-notes.md 只寫 MCP 回條的 summary 與 workSummary 欄位，REST 的欄位名沒有記載。"
+    },
+    "match": [
+      {
+        "entry": "rest",
+        "operation": "^(work )?summary: (replaced|the same again|a key of the older release)$",
+        "place": "^answer\\.maskedRequest"
+      }
+    ]
+  },
+  {
+    "id": "old-key-wording",
+    "entry": "MCP work_update_session_summary／work_summary、REST 對應路徑",
+    "operation": "舊版用過的 key，內容不同",
+    "old": "說 key 已用於不同的 Session、模式或內容",
+    "new": "說這是舊版留下的紀錄、無法確認；結果同樣是衝突、零寫入",
+    "classification": "undocumented",
+    "basis": {
+      "note": "結果與欄位相同，只有原因文字不同。"
+    },
+    "match": [
+      {
+        "operation": "a key of the older release, other text$",
+        "place": "^answer\\.reason$"
+      }
+    ]
+  },
+  {
+    "id": "page-keeps-baseline",
+    "entry": "MCP work_save_knowledge_page",
+    "operation": "不帶 reviewToken 改寫引用過舊 Session 的段落",
+    "old": "儲存時間就當成已核對，來源更正不再提醒",
+    "new": "保留原本的核對基準，回 needsReview 與 source_updated_after_save",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "With no read evidence (a save without `reviewToken`) a baseline only stays or becomes unknown"
+    },
+    "match": [
+      {
+        "operation": "^page: ",
+        "place": "^answer\\.page\\.(needsReview|reviewSections)"
+      },
+      {
+        "operation": "^page: saved over an old version$",
+        "place": "^file\\.knowledge_pages\\.changed\\.sections_json$"
+      }
+    ]
+  },
+  {
+    "id": "handoff-changed",
+    "entry": "MCP work_import_handoffs",
+    "operation": "匯入後改過的 handoff（由 1.8 匯入的那一份）",
+    "old": "already_imported",
+    "new": "changed_since_import，仍不重新匯入；舊版匯入的那一份維持 already_imported",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "A handoff that changed since it was imported is listed as `changed_since_import` instead of `already_imported`"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^handoff: both files after they changed$",
+        "place": "^answer\\.skipped\\[\\]\\.(reason|detail)$"
+      }
+    ]
+  },
+  {
+    "id": "schema-walk-seq",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "本機的走訪順序欄位",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "gives eight more tables the local `walk_seq`"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "\\.walk_seq$"
+      }
+    ]
+  },
+  {
+    "id": "schema-change-seq",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "本機的寫入前置條件欄位",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "`change_seq` is a per-table option, the write precondition with the database identity"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "\\.change_seq$"
+      }
+    ]
+  },
+  {
+    "id": "schema-audit-order",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "稽核的逐筆順序",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "Exported per-record column `sequence INTEGER NOT NULL DEFAULT 0`"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^knowledge_audit\\.sequence$"
+      }
+    ]
+  },
+  {
+    "id": "schema-decision-order",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "審查決定的順序",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "adds the exported `agent_review_request_items.decision_sequence`"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^agent_review_request_items\\.decision_sequence$"
+      }
+    ]
+  },
+  {
+    "id": "schema-withdrawn-confirmation",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "撤回確認的時間",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "A withdrawal sets `knowledge_feedback.reversed_at` instead of deleting the row"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^knowledge_feedback\\.reversed_at$"
+      }
+    ]
+  },
+  {
+    "id": "schema-removed-link",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "移除連結的時間",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "An unlink sets `session_links.removed_at` and `changed_at`"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^session_links\\.(removed|changed)_at$"
+      }
+    ]
+  },
+  {
+    "id": "schema-retired-decision",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "退役的決策",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "is kept as retired (`retired_at`) instead of deleted"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^session_decisions\\.retired_at$"
+      }
+    ]
+  },
+  {
+    "id": "schema-report-calendar",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "報告的時區與日曆",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "A request stores its calendar when it is created (`calendar_json`"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^report_(summaries|synthesis_requests)\\.(calendar_\\w+|time_zone)$"
+      }
+    ]
+  },
+  {
+    "id": "schema-report-replacements",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "報告版本的取代紀錄",
+    "classification": "expected",
+    "basis": {
+      "file": "docs/releases/1.8.0-notes.md",
+      "quote": "A publish records, in `report_summary_replacements`"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^report_summary_replacements$"
+      }
+    ]
+  },
+  {
+    "id": "schema-checkout",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "觀察到 commit 的位置；舊列是 NULL",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "Every existing Session keeps NULL"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^sessions\\.checkout$"
+      }
+    ]
+  },
+  {
+    "id": "schema-follow-worktrees",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "本機設定，預設關閉",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "It also adds `projects.follow_worktrees` (0 or 1, default 0)"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^projects\\.follow_worktrees$"
+      }
+    ]
+  },
+  {
+    "id": "schema-git-checkout-root",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "本機設定；升級不授權任何路徑",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "Schema 70 adds `projects.git_checkout_root`"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^projects\\.git_checkout_root$"
+      }
+    ]
+  },
+  {
+    "id": "schema-event-origin",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "伺服器自己寫的事件",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "Schema 69 adds `work_events.origin`"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^work_events\\.origin$"
+      }
+    ]
+  },
+  {
+    "id": "schema-request-print",
+    "entry": "資料庫檔",
+    "operation": "升級",
+    "old": "沒有這些欄位",
+    "new": "結案請求的指紋；舊列是 NULL",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "schema 71 adds `sessions.request_fingerprint`, local to this computer"
+    },
+    "match": [
+      {
+        "entry": "file",
+        "operation": "^schema$",
+        "place": "^sessions\\.request_fingerprint$"
+      }
+    ]
+  }
+]
