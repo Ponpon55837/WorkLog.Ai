@@ -986,8 +986,8 @@ const CONTENT_CHANGED_RESULT = {
 
 const CURSOR_PAST_READ_RESULT = {
   outcome: "invalid_cursor" as const,
-  reason: "throughSessionId is later than the last Session this read returned, so nothing was written.",
-  fix: 'Pass the last Session with reason "new" from that read (or its checkedThroughCandidate), or read again.',
+  reason: "the cursor is later than the last Session this read accounts for, so nothing was written.",
+  fix: 'Leave the cursor out: what the read left out stays new. To reach it on a requested page, save the whole page with that read\'s reviewToken, then read again: new Sessions now come oldest first, and the last one with reason "new" (or checkedThroughCandidate) is a valid cursor.',
 };
 
 const CURSOR_BEHIND_RESULT = {
@@ -2221,7 +2221,8 @@ export class KnowledgePageService {
    * reviewed revision and stored basis in one statement. `before` is the row as the write transaction found it. Nothing
    * moves when the read no longer describes it (`stale`) or the cursor is before the position (`behind`). While the read left returned Sessions out (`raised`), only the
    * ones it listed leave the stored basis's blind spot: they join `linked` and leave `cited`, so they are not returned
-   * again. `sections` are the ones the page holds after the write.
+   * again. A write that moves nothing judged no Session, so it keeps the stored basis. `sections` are the ones the page
+   * holds after the write.
    */
   private advance(
     before: PageRow,
@@ -2244,7 +2245,7 @@ export class KnowledgePageService {
       const listed = this.returnedSessions(before, was.basis)
         .filter((session) => notAfter(session, unreturned))
         .map((session) => session.id);
-      if (stored && listed.length > 0) {
+      if (change.move && stored && listed.length > 0) {
         const ids = new Set(listed);
         this.writeProgress(before.id, {
           position,
@@ -2274,7 +2275,17 @@ export class KnowledgePageService {
       position: target,
       revision: move ? this.revisionAfterMove(before, read.revision) : before.reviewed_through_revision,
       // A page never written has no passed Sessions, so no basis.
-      basis: before.version === 0 ? null : movedBasis(was.basis, next, new Set(idsOf(changed)), stored?.h, w),
+      basis:
+        before.version === 0
+          ? null
+          : movedBasis(
+              (move ? undefined : stored) ?? was.basis,
+              was.basis,
+              next,
+              new Set(idsOf(changed)),
+              stored?.h,
+              w,
+            ),
       ...(move && cursor ? { label: cursor.id } : {}),
     });
     return "advanced";
@@ -2808,7 +2819,6 @@ export class KnowledgePageService {
       sessions: budgeted.sessions,
       truncated: budgeted.truncated,
       through: delivered && newestKey ? newestKey : (position ?? { completedAt: "" }),
-      ...(newestKey && (!position || reviewedThrough(position, newestKey) !== position) ? { given: newestKey } : {}),
       ...(readStart ? { readStart } : {}),
       ...readClaim(row.reviewed_through_revision, late, unlisted === -1 ? listable.length : unlisted),
       shownRows: [...shown].reverse(),

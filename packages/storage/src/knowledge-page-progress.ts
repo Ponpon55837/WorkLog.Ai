@@ -177,13 +177,15 @@ export function serializeBasis({ lack, cited, files, linked, h, w }: ReviewBasis
 }
 
 /**
- * The basis to store after a token-backed write: the one its read was judged by, `was`, so a Session that only the new
- * sources make related returns. A source the write dropped that changed after `known` (`changed`) stays among the cited
- * ones, so it returns too if it still matters; any other joins the linked ones, judged.
- * `W′ = {lack, files: N₀, cited: kept, linked: N₀.linked ∪ (N₀.cited − kept)}`,
- * `kept = {x ∈ N₀.cited : x ∈ N′.cited ∨ x ∈ changed}`. O(cited + linked).
+ * The basis to store after a token-backed write. `base` is the one Sessions were passed under: that of its read, `was`,
+ * when the write moves the progress, else the stored one. A Session that only the new sources make related returns. A
+ * source the write dropped and its writer knew joins the linked ones, judged; one that changed since (`changed`) stays
+ * among the cited ones, so it returns too if it still matters.
+ * `D = {x ∈ N₀.cited : x ∉ N′.cited ∧ x ∉ changed}`,
+ * `W′ = {lack, files: base, cited: (base.cited ∪ N₀.cited) − D, linked: base.linked ∪ D}`. O(cited + linked).
  */
 export function movedBasis(
+  base: ReviewBasis,
   was: ReviewBasis,
   next: ReviewBasis,
   changed: ReadonlySet<string>,
@@ -191,10 +193,16 @@ export function movedBasis(
   w: number | undefined,
 ): string {
   const cites = new Set(next.cited);
-  const kept = was.cited.filter((id) => cites.has(id) || changed.has(id));
-  const stays = new Set(kept);
-  const linked = sorted([...was.linked, ...was.cited.filter((id) => !stays.has(id))]);
-  return serializeBasis({ lack: was.lack, files: was.files, cited: kept, linked, h, w });
+  const dropped = new Set(was.cited.filter((id) => !cites.has(id) && !changed.has(id)));
+  const cited = sorted([...base.cited, ...was.cited].filter((id) => !dropped.has(id)));
+  return serializeBasis({
+    lack: base.lack,
+    files: base.files,
+    cited,
+    linked: sorted([...base.linked, ...dropped]),
+    h,
+    w,
+  });
 }
 
 export function parseBasis(json: string | null): ReviewBasis | undefined {

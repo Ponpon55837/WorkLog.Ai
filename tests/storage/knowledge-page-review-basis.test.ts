@@ -1132,3 +1132,94 @@ describe("a Web edit that changes the cited sources", () => {
     expect(env.state()).toBe("fresh/0");
   });
 });
+
+describe("a write that marks nothing", () => {
+  /** `count` unrelated late Sessions, passed, then made related by a file the cited Session gained. */
+  const returned = (count: number) => {
+    const env = setup();
+    const { a } = env.base();
+    const late = Array.from({ length: count }, (_, index) => env.finalize(["src/l.ts"], at(0, index % 60)));
+    env.mark(env.read().reviewToken);
+    expect(env.state()).toBe("fresh/0");
+    env.setFiles(a, ["src/a.ts", "src/l.ts"]);
+    const waiting = (context = env.read()) =>
+      context.sessions.filter(({ reasons }) => reasons?.includes("late")).map(({ id }) => id);
+    return { env, a, late, waiting };
+  };
+
+  it("keeps a returned Session listed until a mark", () => {
+    const { env, a, late, waiting } = returned(1);
+    const context = env.read();
+    expect(waiting(context)).toEqual(late);
+
+    const saved = env.save({ reviewToken: context.reviewToken, upsertSections: [section("A", [a], "Other.")] });
+
+    expect(waiting()).toEqual(late);
+    env.mark(saved.reviewToken!);
+    expect(waiting()).toEqual(late);
+    env.mark(env.read().reviewToken);
+    expect(env.state()).toBe("fresh/0");
+  });
+
+  it("does not give a source back that its writer dropped", () => {
+    const { env, a, late, waiting } = returned(1);
+
+    env.save({ reviewToken: env.read().reviewToken, upsertSections: [section("B", [a])] });
+
+    expect(waiting()).toEqual(late);
+  });
+
+  it("keeps the returned Sessions of a read that left some out", () => {
+    const { env, a, late, waiting } = returned(70);
+    const context = env.read();
+    expect(waiting(context)).toHaveLength(60);
+
+    env.save({ reviewToken: context.reviewToken, upsertSections: [section("A", [a], "Other.")] });
+
+    expect(env.state()).toBe("has_new_data/70");
+    expect(new Set(env.drain())).toEqual(new Set(late));
+    expect(env.state()).toBe("fresh/0");
+  });
+});
+
+describe("a requested page with more new Sessions than one read lists", () => {
+  const requested = () => {
+    const env = setup();
+    const { a } = env.base();
+    const added = Array.from({ length: 70 }, (_, index) => env.finalize(["src/a.ts"], at(13, index % 60)));
+    env.request();
+    const context = env.read();
+    expect([context.sessions.length, context.truncated]).toEqual([60, true]);
+    return { env, a, added, context, newest: context.sessions[0]!.id };
+  };
+
+  it.each(["mark", "section update"])("refuses a cursor past what the read accounts for: %s", (how) => {
+    const { env, a, context, newest } = requested();
+    env.tick();
+    const page = { projectRoot: env.projectRoot, slug: SLUG, reviewToken: context.reviewToken };
+
+    const result =
+      how === "mark"
+        ? env.store.markKnowledgePageChecked({ ...page, throughSessionId: newest })
+        : env.store.saveKnowledgePage({
+            ...page,
+            idempotencyKey: "past",
+            upsertSections: [section("A", [a], "Other.")],
+            checkedThroughSessionId: newest,
+          });
+
+    expect(result).toMatchObject({ outcome: "invalid_cursor", fix: expect.stringContaining("read again") });
+    expect(env.pageOf()).toMatchObject({ version: 1, newSessionCount: 70 });
+  });
+
+  it("is read to the end by the refusal's own advice", () => {
+    const { env, a, added, context } = requested();
+    env.save({ reviewToken: context.reviewToken, sections: [section("A", [a], "Whole page.")] });
+    expect(env.state()).toBe("has_new_data/70");
+
+    const given = env.drain();
+
+    for (const id of added) expect(given).toContain(id);
+    expect(env.state()).toBe("fresh/0");
+  });
+});
