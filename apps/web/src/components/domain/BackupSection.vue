@@ -485,6 +485,14 @@ onBeforeUnmount(() => {
       >
         <UiFlash tone="success" dismissible @dismiss="finishImport">
           <span>{{ importResultMessage }}</span>
+          <p v-if="importResult.knowledgePagesConfirmedUnrelated" class="backup-section__hint">
+            {{
+              t("projects.pagesConfirmedUnrelatedOnImport", { count: importResult.knowledgePagesConfirmedUnrelated })
+            }}
+          </p>
+          <p v-if="importResult.knowledgePagesPartialEvidence" class="backup-section__hint">
+            {{ t("projects.pagesPartialEvidenceOnImport", { count: importResult.knowledgePagesPartialEvidence }) }}
+          </p>
           <template #actions>
             <UiButton size="sm" :to="{ name: 'projects', params: { tab: 'registry' } }">{{
               t("projects.goToProjectList")
