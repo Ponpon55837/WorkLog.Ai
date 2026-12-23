@@ -325,6 +325,16 @@
         "M": "bce92bd8a56a80bc44edb2053e610ba0ff0846180dc4d7bbe314c273c9708d7c"
       }
     },
+    "[].reviewToken.payload.bd": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's token carries a digest of what the page's progress was judged against (cited Sessions, their files and links, the stored basis, position and revision), so a write after somebody else changed one of them moves nothing; a `kpr1.` token has no such field.",
+      "digests": {
+        "W": "29bd87eabb4d2446acbdb50123be62e5a3f9ae4e466e0ec5570c97882c9f1df2",
+        "S": "9fb17467944bff0af1ac1013b6635dfda81a1b0a09c9ac6b646b24feb695653d",
+        "M": "5cb74e8d638bb65a8610233207246c073e84765d046259d88f1f1a3e1608e488"
+      }
+    },
     "[].reviewToken.payload.qd": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
@@ -377,6 +387,16 @@
     }
   },
   "getKnowledgePageContext (review only)": {
+    "[].reviewToken.payload.bd": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's token carries a digest of what the page's progress was judged against (cited Sessions, their files and links, the stored basis, position and revision), so a write after somebody else changed one of them moves nothing; a `kpr1.` token has no such field.",
+      "digests": {
+        "W": "29bd87eabb4d2446acbdb50123be62e5a3f9ae4e466e0ec5570c97882c9f1df2",
+        "S": "9fb17467944bff0af1ac1013b6635dfda81a1b0a09c9ac6b646b24feb695653d",
+        "M": "5cb74e8d638bb65a8610233207246c073e84765d046259d88f1f1a3e1608e488"
+      }
+    },
     "[].reviewToken.payload.g": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
