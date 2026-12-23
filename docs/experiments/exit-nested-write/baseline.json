@@ -1,0 +1,52 @@
+{
+  "trees": {
+    "today": [
+      "P1 writes",
+      "P1 actions",
+      "P1 error",
+      "P2 writes",
+      "P2 error",
+      "P2 (lost again) writes",
+      "P2 (lost again) error",
+      "boundary writes",
+      "boundary error"
+    ],
+    "candidate": [
+      "P2 (lost again) writes",
+      "boundary writes",
+      "boundary error"
+    ]
+  },
+  "flows": {
+    "today": [
+      "handoffs, lost by a read between two items: the call throws the reason",
+      "metadata backfill, lost by the read after the last item: the call throws the reason",
+      "handoffs, ABORT: only whole Sessions stay",
+      "handoffs, ABORT: no Session without events",
+      "handoffs, ABORT: a retry imports what is missing",
+      "handoffs, ABORT: every file ends with its two events",
+      "metadata backfill, ABORT: the failed Session keeps its old values",
+      "metadata backfill, ABORT: a retry fills the rest, with its history",
+      "handoffs, ROLLBACK: the call throws the reason",
+      "handoffs, ROLLBACK: only whole Sessions stay",
+      "handoffs, ROLLBACK: a retry imports what is missing",
+      "metadata backfill, ROLLBACK: the call throws the reason",
+      "metadata backfill, ROLLBACK: the others are untouched"
+    ],
+    "candidate": [
+      "handoffs, lost by a read between two items: the call throws the reason",
+      "metadata backfill, lost by the read after the last item: the call throws the reason"
+    ]
+  },
+  "savepoints": {
+    "today": [
+      "carry_time_hashes: a full disk is the error thrown"
+    ],
+    "candidate": [
+      "carry_time_hashes: a full disk is the error thrown"
+    ]
+  },
+  "mutants": {
+    "today": []
+  }
+}
