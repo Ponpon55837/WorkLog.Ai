@@ -12,7 +12,15 @@
 
 同一份資料改用匯出再匯入，A 會自動封存。所以「就地升級」與「匯出再匯入」對同一筆舊資料給出不同結果，也不符合 `docs/user-guide.md`「一條取代鏈上只會有一筆有效的 Knowledge」與 `CHANGELOG.md` "One chain of superseded Knowledge has at most one active item"。
 
-原因：規則只在寫入（還原 Knowledge）與匯入時執行，沒有任何 migration 對既有的列執行一次。這裡只回報，沒有改設計。可行的兩條路：migration 用匯入的同一條規則封存一次（和 migration 61 `knowledge-own-session` 的做法相同），或在文件寫明就地升級保留舊狀態。
+原因：規則只在寫入（還原 Knowledge）與匯入時執行，沒有任何 migration 對既有的列執行一次。這裡只回報，沒有改設計。已決定由主線的 migration 對既有的列執行一次匯入用的同一條規則（`supersededKnowledge`）。在那之前這一項保持紅；之後它會轉綠，`--baseline` 會說 `no longer red`，那時用 `--record` 重寫基準。
+
+`run-chains.mjs` 是那個 migration 的驗收案例，現在就是綠的，之後也必須是綠的：
+
+- **分岔**：B1、B2 各自取代 A，兩筆都仍有效。A 也有效時，規則可以封存 A，不能動 B1、B2。
+- **環**：A、B、C 互相取代，或一筆取代自己，一筆都不封存。
+- **跨專案**：一筆取代另一個專案的一筆，兩筆都不封存。
+
+環的案例只有環本身。環外有一筆有效的項目取代環裡的一筆時，`supersededKnowledge` 會封存整個環；這是現有規則的行為，不在這些案例裡。
 
 ## 執行
 
@@ -95,6 +103,9 @@ NULL 指紋的判定規則本身已有單元測試，這裡不重寫，只補「
 | `upgrade-trusts-old-events`：升級把舊事件當成伺服器寫的      | 舊證據維持未確認（在 `run-origins.mjs`）       |
 | `upgrade-confirms-old-commits`：升級把舊 commit 當成觀察到的 | 同上                                           |
 | `same-commit-confirms`：重送相同 commit 就當成觀察到的       | 同上                                           |
+| `chain-keeps-one-branch`：分岔只留一筆                       | 分岔的案例（在 `run-chains.mjs`）              |
+| `chain-ignores-cycles`：有有效的後繼就封存                   | 環的案例                                       |
+| `chain-ignores-projects`：不看專案                           | 跨專案的案例                                   |
 
 ## 與 1.7.36 的差異
 
