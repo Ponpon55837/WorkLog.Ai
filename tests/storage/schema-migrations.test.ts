@@ -214,6 +214,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (70, 'project-git-checkout-root', 'fixture')",
   ).run();
+  // Migration 71 adds `sessions.request_fingerprint`; request-fingerprint-column.test.ts covers it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (71, 'session-request-fingerprint', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
