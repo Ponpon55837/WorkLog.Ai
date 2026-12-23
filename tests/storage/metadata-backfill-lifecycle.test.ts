@@ -156,7 +156,7 @@ describe("metadata backfill request scope", () => {
 
     if (answer.outcome !== "backfill_applied") throw new Error(answer.outcome);
     expect(answer.updated.map((session) => session.id)).toEqual([mine]);
-    expect(answer.failures).toEqual([{ sessionId: theirs, reason: "Session was not found." }]);
+    expect(answer.failures).toEqual([{ sessionId: theirs, code: "not_found", reason: "Session was not found." }]);
     expect(stored(theirs)).toEqual(untouched);
 
     const all = create(f).request;

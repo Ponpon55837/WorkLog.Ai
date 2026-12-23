@@ -148,7 +148,8 @@ describe("Git runs outside the write lock", () => {
     const applied = await call("work_write_overwrite", "work_apply_metadata_backfill", {
       updates: ids.map((id) => ({ sessionId: id, git: { commitSha: head.slice(0, 8) } })),
     });
-    expect(applied).toMatchObject({ outcome: "backfill_applied", failures: [] });
+    expect(applied).toMatchObject({ outcome: "backfill_applied", updated: 3 });
+    expect(applied.failures).toBeUndefined();
     allFree(seen, 6);
     expect(ids.map((id) => stored(id).commitSha)).toEqual([head, head, head]);
   });
@@ -165,8 +166,7 @@ describe("Git runs outside the write lock", () => {
         { sessionId: good, git: { commitSha: head.slice(0, 8) } },
       ],
     });
-    expect(applied).toMatchObject({ outcome: "backfill_applied", failures: [{ sessionId: bad }] });
-    expect(JSON.stringify(applied.failures)).toContain("inside the tracked project root");
+    expect(applied).toMatchObject({ outcome: "backfill_applied", updated: 1, failures: { invalid_path: [0] } });
     allFree(seen, 2);
     expect(stored(good).commitSha).toBe(head);
   });

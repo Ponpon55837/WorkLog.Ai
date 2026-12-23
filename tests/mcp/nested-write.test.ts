@@ -152,31 +152,36 @@ describe("a metadata backfill whose second Session fails", () => {
     db.exec(`CREATE TRIGGER refuse BEFORE INSERT ON work_events
       WHEN NEW.session_id = '${ids[1]}' AND json_extract(NEW.details_json, '$.field') = 'git'
       BEGIN SELECT RAISE(ABORT, '${REFUSED}'); END`);
+    const update = (sessionId: string) => ({
+      sessionId,
+      changedFiles: ["src/orchard.ts"],
+      verification: { status: "passed" as const, summary: "Synthetic check passed." },
+      completedAt: "2026-03-04T05:06:07.000Z",
+    });
     const run = () =>
-      call<{ updated: Array<{ id: string }>; failures: Array<{ sessionId: string; reason: string }> }>(
+      call<{ updated: number; failures?: Record<string, number[]> }>(
         "work_write_overwrite",
         "work_apply_metadata_backfill",
-        {
-          requestId: request.id,
-          updates: ids.map((sessionId) => ({
-            sessionId,
-            changedFiles: ["src/orchard.ts"],
-            verification: { status: "passed", summary: "Synthetic check passed." },
-            completedAt: "2026-03-04T05:06:07.000Z",
-          })),
-        },
+        { requestId: request.id, updates: ids.map(update) },
       );
 
     const first = await run();
-    expect(first.failures).toEqual([{ sessionId: ids[1], reason: REFUSED }]);
-    expect(first.updated.map((session) => session.id)).toEqual([ids[0], ids[2]]);
+    expect(first.failures).toEqual({ failed: [1] });
+    expect(first.updated).toBe(2);
+    expect([ids[0]!, ids[2]!].map((id) => store.getSessionById(id)!.completedAt)).toEqual([
+      "2026-03-04T05:06:07.000Z",
+      "2026-03-04T05:06:07.000Z",
+    ]);
+    // The sentence is in the store's result, which REST answers with; asking again writes nothing either.
+    const stored = store.applyMetadataBackfill({ updates: [{ ...update(ids[1]!), changedFilesMode: "replace" }] });
+    expect(stored).toMatchObject({ updated: [], failures: [{ sessionId: ids[1], code: "failed", reason: REFUSED }] });
     // Files, verification, completion time, commit, branch and receipt_revision are all columns of this row.
     expect(second()).toEqual(before);
     expect(gitEvents()).toEqual([]);
 
     db.exec("DROP TRIGGER refuse");
     const retry = await run();
-    expect(retry.failures).toEqual([]);
+    expect(retry.failures).toBeUndefined();
     const written = store.getSessionById(ids[1]!)!;
     expect(written).toMatchObject({
       changedFiles: ["src/orchard.ts"],

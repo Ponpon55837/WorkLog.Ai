@@ -9,6 +9,7 @@ import type {
   MetadataBackfillBatchResult,
   MetadataBackfillFailure,
   MetadataBackfillItem,
+  MetadataBackfillNotice,
   MetadataBackfillPreviewCursorQuery,
   MetadataBackfillPreviewCursorResult,
   MetadataBackfillPreviewResult,
@@ -24,6 +25,7 @@ import type {
   ProjectIdSkippedResult,
   ProjectRecord,
   UpdateSessionMetadataInput,
+  UpdatedSessionMetadataResult,
   UpdateSessionMetadataResult,
   WorkSessionRecord,
 } from "@work-intelligence/core";
@@ -36,6 +38,7 @@ import { DataRevisionCache } from "./data-revision-cache.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
+import { InvalidChangedPathError } from "./session-record-codecs.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
@@ -102,6 +105,14 @@ type MetadataBackfillCountRow = {
 };
 
 type MetadataBackfillScan = MetadataBackfillTotals & { scannedSessions: number };
+
+/** What an update says beside its Session; undefined when it says nothing (a count of no masked value is nothing). */
+function noticeOf(result: UpdatedSessionMetadataResult): MetadataBackfillNotice | undefined {
+  const { outcome: _outcome, session, redactions, ...said } = result;
+  const masked = redactions && redactions.total > 0 ? { redactions } : {};
+  const notice = { ...said, ...masked };
+  return Object.keys(notice).length > 0 ? { sessionId: session.id, ...notice } : undefined;
+}
 
 /**
  * The live Sessions of the tracked projects (alias `s`), each tracked project id driving a seek of its live-Session
@@ -874,12 +885,14 @@ export class MetadataBackfillService {
     const updated: WorkSessionRecord[] = [];
     const skipped: MetadataBackfillSkipped[] = [];
     const failures: MetadataBackfillFailure[] = [];
+    const notices: MetadataBackfillNotice[] = [];
     const seenSessionIds = new Set<string>();
 
     for (const update of input.updates) {
       if (seenSessionIds.has(update.sessionId)) {
         failures.push({
           sessionId: update.sessionId,
+          code: "duplicate_session",
           reason: "The same sessionId was provided more than once in this batch.",
         });
         continue;
@@ -887,7 +900,7 @@ export class MetadataBackfillService {
       seenSessionIds.add(update.sessionId);
       // A request of one project writes only that project's Sessions; another's is not found under it.
       if (request?.projectId && !this.inProject(update.sessionId, request.projectId)) {
-        failures.push({ sessionId: update.sessionId, reason: "Session was not found." });
+        failures.push({ sessionId: update.sessionId, code: "not_found", reason: "Session was not found." });
         continue;
       }
 
@@ -898,17 +911,25 @@ export class MetadataBackfillService {
         const result = this.store.updateSessionMetadata(update, observation);
         if (result.outcome === "updated") {
           updated.push(result.session);
+          const notice = noticeOf(result);
+          if (notice) notices.push(notice);
         } else if (result.outcome === "skipped") {
           skipped.push({
             sessionId: result.sessionId,
             projectStatus: result.projectStatus,
             reason: result.reason,
+            ...(result.cause ? { cause: result.cause } : {}),
           });
         } else if (result.outcome === "rejected") {
-          failures.push({ sessionId: update.sessionId, reason: `${result.reason} ${result.fix}` });
+          failures.push({
+            sessionId: update.sessionId,
+            code: "commit_unconfirmed",
+            reason: `${result.reason} ${result.fix}`,
+          });
         } else {
           failures.push({
             sessionId: result.sessionId,
+            code: "not_found",
             reason: "Session was not found.",
           });
         }
@@ -917,6 +938,7 @@ export class MetadataBackfillService {
         if (isDatabaseEnvironmentError(error)) throw error;
         failures.push({
           sessionId: update.sessionId,
+          code: error instanceof InvalidChangedPathError ? "invalid_path" : "failed",
           reason: error instanceof Error ? error.message : "Session metadata update failed.",
         });
       }
@@ -944,6 +966,7 @@ export class MetadataBackfillService {
       updated,
       skipped,
       failures,
+      notices,
       ...(request ? { request } : {}),
       ...(remainingItems ? { remainingItems } : {}),
     };

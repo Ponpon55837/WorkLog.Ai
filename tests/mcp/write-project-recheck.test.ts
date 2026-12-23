@@ -160,7 +160,7 @@ describe.each(ENTRIES)("%s asks the project again inside its write", (name, prep
     const seen = w.duringGit(() => undefined);
     const answer = await run();
     expect(seen.rows).toBeDefined();
-    if (backfill) expect(answer.updated).toHaveLength(1);
+    if (backfill) expect(answer.updated).toBe(1);
     else expect(answer.outcome).toMatch(/^(finalized|updated)$/);
     expect(w.sessions()).not.toEqual(seen.rows);
   });
@@ -169,18 +169,18 @@ describe.each(ENTRIES)("%s asks the project again inside its write", (name, prep
     const w = await world();
     const run = prepare(w);
     const seen = w.duringGit(() => act(w));
+    const stored = vi.spyOn(w.store, "applyMetadataBackfill");
     const answer = await run();
     expect(seen.rows).toBeDefined();
-    // A receipt names why by its code; the backfill answers with the store's sentence.
-    const refused = {
-      projectStatus: status,
-      ...(backfill ? { reason: expect.stringContaining("settings changed") } : { cause: "project_changed" }),
-    };
+    // A batch receipt names a skipped update by its place under the cause; the store's result has the status too.
     if (backfill) {
-      expect(answer.updated).toEqual([]);
-      expect(answer.skipped).toMatchObject([refused]);
+      expect(answer.updated).toBe(0);
+      expect(answer.skipped).toEqual({ project_changed: [0] });
+      expect(stored.mock.results[0]!.value.skipped).toMatchObject([
+        { projectStatus: status, cause: "project_changed", reason: expect.stringContaining("settings changed") },
+      ]);
     } else {
-      expect(answer).toMatchObject({ outcome: "skipped", ...refused });
+      expect(answer).toMatchObject({ outcome: "skipped", projectStatus: status, cause: "project_changed" });
     }
     expect(w.sessions()).toEqual(seen.rows);
   });

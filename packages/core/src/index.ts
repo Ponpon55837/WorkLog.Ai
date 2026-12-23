@@ -2493,15 +2493,31 @@ export type MetadataBackfillRequestContextQueryResult =
   | SkippedResult
   | ProjectIdSkippedResult;
 
+export const METADATA_BACKFILL_FAILURE_CODES = [
+  "duplicate_session",
+  "not_found",
+  "invalid_path",
+  "commit_unconfirmed",
+  "failed",
+] as const;
+export type MetadataBackfillFailureCode = (typeof METADATA_BACKFILL_FAILURE_CODES)[number];
+
 export interface MetadataBackfillFailure {
   sessionId: string;
+  /** Given where the refusal arises; `reason` is its sentence. */
+  code: MetadataBackfillFailureCode;
   reason: string;
 }
+
+/** What a successful update of a batch says beside its Session: everything a single update's result holds of it. */
+export type MetadataBackfillNotice = { sessionId: string } & Omit<UpdatedSessionMetadataResult, "outcome" | "session">;
 
 export interface MetadataBackfillSkipped {
   sessionId: string;
   projectStatus: PolicyStatus;
   reason: string;
+  /** Why, when the project's status does not say it. */
+  cause?: RefusalCause;
 }
 
 export interface MetadataBackfillResult {
@@ -2510,6 +2526,8 @@ export interface MetadataBackfillResult {
   updated: WorkSessionRecord[];
   skipped: MetadataBackfillSkipped[];
   failures: MetadataBackfillFailure[];
+  /** One entry for each updated Session that has something to say. */
+  notices: MetadataBackfillNotice[];
   request?: MetadataBackfillRequest;
   remainingItems?: MetadataBackfillItem[];
 }

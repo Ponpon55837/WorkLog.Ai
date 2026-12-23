@@ -829,7 +829,7 @@ Agent 不得把「有 changed files」當成 Git commit，也不得從不足的 
 | `work_preview_metadata_backfill` | `work_read` | 可選 `projectRoot`（先通過專案政策閘門）、`cursor`、`limit`；回傳 `backfill_preview`：tracked 專案中驗證缺少或為 `not_run`、或 changed files 空白的 Session `items`，由新到舊（完成時間）。只用游標讀：每頁放到回應約 24,000 字元為止（至少一筆），`limit` 只能把一頁壓得更少，上限由最輕的一筆推出；單筆 Session 本身就放不進一則回應時，依 `changedFiles`、`changedFileChanges`、`changedFilesProvenance` 的順序保留放得下的最長前段（`changedFilesCount` 等三個計數是原本的筆數），仍放不下才由最長的文字開始縮短並帶 `textTruncated: true`；`completeness.state` 是 `partial` 時，把 `completeness.nextCursor` 當作 `cursor` 再讀，直到 `complete`；沒有 `total`、`totals` 或 `truncated`（1.8.0 起；Web 的回補區塊另有計數）。帶 `projectRoot` 時專案在頂層出現一次（`project { id, name }`）。`page`、`pageSize` 會被拒絕 |
 | `work_list_metadata_backfill_requests` | `work_read` | 可選 `scopeType`、`projectId`、`status`、`requestId`、`cursor`、`limit`；回傳 `outcome: "metadata_backfill_requests"` 與新到舊的 `items`，游標規則與 `work_list_report_synthesis_requests` 相同；每筆只帶 `sourceSessionCount` |
 | `work_get_metadata_backfill_context` | `work_write_idempotent` | `requestId`、`cursor`、`limit`；回傳 `metadata_backfill_context`：`request`（帶 `sourceSessionCount`）與仍有缺口的 Session `items`，依請求建立時存下的順序。只用游標讀：每頁放到回應約 24,000 字元為止（至少一筆），`limit` 只能把一頁壓得更少，上限由最輕的一筆推出；過大的單筆 Session 與 `work_preview_metadata_backfill` 裁法相同；`completeness.state` 是 `partial` 時，把 `completeness.nextCursor` 當作 `cursor` 再讀，直到 `complete`；翻頁途中補上其他 Session，一直有缺口的 Session 都恰好出現一次。讀取會把 pending 請求推進為 processing；不帶 `cursor` 讀取時，來源 Session 都沒有缺口請求才完成。清單是空的不等於完成：暫停中專案的 Session 不會列出，但缺口還在，請求保持進行中。1.8.0 起不再回 `resolvedSessionIds`、`sourceSessionIds` 與 `truncated`。已取消的請求回傳 `metadata_backfill_request_not_ready`。只是缺口清單，不可從筆數或文字推測 changed files |
-| `work_apply_metadata_backfill` | `work_write_overwrite` | 可選 `requestId`，以及 1–100 筆 `updates`（每筆欄位同 `work_update_session_metadata`，但不含 `appliedKnowledgeIds`／`contradictedKnowledgeIds`）；每筆各自通過 policy gate，回傳 `backfill_applied`：`requestedCount`、`updated`、`skipped`、`failures`（同一個 `sessionId` 第二次以後列為失敗），帶 `requestId` 時另附 `request` 與 `remainingItems`；專案範圍的請求只寫入該專案的 Session，其他專案的項目列在 `failures`（`Session was not found.`），同批其餘照常寫入；所有缺口補齊時請求才完成。整批要讀的 Git 在寫入之前逐筆讀完，寫入期間不啟動 Git；讀完到寫入之間專案被暫停、忽略、搬移或刪除時（窗口是整批讀 Git 的時間），該專案的項目列在 `skipped`，不寫入；只有 Git 授權設定改掉時，沒有問 Git 的項目照常寫入，問過 Git 的項目（送了 commit 縮寫）列在 `failures`，代碼是 `commit_unresolvable` |
+| `work_apply_metadata_backfill` | `work_write_overwrite` | 可選 `requestId`，以及 1–100 筆 `updates`（每筆欄位同 `work_update_session_metadata`，但不含 `appliedKnowledgeIds`／`contradictedKnowledgeIds`）；每筆各自通過 policy gate，回傳 `backfill_applied` 回條（見下方「回補與匯入的回條」；同一個 `sessionId` 第二次以後列為失敗）；專案範圍的請求只寫入該專案的 Session，其他專案的項目列在 `failures.not_found`，同批其餘照常寫入；所有缺口補齊時請求才完成。整批要讀的 Git 在寫入之前逐筆讀完，寫入期間不啟動 Git；讀完到寫入之間專案被暫停、忽略、搬移或刪除時（窗口是整批讀 Git 的時間），該專案的項目列在 `skipped`，不寫入；只有 Git 授權設定改掉時，沒有問 Git 的項目照常寫入，問過 Git 的項目（送了 commit 縮寫）列在 `failures.commit_unconfirmed` |
 | `work_cancel_metadata_backfill` | `work_write_idempotent` | `requestId`；pending／processing 請求回傳 `metadata_backfill_request_cancelled`（重複取消為 `duplicate: true`），其他狀態回傳 `metadata_backfill_cancel_rejected` 與目前的 `status`；既有 Session metadata 不變 |
 
 ## `work_preview_handoff_import` / `work_import_handoffs`
@@ -842,6 +842,16 @@ Agent 不得把「有 changed files」當成 Git commit，也不得從不足的 
 
 REST 對應端點是 `GET /api/imports/handoffs/preview` 與 `POST /api/imports/handoffs`。專案 → Handoff 匯入分頁的「預覽 handoff」按鈕會使用同一套 preview → 勾選 → 套用流程。
 
+
+## 回補與匯入的回條
+
+`work_apply_metadata_backfill` 的 MCP 回應只有代碼、計數與位置，不回 Session、不回剩餘項目清單，也不回送出的內容。位置是 `updates` 裡從 0 起算的索引；「代碼 → 位置」的物件沒有內容時整個省略。
+
+- `requested` 是送出的筆數，`updated` 是寫入的筆數；其餘每個位置恰好出現在 `failures` 或 `skipped` 的一個代碼下。
+- `failures`：`duplicate_session`（同一個 `sessionId` 第二次以後）、`not_found`、`invalid_path`（路徑空白、在專案外、不是檔案，或 `renamed` 缺 `previousPath`）、`commit_unconfirmed`（`git.commitSha` 無法確認）、`failed`（其他錯誤；只重送這一筆一次）。錯誤的原句只有 REST 回應有，MCP 不提供，這是刻意的。
+- `skipped`：有原因時以原因為代碼（`project_changed`：專案設定在呼叫期間改變，重送這一筆即可；`worktree_not_followed`、`ambiguous_checkout`：由使用者在專案設定處理），否則是專案狀態（`paused`、`ignored`、`unregistered`）。已作廢的 Session 照常寫入 metadata，不會列在這裡。
+- 寫入成功但需要看一下的項目：`timestampWarnings`、`gitOmitted`、`privateTagWarnings`（`unclosed`、`stray`）、`changedFileChangesFollowUp`（`change_status_missing`），代碼的意思與 `work_update_session_metadata` 相同；`redactions` 是整批加總。內容用 `work_get_session` 讀。
+- 帶 `requestId` 時另有 `request`（`id`、`status`、`completedAt`）、`remaining`（仍有缺口的筆數）與 `remainingReadWith`（用 `work_get_metadata_backfill_context` 讀是哪些）。請求已取消時回 `metadata_backfill_request_not_ready` 與 `request`。
 
 ## 版本化架構圖
 

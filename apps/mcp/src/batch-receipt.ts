@@ -4,19 +4,27 @@ import {
   AGENT_REVIEW_REQUEST_STATUSES,
   AGENT_REVIEW_RESULT_OUTCOMES,
   KNOWLEDGE_CANDIDATE_REQUEST_STATUSES,
+  METADATA_BACKFILL_FAILURE_CODES,
+  METADATA_BACKFILL_REQUEST_STATUSES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
+  REFUSAL_CAUSES,
+  TIMESTAMP_WARNING_CODES,
   type AgentReviewRejectedReason,
   type AgentReviewVerdict,
   type AgentReviewVerdictResult,
   type KnowledgeCandidate,
+  type MetadataBackfillApplyInput,
+  type MetadataBackfillNotice,
   type OutstandingCleanupEvidenceIssueCode,
   type OutstandingCleanupRejectedResult,
   type OutstandingItemRejectionCode,
+  type RedactionSummary,
   type SubmitAgentReviewVerdictsInput,
   type SubmitOutstandingCleanupProposalsInput,
 } from "@work-intelligence/core";
-import { redactText, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import { combineRedactionSummaries, redactText, type WorkIntelligenceStore } from "@work-intelligence/storage";
 import { ID_RULE, isIdMiss } from "./agent-form.js";
+import { GIT_OMITTED_CODES, positionsOf } from "./finalize-receipt.js";
 import {
   NOT_FOUND,
   REDACTIONS,
@@ -27,12 +35,14 @@ import {
   putRedactions,
   putServer,
   skippedReceipt,
+  storedInstant,
   type ReceiptSurroundings,
 } from "./receipt-blocks.js";
 import {
   BOOL,
   COUNT,
   ID,
+  INSTANT,
   Receipt,
   UNKNOWN_CODE,
   codeOf,
@@ -53,6 +63,7 @@ type ResolveResult = ReturnType<WorkIntelligenceStore["resolveOutstandingItems"]
 type CleanupResult = ReturnType<WorkIntelligenceStore["submitOutstandingCleanupProposals"]>;
 type VerdictsResult = ReturnType<WorkIntelligenceStore["submitAgentReviewVerdicts"]>;
 type CandidatesResult = ReturnType<WorkIntelligenceStore["submitKnowledgeCandidates"]>;
+type BackfillApplyResult = ReturnType<WorkIntelligenceStore["applyMetadataBackfill"]>;
 
 interface ResolveRequest {
   resolvedOutstandingItemIds?: readonly string[] | undefined;
@@ -62,7 +73,7 @@ interface ResolveRequest {
 type Position = readonly [code: string, position: number];
 
 /**
- * The most entries of each list: the first five are the input schemas' (a test compares them), the others the store's.
+ * The most entries of each list: the first six are the input schemas' (a test compares them), the others the store's.
  * @internal test-only
  */
 export const BATCH_LIMITS = {
@@ -71,6 +82,7 @@ export const BATCH_LIMITS = {
   evidencePerProposal: 10,
   verdicts: 50,
   candidates: 30,
+  backfillUpdates: 100,
   overlapsPerCandidate: 3,
   completionPages: 12,
 } as const;
@@ -561,10 +573,164 @@ export function toKnowledgeCandidatesReceipt(
   return receipt.value;
 }
 
+const UPDATE_POSITION = position(BATCH_LIMITS.backfillUpdates);
+/** An update under one code of these, or under several of them. */
+const oneUpdate = (codes: readonly string[]): Leaf => groupsOf(codes, UPDATE_POSITION, BATCH_LIMITS.backfillUpdates);
+const eachUpdate = (codes: readonly string[]): Leaf =>
+  groupsOf(codes, UPDATE_POSITION, codes.length * BATCH_LIMITS.backfillUpdates);
+
+const PRIVATE_TAG_COUNTS = ["unclosed", "stray"] as const;
+const FOLLOW_UP = "change_status_missing";
+
+/**
+ * Every key of a notice is written from, restated by another key, or cannot occur in a batch; a key added to a single
+ * update's result fails to compile here until it is one of the three.
+ *
+ * @internal test-only
+ */
+export const NOTICE_KEYS = {
+  sessionId: "written",
+  timestampWarningCodes: "written",
+  gitOmitted: "written",
+  privateTagWarnings: "written",
+  changedFileChangesFollowUp: "written",
+  redactions: "written",
+  // The sentences of timestampWarningCodes.
+  timestampWarnings: "restated",
+  // An update of a batch takes no appliedKnowledgeIds or contradictedKnowledgeIds.
+  knowledgeWarnings: "unreachable",
+  knowledgeWarningItems: "unreachable",
+  knowledgeFeedback: "unreachable",
+} as const satisfies Record<keyof MetadataBackfillNotice, "written" | "restated" | "unreachable">;
+
+const BACKFILL_REQUEST_AFTER = {
+  id: ID,
+  idOmitted: TOO_WIDE,
+  status: oneOf(...METADATA_BACKFILL_REQUEST_STATUSES),
+  completedAt: INSTANT,
+} as const satisfies Shape;
+
+const BACKFILL_SHAPES = {
+  backfill_applied: {
+    outcome: oneOf("backfill_applied"),
+    requested: COUNT,
+    updated: COUNT,
+    failures: oneUpdate([...METADATA_BACKFILL_FAILURE_CODES, UNKNOWN_CODE]),
+    // The cause of a refusal where the store gives one, else the project's status.
+    skipped: oneUpdate([...REFUSAL_CAUSES, "paused", "ignored", "unregistered", "tracked", UNKNOWN_CODE]),
+    timestampWarnings: eachUpdate(TIMESTAMP_WARNING_CODES),
+    gitOmitted: oneUpdate([...GIT_OMITTED_CODES, UNKNOWN_CODE]),
+    privateTagWarnings: eachUpdate(PRIVATE_TAG_COUNTS),
+    changedFileChangesFollowUp: oneUpdate([FOLLOW_UP]),
+    redactions: REDACTIONS,
+    request: BACKFILL_REQUEST_AFTER,
+    remaining: COUNT,
+    remainingReadWith: oneOf("work_get_metadata_backfill_context"),
+    server: SERVER,
+  },
+  metadata_backfill_request_not_ready: {
+    outcome: oneOf("metadata_backfill_request_not_ready"),
+    request: BACKFILL_REQUEST_AFTER,
+    server: SERVER,
+  },
+} as const satisfies Record<BackfillApplyResult["outcome"], Shape>;
+
+function putRequestAfter(
+  receipt: Pick<Receipt<{ readonly request: typeof BACKFILL_REQUEST_AFTER }>, "put">,
+  request: NonNullable<BackfillApplyResult["request"]>,
+): void {
+  const id = within(request.id, ID);
+  receipt.put("request.id", id);
+  if (!id) receipt.put("request.idOmitted", "too_wide");
+  receipt.put("request.status", request.status);
+  receipt.put("request.completedAt", storedInstant(request.completedAt));
+}
+
+/**
+ * Each position of `updates` is counted in `updated` or is under one code of `failures` or `skipped`. The first place of
+ * a Session takes what the store answered of it and every later one is a duplicate, as the store takes them. What an
+ * updated Session's result said is by code → position. Sessions are read with work_get_session, the gaps left with
+ * work_get_metadata_backfill_context. O(n) for n updates.
+ */
+export function toBackfillApplyReceipt(
+  input: Pick<MetadataBackfillApplyInput, "updates">,
+  result: BackfillApplyResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "metadata_backfill_request_not_ready") {
+    const refused = new Receipt(BACKFILL_SHAPES.metadata_backfill_request_not_ready);
+    refused.put("outcome", result.outcome);
+    putRequestAfter(refused, result.request);
+    putServer(refused, around.server);
+    return refused.value;
+  }
+  const shape = BACKFILL_SHAPES.backfill_applied;
+  const receipt = new Receipt(shape);
+  const sessionIds = input.updates.map((update) => update.sessionId);
+  const first = positionsOf(sessionIds);
+  const failed = new Map(
+    result.failures.flatMap(({ sessionId, code }) =>
+      code === "duplicate_session" ? [] : [[sessionId, code] as const],
+    ),
+  );
+  const refused = new Map(
+    result.skipped.map(({ sessionId, projectStatus, cause }) => [sessionId, cause ?? projectStatus]),
+  );
+  const said = new Map(result.notices.map((notice) => [notice.sessionId, notice]));
+  const failures: Position[] = [];
+  const skipped: Position[] = [];
+  const times: Position[] = [];
+  const git: Position[] = [];
+  const tags: Position[] = [];
+  const followUps: Position[] = [];
+  sessionIds.forEach((sessionId, index) => {
+    if (first.get(sessionId) !== index) return void failures.push(["duplicate_session", index]);
+    const code = failed.get(sessionId);
+    if (code !== undefined) return void failures.push([code, index]);
+    const why = refused.get(sessionId);
+    if (why !== undefined) return void skipped.push([why, index]);
+    const notice = said.get(sessionId);
+    if (!notice) return;
+    for (const warning of new Set(notice.timestampWarningCodes)) times.push([warning, index]);
+    if (notice.gitOmitted) git.push([notice.gitOmitted, index]);
+    for (const kind of PRIVATE_TAG_COUNTS) {
+      if (count(notice.privateTagWarnings?.[kind]) > 0) tags.push([kind, index]);
+    }
+    if (notice.changedFileChangesFollowUp) followUps.push([FOLLOW_UP, index]);
+  });
+  receipt.put("outcome", result.outcome);
+  receipt.put("requested", count(result.requestedCount));
+  receipt.put("updated", count(result.updated.length));
+  receipt.put("failures", groupBy(shape.failures, failures));
+  receipt.put("skipped", groupBy(shape.skipped, skipped));
+  receipt.put("timestampWarnings", groupBy(shape.timestampWarnings, times));
+  receipt.put("gitOmitted", groupBy(shape.gitOmitted, git));
+  receipt.put("privateTagWarnings", groupBy(shape.privateTagWarnings, tags));
+  receipt.put("changedFileChangesFollowUp", groupBy(shape.changedFileChangesFollowUp, followUps));
+  putRedactions(receipt, totalRedactions(result.notices));
+  if (result.request) putRequestAfter(receipt, result.request);
+  if (result.remainingItems) {
+    receipt.put("remaining", count(result.remainingItems.length));
+    receipt.put("remainingReadWith", "work_get_metadata_backfill_context");
+  }
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+/** The masked counts of every update together; undefined when none masked a value. */
+function totalRedactions(notices: ReadonlyArray<{ redactions?: RedactionSummary }>): RedactionSummary | undefined {
+  let total: RedactionSummary | undefined;
+  for (const { redactions } of notices) {
+    if (redactions) total = combineRedactionSummaries(total ?? { total: 0, byKind: {} }, redactions);
+  }
+  return total;
+}
+
 /** The static bound of each outcome of each operation here. @internal test-only */
 export const BATCH_RECEIPT_BOUNDS = {
   work_resolve_outstanding_items: answerBounds(RESOLVE_SHAPES),
   work_submit_outstanding_cleanup_proposals: answerBounds(CLEANUP_SHAPES),
   work_submit_agent_review_verdicts: answerBounds(VERDICT_SHAPES),
   work_submit_knowledge_candidates: answerBounds(CANDIDATE_SHAPES),
+  work_apply_metadata_backfill: answerBounds(BACKFILL_SHAPES),
 };
