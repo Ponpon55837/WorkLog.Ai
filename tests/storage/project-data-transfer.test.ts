@@ -28,6 +28,7 @@ import { reportCalendarKey } from "../../packages/storage/src/report-versions.js
 import { ValidatedProjectDataImport } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -2924,11 +2925,14 @@ describe("knowledge page checked cursor across machines", () => {
 
   it("marking a page checked moves the cursor but not updated_at, the premise of the merge", () => {
     const { machineB, machineBRoot, second } = createCursorMachines();
+    // Marking takes the token of a read, and a read needs sections in the stored shape.
+    runSql(machineB, "UPDATE knowledge_pages SET sections_json = '[]' WHERE id = ?", pageId);
     const before = stampOf(machineB);
     const checked = machineB.markKnowledgePageChecked({
       projectRoot: machineBRoot,
       slug: "cursor-notes",
       throughSessionId: second,
+      reviewToken: currentReviewToken(machineB, machineBRoot, "cursor-notes"),
     });
     expect(checked).toMatchObject({ outcome: "knowledge_page_checked" });
     expect(cursorOf(machineB)).toBe(second);

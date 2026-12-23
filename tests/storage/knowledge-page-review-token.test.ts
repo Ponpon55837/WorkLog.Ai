@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const SEED = 4401;
 const SEQUENCE_STEPS = 400;
@@ -38,11 +39,11 @@ function seededRandom(seed: number): () => number {
 }
 
 function decodeToken(token: string): TokenPayload {
-  return JSON.parse(Buffer.from(token.slice("kpr2.".length), "base64url").toString("utf8")) as TokenPayload;
+  return JSON.parse(Buffer.from(token.slice("kpr3.".length), "base64url").toString("utf8")) as TokenPayload;
 }
 
 function encodeToken(payload: TokenPayload): string {
-  return `kpr2.${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
+  return `kpr3.${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
 }
 
 function withoutId(payload: TokenPayload): TokenPayload {
@@ -342,7 +343,12 @@ describe("reviewToken coverage point", () => {
     expect(decodeToken(token).id).toBe(second.id);
     const third = finalize("third");
     expect(
-      store.markKnowledgePageChecked({ projectRoot, slug: "architecture", throughSessionId: third.id }),
+      store.markKnowledgePageChecked({
+        projectRoot,
+        slug: "architecture",
+        throughSessionId: third.id,
+        reviewToken: currentReviewToken(store, projectRoot, "architecture"),
+      }),
     ).toMatchObject({
       outcome: "knowledge_page_checked",
     });

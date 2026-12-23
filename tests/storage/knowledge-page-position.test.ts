@@ -7,6 +7,7 @@ import type { KnowledgePageContext } from "../../packages/core/src/index.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const SLUG = "architecture";
 const stores: WorkIntelligenceStore[] = [];
@@ -86,7 +87,12 @@ describe("a Knowledge page's stored position", () => {
     write(finalize());
     const checked = finalize();
     const between = finalize();
-    store.markKnowledgePageChecked({ projectRoot, slug: SLUG, throughSessionId: checked });
+    store.markKnowledgePageChecked({
+      projectRoot,
+      slug: SLUG,
+      throughSessionId: checked,
+      reviewToken: currentReviewToken(store, projectRoot, SLUG),
+    });
     const position = stored();
     expect(position.id).toBe(checked);
 
@@ -186,7 +192,12 @@ describe("two machines that differ only in where a page was checked", () => {
     const projectId = store.listProjects()[0]!.id;
     const exported = () => store.exportProjectData({ type: "project", projectId });
     const behind = exported();
-    store.markKnowledgePageChecked({ projectRoot, slug: SLUG, throughSessionId: later });
+    store.markKnowledgePageChecked({
+      projectRoot,
+      slug: SLUG,
+      throughSessionId: later,
+      reviewToken: currentReviewToken(store, projectRoot, SLUG),
+    });
     const ahead = exported();
 
     const other = new WorkIntelligenceStore(":memory:");

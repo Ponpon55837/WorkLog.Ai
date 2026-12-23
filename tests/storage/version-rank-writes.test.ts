@@ -8,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { compareRanks, snapshotRanked } from "../helpers/version-rank.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -612,7 +613,12 @@ describe("the remaining public writes", () => {
     const later = fixture.finalize();
     step(fixture, "mark page checked", [], () =>
       expectOutcome(
-        store.markKnowledgePageChecked({ projectRoot: root, slug: "build", throughSessionId: later }),
+        store.markKnowledgePageChecked({
+          projectRoot: root,
+          slug: "build",
+          throughSessionId: later,
+          reviewToken: currentReviewToken(store, root, "build"),
+        }),
         "knowledge_page_checked",
       ),
     );
