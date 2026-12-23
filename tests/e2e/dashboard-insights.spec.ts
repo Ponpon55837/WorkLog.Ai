@@ -84,6 +84,10 @@ test("weekly insights distinguish loading, failure and empty @cross-browser", as
   await expect(box).toContainText(textIn("zh-TW", "insights.failedToLoad"));
   await expect(box).not.toContainText(textIn("zh-TW", "insights.empty"));
   mode = "empty";
-  await box.getByRole("button", { name: textIn("zh-TW", "common.retry") }).click();
-  await expect(box).toContainText(textIn("zh-TW", "insights.empty"));
+  const retry = box.getByRole("button", { name: textIn("zh-TW", "common.retry") });
+  // Any refresh repairs the box too and takes the button away, so the recovered box is the outcome, not the click.
+  await expect(async () => {
+    if (await retry.isVisible()) await retry.click({ timeout: 1_000 });
+    await expect(box).toContainText(textIn("zh-TW", "insights.empty"), { timeout: 1_000 });
+  }).toPass({ timeout: 8_000 });
 });

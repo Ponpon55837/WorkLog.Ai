@@ -255,8 +255,10 @@ test.describe("Knowledge reading", () => {
         // Writes of other workers refresh the list, and the App aborts the request a newer one replaces (Firefox reports
         // NS_BINDING_ABORTED) while this handler still waits on its fetch: answering it then throws "Route is already
         // handled". Only a request the browser already failed may go unanswered.
+        let passThrough = false;
         await page.route("**/api/knowledge?*", async (route) => {
           try {
+            if (passThrough) return await route.continue();
             const response = await route.fetch();
             const body = (await response.json()) as { items: { title: string }[] };
             body.items = body.items.map((item) => {
@@ -326,9 +328,9 @@ test.describe("Knowledge reading", () => {
         await expect(archivedRow.getByText(tt("status.stalenessUnchecked"), { exact: true })).toBeVisible();
         await expect(archivedRow.getByTestId("knowledge-staleness-unchecked")).toBeVisible();
 
-        // Wait for a handler still answering an earlier list request: removing the route under it lets the request
-        // continue unmodified, and the handler's fulfill then throws "Route is already handled".
-        await page.unrouteAll({ behavior: "wait" });
+        // Not `unrouteAll`: with two handlers still running, the first to end switches interception off, which answers the
+        // other's request, and its fulfill then throws "Route is already handled".
+        passThrough = true;
         await page.goto(`/knowledge/list?project=${harbor.id}&q=${encodeURIComponent(titles.plain)}`);
         await expect(row(titles.plain)).toBeVisible();
         await expect(page.getByTestId("knowledge-staleness-unchecked-notice")).toHaveCount(0);
