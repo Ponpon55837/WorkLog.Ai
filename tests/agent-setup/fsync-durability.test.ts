@@ -4,7 +4,7 @@ import { writeAgentSetupJournal } from "../../packages/agent-setup/src/journal.j
 import { writeAtomically, writeExclusiveAtomically } from "../../packages/agent-setup/src/files.js";
 import { createFixture, removeFixtures } from "./fixture.js";
 
-// Setup stubs fsyncSync for the other agent-setup tests (tests/helpers/skip-fsync.ts); this file keeps the real calls wrapped in recorders so dropping or reordering the crash-safety flush fails.
+// Setup stubs fsyncSync for agent-setup tests (tests/helpers/skip-fsync.ts); the recorders here wrap the calls, so dropping or reordering the crash-safety flush still fails.
 const events = vi.hoisted(() => [] as { call: "open" | "fsync" | "rename" | "link"; path: string }[]);
 
 vi.mock("node:fs", async (importOriginal) => {

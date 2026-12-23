@@ -292,6 +292,11 @@ jobs:
   e2e-browser:
     name: Release E2E (${{ matrix.browser }})
     runs-on: ubuntu-latest
+    # The browsers and their system packages come with the image, so no job waits for an apt mirror. Its version is the
+    # one of @playwright/test in pnpm-lock.yaml (docs/testing.md, "瀏覽器映像").
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-resolute@sha256:f76885029244e5a384243a930ff283cef67d90653978ee27a77dd4cff8882fb4
+      options: --user 1001
     needs: [prepare, verify]
     if: needs.verify.outputs.verified != 'true'
     strategy:
@@ -311,10 +316,6 @@ jobs:
           node-version: 24.24.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The install's apt step can stall on a mirror for half an hour. A timeout fails the job and keeps the step's log;
-      # 8 minutes is the cheapest limit at a 600 s rerun cost (docs/testing.md, "安裝上限").
-      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
-        timeout-minutes: 8
       - run: pnpm test:e2e
         env:
           E2E_PROJECTS: ${{ matrix.browser }}

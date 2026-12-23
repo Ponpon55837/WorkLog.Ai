@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   computeMcpBuildIdentity,
@@ -736,20 +736,18 @@ describe("MCP process lease cleanup", () => {
     const build = readMcpBuildIdentity(root);
     if (!build) throw new Error("The synthetic runtime has no build identity.");
     const now = new Date("2026-09-28T12:00:00.000Z");
-    const registryDirectory = getMcpRuntimeDirectory(root);
-    mkdirSync(registryDirectory, { recursive: true });
-    for (let index = 0; index < 512; index += 1) {
-      writeFileSync(join(registryDirectory, `.skip-${index.toString().padStart(3, "0")}`), "keep");
-    }
     const staleTemporaryLease = createTemporaryLease(
-      registryDirectory,
+      getMcpRuntimeDirectory(root),
       randomUUID(),
       new Date(now.getTime() - MCP_LEASE_CLEANUP_AGE_MS - 1_000),
     );
 
-    const entries = actualFs
-      .readdirSync(registryDirectory, { withFileTypes: true })
-      .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+    // The scan sees only what `readSync` returns, so the 512 entries need no files: creating them took about 2 s of the
+    // 5 s limit on a Windows runner (#656). The stale lease is the 513th entry, one past the cap, so it must survive.
+    const entries = [
+      ...Array.from({ length: 512 }, (_unused, index) => `.skip-${index}`),
+      basename(staleTemporaryLease),
+    ].map((name) => ({ name, isFile: () => true }) as fs.Dirent);
     let readIndex = 0;
     const fakeDirectory = {
       readSync: vi.fn(() => entries[readIndex++] ?? null),
