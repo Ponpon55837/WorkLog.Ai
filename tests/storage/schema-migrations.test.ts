@@ -218,6 +218,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (71, 'session-request-fingerprint', 'fixture')",
   ).run();
+  // Migration 72 adds the Knowledge page review columns; these partial fixtures lack the tables' triggers.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (72, 'knowledge-page-review-basis', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
@@ -1252,7 +1256,7 @@ describe("knowledge page Session coverage migration", () => {
       ).toEqual({
         version: 2,
         sourced_through: "2026-11-02T00:00:00.000Z",
-        covered_through_completed_at: null,
+        covered_through_completed_at: "2026-11-02T00:00:00.000Z",
         covered_through_session_id: null,
       });
       expect(db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get()).toEqual(revisions);

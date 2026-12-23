@@ -218,8 +218,8 @@ const PATH_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = { raw
 /** An older file has no state_changed_at, so the planner derives it from the file's own void events. */
 const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   void_audit: ["occurred_at", "action"],
-  knowledge_pages: ["update_requested_at"],
-  // A page merge compares its cursor's Session by completion time.
+  // The last two are read by `normalizePagePositions`.
+  knowledge_pages: ["update_requested_at", "sourced_through", "covered_through_completed_at"],
   sessions: ["completed_at"],
   knowledge_page_versions: ["created_at"],
   session_decisions: ["retired_at"],
@@ -241,18 +241,14 @@ const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」�
  * Agent decision's sequence were backfilled per machine from its local row order (or are 0 from a format-1 file).
  */
 const REASSIGNED_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  knowledge_page_versions: ["version"],
+  // The reading start belongs to the machine that made the version; the same version keeps the local one.
+  knowledge_page_versions: ["version", "read_from_completed_at", "read_from_session_id"],
   knowledge_audit: ["sequence"],
   agent_review_request_items: ["decision_sequence"],
 };
 /** A page's body travels with its history; every other page column is maintenance state or the row's identity. */
-const PAGE_BODY_COLUMNS: readonly string[] = [
-  "sections_json",
-  "sourced_through",
-  "last_author",
-  "covered_through_completed_at",
-  "covered_through_session_id",
-];
+const PAGE_BODY_COLUMNS: readonly string[] = ["sections_json", "sourced_through", "last_author"];
+const PAGE_POSITION_COLUMNS: readonly string[] = ["covered_through_completed_at", "covered_through_session_id"];
 const PAGE_IDENTITY_COLUMNS: readonly string[] = ["project_id", "slug", "created_at"];
 const PAGE_NON_BODY_COLUMNS: readonly string[] = projectDataExportTableColumns.knowledge_pages.filter(
   (column) => !PAGE_BODY_COLUMNS.includes(column),
@@ -1786,34 +1782,31 @@ function belongsToAnotherOwner(table: ProjectDataTable, current: ProjectDataRow,
   );
 }
 
-function sessionCompletedAt(
-  db: DatabaseSync,
-  sessionId: string,
-  importedSessionCompletedAt: ReadonlyMap<string, string>,
-): string | undefined {
-  const fromFile = importedSessionCompletedAt.get(sessionId);
-  if (fromFile !== undefined) return fromFile;
-  const stored = cachedStatement(db, "SELECT completed_at FROM sessions WHERE id = ?").get(sessionId) as
-    { completed_at: string } | undefined;
-  return stored?.completed_at;
+/** The sign of where the file's page position is, against the local one. A position without an id covers its instant. */
+function comparePagePositions(current: ProjectDataRow, imported: ProjectDataRow): number {
+  const at = (row: ProjectDataRow) => projectDataColumnValue("knowledge_pages", row, "covered_through_completed_at");
+  const id = (row: ProjectDataRow) => projectDataColumnValue("knowledge_pages", row, "covered_through_session_id");
+  const localAt = at(current) ?? null;
+  const importedAt = at(imported) ?? null;
+  if (localAt === null || importedAt === null) return Number(importedAt !== null) - Number(localAt !== null);
+  const byTime = compareSqlText(String(importedAt), String(localAt));
+  if (byTime !== 0) return byTime;
+  const localId = id(current) ?? null;
+  const importedId = id(imported) ?? null;
+  if (localId === null || importedId === null) return Number(importedId === null) - Number(localId === null);
+  return compareSqlText(String(importedId), String(localId));
 }
 
-function importedCursorIsAhead(
-  db: DatabaseSync,
-  current: ProjectDataRow,
-  row: ProjectDataRow,
-  importedSessionCompletedAt: ReadonlyMap<string, string>,
-): boolean {
-  const importedId = typeof row.checked_through_session_id === "string" ? row.checked_through_session_id : undefined;
-  if (importedId === undefined) return false;
-  const localId =
-    typeof current.checked_through_session_id === "string" ? current.checked_through_session_id : undefined;
-  if (localId === undefined) return true;
-  const importedAt = sessionCompletedAt(db, importedId, importedSessionCompletedAt);
-  const localAt = sessionCompletedAt(db, localId, importedSessionCompletedAt);
-  // A cursor whose Session cannot be dated is never trusted to move the local one.
-  if (importedAt === undefined || localAt === undefined) return false;
-  return (compareSqlText(importedAt, localAt) || compareSqlText(importedId, localId)) > 0;
+/**
+ * A written page's position as this version stores it: a file written before positions were stored leaves it empty, and
+ * means the page's save time (migration 72 does the same to stored rows). No input row is changed.
+ */
+function normalizePagePositions(rows: readonly ProjectDataRow[]): ProjectDataRow[] {
+  return rows.map((row) =>
+    Number(row.version) > 0 && (row.covered_through_completed_at ?? null) === null
+      ? { ...row, covered_through_completed_at: row.sourced_through ?? "", covered_through_session_id: null }
+      : row,
+  );
 }
 
 interface PageVersionEntry {
@@ -1965,7 +1958,6 @@ function planKnowledgePage(
   row: ProjectDataRow,
   strategy: ProjectDataImportStrategy,
   addPlan: AddPlan,
-  importedSessionCompletedAt: ReadonlyMap<string, string>,
   importedVersions: readonly ProjectDataRow[],
 ): boolean {
   const imported = hydrateRow(row);
@@ -2000,6 +1992,9 @@ function planKnowledgePage(
     return true;
   }
   const merged: ProjectDataRow = { ...row };
+  // Until a page merge is by evidence, the later position wins between two copies of one body, with its label.
+  const positionOrder = comparePagePositions(current, imported);
+  const importedPosition = importedBody || (sameBody && positionOrder > 0);
   const importedRowIsNewer = laterTimestamp(current.updated_at, imported.updated_at);
   for (const column of projectDataExportTableColumns.knowledge_pages) {
     if (column === "id" || column === "project_id") continue;
@@ -2017,9 +2012,10 @@ function planKnowledgePage(
     } else if (column === "update_requested_at") {
       merged[column] = mergedUpdateRequest(current, imported, newest);
     } else if (column === "checked_through_session_id") {
-      const importedCursor =
-        importedBody || (sameBody && importedCursorIsAhead(db, current, row, importedSessionCompletedAt));
-      merged[column] = importedCursor ? (imported[column] ?? null) : local;
+      const importedLabel = importedPosition || (sameBody && positionOrder === 0 && local === null);
+      merged[column] = importedLabel ? (imported[column] ?? null) : local;
+    } else if (PAGE_POSITION_COLUMNS.includes(column)) {
+      merged[column] = importedPosition ? (imported[column] ?? null) : local;
     } else {
       merged[column] = importedBody ? (imported[column] ?? null) : local;
     }
@@ -2214,7 +2210,6 @@ function planExistingRow(
   row: ProjectDataRow,
   strategy: ProjectDataImportStrategy,
   addPlan: AddPlan,
-  importedSessionCompletedAt: ReadonlyMap<string, string>,
   onConventionWithdrawn: (id: string, projectId: string) => void,
   openRequests: OpenRequests,
   releasedIds: ReadonlySet<string> = NO_IDS,
@@ -2227,15 +2222,7 @@ function planExistingRow(
   }
   if (
     table === "knowledge_pages" &&
-    planKnowledgePage(
-      db,
-      current,
-      row,
-      strategy,
-      addPlan,
-      importedSessionCompletedAt,
-      importedPageVersions.get(String(row.id)) ?? [],
-    )
+    planKnowledgePage(db, current, row, strategy, addPlan, importedPageVersions.get(String(row.id)) ?? [])
   ) {
     return;
   }
@@ -2448,6 +2435,7 @@ function makePlan(
     selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
   );
   normalizeLegacyCleanupRows(selectedBundle.tables);
+  selectedBundle.tables.knowledge_pages = normalizePagePositions(selectedBundle.tables.knowledge_pages);
   // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
   // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
   const citationsEmptied = new Map(
@@ -2785,9 +2773,6 @@ function makePlan(
     ]),
   );
 
-  const importedSessionCompletedAt = new Map(
-    selectedBundle.tables.sessions.map((session) => [String(session.id), String(session.completed_at)] as const),
-  );
   const conventionCounts = new Map(
     (
       db
@@ -2934,7 +2919,6 @@ function makePlan(
             if (rowTable === "session_decisions" && disposition === "update") keepLocalVerdict(db, current, plannedRow);
             addPlan(rowTable, plannedRow, moved && disposition === "skip" ? "update" : disposition, reason, category);
           },
-          importedSessionCompletedAt,
           (itemId, projectId) => {
             conventionsWithdrawn.push(itemId);
             const taken = conventionCounts.get(projectId) ?? 0;

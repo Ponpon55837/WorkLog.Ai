@@ -364,7 +364,10 @@ describe("reviewToken coverage point", () => {
       baseVersion: 1,
     });
     expect(edited).toMatchObject({ outcome: "knowledge_page_updated", page: { newSessionCount: 0, status: "fresh" } });
-    expect(raw()).toMatchObject({ covered_through_completed_at: null, covered_through_session_id: null });
+    expect(raw()).toMatchObject({
+      covered_through_completed_at: (edited as { page: { sourcedThrough: string } }).page.sourcedThrough,
+      covered_through_session_id: null,
+    });
     expect(newIds()).toEqual([]);
   });
 

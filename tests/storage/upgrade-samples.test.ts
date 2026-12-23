@@ -56,6 +56,8 @@ const BACKFILLED_COLUMNS = [
     "evidence",
   ].map((table) => `${table}.walk_seq`),
 ];
+/** Filled by migration 72 from the page's save time; compared apart. */
+const REWRITTEN_COLUMNS = ["knowledge_pages.covered_through_completed_at"];
 /** Columns a later migration dropped (56: `is_current`, read into replacement records). */
 const DROPPED_COLUMNS = ["report_summaries.is_current"];
 const TOKEN = "zebrafixturetoken";
@@ -129,7 +131,7 @@ function survivingFingerprints(fixture: FixtureEntry, backupPath: string, databa
   const columns = new Map(
     Object.entries(fixture.fingerprint).map(([table, value]) => [
       table,
-      value.columns.filter((column) => !DROPPED_COLUMNS.includes(`${table}.${column}`)),
+      value.columns.filter((column) => ![...DROPPED_COLUMNS, ...REWRITTEN_COLUMNS].includes(`${table}.${column}`)),
     ]),
   );
   return {
@@ -305,7 +307,11 @@ describe("upgrading committed samples", () => {
             });
           }
           const added = addedColumns
-            .filter((entry) => entry.dflt_value === null && !BACKFILLED_COLUMNS.includes(`${table}.${entry.name}`))
+            .filter(
+              (entry) =>
+                entry.dflt_value === null &&
+                ![...BACKFILLED_COLUMNS, ...REWRITTEN_COLUMNS].includes(`${table}.${entry.name}`),
+            )
             .map((entry) => entry.name);
           for (const column of added) {
             const count = db
@@ -316,6 +322,17 @@ describe("upgrading committed samples", () => {
             expect({ table, column, nonNull: count.count }).toEqual({ table, column, nonNull: 0 });
           }
         }
+      });
+
+      // Migration 72 (#659): every written page holds a position, the save time where the release stored none.
+      withDatabase(location.databasePath, (db) => {
+        const positions = db
+          .prepare(
+            "SELECT covered_through_completed_at AS position, sourced_through FROM knowledge_pages WHERE version > 0",
+          )
+          .all() as Array<{ position: string; sourced_through: string }>;
+        expect(positions.length).toBeGreaterThan(0);
+        for (const page of positions) expect([page.sourced_through, ""]).toContain(page.position);
       });
 
       // Migration 68 (#706), on the data of a release that never had it: no Session has a source, no project follows

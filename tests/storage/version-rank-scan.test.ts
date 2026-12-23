@@ -65,7 +65,7 @@ const LEDGER: Record<string, Classification[]> = {
     now("save page", "save page again", "edit page"),
   ],
   "knowledge-page-service.ts knowledge_pages sections_json": [now("save page section")],
-  "knowledge-page-service.ts knowledge_pages checked_through_session_id": times(3, CURSOR),
+  "knowledge-page-service.ts knowledge_pages checked_through_session_id": [CURSOR],
   "knowledge-service.ts knowledge status": [advances("supersede")],
   "knowledge-service.ts knowledge updated_at": [
     advances("overturn Knowledge"),
@@ -121,6 +121,8 @@ const LEDGER: Record<string, Classification[]> = {
   "project-data-transfer.ts sessions receipt_revision": [LOCAL],
   "schema-migrations.ts agent_review_request_items decision_sequence": [UPGRADE],
   "schema-migrations.ts knowledge session_id": [UPGRADE],
+  "schema-migrations.ts knowledge_pages checked_through_session_id": [UPGRADE],
+  "schema-migrations.ts knowledge_pages covered_through_completed_at": times(2, UPGRADE),
   "session-decision-service.ts session_decisions position": times(3, DECISION_PLACE),
   "session-decision-service.ts session_decisions text": [DECISION_PLACE],
   "session-decision-service.ts session_decisions review_status": [now("review decision")],

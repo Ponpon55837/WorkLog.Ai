@@ -431,6 +431,16 @@ function instantTriggersSql(db: DatabaseSync): string {
   );
 }
 
+/** A later column of a listed table's stored times: its instant triggers are replaced by the generated ones. */
+function tableInstantTriggersSql(db: DatabaseSync, table: string): string {
+  return storedTimeTriggers(
+    presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS).filter((entry) => entry.table === table),
+    presentTimeJsonFields(db, MIGRATION_57_TIME_JSON_FIELDS).filter((field) => field.table === table),
+  )
+    .map((trigger) => `DROP TRIGGER ${trigger.name};\n${trigger.sql};`)
+    .join("\n");
+}
+
 /**
  * Migration 57's step after its SQL (and the trigger rebuild's): the stored hashes carried, the Sessions whose order the
  * respelling changed rebuilt by the indexer, and the saved triggers put back, unchanged. So every path that respells a
@@ -2227,6 +2237,39 @@ const MIGRATIONS: SchemaMigration[] = [
         stamps: ["walk_seq", "change_seq"],
         previous: ["walk_seq", "change_seq"],
       }),
+  },
+  {
+    version: 72,
+    name: "knowledge-page-review-basis",
+    // A Knowledge page's position is a stored value from here on, so no read looks a Session up to find it (#659).
+    // Every written page gets one: the save time of a page that had none (a Web edit stored NULL), moved to its checked
+    // Session when that one is strictly later, and a label that no longer names the position is cleared. A page never
+    // written (version 0) keeps NULL. The other three columns start unknown and are not filled in.
+    //
+    // The backfill is not a data change, so the revision is restored. The versions table is stamped, so its stamp
+    // triggers are generated again with the new columns, and its instant triggers with the new time.
+    before: (db) => {
+      db.exec(`ALTER TABLE knowledge_page_versions ADD COLUMN read_from_completed_at TEXT;
+        ALTER TABLE knowledge_page_versions ADD COLUMN read_from_session_id TEXT;
+        ALTER TABLE knowledge_pages ADD COLUMN review_basis_json TEXT;`);
+    },
+    sql: (
+      db,
+    ) => `${stampedTableSql(db, { table: "knowledge_page_versions", stamps: ["walk_seq"], previous: ["walk_seq"] })}
+      ${tableInstantTriggersSql(db, "knowledge_page_versions")}
+      CREATE TEMP TABLE migration_72_revision AS SELECT data_revision FROM change_revisions WHERE singleton = 1;
+      UPDATE knowledge_pages SET covered_through_completed_at = COALESCE(sourced_through, '')
+      WHERE version > 0 AND covered_through_completed_at IS NULL;
+      UPDATE knowledge_pages SET covered_through_completed_at = s.completed_at, covered_through_session_id = s.id
+      FROM sessions s WHERE s.id = knowledge_pages.checked_through_session_id AND s.project_id = knowledge_pages.project_id
+        AND knowledge_pages.version > 0
+        AND (covered_through_completed_at < s.completed_at
+             OR (covered_through_completed_at = s.completed_at
+                 AND (covered_through_session_id IS NULL OR covered_through_session_id < s.id)));
+      UPDATE knowledge_pages SET checked_through_session_id = NULL
+      WHERE checked_through_session_id IS NOT NULL AND checked_through_session_id IS NOT covered_through_session_id;
+      UPDATE change_revisions SET data_revision = (SELECT data_revision FROM temp.migration_72_revision) WHERE singleton = 1;
+      DROP TABLE temp.migration_72_revision;`,
   },
 ];
 

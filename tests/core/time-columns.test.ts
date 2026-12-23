@@ -20,7 +20,8 @@ const BEFORE = "-000001-12-31T23:00:00.000Z";
 
 describe("stored time of one listed value", () => {
   it("names the two empty-text meanings on the columns that had one, and no other", () => {
-    expect(TIME_COLUMN_LIST.filter((entry) => entry.empty)).toEqual([absent, kept]);
+    const readFrom = { table: "knowledge_page_versions", column: "read_from_completed_at", empty: "kept" };
+    expect(TIME_COLUMN_LIST.filter((entry) => entry.empty)).toEqual([absent, readFrom, kept]);
   });
 
   it("reads NULL, the empty text by its column, other spellings and readings, and nothing else", () => {

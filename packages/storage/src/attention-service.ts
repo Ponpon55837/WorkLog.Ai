@@ -294,8 +294,7 @@ export class AttentionService {
               FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
               WHERE s.project_id=kp.project_id AND s.voided_at IS NULL
                 AND COALESCE(json_extract(s.verification_json,'$.status'),'')<>'in_progress' AND s.completed_at>
-                COALESCE(${SESSION_COLUMN_SQL("kp", "completed_at", "checked_through_session_id")},
-                  kp.covered_through_completed_at,kp.sourced_through,'')) AS fingerprint
+                COALESCE(kp.covered_through_completed_at,'')) AS fingerprint
         FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "kp")} ON kp.id = ids.value
         WHERE ${TRACKED_PROJECT_SQL("kp")}`,
         )

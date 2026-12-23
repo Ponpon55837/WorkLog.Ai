@@ -194,6 +194,7 @@ export function seedProjectDataWorld(
       row("knowledge_pages", {
         id: fixtureId("page-alpha"),
         project_id: projectIds[0],
+        covered_through_completed_at: "",
         slug: "fictional-notes",
         title: "Fictional notes",
         question: "Fictional question?",

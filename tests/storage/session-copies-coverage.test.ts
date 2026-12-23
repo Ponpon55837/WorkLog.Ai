@@ -38,6 +38,7 @@ const NOT_AN_OWNER: Readonly<Record<string, string>> = {
   "knowledge.last_confirmed_session_id": "the Session that last confirmed the Knowledge, not the one it was written in",
   "knowledge_pages.checked_through_session_id": "how far the page was checked: a place in the project's history",
   "knowledge_pages.covered_through_session_id": "how far the page covers: a place in the project's history",
+  "knowledge_page_versions.read_from_session_id": "where the first read of the page started: a place in the history",
   "sessions.external_session_id": "the caller's own name for its conversation, not a row of this database",
 };
 /** Masked tables whose rows have a position and are not the items of a list a write stored, by what they hold. */
