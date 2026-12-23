@@ -492,7 +492,7 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
 - 必須使用獨立的 workSummary 更新 `idempotencyKey`。相同 key、相同 Session／模式／內容重試會回傳 `duplicate: true`，不會重複追加或建立新 Session；不同內容會回傳 conflict。更新紀錄只保存請求的指紋、遮罩次數與 private 標籤警告，不保存請求內容，也不保存前後 workSummary；重試回傳 Session 目前的 workSummary，不含 `previousWorkSummary`。
 - 只更新 `sessions.work_summary_json` 與 audit row，保留 Session id、原 idempotencyKey、summary、changedFiles、verification、Git metadata、events、raw handoff snapshot、evidence 與 Knowledge。
 - 仍先通過 tracked project policy；`unregistered`、`paused`、`ignored` 會安靜回傳 `outcome: "skipped"`，不讀取或寫入受保護的專案資料。
-- **未結項身分**：`nextSteps` 會與該 Session 既有的未結項比對。文字完全相同者保留；其餘仍為 pending 且未被整理請求保護的項目，會與新項目以字元 bigram 的 Dice 相似度（NFKC、小寫、去除空白與標點／符號後）配對，相似度至少 0.5 時視為改寫：保留同一個項目 id 與建立時間，只更新文字與順序，不新增狀態事件（舊版文字不另外保存）。一對一貪婪配對，相似度高者優先，其次位置較近。已完成或不再需要的項目不會被模糊配對復活；沒有配對的舊項目照常標為「不再需要」、新文字建立新項目。
+- **未結項身分**：`nextSteps` 會與該 Session 既有的未結項比對。文字完全相同者保留；其餘仍為 pending 且未被整理請求保護的項目，會與新項目以字元 bigram 的 Dice 相似度（NFKC、小寫、去除空白與標點／符號後）配對，相似度至少 0.5 時視為改寫：保留同一個項目 id 與建立時間，只更新文字與順序，不新增狀態事件（舊版文字不另外保存）。一對一貪婪配對，相似度高者優先，其次位置較近。已完成或不再需要的項目不會被模糊配對復活；沒有配對的舊項目照常標為「不再需要」、新文字建立新項目。離開清單的項目紀錄會保留：之後寫回完全相同的文字時是同一個項目 id，若它是因離開清單才變成「不再需要」，會重新變回 pending；人或 Agent 明確標記的狀態不變。清單有多筆相同文字時依序配對。
 - 請求帶了 `nextSteps` 時，回條可帶 `nextStepsWarnings`，判斷方式同 `work_finalize_session` 的 `nextStepsFlags`（只提示、不改動項目）；請求沒有 `nextSteps`，或是重試重播時不會出現。
 - 這次更新若改寫、新增或關閉了未結項，回條會多一個 `outstandingItems: { created, retained, reworded, closed }`；沒有變動或重試重播時省略。
 
