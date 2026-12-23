@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import type {
@@ -26,6 +26,7 @@ import { errorMessage } from "../utils/format";
 import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
+import { useQuery } from "../composables/useStoreQuery";
 import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";

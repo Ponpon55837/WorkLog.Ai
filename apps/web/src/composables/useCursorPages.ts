@@ -1,7 +1,8 @@
-import { useQuery, type EntryKey } from "@pinia/colada";
+import type { EntryKey } from "@pinia/colada";
 import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from "vue";
 import type { Completeness } from "@work-intelligence/core";
 import { useApi } from "./useApi";
+import { useQuery } from "./useStoreQuery";
 
 export interface CursorPage<Item> {
   items: Item[];

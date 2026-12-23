@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type {
@@ -8,6 +8,7 @@ import type {
   UpdateAttentionPreference,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import type { ListPageSize } from "../utils/labels";
 import { queryKeys } from "./query-keys";

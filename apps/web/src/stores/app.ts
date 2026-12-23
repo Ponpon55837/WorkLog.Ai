@@ -1,8 +1,9 @@
-import { useQuery, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { ApiHealth } from "../api/client";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";

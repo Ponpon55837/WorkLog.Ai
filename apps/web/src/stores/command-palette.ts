@@ -1,8 +1,8 @@
-import { useQuery } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { KnowledgeRecord, WorkSessionRecord } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { queryKeys } from "./query-keys";
 
 type PaletteSearchResults = { sessions: WorkSessionRecord[]; knowledge: KnowledgeRecord[] };

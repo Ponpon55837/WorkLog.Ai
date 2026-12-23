@@ -1,8 +1,8 @@
-import { useQuery } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed } from "vue";
 import type { KnowledgeCandidateListResult, SessionDecisionListQueryResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { queryKeys } from "./query-keys";
 
 /** What waits for review in 工作知識 across all projects: pending Agent decisions plus proposed candidates. */

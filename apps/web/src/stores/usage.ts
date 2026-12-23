@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { UsageProjectsResponse, UsageScanRequest, UsageScanResponse } from "@work-intelligence/core";
 import { ApiError } from "../api/client";
 import { useApi } from "../composables/useApi";
 import { useToast } from "../composables/useToast";
+import { useQuery } from "../composables/useStoreQuery";
 import { fillDailyRange, usageErrorMessage, usageSharedRows } from "../utils/usage";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";

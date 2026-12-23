@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { DashboardSummary, ProjectListRecord, ProjectRecord, ProjectStatus } from "@work-intelligence/core";
@@ -8,6 +8,7 @@ import { statusLabels } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
+import { useQuery } from "../composables/useStoreQuery";
 import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";

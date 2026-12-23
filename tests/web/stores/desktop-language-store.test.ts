@@ -3,6 +3,7 @@ import { createStoreHarness } from "../helpers/store-harness.js";
 import { loadCatalog, locale } from "../../../apps/web/src/i18n/index.js";
 import { useDesktopLanguageStore } from "../../../apps/web/src/stores/desktop-language.js";
 import { usePreferencesStore } from "../../../apps/web/src/stores/preferences.js";
+import { useSystemStatusStore } from "../../../apps/web/src/stores/system-status.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 const storage = new Map<string, string>();
@@ -76,5 +77,39 @@ describe("desktop language store", () => {
     await store.changeLocale("en-US");
     expect(preferences.locale).toBe("en-US");
     expect(languageCalls()).toBe(0);
+  });
+
+  describe.each(["still in flight", "already answered"] as const)("with its first read %s", (timing) => {
+    it("lets the System status page read for itself, and survives that page being left", async () => {
+      const answers: Array<() => void> = [];
+      harness = createStoreHarness(
+        () =>
+          new Promise((resolve) =>
+            answers.push(() =>
+              resolve({ version: "1.0.0", desktop: { managed: true, language: { preference: "en", locale: "en" } } }),
+            ),
+          ),
+      );
+      const preferences = usePreferencesStore();
+      preferences.locale = "zh-TW";
+      useDesktopLanguageStore().loadStatus();
+      const page = useSystemStatusStore();
+      await vi.waitFor(() => expect(harness.count("/api/system/status")).toBe(1));
+      if (timing === "already answered") {
+        answers[0]!();
+        await vi.waitFor(() => expect(preferences.locale).toBe("en-US"));
+      }
+
+      page.setSystemStatusActive(true);
+      await vi.waitFor(() => expect(harness.count("/api/system/status")).toBe(2));
+      answers[1]!();
+      await vi.waitFor(() => expect(page.systemStatus?.version).toBe("1.0.0"));
+
+      page.setSystemStatusActive(false);
+      expect(harness.calls[0]!.signal?.aborted).toBe(false);
+      answers[0]!();
+      await vi.waitFor(() => expect(preferences.locale).toBe("en-US"));
+      expect(harness.count("/api/system/status")).toBe(2);
+    });
   });
 });

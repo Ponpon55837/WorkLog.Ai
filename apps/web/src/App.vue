@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { useRouter } from "vue-router";
 import AppShell from "./components/layout/AppShell.vue";
 import UiButton from "./components/ui/UiButton.vue";
 import UiFlash from "./components/ui/UiFlash.vue";
@@ -22,7 +21,6 @@ import { locale, t } from "./i18n";
 
 const AppOverlays = defineAsyncComponent(() => import("./components/layout/AppOverlays.vue"));
 
-const router = useRouter();
 const projectsStore = useProjectsStore();
 const { dashboard, trackedProjects } = storeToRefs(projectsStore);
 const { loadDashboard, loadProjects } = projectsStore;
@@ -91,9 +89,7 @@ watch(appHealthError, (message) => {
 
 onMounted(() => {
   void loadRootData();
-  void router.isReady().then(() => {
-    if (router.currentRoute.value.name !== "system-status") desktopLanguageStore.loadStatus();
-  });
+  desktopLanguageStore.loadStatus();
   if (typeof requestIdleCallback === "function") requestIdleCallback(() => (overlaysReady.value = true));
   else setTimeout(() => (overlaysReady.value = true), 0);
 });

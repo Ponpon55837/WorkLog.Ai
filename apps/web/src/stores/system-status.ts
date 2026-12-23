@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { SystemStatus } from "@work-intelligence/core";
 import type { BrowserPreferences } from "@work-intelligence/schema/port-handoff";
 import { useApi } from "../composables/useApi";
 import { useToast } from "../composables/useToast";
+import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { readBrowserPreferences } from "../utils/port-handoff";
 import { databaseInspectionStatus } from "../utils/status";

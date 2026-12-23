@@ -1,8 +1,8 @@
-import { useQuery } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { TimelineResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { buildSessionDayInsights, type SessionDayRange } from "../utils/session-day-insights";
 import { queryKeys } from "./query-keys";
 

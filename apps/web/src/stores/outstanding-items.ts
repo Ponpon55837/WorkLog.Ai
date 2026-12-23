@@ -1,5 +1,5 @@
 import { computed, ref, watch } from "vue";
-import { useQuery, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import {
   MAX_OUTSTANDING_ITEM_BATCH_SIZE,
@@ -12,6 +12,7 @@ import {
 } from "@work-intelligence/core";
 import { ApiError } from "../api/client";
 import { useApi } from "../composables/useApi";
+import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { queryKeys } from "./query-keys";
