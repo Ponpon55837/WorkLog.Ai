@@ -4,6 +4,7 @@ import { BookOpen, CornerDownLeft, Languages, ListChecks, Monitor, Moon, Search,
 import { storeToRefs } from "pinia";
 import { navItems, navTarget } from "../layout/navigation";
 import type { IconComponent } from "../ui/types";
+import { useBackdropClose } from "../../composables/useBackdropClose";
 import { useFocusTrap } from "../../composables/useFocusTrap";
 import { router } from "../../router";
 import { useCommandPaletteStore } from "../../stores/command-palette";
@@ -22,6 +23,7 @@ const paletteStore = useCommandPaletteStore();
 const { sessions, knowledge } = storeToRefs(paletteStore);
 const { locale, resolvedTheme, theme } = storeToRefs(usePreferencesStore());
 const { changeLocale } = useDesktopLanguageStore();
+const backdropListeners = useBackdropClose(close);
 
 const query = ref("");
 const active = ref(0);
@@ -146,7 +148,7 @@ watch(
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="palette__backdrop" @click.self="close">
+    <div v-if="open" class="palette__backdrop" v-on="backdropListeners">
       <div ref="dialog" class="palette" role="dialog" aria-modal="true" :aria-label="t('common.searchOrJumpToA')">
         <label class="palette__search">
           <Search :size="16" :stroke-width="1.75" aria-hidden="true" />

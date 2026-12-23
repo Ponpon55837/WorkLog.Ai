@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, toRef } from "vue";
 import { X } from "lucide-vue-next";
+import { useBackdropClose } from "../../composables/useBackdropClose";
 import { useFocusTrap } from "../../composables/useFocusTrap";
 import { t } from "../../i18n";
 
@@ -17,6 +18,8 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ close: [] }>();
+
+const backdropListeners = useBackdropClose(requestClose);
 
 const dialog = ref<HTMLElement | null>(null);
 
@@ -35,7 +38,7 @@ function requestClose(): void {
       <div
         v-if="open"
         :class="['ui-dialog__backdrop', { 'ui-dialog__backdrop--stacked': stacked }]"
-        @click.self="requestClose"
+        v-on="backdropListeners"
       >
         <section
           ref="dialog"
