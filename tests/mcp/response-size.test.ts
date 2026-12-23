@@ -1683,7 +1683,7 @@ describe("synthetic MCP response-size baseline", () => {
     expect(page.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingItemsPage);
   });
 
-  it("cuts an item whose stored metadata exceeds the answer to its least, and moves past it", async () => {
+  it("cuts an item and a frame whose stored metadata exceed the answer, and moves past the item", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-oversized-item-metadata-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = new WorkIntelligenceStore(":memory:");
@@ -1724,9 +1724,8 @@ describe("synthetic MCP response-size baseline", () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     cleanups.push(() => client.close());
 
-    // A page always holds its first item (otherwise the cursor could not move). Here the frame alone is wider than the
-    // answer (a project name no write accepts), so no room is left: the item is cut to its least and says so, never
-    // dropped.
+    // A page always holds its first item (otherwise the cursor could not move). Here the frame alone would be wider than
+    // the answer (a project name no write accepts): it is cut to its half, the item to the other, and both say so.
     const ids: string[] = [];
     let cursor: string | undefined;
     for (let call = 0; call < 10; call += 1) {
@@ -1735,13 +1734,18 @@ describe("synthetic MCP response-size baseline", () => {
         ...(cursor ? { cursor } : {}),
       });
       const payload = page.value as {
-        project: { name: string };
-        items: Array<Record<string, unknown> & { id: string; sourceSessionTitle: string }>;
+        project: { id: string; name: string };
+        items: Array<Record<string, unknown> & { id: string; sourceSessionTitle: string; text: string }>;
         completeness?: { state: string; nextCursor?: string };
       };
-      expect(payload.project.name).toBe(oversizedMetadata);
+      expect(JSON.stringify(payload).length).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
+      expect(payload).toMatchObject({ project: { id: project.id }, textTruncated: true });
       expect(payload.items).toHaveLength(1);
-      expect(payload.items[0]).toMatchObject({ sourceSessionTitle: "", text: "", textTruncated: true });
+      expect(payload.items[0]).toMatchObject({ text: fullText, textTruncated: true });
+      for (const shown of [payload.project.name, payload.items[0]!.sourceSessionTitle]) {
+        expect(shown.length).toBeGreaterThan(1_000);
+        expect(shown.endsWith("…") && oversizedMetadata.startsWith(shown.slice(0, -1))).toBe(true);
+      }
       expect(
         Object.keys(payload.items[0]!).filter((key) => key.endsWith("Truncated") && key !== "textTruncated"),
       ).toEqual([]);

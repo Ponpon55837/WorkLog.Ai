@@ -57,7 +57,13 @@ async function imported(change: (tables: Tables) => void): Promise<Client> {
       verification: { status: "not_run", summary: "Synthetic." },
       git: { branch: "main" },
       changedFiles: [],
-      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [`Next ${index}`] },
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: index === 0 ? [{ text: "Use synthetic data.", origin: "agent_autonomous" }] : [],
+        verification: [],
+        nextSteps: [`Next ${index}`],
+      },
       completedAt: hours(index),
     });
     const recorded = store.recordKnowledge({
@@ -73,6 +79,7 @@ async function imported(change: (tables: Tables) => void): Promise<Client> {
   store.requestOutstandingCleanup({ projectRoot });
   store.requestMetadataBackfill({ projectRoot });
   store.requestReportSynthesis({ period: "day", date: "2026-01-01", projectRoot });
+  if (store.requestAgentReview({ projectRoot }).outcome !== "agent_review_request") throw new Error("review");
   const bundle = store.exportProjectData({ type: "project", projectId: world.projectId });
   change(bundle.tables as unknown as Tables);
 
@@ -90,13 +97,19 @@ async function imported(change: (tables: Tables) => void): Promise<Client> {
   return client;
 }
 
-/** Every row of a list, each page held to B. */
-async function walk(client: Client, operation: string, args: Json = {}): Promise<Json[]> {
+/** Every row of a list, each page held to B and given to `seen`. */
+async function walk(
+  client: Client,
+  operation: string,
+  args: Json = {},
+  seen: (page: Json) => void = () => undefined,
+  tool = "work_read",
+): Promise<Json[]> {
   const rows: Json[] = [];
   let cursor: string | undefined;
   do {
     const response = await client.callTool({
-      name: "work_read",
+      name: tool,
       arguments: { operation, arguments: { ...args, ...(cursor && { cursor }) } },
     });
     const { text } = (response.content as Array<{ text: string }>)[0]!;
@@ -105,6 +118,7 @@ async function walk(client: Client, operation: string, args: Json = {}): Promise
     const page = JSON.parse(text) as Json;
     expect(page.items, text.slice(0, 300)).toBeInstanceOf(Array);
     rows.push(...(page.items as Json[]));
+    seen(page);
     cursor = (page.completeness as { nextCursor?: string } | undefined)?.nextCursor;
   } while (cursor);
   return rows;
@@ -201,6 +215,164 @@ describe("an imported text wider than an answer is cut and marked", () => {
       expect(rows).toHaveLength(count);
       expect(JSON.stringify(rows)).not.toMatch(/Truncated|…/);
     }
+  });
+});
+
+/** A page without its rows. */
+const frameOf = ({ items: _items, sessions: _sessions, existingKnowledge: _titles, ...frame }: Json) => frame;
+
+describe("an imported text wider than an answer in the frame", () => {
+  const projectOf = (tables: Tables) => String(tables.projects![0]!.id);
+  const SCOPED = {
+    sessions: "projectId",
+    items: "projectRoot",
+    full: "projectId",
+    compact: "projectId",
+    preview: "projectRoot",
+    cleanup: "projectId",
+  } as const;
+
+  // A folder of 30,000 characters cannot exist, so a read by root reaches the project by its real one.
+  it.each(
+    Object.entries(SCOPED).flatMap(([list, by]) =>
+      (["name", "root_path"] as const)
+        .filter((column) => column === "name" || by === "projectId")
+        .map((column) => ({ list: list as keyof typeof SCOPED, by, column })),
+    ),
+  )("$list scoped by $by lists every row beside a project with a wide $column", async ({ list, by, column }) => {
+    let scope = "";
+    const client = await imported((tables) => {
+      const project = tables.projects![0]!;
+      scope = by === "projectId" ? projectOf(tables) : String(project.root_path);
+      project[column] = column === "name" ? WIDE : `${String(project.root_path)}/${WIDE}`;
+    });
+    const [operation, args, count] = LISTS[list];
+    const names = column === "name" || list === "full" || list === "compact";
+    const rows = await walk(client, operation, { ...args, [by]: scope, limit: 1 }, (page) => {
+      const frame = frameOf(page);
+      expect((frame.project as Json).id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(frame.textTruncated).toBe(names ? true : undefined);
+    });
+    expect(rows).toHaveLength(count);
+    expect(new Set(rows.map((row) => row.id ?? row.sessionId)).size).toBe(count);
+    // The frame takes no more than half: ordinary rows are whole beside it. A preview's row names the project itself.
+    const own = rows.map(({ projectName, textTruncated, ...row }) =>
+      list === "preview" ? row : { ...row, projectName, textTruncated },
+    );
+    expect(JSON.stringify(own)).not.toMatch(/Truncated|…/);
+  });
+
+  it.each(["full", "compact"])("fills a %s page beside it, and rows as wide as an answer still fit", async (view) => {
+    let projectId = "";
+    const client = await imported((tables) => {
+      projectId = projectOf(tables);
+      tables.projects![0]!.name = WIDE;
+      for (const row of tables.knowledge!) row.title = WIDE;
+    });
+    const pages: Json[] = [];
+    const rows = await walk(client, "work_search_knowledge", { view, projectId }, (page) => pages.push(page));
+    expect(rows).toHaveLength(SESSIONS);
+    for (const page of pages) {
+      expect(page.textTruncated).toBe(true);
+      // Nearly half of the answer is the row's.
+      expect(JSON.stringify(page.items).length).toBeGreaterThan(AGENT_ANSWER_CHARACTERS / 2 - 300);
+    }
+  });
+
+  it.each([{}, { view: "compact" }])("cuts relaxedMatches with wide titles: %o", async (view) => {
+    for (const scoped of [true, false]) {
+      let projectId = "";
+      const client = await imported((tables) => {
+        projectId = projectOf(tables);
+        for (const row of tables.knowledge!) row.title = WIDE;
+      });
+      const pages: Json[] = [];
+      const args = { q: "Synthetic absentword", ...view, ...(scoped && { projectId }) };
+      await walk(client, "work_search_knowledge", args, (page) => pages.push(page));
+      expect(pages).toHaveLength(1);
+      expect(pages[0]).toMatchObject({ match: "relaxed", items: [], textTruncated: true });
+      const matches = pages[0]!.relaxedMatches as Json[];
+      expect(matches).toHaveLength(SESSIONS);
+      for (const match of matches) {
+        expect(match.id).toMatch(/^[0-9a-f-]{36}$/);
+        expect(match).toMatchObject({ status: "active", matchedTerms: ["synthetic"], excerpt: "Synthetic." });
+        expect(String(match.title).endsWith("…")).toBe(true);
+      }
+    }
+  });
+
+  it("cuts the request of a backfill context and lists every Session", async () => {
+    let requestId = "";
+    const client = await imported((tables) => {
+      const request = tables.metadata_backfill_requests![0]!;
+      requestId = String(request.id);
+      request.idempotency_key = `${String(request.idempotency_key)}${WIDE}`;
+      request.failure_reason = WIDE;
+      tables.projects![0]!.name = WIDE;
+      for (const row of tables.sessions!) row.title = WIDE;
+    });
+    const pages: Json[] = [];
+    const rows = await walk(
+      client,
+      "work_get_metadata_backfill_context",
+      { requestId },
+      (page) => pages.push(page),
+      "work_write_idempotent",
+    );
+    expect(new Set(rows.map((row) => row.sessionId)).size).toBe(SESSIONS);
+    for (const page of pages) {
+      expect(page).toMatchObject({ textTruncated: true, server: { restartRequired: expect.any(Boolean) } });
+      expect((page.request as Json).id).toBe(requestId);
+    }
+  });
+
+  it("cuts the request of a cleanup context and keeps its items whole", async () => {
+    let projectRoot = "";
+    const client = await imported((tables) => {
+      projectRoot = String(tables.projects![0]!.root_path);
+      wideId("outstanding_cleanup_requests")(tables);
+    });
+    const pages: Json[] = [];
+    const rows = await walk(client, "work_get_outstanding_cleanup_context", { projectRoot }, (page) =>
+      pages.push(page),
+    );
+    expect(rows).toHaveLength(SESSIONS);
+    expect(JSON.stringify(rows)).not.toMatch(/Truncated":true|…/);
+    for (const page of pages) expect(page).toMatchObject({ truncated: true, textTruncated: true });
+  });
+
+  it("keeps the titles, the rows and a wide frame of a review context within one answer", async () => {
+    let requestId = "";
+    const client = await imported((tables) => {
+      const [knowledge] = tables.knowledge!;
+      tables.projects![0]!.name = WIDE;
+      // More titles than half an answer holds.
+      tables.knowledge!.push(
+        ...times(200, (index) => ({
+          ...knowledge!,
+          id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+          idempotency_key: `title-${index}`,
+          title: `${index} ${"t".repeat(150)}`,
+        })),
+      );
+      const [request] = tables.agent_review_requests!;
+      requestId = String(request!.id);
+    });
+    const pages: Json[] = [];
+    const rows = await walk(
+      client,
+      "work_get_agent_review_context",
+      { requestId },
+      (page) => pages.push(page),
+      "work_write_idempotent",
+    );
+    expect(rows).toHaveLength(1);
+    expect(pages[0]).toMatchObject({ truncated: true, textTruncated: true });
+    expect((pages[0]!.request as Json).id).toBe(requestId);
+    const titles = JSON.stringify(pages[0]!.existingKnowledge).length;
+    expect(titles).toBeGreaterThan(8_000);
+    expect(titles).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS / 2);
+    expect(JSON.stringify(pages[0]!.existingKnowledge)).not.toContain("…");
   });
 });
 
