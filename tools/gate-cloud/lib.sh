@@ -10,6 +10,13 @@ parent_or_empty() { git rev-parse -q --verify "$1^" 2>/dev/null || git hash-obje
 gate_key() { local c=$1 t p; t=$(git rev-parse "$c^{tree}") || return 1; p=$(git rev-parse "$c^^{tree}" 2>/dev/null || echo none); echo "$t:$p"; }
 # ledger_pass <key> [mode-regex]: prints the newest passing record for the key (mode filter optional).
 ledger_pass() { [ -f "$LEDGER" ] || return 1; jq -c --arg k "$1" --arg m "${2:-.}" 'select(.key==$k and .pass==true and (.mode|test($m)))' "$LEDGER" | tail -1 | grep . ; }
+# machine_ready (in the worktree): what a gate needs of the machine; prints every fault, fails on any.
+machine_ready() { local bad=0 g; g=$(df -BG --output=avail /tmp | tail -1 | tr -dc 0-9)
+  [ "$g" -ge 15 ] || { echo "only ${g}G free, a head-full needs 15G"; bad=1; }
+  [ ! -e .work-intelligence-build-in-progress ] || { echo "a build marker is left: $(cat .work-intelligence-build-in-progress)"; bad=1; }
+  [ -x apps/desktop/node_modules/electron/dist/electron ] || { echo "the Electron binary is missing"; bad=1; }
+  [ -z "$(git ls-files --others --exclude-standard)" ] || { echo "untracked files:"; git ls-files --others --exclude-standard | head; bad=1; }
+  return $bad; }
 # Files that a commit may change while still allowing impact mode. Anything else (web, desktop, build config,
 # package.json, lockfile, other packages, tests run by other vitest configs) falls back to the full gate. Shared
 # tests/helpers and tests/fixtures do too: 57 file-reading tests of other configs (core, web, ...) may read them.
