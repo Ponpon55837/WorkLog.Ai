@@ -3555,7 +3555,7 @@ export class ProjectDataTransferService {
         this.db,
         written("report_summaries").map((entry) => String(entry.row.id)),
       );
-      revertConfirmations(this.db, plan.reversedConfirmations, nowIso());
+      revertConfirmations(this.db, plan.reversedConfirmations);
       // After every planned row is in place and before nothing else moves a receipt revision.
       const transferred = plan.pages.imports.settle(plan.pages.transfers);
       // The bundle's hashes over the times it spelled another way stay current, as migration 57 keeps a file's (MF-B),
@@ -3567,7 +3567,7 @@ export class ProjectDataTransferService {
           written(table).flatMap((entry) => (created.has(String(entry.row.project_id)) ? [String(entry.row.id)] : [])),
         spelledAsBundled(plan),
       );
-      archiveKnowledge(this.db, plan.supersededKnowledge, nowIso());
+      archiveKnowledge(this.db, plan.supersededKnowledge);
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();
       // Counts only: the audit never stores paths or row contents.

@@ -47,6 +47,14 @@ export function versionRank(table: ProjectDataTable, row: ProjectDataRow): numbe
   return latest;
 }
 
+/**
+ * `rank(row) + 1 ms`: the time of a write no person or Agent asked for. It is a function of the row, so the write gives
+ * the same row on every machine and stays below any later edit of the text it was made on.
+ */
+export function rankSuccessor(table: ProjectDataTable, row: ProjectDataRow): string {
+  return new Date(versionRank(table, row)! + 1).toISOString();
+}
+
 /** `rank(row)` as SQL, read from the row as it was; '' when none of its time columns is set. */
 export function rankSql(table: ProjectDataTable): string {
   const fields = VERSION_TIME_FIELDS[table];
