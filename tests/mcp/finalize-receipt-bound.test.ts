@@ -629,7 +629,7 @@ describe("the real MCP exit", () => {
   });
 
   it("refusals and a skip say what they are in both forms and stay within the limit", async () => {
-    const { finalize, request, root } = await connect();
+    const { store, finalize, request, root } = await connect();
     await finalize("first", request({ summary: `${"Fictional. ".repeat(1800)}end` }));
     const conflict = await finalize(
       "same key, other content (stored summary about 20,000 characters)",
@@ -641,6 +641,20 @@ describe("the real MCP exit", () => {
       suggestedTool: "work_update_session_summary",
     });
     expect(conflict.structured).not.toHaveProperty("executionStatus");
+
+    (store as unknown as { db: DatabaseSync }).db.exec("UPDATE sessions SET request_fingerprint = NULL");
+    const unconfirmed = await finalize(
+      "same key, a record that keeps no request",
+      request({ summary: "Another fictional summary." }),
+    );
+    const sessionId = store.listSessions({})[0]!.id;
+    expect(unconfirmed.text).toMatchObject({
+      outcome: "idempotency_conflict",
+      cause: "unconfirmed",
+      sessionId,
+      suggestedTool: "work_update_session_summary",
+    });
+    expect(unconfirmed.structured).not.toHaveProperty("executionStatus");
 
     const rejected = await finalize(
       "superseded ids without next steps (400 ids)",
