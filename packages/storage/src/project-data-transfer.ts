@@ -2926,11 +2926,14 @@ function makePlan(
         : orderOpenRequests(table, selectedBundle.tables[table], existingRowsById[table]);
     for (const sourceRow of sourceRows) {
       const placement = table === "outstanding_items" ? itemSets.place.get(String(sourceRow.id)) : undefined;
-      const row = placement ? placedRow(hydrateRow(sourceRow), placement) : { ...sourceRow };
+      const theirLeft = placement ? itemSets.leftInFile.get(String(sourceRow.id)) : undefined;
+      const row = placement
+        ? placedRow(hydrateRow(sourceRow), theirLeft ? { ...placement, retiredAt: theirLeft } : placement)
+        : { ...sourceRow };
       const dependencyError = issueOf(table, row);
       const id = String(row.id);
       const stored = existingRowsById[table].get(id);
-      // Both sides of an item take the placement, so only what the two rows otherwise say is compared.
+      // Both sides of an item take its place; each copy that left keeps the time it left (`settleShared`).
       const current = stored && placement ? placedRow(stored, placement) : stored;
       // A Session the import cannot write keeps its items as they are.
       if (table === "outstanding_items" && itemSets.unplanned.has(String(row.source_session_id))) {
@@ -2989,8 +2992,11 @@ function makePlan(
           const [from, to] = overruled ? [row, read] : [read, row];
           to.status = from.status ?? null;
           to.updated_at = from.updated_at ?? null;
+          to.retired_at = from.retired_at ?? null;
         }
-        const changed = moved || overruled === true;
+        // Two copies of one write can record different leaving times: the local one then changes with nothing taken.
+        const restamped = typeof read.retired_at === "string" && typeof stored?.retired_at === "string";
+        const changed = moved || overruled === true || (restamped && stored.retired_at !== read.retired_at);
         planExistingRow(
           db,
           table,

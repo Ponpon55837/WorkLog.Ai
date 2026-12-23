@@ -9,7 +9,7 @@ import {
   membership,
   missingItemEventId,
   missingItemId,
-  wellFormed,
+  rankListed,
   type MemberRow,
   type Placement,
 } from "./outstanding-item-membership.js";
@@ -39,6 +39,8 @@ export interface ItemSetPlan {
    * lost, so the row takes the status of the other copy. True when that other copy is the file's.
    */
   overruled: Map<string, boolean>;
+  /** Items both sides hold that leave the list, where the two copies differ: when the file's copy left. */
+  leftInFile: Map<string, string>;
   /** Local Sessions whose list places rows of a file that does not carry them: the preview holds to their version. */
   unfiled: Set<string>;
 }
@@ -75,6 +77,7 @@ export function emptyItemSets(): ItemSetPlan {
     writes: 0,
     retired: 0,
     overruled: new Map(),
+    leftInFile: new Map(),
     unfiled: new Set(),
   };
 }
@@ -137,13 +140,14 @@ function projectedRows(rows: readonly ProjectDataRow[], list: { before: string[]
   return full;
 }
 
-/** The rows of one Session from both sides, one per ID: the winning side's copy where it has one. */
-function mergedRows(local: readonly LocalItem[], file: readonly ProjectDataRow[], fileWins: boolean): SideItem[] {
-  const merged = new Map<string, SideItem>();
-  const fromFile = file.map((row): SideItem => ({
+/**
+ * The file's rows of one Session. A row from before rows recorded leaving takes what an upgrade of the file's own
+ * database would write: it left at its `updated_at` when the file's list, where it carries one, gives it no place.
+ */
+function fileSide(file: readonly ProjectDataRow[], list: string[] | undefined, fileWins: boolean): SideItem[] {
+  const rows = file.map((row): SideItem => ({
     id: String(row.id),
     position: Number(row.position),
-    // A file from before rows recorded leaving their list says nothing about it.
     retiredAt: typeof row.retired_at === "string" ? row.retired_at : null,
     text: String(row.text),
     status: row.status as OutstandingItemStatus,
@@ -152,11 +156,50 @@ function mergedRows(local: readonly LocalItem[], file: readonly ProjectDataRow[]
     winner: fileWins,
     recorded: Object.hasOwn(row, "retired_at"),
   }));
+  if (!list) return rows;
+  const unrecorded = rows.filter((row) => !row.recorded);
+  const { place } = membership(list, unrecorded, rankListed, { retireAt: (row) => row.updatedAt });
+  return rows.map((row) => (row.recorded ? row : { ...row, retiredAt: place.get(row.id)!.retiredAt }));
+}
+
+/** The rows of one Session from both sides, one per ID: the winning side's copy where it has one. */
+function mergedRows(local: readonly LocalItem[], fromFile: readonly SideItem[], fileWins: boolean): SideItem[] {
+  const merged = new Map<string, SideItem>();
   const fromHere = local.map((row): SideItem => ({ ...row, winner: !fileWins, recorded: true }));
   for (const row of fileWins ? [...fromFile, ...fromHere] : [...fromHere, ...fromFile]) {
     if (!merged.has(row.id)) merged.set(row.id, row);
   }
   return [...merged.values()];
+}
+
+/**
+ * The items both sides hold. When a copy left its list is part of that copy, as its status and `updated_at` are: the
+ * membership rules only say whether the item is listed. Two copies of one write are one copy, closed by leaving when
+ * either says so. Where the Session is `decided`, a losing copy closed by leaving has no say.
+ */
+function settleShared(
+  plan: ItemSetPlan,
+  place: Map<string, Placement>,
+  local: readonly LocalItem[],
+  file: readonly SideItem[],
+  fileWins: boolean,
+  decided: boolean,
+): void {
+  const here = new Map(local.map((row) => [row.id, row]));
+  for (const theirs of file) {
+    const mine = here.get(theirs.id);
+    if (!mine) continue;
+    const same = mine.status === theirs.status && mine.updatedAt === theirs.updatedAt;
+    if (decided && !same && closedByLeaving(fileWins ? mine : theirs)) plan.overruled.set(mine.id, fileWins);
+    const placement = place.get(mine.id)!;
+    if (placement.retiredAt === null) continue;
+    if (!same) {
+      place.set(mine.id, { ...placement, retiredAt: mine.retiredAt ?? mine.createdAt });
+      plan.leftInFile.set(mine.id, theirs.retiredAt ?? theirs.createdAt);
+    } else if (closedByLeaving(mine) || closedByLeaving(theirs)) {
+      place.set(mine.id, { ...placement, retiredAt: mine.updatedAt });
+    }
+  }
 }
 
 function createdItem(session: ProjectDataRow, id: string, position: number, text: string) {
@@ -186,35 +229,6 @@ function createdItem(session: ProjectDataRow, id: string, position: number, text
       created_at: updatedAt,
     } as ProjectDataRow,
   };
-}
-
-/**
- * The rows both sides hold whose losing copy was closed by leaving its list. A row of a file from before rows recorded
- * leaving reads as closed that way when it is not needed and the file's own list does not hold its words.
- */
-function overruledCopies(
-  local: readonly LocalItem[],
-  file: readonly ProjectDataRow[],
-  fileItems: readonly string[],
-  fileWins: boolean,
-): Array<[string, boolean]> {
-  const here = new Map(local.map((row) => [row.id, row]));
-  return file.flatMap((raw): Array<[string, boolean]> => {
-    const row = hydrateRow(raw);
-    const id = String(row.id);
-    const mine = here.get(id);
-    if (!mine) return [];
-    const updatedAt = String(row.updated_at);
-    const left = !Object.hasOwn(row, "retired_at") && !fileItems.includes(wellFormed(String(row.text)));
-    const theirs = {
-      status: String(row.status),
-      retiredAt: left ? updatedAt : typeof row.retired_at === "string" ? row.retired_at : null,
-      updatedAt,
-    };
-    // One copy on both sides has no loser, so the import neither writes nor keeps anything.
-    if (mine.status === theirs.status && mine.updatedAt === theirs.updatedAt) return [];
-    return closedByLeaving(fileWins ? mine : theirs) ? [[id, fileWins]] : [];
-  });
 }
 
 /**
@@ -292,22 +306,14 @@ export function planItemSets(
     const fileItems = fileSession ? summaryItems(hydrateRow(fileSession)) : [];
     const list = lists.get(sessionId) ?? { before: fileItems, after: fileItems };
     const target = source ? fileItems : summaryItems(localSessions.get(sessionId));
-    const { place, create } = membership(
-      target,
-      mergedRows(local, projectedRows(file, list), source !== null),
-      rankImported,
-      {
-        proven: (row) => row.winner && row.recorded,
-        // A time of the row's own, so both machines record the same one; a file without the column keeps the old one.
-        retireAt: (row) => (row.recorded ? row.createdAt : row.updatedAt),
-        zip: zipImported,
-      },
-    );
-    if (decided.has(sessionId)) {
-      for (const [id, fileWins] of overruledCopies(local, file, fileItems, source !== null)) {
-        plan.overruled.set(id, fileWins);
-      }
-    }
+    const theirs = fileSide(projectedRows(file, list), fileSession && fileItems, source !== null);
+    const { place, create } = membership(target, mergedRows(local, theirs, source !== null), rankImported, {
+      proven: (row) => row.winner && row.recorded,
+      // A time of the row's own, so both machines record the same one.
+      retireAt: (row) => row.createdAt,
+      zip: zipImported,
+    });
+    settleShared(plan, place, local, theirs, source !== null, decided.has(sessionId));
     for (const [id, placement] of place) plan.place.set(id, placement);
     plan.local.push(local);
     for (const row of local) {

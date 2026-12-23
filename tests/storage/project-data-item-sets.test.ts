@@ -783,6 +783,137 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
     expect(statusOf(b, sessionId, "Mend")).toBe("not_needed");
   });
 
+  /** The status and both times of each item, the three values a row's standing is read from. */
+  const standing = (on: Machine) =>
+    on.db
+      .prepare("SELECT id, status, updated_at AS updatedAt, retired_at AS retiredAt FROM outstanding_items ORDER BY id")
+      .all();
+  const pending = (on: Machine) => {
+    const listed = on.store.listOutstandingItems({ status: "pending" });
+    if (!("items" in listed)) throw new Error(listed.outcome);
+    return listed.items.map((item) => item.text);
+  };
+
+  /**
+   * Both machines drop the item, the second later than the first, whose list is then written last. The second then
+   * holds what a release from before these rules leaves after importing the first: its Session, beside its own newer
+   * copy of the row.
+   */
+  async function droppedByBoth(count: number) {
+    const { all, sessionId } = machines([X, Y], count);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    rewrite(a, sessionId, [Y]);
+    await tick();
+    rewrite(b, sessionId, [Y, "Paint the shed"]);
+    await tick();
+    rewrite(a, sessionId, [Y, "Water the figs"]);
+    await tick();
+    const own = found(b, sessionId, "Prune");
+    const at = b.db.prepare("SELECT updated_at AS updatedAt FROM outstanding_items WHERE id = ?").get(own.id)!;
+    pull(a, b);
+    b.db
+      .prepare("UPDATE outstanding_items SET status = ?, updated_at = ?, retired_at = ? WHERE id = ?")
+      .run(own.status, String(at.updatedAt), own.retiredAt, own.id);
+    return { all, a, b, sessionId };
+  }
+
+  function upgrade(on: Machine) {
+    undoMigrationsAfter(on.db, 72);
+    on.db.exec("BEGIN IMMEDIATE");
+    applySchemaMigrations(on.db, { timeHashes: null });
+    on.db.exec("COMMIT");
+  }
+
+  it.each([
+    ["one machine then lists it again", false, false],
+    ["a third machine that always listed it writes last", true, false],
+    ["one machine then lists it again, both upgraded from a release without leaving times", false, true],
+  ])("is open again on every machine when both dropped it and %s", async (_name, third, upgraded) => {
+    const { all, a, b, sessionId } = await droppedByBoth(third ? 3 : 2);
+    if (upgraded) for (const on of [a, b]) upgrade(on);
+    pull(b, a);
+    pull(a, b);
+    await tick();
+    if (third) {
+      const c = all[2]!;
+      rewrite(c, sessionId, [X, Y, "Water the figs"]);
+      pull(c, a);
+      pull(c, b);
+    } else {
+      rewrite(a, sessionId, [X, Y, "Water the figs"]);
+    }
+    exchange(all, sessionId);
+    for (const on of all) {
+      expect(pending(on)).toContain(X);
+      expect(standing(on).filter((row) => row.status !== "pending")).toEqual([]);
+    }
+    for (const on of all) expect(standing(on)).toEqual(standing(a));
+  });
+
+  it("keeps all three local values where the newer closed copy is only listed as a conflict", async () => {
+    const { all, sessionId } = machines([X]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    mark(a, sessionId, "not_needed");
+    rewrite(a, sessionId, []);
+    await tick();
+    rewrite(b, sessionId, []);
+    const before = standing(a);
+    const bundle = fileOf(b);
+    const request = requestOf(bundle, a, "merge");
+    importThrough(path, a.store, bundle, request);
+    expect(standing(a)).toEqual(before);
+    expect(importThrough(path, a.store, bundle, request).changed).toBe(false);
+  });
+
+  it("reads one write as closed by leaving on both when one of its two copies records that", async () => {
+    const { all, sessionId } = machines([X]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    rewrite(a, sessionId, []);
+    pull(a, b);
+    b.db.exec("UPDATE outstanding_items SET retired_at = created_at");
+    expect(pull(b, a)).toEqual({ updates: 0, kept: 0, changed: 0 });
+    expect(pull(a, b)).toEqual({ updates: 1, kept: 0, changed: 1 });
+    expect(standing(b)).toEqual(standing(a));
+    expect(b.db.prepare("SELECT retired_at = updated_at AS closed FROM outstanding_items").get()).toEqual({
+      closed: 1,
+    });
+  });
+
+  it("takes all three values of a later chosen status from the machine whose Session lost", async () => {
+    const { all, sessionId } = machines([X]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    rewrite(a, sessionId, []);
+    await tick();
+    rewrite(b, sessionId, []);
+    await tick();
+    rewrite(a, sessionId, [Y]);
+    await tick();
+    mark(b, sessionId, "completed");
+    pull(b, a);
+    pull(a, b);
+    expect(found(a, sessionId, "Prune").status).toBe("completed");
+    expect(standing(b)).toEqual(standing(a));
+  });
+
+  it("counts two items of the same words apart where a file records no leaving", async () => {
+    const [before, after] = ["Prune the pears before frost", "Prune the pears before snow"];
+    const { all, sessionId } = machines([before, after]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    rewrite(a, sessionId, [before, before]);
+    await tick();
+    rewrite(a, sessionId, [before]);
+    await tick();
+    rewrite(b, sessionId, [after]);
+    pull(a, b, true);
+    expect(pending(b)).toEqual([after]);
+    expect(listViolations(b.db)).toEqual([]);
+  });
+
   // Current behaviour, pinned: a completion that a later drop has already covered on one machine is gone from it, so
   // the order of imports decides between the two answers. Each order ends with every machine agreeing.
   it.each([
