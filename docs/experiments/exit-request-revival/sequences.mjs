@@ -9,6 +9,7 @@ import {
   holdsPlace,
   lostResults,
   misconsolidated,
+  miscounted,
   misjoined,
   mixed,
   revived,
@@ -34,6 +35,7 @@ export const PROPERTIES = [
   "two-completed-one-by-key",
   "results-stay",
   "results-united",
+  "count-is-its-results",
   "no-open-one-carried",
   "one-open-per-scope",
   "one-open-after-a-retry",
@@ -131,6 +133,7 @@ export function breachesOf(table, world, steps, only) {
     found("one-open-per-scope", doubledScopes(table, judged));
     found("one-open-after-a-retry", doublingRetries(table, judged));
     found("published-is-completed", unpublished(table, after, has));
+    found("count-is-its-results", miscounted(table, after, has));
     return { answer, before, after };
   };
   const bring = (index, way) => {
@@ -140,7 +143,7 @@ export function breachesOf(table, world, steps, only) {
     if (!answer) return false;
     const { file, results, planned, sameDigest, again } = answer;
     found("no-open-one-carried", carried(table, before, after));
-    found("two-completed-one-by-key", misjoined(before, after, file, way.strategy));
+    found("two-completed-one-by-key", misjoined(table, before, after, file, way.strategy));
     found("results-united", ununited(table, after, world.results(way.to), results));
     found("closed-content-kept", mixed(table, before, after, file));
     found("reopening-kept", undoneReopenings(table, before, after, file));

@@ -124,6 +124,7 @@ ref'           = 可用(row.ref) ? row.ref : 同一個裁決(本機, row) ? 本�
 新案例與新性質帶來的：
 
 - `two-completed-one-by-key` 在報告是紅的：摘要讓本機的請求也完成後，兩份完成同秩但內容不同，今天沒有最後的次序。和 `settles-closed` 同一個原因。
+- `two-completed-one-by-key` 不比候選請求的 `candidate_count`：它是候選列的數量，兩台的候選取聯集後就跟著變。另查 `count-is-its-results`：完成的請求記的數量等於它的候選列數。
 - `one-open-after-a-retry` 在候選是紅的：匯入放進第二筆。和 `one-open-per-scope` 同一個原因。
 - 一台完成、另一台稍後取消或失敗：審查、候選、清理在 `newer-wins` 變紅；報告在 `merge` 時預覽少算一筆更新。
 - 本機沒有的進行中請求：四張表都會被新增。

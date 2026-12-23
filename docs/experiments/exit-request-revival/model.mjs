@@ -21,6 +21,8 @@ export const RULES = {
   plansPublished: true,
   /** A new result completes its request, under either strategy. */
   publishes: (table) => table.publishes === true,
+  /** The number a completed request holds is counted again after the results are united. */
+  recounts: true,
 };
 
 export class Machine {
@@ -97,9 +99,10 @@ export class Machine {
     this.read(id, now);
     const row = this.#rows.get(id);
     if (!row || !holdsPlace(this.#table, row)) return;
-    this.#set(row, { status: "completed", completedAt: iso(now), reason: null, content: `result of ${iso(now)}` });
     const result = `result-${id}-${iso(now)}`;
     this.#results.set(result, { id: result, requestId: id, at: iso(now) });
+    const content = this.#table.counts ? this.#timesOf(id).length : `result of ${iso(now)}`;
+    this.#set(row, { status: "completed", completedAt: iso(now), reason: null, content });
   }
 
   #closedAt(row, now) {
@@ -132,13 +135,25 @@ export class Machine {
     this.#rows.set(row.id, { ...row });
   }
 
+  #timesOf(id) {
+    return this.results().flatMap((result) => (result.requestId === id ? [result.at] : []));
+  }
+
   /** The request as its results prove it: completed at the last of them, and with their number where it holds one. */
   #publish(id) {
     const row = this.#rows.get(id);
+    const times = this.#timesOf(id);
+    const content = this.#table.counts ? times.length : row.content;
     if (row.status === "completed") return;
-    const times = this.results().flatMap((result) => (result.requestId === id ? [result.at] : []));
-    const content = this.#table.counts ? `${times.length} results` : row.content;
     this.#set(row, { status: "completed", completedAt: earlier(times.sort().at(-1)), reason: null, content });
+  }
+
+  /** The number a completed request holds follows from its results, whichever copy of the row was kept. */
+  #recount() {
+    if (!this.#table.counts) return;
+    for (const row of this.rows()) {
+      if (row.status === "completed") this.#set(row, { content: this.#timesOf(row.id).length });
+    }
   }
 
   /** Brings a file in; answers what the preview would have counted. */
@@ -159,6 +174,7 @@ export class Machine {
     const added = file.results.filter(({ id, requestId }) => !this.#results.has(id) && this.#rows.has(requestId));
     for (const result of added) this.#results.set(result.id, { ...result });
     if (rules.publishes(table, { strategy })) for (const { requestId } of added) this.#publish(requestId);
+    if (rules.recounts) this.#recount();
     return rules.plansPublished ? count(before, this.rows()) : planned;
   }
 }
