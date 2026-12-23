@@ -95,6 +95,51 @@ describe("a page's frame counts the server status its dispatcher appends", () =>
   );
 });
 
+it("work_get_agent_review_context stays within B at every width of the server status", async () => {
+  const opened = await openWorld("Synthetic");
+  let message = "";
+  const client = await connect(opened.store, () => ({ ...STATUSES.update!, message }));
+  cleanups.push(
+    () => opened.close(),
+    () => client.close(),
+  );
+  for (const session of times(12, (value) => value)) {
+    opened.seedSession(`review-${session}`, {
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: times(20, (index) => ({ text: `${session}-${index} ${plain(120)}`, origin: "agent_autonomous" })),
+        verification: [],
+        nextSteps: [],
+      },
+    });
+  }
+  const created = opened.store.requestAgentReview({ projectRoot: opened.root });
+  if (created.outcome !== "agent_review_request") throw new Error(created.outcome);
+  const rows: number[] = [];
+  for (const width of times(60, (index) => index * 12)) {
+    message = plain(width);
+    const { json, size } = await call(client, "work_write_idempotent", "work_get_agent_review_context", {
+      requestId: created.request.id,
+    });
+    expect(size).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
+    rows.push((json.items as unknown[]).length);
+  }
+  // The rows make room for the status: the widest one leaves fewer of them.
+  expect(rows.at(-1)).toBeLessThan(rows[0]!);
+  // A status within the reserve moves no page boundary: every page is the one read without a budget.
+  message = "";
+  let cursor: string | undefined;
+  do {
+    const query = { requestId: created.request.id, ...(cursor && { cursor }) };
+    const { json } = await call(client, "work_write_idempotent", "work_get_agent_review_context", query);
+    const unbudgeted = opened.store.getAgentReviewContext(query);
+    if (unbudgeted.outcome !== "agent_review_context") throw new Error(unbudgeted.outcome);
+    expect((json.items as unknown[]).length).toBe(unbudgeted.items.length);
+    cursor = (json.completeness as { nextCursor?: string } | undefined)?.nextCursor;
+  } while (cursor);
+});
+
 describe("a refusal of an unregistered folder", () => {
   const matching = (name: string, rootPath: string) => times(5, () => ({ name, rootPath, status: "tracked" as const }));
 

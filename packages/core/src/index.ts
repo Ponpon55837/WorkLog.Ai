@@ -3921,7 +3921,10 @@ export interface AgentReviewContextQuery {
   projectRoot?: string;
   cursor?: string;
   /** What the caller adds to the answer (F) and how it weighs an item; without it, the answer as this read returns it. */
-  budget?: AnswerBudget<AgentReviewContextItem, AgentReviewContext>;
+  budget?: AnswerBudget<AgentReviewContextItem, AgentReviewContext> & {
+    /** An item in at most `room` characters, for one that does not fit a page beside its Session's excerpt (`fitRow`). */
+    fit?(item: AgentReviewContextItem, room: number): AgentReviewContextItem;
+  };
 }
 
 export interface AgentReviewKnowledgeDraft {
@@ -4013,6 +4016,11 @@ export interface AgentReviewContextItem {
   laterSessions?: AgentReviewLaterSession[];
   laterSessionsOmitted?: number;
   overlaps: KnowledgeCandidateOverlap[];
+  /** The whole length of a list this answer shows a part of; absent when the list is whole. */
+  tagsCount?: number;
+  appliesToCount?: number;
+  overlapsCount?: number;
+  referencesCount?: number;
 }
 
 export interface AgentReviewContext {
