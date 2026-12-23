@@ -360,6 +360,12 @@ function finishKeyed(
   next: number,
   bareJsonToken: boolean,
 ): { range?: SecretRange; next: number } {
+  // A value of a fixed length over a fixed character set ends where the set ends, whatever follows it.
+  if (rule.exactLength !== undefined) {
+    let run = start;
+    while (run < end && run - start <= rule.exactLength && BASE64_SECRET.test(text[run]!)) run += 1;
+    if (run - start === rule.exactLength) end = run;
+  }
   if (end > start && isAcceptedKeyedValue(text.slice(start, end), rule, quoted, bareJsonToken)) {
     return { range: { start, end }, next };
   }
@@ -481,7 +487,7 @@ const DETECTORS: readonly Detector[] = [
   },
   {
     kind: "aws_secret_key",
-    pattern: /((?<![A-Za-z0-9])aws_secret_access_key["']?\s*[:=]\s*["']?)([A-Za-z0-9/+=]{40})(?=["'\s,;}]|$)/gi,
+    pattern: /((?<![A-Za-z0-9])aws_secret_access_key["']?\s*[:=]\s*["']?)([A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])/gi,
     masksGroup: true,
     literal: /aws_secret_access_key/i,
   },

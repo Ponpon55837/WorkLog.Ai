@@ -48,6 +48,23 @@ describe("a value followed by a masked secret", () => {
   });
 });
 
+describe("a value of a fixed length", () => {
+  const FORTY = "Ab3/" + "Cd5+".repeat(9);
+  const keys = ["aws_secret_access_key=", "secretAccessKey: ", 'secretAccessKey="'];
+  const afters = ["|x", ")", "]", "\\", "。", "-", "[REDACTED:jwt]", ""];
+
+  it.each(keys.flatMap((key) => afters.map((after) => [key, after])))("is masked in %s before %j", (key, after) => {
+    const result = redactText(`${key}${FORTY}${after}`);
+    expect(result.value).not.toContain(FORTY);
+    expect(result.value.endsWith(after)).toBe(true);
+    if (key.startsWith("aws_")) expect(result.value).toContain("[REDACTED:aws_secret_key]");
+  });
+
+  it.each(keys)("is not masked in %s when a forty-first character of the set follows", (key) => {
+    expect(redactText(`${key}${FORTY}Q`).value).toBe(`${key}${FORTY}Q`);
+  });
+});
+
 describe("masking masked text again", () => {
   it.each([
     "?token=\n[REDACTED:jwt]",
