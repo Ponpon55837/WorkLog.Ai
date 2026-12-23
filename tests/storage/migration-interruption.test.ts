@@ -17,6 +17,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fingerprintDatabase, type FingerprintOptions } from "../helpers/database-fingerprint.js";
 import { BarrierSandbox, inspectDatabase, type Waiter } from "../helpers/old-writer-barrier.js";
+import { listViolations } from "../helpers/list-invariant.js";
 import { copyDatabaseFile, createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { INTERRUPTED_UPGRADE_FROM } from "../helpers/schema-versions.js";
 
@@ -167,6 +168,30 @@ describe("an upgrade killed at a known point", () => {
       highestMigration: LATEST_SCHEMA_VERSION,
     });
     expect(fingerprintDatabase(location.databasePath, UPGRADE_COMPARISON)).toEqual(reference);
+  });
+
+  it("killed while the lists' rows are being placed: rows untouched, and the next open places every list", async () => {
+    const location = copyOfSource("mid-placing");
+    const raw = new DatabaseSync(location.databasePath);
+    raw.exec(`UPDATE sessions SET work_summary_json =
+      json_set(work_summary_json, '$.nextSteps', json('["Graft the plum","Stake the fig","Graft the plum"]'))`);
+    raw.close();
+    const sourceContent = fingerprintDatabase(location.databasePath);
+
+    const { mid } = await killWhenHeld("hold-migration", location);
+
+    expect(mid.inTransaction).toBe(true);
+    expect(fingerprintDatabase(location.databasePath)).toEqual(sourceContent);
+
+    openAndClose(location);
+
+    const upgraded = new DatabaseSync(location.databasePath, { readOnly: true });
+    try {
+      expect(listViolations(upgraded)).toEqual([]);
+      expect(upgraded.prepare("SELECT COUNT(*) AS count FROM outstanding_items").get()).toEqual({ count: 9 });
+    } finally {
+      upgraded.close();
+    }
   });
 
   it("killed in four retries in a row (the App quit each time): only the upgrade's own backups turn over (#667)", async () => {

@@ -139,3 +139,20 @@ export function privateBlocksOf(text: string): Array<{ start: number; end: numbe
   }
   return blocks;
 }
+
+/**
+ * The words a list item's row takes when the list is rewritten item for item: `after` at the row's place, when the row
+ * holds exactly the item that stood there before; undefined otherwise. `before` must be in the same form as the row's
+ * words.
+ */
+export function projectListRow(
+  before: readonly string[],
+  after: readonly string[],
+  row: { position: number; text: string },
+): string | undefined {
+  if (before.length !== after.length) throw new RangeError("A rewritten list keeps its length.");
+  const { position, text } = row;
+  return Number.isInteger(position) && position >= 0 && position < before.length && text === before[position]
+    ? after[position]
+    : undefined;
+}

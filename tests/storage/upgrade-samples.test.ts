@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { listViolations } from "../helpers/list-invariant.js";
 import { expectStampInvariant, stampedTables } from "../helpers/stamp-invariant.js";
 
 type TableFingerprint = { columns: string[]; rows: number; hash: string };
@@ -263,6 +264,17 @@ describe("upgrading committed samples", () => {
 
       expect(schemaVersion(location.databasePath)).toBe(LATEST_SCHEMA_VERSION);
       expect(pragmaRows(location.databasePath, "integrity_check")).toEqual([{ integrity_check: "ok" }]);
+      // Every list has exactly its listed rows, and the items table's time triggers are those of a new database.
+      const fresh = new WorkIntelligenceStore(":memory:");
+      const itemTriggers = (db: DatabaseSync) =>
+        db
+          .prepare("SELECT sql FROM sqlite_master WHERE name LIKE 'trg_instant_outstanding_items_%' ORDER BY name")
+          .all();
+      withDatabase(location.databasePath, (db) => {
+        expect(listViolations(db)).toEqual([]);
+        expect(itemTriggers(db)).toEqual(itemTriggers(fresh.databaseHandle));
+      });
+      fresh.close();
       expect(pragmaRows(location.databasePath, "foreign_key_check")).toEqual([]);
       // FTS5 integrity-check raises on a corrupt index; it is an INSERT command, so it needs a writable handle.
       const fts = new DatabaseSync(location.databasePath);

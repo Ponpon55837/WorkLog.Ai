@@ -60,6 +60,14 @@ import {
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
+import type { Placement } from "./outstanding-item-membership.js";
+import {
+  applyItemSets,
+  emptyItemSets,
+  itemSetsDigest,
+  planItemSets,
+  type ItemSetPlan,
+} from "./project-data-item-sets.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import {
   importedForm,
@@ -67,6 +75,7 @@ import {
   respelledKey,
   spelledBack,
   type RespelledTimes,
+  type SessionLists,
 } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
@@ -223,6 +232,7 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   sessions: ["completed_at"],
   knowledge_page_versions: ["created_at"],
   session_decisions: ["retired_at"],
+  outstanding_items: ["retired_at"],
   knowledge_feedback: ["reversed_at"],
   session_links: ["removed_at", "changed_at"],
   // Read before the plan: the calendar is validated and its key computed, and a request without one is converted.
@@ -347,6 +357,8 @@ export class ValidatedProjectDataImport {
     public readonly instantsRewritten: number,
     /** The times the file spelled another way, row by row, to carry the stored hashes over them. */
     public readonly respelledTimes: RespelledTimes,
+    /** The Session lists masking changed, for the planner to place item rows by (`planItemSets`). */
+    public readonly lists: SessionLists,
     private readonly spill?: ProjectDataSpill,
     private readonly content: { digest?: string } = {},
   ) {}
@@ -357,9 +369,10 @@ export class ValidatedProjectDataImport {
     redactions: RedactionSummary,
     instantsRewritten: number,
     respelledTimes: RespelledTimes,
+    lists: SessionLists,
     spill: ProjectDataSpill,
   ): ValidatedProjectDataImport {
-    return new ValidatedProjectDataImport(input, redactions, instantsRewritten, respelledTimes, spill);
+    return new ValidatedProjectDataImport(input, redactions, instantsRewritten, respelledTimes, lists, spill);
   }
 
   public static validate(value: unknown): ValidatedProjectDataImport {
@@ -383,6 +396,7 @@ export class ValidatedProjectDataImport {
     const tally = new SessionRedactionTally();
     let instantsRewritten = 0;
     const respelledTimes: RespelledTimes = new Map();
+    const lists: SessionLists = new Map();
     const tables = Object.fromEntries(
       PROJECT_DATA_TABLES.map((table) => [
         table,
@@ -392,6 +406,7 @@ export class ValidatedProjectDataImport {
             throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${imported.issue.message}`);
           tally.add(table, row, imported.row, imported.redactions);
           instantsRewritten += imported.instantsRewritten;
+          if (imported.list) lists.set(String(imported.row.id), imported.list);
           if (imported.respelled.length > 0) respelledTimes.set(respelledKey(table, row), imported.respelled);
           return imported.row;
         }),
@@ -403,6 +418,7 @@ export class ValidatedProjectDataImport {
       tally.total,
       instantsRewritten,
       respelledTimes,
+      lists,
     );
   }
 
@@ -423,6 +439,7 @@ export class ValidatedProjectDataImport {
       this.redactions,
       this.instantsRewritten,
       this.respelledTimes,
+      this.lists,
       this.spill,
       this.content,
     );
@@ -481,6 +498,7 @@ interface TransferPlan {
   pageVersionRenumbers: Array<{ id: string; version: number }>;
   renumbered: ProjectDataCounts;
   decisionSets: DecisionSetPlan;
+  itemSets: ItemSetPlan;
   replacedLocal: ProjectDataCounts;
   /** The Knowledge the tail changes beyond the planned rows; the write phase decides nothing of its own. */
   supersededKnowledge: string[];
@@ -2843,6 +2861,7 @@ function makePlan(
     else importedPageVersions.set(pageId, [version]);
   }
   let decisionSets = emptyDecisionSets();
+  let itemSets = emptyItemSets();
   // The Session as the import leaves it: the file's row where it is written, else the one stored here.
   let writtenSessions: Map<string, ProjectDataRow> | undefined;
   const leavesInProgress = (sessionId: string): boolean => {
@@ -2881,15 +2900,45 @@ function makePlan(
         abandonedDecisionSessions,
       );
     }
+    if (table === "outstanding_items") {
+      itemSets = planItemSets(db, selectedBundle.tables.outstanding_items, rows.sessions, validated.lists, (row) =>
+        issueOf(table, row),
+      );
+      for (const item of itemSets.create) {
+        outstandingItemProjectIds.set(
+          String(item.row.id),
+          projectIds.get(String(item.row.project_id)) ?? String(item.row.project_id),
+        );
+        outstandingItemSourceSessionIds.set(String(item.row.id), String(item.row.source_session_id));
+      }
+      selectedBundle.tables.outstanding_items = [
+        ...selectedBundle.tables.outstanding_items,
+        ...itemSets.create.map((item) => item.row),
+      ];
+      selectedBundle.tables.outstanding_item_events = [
+        ...selectedBundle.tables.outstanding_item_events,
+        ...itemSets.create.map((item) => item.event),
+      ];
+    }
     const sourceRows =
       table === "knowledge"
         ? orderKnowledgeRows(selectedBundle.tables.knowledge)
         : orderOpenRequests(table, selectedBundle.tables[table], existingRowsById[table]);
     for (const sourceRow of sourceRows) {
-      const row = { ...sourceRow };
+      const placement = table === "outstanding_items" ? itemSets.place.get(String(sourceRow.id)) : undefined;
+      const row = placement ? placedRow(hydrateRow(sourceRow), placement) : { ...sourceRow };
       const dependencyError = issueOf(table, row);
       const id = String(row.id);
-      const current = existingRowsById[table].get(id);
+      const stored = existingRowsById[table].get(id);
+      // Both sides of an item take the placement, so only what the two rows otherwise say is compared.
+      const current = stored && placement ? placedRow(stored, placement) : stored;
+      // A Session the import cannot write keeps its items as they are.
+      if (table === "outstanding_items" && itemSets.unplanned.has(String(row.source_session_id))) {
+        if (current && equalRows(table, current, row)) addPlan(table, row, "skip");
+        else if (current) addPlan(table, row, "keep");
+        else addPlan(table, row, "conflict", dependencyError ?? "所屬的工作紀錄沒有匯入。", "dependency");
+        continue;
+      }
       if (table === "session_decisions" && decisionSets.keepIds.has(id)) {
         addPlan(table, row, "keep");
         continue;
@@ -3079,6 +3128,7 @@ function makePlan(
       knowledgeTail: tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
       // Conventions never move a version, so only the names of the withdrawn ones make a preview stale.
       conventionsWithdrawn: [...conventionsWithdrawn].sort(),
+      itemPlacements: itemSetsDigest(itemSets),
     },
   });
   return {
@@ -3097,12 +3147,10 @@ function makePlan(
     pageVersionRenumbers: renumbering.localRenumbers,
     renumbered: renumbering.count > 0 ? { knowledge_page_versions: renumbering.count } : {},
     decisionSets,
+    itemSets,
     supersededKnowledge: tail.superseded,
     reversedConfirmations: tail.reversed,
-    replacedLocal:
-      decisionSets.removeIds.length + decisionSets.retireIds.size > 0
-        ? { session_decisions: decisionSets.removeIds.length + decisionSets.retireIds.size }
-        : {},
+    replacedLocal: replacedLocalCounts(decisionSets, itemSets),
     conventionsWithdrawn: conventionsWithdrawn.length,
     instantsRewritten: validated.instantsRewritten,
     knowledgeSessionCleared: rows.knowledge.filter(({ row, disposition }) =>
@@ -3189,10 +3237,24 @@ function planDigestEntries(
   );
 }
 
+/** Local rows that stop being part of their Session's summary. */
+function replacedLocalCounts(decisionSets: DecisionSetPlan, itemSets: ItemSetPlan): ProjectDataCounts {
+  const decisions = decisionSets.removeIds.length + decisionSets.retireIds.size;
+  return {
+    ...(decisions > 0 ? { session_decisions: decisions } : {}),
+    ...(itemSets.retired > 0 ? { outstanding_items: itemSets.retired } : {}),
+  };
+}
+
+function placedRow(row: ProjectDataRow, placement: Placement): ProjectDataRow {
+  return { ...row, position: placement.position, retired_at: placement.retiredAt, text: placement.text };
+}
+
 function planWritesData(plan: TransferPlan): boolean {
   return (
     plan.pageVersionRenumbers.length > 0 ||
     decisionSetsWrite(plan.decisionSets) ||
+    plan.itemSets.writes > 0 ||
     TABLE_ORDER.some((table) =>
       plan.rows[table].some((entry) => entry.disposition === "add" || entry.disposition === "update"),
     )
@@ -3419,6 +3481,7 @@ export class ProjectDataTransferService {
       const backupFileName = changed && this.databasePath !== ":memory:" ? backUp() : undefined;
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
       applyDecisionSets(this.db, plan.decisionSets, nowIso());
+      applyItemSets(this.db, plan.itemSets);
       const insertStatements = new Map<ProjectDataTable, InsertStatement>();
       const updateStatements = new Map<ProjectDataTable, InsertStatement>();
       for (const table of TABLE_ORDER) {

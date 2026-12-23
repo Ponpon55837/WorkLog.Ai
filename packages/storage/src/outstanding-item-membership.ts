@@ -1,0 +1,228 @@
+import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { OutstandingItemStatus } from "@work-intelligence/core";
+import { parseJson } from "./stored-json.js";
+
+export interface MemberRow {
+  id: string;
+  position: number;
+  /** NULL while the row is an item of the list; the time it left the list otherwise. */
+  retiredAt: string | null;
+  text: string;
+  status: OutstandingItemStatus;
+}
+
+export interface Placement {
+  position: number;
+  retiredAt: string | null;
+  text: string;
+}
+
+export interface MembershipOptions<Row extends MemberRow> {
+  /** The words the rows take, place by place; the words that identify them when absent. */
+  stored?: readonly string[];
+  /** Pairs rows left over with places left over, after the pairing by words. */
+  adopt?: (
+    open: ReadonlyArray<{ index: number; text: string }>,
+    unused: readonly Row[],
+  ) => ReadonlyArray<[number, Row]>;
+  /** When a row that leaves the list left it. */
+  retireAt: (row: Row) => string;
+  /** Rows whose own place is taken as recorded: each keeps it while it is listed and the list holds its words there. */
+  proven?: (row: Row) => boolean;
+  /** The order in which the rows that stay take the places of their words; `position` then `id` when absent. */
+  zip?: (left: Row, right: Row) => number;
+}
+
+export interface Membership {
+  place: Map<string, Placement>;
+  create: Array<{ position: number; text: string }>;
+  /** Rows that `adopt` placed. */
+  adopted: Set<string>;
+}
+
+/** Above every position a list holds, so a row moved out of the way meets no other row. */
+const SHIFT = 1_000_000;
+/** A recorded position past this is not one a list gave: it counts as the end of the list, so none leaves the safe integers. */
+export const MAX_RECORDED_POSITION = 1_000_000;
+
+const STATUS_RANK: Record<OutstandingItemStatus, number> = { pending: 0, completed: 1, not_needed: 2 };
+const LONE_SURROGATE = /\p{Cs}/gu;
+
+/** The text as a database stores it: every unpaired surrogate becomes U+FFFD. */
+export function wellFormed(text: string): string {
+  return text.replace(LONE_SURROGATE, "\uFFFD");
+}
+
+/**
+ * The items of a stored list, in order: its strings with anything but white space in them. An item's place is its index
+ * among these. The migration that introduced `retired_at` filters the same way in SQL.
+ */
+export function listItems(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  return values.filter((value): value is string => typeof value === "string" && value.trim() !== "").map(wellFormed);
+}
+
+function byWords<T extends { text: string }>(entries: readonly T[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const entry of entries) {
+    const same = groups.get(entry.text);
+    if (same) same.push(entry);
+    else groups.set(entry.text, [entry]);
+  }
+  return groups;
+}
+
+const byPlace = (left: MemberRow, right: MemberRow) =>
+  left.position - right.position || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+
+/**
+ * The items of the list a summary holds and, place by place, what stands there once it is rewritten as `after`: the
+ * places are those of `before`'s items, so an item `after` leaves blank keeps its place.
+ */
+export function rewrittenItems(before: string, after: string): { before: string[]; after: string[] } {
+  const nextSteps = (json: string): unknown[] => {
+    const list = parseJson<{ nextSteps?: unknown } | null>(json, null)?.nextSteps;
+    return Array.isArray(list) ? list : [];
+  };
+  const stored = nextSteps(after);
+  const pairs = { before: [] as string[], after: [] as string[] };
+  nextSteps(before).forEach((item, index) => {
+    const [text] = listItems([item]);
+    if (text === undefined) return;
+    const next = stored[index];
+    pairs.before.push(text);
+    pairs.after.push(typeof next === "string" ? wellFormed(next) : text);
+  });
+  return pairs;
+}
+
+/** The items of the list a stored work summary holds; none when it is not JSON. */
+export function listItemsOfSummary(json: string): string[] {
+  return listItems(parseJson<{ nextSteps?: unknown } | null>(json, null)?.nextSteps);
+}
+
+/** Which rows of a Session to keep among rows of the same words: listed rows first, then by status, then by place. */
+export function rankListed(left: MemberRow, right: MemberRow): number {
+  return (
+    Number(left.retiredAt !== null) - Number(right.retiredAt !== null) ||
+    STATUS_RANK[left.status] - STATUS_RANK[right.status] ||
+    byPlace(left, right)
+  );
+}
+
+/**
+ * Where each row of one Session stands for its list. Rows and places of the same words are paired in order: the rank
+ * only decides which rows stay when there are more rows than places, and the rows that stay take the places in the order
+ * of `position`, then `id`. Every other row is retired behind the list, at
+ * `pos_j = max(n, position_j, pos_(j-1) + 1)` over those rows in that order, a `position_j` past
+ * `MAX_RECORDED_POSITION` counting as `n`, so the retired rows keep their order and no two share a place. O(m log m) for m rows and items.
+ */
+export function membership<Row extends MemberRow>(
+  list: readonly string[],
+  rows: readonly Row[],
+  rank: (left: Row, right: Row) => number,
+  options: MembershipOptions<Row>,
+): Membership {
+  const stored = options.stored ?? list;
+  const taken = new Map<number, Row>();
+  const settled = new Set<Row>();
+  if (options.proven) {
+    for (const row of [...rows].sort(byPlace)) {
+      const { position, text, retiredAt } = row;
+      if (retiredAt !== null || !options.proven(row) || taken.has(position) || list[position] !== text) continue;
+      taken.set(position, row);
+      settled.add(row);
+    }
+  }
+  const rowsOf = byWords(rows.filter((row) => !settled.has(row)));
+  const indexesOf = byWords(list.map((text, index) => ({ text, index })).filter(({ index }) => !taken.has(index)));
+  for (const [text, items] of indexesOf) {
+    const candidates = rowsOf.get(text);
+    if (!candidates) continue;
+    const kept = [...candidates]
+      .sort(rank)
+      .slice(0, items.length)
+      .sort(options.zip ?? byPlace);
+    kept.forEach((row, k) => taken.set(items[k]!.index, row));
+  }
+  const used = new Set([...taken.values()].map((row) => row.id));
+  const adopted = new Set<string>();
+  if (options.adopt) {
+    const open = list.map((text, index) => ({ index, text })).filter(({ index }) => !taken.has(index));
+    const unused = rows.filter((row) => !used.has(row.id));
+    for (const [index, row] of options.adopt(open, unused)) {
+      taken.set(index, row);
+      used.add(row.id);
+      adopted.add(row.id);
+    }
+  }
+  const place = new Map<string, Placement>();
+  const create: Membership["create"] = [];
+  list.forEach((_, position) => {
+    const row = taken.get(position);
+    if (row) place.set(row.id, { position, retiredAt: null, text: stored[position]! });
+    else create.push({ position, text: stored[position]! });
+  });
+  let previous = list.length - 1;
+  for (const row of rows.filter((candidate) => !used.has(candidate.id)).sort(byPlace)) {
+    const recorded = row.position > MAX_RECORDED_POSITION ? list.length : row.position;
+    previous = Math.max(list.length, recorded, previous + 1);
+    place.set(row.id, { position: previous, retiredAt: row.retiredAt ?? options.retireAt(row), text: row.text });
+  }
+  return { place, create, adopted };
+}
+
+/**
+ * The only writer of an item's `position` and `retired_at` outside the migration. `current` are the Session's rows as
+ * they are. Rows that leave the list are written first, rows that only change place then move out of the way, and the
+ * rows of the list are written into places that are free by then. Answers the number of rows that changed. It leaves
+ * `updated_at` alone: where a row stands follows its Session's version, which the same transaction advances.
+ */
+export function applyMembership(
+  db: DatabaseSync,
+  current: readonly MemberRow[],
+  place: ReadonlyMap<string, Placement>,
+): number {
+  const changed = current.flatMap((row) => {
+    const next = place.get(row.id)!;
+    const same = next.position === row.position && next.retiredAt === row.retiredAt && next.text === row.text;
+    return same ? [] : [{ row, next }];
+  });
+  if (changed.length === 0) return 0;
+  const retire = db.prepare("UPDATE outstanding_items SET retired_at = ?, position = ?, text = ? WHERE id = ?");
+  for (const { row, next } of changed) {
+    if (next.retiredAt !== null) retire.run(next.retiredAt, next.position, next.text, row.id);
+  }
+  const listed = changed.filter(({ next }) => next.retiredAt === null);
+  const moving = listed.filter(({ row, next }) => row.retiredAt === null && row.position !== next.position);
+  if (moving.length > 0) {
+    db.prepare(
+      `UPDATE outstanding_items SET position = position + ${SHIFT} WHERE id IN (SELECT value FROM json_each(?))`,
+    ).run(JSON.stringify(moving.map(({ row }) => row.id)));
+  }
+  const put = db.prepare("UPDATE outstanding_items SET position = ?, retired_at = NULL, text = ? WHERE id = ?");
+  for (const { row, next } of listed) put.run(next.position, next.text, row.id);
+  return changed.length;
+}
+
+function uuidOfHash(input: readonly unknown[]): string {
+  const hex = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * The ID of a row added for an item that has none, the same on every machine that adds it. It hashes the Session and the
+ * place only, never words: a hash of words a person later asks to hide would keep them guessable. `used` holds the IDs
+ * already taken; the next one is tried then.
+ */
+export function missingItemId(sessionId: string, position: number, used: ReadonlySet<string>): string {
+  let id = uuidOfHash([sessionId, position]);
+  for (let attempt = 1; used.has(id); attempt += 1) id = uuidOfHash([sessionId, position, attempt]);
+  return id;
+}
+
+/** The ID of the creation event of a row added by `missingItemId`. */
+export function missingItemEventId(itemId: string): string {
+  return uuidOfHash([itemId, "created"]);
+}

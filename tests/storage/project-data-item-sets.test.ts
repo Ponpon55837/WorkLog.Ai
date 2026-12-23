@@ -1,0 +1,552 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import type {
+  OutstandingItemStatus,
+  ProjectDataExport,
+  ProjectDataImportStrategy,
+  ProjectDataRow,
+} from "../../packages/core/src/index.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { missingItemEventId, missingItemId } from "../../packages/storage/src/outstanding-item-membership.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { mulberry32 } from "../helpers/graph-world.js";
+import { copySample } from "../helpers/sample-copy.js";
+import { IMPORT_PATHS, importInputThrough, importThrough } from "../helpers/import-paths.js";
+import { listViolations } from "../helpers/list-invariant.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
+
+// Fictional data only. Key blocks are put together while the tests run.
+const OLD = "2026-10-01T00:00:00.000Z";
+const BODY = "QUJD".repeat(16);
+const KEY_LINES = ["-----BEGIN " + "PRIVATE KEY-----", BODY, "-----END " + "PRIVATE KEY-----"];
+const STATUSES: readonly OutstandingItemStatus[] = ["pending", "completed", "not_needed"];
+const stores: WorkIntelligenceStore[] = [];
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+  for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+interface Machine {
+  store: WorkIntelligenceStore;
+  root: string;
+  db: DatabaseSync;
+}
+
+function directory(): string {
+  const root = mkdtempSync(join(tmpdir(), "wi-item-sets-"));
+  tempDirs.push(root);
+  return root;
+}
+
+function machine(parent: string, name: string): Machine {
+  const root = join(parent, name);
+  mkdirSync(root);
+  const store = new WorkIntelligenceStore(join(parent, `${name}.sqlite`));
+  stores.push(store);
+  return { store, root, db: store.databaseHandle };
+}
+
+const fileOf = (from: Machine): ProjectDataExport => from.store.exportProjectData({ type: "all" });
+
+/** `count` machines that hold one tracked project and one Session with the list `nextSteps`. */
+function machines(nextSteps: string[], count = 2) {
+  const parent = directory();
+  const first = machine(parent, "a");
+  const project = first.store.addProject("Orchard", first.root);
+  first.store.updateProject(project.id, { status: "tracked" });
+  const finalized = first.store.finalizeSession({
+    projectRoot: first.root,
+    idempotencyKey: "items",
+    title: "Prune the orchard",
+    summary: "Fictional summary.",
+    completedAt: OLD,
+    workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps },
+  });
+  if (finalized.outcome !== "finalized") throw new Error(finalized.outcome);
+  const others = Array.from({ length: count - 1 }, (_unused, index) => {
+    const other = machine(parent, `m${index}`);
+    other.store.importProjectData({
+      bundle: fileOf(first),
+      remap: [{ from: canonicalizeProjectRoot(first.root), to: canonicalizeProjectRoot(other.root) }],
+    });
+    other.store.updateProject(project.id, { status: "tracked" });
+    return other;
+  });
+  return { all: [first, ...others], sessionId: finalized.session.id, projectId: project.id };
+}
+
+let keys = 0;
+function rewrite(on: Machine, sessionId: string, nextSteps: string[]): void {
+  const result = on.store.updateSessionWorkSummary({
+    sessionId,
+    idempotencyKey: `rewrite-${(keys += 1)}`,
+    mode: "patch",
+    workSummary: { nextSteps },
+  });
+  if (result.outcome !== "work_summary_updated") throw new Error(result.outcome);
+}
+
+const remapOf = (bundle: ProjectDataExport, to: Machine) =>
+  bundle.tables.projects
+    .filter((project) => String(project.root_path) !== canonicalizeProjectRoot(to.root))
+    .map((project) => ({ from: String(project.root_path), to: canonicalizeProjectRoot(to.root) }));
+
+function requestOf(bundle: ProjectDataExport, to: Machine, strategy: ProjectDataImportStrategy = "newer-wins") {
+  return { bundle, strategy, remap: remapOf(bundle, to) };
+}
+
+interface Item {
+  id: string;
+  position: number;
+  text: string;
+  status: OutstandingItemStatus;
+  retiredAt: string | null;
+}
+
+/** Drops the rule that keeps item events, to set up data no write would leave. */
+function dropEventGuards(db: DatabaseSync): void {
+  const triggers = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'outstanding_item_events'")
+    .all() as Array<{ name: string }>;
+  for (const { name } of triggers) db.exec(`DROP TRIGGER "${name}"`);
+}
+
+const itemsOf = (on: Machine, sessionId: string): Item[] =>
+  on.db
+    .prepare(
+      `SELECT id, position, text, status, retired_at AS retiredAt FROM outstanding_items
+       WHERE source_session_id = ? ORDER BY position, id`,
+    )
+    .all(sessionId) as unknown as Item[];
+
+const statuses = (on: Machine) =>
+  new Map(
+    (on.db.prepare("SELECT id, status FROM outstanding_items").all() as Array<{ id: string; status: string }>).map(
+      (row) => [row.id, row.status],
+    ),
+  );
+
+/** The file as a release from before rows recorded leaving their list would write it. */
+function withoutRetiredAt(bundle: ProjectDataExport): ProjectDataExport {
+  const outstanding_items = bundle.tables.outstanding_items.map(({ retired_at: _retired, ...row }) => row);
+  return { ...bundle, tables: { ...bundle.tables, outstanding_items: outstanding_items as ProjectDataRow[] } };
+}
+
+describe.each(IMPORT_PATHS)("item rows on import (%s)", (path) => {
+  const WORDS = ["Prune the pears", "Water the figs", "Mend the fence", "Order the nets", "Stake the plum"];
+
+  it.each([1, 2, 3, 4, 5, 6])("seed %i: every import leaves lists and rows in step, and is idle again", (seed) => {
+    const random = mulberry32(seed);
+    const pick = <T>(values: readonly T[]) => values[Math.floor(random() * values.length)]!;
+    const { all, sessionId } = machines([WORDS[0]!, WORDS[0]!, WORDS[1]!], 3);
+    for (let step = 0; step < 14; step += 1) {
+      const label = `seed ${seed} step ${step}`;
+      const on = pick(all);
+      const kind = pick(["rewrite", "rewrite", "status", "import", "import"]);
+      if (kind === "rewrite") {
+        const list = Array.from({ length: pick([0, 1, 2, 3, 4]) }, () => pick(WORDS));
+        rewrite(on, sessionId, list);
+      } else if (kind === "status") {
+        const rows = itemsOf(on, sessionId);
+        if (rows.length > 0) on.store.updateOutstandingItemStatus(pick(rows).id, pick(STATUSES));
+      } else {
+        const from = pick(all.filter((other) => other !== on));
+        let bundle = fileOf(from);
+        if (random() < 0.3) bundle = withoutRetiredAt(bundle);
+        const strategy = pick<ProjectDataImportStrategy>(["merge", "newer-wins"]);
+        const request = requestOf(bundle, on, strategy);
+        const before = statuses(on);
+        const preview = on.store.previewProjectDataImport(request);
+        const result = importThrough(path, on.store, bundle, request);
+        expect(result.changed, label).toBe(preview.writesData);
+        // An import changes a status only by taking a newer row from the file.
+        const taken = new Map(bundle.tables.outstanding_items.map((row) => [String(row.id), String(row.status)]));
+        for (const [id, status] of statuses(on)) {
+          if (before.has(id) && before.get(id) !== status) expect(status, label).toBe(taken.get(id));
+        }
+        expect(importThrough(path, on.store, bundle, request).changed, `${label}: again`).toBe(false);
+      }
+      expect(listViolations(on.db), label).toEqual([]);
+    }
+  });
+
+  it("places the rows of a file that wins, and counts the local ones that leave the list", () => {
+    const { all, sessionId } = machines(["Prune the pears", "Water the figs"]);
+    const [a, b] = all as [Machine, Machine];
+    rewrite(b, sessionId, ["Mend the fence", "Water the figs"]);
+    const bundle = fileOf(b);
+    const request = requestOf(bundle, a);
+    const left = itemsOf(a, sessionId).find((item) => item.text === "Prune the pears")!;
+
+    const preview = a.store.previewProjectDataImport(request);
+    expect(preview.replacedLocal).toEqual({ outstanding_items: 1 });
+    const result = a.store.importProjectData(importInputThrough(path, bundle, request));
+
+    expect(result.backupFileName).toBeDefined();
+    expect(listViolations(a.db)).toEqual([]);
+    expect(itemsOf(a, sessionId).find((item) => item.id === left.id)).toMatchObject({ retiredAt: expect.any(String) });
+  });
+
+  it("writes a backup when only the places of local rows are wrong", () => {
+    const { all, sessionId } = machines(["Prune the pears"]);
+    const [a] = all as [Machine];
+    const bundle = fileOf(a);
+    a.db.exec("UPDATE outstanding_items SET position = 7");
+
+    const request = requestOf(bundle, a);
+    expect(a.store.previewProjectDataImport(request).writesData).toBe(true);
+    const result = importThrough(path, a.store, bundle, request);
+
+    expect(result.changed).toBe(true);
+    expect(result.backupFileName).toBeDefined();
+    expect(listViolations(a.db)).toEqual([]);
+    expect(itemsOf(a, sessionId)).toHaveLength(1);
+  });
+
+  it("adds a row, with a creation event, for an item of the file's list that neither side has a row for", () => {
+    const { all, sessionId } = machines(["Prune the pears"]);
+    const [a, b] = all as [Machine, Machine];
+    rewrite(b, sessionId, ["Prune the pears", "Water the figs"]);
+    const full = fileOf(b);
+    const [kept] = itemsOf(a, sessionId);
+    const bundle: ProjectDataExport = {
+      ...full,
+      tables: {
+        ...full.tables,
+        outstanding_items: full.tables.outstanding_items.filter((row) => row.id === kept!.id),
+        outstanding_item_events: full.tables.outstanding_item_events.filter((row) => row.item_id === kept!.id),
+      },
+    };
+    const request = requestOf(bundle, a);
+    const result = importThrough(path, a.store, bundle, request);
+
+    expect(result.conflictDetails).toEqual([]);
+    const id = missingItemId(sessionId, 1, new Set());
+    expect(itemsOf(a, sessionId)[1]).toMatchObject({ id, text: "Water the figs", status: "pending" });
+    expect(a.db.prepare("SELECT id, source FROM outstanding_item_events WHERE item_id = ?").all(id)).toEqual([
+      { id: missingItemEventId(id), source: "migration" },
+    ]);
+    expect(listViolations(a.db)).toEqual([]);
+  });
+
+  it("takes another ID when the one for the place is already a row", () => {
+    const { all, sessionId } = machines([]);
+    const [a, b] = all as [Machine, Machine];
+    const claimed = missingItemId(sessionId, 0, new Set());
+    b.store.finalizeSession({
+      projectRoot: b.root,
+      idempotencyKey: "other",
+      title: "Another Session",
+      summary: "Fictional summary.",
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: ["Order the nets"] },
+    });
+    dropEventGuards(b.db);
+    b.db.exec("PRAGMA foreign_keys = OFF");
+    b.db.exec("DELETE FROM outstanding_item_events");
+    b.db.prepare("UPDATE outstanding_items SET id = ?").run(claimed);
+    b.db.exec("PRAGMA foreign_keys = ON");
+    rewrite(b, sessionId, ["Water the figs"]);
+    b.db
+      .prepare(
+        "DELETE FROM outstanding_item_events WHERE item_id IN (SELECT id FROM outstanding_items WHERE source_session_id = ?)",
+      )
+      .run(sessionId);
+    b.db.prepare("DELETE FROM outstanding_items WHERE source_session_id = ?").run(sessionId);
+    const bundle = fileOf(b);
+    importThrough(path, a.store, bundle, requestOf(bundle, a));
+
+    expect(itemsOf(a, sessionId).map((item) => item.id)).toEqual([missingItemId(sessionId, 0, new Set([claimed]))]);
+    expect(listViolations(a.db)).toEqual([]);
+  });
+
+  it("keeps the local list when the file carries a Session's items without the Session", () => {
+    const { all, sessionId } = machines(["Prune the pears"]);
+    const [a, b] = all as [Machine, Machine];
+    rewrite(b, sessionId, ["Water the figs"]);
+    const full = fileOf(b);
+    const bundle: ProjectDataExport = {
+      ...full,
+      tables: { ...full.tables, sessions: [], session_work_summary_updates: [], work_events: [] },
+    };
+    const before = itemsOf(a, sessionId);
+    const result = importThrough(path, a.store, bundle, requestOf(bundle, a));
+
+    expect(listViolations(a.db)).toEqual([]);
+    const { status: _status, ...placed } = before[0]!;
+    expect(itemsOf(a, sessionId).find((item) => item.id === before[0]!.id)).toMatchObject(placed);
+    expect(result.additions.outstanding_items).toBe(1);
+  });
+
+  it("refuses a confirmed import once the placement it showed has changed", () => {
+    const { all, sessionId } = machines(["Prune the pears", "Prune the pears"]);
+    const [a, b] = all as [Machine, Machine];
+    rewrite(b, sessionId, ["Prune the pears"]);
+    const bundle = fileOf(b);
+    const carried = new Set(bundle.tables.outstanding_items.map((row) => String(row.id)));
+    // Two rows only this machine has, of the words the file's list holds once.
+    const [first] = itemsOf(a, sessionId);
+    dropEventGuards(a.db);
+    a.db.exec("DELETE FROM outstanding_item_events");
+    a.db.prepare("UPDATE outstanding_items SET id = 'local-' || position").run();
+    const mine = { ...bundle, tables: { ...bundle.tables, outstanding_items: [], outstanding_item_events: [] } };
+    expect(carried.has(first!.id)).toBe(true);
+    const request = requestOf(mine, a);
+    const preview = a.store.previewProjectDataImport(request);
+    a.store.updateOutstandingItemStatus("local-0", "completed");
+
+    expect(() => a.store.importProjectData({ ...request, expectedPlanDigest: preview.planDigest })).toThrow(
+      expect.objectContaining({ code: "import_plan_changed" }),
+    );
+  });
+
+  it("reads the file rows no place explains as one list, and takes the field's words for the others", () => {
+    const { all, sessionId } = machines(["Prune the pears", "Water the figs", "Mend the fence"]);
+    const [a, b] = all as [Machine, Machine];
+    rewrite(b, sessionId, ["Stake the plum"]);
+    const full = fileOf(b);
+    // A file whose old rows still hold, item by item, lines the masker only knows together.
+    const left = full.tables.outstanding_items
+      .filter((row) => row.retired_at !== null)
+      .sort((x, y) => Number(x.position) - Number(y.position))
+      .map((row) => row.id);
+    const bundle: ProjectDataExport = {
+      ...full,
+      tables: {
+        ...full.tables,
+        outstanding_items: full.tables.outstanding_items.map((row) =>
+          left.includes(row.id!) ? { ...row, text: KEY_LINES[left.indexOf(row.id!)]! } : row,
+        ),
+      },
+    };
+    expect(left).toHaveLength(3);
+    importThrough(path, a.store, bundle, requestOf(bundle, a));
+
+    expect(itemsOf(a, sessionId).some((item) => item.text.includes(BODY))).toBe(false);
+    expect(listViolations(a.db)).toEqual([]);
+  });
+
+  it("gives rows the words of the masked list, in an export and in an import alike", () => {
+    const { all, sessionId } = machines(["a", "b", "c"]);
+    const [a, b] = all as [Machine, Machine];
+    // A database from before writes masked: the field and the rows hold the lines as they were sent.
+    a.db
+      .prepare("UPDATE sessions SET work_summary_json = json_set(work_summary_json, '$.nextSteps', json(?))")
+      .run(JSON.stringify(KEY_LINES));
+    KEY_LINES.forEach((line, position) =>
+      a.db.prepare("UPDATE outstanding_items SET text = ? WHERE position = ?").run(line, position),
+    );
+    const memory = fileOf(a);
+    const target = join(directory(), "export.json");
+    a.store.writeProjectDataExport({ type: "all" }, target);
+    const streamed = JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport;
+
+    expect(JSON.stringify(memory)).not.toContain(BODY);
+    expect(streamed.tables.outstanding_items).toEqual(memory.tables.outstanding_items);
+
+    const raw: ProjectDataExport = {
+      ...memory,
+      tables: {
+        ...memory.tables,
+        sessions: memory.tables.sessions.map((session) => ({
+          ...session,
+          updated_at: "2099-01-01T00:00:00.000Z",
+          work_summary_json: JSON.stringify({
+            ...(JSON.parse(String(session.work_summary_json)) as object),
+            nextSteps: KEY_LINES,
+          }),
+        })),
+        outstanding_items: memory.tables.outstanding_items.map((row) => ({
+          ...row,
+          text: KEY_LINES[Number(row.position)]!,
+        })),
+      },
+    };
+    const { sessions, ...others } = raw.tables;
+    for (const bundle of [raw, { ...raw, tables: { ...others, sessions } }]) {
+      importThrough(path, b.store, bundle, requestOf(bundle, b));
+      expect(itemsOf(b, sessionId).some((item) => item.text.includes(BODY))).toBe(false);
+      expect(listViolations(b.db)).toEqual([]);
+    }
+  });
+});
+
+const rowsById = (on: Machine, table: "outstanding_items" | "outstanding_item_events") =>
+  new Map(
+    (on.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>).map((row) => [
+      String(row.id),
+      JSON.stringify(row),
+    ]),
+  );
+
+const addedTo = (before: Map<string, string>, after: Map<string, string>) =>
+  [...after.keys()].filter((id) => !before.has(id));
+
+/** Two writes apart by more than the clock's step, so the later one is the newer version. */
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+describe.each(IMPORT_PATHS)("what an import of item rows says it does (%s)", (path) => {
+  it("leaves an item the local list keeps listed, with the newer status and event of the machine that dropped it", async () => {
+    const { all, sessionId } = machines(["Prune the pears", "Water the figs"]);
+    const [a, b] = all as [Machine, Machine];
+    const item = itemsOf(a, sessionId)[0]!;
+    await tick();
+    // The other machine takes the item off its list, which closes it there as not needed.
+    rewrite(b, sessionId, ["Water the figs"]);
+    await tick();
+    // The later rewrite here keeps the item, so this list is the newer one.
+    rewrite(a, sessionId, ["Prune the pears", "Water the figs", "Mend the fence"]);
+    const bundle = fileOf(b);
+    const request = requestOf(bundle, a);
+
+    const preview = a.store.previewProjectDataImport(request);
+    importThrough(path, a.store, bundle, request);
+
+    expect(itemsOf(a, sessionId).find((row) => row.id === item.id)).toMatchObject({
+      position: 0,
+      text: "Prune the pears",
+      retiredAt: null,
+      status: "not_needed",
+    });
+    const events = (db: DatabaseSync) =>
+      db
+        .prepare(
+          `SELECT id, from_status AS fromStatus, to_status AS toStatus, source, created_at AS createdAt
+           FROM outstanding_item_events WHERE item_id = ? AND to_status = 'not_needed'`,
+        )
+        .all(item.id);
+    expect(events(b.db)).toHaveLength(1);
+    expect(events(a.db)).toEqual(events(b.db));
+    expect(preview.updates.outstanding_items).toBe(1);
+    expect(preview.replacedLocal).toEqual({});
+    expect(listViolations(a.db)).toEqual([]);
+  });
+
+  it("counts in the preview what the import reports and what the database then changed", async () => {
+    const { all, sessionId } = machines(["Prune the pears", "Water the figs"]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    rewrite(b, sessionId, ["Prune the pears", "Mend the fence", "Stake the plum"]);
+    const full = fileOf(b);
+    // One item of the list comes without a row, so the import adds one.
+    const lost = full.tables.outstanding_items.find((row) => row.text === "Stake the plum")!.id;
+    const bundle: ProjectDataExport = {
+      ...full,
+      tables: {
+        ...full.tables,
+        outstanding_items: full.tables.outstanding_items.filter((row) => row.id !== lost),
+        outstanding_item_events: full.tables.outstanding_item_events.filter((row) => row.item_id !== lost),
+      },
+    };
+    const request = requestOf(bundle, a);
+    const items = rowsById(a, "outstanding_items");
+    const events = rowsById(a, "outstanding_item_events");
+
+    const preview = a.store.previewProjectDataImport(request);
+    const result = importThrough(path, a.store, bundle, request);
+
+    for (const key of ["additions", "updates", "replacedLocal", "keptLocal", "conflicts"] as const) {
+      expect(result[key], key).toEqual(preview[key]);
+    }
+    const itemsAfter = rowsById(a, "outstanding_items");
+    const changed = [...items].filter(([id, row]) => itemsAfter.get(id) !== row);
+    expect(preview.additions.outstanding_items).toBe(2);
+    expect(addedTo(items, itemsAfter)).toHaveLength(2);
+    expect(preview.updates.outstanding_items).toBe(1);
+    expect(preview.replacedLocal).toEqual({ outstanding_items: 1 });
+    expect(changed).toHaveLength(1);
+    expect(addedTo(events, rowsById(a, "outstanding_item_events"))).toHaveLength(
+      preview.additions.outstanding_item_events!,
+    );
+    expect(itemsAfter.size - items.size).toBe(preview.additions.outstanding_items);
+    expect(listViolations(a.db)).toEqual([]);
+  });
+
+  it("counts a recorded place past any list as the end of the list", () => {
+    const { all, sessionId } = machines(["Prune the pears"]);
+    const [a, b] = all as [Machine, Machine];
+    rewrite(b, sessionId, ["Water the figs"]);
+    const full = fileOf(b);
+    const bundle: ProjectDataExport = {
+      ...full,
+      tables: {
+        ...full.tables,
+        outstanding_items: full.tables.outstanding_items.map((row) =>
+          row.retired_at === null ? row : { ...row, position: Number.MAX_SAFE_INTEGER },
+        ),
+      },
+    };
+
+    importThrough(path, a.store, bundle, requestOf(bundle, a));
+
+    expect(itemsOf(a, sessionId).map((row) => row.position)).toEqual([0, 1]);
+    rewrite(a, sessionId, []);
+    expect(() => fileOf(a)).not.toThrow();
+  });
+});
+
+describe("an older file imported into an empty database", () => {
+  /** Rows as an older release left them, placed by `placeOf`; both routes to this version must agree. */
+  function expectSameAsUpgrade(list: string[], placeOf: (item: Item) => Pick<Item, "position" | "status">) {
+    const { all, sessionId } = machines(["x", "y", "z", "x", "y"], 1);
+    const [a] = all as [Machine];
+    a.db
+      .prepare("UPDATE sessions SET work_summary_json = json_set(work_summary_json, '$.nextSteps', json(?))")
+      .run(JSON.stringify(list));
+    a.db.exec("UPDATE outstanding_items SET position = position + 100");
+    for (const item of itemsOf(a, sessionId)) {
+      const { position, status } = placeOf({ ...item, position: item.position - 100 });
+      a.db.prepare("UPDATE outstanding_items SET position = ?, status = ? WHERE id = ?").run(position, status, item.id);
+    }
+    const bundle = withoutRetiredAt(fileOf(a));
+    const empty = machine(directory(), "empty");
+    importThrough("bundle", empty.store, bundle, requestOf(bundle, empty));
+
+    undoMigrationsAfter(a.db, 72);
+    a.db.exec("BEGIN IMMEDIATE");
+    applySchemaMigrations(a.db, { timeHashes: null });
+    a.db.exec("COMMIT");
+
+    expect(itemsOf(empty, sessionId)).toEqual(itemsOf(a, sessionId));
+    expect(listViolations(empty.db)).toEqual([]);
+  }
+
+  it.each([21, 22, 23, 24, 25])("seed %i leaves what upgrading the same data in place leaves", (seed) => {
+    const random = mulberry32(seed);
+    const pick = <T>(values: readonly T[]) => values[Math.floor(random() * values.length)]!;
+    const list = Array.from({ length: pick([0, 1, 2, 3]) }, () => pick(["x", "y", "z"]));
+    expectSameAsUpgrade(list, (item) => ({
+      position: random() < 0.5 ? item.position : item.position + 100,
+      status: pick(STATUSES),
+    }));
+  });
+
+  it("ranks rows of the same words by status, not by the place an older row happens to name", () => {
+    // The completed row stands where the list holds its words; the pending one of the same words does not.
+    expectSameAsUpgrade(["x"], (item) =>
+      item.position === 0 ? { position: 0, status: "completed" } : { position: item.position + 100, status: "pending" },
+    );
+  });
+});
+
+describe.each(IMPORT_PATHS)("the released sample database, exported without the leaving times (%s)", (path) => {
+  it("imports into an empty database with its lists and rows in step, and is idle again", () => {
+    const sample = copySample(join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite"));
+    const source = new WorkIntelligenceStore(sample.databasePath);
+    stores.push(source);
+    const bundle = withoutRetiredAt(source.exportProjectData({ type: "all" }));
+    expect(bundle.tables.outstanding_items.length).toBeGreaterThan(0);
+    const empty = machine(directory(), "empty");
+    const request = requestOf(bundle, empty);
+
+    importThrough(path, empty.store, bundle, request);
+
+    expect(listViolations(empty.db)).toEqual([]);
+    expect(importThrough(path, empty.store, bundle, request).changed).toBe(false);
+  });
+});

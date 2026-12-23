@@ -19,6 +19,12 @@ import {
   reportGroupParameters,
   type ReportGroup,
 } from "./report-versions.js";
+import {
+  MAX_RECORDED_POSITION,
+  listItemsOfSummary,
+  missingItemEventId,
+  missingItemId,
+} from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { SearchRepository } from "./search-repository.js";
 
@@ -439,6 +445,131 @@ function tableInstantTriggersSql(db: DatabaseSync, table: string): string {
   )
     .map((trigger) => `DROP TRIGGER ${trigger.name};\n${trigger.sql};`)
     .join("\n");
+}
+
+/** The characters JavaScript's `trim` removes, as SQLite's `char()` takes them. */
+const JS_WHITE_SPACE =
+  "9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279";
+
+/**
+ * Migration 73's placing of every Session's rows. Items of the list are those of `listItems`; rows and places of the
+ * same words are paired as `membership` pairs them, and every other row is retired behind the list at
+ * `pos_j = j + running max(max(n, position_i) - i)`, the closed form of its recurrence. Only rows that change are
+ * written, so it writes nothing the second time.
+ * @internal test-only
+ */
+export const LIST_MEMBERSHIP_SQL = `
+WITH field AS MATERIALIZED (
+  SELECT s.id AS sid, step.value AS text, ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY step.key) - 1 AS idx
+  FROM sessions s
+  JOIN json_each(
+    CASE
+      WHEN json_valid(s.work_summary_json) THEN
+        CASE
+          WHEN json_type(s.work_summary_json, '$.nextSteps') = 'array'
+            THEN json_extract(s.work_summary_json, '$.nextSteps')
+          ELSE '[]'
+        END
+      ELSE '[]'
+    END
+  ) AS step
+  WHERE step.type = 'text' AND trim(step.value, char(${JS_WHITE_SPACE})) <> ''
+),
+slot AS MATERIALIZED (
+  SELECT sid, text, idx, ROW_NUMBER() OVER (PARTITION BY sid, text ORDER BY idx) AS k,
+         COUNT(*) OVER (PARTITION BY sid, text) AS mult
+  FROM field
+),
+words AS MATERIALIZED (SELECT DISTINCT sid, text, mult FROM slot),
+size AS MATERIALIZED (SELECT sid, COUNT(*) AS n FROM field GROUP BY sid),
+ranked AS MATERIALIZED (
+  SELECT id, source_session_id AS sid, text, position,
+         ROW_NUMBER() OVER (
+           PARTITION BY source_session_id, text
+           ORDER BY retired_at IS NOT NULL, CASE status WHEN 'pending' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END,
+                    position, id
+         ) AS rn
+  FROM outstanding_items
+),
+chosen AS MATERIALIZED (
+  SELECT r.id, r.sid, r.text, ROW_NUMBER() OVER (PARTITION BY r.sid, r.text ORDER BY r.position, r.id) AS k
+  FROM ranked r JOIN words w ON w.sid = r.sid AND w.text = r.text
+  WHERE r.rn <= w.mult
+),
+listed AS MATERIALIZED (
+  SELECT i.id, i.source_session_id AS sid, i.position, slot.idx, COALESCE(size.n, 0) AS n
+  FROM outstanding_items i
+  LEFT JOIN chosen c ON c.id = i.id
+  LEFT JOIN slot ON slot.sid = c.sid AND slot.text = c.text AND slot.k = c.k
+  LEFT JOIN size ON size.sid = i.source_session_id
+),
+rest AS (
+  SELECT id, sid, position, n, ROW_NUMBER() OVER (PARTITION BY sid ORDER BY position, id) - 1 AS j
+  FROM listed WHERE idx IS NULL
+),
+moved AS (
+  SELECT id,
+         j + MAX(MAX(n, CASE WHEN position > ${MAX_RECORDED_POSITION} THEN n ELSE position END) - j)
+             OVER (PARTITION BY sid ORDER BY position, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS pos
+  FROM rest
+),
+plan AS MATERIALIZED (
+  SELECT listed.id, listed.idx, COALESCE(listed.idx, moved.pos) AS pos
+  FROM listed LEFT JOIN moved ON moved.id = listed.id
+)
+UPDATE outstanding_items
+SET position = plan.pos,
+    retired_at = CASE WHEN plan.idx IS NULL
+                   THEN COALESCE(outstanding_items.retired_at, outstanding_items.updated_at) END
+FROM plan
+WHERE plan.id = outstanding_items.id
+  AND (outstanding_items.position IS NOT plan.pos
+       OR (plan.idx IS NULL) IS NOT (outstanding_items.retired_at IS NOT NULL));`;
+
+/**
+ * Migration 73's last step: a pending row, with a creation event from the migration, for each item of a list that no
+ * listed row stands for (as migration 22 added the first rows). Its ID comes from `missingItemId`.
+ * @internal test-only
+ */
+export function addMissingListRows(db: DatabaseSync): void {
+  const sessions = db
+    .prepare(
+      `SELECT id, project_id, work_summary_json, created_at, COALESCE(updated_at, created_at) AS updated_at
+       FROM sessions WHERE work_summary_json IS NOT NULL ORDER BY id`,
+    )
+    .all() as Array<{
+    id: string;
+    project_id: string;
+    work_summary_json: string;
+    created_at: string;
+    updated_at: string;
+  }>;
+  const rows = db
+    .prepare("SELECT id, source_session_id AS sessionId, position, retired_at FROM outstanding_items")
+    .all() as Array<{ id: string; sessionId: string; position: number; retired_at: string | null }>;
+  const used = new Set(rows.map((row) => row.id));
+  const listed = new Set(
+    rows.filter((row) => row.retired_at === null).map((row) => JSON.stringify([row.sessionId, row.position])),
+  );
+  const insert = db.prepare(
+    `INSERT INTO outstanding_items
+       (id, source_session_id, project_id, position, text, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
+  );
+  const insertEvent = db.prepare(
+    `INSERT INTO outstanding_item_events
+       (id, item_id, project_id, from_status, to_status, source, actor_session_id, created_at)
+     VALUES (?, ?, ?, NULL, 'pending', 'migration', NULL, ?)`,
+  );
+  for (const session of sessions) {
+    listItemsOfSummary(session.work_summary_json).forEach((text, position) => {
+      if (listed.has(JSON.stringify([session.id, position]))) return;
+      const id = missingItemId(session.id, position, used);
+      used.add(id);
+      insert.run(id, session.id, session.project_id, position, text, session.created_at, session.updated_at);
+      insertEvent.run(missingItemEventId(id), id, session.project_id, session.updated_at);
+    });
+  }
 }
 
 /**
@@ -2270,6 +2401,23 @@ const MIGRATIONS: SchemaMigration[] = [
       WHERE checked_through_session_id IS NOT NULL AND checked_through_session_id IS NOT covered_through_session_id;
       UPDATE change_revisions SET data_revision = (SELECT data_revision FROM temp.migration_72_revision) WHERE singleton = 1;
       DROP TABLE temp.migration_72_revision;`,
+  },
+  {
+    version: 73,
+    name: "outstanding-item-membership",
+    // `retired_at` says whether a row is an item of its Session's list now: NULL while it is, the time it left
+    // otherwise. The rows of each Session are set to what `membership` answers for them (the statement is its SQL form,
+    // frozen here, and the tests hold the two equal), then each item of the list that has no row gets a pending one. No
+    // two listed rows of a Session share a place from then on.
+    before: (db) => {
+      db.exec("ALTER TABLE outstanding_items ADD COLUMN retired_at TEXT;");
+    },
+    sql: (db) => `${tableInstantTriggersSql(db, "outstanding_items")}
+      ${stampedTableSql(db, { table: "outstanding_items", stamps: ["walk_seq"], previous: ["walk_seq"] })}
+      ${LIST_MEMBERSHIP_SQL}
+      CREATE UNIQUE INDEX idx_outstanding_items_live_position
+        ON outstanding_items(source_session_id, position) WHERE retired_at IS NULL;`,
+    after: addMissingListRows,
   },
 ];
 

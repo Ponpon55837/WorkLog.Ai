@@ -45,7 +45,8 @@ import {
 } from "./outstanding-item-relevance.js";
 import { advancedAtSql } from "./version-rank.js";
 import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
-import { openFirst, pairRewordedItems, pairSameWords } from "./outstanding-item-matching.js";
+import { pairRewordedItems } from "./outstanding-item-matching.js";
+import { applyMembership, listItems, membership, rankListed, type MemberRow } from "./outstanding-item-membership.js";
 import { normalizePath, parseQueryWords } from "./search-text.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
@@ -788,12 +789,12 @@ export class OutstandingItemService {
      */
     asSent: readonly string[] = nextSteps,
   ): OutstandingItemSyncSummary {
-    if (asSent.length !== nextSteps.length) throw new Error("A masked list keeps its length.");
     const existing = this.db
       .prepare(
-        "SELECT id, position, text, status FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id",
+        `SELECT id, position, text, status, retired_at AS retiredAt
+         FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id`,
       )
-      .all(sessionId) as Array<{ id: string; position: number; text: string; status: OutstandingItemStatus }>;
+      .all(sessionId) as unknown as MemberRow[];
     // An Agent's compatibility-array edit must not close obligations awaiting human cleanup review.
     const heldIds =
       source === "agent" && existing.some((row) => row.status === "pending")
@@ -808,60 +809,45 @@ export class OutstandingItemService {
             ).map((row) => row.item_id),
           )
         : new Set<string>();
-    // The events keep the business time; the row's version only moves forward.
-    const updatePosition = this.db.prepare(
-      `UPDATE outstanding_items SET position = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ?`,
-    );
-    const updateReworded = this.db.prepare(
-      `UPDATE outstanding_items SET text = ?, position = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? AND status = 'pending'`,
-    );
+    const words = listItems(asSent);
+    const stored = listItems(nextSteps);
+    if (words.length !== stored.length) throw new Error("A masked list keeps its length.");
+    const { place, create, adopted } = membership(words, existing, rankListed, {
+      stored,
+      // Only an open item still in the list can have been reworded.
+      adopt: (open, unused) => {
+        const candidates = unused.filter(
+          (row) => row.retiredAt === null && row.status === "pending" && !heldIds.has(row.id),
+        );
+        const byId = new Map(candidates.map((row) => [row.id, row]));
+        return pairRewordedItems(candidates, open).map((pair) => [pair.index, byId.get(pair.id)!]);
+      },
+      retireAt: () => updatedAt,
+    });
+    applyMembership(this.db, existing, place);
     const insert = this.db.prepare(
       `INSERT INTO outstanding_items
          (id, source_session_id, project_id, position, text, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
     );
-    const summary: OutstandingItemSyncSummary = { created: 0, retained: 0, reworded: 0, closed: 0 };
-    const retained = new Set<string>();
-    const unmatched: Array<{ index: number; text: string }> = [];
-    // Hiding is not rewording: the row keeps its id and its status whatever that is, and takes the stored text.
-    const hide = this.db.prepare(
-      `UPDATE outstanding_items SET text = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ?`,
-    );
-    const pairs = pairSameWords(asSent, existing, openFirst);
-    asSent.forEach((text, position) => {
-      const previous = pairs[position];
-      if (previous) {
-        retained.add(previous.id);
-        summary.retained += 1;
-        if (previous.position !== position) updatePosition.run({ now: updatedAt }, position, previous.id);
-        if (nextSteps[position] !== text) hide.run({ now: updatedAt }, nextSteps[position]!, previous.id);
-        return;
-      }
-      unmatched.push({ index: position, text });
-    });
-    const rewordCandidates = existing.filter(
-      (row) => !retained.has(row.id) && row.status === "pending" && !heldIds.has(row.id),
-    );
-    const paired = new Set<number>();
-    for (const pair of pairRewordedItems(rewordCandidates, unmatched)) {
-      const text = nextSteps[pair.index]!;
-      updateReworded.run({ now: updatedAt }, text, pair.index, pair.id);
-      retained.add(pair.id);
-      paired.add(pair.index);
-      summary.reworded += 1;
-    }
-    for (const { index } of unmatched) {
-      if (paired.has(index)) continue;
+    for (const { position, text } of create) {
       const id = randomUUID();
-      insert.run(id, sessionId, projectId, index, nextSteps[index]!, updatedAt, updatedAt);
+      insert.run(id, sessionId, projectId, position, text, updatedAt, updatedAt);
       appendEvent(this.db, id, projectId, null, "pending", source, actorSessionId, updatedAt);
-      summary.created += 1;
     }
+    const summary: OutstandingItemSyncSummary = {
+      created: create.length,
+      retained: words.length - create.length - adopted.size,
+      reworded: adopted.size,
+      closed: 0,
+    };
     const markNotNeeded = this.db.prepare(
       `UPDATE outstanding_items SET status = 'not_needed', updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? AND status = 'pending'`,
     );
     for (const row of existing) {
-      if (retained.has(row.id) || heldIds.has(row.id) || row.status !== "pending") continue;
+      // Close what left the list on this write, and nothing that had left it before.
+      const left = row.retiredAt === null && place.get(row.id)!.retiredAt !== null;
+      if (!left || row.status !== "pending" || heldIds.has(row.id)) continue;
       markNotNeeded.run({ now: updatedAt }, row.id);
       appendEvent(this.db, row.id, projectId, "pending", "not_needed", source, actorSessionId, updatedAt);
       summary.closed += 1;

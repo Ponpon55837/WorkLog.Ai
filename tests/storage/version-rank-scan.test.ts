@@ -30,6 +30,7 @@ const MASKING = exempt("redaction and stored-time repair rewrite values in place
 const DELETION = exempt("permanent deletion clearing references to what was deleted");
 const STALE = exempt("stale timeout: recovered alike on every machine, so it must not carry this machine's time");
 const LOCAL = exempt("only this machine's own columns, which no export compares");
+const ITEM_PLACE = exempt("an item's place and words follow its Session's version (ORDERED_ELSEWHERE)");
 const DECISION_PLACE = exempt("a decision's words and place follow its Session's version (ORDERED_ELSEWHERE)");
 const CURSOR = exempt("review cursor: an import keeps the further Session, whatever the versions say");
 
@@ -85,6 +86,9 @@ const LEDGER: Record<string, Classification[]> = {
   ],
   "outstanding-cleanup-service.ts outstanding_items status": [advances("submit cleanup")],
   "outstanding-cleanup-service.ts outstanding_cleanup_requests status": [now("cancel cleanup"), now("submit cleanup")],
+  // A row leaving its list; then the places that stay: moved out of the way first, then to where they belong.
+  "outstanding-item-membership.ts outstanding_items retired_at": [ITEM_PLACE],
+  "outstanding-item-membership.ts outstanding_items position": times(2, ITEM_PLACE),
   // In order: one item, a batch, an item a handoff dropped, and items a later Session resolved.
   "outstanding-item-service.ts outstanding_items status": [
     advances("status"),
@@ -92,8 +96,6 @@ const LEDGER: Record<string, Classification[]> = {
     advances("finalize in place"),
     advances("resolve"),
   ],
-  "outstanding-item-service.ts outstanding_items position": [advances("reorder")],
-  "outstanding-item-service.ts outstanding_items text": [advances("reword"), advances("finalize in place")],
   "project-data-decision-sets.ts attention_preferences source_id": [IMPORT],
   "project-data-decision-sets.ts session_decisions position": times(3, IMPORT),
   "project-data-transfer.ts knowledge_pages version": [IMPORT],
@@ -119,6 +121,7 @@ const LEDGER: Record<string, Classification[]> = {
   "schema-migrations.ts evidence state_changed_at": [UPGRADE],
   "schema-migrations.ts session_diagrams state_changed_at": [UPGRADE],
   "schema-migrations.ts knowledge_candidates decided_at": [UPGRADE],
+  "schema-migrations.ts outstanding_items position": [UPGRADE],
   "schema-migrations.ts report_synthesis_requests time_zone": times(2, UPGRADE),
   "project-data-transfer.ts sessions receipt_revision": [LOCAL],
   "schema-migrations.ts agent_review_request_items decision_sequence": [UPGRADE],

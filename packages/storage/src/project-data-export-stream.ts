@@ -16,6 +16,8 @@ import {
   fileRows,
   ProjectDataTransferError,
   redactRow,
+  redactStoredColumn,
+  ListProjection,
   runReadTransaction,
   SessionRedactionTally,
 } from "./project-data-export.js";
@@ -145,10 +147,18 @@ export function writeProjectDataExport(
       }
       const sources = exportRowSources(db, scope);
       const tally = new SessionRedactionTally();
+      const projection = new ListProjection();
+      // The item rows are written before the Sessions, so each Session's masked list is read first.
+      for (const row of fileRows(db, sources.sessions)) {
+        const summary = row.work_summary_json;
+        if (typeof summary !== "string") continue;
+        const masked = redactStoredColumn("sessions", "work_summary_json", summary, row, redactArchitectureDiagram);
+        projection.session(row, { ...row, work_summary_json: masked.value });
+      }
       const mask = (table: ProjectDataTable) => (row: ProjectDataRow) => {
         const redacted = redactRow(table, row, redactArchitectureDiagram);
         tally.add(table, row, redacted.row, redacted.redactions);
-        return redacted.row;
+        return table === "outstanding_items" ? projection.row(row, redacted.row) : redacted.row;
       };
       const [prefix, suffix] = exportOutline(scope);
       output.write(`${prefix}{`);

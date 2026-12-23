@@ -222,6 +222,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (72, 'knowledge-page-review-basis', 'fixture')",
   ).run();
+  // Migration 73 adds `outstanding_items.retired_at` and places the rows; outstanding-item-membership.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (73, 'outstanding-item-membership', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

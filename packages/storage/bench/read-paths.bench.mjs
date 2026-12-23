@@ -534,8 +534,9 @@ function seedOutstandingItems(targetStore, projectIds) {
       .all(...projectIds);
     const insertItem = database.prepare(
       `INSERT OR IGNORE INTO outstanding_items
-       (id, source_session_id, project_id, position, text, status, created_at, updated_at)
-       VALUES (?, ?, ?, 0, ?, 'pending', ?, ?)`,
+       (id, source_session_id, project_id, position, text, status, created_at, updated_at, retired_at)
+       VALUES (?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM outstanding_items WHERE source_session_id = ?),
+         ?, 'pending', ?, ?, ?)`,
     );
     const insertEvent = database.prepare(
       `INSERT OR IGNORE INTO outstanding_item_events
@@ -547,7 +548,9 @@ function seedOutstandingItems(targetStore, projectIds) {
       const id = `benchmark-outstanding-${index}`;
       const createdAt = String(session.created_at);
       const term = `candidatekey${index}x`;
-      insertItem.run(id, session.id, session.project_id, `Synthetic pending ${term}`, createdAt, createdAt);
+      // The Session's list does not hold these words, so the row stands behind it.
+      const text = `Synthetic pending ${term}`;
+      insertItem.run(id, session.id, session.project_id, session.id, text, createdAt, createdAt, createdAt);
       insertEvent.run(`benchmark-outstanding-event-${index}`, id, session.project_id, createdAt);
       if (!candidateByProject.has(session.project_id)) candidateByProject.set(session.project_id, { id, term });
     });

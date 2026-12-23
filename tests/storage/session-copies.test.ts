@@ -378,12 +378,12 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     w.store.close();
   });
 
-  // #675 round 4 (rt-675-impl-r3 M-1): closing an item leaves its position, so a closed row of the same words can lie
-  // before the open one. The k-th-by-position pairing must rank closed rows last (`openFirst`), in the sync and in P.
+  // #675 round 4 (rt-675-impl-r3 M-1): a closed row of the same words stands beside the open one. The one that left the
+  // list is behind it (#718), and the sync must keep the listed one for the item (`rankListed`).
   const closedBeforeOpen = (w: ReturnType<typeof world>, key: string, text: string, summary: string) => {
     const s = w.complete(key, { summary, workSummary: { nextSteps: [text, "zeta", text] } });
     // The list drops one of the words and moves the other to index 3: the first row is kept and moves to position 3,
-    // the third closes and stays at position 2.
+    // the third closes and leaves for a place behind the list.
     const moved = resend(w, s, `${key}-u1`, "replace", {
       ...s.workSummary,
       decisions: [],
@@ -392,10 +392,10 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     expect(moved.outcome).toBe("work_summary_updated");
     const found = items(w).filter((row) => row.text === text);
     expect(found.map((row) => [row.position, row.status])).toEqual([
-      [2, "not_needed"],
       [3, "pending"],
+      [5, "not_needed"],
     ]);
-    return { s, open: found[1]!, closed: found[0]! };
+    return { s, open: found[0]!, closed: found[1]! };
   };
 
   it("ATK-1b: a list re-sent as it was read leaves the pending item pending, on the same row", () => {
@@ -407,8 +407,8 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     expect(again.outcome).toBe("work_summary_updated");
     const rows3 = items(w).filter((row) => row.text === "X");
     expect(rows3.map((row) => [row.id, row.status])).toEqual([
-      [closed.id, "not_needed"],
       [open.id, "pending"],
+      [closed.id, "not_needed"],
     ]);
     w.store.close();
   });
@@ -428,8 +428,8 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
         .filter((row) => row.text === X)
         .map((row) => [row.id, row.status]),
     ).toEqual([
-      [closed.id, "not_needed"],
       [open.id, "pending"],
+      [closed.id, "not_needed"],
     ]);
     w.store.close();
   });
@@ -510,8 +510,8 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
         .filter((row) => row.text === X)
         .map((row) => [row.id, row.position, row.status]),
     ).toEqual([
-      [third!.id, 2, "completed"],
       [first!.id, 3, "pending"],
+      [third!.id, 5, "completed"],
     ]);
     hideSummaryBlock(w, s.id);
     expect(
@@ -519,8 +519,8 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
         .filter((row) => row.text.startsWith("rotate"))
         .map((row) => [row.id, row.text, row.status]),
     ).toEqual([
-      [third!.id, X, "completed"],
       [first!.id, X, "pending"],
+      [third!.id, X, "completed"],
     ]);
     w.store.close();
   });
@@ -536,8 +536,8 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
         .filter((row) => row.text.startsWith("rotate"))
         .map((row) => [row.id, row.text, row.status]),
     ).toEqual([
-      [closed.id, X, "not_needed"],
       [open.id, X, "not_needed"],
+      [closed.id, X, "not_needed"],
     ]);
     w.store.close();
   });

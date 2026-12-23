@@ -4,6 +4,7 @@ import {
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_FORMAT_VERSION,
   PROJECT_DATA_TABLES,
+  projectListRow,
   type ProjectDataExport,
   type ProjectDataExportScope,
   type ProjectDataRow,
@@ -11,6 +12,7 @@ import {
   type ProjectDataValue,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { rewrittenItems } from "./outstanding-item-membership.js";
 import { exportedPageRow } from "./knowledge-page-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { sameReportGroupSql } from "./report-versions.js";
@@ -203,6 +205,31 @@ export class SessionRedactionTally {
   }
 }
 
+/**
+ * A list is masked as one field and each item row by itself, which can hide less. A row holding the item at its own
+ * place takes the words that item has in the masked list, so a file's rows and lists agree. The Sessions come first.
+ */
+export class ListProjection {
+  private readonly lists = new Map<string, { before: string[]; after: string[] }>();
+
+  public session(input: ProjectDataRow, output: ProjectDataRow): void {
+    const { work_summary_json: before } = input;
+    const { work_summary_json: after } = output;
+    if (typeof before !== "string" || typeof after !== "string" || before === after) return;
+    this.lists.set(String(input.id), rewrittenItems(before, after));
+  }
+
+  public row(input: ProjectDataRow, output: ProjectDataRow): ProjectDataRow {
+    const list = this.lists.get(String(input.source_session_id));
+    if (!list) return output;
+    const words = projectListRow(list.before, list.after, {
+      position: Number(input.position),
+      text: String(input.text),
+    });
+    return words === undefined || words === output.text ? output : { ...output, text: words };
+  }
+}
+
 function redactProjectDataRows(
   rows: Record<ProjectDataTable, ProjectDataRow[]>,
   redactArchitectureDiagram: ArchitectureDiagramRedactor,
@@ -211,12 +238,15 @@ function redactProjectDataRows(
   redactions: ReturnType<typeof combineRedactionSummaries>;
 } {
   const tally = new SessionRedactionTally();
+  const projection = new ListProjection();
   const sanitized = Object.fromEntries(
     PROJECT_DATA_TABLES.map((table) => [
       table,
       rows[table].map((row) => {
         const redacted = redactRow(table, row, redactArchitectureDiagram);
         tally.add(table, row, redacted.row, redacted.redactions);
+        if (table === "sessions") projection.session(row, redacted.row);
+        if (table === "outstanding_items") return projection.row(row, redacted.row);
         return redacted.row;
       }),
     ]),

@@ -129,6 +129,14 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "fixture": "f2eb8e1cceac4c7f468542cec21e2023",
+        "sessions": 5000
+      },
+      "issue": "#718",
+      "reason": "Migration 73 adds outstanding_items.retired_at and its unique index over listed places: the seeded file changes, and the recall evaluator reads 4 more rows of the longer schema."
     }
   ],
   "getContext (large report source request)": [
@@ -4393,6 +4401,14 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "rows": 32785,
+        "bytes": 2367310
+      },
+      "issue": "#718",
+      "reason": "Migration 73 adds outstanding_items.retired_at and its unique index over listed places: the seeded file changes, and the recall evaluator reads 4 more rows of the longer schema."
     }
   ],
   "searchKnowledge (staleness)": [

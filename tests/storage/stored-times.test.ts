@@ -573,7 +573,7 @@ describe("the definition of the stored times (B18)", () => {
     const copies = [...new Set(TIME_COLUMN_COPIES.map((copy) => `${copy.table}.${copy.column}`))];
     expect([...listed, ...excluded, ...copies].sort()).toEqual(found.sort());
     expect(new Set(listed).size).toBe(listed.length);
-    expect(listed).toHaveLength(80);
+    expect(listed).toHaveLength(81);
   });
 
   it('quotes every identifier: columns named order, to, ended at and a"b compile and refuse', () => {
@@ -718,6 +718,15 @@ describe("import and export of stored times (B20)", () => {
     const withOffset = (instant: string) =>
       `${new Date(Date.parse(instant) + 8 * 3_600_000).toISOString().slice(0, 23)}+08:00`;
     const expected: Array<{ table: string; column: string; id: string; stored: string | null }> = [];
+    // Only a row outside its Session's list holds a time of leaving it.
+    const retired = {
+      ...tables.outstanding_items![0]!,
+      id: "retired-item",
+      text: "An item no list holds",
+      position: 9,
+      retired_at: "2026-09-20T10:00:00.250Z",
+    };
+    tables.outstanding_items!.push(retired);
     const exported = TIME_COLUMN_LIST.filter((entry) =>
       (PROJECT_DATA_TABLES as readonly string[]).includes(entry.table),
     );
@@ -1478,8 +1487,8 @@ function indexedAt56(
 }
 
 describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)", () => {
-  it("lists 80 stored times, names each index copy with its source once, with no instant trigger on an index table (A1)", () => {
-    expect(TIME_COLUMN_LIST).toHaveLength(80);
+  it("lists 81 stored times, names each index copy with its source once, with no instant trigger on an index table (A1)", () => {
+    expect(TIME_COLUMN_LIST).toHaveLength(81);
     expect(new Set(TIME_COLUMN_LIST.map((entry) => entry.table)).size).toBe(40);
     for (const table of DERIVED_TIME_TABLES) {
       expect(TIME_COLUMNS[table], table).toBeUndefined();

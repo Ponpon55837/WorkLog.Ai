@@ -39,7 +39,9 @@ function schema66({ before72 = false } = {}): DatabaseSync {
   INSERT INTO schema_migrations VALUES (70, 'project-git-checkout-root', 'fixture');
   -- Migration 71 generates the \`sessions\` guard again from the list of stamps 67 makes, which is not there yet.
   INSERT INTO schema_migrations VALUES (71, 'session-request-fingerprint', 'fixture')`);
-  if (before72) db.exec("INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture')");
+  if (before72)
+    db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
+      (73, 'outstanding-item-membership', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");

@@ -46,7 +46,7 @@ export const TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, TimeC
   outstanding_cleanup_requests: { requested_at: {}, completed_at: {} },
   outstanding_cleanup_submissions: { created_at: {} },
   outstanding_item_events: { created_at: {} },
-  outstanding_items: { created_at: {}, updated_at: {} },
+  outstanding_items: { created_at: {}, updated_at: {}, retired_at: {} },
   project_data_import_audits: { imported_at: {} },
   project_deletion_audit: { deleted_at: {} },
   project_location_audit: { changed_at: {} },

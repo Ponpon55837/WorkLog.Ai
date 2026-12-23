@@ -137,6 +137,24 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 73) {
+    // As for 71 on the items table, whose instant triggers name the new time too. The rows keep their places.
+    const present = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_outstanding_items_%'")
+      .all() as Array<{ name: string }>;
+    for (const { name } of present) db.exec(`DROP TRIGGER ${name}`);
+    db.exec(`DROP INDEX idx_outstanding_items_live_position;
+    DROP TRIGGER trg_stamp_outstanding_items_alone;
+    ALTER TABLE outstanding_items DROP COLUMN retired_at;
+    CREATE TRIGGER trg_stamp_outstanding_items_alone BEFORE UPDATE OF walk_seq ON outstanding_items BEGIN SELECT 1; END;`);
+    db.exec(stampedTableSql(db, { table: "outstanding_items", stamps: ["walk_seq"], previous: ["walk_seq"] }));
+    const instants = schemaMigrationSql(57, db)!;
+    for (const [trigger] of instants.matchAll(/CREATE TRIGGER trg_instant_outstanding_items_[\s\S]*?END;/g)) {
+      if (present.length > 0) db.exec(trigger);
+    }
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 69) {
     // The column is its own CHECK's only name, so it can be dropped without touching a trigger.
     db.exec("ALTER TABLE work_events DROP COLUMN origin");

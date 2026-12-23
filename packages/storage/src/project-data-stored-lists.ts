@@ -20,6 +20,7 @@ import {
   reportPresentationStateSchema,
 } from "@work-intelligence/schema";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
+import { rewrittenItems } from "./outstanding-item-membership.js";
 import { redactRow } from "./project-data-export.js";
 
 interface StoredListIssue {
@@ -54,6 +55,27 @@ export function spelledBack(time: RespelledTime, stored: unknown): string | unde
   return read.kind === "stored" && read.value === stored ? time.spelling : undefined;
 }
 
+/** Per Session, the items of its list before and after the import masked it, place by place; only where they differ. */
+export type SessionLists = Map<string, { before: string[]; after: string[] }>;
+
+/**
+ * A Session row's list as its item rows see it: each item masked on its own, as a row's words are, beside the item as
+ * the masked list holds it. Undefined when the two are the same.
+ */
+function rewrittenList(
+  input: ProjectDataRow,
+  stored: ProjectDataRow,
+): { before: string[]; after: string[] } | undefined {
+  const { work_summary_json: before } = input;
+  const { work_summary_json: after } = stored;
+  if (typeof before !== "string" || typeof after !== "string") return undefined;
+  const items = rewrittenItems(before, after);
+  const alone = items.before.map((text) =>
+    String(redactRow("outstanding_items", { id: "", text }, redactArchitectureDiagramSource).row.text),
+  );
+  return alone.every((text, index) => text === items.after[index]) ? undefined : { before: alone, after: items.after };
+}
+
 /** What `importedRow` gives a file's row: the row to store, or why the import refuses it. */
 export type ImportedRow =
   | {
@@ -62,6 +84,8 @@ export type ImportedRow =
       instantsRewritten: number;
       /** Each column it respelled to a text, for the import to carry the hashes over (`carryTimeHashesOverRespelling`). */
       respelled: RespelledTime[];
+      /** A Session row's list where masking changed it (`rewrittenList`). */
+      list?: { before: string[]; after: string[] };
       issue?: undefined;
     }
   | { issue: StoredListIssue };
@@ -229,7 +253,9 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
   const stored = importedForm(table, timed.row);
   const issue = storedRowIssue(table, stored.row, index);
   if (issue) return { issue };
+  const list = table === "sessions" ? rewrittenList(input, stored.row) : undefined;
   return {
+    ...(list ? { list } : {}),
     row: stored.row,
     redactions: stored.redactions,
     instantsRewritten: timed.rewritten,

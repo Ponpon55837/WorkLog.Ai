@@ -61,6 +61,8 @@ const EXPECTED: Record<string, Record<string, number>> = {
   "knowledge-page-service.ts": { redactStored: 1, redactText: 4 }, // Wn: a page version's title, question and sections
   "knowledge-service.ts": { redactStoredCopy: 2, redactFields: 3 }, // copy: audit before/after; new: create; Wn: update (2)
   "outstanding-cleanup-service.ts": { redactText: 1 }, // new: a proposal's reason
+  // re-read: each Session's stored list, masked before the item rows that precede it in the file are written
+  "project-data-export-stream.ts": { redactStoredColumn: 1 },
   // re-read: redactStoredColumn picks one of the other three by column; export and import call it through redactRow
   "project-data-export.ts": {
     redactStoredColumn: 1,
@@ -68,6 +70,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     redactJsonText: 1,
     redactChangedFilesProvenanceJson: 1,
   },
+  "project-data-item-sets.ts": { redactJsonText: 1 }, // re-read: a file's rows no place explains, read as one list
   "report-presentation-service.ts": { redactFields: 1, redactStored: 1 }, // Wn: the presentation state is replaced whole
   "report-synthesis-service.ts": { redactFields: 1 }, // new: a synthesis result
   "session-text-writes.ts": { ruledItems: 1 }, // the content rules alone: a hidden block as its copies hold it

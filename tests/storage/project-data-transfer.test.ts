@@ -513,6 +513,11 @@ describe("portable project data transfer", () => {
         insertSession.run(...sessionColumns.map((column) => session[column] ?? null));
         sessionRows.push(session);
       }
+      // Each copied Session holds the template's list, so it holds the rows of that list too.
+      db.exec(`INSERT INTO outstanding_items (id, source_session_id, project_id, position, text, status, created_at, updated_at)
+        SELECT 'item-' || s.id, s.id, s.project_id, o.position, o.text, o.status, o.created_at, o.updated_at
+        FROM sessions s JOIN outstanding_items o ON o.source_session_id = '${String(baseSession.id)}'
+        WHERE s.id LIKE 'benchmark-session-%'`);
 
       const eventColumns = projectDataExportTableColumns.work_events;
       const insertEvent = db.prepare(

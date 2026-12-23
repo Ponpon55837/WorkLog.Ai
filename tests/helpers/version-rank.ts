@@ -10,6 +10,8 @@ export const RANKED_TABLES = Object.keys(VERSION_TIME_FIELDS) as ProjectDataTabl
 export const ORDERED_ELSEWHERE: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // A decision's words and place follow its Session's version (project-data-decision-sets).
   session_decisions: ["position", "text", "origin", "retired_at"],
+  // An item's words and place are its Session's list: whoever changes them advances the Session (`compareRanks`).
+  outstanding_items: ["position", "text", "retired_at"],
   // The check position and its label move by what the file vouches for (knowledge-page-import), not by version time.
   knowledge_pages: ["checked_through_session_id", "covered_through_completed_at", "covered_through_session_id"],
 };
@@ -41,8 +43,21 @@ export function compareRanks(before: RankedSnapshot, after: RankedSnapshot) {
     for (const [id, previous] of before.get(table)!) {
       const next = after.get(table)!.get(id);
       if (!next) continue;
+      if (
+        table === "outstanding_items" &&
+        ORDERED_ELSEWHERE[table]!.some((column) => previous[column] !== next[column])
+      ) {
+        const session = (snapshot: RankedSnapshot) => snapshot.get("sessions")!.get(String(next.source_session_id))!;
+        if (!(versionRank("sessions", session(after))! > versionRank("sessions", session(before))!)) {
+          violations.push("outstanding_items moved without its Session");
+        }
+      }
       const columns = portableColumns(table).filter((column) => previous[column] !== next[column]);
-      if (columns.length === 0) continue;
+      if (columns.length === 0) {
+        if (table === "outstanding_items" && ORDERED_ELSEWHERE[table]!.some((c) => previous[c] !== next[c]))
+          changed.push(table);
+        continue;
+      }
       changed.push(table);
       if (!(versionRank(table, next)! > versionRank(table, previous)!)) {
         violations.push(`${table} ${columns.join(",")}`);

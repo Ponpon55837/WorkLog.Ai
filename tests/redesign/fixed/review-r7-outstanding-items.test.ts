@@ -33,6 +33,18 @@ function importedBacklog() {
     text: `Backlog item ${index}`,
   }));
   bundle.tables.outstanding_item_events = [];
+  // The list holds the items the rows stand for.
+  bundle.tables.sessions = bundle.tables.sessions.map((session) =>
+    session.id === heavy
+      ? {
+          ...session,
+          work_summary_json: JSON.stringify({
+            ...(JSON.parse(String(session.work_summary_json)) as object),
+            nextSteps: bundle.tables.outstanding_items.map((row) => row.text),
+          }),
+        }
+      : session,
+  );
   const target = new WorkIntelligenceStore(":memory:");
   targets.push(target);
   target.importProjectData({ bundle });

@@ -279,6 +279,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "status",
     "created_at",
     "updated_at",
+    "retired_at",
   ],
   outstanding_item_events: [
     "id",

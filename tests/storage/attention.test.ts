@@ -383,8 +383,8 @@ describe("attention display preferences", () => {
     store.updateAttentionPreference(intent(current, "hide"));
     const db = new DatabaseSync(databasePath);
     try {
-      db.exec(`INSERT INTO outstanding_items (id,source_session_id,project_id,position,text,status,created_at,updated_at)
-        SELECT 'replacement',source_session_id,project_id,position,'Fictional new issue','pending',created_at,updated_at FROM outstanding_items LIMIT 1;
+      db.exec(`INSERT INTO outstanding_items (id,source_session_id,project_id,position,text,status,created_at,updated_at,retired_at)
+        SELECT 'replacement',source_session_id,project_id,position+1,'Fictional new issue','pending',created_at,updated_at,updated_at FROM outstanding_items LIMIT 1;
         UPDATE outstanding_items SET status='completed' WHERE id!='replacement';`);
     } finally {
       db.close();

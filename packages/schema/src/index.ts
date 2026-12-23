@@ -2611,6 +2611,8 @@ export const projectDataColumnDefaults: Partial<
     agent_model: null,
     content_updated_at: null,
   },
+  // A file from before items recorded leaving their list says nothing about it.
+  outstanding_items: { retired_at: null },
   // Rows reviewed before Agent review existed carry no attribution and read as reviewed by the user.
   session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null, retired_at: null },
   session_links: { removed_at: null, changed_at: null },

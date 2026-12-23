@@ -114,13 +114,6 @@ export const rankBy =
   };
 
 /**
- * The rank of the rows of one set of words on outstanding items: a closed (`not_needed`) row never out-ranks another.
- * Closing a row leaves its `position`, so a closed row of the words may lie before the open one; the
- * k-th-by-`position` rule then pairs the item with history.
- */
-export const openFirst = rankBy<{ status: string }>((row) => row.status === "not_needed");
-
-/**
  * Which stored row each text of a list is, by the words alone: the identity of an item of a list that is written whole.
  * Rows and texts of the same words are paired in order, the k-th text of the words with the k-th of its rows by
  * `position` (then `id`), so what a write does to the words of an item (hiding a block of it) never changes which row

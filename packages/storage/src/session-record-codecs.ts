@@ -32,6 +32,7 @@ import type {
 } from "@work-intelligence/core";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { isFullOid } from "@work-intelligence/schema";
+import { wellFormed } from "./outstanding-item-membership.js";
 import { LOCAL_FACT_KEYS } from "./server-facts.js";
 import { parseChangedFiles, parseJson } from "./stored-json.js";
 import type { SessionRow } from "./session-repository.js";
@@ -155,10 +156,15 @@ export function normalizeWorkSummaryDecisions(
   value: WorkSummaryDecisionEntry[] | undefined,
 ): Array<{ text: string; origin: WorkSummaryDecisionOrigin | "unspecified" }> {
   return (value ?? []).flatMap((item) => {
-    const text = typeof item === "string" ? item.trim() : item.text.trim();
+    const text = wellFormed(typeof item === "string" ? item.trim() : item.text.trim());
     if (!text) return [];
     return [{ text, origin: typeof item === "string" ? "unspecified" : item.origin }];
   });
+}
+
+/** The items a write stores: trimmed, the empty ones left out, and each as the database will hold it. */
+function trimmedItems(values: readonly string[]): string[] {
+  return values.map((value) => wellFormed(value.trim())).filter(Boolean);
 }
 
 export function normalizeWorkSummarySections(
@@ -169,11 +175,11 @@ export function normalizeWorkSummarySections(
   }
 
   return {
-    outcomes: value.outcomes.map((item) => item.trim()).filter(Boolean),
-    scope: value.scope.map((item) => item.trim()).filter(Boolean),
+    outcomes: trimmedItems(value.outcomes),
+    scope: trimmedItems(value.scope),
     decisions: normalizeWorkSummaryDecisions(value.decisions).map((item) => item.text),
-    verification: value.verification.map((item) => item.trim()).filter(Boolean),
-    nextSteps: value.nextSteps.map((item) => item.trim()).filter(Boolean),
+    verification: trimmedItems(value.verification),
+    nextSteps: trimmedItems(value.nextSteps),
   };
 }
 
@@ -188,7 +194,7 @@ export function normalizeWorkSummaryPatch(
       normalized[key] =
         key === "decisions"
           ? normalizeWorkSummaryDecisions(section as WorkSummaryDecisionEntry[]).map((item) => item.text)
-          : (section as string[]).map((item) => item.trim()).filter(Boolean);
+          : trimmedItems(section as string[]);
     }
   }
   return normalized;
