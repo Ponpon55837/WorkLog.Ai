@@ -167,6 +167,8 @@ watch(tab, (value) => graphStore.setGraphActive(value === "graph"), { immediate:
 onBeforeUnmount(() => {
   graphStore.setGraphActive(false);
   graphStore.selectGraphNode(null);
+  // The panel goes with the page, so its own watcher no longer clears the path.
+  graphStore.clearGraphPath();
 });
 </script>
 

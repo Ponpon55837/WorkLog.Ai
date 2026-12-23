@@ -16,6 +16,7 @@ export function useActiveRequestWatch<T extends WatchedRequest>(options: {
   let active = new Map<string, T>();
   let timer: number | undefined;
   let checking = false;
+  let unmounted = false;
 
   function stop(): void {
     window.clearTimeout(timer);
@@ -35,7 +36,7 @@ export function useActiveRequestWatch<T extends WatchedRequest>(options: {
 
   function schedule(): void {
     stop();
-    if (active.size === 0 || document.visibilityState !== "visible") {
+    if (unmounted || active.size === 0 || document.visibilityState !== "visible") {
       return;
     }
     timer = window.setTimeout(() => void checkNow(), intervalMs);
@@ -73,6 +74,7 @@ export function useActiveRequestWatch<T extends WatchedRequest>(options: {
   watch(options.requests, track, { immediate: true, deep: true });
   document.addEventListener("visibilitychange", onVisibilityChange);
   onBeforeUnmount(() => {
+    unmounted = true;
     stop();
     document.removeEventListener("visibilitychange", onVisibilityChange);
   });
