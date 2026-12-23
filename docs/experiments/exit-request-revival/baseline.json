@@ -230,6 +230,7 @@
       "completed-stays-completed",
       "no-open-one-carried",
       "one-open-per-scope",
+      "one-open-after-a-retry",
       "settles-closed"
     ],
     "uncovered": []
@@ -245,18 +246,21 @@
     "red": [
       "closed-stays-closed",
       "closed-content-kept",
+      "two-completed-one-by-key",
       "no-open-one-carried",
       "preview-equals-writes",
       "settles-closed"
     ],
     "uncovered": [
-      "one-open-per-scope"
+      "one-open-per-scope",
+      "one-open-after-a-retry"
     ]
   },
   "upgrade": {
     "red": [],
     "uncovered": [
-      "the product's migration"
+      "knowledge_candidate, the product's migration",
+      "metadata_backfill, the product's migration"
     ]
   }
 }

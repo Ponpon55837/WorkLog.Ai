@@ -5,9 +5,11 @@ import { ENTRIES, randomOf } from "../exit-open-requests/sequences.mjs";
 import {
   carried,
   doubledScopes,
-  isOpen,
+  doublingRetries,
+  holdsPlace,
   lostResults,
   misconsolidated,
+  misjoined,
   mixed,
   revived,
   same,
@@ -29,10 +31,12 @@ export const PROPERTIES = [
   "closed-stays-closed",
   "closed-content-kept",
   "completed-stays-completed",
+  "two-completed-one-by-key",
   "results-stay",
   "results-united",
   "no-open-one-carried",
   "one-open-per-scope",
+  "one-open-after-a-retry",
   "published-is-completed",
   "reopening-kept",
   "local-steps-as-declared",
@@ -115,25 +119,28 @@ export function breachesOf(table, world, steps, only) {
     if (detail.length === 0 || (only !== undefined && only !== property) || breaches.has(property)) return;
     breaches.set(property, { index, step: steps[index], detail });
   };
-  const change = (index, machine, run) => {
+  const change = (index, machine, run, strategy) => {
     const found = judge(index);
     const [before, had] = [world.rows(machine), world.results(machine)];
     const answer = run();
     const [after, has] = [world.rows(machine), world.results(machine)];
     found("closed-stays-closed", revived(table, before, after));
     found("results-stay", lostResults(had, has));
-    found("completed-stays-completed", uncompleted(before, after, answer?.file));
-    found("one-open-per-scope", world.checked?.(machine) === false ? [] : doubledScopes(table, after));
+    found("completed-stays-completed", uncompleted(before, after, answer?.file, strategy));
+    const judged = world.checked?.(machine) === false ? [] : after;
+    found("one-open-per-scope", doubledScopes(table, judged));
+    found("one-open-after-a-retry", doublingRetries(table, judged));
     found("published-is-completed", unpublished(table, after, has));
     return { answer, before, after };
   };
   const bring = (index, way) => {
     clock += MINUTE;
     const found = judge(index);
-    const { answer, before, after } = change(index, way.to, () => world.import(way, nowOf(way.to)));
+    const { answer, before, after } = change(index, way.to, () => world.import(way, nowOf(way.to)), way.strategy);
     if (!answer) return false;
     const { file, results, planned, sameDigest, again } = answer;
     found("no-open-one-carried", carried(table, before, after));
+    found("two-completed-one-by-key", misjoined(before, after, file, way.strategy));
     found("results-united", ununited(table, after, world.results(way.to), results));
     found("closed-content-kept", mixed(table, before, after, file));
     found("reopening-kept", undoneReopenings(table, before, after, file));
@@ -157,7 +164,7 @@ export function breachesOf(table, world, steps, only) {
     } else {
       if (step.op === "timeout") clock += 31 * MINUTE;
       const machine = step.on ?? step.to;
-      const run = () => world.step({ ...step, isOpen: (row) => isOpen(table, row) }, nowOf(machine));
+      const run = () => world.step({ ...step, holdsPlace: (row) => holdsPlace(table, row) }, nowOf(machine));
       const upgraded = world.checked?.(machine);
       const { before, after } = change(index, machine, run);
       if (step.op === "upgrade" && !upgraded) judge(index)(UPGRADE_PROPERTY, misconsolidated(table, before, after));

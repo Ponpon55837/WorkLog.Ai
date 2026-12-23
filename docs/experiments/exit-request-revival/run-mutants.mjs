@@ -6,7 +6,7 @@ import { ModelWorld, RULES } from "./model.mjs";
 import { at, Report } from "./report.mjs";
 import { breachesOf, generate } from "./sequences.mjs";
 import { TABLES } from "./tables.mjs";
-import { isOpen, rankOf } from "./truth.mjs";
+import { holdsPlace, rankOf } from "./truth.mjs";
 
 const NAMES = Object.keys(TABLES);
 const WITH_START = NAMES.filter((name) => !TABLES[name].noAgentState);
@@ -16,7 +16,10 @@ const keyed = (key) => ({ ...RULES, key });
 const orderOf = (table, row) => keyOf(table.open, row);
 const NARROW = ["pending", "processing"];
 
-/** [name, the tables, the rules, the property that must turn red (none for a control), from old databases] */
+/**
+ * [name, the tables, the rules, the property that must turn red (none for a control), from old databases, the statuses
+ * that hold a place instead of the table's]
+ */
 const MUTANTS = [
   ["(control) no change", NAMES, RULES],
   ["(control) no change, old databases", CONSOLIDATED, RULES, undefined, true],
@@ -41,6 +44,20 @@ const MUTANTS = [
     },
     "reopening-kept",
   ],
+  ["failed, which can be read again, holds no place", REOPENED, RULES, "one-open-after-a-retry", false, NARROW],
+  [
+    "two completed copies are mixed into one row",
+    NAMES,
+    {
+      ...RULES,
+      merge(table, ours, theirs) {
+        const kept = merge(table.open, ours, theirs);
+        const both = ours.status === "completed" && theirs.status === "completed";
+        return both ? { ...kept, content: [ours.content, theirs.content].toSorted()[0] } : kept;
+      },
+    },
+    "two-completed-one-by-key",
+  ],
   [
     "two closings at one time have no order",
     WITH_START,
@@ -63,7 +80,7 @@ const MUTANTS = [
   [
     "only the bundle entry is guarded",
     NAMES,
-    { ...RULES, carries: (table, row, how) => how.entry === "stream" || !isOpen(table, row) },
+    { ...RULES, carries: (table, row, how) => how.entry === "stream" || !holdsPlace(table, row) },
     "no-open-one-carried",
   ],
   [
@@ -73,7 +90,7 @@ const MUTANTS = [
       ...RULES,
       carries: () => true,
       merge(table, ours, theirs) {
-        const later = !isOpen(table, ours) && isOpen(table, theirs) && rankOf(theirs) > rankOf(ours);
+        const later = !holdsPlace(table, ours) && holdsPlace(table, theirs) && rankOf(theirs) > rankOf(ours);
         return later ? { ...theirs, status: ours.status } : merge(table.open, ours, theirs);
       },
     },
@@ -109,13 +126,13 @@ const MUTANTS = [
 ];
 
 const report = new Report("mutants");
-for (const [name, tables, rules, property, legacy = false] of MUTANTS) {
-  for (const tableName of tables) judge(name, tableName, rules, property, legacy);
+for (const [name, tables, rules, property, legacy = false, open] of MUTANTS) {
+  for (const tableName of tables) judge(name, tableName, rules, property, legacy, open);
 }
 report.finish();
 
-function judge(name, tableName, rules, property, legacy) {
-  const table = TABLES[tableName];
+function judge(name, tableName, rules, property, legacy, open = TABLES[tableName].open) {
+  const table = { ...TABLES[tableName], open };
   const run = (steps, only) => breachesOf(table, new ModelWorld(table, rules, legacy), steps, only);
   const broken = new Set();
   let example = "";

@@ -4,7 +4,7 @@
 // the request created last stays, the others become `failed`.
 import { CONSOLIDATIONS, openRow, SETTLED } from "./index.mjs";
 import { at, Report } from "./report.mjs";
-import { isOpen } from "./truth.mjs";
+import { holdsPlace } from "./truth.mjs";
 import { insertRow, setClock, twoMachines, withoutOpenIndex } from "./world.mjs";
 
 const NOON = Date.UTC(2030, 0, 1, 12);
@@ -39,7 +39,7 @@ function look(state, policy, timeOutFirst) {
   if (timeOutFirst) machine.timeOut();
   machine.db.exec(CONSOLIDATIONS[policy]);
   const attention = machine.store.getAttention({}).items.filter((item) => item.kind === "backfill");
-  const kept = machine.rows().find(isOpen)?.id;
+  const kept = machine.rows().find(holdsPlace)?.id;
   const shown = attention.map((item) => `${item.sourceId ?? item.id} ${item.reason}`).join(", ") || "nothing";
   const answer = machine.apply("older", [session]);
   const wrote = answer.outcome === "backfill_applied" && answer.updated.length === 1;

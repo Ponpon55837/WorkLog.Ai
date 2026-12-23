@@ -5,7 +5,7 @@ import { ENTRIES } from "../exit-open-requests/sequences.mjs";
 import { at, chosen, Report } from "./report.mjs";
 import { RULES } from "./model.mjs";
 import { TABLES } from "./tables.mjs";
-import { carried, doubledScopes, isOpen, same, uncompleted, ununited, unsettled, written } from "./truth.mjs";
+import { carried, doubledScopes, holdsPlace, same, uncompleted, ununited, unsettled, written } from "./truth.mjs";
 import { setClock, twoSides } from "./world.mjs";
 
 const MINUTE = 60_000;
@@ -183,7 +183,7 @@ const CASES = {
       tick();
       c.a.read(id);
       c.bring(c.a, c.b);
-      const open = c.b.rows().filter((row) => isOpen(c.table, row));
+      const open = c.b.rows().filter((row) => holdsPlace(c.table, row));
       return {
         "the replaced one stays closed": c.is(c.b, id, "cancelled"),
         "only the retry is open": [open.length === 1 && open[0].id === retried.request.id, open],
@@ -313,7 +313,7 @@ const CASES = {
       const decision = c.b.machine.db.prepare("SELECT id FROM session_decisions WHERE id = ?").get(itemId);
       // The decision is its Session's own row and cites the request (review_request_id), which stays behind.
       return {
-        "the case is what it says": [isOpen(c.table, left), left],
+        "the case is what it says": [holdsPlace(c.table, left), left],
         "the decision it answered arrives": [decision !== undefined, itemId],
       };
     },
@@ -330,7 +330,7 @@ const CASES = {
       const { repeats } = c.bring(c.a, c.b);
       const doubled = doubledScopes(c.table, c.b.rows());
       return {
-        "one open per project": [doubled.length === 0, c.b.rows().filter((row) => isOpen(c.table, row))],
+        "one open per project": [doubled.length === 0, c.b.rows().filter((row) => holdsPlace(c.table, row))],
         "the same file again writes nothing": repeats,
       };
     },
@@ -362,7 +362,7 @@ const CASES = {
           "both agree after a file each way": c.settles(),
         };
       }
-      return { "merge leaves it open": [isOpen(c.table, c.b.row(id)), c.b.row(id)] };
+      return { "merge leaves it open": [holdsPlace(c.table, c.b.row(id)), c.b.row(id)] };
     },
   },
   "an old file whose review was still awaited": {

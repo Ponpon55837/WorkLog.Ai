@@ -46,7 +46,7 @@ for (const seed of seeds) {
 }
 console.log(`${TABLE_NAME}: ${seeds.length} sequences, ${steps} steps`);
 for (const property of PROPERTIES) {
-  if (property === "one-open-per-scope" && !table.oneOpen)
+  if (property.startsWith("one-open-") && !table.oneOpen)
     report.uncovered(property, "the product has no such contract");
   else if (property === "published-is-completed" && !table.publishes) continue;
   else report.check(property, !bad.has(property), bad.get(property));

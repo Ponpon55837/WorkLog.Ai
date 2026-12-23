@@ -1,7 +1,16 @@
 // Seeded sequences of steps on two machines, the checks after every step, and automatic shrinking. The model and the
 // product run the same steps. A step names a request by the label its `create` gave it and does nothing when there is
 // none, so any subsequence is a valid sequence and shrinking needs no replay of preconditions.
-import { carried, doubledScopes, misplaced, revived, uncompleted, unsettled, wroteNothing } from "./truth.mjs";
+import {
+  carried,
+  doubledScopes,
+  misjoined,
+  misplaced,
+  revived,
+  uncompleted,
+  unsettled,
+  wroteNothing,
+} from "./truth.mjs";
 
 const MACHINES = ["a", "b"];
 const SCOPES = ["p1", "p2", null];
@@ -78,8 +87,10 @@ export function breachesOf(world, steps, only) {
   const found = (property, index, detail) => {
     if (watch(property) && !breaches.has(property)) breaches.set(property, { index, step: steps[index], detail });
   };
-  const settle = (index, change) => {
+  // `way`: the import this step makes, whose file holds the rows of the other machine.
+  const settle = (index, change, way) => {
     const before = Object.fromEntries(MACHINES.map((machine) => [machine, world.rows(machine)]));
+    const file = way ? before[way.from] : [];
     const result = change();
     for (const machine of MACHINES) {
       const after = world.rows(machine);
@@ -87,8 +98,11 @@ export function breachesOf(world, steps, only) {
       if (doubled.length > 0) found("one-open-per-scope", index, { machine, scopes: doubled });
       const back = revived(before[machine], after);
       if (back.length > 0) found("closed-stays-closed", index, { machine, ids: back });
-      const lost = uncompleted(before[machine], after);
+      const copies = result && machine === way?.to ? [file, way.strategy] : [];
+      const lost = uncompleted(before[machine], after, ...copies);
       if (lost.length > 0) found("completed-stays-completed", index, { machine, ids: lost });
+      const mixed = copies.length > 0 ? misjoined(before[machine], after, ...copies) : [];
+      if (mixed.length > 0) found("two-completed-one-by-key", index, { machine, ids: mixed });
       const wrong = steps[index].op === "upgrade" ? misplaced(before[machine], after) : [];
       if (wrong.length > 0) found("upgrade-keeps-the-newest", index, { machine, scopes: wrong });
     }
@@ -103,7 +117,7 @@ export function breachesOf(world, steps, only) {
       const done = ways.map((way) => {
         clock += MINUTE;
         const held = world.rows(way.to);
-        const again = settle(index, () => world.import(way, nowOf(way.to)));
+        const again = settle(index, () => world.import(way, nowOf(way.to)), way);
         if (!again) return false;
         const brought = carried(held, world.rows(way.to));
         if (brought.length > 0) found("no-open-one-carried", index, { machine: way.to, ids: brought });
@@ -129,6 +143,7 @@ export const PROPERTIES = [
   "one-open-per-scope",
   "closed-stays-closed",
   "completed-stays-completed",
+  "two-completed-one-by-key",
   "no-open-one-carried",
   "repeat-writes-nothing",
   ...STRATEGIES.map((strategy) => `settles-${strategy}`),

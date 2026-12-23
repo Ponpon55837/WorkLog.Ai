@@ -3,14 +3,14 @@
 // A row is { id, key, projectId, status, requestedAt, startedAt, completedAt, reason }; times are canonical ISO text, so
 // text order is time order. A scope is a projectId; null (all projects) is a scope like any other.
 
-import { OPEN_STATUSES, scopeOf } from "./merge.mjs";
+import { holdsLevel, merge, OPEN_STATUSES, scopeOf } from "./merge.mjs";
 
-export const isOpen = (row) => OPEN_STATUSES.metadata_backfill.includes(row.status);
+export const holdsPlace = (row) => holdsLevel(OPEN_STATUSES.metadata_backfill, row.status);
 
 export function openByScope(rows) {
   const scopes = new Map();
   for (const row of rows) {
-    if (!isOpen(row)) continue;
+    if (!holdsPlace(row)) continue;
     const scope = scopeOf(row);
     scopes.set(scope, [...(scopes.get(scope) ?? []), row]);
   }
@@ -26,21 +26,49 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 /** The requests that were closed before a step and are open after it (none may be). */
 export function revived(before, after) {
   const now = byId(after);
-  return before.filter((row) => !isOpen(row) && now.has(row.id) && isOpen(now.get(row.id))).map((row) => row.id);
+  return before
+    .filter((row) => !holdsPlace(row) && now.has(row.id) && holdsPlace(now.get(row.id)))
+    .map((row) => row.id);
 }
 
-/** Completed before a step and not after it (none may be). */
-export function uncompleted(before, after) {
-  const now = byId(after);
+/**
+ * One completed copy: requests whose completion a step lost. A completed row that meets no completed copy in the file
+ * keeps every column; with newer-wins a row here that is not completed becomes the completed copy of the file.
+ */
+export function uncompleted(before, after, file = [], strategy = undefined) {
+  const [now, theirs] = [byId(after), byId(file)];
+  const completed = (row) => row?.status === "completed";
   return before
-    .filter((row) => row.status === "completed" && now.has(row.id) && now.get(row.id).status !== "completed")
+    .filter((row) => {
+      if (!now.has(row.id)) return false;
+      const copy = theirs.get(row.id);
+      if (completed(row)) return !completed(copy) && !same(row, now.get(row.id));
+      return strategy === "newer-wins" && completed(copy) && !same(copy, now.get(row.id));
+    })
+    .map((row) => `${row.id}: ${row.status} -> ${now.get(row.id).status}`);
+}
+
+/**
+ * Two completed copies: requests an import left as anything but one of them, whole. The key names it with newer-wins;
+ * `merge` keeps the one here. The other row is gone: only the results stored beside the requests are united.
+ */
+export function misjoined(before, after, file, strategy) {
+  const [now, theirs] = [byId(after), byId(file)];
+  return before
+    .filter((row) => row.status === "completed" && theirs.get(row.id)?.status === "completed")
+    .filter((row) => {
+      const kept = strategy === "newer-wins" ? merge([], row, theirs.get(row.id)) : row;
+      return !same(kept, now.get(row.id));
+    })
     .map((row) => row.id);
 }
 
 /** Open requests an import wrote (none may be): one that is open after it is the row that was here before it. */
 export function carried(before, after) {
   const was = byId(before);
-  return after.filter((row) => isOpen(row) && !(was.has(row.id) && same(was.get(row.id), row))).map((row) => row.id);
+  return after
+    .filter((row) => holdsPlace(row) && !(was.has(row.id) && same(was.get(row.id), row)))
+    .map((row) => row.id);
 }
 
 /** The scopes whose request created last was open before an upgrade and is not the open one after it. */
@@ -74,7 +102,7 @@ export const wroteNothing = (before, after) => Object.values(written(before, aft
  */
 export function unsettled(left, right, strategy) {
   const [a, b] = [byId(left), byId(right)];
-  const closed = [...left, ...right].filter((row) => !isOpen(row)).map((row) => row.id);
+  const closed = [...left, ...right].filter((row) => !holdsPlace(row)).map((row) => row.id);
   return [...new Set(closed)].filter((id) =>
     strategy === "merge" ? !a.has(id) || !b.has(id) : !same(a.get(id), b.get(id)),
   );
