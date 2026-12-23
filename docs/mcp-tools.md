@@ -458,7 +458,8 @@ Server instructions 只放路由規則；55 項 operation 的長說明與 schema
 - 必須使用這次摘要更新自己的 `idempotencyKey`。相同 key、相同 payload 重試會回傳 `duplicate: true`，append 不會重複追加；相同 key 搭配不同 Session、模式或內容會回傳 conflict。
 - 只更新 `sessions.summary` 與摘要更新 audit row，保留 `changedFiles`、`changedFilesProvenance`、`changedFileChanges`、`verification`、`git`、`events`、raw handoff snapshot、evidence、Knowledge 與原 Session id。
 - 仍先通過 tracked project policy；`unregistered`、`paused`、`ignored` 會安靜回傳 `outcome: "skipped"`，不讀取或寫入受保護的專案資料。已作廢的 Session 不接受 workSummary 更新，會回傳 `skipped` 與原因；要修正它，先在 Web UI 還原 Session。
-- 如果 `work_finalize_session` 對已完成的 Session 收到同一個 `idempotencyKey` 但 summary 不同，會回傳 `outcome: "idempotency_conflict"`，並提示改用本工具，不會假裝 duplicate 已更新摘要。
+- 如果 `work_finalize_session` 對已完成的 Session 收到同一個 `idempotencyKey` 但請求內容不同（不只 summary），會回傳 `outcome: "idempotency_conflict"`，並提示改用本工具，不會假裝 duplicate 已更新摘要。
+- 「內容相同」比的是這個資料庫最後接受的請求，有兩種情況會把看起來一樣的重送判成衝突，兩種都不會寫入任何內容：`events[].details` 的鍵換了順序；或同一個 key 先在這台開工、在另一台完成，再把資料匯回這台，之後又在這台送出完成請求（此時紀錄已經是完成的內容，不必改用新的 key 再記一次）。
 - `work_finalize_session` 的 `idempotencyKey` 只在同一個專案內代表「同一筆工作」，但資料庫目前要求它不能與其他專案重複。key 已被另一個專案使用時，回傳的 `outcome: "idempotency_conflict"` 不帶任何 Session ID、摘要或專案名稱，也沒有 `suggestedTool`，只說明這個 key 已被其他紀錄使用、沒有寫入任何內容；請改用新的 key（例如加上專案名稱）再結案。不會回傳 `duplicate: true`，也不會改寫另一個專案的開工記錄。報告整理與 metadata 回補請求的 key 同理：key 已屬於其他範圍的請求時回傳不帶內容的 `idempotency_conflict`。摘要與 workSummary 更新的 key 以所屬 Session 為範圍，key 已用於其他 Session 時本來就回傳衝突，且不帶對方的資訊。
 
 ```json
