@@ -84,7 +84,7 @@ function readRow(
 export function movedOn(
   db: DatabaseSync,
   { member, project, grant, canonicalRoot }: MemberDecision,
-): Pick<PolicyDecision, "projectStatus" | "reason"> | undefined {
+): Moved | undefined {
   if (!member || !project || !grant) return undefined;
   const projects = new ProjectRepository(db);
   const now = new ProjectPolicyGate({
@@ -95,9 +95,12 @@ export function movedOn(
   return changedSince(readRow(db, project.id)?.status);
 }
 
+type Moved = Pick<PolicyDecision, "projectStatus" | "reason" | "cause">;
+
 /** What a write answers when the decision it rests on no longer holds. */
-function changedSince(status: ProjectRecord["status"] | undefined): Pick<PolicyDecision, "projectStatus" | "reason"> {
+function changedSince(status: ProjectRecord["status"] | undefined): Moved {
   return {
+    cause: "project_changed",
     projectStatus: status ?? "unregistered",
     reason: "The project's settings changed while this request ran. No work data was stored.",
   };
@@ -127,7 +130,7 @@ function holdingUnder(current: () => string | undefined): Holds {
 export function atWrite(
   db: DatabaseSync,
   decision: MemberDecision & { project: ProjectRecord },
-): { readonly moved: Pick<PolicyDecision, "projectStatus" | "reason"> } | { readonly holds: Holds } {
+): { readonly moved: Moved } | { readonly holds: Holds } {
   const { member, project } = decision;
   if (member) {
     const moved = movedOn(db, decision);

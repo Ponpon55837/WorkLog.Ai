@@ -2035,7 +2035,7 @@ export interface GrantedProject {
 }
 
 /** Why a folder that could name a tracked project does not (`cause` of a skipped answer). */
-export type RefusalCause = "ambiguous_checkout" | "worktree_not_followed";
+export type RefusalCause = "ambiguous_checkout" | "worktree_not_followed" | "project_changed";
 
 /** What every `skipped` answer is: the brand that only the storage package's `refusal` gives, and its cause. */
 export interface Refused {
