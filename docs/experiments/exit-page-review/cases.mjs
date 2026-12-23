@@ -1,0 +1,218 @@
+// The orders the acceptance names, as steps for sequences.mjs. After its steps every case reads and marks both machines
+// until fresh, and every property is watched throughout. `about` are the properties a case is there for; `also` holds
+// what a property cannot say, over the finished run.
+const agent = "one";
+const HARBOR = ["src/harbor.ts"];
+const labels = (label, count) => Array.from({ length: count }, (_, i) => `${label}.${i}`);
+const section = (heading, text, ...cites) => ({ heading, text, cites });
+
+const session = (label, files = HARBOR, more = {}) => ({ op: "session", on: "a", label, files, ago: 0, ...more });
+const burst = (label, count, files = HARBOR, ago = 0) => ({ op: "burst", on: "a", label, count, files, ago });
+const read = (more = {}) => ({ op: "read", on: "a", agent, ...more });
+const mark = (more = {}) => ({ op: "mark", on: "a", agent, how: "token", ...more });
+const save = (sections, more = {}) => ({ op: "save", on: "a", agent, how: "full", sections, ...more });
+const web = (sections, on = "a") => ({ op: "web", on, sections });
+const copy = (from, to, entry = "bundle") => ({ op: "import", from, to, strategy: "newer-wins", entry });
+
+const cited = [section("Harbor", 1, "s0")];
+/** Version 1 cites s0, and its reader was shown everything there was. */
+const firstVersion = [session("s0"), { op: "request", on: "a" }, read(), save(cited)];
+
+const K1 = "K1 fresh hides nothing";
+const ENDS = "K3 reading and marking ends";
+const REPEATS = "K3 nothing marked is given again";
+const STALE = "K4 a stale credential moves nothing";
+const WARNED = "K4 a stale credential is warned about";
+
+const timesOffered = ({ reads }, on) => {
+  const times = new Map();
+  for (const label of reads.filter((entry) => entry.on === on).flatMap(({ asNew }) => asNew)) {
+    times.set(label, (times.get(label) ?? 0) + 1);
+  }
+  return times;
+};
+/** Each of these was offered to machine a's reader exactly once. */
+const eachOnce = (expected) => (run) => {
+  const times = timesOffered(run, "a");
+  const wrong = expected.filter((label) => times.get(label) !== 1);
+  return wrong.length === 0 || { notOfferedOnce: wrong.length, of: expected.length, first: wrong[0] };
+};
+
+const dropped = labels("d", 80);
+const quarters = ["Harbor", "Lantern", "Orchard", "Quay"].map((heading, i) =>
+  section(heading, 2, ...dropped.slice(i * 20, i * 20 + 20)),
+);
+const OLD = 70;
+
+export const CASES = [
+  {
+    name: "80 citations nobody was shown are dropped by a Web edit",
+    steps: [...firstVersion, burst("d", 80), web(quarters), web(cited)],
+    about: [K1, ENDS, REPEATS],
+    also: { "each of the 80 is offered once": eachOnce(dropped) },
+  },
+  {
+    name: "80 citations nobody was shown are dropped by a save without a credential",
+    steps: [...firstVersion, burst("d", 80), save(quarters, { how: "blind" }), save(cited, { how: "blind" })],
+    about: [K1, ENDS, REPEATS],
+    also: { "each of the 80 is offered once": eachOnce(dropped) },
+  },
+  {
+    name: "the only valid source is deleted",
+    steps: [
+      ...firstVersion,
+      session("s1", ["src/alone.ts"]),
+      read(),
+      mark(),
+      { op: "delete", on: "a", label: "s0" },
+      session("s2", ["src/other.ts"]),
+    ],
+    about: [K1, ENDS, "K6 an export holds nothing deleted"],
+  },
+  {
+    name: "another Agent advances between a read and its mark",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      session("s2"),
+      read({ agent: "two" }),
+      mark({ agent: "two" }),
+      session("s3"),
+      mark(),
+    ],
+    about: [K1, STALE, WARNED],
+  },
+  {
+    name: "another Agent advances between a read and a section save",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      session("s2"),
+      read({ agent: "two" }),
+      mark({ agent: "two" }),
+      save([section("Harbor", 2, "s0")], { how: "part" }),
+    ],
+    about: [K1, STALE, WARNED],
+    also: { "the content is saved": (run) => run.statusOf("a").version === 2 || run.statusOf("a").version },
+  },
+  {
+    name: "another Agent changes a cited Session's files between a read and a section save",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      { op: "files", on: "a", label: "s0", files: ["src/lantern.ts"] },
+      save([section("Harbor", 2, "s0")], { how: "part" }),
+    ],
+    about: [K1, STALE, WARNED],
+  },
+  {
+    name: "the first version read only the recent stretch",
+    steps: [
+      burst("old", OLD, HARBOR, 60),
+      { op: "request", on: "a" },
+      read(),
+      save([section("Harbor", 1, `old.${OLD - 1}`)]),
+      { op: "files", on: "a", label: "old.0", files: ["src/harbor.ts", "src/lantern.ts"] },
+      session("s1"),
+    ],
+    about: [K1, "K2 a claim names only listed Sessions", "K2 unread history is not new data", ENDS],
+    also: {
+      "the page says how many are unread": (run) => {
+        const expected = OLD - run.reads[0].listed.length;
+        const said = run.statusOf("a").counts;
+        return (expected > 0 && said?.unread === expected) || { said: said ?? "no count field", expected };
+      },
+      "unread history is never offered": (run) => {
+        const offered = [...timesOffered(run, "a").keys()].filter((label) => label.startsWith("old."));
+        return offered.length === 0 || { offered };
+      },
+    },
+  },
+  ...["bundle", "stream"].map((entry) => ({
+    name: `two machines with the same content on different versions import each other (${entry})`,
+    steps: [
+      ...firstVersion,
+      copy("a", "b", entry),
+      web([section("Harbor", 2, "s0")], "b"),
+      web(cited, "b"),
+      session("s1"),
+      session("unlisted", null),
+      session("s2", HARBOR, { on: "b" }),
+      read({ on: "b" }),
+      mark({ on: "b" }),
+      copy("b", "a", entry),
+      copy("a", "b", entry),
+      copy("b", "a", entry),
+    ],
+    about: [K1, ENDS, "K5 a repeated import writes nothing"],
+  })),
+  {
+    name: "the other machine's content is adopted over content its reader had reviewed further",
+    steps: [
+      ...firstVersion,
+      copy("a", "b"),
+      session("s1", HARBOR, { on: "b" }),
+      read({ on: "b" }),
+      mark({ on: "b" }),
+      web([section("Harbor", 2, "s0")]),
+      copy("a", "b"),
+    ],
+    about: [K1, "K5 a reading counts only for its content", "K5 a repeated import writes nothing"],
+  },
+  {
+    name: "an older Session of the other machine meets an imported page",
+    steps: [...firstVersion, session("s1", HARBOR, { on: "b", ago: 30 }), copy("a", "b")],
+    about: [K1, "K5 a repeated import writes nothing"],
+  },
+  {
+    name: "230 Sessions wait at once",
+    steps: [...firstVersion, burst("w", 230)],
+    about: [K1, ENDS, REPEATS],
+    also: { "each of the 230 is offered once": eachOnce(labels("w", 230)) },
+  },
+  {
+    name: "a Session passed over as irrelevant becomes relevant by a later file list, link or citation",
+    steps: [
+      ...firstVersion,
+      session("s1", ["src/one.ts"]),
+      session("s2", ["src/two.ts"]),
+      session("s3", ["src/three.ts"]),
+      read(),
+      mark(),
+      { op: "files", on: "a", label: "s1", files: HARBOR },
+      { op: "link", on: "a", left: "s2", right: "s0", linked: true },
+      { op: "files", on: "a", label: "s0", files: ["src/harbor.ts", "src/three.ts"] },
+    ],
+    about: [K1, "K2 irrelevant is only counted", ENDS],
+  },
+  {
+    name: "Sessions that finished in the same millisecond arrive after the mark",
+    steps: [
+      ...firstVersion,
+      session("s1"),
+      read(),
+      mark(),
+      // One minute a step: each of these finished when s1 did.
+      ...[3, 4, 5, 6, 7, 8].map((ago, i) => session(`t${i}`, i % 2 ? HARBOR : null, { ago })),
+    ],
+    about: [K1, ENDS],
+  },
+  {
+    name: "a backdated Session without a file list arrives after the mark",
+    steps: [...firstVersion, session("s1"), read(), mark(), session("late", null, { ago: 60 })],
+    about: [K1, ENDS],
+  },
+  {
+    name: "a Web edit while a Session waits",
+    steps: [...firstVersion, session("s1"), web([section("Harbor", 2, "s0")])],
+    about: [K1],
+  },
+  {
+    name: "a mark names a Session that was never listed",
+    steps: [...firstVersion, session("s1"), mark({ how: "beyond" })],
+    about: [K1, "K2 a claim names only listed Sessions"],
+  },
+];
