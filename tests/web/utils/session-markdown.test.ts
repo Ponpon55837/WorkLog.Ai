@@ -45,7 +45,7 @@ describe("sessionMarkdown", () => {
           `- ${t("common.project")}: Sample Project`,
           `- ${t("common.completed")}: ${formatDate(COMPLETED_AT)}`,
           `- ${t("common.verification")}: ${t("common.passed")} — Unit tests green`,
-          `- ${t("labels.git")}: feat/widget @ abcdef1`,
+          `- ${t("labels.git")}: feat/widget @ abcdef1 — ${t("session.gitNotObserved")}`,
           `- ${t("common.agent")}: fiction-agent-cli · fiction-model-1`,
         ].join("\n"),
         "Built the sample widget.\nIt renders a list.",

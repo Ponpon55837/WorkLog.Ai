@@ -16,6 +16,9 @@ import type {
 import { appendQuery, type ApiTransport } from "./transport";
 import { t } from "../i18n";
 
+/** The route changes one grant at a time. */
+export type ProjectGitSourceChange = { checkoutRoot: string | null } | { followWorktrees: boolean };
+
 export interface ProjectsApi {
   exportProjectData(scope: ProjectDataExportScope): Promise<{ blob: Blob; fileName: string }>;
   previewProjectDataImport(input: ProjectDataImportInput): Promise<ProjectDataImportPreview>;
@@ -48,6 +51,11 @@ export interface ProjectsApi {
   updateProjectLocation(
     projectId: string,
     input: { rootPath: string; confirmedTrackedScope: boolean },
+    signal?: AbortSignal,
+  ): Promise<ProjectRecord>;
+  updateProjectGitSource(
+    projectId: string,
+    input: ProjectGitSourceChange,
     signal?: AbortSignal,
   ): Promise<ProjectRecord>;
   deleteProject(projectId: string, confirmationName: string, signal?: AbortSignal): Promise<DeleteProjectResult>;
@@ -130,6 +138,19 @@ export function createProjectsApi(client: ApiTransport): ProjectsApi {
     ): Promise<ProjectRecord> {
       return client.write<ProjectRecord>(
         `/api/projects/${encodeURIComponent(projectId)}/location`,
+        "PATCH",
+        input,
+        signal,
+      );
+    },
+
+    updateProjectGitSource(
+      projectId: string,
+      input: ProjectGitSourceChange,
+      signal?: AbortSignal,
+    ): Promise<ProjectRecord> {
+      return client.write<ProjectRecord>(
+        `/api/projects/${encodeURIComponent(projectId)}/git-source`,
         "PATCH",
         input,
         signal,

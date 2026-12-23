@@ -29,6 +29,7 @@ import { commitUrl } from "../../utils/code-links";
 import { evidenceFocusState } from "../../utils/evidence-focus";
 import { formatDate, formatRelative } from "../../utils/format";
 import { knowledgeKindLabels, sessionLinkDirectionLabels } from "../../utils/labels";
+import { sessionGitSource } from "../../utils/session-git";
 import { sessionVerificationVisual } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
@@ -58,7 +59,7 @@ const { selectedLinks, linksHaveMore, linksCheckedNothing, linksLoading, linksEr
 const sections = ref<HTMLElement | null>(null);
 const evidenceList = ref<{ scrollToIndex(index: number): Promise<void> } | null>(null);
 const session = computed(() => props.detail.session);
-const hasGit = computed(() => Boolean(session.value.commitSha || session.value.gitBranch));
+const hasGit = computed(() => Boolean(session.value.commitSha || session.value.gitBranch || session.value.checkout));
 const commitLink = computed(() =>
   props.detail.project.status === "tracked"
     ? commitUrl(props.detail.project.repositoryUrl, session.value.commitSha)
@@ -155,12 +156,7 @@ onMounted(showFocusedEvidence);
     <UiDisclosure :title="t('session.sectionChangedFiles')" :icon="FileDiff" :count="session.changedFiles.length" open>
       <ChangedFileList :session="session" :project="detail.project" />
     </UiDisclosure>
-    <UiDisclosure
-      v-if="hasGit"
-      :title="t('session.sectionGit')"
-      :icon="GitBranch"
-      :hint="t('session.observedMetadata')"
-    >
+    <UiDisclosure v-if="hasGit" :title="t('session.sectionGit')" :icon="GitBranch">
       <dl class="session-panel__meta session-panel__meta--inset">
         <template v-if="session.gitBranch"
           ><dt>Branch</dt>
@@ -178,6 +174,8 @@ onMounted(showFocusedEvidence);
               >{{ session.commitSha.slice(0, 12) }}</a><template v-else>{{ session.commitSha.slice(0, 12) }}</template>
           </dd></template
         >
+        <dt>{{ t("session.gitProvenance") }}</dt>
+        <dd data-testid="session-git-source">{{ sessionGitSource(session) }}</dd>
       </dl>
     </UiDisclosure>
     <UiDisclosure
@@ -529,6 +527,7 @@ onMounted(showFocusedEvidence);
   gap: var(--space-2);
   min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .session-panel__item {

@@ -332,7 +332,7 @@ onBeforeUnmount(() => selectAbort?.abort());
       :summary="selectionSummary"
       :count="selectedIds.length"
       :indeterminate="selectedIds.length > 0 && !allSelected"
-      :disabled="loading || selectionBusy"
+      :disabled="selectionBusy"
       toolbar-testid="outstanding-batch-toolbar"
       summary-testid="outstanding-selection-summary"
     >
@@ -348,10 +348,10 @@ onBeforeUnmount(() => selectAbort?.abort());
       <UiButton variant="link" size="sm" :disabled="selectionBusy" @click="clearSelection">{{
         t("outstanding.clearSelection")
       }}</UiButton>
-      <UiButton size="sm" :disabled="loading || selectionBusy" @click="updateBatch('completed')">{{
+      <UiButton size="sm" :disabled="selectionBusy" @click="updateBatch('completed')">{{
         t("outstanding.markDone")
       }}</UiButton>
-      <UiButton size="sm" :disabled="loading || selectionBusy" @click="updateBatch('not_needed')">{{
+      <UiButton size="sm" :disabled="selectionBusy" @click="updateBatch('not_needed')">{{
         t("outstanding.markNotNeeded")
       }}</UiButton>
     </UiSelectionBar>
@@ -397,7 +397,7 @@ onBeforeUnmount(() => selectAbort?.abort());
             <UiCheckbox
               :model-value="selectedIds.includes(item.id)"
               :label="t('outstanding.selectOpenItem', { text: item.text })"
-              :disabled="item.status !== 'pending' || loading || isChanging(item) || selectionBusy"
+              :disabled="item.status !== 'pending' || isChanging(item) || selectionBusy"
               @update:model-value="selectItem(item.id, $event)"
             />
           </template>

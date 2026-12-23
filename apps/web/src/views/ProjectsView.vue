@@ -6,6 +6,7 @@ import {
   Archive,
   FileInput,
   FolderGit2,
+  GitBranch,
   GitCommitHorizontal,
   History,
   Plus,
@@ -17,6 +18,7 @@ import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
 import AddProjectDialog from "../components/domain/AddProjectDialog.vue";
 import DeleteProjectDialog from "../components/domain/DeleteProjectDialog.vue";
+import ProjectGitSourceDialog from "../components/domain/ProjectGitSourceDialog.vue";
 import ProjectRepositoryDialog from "../components/domain/ProjectRepositoryDialog.vue";
 import BackupSection from "../components/domain/BackupSection.vue";
 import MetadataBackfillSection from "../components/domain/MetadataBackfillSection.vue";
@@ -39,6 +41,7 @@ import { useProjectDataTransferStore } from "../stores/project-data-transfer";
 import { useProjectsStore } from "../stores/projects";
 import { formatDate, formatRelative } from "../utils/format";
 import { statusDescriptions, statusLabels } from "../utils/labels";
+import { projectGitFollowText, projectGitSourceText } from "../utils/session-git";
 import { trackingStatus } from "../utils/status";
 import { t } from "../i18n";
 
@@ -73,6 +76,8 @@ const { previewHandoffs } = handoffImportStore;
 const addOpen = ref(false);
 const deleteTarget = ref<ProjectRecord | null>(null);
 const repositoryTarget = ref<ProjectRecord | null>(null);
+const gitSourceTargetId = ref<string | null>(null);
+const projectList = ref<{ scrollToIndex(index: number): Promise<void> } | null>(null);
 const deletingProjectId = ref<string | null>(null);
 const projectDeletionNotice = ref<{ projectName: string; backupFileName: string } | null>(null);
 const policyDismissed = ref(readDismissed());
@@ -101,6 +106,8 @@ const tabs = computed(() => [
   { value: "backup" as const, label: t("projects.dataBackup"), icon: Archive },
   { value: "deletion-audit" as const, label: t("projects.deletionHistory"), icon: History },
 ]);
+/** Read from the list by id, so the dialog shows what a save just changed. */
+const gitSourceTarget = computed(() => projects.value.find((item) => item.id === gitSourceTargetId.value) ?? null);
 const statusOptions = (Object.keys(statusLabels) as ProjectStatus[]).map((status) => ({
   value: status,
   label: statusLabels[status],
@@ -128,6 +135,16 @@ async function changeStatus(project: ProjectRecord, status: ProjectStatus): Prom
   statusRevision.value += 1;
 }
 
+/** A saved grant moves the project to the top and rows are reused by position, so focus has to follow the project. */
+async function closeGitSource(): Promise<void> {
+  const id = gitSourceTargetId.value;
+  gitSourceTargetId.value = null;
+  const index = projects.value.findIndex((item) => item.id === id);
+  if (index < 0) return;
+  await projectList.value?.scrollToIndex(index);
+  document.querySelector<HTMLElement>(`[data-git-source="${id}"]`)?.focus();
+}
+
 async function confirmDelete(project: ProjectRecord, confirmationName: string): Promise<void> {
   projectDeletionNotice.value = null;
   deletingProjectId.value = project.id;
@@ -146,6 +163,10 @@ function clearProjectDeletionNotice(): void {
   projectDeletionNotice.value = null;
 }
 
+// A project that left the list takes its dialog with it; the same id coming back must not reopen it.
+watch(gitSourceTarget, (target) => {
+  if (!target) gitSourceTargetId.value = null;
+});
 watch(tab, clearImportResult);
 watch(metadataBackfillActive, metadataBackfillStore.setMetadataBackfillActive, { immediate: true });
 watch(() => tab.value === "deletion-audit", setProjectDeletionAuditsActive, { immediate: true });
@@ -228,6 +249,7 @@ onBeforeUnmount(() => {
       </UiEmptyState>
       <VirtualList
         v-else-if="projects.length > 0"
+        ref="projectList"
         :items="projects"
         :enabled="true"
         fit-viewport
@@ -237,7 +259,7 @@ onBeforeUnmount(() => {
         :label="t('projects.projectList')"
       >
         <template #default="{ item: project }">
-          <UiBoxRow :title="project.name" data-testid="project-row">
+          <UiBoxRow :title="project.name" wrap-trailing data-testid="project-row">
             <template #leading
               ><component :is="trackingStatus[project.status].icon" :size="16" :stroke-width="1.75" aria-hidden="true"
             /></template>
@@ -271,6 +293,21 @@ onBeforeUnmount(() => {
                 class="projects__location-status projects__location-status--unavailable"
                 >{{ t("projects.cannotCheckTheFolder") }}</span
               >
+              <span
+                v-if="
+                  project.gitSource.state !== undefined &&
+                  (project.gitSource.state !== 'own' || project.gitSource.followWorktrees)
+                "
+                :class="[
+                  'projects__git-source',
+                  { 'projects__git-source--invalid': project.gitSource.state === 'invalid' },
+                ]"
+                data-testid="project-git-source"
+                >{{ projectGitSourceText(project.gitSource)
+                }}<template v-if="project.gitSource.followWorktrees">
+                  · {{ projectGitFollowText(project.gitSource) }}</template
+                ></span
+              >
             </p>
             <template #trailing>
               <UiSelect
@@ -289,6 +326,14 @@ onBeforeUnmount(() => {
                 @click="updateProjectLocation(project)"
                 >{{ t("projects.relocateAction") }}</UiButton
               >
+              <UiButton
+                size="sm"
+                :icon="GitBranch"
+                icon-only
+                :label="t('projects.setGitSourceLabel', { name: project.name })"
+                :data-git-source="project.id"
+                @click="gitSourceTargetId = project.id"
+              />
               <UiButton
                 size="sm"
                 :icon="GitCommitHorizontal"
@@ -392,6 +437,7 @@ onBeforeUnmount(() => {
   </section>
 
   <AddProjectDialog v-model:open="addOpen" />
+  <ProjectGitSourceDialog :project="gitSourceTarget" @close="closeGitSource" />
   <ProjectRepositoryDialog :project="repositoryTarget" @close="repositoryTarget = null" />
   <DeleteProjectDialog
     :open="!!deleteTarget"
@@ -420,6 +466,14 @@ onBeforeUnmount(() => {
 
 .projects__ingest {
   display: block;
+}
+
+.projects__git-source {
+  display: block;
+}
+
+.projects__git-source--invalid {
+  color: var(--attention);
 }
 
 .projects__location-status {

@@ -4,6 +4,10 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+### Added
+
+- Each project row in the web app opens a Git source dialog (#706): choose the Git checkout that contains a project folder, see where the project sits inside it, clear that choice, or follow the repository's other worktrees. The row says which of these is in effect, and a Session says where its commit and branch were observed only when a checkout recorded them.
+
 ### Changed
 
 - Maintaining the database in the desktop App no longer upgrades it: when an update or repair is pending it stops without writing or backing up, the button is disabled while the database needs an update, and `pnpm db:maintain` still upgrades (#659).
@@ -34,6 +38,9 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A saved change is no longer reported as failed because the list could not be reloaded afterwards (projects, reports, diagrams, handoff import).
+- An open dialog keeps Esc and Tab when the focused button is disabled or removed, and Esc closes only the top dialog, panel or menu.
+- A click on an outstanding item's checkbox is no longer lost when the list is being read again in the background.
 - Restore and maintenance in the App name why storage stopped instead of a general failure (#659).
 - Maintenance says the database was not changed only when the database file and its `-wal` show it, including changes the service makes when it starts again (#659).
 - A backup refused for a passing reason (another program, a read-only file, an interruption) stays selectable; one that is itself unusable does not. A busy maintenance run now says to maintain again, not to restore (#659).

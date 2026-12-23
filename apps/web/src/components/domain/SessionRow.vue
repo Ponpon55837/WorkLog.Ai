@@ -10,6 +10,7 @@ import {
   wasUpdatedAfterFinalize,
 } from "../../utils/format";
 import { workSummarySectionLabels } from "../../utils/labels";
+import { sessionGitSource } from "../../utils/session-git";
 import { findSessionMatch, type MatchedField } from "../../utils/session-match";
 import { sessionVerificationVisual } from "../../utils/status";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -90,7 +91,9 @@ function fieldLabel(field: MatchedField): string {
           >{{ t("common.updated", { value: formatRelative(session.updatedAt) }) }}</time
         ></template
       >
-      <template v-if="session.gitBranch"> · {{ session.gitBranch }}</template>
+      <template v-if="session.gitBranch">
+        · <span :title="sessionGitSource(session)">{{ session.gitBranch }}</span></template
+      >
       <template v-if="timeline && session.agentClient"> · {{ session.agentClient }}</template>
       <template v-if="timeline && createdKnowledge > 0">
         ·

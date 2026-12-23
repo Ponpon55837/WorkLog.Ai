@@ -81,20 +81,20 @@ pnpm track <資料夾> [--name <名稱>] [--yes]
 
 一個 repository 裡有好幾個專案（monorepo）時，可以把每個子資料夾各自加入為專案。Work Intelligence 預設只在專案自己的資料夾讀 Git，不會自己往上層找，所以這種專案的記錄起初沒有 commit、branch 與伺服器補上的檔案狀態；Agent 回報的內容不受影響。
 
-你可以為專案指定包含它的 Git checkout。指定後：
+在「專案」頁按專案列的「Git 來源」，可以為專案指定包含它的 Git checkout，也可以解除指定。指定後：
 
 - 每個專案的記錄都保存那個 checkout 的 commit 與 branch。幾個專案的 commit 相同，只表示它們在同一個 checkout，不表示都有變更。
 - 檔案狀態只涵蓋專案自己的資料夾，路徑也以專案資料夾為基準。從別的資料夾移進來的檔案記為新增，移出去的記為刪除。
 - 每次讀取前都會重新確認專案仍在那個 checkout 裡。專案後來有了自己的 repository、checkout 搬走，或讀取期間設定改變時，這次就不保存 Git 資訊，記錄照常完成。例外：Agent 送的是縮寫的 commit id 時，沒有 Git 的答案就無法保存它，整次呼叫會以 `commit_unresolvable` 退回、什麼都不寫入；請重送完整 id。
 - checkout 另外有 linked worktree 時，無法判斷在專案資料夾裡指名的工作是在哪一個做的，所以不保存 commit、branch 與檔案狀態。
-- 在 linked worktree 裡工作的 Agent：專案開啟「跟隨 worktree」後，指名那個 worktree 資料夾的請求會記到這個專案，commit、branch 與檔案狀態取自那個 worktree。回條的 `position` 是 `linked`、`session.projectId` 是記到的專案。這項設定目前只能由使用者經 `PATCH /api/projects/:projectId/git-source` 開關，專案資料夾本身必須是 Git checkout，而且指定了上面那種 checkout 的子資料夾專案不會跟隨。
+- 在 linked worktree 裡工作的 Agent：專案開啟「跟隨 worktree」後，指名那個 worktree 資料夾的請求會記到這個專案，commit、branch 與檔案狀態取自那個 worktree。回條的 `position` 是 `linked`、`session.projectId` 是記到的專案。這項設定由你在同一個「Git 來源」對話框開關。專案資料夾本身必須是 repository 的主要 checkout；submodule、git 目錄放在別處的資料夾，以及指定了上面那種 checkout 的子資料夾專案不能跟隨。
 - 沒有跟隨時，worktree 裡的請求會略過並帶 `cause: "worktree_not_followed"`；同一個 repository 有兩個以上的專案都在跟隨時是 `ambiguous_checkout`。兩種情況都沒有讀寫任何工作資料。repository 的 worktree 超過 256 個或清單讀不到時不歸戶。
 - 專案改到新位置後，這項設定會解除，需要重新指定。設定只屬於這台電腦，匯出與匯入都不包含它。從備份還原時，會回到備份當時的設定。
 - 指定之前就開始、還沒完成的記錄，不會沿用更早保存的起始 commit。
 
 目前有兩個限制：專案資料夾內另有獨立的 repository 時，不會補上裡面檔案的狀態；在 Windows 用目錄連接點（junction）加入的專案讀不到 Git 資訊，請改用實際的資料夾加入。
 
-這項設定目前只能由你透過本機 REST API 修改，Agent 看不到也不能改。
+這些設定只能由你修改，Agent 看不到也不能改。
 
 > **給開發者與命令列使用者**：請求與錯誤代碼見 [REST API](rest-api.md) 的 `PATCH /api/projects/:projectId/git-source`。
 

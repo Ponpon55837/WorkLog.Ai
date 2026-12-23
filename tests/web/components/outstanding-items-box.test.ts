@@ -52,6 +52,7 @@ async function render(
   items: OutstandingItem[],
   status: OutstandingItemStatus = "pending",
   loaded = true,
+  loading = false,
 ): Promise<string> {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -63,7 +64,7 @@ async function render(
       h(OutstandingItemsBox, {
         items,
         pageInfo,
-        loading: false,
+        loading,
         loaded,
         error: "",
         projectId: "",
@@ -104,6 +105,14 @@ describe("OutstandingItemsBox", () => {
     expect(html).toContain(`title="${t("outstanding.reopen")}"`);
     expect(html).not.toContain(t("outstanding.markDoneAction"));
     expect(html).not.toContain(t("outstanding.selectAllOpenItemsOn"));
+  });
+
+  it("keeps every checkbox usable while the list it shows is read again in the background", async () => {
+    const html = await render([item("a", "pending"), item("c", "pending")], "pending", true, true);
+
+    const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
+    expect(boxes.length).toBeGreaterThanOrEqual(3);
+    expect(boxes.filter((box) => /\sdisabled/.test(box))).toEqual([]);
   });
 
   it("keeps the batch toolbar out of the page until something is selected", async () => {
