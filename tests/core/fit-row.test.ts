@@ -99,6 +99,17 @@ describe("a row wider than its room", () => {
     },
   );
 
+  it("keeps what the row itself says is left out when that list is shown whole", () => {
+    const row = { later: ["a"], laterOmitted: 7, references: ["b".repeat(80)] };
+    const form: RowForm<typeof row> = {
+      lists: [
+        { key: "later", mark: (own, total, shown) => ({ laterOmitted: own.laterOmitted + total - shown }) },
+        { key: "references" },
+      ],
+    };
+    expect(fitRow(row, width(row) - 1, form)).toEqual({ ...row, references: [] });
+  });
+
   it("fills its room to the last character, separators counted", () => {
     const first = ["a", "b", "c".repeat(40)];
     const row: Row = { id: "row", title: "", body: "", first, third: [], thirdCount: 0 };
