@@ -404,6 +404,31 @@ async function confirmBackupDeletion(backup: DatabaseBackup, isLastBackup: boole
   }
 }
 
+/** What a redaction did between a stored list and its rows: counts only. */
+function redactionListLines(result: DatabaseRedactionResult, apply: boolean): string[] {
+  const { followedItems, followedRows, listedBlocksKept, unpairedTags } = result.lists ?? {};
+  const will = apply ? "" : "會";
+  return [
+    followedItems
+      ? `另外${will}更新${apply ? "了" : ""} ${followedItems} 項摘要內容：這些是現行未結事項（或決策）在 sessions.work_summary_json 裡的同一段文字，只套用憑證規則。`
+      : "",
+    listedBlocksKept
+      ? `${listedBlocksKept} 筆現行項目含私密區塊，這次沒有處理。要一起整理，請把 sessions.work_summary_json 加進 --field。`
+      : "",
+    followedRows ? `${followedRows} 筆現行未結事項（或決策）${will}跟著摘要一起更新。` : "",
+    unpairedTags ? `${unpairedTags} 筆含未成對的私密標籤，無法判定範圍，沒有處理。` : "",
+  ].filter((line) => line !== "");
+}
+
+/** Whether a cleanup names the work summary and not both columns that keep earlier items of its lists. */
+function namesSummaryWithoutRows(scope: PrivateBlockCleanupScope): boolean {
+  const fields = new Set(scope.fields);
+  return (
+    fields.has("sessions.work_summary_json") &&
+    !(fields.has("outstanding_items.text") && fields.has("session_decisions.text"))
+  );
+}
+
 export interface DatabaseCliDependencies {
   withStore?: <T>(task: (store: WorkIntelligenceStore) => T) => T;
   /** Where `db:backups` looks: the backup folder alone, without opening the database (#677). */
@@ -597,6 +622,12 @@ export async function runDatabaseCli(
       print(
         `${apply ? "整理完成" : "唯讀預覽"}：涉及 ${result.affectedSessions} 筆 Session；各類型遮蔽數量：${counts || "0"}。`,
       );
+      for (const line of redactionListLines(result, apply)) print(line);
+      if (scope && namesSummaryWithoutRows(scope)) {
+        print(
+          "清單裡已退出的舊項目這次沒有處理；摘要整理過後，跨項區塊的中段就認不出來。要一起整理，請在同一次把 outstanding_items.text、session_decisions.text 加進 --field。",
+        );
+      }
       if (apply && result.backupFileName) {
         print(`整理前備份：${result.backupFileName}。舊備份與舊匯出仍可能保留原始文字，請在備份管理中檢視。`);
       }

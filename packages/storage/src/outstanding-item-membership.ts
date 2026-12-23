@@ -77,22 +77,28 @@ const byPlace = (left: MemberRow, right: MemberRow) =>
   left.position - right.position || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 
 /**
- * The items of the list a summary holds and, place by place, what stands there once it is rewritten as `after`: the
- * places are those of `before`'s items, so an item `after` leaves blank keeps its place.
+ * The items of one list of a work summary and, place by place, what stands there once it is rewritten as `after`: the
+ * places are those of `before`'s items, so an item `after` leaves blank keeps its place. `at` is each item's index in
+ * the stored array.
  */
-export function rewrittenItems(before: string, after: string): { before: string[]; after: string[] } {
-  const nextSteps = (json: string): unknown[] => {
-    const list = parseJson<{ nextSteps?: unknown } | null>(json, null)?.nextSteps;
+export function rewrittenItems(
+  before: string,
+  after: string,
+  section: "nextSteps" | "decisions" = "nextSteps",
+): { before: string[]; after: string[]; at: number[] } {
+  const stored = (json: string): unknown[] => {
+    const list = parseJson<Record<string, unknown> | null>(json, null)?.[section];
     return Array.isArray(list) ? list : [];
   };
-  const stored = nextSteps(after);
-  const pairs = { before: [] as string[], after: [] as string[] };
-  nextSteps(before).forEach((item, index) => {
+  const rewritten = stored(after);
+  const pairs = { before: [] as string[], after: [] as string[], at: [] as number[] };
+  stored(before).forEach((item, index) => {
     const [text] = listItems([item]);
     if (text === undefined) return;
-    const next = stored[index];
+    const next = rewritten[index];
     pairs.before.push(text);
     pairs.after.push(typeof next === "string" ? wellFormed(next) : text);
+    pairs.at.push(index);
   });
   return pairs;
 }

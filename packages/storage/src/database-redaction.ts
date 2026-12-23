@@ -3,6 +3,8 @@ import type { DatabaseSync, StatementSync } from "node:sqlite";
 import {
   cutToItems,
   listTextOf,
+  privateBlocksOf,
+  projectListRow,
   type PrivateSelectionField,
   type RedactionSummary,
   type SensitiveDataKind,
@@ -13,9 +15,10 @@ import { openDatabaseConnection } from "./database-connection.js";
 import { acquireMaintenanceLock } from "./database-initialization.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactStoredColumn } from "./project-data-export.js";
+import { rewrittenItems } from "./outstanding-item-membership.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { SearchRepository } from "./search-repository.js";
-import type { HiddenBlock } from "./session-text-writes.js";
+import { hiddenBlocks, type HiddenBlock } from "./session-text-writes.js";
 import { ONE_MARKER, type CopiedBlocks, type RedactedText } from "./secret-redaction.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
@@ -75,6 +78,17 @@ export interface PrivateBlockCleanupEntry {
   blocks: number;
 }
 
+interface RedactedListCounts {
+  /** Listed rows rewritten because their field's item was, though no field of their table was named. */
+  followedRows?: number;
+  /** Items of a stored list rewritten because their listed rows were, though the field was not named. */
+  followedItems?: number;
+  /** Listed rows that still hold a private block: only their field, when it is named, hides it. */
+  listedBlocksKept?: number;
+  /** Rows of a list table that keep a private tag pairing with nothing. */
+  unpairedTags?: number;
+}
+
 export interface DatabaseRedactionResult {
   mode: "dry_run" | "applied";
   backupFileName?: string;
@@ -82,6 +96,8 @@ export interface DatabaseRedactionResult {
   redactions: RedactionSummary;
   /** Present for a private block cleanup: the fields it changes (or would), by Session. */
   privateBlocks?: PrivateBlockCleanupEntry[];
+  /** Counts only, each present when above zero: what the list rows and their fields did to each other. */
+  lists?: RedactedListCounts;
 }
 
 /** @internal test-only */
@@ -501,6 +517,293 @@ function scopedRows(database: DatabaseSync, scope: PrivateBlockCleanupScope): ((
   };
 }
 
+type ListSection = "nextSteps" | "decisions";
+
+/** One Session's list before and after the run masks its field, and whether the run names that field. */
+interface SessionList {
+  before: string[];
+  after: string[];
+  /** Each item's index in the stored array. */
+  at: number[];
+}
+
+interface SessionListsRead {
+  rowid: number;
+  stored: string;
+  fieldNamed: boolean;
+  /** The field's scope: every list table's rows of it follow the field, named or not. */
+  inScope: boolean;
+  sections: Record<ListSection, SessionList>;
+}
+
+const LIST_SECTIONS: Record<keyof typeof LIST_ROW_SOURCES, ListSection> = {
+  session_decisions: "decisions",
+  outstanding_items: "nextSteps",
+  outstanding_cleanup_request_items: "nextSteps",
+};
+const FIELD_COLUMN = "sessions.work_summary_json";
+
+const markerCounts = (text: string): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const [, kind] of text.matchAll(/\[REDACTED:([a-z_]+)\]/g)) counts.set(kind!, (counts.get(kind!) ?? 0) + 1);
+  return counts;
+};
+
+/** The markers `after` holds beyond those `before` did: what a rewrite composed of several readings hid in a cell. */
+function hiddenIn(before: string, after: string): RedactionSummary {
+  const held = markerCounts(before);
+  const summary = emptySummary();
+  for (const [kind, count] of markerCounts(after)) {
+    const added = count - (held.get(kind) ?? 0);
+    if (added <= 0) continue;
+    summary.total += added;
+    summary.byKind[kind as SensitiveDataKind] = added;
+  }
+  return summary;
+}
+
+/**
+ * The items of a list, read as one list by the content rules alone, so words split across items are found. It reads
+ * them as the field that holds such a list is read.
+ */
+function readAsList(texts: readonly string[]): string[] {
+  const document = JSON.stringify({ nextSteps: texts });
+  const read = redactCell("sessions", "work_summary_json", document, {}, false).value;
+  return (JSON.parse(read) as { nextSteps: string[] }).nextSteps;
+}
+
+/** `document` with the strings at `changes`' indexes of its top-level array `key` rewritten, and nothing else. */
+function replaceListItems(document: string, key: string, changes: ReadonlyMap<number, string>): string {
+  const token = /"(?:[^"\\]|\\.)*"|[[\]{}:,]|[^"[\]{}:,]+/g;
+  const open: string[] = [];
+  let name: string | undefined;
+  let last: string | undefined;
+  let item = 0;
+  /** The bounds of the strings to rewrite, by index; a repeated key is read as `JSON.parse` reads it, the last. */
+  let found = new Map<number, [number, number]>();
+  for (let match = token.exec(document); match; match = token.exec(document)) {
+    const [text] = match;
+    if (text === "[" || text === "{") {
+      if (open.length === 1 && text === "[" && name === key) {
+        found = new Map();
+        item = 0;
+      }
+      open.push(text);
+    } else if (text === "]" || text === "}") open.pop();
+    else if (text === ":") {
+      if (open.length === 1) name = JSON.parse(last!) as string;
+    } else if (text === ",") {
+      if (open.length === 2 && open[1] === "[" && name === key) item += 1;
+    } else if (text.startsWith('"') && open.length === 2 && open[1] === "[" && name === key && changes.has(item)) {
+      found.set(item, [match.index, match.index + text.length]);
+    }
+    if (text.startsWith('"')) last = text;
+  }
+  let output = "";
+  let cursor = 0;
+  for (const [index, [from, to]] of [...found].sort(([left], [right]) => left - right)) {
+    output += document.slice(cursor, from) + JSON.stringify(changes.get(index));
+    cursor = to;
+  }
+  return output + document.slice(cursor);
+}
+
+/** The lists of every Session that has list rows, read before anything is written. */
+function readSessionLists(
+  database: DatabaseSync,
+  inScope: ((row: RowPlace) => boolean) | undefined,
+  scopedFields: ReadonlySet<string> | undefined,
+  blocks: boolean,
+): Map<string, SessionListsRead> {
+  const lists = new Map<string, SessionListsRead>();
+  if (!columnsFor(database, "sessions").has("work_summary_json")) return lists;
+  const owners = (Object.keys(LIST_ROW_SOURCES) as DataTable[])
+    .filter((table) => tableExists(database, table))
+    .map((table) => {
+      const columns = columnsFor(database, table);
+      const column = columns.has("source_session_id") ? "source_session_id" : "session_id";
+      return `SELECT ${column} FROM ${table}`;
+    });
+  const named = ["sessions.work_summary_json", ...Object.keys(LIST_ROW_SOURCES).map((table) => `${table}.text`)];
+  if (owners.length === 0 || (scopedFields && !named.some((field) => scopedFields.has(field)))) return lists;
+  const columns = columnsFor(database, "sessions");
+  const rows = database
+    .prepare(
+      `SELECT rowid AS rowid, id, work_summary_json AS stored,
+         ${columns.has("project_id") ? "project_id" : "NULL"} AS project,
+         ${columns.has("completed_at") ? "completed_at" : "NULL"} AS time
+       FROM sessions WHERE id IN (${owners.join(" UNION ")})`,
+    )
+    .all() as Array<{ rowid: number; id: string; stored: unknown; project: string | null; time: string | null }>;
+  const fieldNamed = !scopedFields || scopedFields.has(FIELD_COLUMN);
+  for (const row of rows) {
+    if (typeof row.stored !== "string") continue;
+    const stored = row.stored;
+    const within = !inScope || inScope({ session: row.id, project: row.project ?? "", time: row.time ?? "" });
+    const masked = redactCell("sessions", "work_summary_json", stored, row, fieldNamed && within && blocks).value;
+    lists.set(row.id, {
+      rowid: row.rowid,
+      stored,
+      fieldNamed,
+      inScope: within,
+      sections: {
+        nextSteps: rewrittenItems(stored, masked, "nextSteps"),
+        decisions: rewrittenItems(stored, masked, "decisions"),
+      },
+    });
+  }
+  return lists;
+}
+
+const PRIVATE_TAG = /<\/?private>/i;
+
+/** Whether the item at the row's place holds part of a whole block of its list. */
+const inBlock = (items: readonly string[], { position }: { position: number }): boolean =>
+  cutToItems(
+    items,
+    privateBlocksOf(listTextOf(items)).map(({ start, end }) => [start, end] as const),
+  )[position]!.length > 0;
+
+interface ListRow {
+  rowid: number;
+  owner: string;
+  group: string;
+  position: number;
+  id: string;
+  text: string;
+}
+
+interface ListTextPlan {
+  /** The rows whose words change. */
+  writes: Array<{ row: ListRow; text: string }>;
+  /** Per Session, the items of its field that follow its listed rows: stored index to words. */
+  items: Map<string, Map<number, string>>;
+  counts: Required<RedactedListCounts>;
+}
+
+/**
+ * The `text` of one list table. A listed row holding the item at its place takes that item as the run masks the field
+ * (when the run names the field or the table). Every other row in scope is read with the unplaced rows of its Session
+ * (a snapshot row with those of its request) as one list, takes the masked item where it holds the words of one the
+ * run changes beyond the content rules, is matched against the parts of the blocks across items, and is then read by
+ * itself. Masking only adds: each step reads what the one before left. O(m log m) for m rows beside the reading.
+ */
+function planListTexts(
+  database: DatabaseSync,
+  table: keyof typeof LIST_ROW_SOURCES,
+  lists: ReadonlyMap<string, SessionListsRead>,
+  rowInScope: (row: Record<string, unknown>) => boolean,
+  named: boolean,
+  blocks: boolean,
+): ListTextPlan {
+  const plan: ListTextPlan = {
+    writes: [],
+    items: new Map(),
+    counts: { followedRows: 0, followedItems: 0, listedBlocksKept: 0, unpairedTags: 0 },
+  };
+  const columns = columnsFor(database, table);
+  if (!columns.has("text")) return plan;
+  const section = LIST_SECTIONS[table];
+  const owner = columns.has("source_session_id") ? "source_session_id" : "session_id";
+  const snapshot = columns.has("request_id");
+  const listing = columns.has("retired_at") && !snapshot;
+  const parent = ROW_SCOPE[table].parent;
+  const selected = [
+    "rowid AS rowid",
+    "text",
+    columns.has(owner) ? `${owner} AS owner` : "'' AS owner",
+    columns.has("position") ? "position" : "0 AS position",
+    columns.has("id") ? "id" : "'' AS id",
+    snapshot ? "request_id AS request" : "'' AS request",
+    listing ? "retired_at AS retired" : "1 AS retired",
+    columns.has("project_id") ? "project_id AS __project__" : "NULL AS __project__",
+    columns.has("updated_at") ? "updated_at AS __time__" : "NULL AS __time__",
+    parent?.time && columns.has(parent.key) && tableExists(database, parent.table)
+      ? `(SELECT ${parent.time} FROM ${parent.table} WHERE id = ${table}.${parent.key}) AS __parent_time__`
+      : "NULL AS __parent_time__",
+  ];
+  const rows = database.prepare(`SELECT ${selected.join(", ")} FROM ${table}`).all() as Array<Record<string, unknown>>;
+  const groups = new Map<string, ListRow[]>();
+  const write = (row: ListRow, text: string) => {
+    if (text !== row.text) plan.writes.push({ row, text });
+  };
+  /** A tag left in a row that no whole block of its own explains names no range. */
+  const judge = (text: string) => {
+    if (blocks && privateBlocksOf(text).length === 0 && PRIVATE_TAG.test(text)) plan.counts.unpairedTags += 1;
+  };
+  for (const found of rows) {
+    if (typeof found.text !== "string") continue;
+    const row: ListRow = {
+      rowid: Number(found.rowid),
+      owner: String(found.owner ?? ""),
+      group: `${String(found.request ?? "")}\u0000${String(found.owner ?? "")}`,
+      position: Number(found.position),
+      id: String(found.id),
+      text: found.text,
+    };
+    const list = lists.get(row.owner);
+    const inScope = rowInScope(found);
+    const projected =
+      list && found.retired === null
+        ? projectListRow(list.sections[section].before, list.sections[section].after, row)
+        : undefined;
+    if (projected === undefined) {
+      if (named && inScope) {
+        const group = groups.get(row.group);
+        if (group) group.push(row);
+        else groups.set(row.group, [row]);
+      }
+      continue;
+    }
+    const fieldWithin = list!.fieldNamed && list!.inScope;
+    if (!fieldWithin && !(named && inScope)) continue;
+    write(row, projected);
+    if (!named && projected !== row.text) plan.counts.followedRows += 1;
+    // With its field not named, a row keeps its block, whole or an end of one across items: only the field hides it.
+    if (blocks && !list!.fieldNamed && PRIVATE_TAG.test(projected) && inBlock(list!.sections[section].before, row)) {
+      plan.counts.listedBlocksKept += 1;
+    } else judge(projected);
+    if (!list!.fieldNamed) {
+      if (projected !== row.text) {
+        const items = plan.items.get(row.owner) ?? new Map<number, string>();
+        items.set(list!.sections[section].at[row.position]!, projected);
+        plan.items.set(row.owner, items);
+        plan.counts.followedItems += 1;
+      }
+    }
+  }
+  for (const group of groups.values()) {
+    group.sort((left, right) => left.position - right.position || (left.id < right.id ? -1 : 1));
+    const list = lists.get(group[0]!.owner);
+    const items = list?.sections[section];
+    const read = readAsList(group.map((row) => row.text));
+    /** The blocks across the items of the field as it stands, for the rows of an earlier list. */
+    const across =
+      blocks && list?.fieldNamed && items
+        ? hiddenBlocks(
+            `workSummary.${section}`,
+            items.before,
+            privateBlocksOf(listTextOf(items.before)).map(({ start, end }) => [start, end] as const),
+          )
+        : [];
+    const literals = across.map((block) => block.literal);
+    const parts = across.flatMap((block) => (block.parts ? [block.parts] : []));
+    group.forEach((row, index) => {
+      // A row holding the words of an item the run changes beyond the content rules takes the item's new words.
+      const same = items?.before.findIndex(
+        (words, k) => words === row.text && items.after[k] !== redactCell(table, "text", words, {}, false).value,
+      );
+      let text = same !== undefined && same >= 0 ? items!.after[same]! : read[index]!;
+      const stretches = parts.length > 0 ? rowStretches(text, literals, parts) : [];
+      if (stretches.length > 0) text = redactCell(table, "text", text, {}, () => [stretches]).value;
+      text = redactCell(table, "text", text, {}, blocks).value;
+      write(row, text);
+      judge(text);
+    });
+  }
+  return plan;
+}
+
 function applyToDatabase(
   database: DatabaseSync,
   apply: boolean,
@@ -513,14 +816,73 @@ function applyToDatabase(
   const sessionCounts = new Map<string, number>();
   const dirty = new Set<string>();
   const dirtyKnowledge = new Set<string>();
+  const lists = readSessionLists(database, inScope, scopedFields, scope !== undefined);
+  const listCounts: RedactedListCounts = {};
+  /** The items each Session's field takes from its listed rows. */
+  const followed = new Map<string, Map<string, Map<number, string>>>();
+  const count = (owner: string, table: string, record: string, field: string, hidden: RedactionSummary) => {
+    addSummary(redactions, hidden);
+    if (owner && hidden.total > 0) {
+      sessionCounts.set(owner, (sessionCounts.get(owner) ?? 0) + hidden.total);
+      dirty.add(owner);
+    }
+    const blocksHidden = hidden.byKind.private_block ?? 0;
+    if (scope === undefined || blocksHidden === 0) return;
+    const key = `${owner}\u0000${owner ? "" : record}\u0000${table}.${field}`;
+    const entry = cleanup.get(key) ?? {
+      ...(owner ? { sessionId: owner } : record ? { recordId: record } : {}),
+      field: `${table}.${field}`,
+      rows: 0,
+      blocks: 0,
+    };
+    entry.rows += 1;
+    entry.blocks += blocksHidden;
+    cleanup.set(key, entry);
+  };
 
   for (const table of Object.keys(REDACTED_TEXT_FIELDS) as DataTable[]) {
     if (!tableExists(database, table)) {
       continue;
     }
     const availableColumns = columnsFor(database, table);
+    const listTable = Object.hasOwn(LIST_ROW_SOURCES, table) ? (table as keyof typeof LIST_ROW_SOURCES) : undefined;
+    if (listTable) {
+      // A list table's `text` is planned apart, and also follows its field when only the field is named.
+      const plan = planListTexts(
+        database,
+        listTable,
+        lists,
+        (row) =>
+          !inScope ||
+          inScope({
+            session: String(row.owner ?? ""),
+            project: String(row.__project__ ?? ""),
+            time: String(row.__time__ ?? row.__parent_time__ ?? ""),
+          }),
+        !scopedFields || scopedFields.has(`${table}.text`),
+        scope !== undefined,
+      );
+      const write =
+        apply && plan.writes.length > 0 ? database.prepare(`UPDATE ${table} SET text = ? WHERE rowid = ?`) : undefined;
+      for (const { row, text } of plan.writes) {
+        count(row.owner, table, row.id, "text", hiddenIn(row.text, text));
+        if (row.owner) dirty.add(row.owner);
+        write?.run(text, row.rowid);
+      }
+      for (const [owner, items] of plan.items) {
+        const sections = followed.get(owner) ?? new Map<string, Map<number, string>>();
+        sections.set(LIST_SECTIONS[listTable], items);
+        followed.set(owner, sections);
+      }
+      for (const [name, value] of Object.entries(plan.counts) as Array<[keyof RedactedListCounts, number]>) {
+        if (value > 0) listCounts[name] = (listCounts[name] ?? 0) + value;
+      }
+    }
     const textFields = REDACTED_TEXT_FIELDS[table].filter(
-      (field) => availableColumns.has(field) && (!scopedFields || scopedFields.has(`${table}.${field}`)),
+      (field) =>
+        availableColumns.has(field) &&
+        !(listTable && field === "text") &&
+        (!scopedFields || scopedFields.has(`${table}.${field}`)),
     );
     if (textFields.length === 0) {
       continue;
@@ -578,31 +940,15 @@ function applyToDatabase(
           continue;
         }
         const sanitized = redactCell(table, field, value, row, blocks);
-        const hidden = sanitized.redactions.byKind.private_block ?? 0;
-        if (blocks && hidden > 0) {
-          const record = owner ? "" : String(row.id ?? "");
-          const key = `${owner}\u0000${record}\u0000${table}.${field}`;
-          const entry = cleanup.get(key) ?? {
-            ...(owner ? { sessionId: owner } : record ? { recordId: record } : {}),
-            field: `${table}.${field}`,
-            rows: 0,
-            blocks: 0,
-          };
-          entry.rows += 1;
-          entry.blocks += hidden;
-          cleanup.set(key, entry);
-        }
         values.push(sanitized.value);
         rowRedactions += sanitized.redactions.total;
-        addSummary(redactions, sanitized.redactions);
+        count(owner, table, String(row.id ?? ""), field, sanitized.redactions);
       }
       if (rowRedactions === 0) {
         continue;
       }
-      const sessionId = owner;
-      if (sessionId) {
-        sessionCounts.set(sessionId, (sessionCounts.get(sessionId) ?? 0) + rowRedactions);
-        dirty.add(sessionId);
+      if (owner) {
+        dirty.add(owner);
       }
       const knowledgeId = table === "knowledge" ? String(row.id ?? "") : String(row.knowledge_id ?? "");
       if (knowledgeId) {
@@ -614,13 +960,27 @@ function applyToDatabase(
     }
   }
 
+  // The fields that were not named take the words of their listed rows, item by item.
+  const writeField =
+    apply && followed.size > 0
+      ? database.prepare("UPDATE sessions SET work_summary_json = ? WHERE rowid = ?")
+      : undefined;
+  for (const [owner, sections] of followed) {
+    const list = lists.get(owner)!;
+    let document = list.stored;
+    for (const [section, items] of sections) document = replaceListItems(document, section, items);
+    count(owner, "sessions", owner, "work_summary_json", hiddenIn(list.stored, document));
+    dirty.add(owner);
+    writeField?.run(document, list.rowid);
+  }
+
   if (apply) {
     const sessionColumns = tableExists(database, "sessions") ? columnsFor(database, "sessions") : new Set<string>();
     const updateCount = sessionColumns.has("redaction_count")
       ? database.prepare("UPDATE sessions SET redaction_count = redaction_count + ? WHERE id = ?")
       : undefined;
-    for (const [sessionId, count] of sessionCounts) {
-      updateCount?.run(count, sessionId);
+    for (const [sessionId, added] of sessionCounts) {
+      if (added > 0) updateCount?.run(added, sessionId);
     }
 
     if (tableExists(database, "search_chunks") && tableExists(database, "search_fts")) {
@@ -665,8 +1025,9 @@ function applyToDatabase(
 
   return {
     mode: apply ? "applied" : "dry_run",
-    affectedSessions: sessionCounts.size,
+    affectedSessions: dirty.size,
     redactions,
+    ...(Object.keys(listCounts).length > 0 ? { lists: listCounts } : {}),
     ...(scope
       ? {
           privateBlocks: [...cleanup.values()].sort(

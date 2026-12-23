@@ -2735,6 +2735,15 @@ function copiedSpans(
   return spans;
 }
 
+/** The explicit cleanup authorises each string whole; the strings of one list are one interval. */
+function listSpans(texts: readonly string[], lists: ReadonlyArray<readonly number[]>): AuthorizedSpan[][] {
+  const groups = texts.map((_text, seg) => -1 - seg);
+  lists.forEach((list, index) => {
+    for (const seg of list) groups[seg] = index + 1;
+  });
+  return texts.map((text, seg) => [{ group: groups[seg]!, start: 0, end: text.length }]);
+}
+
 const JSON_SPACING = /[ \t\n\r]+/g;
 /** The text between two strings of a JSON document without the spacing JSON ignores; it holds no string, so all of it. */
 function unspaced(between: string): string {
@@ -2773,6 +2782,8 @@ export function redactJsonText(
   /** The strings a block can be copied across (`CopiedBlocks`): each array's own strings, each object's value alone. */
   const lists: number[][] = [];
   const copies = typeof blocks === "function";
+  // The explicit cleanup reads each array as one interval, as the write that stored a list did (`walkValue`).
+  const listed = copies || blocks;
   const keyOf: Array<string | undefined> = [];
   const named: boolean[] = [];
   const bounds: number[] = [];
@@ -2782,7 +2793,7 @@ export function redactJsonText(
   const frames: number[] = [ARRAY];
   const keys: Array<string | undefined> = [undefined];
   /** The list an array frame's strings join, none for an object's. */
-  const listOf: Array<number[] | undefined> = [copies ? (lists[0] = []) : undefined];
+  const listOf: Array<number[] | undefined> = [listed ? (lists[0] = []) : undefined];
   /** The shape of the container each frame is, the document itself held by the outermost. */
   const shapes: Array<StoredShape | undefined> = [{ item: shape }];
   const child = (top: number): StoredShape | undefined =>
@@ -2814,14 +2825,14 @@ export function redactJsonText(
         keyOf.push(frames[top] === EXPECTS_VALUE ? keys[top] : undefined);
         const isName = child(top)?.names?.(value) === true;
         named.push(isName);
-        if (copies && !isName) (listOf[top] ?? lists[lists.push([]) - 1]!).push(texts.length - 1);
+        if (listed && !isName) (listOf[top] ?? lists[lists.push([]) - 1]!).push(texts.length - 1);
       }
       index = end;
     } else if (code === 123 || code === 91) {
       shapes.push(child(frames.length - 1));
       frames.push(code === 123 ? EXPECTS_KEY : ARRAY);
       keys.push(undefined);
-      listOf.push(copies && code === 91 ? lists[lists.push([]) - 1] : undefined);
+      listOf.push(listed && code === 91 ? lists[lists.push([]) - 1] : undefined);
     } else if (code === 125 || code === 93) {
       frames.pop();
       keys.pop();
@@ -2839,8 +2850,11 @@ export function redactJsonText(
     texts,
     keyOf,
     named,
-    // The explicit cleanup authorises each string whole, as `redactStoredText` does.
-    ...(copied ? { authorized: copied } : blocks ? {} : { authorized: texts.map(() => undefined) }),
+    ...(copied
+      ? { authorized: copied }
+      : blocks
+        ? { authorized: listSpans(texts, lists) }
+        : { authorized: texts.map(() => undefined) }),
   });
   if (!result) return { value: input, redactions: emptyRedactions() };
   let output = "";
