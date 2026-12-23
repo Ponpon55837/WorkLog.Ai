@@ -233,12 +233,13 @@ export function planItemSets(
     else plan.unplanned.add(id);
   }
   const importedBySession = grouped(importedRows, (row) => String(row.source_session_id));
-  const sessionIds = JSON.stringify([...new Set([...sources.keys(), ...importedBySession.keys()])]);
+  // A Session that stays and has no row in the file is not planned below, so nothing of it is read.
+  const written = [...sources].flatMap(([id, row]) => (row ? [id] : []));
   const localSessions = new Map(
     (
       db
         .prepare("SELECT id, work_summary_json FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
-        .all(sessionIds) as Array<{ id: string; work_summary_json: string | null }>
+        .all(JSON.stringify([...importedBySession.keys()])) as Array<{ id: string; work_summary_json: string | null }>
     ).map((session) => [session.id, session]),
   );
   // Rows of a Session the file does not carry and this database has: the local Session stays.
@@ -254,7 +255,7 @@ export function planItemSets(
               updated_at AS updatedAt, created_at AS createdAt FROM outstanding_items
        WHERE source_session_id IN (SELECT value FROM json_each(?)) ORDER BY source_session_id, position, id`,
     )
-    .all(sessionIds) as unknown as LocalItem[];
+    .all(JSON.stringify([...new Set([...written, ...importedBySession.keys()])])) as unknown as LocalItem[];
   const localBySession = grouped(localItems, (row) => row.sessionId);
   const localOwners = new Map(
     (
