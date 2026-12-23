@@ -10,6 +10,7 @@ import type {
   SaveKnowledgePageInput,
 } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { currentDataRevision } from "../../packages/storage/src/session-receipt.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const SLUG = "architecture";
@@ -431,7 +432,7 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     expect(env.stored().w).not.toContain(linked);
   });
 
-  it("a Web edit while Sessions are returned moves neither the basis nor the revision", () => {
+  it("a Web edit while Sessions are returned moves only the position, and notes the changed source as unread", () => {
     const env = setup();
     const { a, b } = env.base();
     const x = env.finalize(["src/z.ts"], at(1));
@@ -442,7 +443,16 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     env.tick();
     env.store.updateKnowledgePage({ pageId: env.pageOf().id, sections: [section("A", [a]), section("B", [b])] });
 
-    expect(env.stored()).toEqual({ ...before, c: expect.any(String) });
+    const after = env.stored();
+    expect(after.r).toBe(before.r);
+    expect(after.c).toBe(new Date().toISOString());
+    const { w: known, ...basis } = JSON.parse(after.w!) as { w: number };
+    const { w: knownBefore, ...basisBefore } = JSON.parse(before.w!) as { w: number };
+    expect(basis).toEqual({ ...basisBefore, unread: [b] });
+    // The editor saw the page as it was then, so only what arrives later changed without them.
+    expect(known).toBeGreaterThanOrEqual(env.revisionOf(b));
+    expect(known).toBeLessThanOrEqual(currentDataRevision(databaseOf(env.store)));
+    expect(knownBefore).toBeLessThan(env.revisionOf(b));
     expect(env.listed()).toContain(x);
   });
 

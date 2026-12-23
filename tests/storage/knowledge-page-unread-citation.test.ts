@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { KnowledgePageContext, ProjectDataExport } from "../../packages/core/src/index.js";
+import type {
+  KnowledgePageContext,
+  KnowledgePageReviewContext,
+  ProjectDataExport,
+} from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -52,21 +56,22 @@ function machines() {
         title: string;
         sections_json: string;
       };
-    const read = () => {
+    const read = (focus: { headings?: string[] } = {}) => {
       next();
-      const context = store.getKnowledgePageContext(page);
+      const context = store.getKnowledgePageContext({ ...page, ...focus });
       if (context.outcome !== "knowledge_page_context") throw new Error(context.outcome);
       return context as KnowledgePageContext;
     };
-    const save = (
-      content: { sections: ReturnType<typeof sections> } | { upsertSections: ReturnType<typeof sections> },
-    ) => {
-      const { reviewToken } = read();
+    type Content = { sections: ReturnType<typeof sections> } | { upsertSections: ReturnType<typeof sections> };
+    const saveWith = (reviewToken: string, content: Content) => {
       const saved = store.saveKnowledgePage({ ...page, idempotencyKey: next(), reviewToken, ...content });
       if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
+      return saved;
     };
-    const mark = () => {
-      const { reviewToken, sessions } = read();
+    const save = (content: Content, focus?: { headings: string[] }) =>
+      saveWith(read(focus).reviewToken, content).reviewToken;
+    const mark = (focus?: { headings?: string[] }, receipt?: string) => {
+      const { reviewToken, sessions = [] } = receipt ? { reviewToken: receipt } : read(focus);
       const last = sessions.filter(({ reasons }) => reasons?.includes("new")).at(-1)?.id;
       next();
       store.markKnowledgePageChecked({ ...page, reviewToken, ...(last ? { throughSessionId: last } : {}) });
@@ -77,10 +82,14 @@ function machines() {
     };
     return {
       row,
+      read,
+      saveWith,
+      /** The cited Sessions the next read names as changed. */
+      named: () => (read().page.reviewSections ?? []).flatMap(({ sources }) => sources.map((s) => s.sourceSessionId)),
       save,
       mark,
       ask,
-      finalize(changedFiles: string[], completedAt: string) {
+      finalize(changedFiles: string[], completedAt: string, maintains: string[] = [], outcomes = ["Done."]) {
         const result = store.finalizeSession({
           projectRoot,
           idempotencyKey: next(),
@@ -89,6 +98,8 @@ function machines() {
           changedFiles,
           completedAt,
           verification: { status: "passed" },
+          workSummary: { scope: [], outcomes, decisions: [], verification: [], nextSteps: [] },
+          ...(maintains.length > 0 ? { maintainedKnowledgePages: maintains } : {}),
         });
         if (result.outcome !== "finalized") throw new Error(result.outcome);
         return result.session.id;
@@ -108,6 +119,18 @@ function machines() {
         next();
         store.updateSessionMetadata({ sessionId, changedFiles, changedFilesMode: "replace" });
       },
+      reword(sessionId: string) {
+        next();
+        store.updateSessionSummary({ sessionId, idempotencyKey: next(), summary: "Reworded." });
+      },
+      /** The sections a review-only read returns. */
+      review() {
+        next();
+        const context = store.getKnowledgePageContext({ ...page, reviewOnly: true });
+        if (!("sections" in context)) throw new Error(JSON.stringify(context).slice(0, 200));
+        return (context as KnowledgePageReviewContext).sections;
+      },
+      forgetBasis: () => db.exec("UPDATE knowledge_pages SET review_basis_json = NULL"),
       /** What the next read lists as new or late. */
       pending: () =>
         read()
@@ -192,6 +215,345 @@ describe("a cited Session whose files changed after the page last listed it", ()
     page.web(sections([kept], "Dropped."));
 
     expect(page.pending()).toContain(changed);
+  });
+
+  describe("kept by a write no read stands behind", () => {
+    type Machine = ReturnType<ReturnType<typeof machines>>;
+    const only = (page: Machine, kept: string) => page.save({ sections: sections([kept]) });
+    const web = (page: Machine, kept: string) => page.web(sections([kept], "Dropped."));
+
+    /** A page that cites `changed`, whose files changed since it was last given, and shows nothing of it. */
+    function hidden(how: string) {
+      const make = machines();
+      const page = make();
+      const kept = page.finalize(HARBOR, at(9));
+      const changed = page.finalize(LANTERN, at(10));
+      page.create([kept, changed]);
+      const there = how === "an import" ? make(page.dump()) : undefined;
+      (there ?? page).files(changed, HARBOR);
+      if (there) {
+        const file = there.dump();
+        page.save({ sections: sections([kept, changed], "Rewritten.") });
+        page.load(file);
+      } else if (how === "a Web edit") {
+        page.web(sections([kept, changed], "Kept."));
+      } else {
+        page.finalize(HARBOR, at(11), [SLUG]);
+      }
+      return { page, kept, changed };
+    }
+
+    const HIDDEN = ["a Web edit", "an import", "the maintaining Session"];
+
+    it.each(HIDDEN.flatMap((how) => [only, web].map((drop) => [how, drop] as const)))(
+      "is named by the next read and not given again once marked: %s, %o",
+      (how, drop) => {
+        const { page, kept, changed } = hidden(how);
+
+        expect(page.named()).toEqual([changed]);
+        page.mark();
+        drop(page, kept);
+
+        expect(page.pending()).toEqual([]);
+        expect(page.state()).toBe("fresh/0");
+      },
+    );
+
+    it.each(HIDDEN)("is listed after a drop that follows a focused read alone, which names nothing: %s", (how) => {
+      for (const drop of ["save", "mark"]) {
+        const { page, kept, changed } = hidden(how);
+
+        if (drop === "save") page.save({ sections: sections([kept]) }, { headings: ["Harbor"] });
+        else {
+          page.mark({ headings: ["Harbor"] });
+          web(page, kept);
+        }
+
+        expect(page.pending()).toEqual([changed]);
+        page.mark();
+        expect(page.pending()).toEqual([]);
+      }
+    });
+
+    it.each(HIDDEN)("stays until a mark through section updates that name no cursor: %s", (how) => {
+      const { page, kept, changed } = hidden(how);
+
+      page.save({ upsertSections: sections([kept]) });
+
+      expect(page.pending()).toEqual([changed]);
+      page.mark();
+      expect(page.pending()).toEqual([]);
+    });
+  });
+
+  it("is not given again after a section update kept it and its receipt marked the page", () => {
+    const page = machines()();
+    const kept = page.finalize(HARBOR, at(9));
+    const changed = page.finalize(LANTERN, at(10));
+    page.create([kept, changed]);
+    page.files(changed, HARBOR);
+
+    const reviewToken = page.save({ upsertSections: sections([kept, changed], "Updated.") });
+    page.mark({}, reviewToken);
+    page.web(sections([kept], "Dropped."));
+
+    expect(page.pending()).toEqual([]);
+  });
+
+  it("is not given again after a whole read for a requested update named it", () => {
+    const page = machines()();
+    const kept = page.finalize(HARBOR, at(9));
+    const changed = page.finalize(LANTERN, at(10));
+    page.create([kept, changed]);
+    page.files(changed, HARBOR);
+    page.web(sections([kept, changed], "Kept."));
+    page.ask();
+
+    page.save({ sections: sections([kept]) });
+
+    expect(page.pending()).toEqual([]);
+  });
+
+  describe("whatever a credential did not deliver", () => {
+    /** Two cited Sessions; `x` came to share the kept one's file, a Web edit kept both, and its summary changed since. */
+    function changedTwice(summary: boolean) {
+      const page = machines()();
+      const x = page.finalize(LANTERN, at(1));
+      const a = page.finalize(HARBOR, at(2));
+      page.create([a, x]);
+      page.files(x, HARBOR);
+      page.web(sections([a, x], "Kept."));
+      if (summary) page.reword(x);
+      return { page, a, x };
+    }
+
+    it.each(["save", "mark, then a Web edit"])("a focused read delivers nothing of it: %s", (how) => {
+      const { page, a, x } = changedTwice(true);
+      const focus = { headings: ["Harbor"] };
+
+      if (how === "save") page.save({ sections: sections([a]) }, focus);
+      else {
+        page.mark(focus);
+        page.web(sections([a], "Dropped."));
+      }
+
+      expect([page.state(), page.pending()]).toEqual(["has_new_data/1", [x]]);
+    });
+
+    it("a section update's receipt does not vouch for what the update made pending", () => {
+      const { page, a, x } = changedTwice(false);
+
+      const receipt = page.save({ upsertSections: sections([a]) });
+      expect(page.state()).toBe("has_new_data/1");
+      page.mark({}, receipt);
+
+      expect(page.pending()).toEqual([x]);
+      page.mark();
+      expect([page.state(), page.pending()]).toEqual(["fresh/0", []]);
+    });
+
+    it("a focused read's section update and its receipt still deliver nothing", () => {
+      const { page, a, x } = changedTwice(false);
+
+      page.mark({}, page.save({ upsertSections: sections([a]) }, { headings: ["Harbor"] }));
+
+      expect(page.pending()).toEqual([x]);
+    });
+
+    it("a full read that lists 60 others names it", () => {
+      const page = machines()();
+      const x = page.finalize(LANTERN, at(1));
+      const a = page.finalize(HARBOR, at(2));
+      page.create([a, x]);
+      for (let i = 0; i < 59; i += 1) page.finalize(HARBOR, at(3, i));
+      page.web(sections([a, x], "Kept."));
+      page.files(x, HARBOR);
+      page.ask();
+
+      const { sessions } = page.read();
+      const named = page.named();
+
+      expect(sessions).toHaveLength(60);
+      expect(sessions.map(({ id }) => id)).not.toContain(x);
+      expect(named).toEqual([x]);
+    });
+  });
+
+  describe("leaves the unread list only by being listed", () => {
+    /** Section Harbor cites `a`; section Lantern cites `x`, which then changes. */
+    const twoSections = () => {
+      const page = machines()();
+      const a = page.finalize(HARBOR, at(1));
+      const x = page.finalize(LANTERN, at(2));
+      const both = (lantern: string, content = "Rule.") => [
+        ...sections([a], content),
+        { heading: "Lantern", content, sourceSessionIds: [lantern] },
+      ];
+      page.ask();
+      page.save({ sections: both(x) });
+      page.mark();
+      page.mark();
+      page.files(x, ["src/lantern.ts", "src/wick.ts"]);
+      return { page, a, x, both };
+    };
+
+    it("not by a Web edit that drops it and another that cites it again", () => {
+      const { page, a, x, both } = twoSections();
+
+      page.web(both(a));
+      page.web(both(x, "Cited again."));
+
+      expect(page.named()).toEqual([x]);
+      page.mark();
+      expect(page.named()).toEqual([]);
+    });
+
+    it("not by section updates of focused reads that drop it and cite it again", () => {
+      const { page, a, x, both } = twoSections();
+      const lantern = (id: string, content: string) => ({ upsertSections: [both(id, content)[1]!] });
+      page.web(both(x, "Edited."));
+
+      page.save(lantern(a, "Dropped."), { headings: ["Lantern"] });
+      page.save(lantern(x, "Cited again."), { headings: ["Lantern"] });
+
+      expect(page.named()).toEqual([x]);
+    });
+
+    it("not by a Session that maintained the page, wherever the position stands", () => {
+      const page = machines()();
+      const a = page.finalize(HARBOR, at(1));
+      page.create([a]);
+      const c = page.finalize(HARBOR, at(10));
+      page.save({ upsertSections: sections([a, c]) });
+      page.files(c, ["src/harbor.ts", "src/pier.ts"]);
+
+      page.finalize(HARBOR, at(5), [SLUG]);
+      page.web(sections([a, c], "Edited."));
+
+      expect(page.named()).toEqual([c]);
+    });
+  });
+
+  it("is named on a page that stores no basis, once an import brings a change older than the content", () => {
+    const machine = machines();
+    const page = machine();
+    const x = page.finalize(HARBOR, at(1));
+    const other = machine(page.dump());
+    other.files(x, ["src/harbor.ts", "src/pier.ts"]);
+    page.create([x]);
+    page.forgetBasis();
+    page.load(other.dump());
+
+    expect(page.named()).toEqual([x]);
+    page.mark();
+    expect(page.named()).toEqual([]);
+  });
+
+  describe("across an import that stops the position before it", () => {
+    /** `there` cites `x`, received again since. A crowd received later passes the position's revision over it. */
+    const imported = (listed: boolean) => {
+      const make = machines();
+      const there = make();
+      const a = there.finalize(HARBOR, at(1));
+      const x = there.finalize(LANTERN, at(5));
+      there.create([a, x]);
+      there.files(x, ["src/lantern.ts", "src/wick.ts"]);
+      for (let minute = 0; minute < 6; minute += 1) there.finalize([`src/crowd-${minute}.ts`], at(2, minute));
+      const update = { sections: sections([a, x], "Rewritten.") };
+      if (listed) there.save(update);
+      else there.save(update, { headings: ["Harbor"] });
+      if (listed) for (let round = 0; round < 3; round += 1) there.mark();
+      const here = make(there.dump());
+      here.web(sections([a, x], "Edited."));
+      return { here, x };
+    };
+
+    it.each([false, true])("is named after a Web edit unless the other machine listed it: listed %s", (listed) => {
+      const { here, x } = imported(listed);
+
+      expect(here.named().includes(x)).toBe(!listed);
+    });
+
+    it("is not named here once a machine with the same content listed it", () => {
+      const make = machines();
+      const there = make();
+      const x = there.finalize(HARBOR, at(1));
+      there.create([x]);
+      const here = make(there.dump());
+      there.files(x, ["src/harbor.ts", "src/pier.ts"]);
+      there.save({ upsertSections: sections([x], "Rewritten.") });
+      const file = there.dump();
+      here.load(file);
+      there.finalize(HARBOR, at(3));
+      there.mark();
+      there.mark();
+
+      here.load(there.dump());
+
+      expect(here.named()).toEqual([]);
+    });
+  });
+
+  it("is named under its own section when two share a heading", () => {
+    const page = machines()();
+    const [x, y, ...rest] = Array.from({ length: 6 }, (_, i) => page.finalize([`src/${i}.ts`], at(1, i)));
+    const content = "Rule. ".repeat(200);
+    page.ask();
+    page.save({
+      sections: [x!, y!, ...rest].map((id, i) => ({
+        heading: i < 2 ? "Harbor" : `Section ${i}`,
+        content,
+        sourceSessionIds: [id],
+      })),
+    });
+    page.mark();
+    page.mark();
+    page.files(x!, ["src/0.ts", "src/pier.ts"]);
+    page.files(y!, ["src/1.ts", "src/pier.ts"]);
+
+    expect(page.review().map(({ changedSources }) => changedSources?.map((s) => s.sourceSessionId))).toEqual([
+      [x],
+      [y],
+    ]);
+  });
+
+  it("a section update that changes nothing says when its credential is stale", () => {
+    const page = machines()();
+    const kept = page.finalize(HARBOR, at(9));
+    const other = page.finalize(LANTERN, at(10));
+    const lantern = { heading: "Lantern", content: "Rule.", sourceSessionIds: [other] };
+    page.create([kept]);
+    page.save({ upsertSections: [lantern] });
+    const { reviewToken } = page.read();
+    page.files(kept, LANTERN);
+    const before = page.row();
+
+    const saved = page.saveWith(reviewToken, { upsertSections: [lantern] });
+
+    expect(saved.warnings).toHaveLength(1);
+    expect(page.row()).toEqual(before);
+  });
+
+  it("is named even when the read has no room for its preview", () => {
+    const page = machines()();
+    const kept = page.finalize(HARBOR, at(9));
+    const changed = Array.from({ length: 60 }, (_, i) =>
+      page.finalize(LANTERN, at(10, i), [], Array<string>(8).fill("A long fact. ".repeat(12))),
+    );
+    // A section cites at most 20 Sessions.
+    const content = (text: string) =>
+      [0, 20, 40].map((from) => ({
+        heading: `Part ${from}`,
+        content: text,
+        sourceSessionIds: changed.slice(from, from + 20),
+      }));
+    page.create([kept]);
+    page.save({ sections: content("First.") });
+    for (const id of changed) page.files(id, HARBOR);
+    page.web(content("Kept."));
+
+    expect(page.read().truncated).toBe(true);
+    expect(new Set(page.named())).toEqual(new Set(changed));
   });
 });
 

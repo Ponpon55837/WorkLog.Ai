@@ -41,6 +41,11 @@ export interface ReviewBasis {
   /** In W only: the revision the page was reviewed through when it was first written. */
   h?: number;
   /**
+   * In W only: the data revision the page's writer knew. A cited Session received after it changed without the writer.
+   * Without it the reviewed revision stands in.
+   */
+  w?: number;
+  /**
    * In W only: cited Sessions received again and not listed since, though the reviewed revision has passed them. One
    * revision cannot say "all but these", and holding it back for them would leave every later arrival pending.
    */
@@ -164,7 +169,7 @@ export function readPageBasis(
   );
 }
 
-export function serializeBasis({ lack, cited, files, linked, h, unread = [] }: ReviewBasis): string {
+export function serializeBasis({ lack, cited, files, linked, h, w, unread = [] }: ReviewBasis): string {
   const kept = new Set(cited);
   const left = sorted(unread.filter((id) => kept.has(id)));
   return JSON.stringify({
@@ -173,13 +178,23 @@ export function serializeBasis({ lack, cited, files, linked, h, unread = [] }: R
     files,
     linked,
     ...(h === undefined ? {} : { h }),
+    ...(w === undefined ? {} : { w }),
     ...(left.length > 0 ? { unread: left } : {}),
   });
 }
 
-/** The basis to store when a page's progress moves on from the `stored` one. */
-export function movedBasis(now: ReviewBasis, stored: ReviewBasis | undefined, unread: string[] = []): string {
-  return serializeBasis({ ...now, ...(stored?.h === undefined ? {} : { h: stored.h }), unread });
+/**
+ * The basis to store when a page's progress moves on from the `stored` one. An unread Session the page no longer cites
+ * stays among the cited ones, so it returns.
+ */
+export function movedBasis(
+  now: ReviewBasis,
+  stored: ReviewBasis | undefined,
+  unread: readonly string[],
+  w = stored?.w,
+): string {
+  const cited = sorted([...new Set([...now.cited, ...unread])]);
+  return serializeBasis({ ...now, cited, h: stored?.h, w, unread: [...unread] });
 }
 
 export function parseBasis(json: string | null): ReviewBasis | undefined {
@@ -193,6 +208,7 @@ export function parseBasis(json: string | null): ReviewBasis | undefined {
     files: value.files,
     linked: value.linked,
     ...(typeof value.h === "number" ? { h: value.h } : {}),
+    ...(typeof value.w === "number" ? { w: value.w } : {}),
     ...(Array.isArray(value.unread) ? { unread: value.unread } : {}),
   };
 }
@@ -205,11 +221,13 @@ export function basisDigest(
   position: { completedAt: string; id?: string } | undefined,
 ): string {
   const { lack, cited, files, linked } = now;
+  // `w` only says what later reads name; no move depends on it, and a write without a cursor raises it.
+  const stored = parseBasis(storedBasis);
   return createHash("sha256")
     .update(
       JSON.stringify([
         { lack, cited, files, linked },
-        storedBasis,
+        stored ? serializeBasis({ ...stored, w: undefined }) : null,
         reviewedRevision,
         position?.completedAt ?? null,
         position?.id ?? null,
@@ -244,25 +262,37 @@ export function mayReturn(now: ReviewBasis, before: ReviewBasis): boolean {
   );
 }
 
+/** Whether a cited Session was received again, `e > w` or left in the stored basis, and no read listed it since. */
+export function unlistedCitation(
+  reviewedRevision: number,
+  stored: ReviewBasis | undefined,
+): (id: string, revision: number) => boolean {
+  const left = new Set(stored?.unread);
+  const known = stored?.w ?? reviewedRevision;
+  return (id, revision) => revision > known || left.has(id);
+}
+
 /**
- * The readable ones of `cited` that were received again and not listed since: `e > r`, or left in the stored basis.
- * The late list leaves cited Sessions out, so whatever moves the progress without a read keeps these.
+ * The readable Sessions received again and not listed since: those of `cited` with `e > w`, and those the stored basis
+ * holds as unread, cited or not. Only a read that lists a Session takes it off: dropping a citation does not. The late
+ * list leaves cited Sessions out, so whatever moves the progress without a read keeps these.
  */
 export function readUnreadCitations(
   db: DatabaseSync,
   page: { projectId: string; reviewedRevision: number; stored: ReviewBasis | undefined },
   cited: readonly string[],
 ): Array<Required<PagePoint>> {
-  if (cited.length === 0) return [];
-  const left = new Set(page.stored?.unread);
+  const ids = [...new Set([...cited, ...(page.stored?.unread ?? [])])];
+  if (ids.length === 0) return [];
+  const unlisted = unlistedCitation(page.reviewedRevision, page.stored);
   const rows = db
     .prepare(
       `SELECT s.id, s.completed_at, s.receipt_revision FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?
        WHERE s.voided_at IS NULL AND ${NOT_IN_PROGRESS}`,
     )
-    .all(idListJson(cited), page.projectId) as Array<{ id: string; completed_at: string; receipt_revision: number }>;
+    .all(idListJson(ids), page.projectId) as Array<{ id: string; completed_at: string; receipt_revision: number }>;
   return rows
-    .filter((row) => row.receipt_revision > page.reviewedRevision || left.has(row.id))
+    .filter((row) => unlisted(row.id, row.receipt_revision))
     .map((row) => ({ id: row.id, completedAt: row.completed_at }));
 }
 
