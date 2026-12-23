@@ -259,7 +259,7 @@ const SHAPES = {
   },
   idempotency_conflict: {
     outcome: oneOf("idempotency_conflict"),
-    cause: oneOf("content_differs", "key_held_elsewhere"),
+    cause: oneOf("content_differs", "unconfirmed", "key_held_elsewhere"),
     sessionId: ID,
     sessionIdOmitted: oneOf("too_wide"),
     suggestedTool: oneOf("work_update_session_summary"),
@@ -630,7 +630,7 @@ export function toFinalizeReceipt(
     if (result.cause) receipt.put("cause", result.cause);
   } else if (result.outcome === "idempotency_conflict") {
     // A key held by another project names no Session: nothing of that record is disclosed.
-    receipt.put("cause", result.sessionId === undefined ? "key_held_elsewhere" : "content_differs");
+    receipt.put("cause", result.sessionId === undefined ? "key_held_elsewhere" : (result.cause ?? "content_differs"));
     if (result.sessionId !== undefined) {
       const id = within(result.sessionId, ID);
       receipt.put("sessionId", id);

@@ -657,22 +657,22 @@ export class SessionRepository {
 
   /**
    * What a call already made left under a key, as much as telling a repeat from a new write needs: the print of its
-   * request, its summary and its verification status. One read; the whole record is not built.
+   * request and its verification status. One read; the whole record is not built.
    */
   public storedCallOf(
     idempotencyKey: string,
     projectId: string,
-  ): { fingerprint: string | null; summary: string; verification?: { status?: unknown } } | undefined {
+  ): { fingerprint: string | null; verification?: { status?: unknown } } | undefined {
     const row = this.db
       .prepare(
-        `SELECT s.request_fingerprint, s.summary, s.verification_json FROM ${SESSION_BY_KEY}
+        `SELECT s.request_fingerprint, s.verification_json FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ? AND s.project_id = ?`,
       )
       .get(idempotencyKey, projectId) as
-      { request_fingerprint: string | null; summary: string; verification_json: string | null } | undefined;
+      { request_fingerprint: string | null; verification_json: string | null } | undefined;
     if (!row) return undefined;
     const verification = parseJson<{ status?: unknown } | undefined>(row.verification_json, undefined);
-    return { fingerprint: row.request_fingerprint, summary: row.summary, ...(verification ? { verification } : {}) };
+    return { fingerprint: row.request_fingerprint, ...(verification ? { verification } : {}) };
   }
 
   /** True when another project's Session holds the key; only the fact is read, never the record. */

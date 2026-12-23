@@ -2159,13 +2159,15 @@ export interface KnowledgeReviewHint {
 
 /**
  * `sessionId`, `existingSummary` and `suggestedTool` describe a Session of the same project. A key held by another project
- * carries none of them (nothing of that record is disclosed) and nothing is written.
+ * carries none of them (nothing of that record is disclosed) and nothing is written. `cause: "unconfirmed"`: the record
+ * keeps no print of its request (completed before prints, or imported), so whether the content is the same is unknown.
  */
 export interface FinalizeIdempotencyConflictResult {
   outcome: "idempotency_conflict";
   idempotencyKey: string;
   sessionId?: string;
   existingSummary?: string;
+  cause?: "unconfirmed";
   reason: string;
   suggestedTool?: "work_update_session_summary";
 }

@@ -1319,14 +1319,14 @@ export class WorkIntelligenceStore {
               project.id,
             )
           : undefined;
-      // Only a record that holds a print can say the request differs: one written before prints is just "imported".
+      // Only a record that holds a print can say the file changed. The verdict on a completed record without
+      // one is never "replay", so without the print condition every such record would read as changed.
       const changed =
         candidate.decision === "eligible" &&
         existing !== undefined &&
         existing.fingerprint !== null &&
         this.handoffVerdict(handoffRequest(project.id, root, candidate).input, {
           fingerprint: existing.fingerprint,
-          summary: existing.record.summary,
           verification: existing.record.verification,
         }) !== "replay";
       return toHandoffPreviewItem(candidate, existing?.record, changed);
@@ -2435,7 +2435,7 @@ export class WorkIntelligenceStore {
     // (outcome = replay ?? reject(request) ?? resolve(prefix) ?? write): a record that exists must answer as it did.
     // A key another project holds is a refusal by the store, which the write transaction decides.
     const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
-    const verdict = this.callVerdict(input, text, fingerprint, before);
+    const verdict = this.callVerdict(fingerprint, before);
     const answeredFromStore = verdict === "replay" || verdict === "differs";
     const completionGiven = Boolean(input.completedAt ?? context.inferredCompletedAt);
     const gitRead = answeredFromStore ? undefined : this.readGit(standing, input.git, completionGiven);
@@ -2557,10 +2557,8 @@ export class WorkIntelligenceStore {
       const asNew = this.maskSessionText(input, text, "new");
       const asUpdate = existing ? this.maskSessionText(input, text, { selected: selection.blocks }) : undefined;
       const verdict = this.callVerdict(
-        input,
-        text,
         fingerprint,
-        stored && { ...stored.record, fingerprint: stored.fingerprint },
+        stored && { fingerprint: stored.fingerprint, verification: stored.record.verification },
       );
       const storedAs = verdict === "replay" ? this.sameSummaryText(input, text, existing!.summary) : undefined;
       const rewritten = verdict === "rewrite" ? existing : undefined;
@@ -2579,13 +2577,16 @@ export class WorkIntelligenceStore {
       const resolvedStart = resolveStartedAtWithSource(input.startedAt, input.events, completedAt, observedCandidate);
       if (existing && !rewritten) {
         if (verdict === "differs") {
+          const unconfirmed = stored?.fingerprint === null;
           return {
             outcome: "idempotency_conflict",
             idempotencyKey: input.idempotencyKey,
             sessionId: existing.id,
             existingSummary: existing.summary,
-            reason:
-              "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
+            ...(unconfirmed ? { cause: "unconfirmed" as const } : {}),
+            reason: unconfirmed
+              ? "同一 idempotencyKey 的紀錄是升級前完成或匯入而來，沒有留下當時的請求，無法確認這次送來的內容和當時相同，這次沒有寫入任何內容；紀錄還在，請先讀取這筆 Session，缺少的內容用對應的更新工具補上。同一件工作不要改用新的 idempotencyKey。"
+              : "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
             ...(this.sameSummaryText(input, text, existing.summary)
               ? {}
               : { suggestedTool: "work_update_session_summary" as const }),
@@ -3442,11 +3443,11 @@ export class WorkIntelligenceStore {
   /** What the request of a handoff file is to the record already imported from it. */
   private handoffVerdict(
     input: FinalizeSessionInput,
-    stored: { fingerprint: string; summary: string; verification?: { status?: unknown } },
+    stored: { fingerprint: string; verification?: { status?: unknown } },
   ) {
     const text = this.finalizeText(input);
     if ("reason" in text.selection) throw new Error("A handoff request selects no private text.");
-    return this.callVerdict(input, text, this.fingerprintOf(input, text, text.selection.blocks), stored);
+    return this.callVerdict(this.fingerprintOf(input, text, text.selection.blocks), stored);
   }
 
   /**
@@ -3456,22 +3457,19 @@ export class WorkIntelligenceStore {
    *   absent   there is no record: a new one is made
    *   replay   the record was written from this request: it answers, and nothing is written
    *   rewrite  a start record and another request: rewritten in place
-   *   differs  a completed record and another request: refused, so a late retry never downgrades it
+   *   differs  a completed record not proven to be from this request: refused, so a late retry never downgrades it
    *
-   * A record written before requests were printed: a start record is rewritten; a completed one replays a call with the
-   * summary it holds. Only absent and rewrite store Git facts, so only they ask Git.
+   * Only an equal print proves a replay. A record without a print (completed before requests were printed, or imported)
+   * proves none, whatever fields look alike. Only absent and rewrite store Git facts, so only they ask Git.
    */
   private callVerdict(
-    input: FinalizeSessionInput,
-    text: FinalizeText,
     fingerprint: string,
-    stored: { fingerprint: string | null; summary: string; verification?: { status?: unknown } } | undefined,
+    stored: { fingerprint: string | null; verification?: { status?: unknown } } | undefined,
   ): "absent" | "rewrite" | "replay" | "differs" {
     if (!stored) return "absent";
     if (stored.fingerprint === fingerprint) return "replay";
     if (stored.verification?.status === "in_progress") return "rewrite";
-    if (stored.fingerprint !== null) return "differs";
-    return this.sameSummaryText(input, text, stored.summary) ? "replay" : "differs";
+    return "differs";
   }
 
   /** The print of the request, its text masked as the request itself names: by its selection, or as new text. */

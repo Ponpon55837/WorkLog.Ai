@@ -175,14 +175,20 @@ describe("a finalize sent again", () => {
     });
   });
 
-  it("is compared by its summary when the completed record was written before prints", () => {
+  it("is refused as unconfirmed when the completed record holds no print", () => {
     const f = recorded();
     f.db.prepare("UPDATE sessions SET request_fingerprint = NULL WHERE id = ?").run(f.id);
     const before = dataRevision(f.db);
+    const unconfirmed = { outcome: "idempotency_conflict", cause: "unconfirmed", sessionId: f.id };
 
-    expect(f.store.finalizeSession({ ...f.base, title: "Another title" })).toMatchObject({ duplicate: true });
+    for (const same of [f.base, { ...f.base, title: "Another title" }]) {
+      const answer = f.store.finalizeSession(same);
+      expect(answer).toMatchObject(unconfirmed);
+      expect(answer).not.toHaveProperty("suggestedTool");
+    }
     expect(f.store.finalizeSession({ ...f.base, summary: "Another summary." })).toMatchObject({
-      outcome: "idempotency_conflict",
+      ...unconfirmed,
+      suggestedTool: "work_update_session_summary",
     });
     expect(dataRevision(f.db)).toBe(before);
   });
