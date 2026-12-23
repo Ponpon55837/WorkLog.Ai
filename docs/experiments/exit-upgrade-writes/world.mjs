@@ -21,10 +21,12 @@ import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { FLAGS, onExit, step } from "./report.mjs";
+import { FAULT, recordTables } from "./watch.mjs";
 
 export const NEW = fileURLToPath(new URL("../../../", import.meta.url));
 const SAMPLES = join(NEW, "tests/fixtures/upgrade");
 const MUTATE = new URL("./mutate.mjs", import.meta.url).href;
+const WATCH = new URL("./watch.mjs", import.meta.url).href;
 
 export const SAMPLE_VERSIONS = readdirSync(SAMPLES)
   .flatMap((name) => /^schema-(\d+)\.sqlite$/.exec(name)?.[1] ?? [])
@@ -291,14 +293,20 @@ export const environment = (world) => ({
   WORK_INTELLIGENCE_CONFIG_DIR: join(world.folder, "config"),
   WORK_INTELLIGENCE_BACKUP: "off",
   WORK_INTELLIGENCE_BACKUP_DIR: join(world.folder, "backups"),
+  ...(world.watchLog ? { WI_WATCH_LOG: world.watchLog } : {}),
 });
-const nodeArguments = (patch) => ["--no-warnings", ...(patch ? ["--import", `${MUTATE}?patch=${patch}`] : [])];
+/** `patch` starts a wrong version; a world with a `watchLog` gets the reader of watch.mjs. */
+const nodeArguments = (patch, world) => [
+  "--no-warnings",
+  ...(patch ? ["--import", `${MUTATE}?patch=${patch}`] : []),
+  ...(world.watchLog ? ["--import", WATCH] : []),
+];
 
 /** The MCP server as an Agent starts it. `call(tool, operation, arguments)` answers `{ ok, value }`. */
 export async function openMcp(build, world, { patch } = {}) {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [...nodeArguments(patch), join(build, "apps/mcp/dist/index.js")],
+    args: [...nodeArguments(patch, world), join(build, "apps/mcp/dist/index.js")],
     env: environment(world),
     stderr: "pipe",
   });
@@ -345,7 +353,7 @@ const freePort = () =>
 /** The API server as `pnpm start:server` starts it. `call(method, path, body)` answers `{ ok, status, value }`. */
 export async function openRest(build, world, { patch } = {}) {
   const port = await freePort();
-  const child = spawn(process.execPath, [...nodeArguments(patch), join(build, "apps/server/dist/index.js")], {
+  const child = spawn(process.execPath, [...nodeArguments(patch, world), join(build, "apps/server/dist/index.js")], {
     env: { ...environment(world), WORK_INTELLIGENCE_PORT: String(port) },
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -395,7 +403,7 @@ export async function openRest(build, world, { patch } = {}) {
  */
 export async function upgradeKilledAfter(world, version, patch) {
   const patches = ["stop-after-migration", ...(patch ? [patch] : [])].join(",");
-  const child = spawn(process.execPath, [...nodeArguments(patches), join(NEW, "apps/server/dist/index.js")], {
+  const child = spawn(process.execPath, [...nodeArguments(patches, world), join(NEW, "apps/server/dist/index.js")], {
     env: { ...environment(world), WORK_INTELLIGENCE_PORT: String(await freePort()), WI_STOP_AFTER: String(version) },
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -407,6 +415,30 @@ export async function upgradeKilledAfter(world, version, patch) {
     () => new Promise((done) => child.once("close", (...how) => done(how))),
   );
   if (signal !== "SIGKILL") throw new Error(`Schema ${world.version} was not killed after ${version}: ${said}`);
+}
+
+/** The last migration before the one that gives a Session the print of its request, and that one. */
+export const [BEFORE_PRINTS, PRINTS] = (() => {
+  const text = readFileSync(join(NEW, "packages/storage/dist/schema-migrations.js"), "utf8");
+  const versions = [...text.matchAll(/^ {8}version: (\d+),\s+name: "([^"]+)"/gm)];
+  const at = versions.findIndex(([, , name]) => name === "session-request-fingerprint");
+  if (at < 1) throw new Error("No migration is named session-request-fingerprint.");
+  return [Number(versions[at - 1][1]), Number(versions[at][1])];
+})();
+
+/**
+ * A sample whose file stopped at the schema just before prints: the migrations up to there run one by one, each is
+ * committed, and the process ends itself. So the only step left to the next start is the one that adds the print.
+ */
+export async function prepareBeforePrints(version = SAMPLE_VERSIONS.at(-1)) {
+  const world = prepareSample(version);
+  await upgradeKilledAfter(world, BEFORE_PRINTS, "migrations-commit-alone");
+  const { at, print } = withDatabase(world.file, (db) => ({
+    at: db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get().version,
+    print: db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'request_fingerprint'").get(),
+  }));
+  if (at !== BEFORE_PRINTS || print) throw new Error(`The file stopped at schema ${at}, not before prints.`);
+  return world;
 }
 
 onExit(() => {
@@ -422,17 +454,6 @@ onExit(() => {
 // ---- What the file holds ---------------------------------------------------------------------------------------------
 
 const quoted = (name) => `"${name.replaceAll('"', '""')}"`;
-const FAULT = "wi_fault";
-/** Not records: the search index and its shadow tables, and the counter of injected faults. */
-const isRecord = (name) => !/^(sqlite_|search_fts)/.test(name) && name !== FAULT;
-
-export const recordTables = (db) =>
-  db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-    .all()
-    .map(({ name }) => name)
-    .filter(isRecord);
-
 const readers = new Map();
 onExit(() => {
   for (const { db } of readers.values()) db.close();

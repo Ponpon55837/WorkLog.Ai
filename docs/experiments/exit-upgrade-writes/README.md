@@ -26,16 +26,35 @@ cd <資料夾> && pnpm install --frozen-lockfile && pnpm build
 
 每支都在 60 秒內結束（四核心實測）。`--samples` 可以是一個版本或一段範圍；所有樣本要分兩半依序執行。
 
-| 指令（都在 `docs/experiments/exit-upgrade-writes/`） | 證明什麼 | 耗時 |
-| --- | --- | --- |
-| `node run-invariants.mjs --samples 31-38`、`--samples 39-46` | 每份樣本升級後，每個操作經真正的 MCP 與 REST 行程，都只做它那一類可以做的事；任何一列失敗都不留下東西；失敗後重試與沒失敗過相同 | 各 29 秒 |
-| `node run-mutants.mjs` | 錯版各自讓它破壞的不變式變紅，沒改過的對照組維持綠 | 16 秒 |
-| `node run-compare.mjs --old <1.7.36>` | 同一份 schema 46 檔案、同一串請求，兩版的每個差異都由 `differences.json` 的一列解釋，而且每一列都有用到 | 4 秒 |
-| `node run-roundtrip.mjs` | 每份樣本升級、寫入、匯出，匯入空資料庫後每一列都回來；再匯入一次不改任何紀錄 | 28 秒 |
-| `node run-transfer.mjs --old <1.7.36>` | 1.7.36 的匯出檔與升級後的匯出檔，經三個入口（REST 內文、REST 上傳檔、CLI 串流）與兩種策略：筆數、取代鏈、預覽等於實際 | 26 秒 |
-| `node run-interrupt.mjs --old <1.7.36> --samples 31-38`、`--samples 39-46` | 升級途中以 SIGKILL 結束，檔案不變，重新開啟的結果與沒中斷相同；升級前的備份能由 1.7.36 開啟並回答 | 各 24 秒 |
+| 指令（都在 `docs/experiments/exit-upgrade-writes/`）                       | 證明什麼                                                                                                                        | 耗時     |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `node run-invariants.mjs --samples 31-38`、`--samples 39-46`               | 每份樣本升級後，每個操作經真正的 MCP 與 REST 行程，都只做它那一類可以做的事；任何一列失敗都不留下東西；失敗後重試與沒失敗過相同 | 各 29 秒 |
+| `node run-mutants.mjs`                                                     | 錯版各自讓它破壞的不變式變紅，沒改過的對照組維持綠                                                                              | 16 秒    |
+| `node run-compare.mjs --old <1.7.36>`                                      | 同一份 schema 46 檔案、同一串請求，兩版的每個差異都由 `differences.json` 的一列解釋，而且每一列都有用到                         | 4 秒     |
+| `node run-roundtrip.mjs`                                                   | 每份樣本升級、寫入、匯出，匯入空資料庫後每一列都回來；再匯入一次不改任何紀錄                                                    | 28 秒    |
+| `node run-transfer.mjs --old <1.7.36>`                                     | 1.7.36 的匯出檔與升級後的匯出檔，經三個入口（REST 內文、REST 上傳檔、CLI 串流）與兩種策略：筆數、取代鏈、預覽等於實際           | 26 秒    |
+| `node run-interrupt.mjs --old <1.7.36> --samples 31-38`、`--samples 39-46` | 升級途中以 SIGKILL 結束，檔案不變，重新開啟的結果與沒中斷相同；升級前的備份能由 1.7.36 開啟並回答                               | 各 24 秒 |
 
 結束碼：0 全綠，1 有紅，2 腳本自己失敗或超過 58 秒（會印出卡在哪一步）。加 `--baseline` 時，紅的項目與 `baseline.json` 完全相同才是 0；最終驗收用這個。`--record` 重寫基準。
+
+## 驗收補充要求的對照
+
+| 要求                                                        | 由哪支腳本證明                                                                                       |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 停在 schema 70 的檔升到 71，再走真入口                      | `run-prints.mjs`（全部操作、兩個入口、逐列失敗與重試）                                               |
+| 舊的已完成 Session（指紋 NULL）：原樣重送、同 key 不同內容  | `run-prints.mjs`、`run-invariants.mjs`                                                               |
+| 舊的開工記錄首次完成、完成後原樣重送、同 key 不同內容再提交 | `run-prints.mjs`、`run-invariants.mjs`                                                               |
+| 重播與衝突零寫入：整庫比對加 `data_revision`                | `run-prints.mjs` 逐行印出；`run-invariants.mjs` 對每份樣本再加 `PRAGMA data_version`（沒有任何提交） |
+| 寫入進行中，另一條連線看不到半筆                            | `run-readers.mjs`（最舊、最新的樣本與 schema 70）                                                    |
+| 舊的 Git 證據與匯入資料不變成已確認的事實                   | `run-origins.mjs`（全部樣本、schema 70、三個匯入入口）                                               |
+
+schema 70 的檔是把 schema 46 樣本升到 70 就停下來做的，不是由 schema 70 的開發版寫出來的，所以沒有「開發版自己觀察到 `checkout`，但沒有指紋」的列（未查）。「已觀察」在資料庫裡是 `sessions.checkout` 有值，或 `work_events.origin` 為 `server`；舊列分別維持 NULL 與 `unverified`。
+
+NULL 指紋的判定規則本身已有單元測試，這裡不重寫，只補「實際升級＋真入口」。`tests/storage/finalize-replay.test.ts`：
+
+- `is compared by its summary when the completed record was written before prints`
+- `rewrites a start record written before prints once, and replays from then on`
+- `answers a completion sent again to a record set back to in progress, and leaves it there`
 
 ## 其他檔案
 
@@ -43,6 +62,7 @@ cd <資料夾> && pnpm install --frozen-lockfile && pnpm build
 - `operations.mjs`：每個入口的寫入清單與每一步的類別。finalize 的類別由 `verdictOf` 算出，不手寫。
 - `world.mjs`：樣本、補種的舊列、行程、快照、逐列失敗的 trigger。
 - `judge.mjs`、`compare.mjs`、`transfer.mjs`、`report.mjs`：判定、比對、匯出匯入、輸出與逾時。
+- `watch.mjs`：寫入途中的讀者。觸發器在每一列之後呼叫它，寫入會等它讀完，所以沒有計時，也沒有漏掉的時刻。
 - `mutate.mjs`：錯版。載入時在記憶體裡換掉一段文字，那段文字必須剛好出現一次，否則停止。
 - `differences.json`：與 1.7.36 的差異表（入口、舊結果、新結果、分類、依據）。
 
@@ -54,21 +74,27 @@ cd <資料夾> && pnpm install --frozen-lockfile && pnpm build
 - **每一類的界限**，Δ 是整個檔案前後的差：拒絕與重播 Δ = ∅，而且其他連線的 `PRAGMA data_version` 不動；原值重送 Δ ⊆ {`updated_at`、計數器}；寫入 Δ ≠ ∅。
 - **全有或全無**：寫入 n 列的操作，對每個 k = 1…n 讓第 k 列失敗，Δ 都是 ∅；k = n + 1 時成功，而且 Δ 等於從沒失敗過的對照組。
 - **差異的分類**：兩版逐步的答案與 Δ 相減，每一處恰好由一列解釋，沒有多餘的列。
+- **讀者**：對寫入的每一列 k，另一條連線的雜湊 h(k) = h(寫入前)；回答之後 h = h(寫入後)。
+- **來源**：舊 Session 的 `checkout` 只有在開工記錄這次由 finalize 改寫或完成、而且 commit 等於這次讀到的 HEAD 時，才可以有值；舊事件的 `origin` 永遠不是 `server`。
 - **預覽**：preview 的計數 = 匯入回報的計數 = 檔案實際增加的列數。
 
 成本：每個操作是 O(n) 次執行，n 是它寫的列數；快照是 O(資料列數)。
 
 ## 錯版
 
-| 錯版 | 變紅的不變式 |
-| --- | --- |
-| `empty-print-conflicts`：沒有指紋一律當衝突 | 操作只做它那一類可以做的事（同內容重送被拒絕） |
-| `empty-print-replays`：沒有指紋一律當重播 | 同上（不同摘要被當成已收下） |
-| `upgrade-fills-print`：升級順手填入指紋 | 升級不填指紋；同內容重送被拒絕 |
-| `failure-is-committed`：失敗時不退回 | 任何一列失敗都不留下東西；重試 |
-| `nested-failure-is-kept`：只有巢狀寫入不退回 | 同上（只有 handoff 匯入會碰到） |
-| `failure-is-remembered`：失敗過的內容被記在行程裡 | 失敗後重試與沒失敗過相同 |
-| `migrations-commit-alone`：每個 migration 各自提交 | 中斷的升級不改檔案（在 `run-interrupt.mjs`） |
+| 錯版                                                         | 變紅的不變式                                   |
+| ------------------------------------------------------------ | ---------------------------------------------- |
+| `empty-print-conflicts`：沒有指紋一律當衝突                  | 操作只做它那一類可以做的事（同內容重送被拒絕） |
+| `empty-print-replays`：沒有指紋一律當重播                    | 同上（不同摘要被當成已收下）                   |
+| `upgrade-fills-print`：升級順手填入指紋                      | 升級不填指紋；同內容重送被拒絕                 |
+| `failure-is-committed`：失敗時不退回                         | 任何一列失敗都不留下東西；重試                 |
+| `nested-failure-is-kept`：只有巢狀寫入不退回                 | 同上（只有 handoff 匯入會碰到）                |
+| `failure-is-remembered`：失敗過的內容被記在行程裡            | 失敗後重試與沒失敗過相同                       |
+| `migrations-commit-alone`：每個 migration 各自提交           | 中斷的升級不改檔案（在 `run-interrupt.mjs`）   |
+| `write-in-two-parts`：寫入途中先提交一次                     | 另一條連線看不到半筆（在 `run-readers.mjs`）   |
+| `upgrade-trusts-old-events`：升級把舊事件當成伺服器寫的      | 舊證據維持未確認（在 `run-origins.mjs`）       |
+| `upgrade-confirms-old-commits`：升級把舊 commit 當成觀察到的 | 同上                                           |
+| `same-commit-confirms`：重送相同 commit 就當成觀察到的       | 同上                                           |
 
 ## 與 1.7.36 的差異
 

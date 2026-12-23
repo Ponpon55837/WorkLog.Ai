@@ -32,7 +32,7 @@ const openEntry = (kind, world, options) => (kind === "mcp" ? openMcp : openRest
 
 /** One run without failures. Answers what every operation changed, which is what a run with failures is held to. */
 async function control(kind, version, options, found) {
-  const world = prepareSample(version);
+  const world = await (options.prepare ?? prepareSample)(version);
   const entry = await openEntry(kind, world, options);
   const observer = new Observer(world.file);
   const { sessions, schema } = withDatabase(world.file, (db) => ({
@@ -61,7 +61,7 @@ async function control(kind, version, options, found) {
 
 /** The same list, each write failed at its first row, then at its second, … until it is taken. */
 async function withFailures(kind, version, options, found) {
-  const world = prepareSample(version);
+  const world = await (options.prepare ?? prepareSample)(version);
   const entry = await openEntry(kind, world, options);
   installFaults(world.file);
   const observer = new Observer(world.file);
@@ -112,10 +112,10 @@ async function withFailures(kind, version, options, found) {
 }
 
 /** `found(invariant, where, breaches)` is called for everything judged. */
-export async function judge(kind, version, found, { patch, failures = true } = {}) {
+export async function judge(kind, version, found, { patch, prepare, failures = true } = {}) {
   const [plain, failed] = await Promise.all([
-    control(kind, version, { patch }, found),
-    failures ? withFailures(kind, version, { patch }, found) : undefined,
+    control(kind, version, { patch, prepare }, found),
+    failures ? withFailures(kind, version, { patch, prepare }, found) : undefined,
   ]);
   for (const [name, changes] of failed?.effects ?? []) found(RETRIED, name, retryBreaches(changes, plain.get(name)));
   return failed?.attempts ?? 0;

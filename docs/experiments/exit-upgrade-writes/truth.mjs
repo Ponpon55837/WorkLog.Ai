@@ -125,3 +125,23 @@ export function previewBreaches(preview, result, added) {
   }
   return breaches;
 }
+
+/**
+ * How the server knows a row that was there before the upgrade, or that a file brought. `known` holds the ids of those
+ * rows. The commit of a Session is vouched for exactly when `checkout` is not NULL, a work event when `origin` is
+ * 'server'. No write may start to vouch for what it did not see itself:
+ *   event     origin stays what the upgrade or the import gave it, never 'server'
+ *   Session   checkout stays NULL; the one exception is a start record that a finalize rewrites or completes now, whose
+ *             commit is then `head`, read by the server at this write, and not what the old row said
+ */
+export function originBreaches({ known, sessions, events, before, head, finalizing }) {
+  const breaches = [];
+  for (const { id, origin } of events)
+    if (known.has(id) && origin === "server") breaches.push(`the event ${id} became a fact of the server`);
+  for (const { id, checkout, commit_sha: commit } of sessions) {
+    if (!known.has(id) || checkout === null || before?.get(id)?.checkout === checkout) continue;
+    const observedNow = finalizing && commit === head && before?.get(id)?.inProgress;
+    if (!observedNow) breaches.push(`the commit of ${id} became an observation (${checkout})`);
+  }
+  return breaches;
+}
