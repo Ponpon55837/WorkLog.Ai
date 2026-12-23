@@ -153,6 +153,11 @@ describe("a refusal of an unregistered folder", () => {
     const { json, size } = await call(client, tool, operation, { projectRoot: w.folder() });
     expect(json).toMatchObject({ projectStatus: "unregistered" });
     expect(size).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
+    // A bounded receipt counts them; work_get_project_status lists them.
+    if (operation === "work_request_agent_review") {
+      expect(json.matchingProjects).toBe(5);
+      return;
+    }
     const shown = json.matchingProjects as Array<{ name: string; truncated?: true }>;
     expect(shown).toHaveLength(5);
     expect(shown.every((project) => project.truncated === true && project.name.endsWith("…"))).toBe(true);
