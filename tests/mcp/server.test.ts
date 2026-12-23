@@ -2441,11 +2441,14 @@ describe("Work Intelligence MCP server", () => {
     const missingReason = await callMcpOperation(client, "work_void_session", { sessionId });
     expect(missingReason.isError).toBe(true);
 
-    expect(
-      await callJson(client, "work_void_session", { sessionId, reason: "Recorded while testing the setup." }),
-    ).toMatchObject({
-      outcome: "session_void_updated",
-      session: { voided: { reason: "Recorded while testing the setup." } },
+    const voided = await callJson<{ session: { voidedAt: string } }>(client, "work_void_session", {
+      sessionId,
+      reason: "Recorded while testing the setup.",
+    });
+    expect(voided).toMatchObject({ outcome: "session_void_updated", duplicate: false, session: { id: sessionId } });
+    expect(store.getSessionById(sessionId)?.voided).toEqual({
+      at: voided.session.voidedAt,
+      reason: "Recorded while testing the setup.",
     });
     expect(await callJson(client, "work_list_sessions", { projectRoot: root })).toMatchObject({ items: [] });
     expect(await callJson(client, "work_list_sessions", { projectRoot: root, voided: "only" })).toMatchObject({
@@ -2528,7 +2531,8 @@ describe("Work Intelligence MCP server", () => {
         relatedSessionId: plan.session.id,
         linked: false,
       }),
-    ).toMatchObject({ outcome: "session_link_updated", links: { items: [] } });
+    ).toMatchObject({ outcome: "session_link_updated", session: { id: build.session.id }, links: 0 });
+    expect(store.getSessionDetail(build.session.id)?.links.items).toEqual([]);
   });
 
   it("closes verified items through work_resolve_outstanding_items and reports continued items and rewording", async () => {
