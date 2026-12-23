@@ -177,9 +177,13 @@ export function serializeBasis({ lack, cited, files, linked, h, unread = [] }: R
   });
 }
 
-/** The basis to store when a page's progress moves on from the `stored` one. */
-export function movedBasis(now: ReviewBasis, stored: ReviewBasis | undefined, unread: string[] = []): string {
-  return serializeBasis({ ...now, ...(stored?.h === undefined ? {} : { h: stored.h }), unread });
+/**
+ * The basis to store when a page's progress moves on from the `stored` one. An unread Session the page no longer cites
+ * stays among the cited ones, so it returns.
+ */
+export function movedBasis(now: ReviewBasis, stored: ReviewBasis | undefined, unread: readonly string[] = []): string {
+  const cited = sorted([...new Set([...now.cited, ...unread])]);
+  return serializeBasis({ ...now, cited, h: stored?.h, unread: [...unread] });
 }
 
 export function parseBasis(json: string | null): ReviewBasis | undefined {
@@ -252,18 +256,25 @@ export function readUnreadCitations(
   db: DatabaseSync,
   page: { projectId: string; reviewedRevision: number; stored: ReviewBasis | undefined },
   cited: readonly string[],
-): Array<Required<PagePoint>> {
+): Array<Required<PagePoint> & { updatedAt: string }> {
   if (cited.length === 0) return [];
   const left = new Set(page.stored?.unread);
   const rows = db
     .prepare(
-      `SELECT s.id, s.completed_at, s.receipt_revision FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?
+      `SELECT s.id, s.completed_at, COALESCE(s.content_updated_at, s.updated_at) AS content_updated_at,
+              s.receipt_revision
+       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?
        WHERE s.voided_at IS NULL AND ${NOT_IN_PROGRESS}`,
     )
-    .all(idListJson(cited), page.projectId) as Array<{ id: string; completed_at: string; receipt_revision: number }>;
+    .all(idListJson(cited), page.projectId) as Array<{
+    id: string;
+    completed_at: string;
+    content_updated_at: string;
+    receipt_revision: number;
+  }>;
   return rows
     .filter((row) => row.receipt_revision > page.reviewedRevision || left.has(row.id))
-    .map((row) => ({ id: row.id, completedAt: row.completed_at }));
+    .map((row) => ({ id: row.id, completedAt: row.completed_at, updatedAt: row.content_updated_at }));
 }
 
 /**

@@ -2231,20 +2231,17 @@ export class KnowledgePageService {
     }
     const { cursor, through, move, sections } = change;
     const next = readPageBasis(this.db, before.project_id, sections).basis;
+    const unread =
+      move && read.revision !== undefined
+        ? this.unlistedCitations(before, read.readAt)
+        : this.unreadCitations(before, citedSessionIds(publicSections(before)));
     const target =
       move && position ? (through ? laterCoverage(through, position) : reviewedThrough(position, cursor)) : position;
     this.writeProgress(before.id, {
       position: target,
       revision: move ? this.revisionAfterMove(before, cursor, read.revision) : before.reviewed_through_revision,
       // A page never written has no passed Sessions, so no basis.
-      basis:
-        before.version === 0
-          ? null
-          : movedBasis(
-              next,
-              stored,
-              move && read.revision !== undefined ? [] : this.unreadCitations(before, next.cited),
-            ),
+      basis: before.version === 0 ? null : movedBasis(next, stored, unread),
       ...(move && cursor ? { label: cursor.id } : {}),
     });
     return "advanced";
@@ -2350,16 +2347,36 @@ export class KnowledgePageService {
 
   /** `readUnreadCitations` of a page, those at or before `through` when it is given. */
   private unreadCitations(row: PageRow, cited: readonly string[], through?: PagePoint): string[] {
-    return readUnreadCitations(
-      this.db,
-      {
-        projectId: row.project_id,
-        reviewedRevision: row.reviewed_through_revision,
-        stored: parseBasis(row.review_basis_json),
-      },
-      cited,
-    )
+    return this.unreadSources(row, cited)
       .filter((session) => !through || atOrBefore(session, through))
+      .map((session) => session.id);
+  }
+
+  private unreadSources(row: PageRow, cited: readonly string[]) {
+    const stored = parseBasis(row.review_basis_json);
+    const page = { projectId: row.project_id, reviewedRevision: row.reviewed_through_revision, stored };
+    return readUnreadCitations(this.db, page, cited);
+  }
+
+  /**
+   * The cited Sessions still unread after a write that claims the read of `readAt`. A read lists a cited Session as a
+   * changed source only, so the stored ones it had no reason to list stay:
+   * `U′ = { c ∈ U ∩ cited : no section cites c with baseline(section) ≤ updated(c) ≤ readAt }`. O(citations).
+   */
+  private unlistedCitations(row: PageRow, readAt: string): string[] {
+    const sections = parseStoredSections(row.sections_json);
+    const left = new Set(parseBasis(row.review_basis_json)?.unread);
+    const listed = (id: string, updatedAt: string) =>
+      updatedAt <= readAt &&
+      sections.some(
+        (section) =>
+          section.sourceSessionIds.includes(id) && updatedAt >= (baselineOf(section, row.sourced_through) ?? ""),
+      );
+    return this.unreadSources(
+      row,
+      citedSessionIds(sections).filter((id) => left.has(id)),
+    )
+      .filter((session) => !listed(session.id, session.updatedAt))
       .map((session) => session.id);
   }
 
@@ -2678,11 +2695,11 @@ export class KnowledgePageService {
     const late = this.arrivedSessions(before, this.reviewedPoint(before), readRevision, next);
     const waits = returns || late.cut || late.rows.some(other);
     const unread = this.unreadCitations(before, [...citedBefore]);
-    const basis = { ...next.basis, cited: [...new Set([...next.basis.cited, ...unread])].sort() };
+    const stored = parseBasis(before.review_basis_json);
     this.writeProgress(before.id, {
       position: { completedAt: now },
       revision: waits ? before.reviewed_through_revision : Math.max(before.reviewed_through_revision, readRevision),
-      basis: returns ? before.review_basis_json : movedBasis(basis, parseBasis(before.review_basis_json), unread),
+      basis: movedBasis(returns && stored ? stored : next.basis, stored, unread),
     });
   }
 
