@@ -175,8 +175,6 @@ describe("finalize warnings through MCP", () => {
       sessionId: actor.session.id,
       resolvedOutstandingItemIds: ["missing-id"],
     });
-    expect(resolved.outstandingItemWarnings.reasons).toEqual([
-      { id: "missing-id", list: "resolved", code: "not_found" },
-    ]);
+    expect(resolved.unchanged).toEqual({ resolvedOutstandingItemIds: { not_found: [0] } });
   });
 });

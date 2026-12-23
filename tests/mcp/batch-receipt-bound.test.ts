@@ -1,0 +1,1051 @@
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { ID_RULE } from "../../apps/mcp/src/agent-form.js";
+import {
+  BATCH_LIMITS,
+  BATCH_RECEIPT_BOUNDS,
+  toAgentReviewVerdictsReceipt,
+  toCleanupProposalsReceipt,
+  toKnowledgeCandidatesReceipt,
+  toOutstandingItemsReceipt,
+} from "../../apps/mcp/src/batch-receipt.js";
+import type { ReceiptSurroundings } from "../../apps/mcp/src/receipt-blocks.js";
+import { textResult } from "../../apps/mcp/src/result.js";
+import {
+  AGENT_ANSWER_CHARACTERS,
+  AGENT_REVIEW_KNOWLEDGE_OUTCOMES,
+  AGENT_REVIEW_RESULT_OUTCOMES,
+  SENSITIVE_DATA_KINDS,
+} from "../../packages/core/src/index.js";
+import {
+  resolveOutstandingItemsInputSchema,
+  submitAgentReviewVerdictsInputSchema,
+  submitKnowledgeCandidatesInputSchema,
+  submitOutstandingCleanupProposalsInputSchema,
+} from "../../packages/schema/src/index.js";
+import { openWorld, times, wide, wideName, type Answer, type World } from "./write-receipt-bounds/harness.js";
+import { hours, seedMany } from "./write-receipt-bounds/shared.js";
+
+// The receipts of the writes that take a list:
+//   R1  max(T, S) ≤ bound(shape) ≤ AGENT_ANSWER_CHARACTERS    R2  every outcome has a shape
+//   R3  nothing the request holds is sent back                R4  what is left out is marked, counted or `other`
+//   R6  a request sent again answers alike
+
+type Operation = keyof typeof BATCH_RECEIPT_BOUNDS;
+type Any = Record<string, any>;
+
+const RESOLVE = "work_resolve_outstanding_items";
+const CLEANUP = "work_submit_outstanding_cleanup_proposals";
+const VERDICTS = "work_submit_agent_review_verdicts";
+const CANDIDATES = "work_submit_knowledge_candidates";
+
+const IMPORTED = wide(30_000);
+const WIDE_ID = wide(200);
+const FULL_ID = "s".repeat(64);
+const TOKEN = `sk-${"a".repeat(40)}`;
+const EMPTY_SECTIONS = { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] };
+const SERVER = {
+  restartRequired: false,
+  monitoringAvailable: false,
+  updateAvailable: false,
+  launcher: { version: 9_999_999, restartRequired: false },
+};
+const AROUND: ReceiptSurroundings = { server: SERVER, matchingProjects: 9_999_999 };
+const EVERY_KIND = {
+  total: 9_999_999,
+  byKind: Object.fromEntries(SENSITIVE_DATA_KINDS.map((kind) => [kind, 9_999_999])),
+};
+const NOT_FOUND_RECEIPT = { outcome: "not_found", idRule: ID_RULE, server: SERVER };
+const skipped = {
+  outcome: "skipped",
+  projectId: WIDE_ID,
+  projectStatus: "unregistered",
+  reason: IMPORTED,
+  cause: "worktree_not_followed",
+} as any;
+const SKIPPED_RECEIPT = {
+  outcome: "skipped",
+  projectStatus: "unregistered",
+  matchingProjects: 9_999_999,
+  cause: "worktree_not_followed",
+  server: SERVER,
+};
+
+const worlds: World[] = [];
+/** The largest answer of each outcome, for the record the last test prints. */
+const largest = new Map<string, number>();
+
+const database = (world: World) => (world.store as unknown as { db: DatabaseSync }).db;
+
+async function opened(): Promise<World> {
+  const world = await openWorld();
+  worlds.push(world);
+  return world;
+}
+
+function within(operation: Operation, answer: Pick<Answer, "text" | "structured" | "outcome">): void {
+  const bound = (BATCH_RECEIPT_BOUNDS[operation] as Record<string, number>)[answer.outcome];
+  expect(bound, `${operation}: ${answer.outcome} has a shape`).toBeTypeOf("number");
+  const size = Math.max(answer.text, answer.structured);
+  expect(size, `${operation}, ${answer.outcome}`).toBeLessThanOrEqual(bound!);
+  const key = `${operation} ${answer.outcome}`;
+  largest.set(key, Math.max(largest.get(key) ?? 0, size));
+}
+
+/** Calls through the dispatcher and holds the answer to the bound of its outcome. */
+async function call(world: World, operation: Operation, args: Any): Promise<Any> {
+  const answer = await world.call(operation, args);
+  within(operation, answer);
+  return answer.json as Any;
+}
+
+/** Holds a receipt made here from values no store writes. */
+function made(operation: Operation, receipt: Any): Any {
+  const response = textResult(receipt);
+  const [content] = response.content as Array<{ text: string }>;
+  within(operation, {
+    outcome: String(receipt.outcome),
+    text: content!.text.length,
+    structured: response.structuredContent ? JSON.stringify(response.structuredContent).length : 0,
+  });
+  return receipt;
+}
+
+const sizeOf = (value: unknown) => JSON.stringify(value).length;
+/** Every position of a `code → positions` object, in ascending order. */
+const positionsOf = (...groups: Array<Record<string, number[]> | undefined>) =>
+  groups.flatMap((group) => Object.values(group ?? {}).flat()).sort((left, right) => left - right);
+const range = (length: number) => times(length, (index) => index);
+
+/** Changes an id with its references, as only an import could have brought it. */
+function rename(world: World, statements: ReadonlyArray<[sql: string, ...values: string[]]>): void {
+  const db = database(world);
+  db.exec("PRAGMA foreign_keys = OFF");
+  for (const [sql, ...values] of statements) db.prepare(sql).run(...values);
+  db.exec("PRAGMA foreign_keys = ON");
+}
+
+afterEach(async () => {
+  for (const world of worlds.splice(0)) await world.close();
+});
+
+describe("static bounds", () => {
+  it("every outcome of every operation is within one Agent answer", () => {
+    console.info(`Batch receipt bounds (characters): ${JSON.stringify(BATCH_RECEIPT_BOUNDS)}`);
+    for (const [operation, outcomes] of Object.entries(BATCH_RECEIPT_BOUNDS)) {
+      for (const [outcome, bound] of Object.entries<number>(outcomes)) {
+        expect(bound, `${operation}, ${outcome}`).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
+      }
+    }
+    // docs/mcp-tools.md and CHANGELOG.md name these.
+    expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_577);
+    expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
+    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(6_957);
+    expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_683);
+  });
+
+  it("the limits are what the input schemas accept, and no more", () => {
+    const accepts =
+      (schema: { safeParse(value: unknown): { success: boolean } }, make: (count: number) => unknown) =>
+      (limit: number) => {
+        expect(schema.safeParse(make(limit)).success, `${limit}`).toBe(true);
+        expect(schema.safeParse(make(limit + 1)).success, `${limit + 1}`).toBe(false);
+      };
+    const ids = (count: number) => times(count, (index) => `id-${index}`);
+    for (const list of ["resolvedOutstandingItemIds", "supersededOutstandingItemIds"]) {
+      accepts(resolveOutstandingItemsInputSchema, (count) => ({ sessionId: "s", [list]: ids(count) }))(
+        BATCH_LIMITS.outstandingItemIds,
+      );
+    }
+    const cleanup = (examined: number, evidence: number) => ({
+      requestId: "r",
+      idempotencyKey: "k",
+      examinedItemIds: ids(examined),
+      proposals: [{ itemId: "id-0", status: "completed", reason: "r", evidenceSessionIds: ids(evidence) }],
+    });
+    accepts(submitOutstandingCleanupProposalsInputSchema, (count) => cleanup(count, 1))(BATCH_LIMITS.examinedItems);
+    accepts(submitOutstandingCleanupProposalsInputSchema, (count) => cleanup(1, count))(
+      BATCH_LIMITS.evidencePerProposal,
+    );
+    accepts(submitAgentReviewVerdictsInputSchema, (count) => ({
+      requestId: "r",
+      idempotencyKey: "k",
+      verdicts: ids(count).map((itemId) => ({ itemKind: "decision", itemId, verdict: "confirm", reason: "r" })),
+    }))(BATCH_LIMITS.verdicts);
+    accepts(submitKnowledgeCandidatesInputSchema, (count) => ({
+      requestId: "r",
+      candidates: ids(count).map((title) => ({
+        sourceSessionId: "s",
+        kind: "gotcha",
+        title,
+        body: "b",
+        rationale: "r",
+      })),
+    }))(BATCH_LIMITS.candidates);
+  });
+});
+
+describe(RESOLVE, () => {
+  const resolvedResult = (overrides: Any) =>
+    ({
+      outcome: "outstanding_items_resolved",
+      sessionId: WIDE_ID,
+      resolvedOutstandingItemIds: [],
+      supersededOutstandingItemIds: [],
+      ...overrides,
+    }) as any;
+
+  it("writes every leaf at its widest: each id under one code, over every code", () => {
+    const codes = [
+      "not_found",
+      "other_project",
+      "not_pending",
+      "source_voided",
+      "held_by_cleanup",
+      "not_earlier",
+      "no_next_steps",
+      "both_lists",
+    ];
+    const ids = times(200, (index) => wideName(index));
+    const reasons = (["resolved", "superseded"] as const).flatMap((list) =>
+      ids.map((id, index) => ({
+        id,
+        list,
+        // The last code of nine is one this version does not know.
+        code: codes[index % 9] ?? IMPORTED,
+        ...(index % 9 === 4 ? { requestId: `${FULL_ID.slice(1)}${Math.floor(index / 9) % 3}` } : {}),
+      })),
+    );
+    const receipt = made(
+      RESOLVE,
+      toOutstandingItemsReceipt(
+        { resolvedOutstandingItemIds: ids, supersededOutstandingItemIds: ids },
+        resolvedResult({ outstandingItemWarnings: { reasons, unresolvedIds: ids, unsupersededIds: ids } }),
+        AROUND,
+      ),
+    );
+    for (const list of ["resolvedOutstandingItemIds", "supersededOutstandingItemIds"]) {
+      expect(Object.keys(receipt.unchanged[list]).sort()).toEqual([...codes, "other"].sort());
+      expect(positionsOf(receipt.unchanged[list])).toEqual(range(200));
+    }
+    expect(receipt.unchanged.resolvedOutstandingItemIds.held_by_cleanup).toContain(4);
+    expect(receipt.cleanupRequestIds).toHaveLength(3);
+    expect(receipt).toMatchObject({ idRule: ID_RULE, server: SERVER });
+    // What the bound holds beside: seven-digit counts, `true` for `false`, one more key, and one comma a code and the
+    // narrower of the 200 positions.
+    const spare = BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved - sizeOf(receipt);
+    const narrower = 10 * 2 + 90;
+    expect(spare).toBe(3 * 6 + `,"cleanupRequestIdsOmitted":9999999`.length + 2 * (narrower + 9));
+  });
+
+  it("names the holding requests once, and counts those too wide or past three", () => {
+    const holding = ["a", "b", "b", WIDE_ID, "c", "d"];
+    const ids = holding.map((_, index) => `item-${index}`);
+    const receipt = made(
+      RESOLVE,
+      toOutstandingItemsReceipt(
+        { resolvedOutstandingItemIds: ids },
+        resolvedResult({
+          outstandingItemWarnings: {
+            reasons: ids.map((id, index) => ({
+              id,
+              list: "resolved",
+              code: "held_by_cleanup",
+              requestId: holding[index],
+            })),
+          },
+        }),
+        AROUND,
+      ),
+    );
+    expect(receipt).toMatchObject({ cleanupRequestIds: ["a", "b", "c"], cleanupRequestIdsOmitted: 2 });
+    expect(receipt).not.toHaveProperty("idRule");
+  });
+
+  it("an id the store left without a reason is under `other`, never missing", () => {
+    const receipt = made(
+      RESOLVE,
+      toOutstandingItemsReceipt(
+        { resolvedOutstandingItemIds: ["moved", "unexplained", "again"] },
+        resolvedResult({ resolvedOutstandingItemIds: ["moved"], alreadyAppliedIds: ["again"] }),
+        AROUND,
+      ),
+    );
+    expect(receipt).toMatchObject({
+      resolved: 1,
+      alreadyApplied: 1,
+      unchanged: { resolvedOutstandingItemIds: { other: [1] } },
+    });
+  });
+
+  it("counts what moved, places the rest, and says the same of the request sent again", async () => {
+    const world = await opened();
+    const source = world.seedSession("source", {
+      completedAt: hours(0),
+      workSummary: { ...EMPTY_SECTIONS, nextSteps: ["one", "two", "three", "four", "five"] },
+    });
+    const late = world.seedSession("late", {
+      completedAt: hours(50),
+      workSummary: { ...EMPTY_SECTIONS, nextSteps: ["later"] },
+    });
+    const gone = world.seedSession("void", {
+      completedAt: hours(1),
+      workSummary: { ...EMPTY_SECTIONS, nextSteps: ["void"] },
+    });
+    world.store.setSessionVoid({ sessionId: gone.id, voided: true, reason: "Synthetic." });
+    const items = database(world)
+      .prepare("SELECT id, source_session_id AS source FROM outstanding_items")
+      .all() as any[];
+    const of = (id: string) => items.filter((item) => item.source === id).map((item) => item.id as string);
+    const [one, two, three, four, five] = of(source.id) as [string, string, string, string, string];
+    const actor = world.seedSession("actor", {
+      completedAt: hours(10),
+      workSummary: { ...EMPTY_SECTIONS, nextSteps: ["next"] },
+    });
+    const args = {
+      sessionId: actor.id,
+      resolvedOutstandingItemIds: [WIDE_ID, one, of(gone.id)[0], two, of(late.id)[0], five],
+      supersededOutstandingItemIds: [three, five, "short"],
+    };
+    const first = await call(world, RESOLVE, args);
+    expect(first).toEqual({
+      outcome: "outstanding_items_resolved",
+      duplicate: false,
+      resolved: 2,
+      superseded: 1,
+      alreadyApplied: 0,
+      unchanged: {
+        resolvedOutstandingItemIds: { not_found: [0], source_voided: [2], not_earlier: [4], both_lists: [5] },
+        supersededOutstandingItemIds: { both_lists: [1], not_found: [2] },
+      },
+      idRule: ID_RULE,
+      server: first.server,
+    });
+    // What an earlier call moved is counted apart; from the first replay on the answer is the same.
+    const replay = await call(world, RESOLVE, args);
+    expect(replay).toEqual({ ...first, resolved: 0, superseded: 0, alreadyApplied: 3 });
+    expect(await call(world, RESOLVE, args)).toEqual(replay);
+    // An imported id: the request holds it, so nothing of it is written.
+    rename(world, [["UPDATE outstanding_items SET id = ? WHERE id = ?", wideName(7), four]]);
+    const imported = await call(world, RESOLVE, { sessionId: actor.id, resolvedOutstandingItemIds: [wideName(7)] });
+    expect(imported).toMatchObject({ resolved: 1, alreadyApplied: 0 });
+    expect(imported).not.toHaveProperty("unchanged");
+  });
+
+  it("names a cleanup request that holds an item, and marks one whose id is too wide", async () => {
+    const world = await opened();
+    world.seedSession("source", {
+      completedAt: hours(0),
+      workSummary: { ...EMPTY_SECTIONS, nextSteps: ["one", "two"] },
+    });
+    const actor = world.seedSession("actor", { completedAt: hours(10) }).id;
+    const request = world.store.requestOutstandingCleanup({ projectRoot: world.root });
+    if (request.outcome !== "outstanding_cleanup_request_created") throw new Error(request.outcome);
+    const items = world.store.listOutstandingItemIds({ limit: 10 });
+    if (items.outcome !== "outstanding_item_ids") throw new Error(items.outcome);
+    const args = { sessionId: actor, resolvedOutstandingItemIds: items.itemIds };
+    const held = await call(world, RESOLVE, args);
+    expect(held).toMatchObject({
+      unchanged: { resolvedOutstandingItemIds: { held_by_cleanup: [0, 1] } },
+      cleanupRequestIds: [request.request.id],
+    });
+    rename(world, [
+      ["UPDATE outstanding_cleanup_requests SET id = ? WHERE id = ?", WIDE_ID, request.request.id],
+      ["UPDATE outstanding_cleanup_request_items SET request_id = ? WHERE request_id = ?", WIDE_ID, request.request.id],
+    ]);
+    const wideHeld = await call(world, RESOLVE, args);
+    expect(wideHeld).toMatchObject({ cleanupRequestIdsOmitted: 1 });
+    expect(wideHeld).not.toHaveProperty("cleanupRequestIds");
+  });
+
+  it("each refusal has its own shape, and a Session that cannot close items says why", async () => {
+    const input = { resolvedOutstandingItemIds: [WIDE_ID] };
+    expect(made(RESOLVE, toOutstandingItemsReceipt(input, skipped, AROUND))).toEqual(SKIPPED_RECEIPT);
+    // The schema holds every stored Session finalized, so the second code is made here only.
+    for (const [code, written] of [
+      ["session_not_finalized", "session_not_finalized"],
+      [IMPORTED, "other"],
+    ]) {
+      expect(made(RESOLVE, toOutstandingItemsReceipt(input, { ...skipped, code }, AROUND))).toEqual({
+        ...SKIPPED_RECEIPT,
+        code: written,
+      });
+    }
+    expect(made(RESOLVE, toOutstandingItemsReceipt(input, { outcome: "not_found" } as any, AROUND))).toEqual(
+      NOT_FOUND_RECEIPT,
+    );
+    const world = await opened();
+    const id = world.seedSession("actor").id;
+    const args = { sessionId: id, ...input };
+    expect(await call(world, RESOLVE, { ...args, sessionId: WIDE_ID })).toMatchObject({ outcome: "not_found" });
+    world.store.setSessionVoid({ sessionId: id, voided: true, reason: "Synthetic." });
+    expect(await call(world, RESOLVE, args)).toMatchObject({
+      outcome: "skipped",
+      projectStatus: "tracked",
+      code: "session_voided",
+    });
+    world.store.setSessionVoid({ sessionId: id, voided: false });
+    world.store.updateProject(world.projectId, { status: "paused" });
+    const paused = await call(world, RESOLVE, args);
+    expect(paused).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
+    expect(paused).not.toHaveProperty("code");
+  });
+});
+
+describe(CLEANUP, () => {
+  const EVIDENCE_CODES = [
+    "not_found_or_other_project",
+    "voided",
+    "not_finalized",
+    "not_completed",
+    "not_later_than_source",
+    "completed_in_future",
+  ];
+  const rejected = (overrides: Any) => ({ outcome: "rejected", ...overrides }) as any;
+  const widest = () => {
+    const items = times(100, (index) => wideName(index));
+    const evidence = times(10, (index) => wideName(index));
+    return {
+      examinedItemIds: items,
+      proposals: items.map((itemId) => ({
+        itemId,
+        status: "completed" as const,
+        reason: IMPORTED,
+        evidenceSessionIds: evidence,
+      })),
+    };
+  };
+
+  /** Two pending items in an open request, and three Sessions of which only the last can be evidence. */
+  const requested = async () => {
+    const world = await opened();
+    const early = world.seedSession("early", { completedAt: hours(0) }).id;
+    world.seedSession("source", {
+      completedAt: hours(10),
+      workSummary: { ...EMPTY_SECTIONS, nextSteps: ["one", "two"] },
+    });
+    const voided = world.seedSession("voided", { completedAt: hours(20) }).id;
+    world.store.setSessionVoid({ sessionId: voided, voided: true, reason: "Synthetic." });
+    const good = world.seedSession("good", { completedAt: hours(30) }).id;
+    const request = world.store.requestOutstandingCleanup({ projectRoot: world.root });
+    if (request.outcome !== "outstanding_cleanup_request_created") throw new Error(request.outcome);
+    const items = world.store.listOutstandingItemIds({ limit: 10 });
+    if (items.outcome !== "outstanding_item_ids") throw new Error(items.outcome);
+    // Descending, so the order the store sorts them in is not the request's.
+    const itemIds = [...items.itemIds].sort().reverse() as [string, string];
+    const submit = (key: string, examinedItemIds: string[], evidence: Array<[item: string, ...sessions: string[]]>) =>
+      call(world, CLEANUP, {
+        requestId: request.request.id,
+        idempotencyKey: key,
+        examinedItemIds,
+        proposals: evidence.map(([itemId, ...evidenceSessionIds]) => ({
+          itemId,
+          status: "completed",
+          reason: IMPORTED.slice(0, 2_000),
+          evidenceSessionIds,
+        })),
+      });
+    return { world, early, voided, good, requestId: request.request.id, itemIds, submit };
+  };
+
+  it("writes 1,000 refused citations, each at its place, over every code", () => {
+    const input = widest();
+    const evidenceIssues = input.proposals
+      .flatMap(({ itemId, evidenceSessionIds }, proposal) =>
+        evidenceSessionIds.map((sessionId, cited) => ({
+          itemId,
+          sessionId,
+          code: EVIDENCE_CODES[(proposal * 10 + cited) % 7] ?? IMPORTED,
+        })),
+      )
+      .reverse();
+    const receipt = made(
+      CLEANUP,
+      toCleanupProposalsReceipt(
+        input,
+        rejected({ reason: "invalid_evidence", itemIds: input.examinedItemIds, evidenceIssues }),
+        AROUND,
+      ),
+    );
+    expect(Object.keys(receipt.evidenceIssues).sort()).toEqual([...EVIDENCE_CODES, "other"].sort());
+    expect(receipt.evidenceIssues.voided.slice(0, 2)).toEqual(["0.1", "0.8"]);
+    expect(Object.values<string[]>(receipt.evidenceIssues).flat().sort()).toEqual(
+      times(1_000, (index) => `${Math.floor(index / 10)}.${index % 10}`).sort(),
+    );
+    expect(receipt).toMatchObject({ reason: "invalid_evidence", idRule: ID_RULE });
+  });
+
+  it("names every refused item by its place in the list it was sent in", () => {
+    const input = widest();
+    for (const [reason, list] of [
+      ["invalid_items", "examinedItemIds"],
+      ["already_examined", "examinedItemIds"],
+      ["stale_proposal", "proposals"],
+    ] as const) {
+      const all = made(
+        CLEANUP,
+        toCleanupProposalsReceipt(input, rejected({ reason, itemIds: [...input.examinedItemIds].reverse() }), AROUND),
+      );
+      expect(all, reason).toEqual({ outcome: "rejected", reason, positions: { [list]: range(100) }, server: SERVER });
+    }
+    for (const reason of ["invalid_proposals", "idempotency_conflict", "request_closed"]) {
+      expect(made(CLEANUP, toCleanupProposalsReceipt(input, rejected({ reason, hint: IMPORTED }), AROUND))).toEqual({
+        outcome: "rejected",
+        reason,
+        server: SERVER,
+      });
+    }
+    expect(made(CLEANUP, toCleanupProposalsReceipt(input, rejected({ reason: IMPORTED }), AROUND)).reason).toBe(
+      "other",
+    );
+  });
+
+  it("refuses by position through the dispatcher, then applies, replays and closes", async () => {
+    const { early, voided, good, itemIds, submit, world } = await requested();
+    const [first, second] = itemIds;
+    expect(await submit("a", [first, WIDE_ID], [])).toMatchObject({
+      reason: "invalid_items",
+      positions: { examinedItemIds: [1] },
+    });
+    const evidence = await submit("b", itemIds, [
+      [first, good, voided],
+      [second, WIDE_ID, early],
+    ]);
+    expect(evidence).toMatchObject({
+      reason: "invalid_evidence",
+      evidenceIssues: { voided: ["0.1"], not_found_or_other_project: ["1.0"], not_later_than_source: ["1.1"] },
+      idRule: ID_RULE,
+    });
+    expect(await submit("c", itemIds, [[first, voided]])).not.toHaveProperty("idRule");
+    const applied = await submit("d", [first], [[first, good]]);
+    expect(applied).toEqual({
+      outcome: "outstanding_cleanup_proposals_submitted",
+      duplicate: false,
+      request: { status: "pending", itemCount: 2, examinedCount: 1, proposalCount: 1 },
+      examined: 1,
+      proposals: 1,
+      server: applied.server,
+    });
+    expect(await submit("d", [first], [[first, good]])).toEqual({ ...applied, duplicate: true });
+    expect(await submit("d", [first], [])).toMatchObject({ reason: "idempotency_conflict" });
+    expect(await submit("e", [second, first], [])).toMatchObject({
+      reason: "already_examined",
+      positions: { examinedItemIds: [1] },
+    });
+    database(world).prepare("UPDATE outstanding_items SET text = ? WHERE id = ?").run(IMPORTED, second);
+    expect(await submit("f", [second], [[second, good]])).toMatchObject({
+      reason: "stale_proposal",
+      positions: { proposals: [0] },
+    });
+    expect(await submit("g", [second], [])).toMatchObject({ request: { status: "completed" }, proposals: 0 });
+    expect(await submit("h", [second], [])).toMatchObject({ outcome: "rejected", reason: "request_closed" });
+  });
+
+  it("each refusal has its own shape", async () => {
+    const input = { examinedItemIds: [], proposals: [] };
+    expect(made(CLEANUP, toCleanupProposalsReceipt(input, skipped, AROUND))).toEqual(SKIPPED_RECEIPT);
+    expect(
+      made(CLEANUP, toCleanupProposalsReceipt(input, { outcome: "not_found", requestId: WIDE_ID }, AROUND)),
+    ).toEqual(NOT_FOUND_RECEIPT);
+    const submitted = {
+      outcome: "outstanding_cleanup_proposals_submitted",
+      duplicate: false,
+      request: {
+        id: WIDE_ID,
+        projectName: IMPORTED,
+        status: IMPORTED,
+        itemCount: 1e12,
+        examinedCount: 1e12,
+        proposalCount: 1e12,
+      },
+      examinedItemIds: { length: 1e12 },
+      proposalIds: { length: 1e12 },
+    } as any;
+    expect(made(CLEANUP, toCleanupProposalsReceipt(input, submitted, AROUND))).toEqual({
+      outcome: "outstanding_cleanup_proposals_submitted",
+      duplicate: false,
+      request: { status: "other", itemCount: 9_999_999, examinedCount: 9_999_999, proposalCount: 9_999_999 },
+      examined: 9_999_999,
+      proposals: 9_999_999,
+      server: SERVER,
+    });
+    const { world, itemIds, submit } = await requested();
+    expect(
+      await call(world, CLEANUP, {
+        requestId: WIDE_ID,
+        idempotencyKey: "k",
+        examinedItemIds: itemIds,
+        proposals: [],
+      }),
+    ).toMatchObject({ outcome: "not_found" });
+    world.store.updateProject(world.projectId, { status: "paused" });
+    expect(await submit("p", itemIds, [])).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
+  });
+});
+
+describe(VERDICTS, () => {
+  const COUNTS = {
+    itemCount: 9_999_999,
+    appliedCount: 9_999_999,
+    skippedCount: 9_999_999,
+    openCount: 9_999_999,
+    omittedCount: 9_999_999,
+  };
+  const submitted = (results: Any[], overrides: Any = {}) =>
+    ({
+      outcome: "agent_review_verdicts_submitted",
+      duplicate: false,
+      request: { id: WIDE_ID, projectName: IMPORTED, failureReason: IMPORTED, status: "processing", ...COUNTS },
+      results,
+      ...overrides,
+    }) as any;
+  const decisions = (ids: string[], reason = "Synthetic.") =>
+    ids.map((itemId) => ({ itemKind: "decision" as const, itemId, verdict: "confirm" as const, reason }));
+
+  /** Pending decisions of one Session in an open review request, by their text. */
+  const requested = async (count: number) => {
+    const world = await opened();
+    world.seedSession("decided", {
+      workSummary: {
+        ...EMPTY_SECTIONS,
+        decisions: times(count, (index) => ({ text: `decision ${index}`, origin: "agent_autonomous" })),
+      },
+    });
+    const request = world.store.requestAgentReview({ projectRoot: world.root });
+    if (request.outcome !== "agent_review_request") throw new Error(request.outcome);
+    const page = world.store.getAgentReviewContext({ requestId: request.request.id });
+    if (page.outcome !== "agent_review_context") throw new Error(page.outcome);
+    const ids = page.items.map((item) => item.id);
+    const submit = (key: string, verdicts: Any[], complete?: boolean) =>
+      call(world, VERDICTS, {
+        requestId: request.request.id,
+        idempotencyKey: key,
+        verdicts,
+        ...(complete === undefined ? {} : { complete }),
+      });
+    return { world, requestId: request.request.id, ids, submit };
+  };
+
+  it("writes every leaf at its widest: 50 verdicts over every outcome, 50 ids and 12 pages", () => {
+    const ids = times(50, (index) => wideName(index));
+    const outcomes = [...AGENT_REVIEW_RESULT_OUTCOMES, IMPORTED];
+    const refusals = [...AGENT_REVIEW_KNOWLEDGE_OUTCOMES, IMPORTED];
+    const results = ids.map((itemId, index) => ({
+      itemKind: "decision",
+      itemId,
+      outcome: outcomes[index % outcomes.length],
+      knowledgeId: `${FULL_ID.slice(2)}${10 + index}`,
+      knowledgeOutcome: refusals[index % refusals.length],
+      knowledgeReason: index % 2 ? "superseded_by_active" : IMPORTED,
+      conventionWithdrawn: true,
+    }));
+    const slugs = times(12, (index) => `${"p".repeat(38)}${10 + index}`);
+    const reasons = ["cites_reviewed_session", "queued_for_update", IMPORTED];
+    const receipt = made(
+      VERDICTS,
+      toAgentReviewVerdictsReceipt(
+        { verdicts: decisions(ids) },
+        submitted(results, {
+          completion: { knowledgePages: slugs.map((slug) => ({ slug, title: IMPORTED, reasons })) },
+        }),
+        AROUND,
+      ),
+    );
+    expect(positionsOf(receipt.results)).toEqual(range(50));
+    expect(Object.keys(receipt.results)).toHaveLength(6);
+    expect(positionsOf(receipt.knowledgeOutcome)).toEqual(range(50));
+    expect(receipt.knowledgeReason.superseded_by_active[0]).toBe(1);
+    expect(receipt.warnings).toEqual({ convention_withdrawn: range(50) });
+    expect(Object.keys(receipt.knowledgeIds)).toHaveLength(50);
+    expect(receipt.knowledgeIds[7]).toBe(results[7]!.knowledgeId);
+    expect(receipt.completion).toEqual({
+      knowledgePages: { cites_reviewed_session: slugs, queued_for_update: slugs, other: slugs },
+    });
+    expect(receipt.idRule).toBe(ID_RULE);
+  });
+
+  it("counts a Knowledge id or a page that is too wide, and a code of data is never raw", () => {
+    const receipt = made(
+      VERDICTS,
+      toAgentReviewVerdictsReceipt(
+        { verdicts: decisions(["a", "b", "c"]) },
+        submitted(
+          [
+            { itemKind: "decision", itemId: "a", outcome: "applied", knowledgeId: WIDE_ID },
+            { itemKind: "decision", itemId: "b", outcome: "applied", knowledgeId: "k" },
+          ],
+          {
+            request: { status: IMPORTED, ...COUNTS },
+            completion: {
+              knowledgePages: [
+                { slug: IMPORTED, reasons: ["queued_for_update"] },
+                { slug: "page", reasons: [] },
+                { slug: "twice", reasons: [IMPORTED, "newer", "queued_for_update"] },
+              ],
+            },
+          },
+        ),
+        AROUND,
+      ),
+    );
+    expect(receipt).toMatchObject({
+      request: { status: "other" },
+      // The third has no stored result.
+      results: { applied: [0, 1], other: [2] },
+      knowledgeIds: { 1: "k" },
+      knowledgeIdsOmitted: 1,
+      completion: {
+        knowledgePages: { other: ["page", "twice"], queued_for_update: ["twice"] },
+        knowledgePagesOmitted: 1,
+      },
+    });
+    expect(receipt.knowledgeIds).not.toHaveProperty("0");
+  });
+
+  it("answers by the request's positions, and the same of a replay in another order", async () => {
+    const { ids, submit } = await requested(3);
+    const [first, second] = ids as [string, string];
+    const promote = {
+      itemKind: "decision",
+      itemId: second,
+      verdict: "promote",
+      reason: `Seen with ${TOKEN}.`,
+      knowledge: {
+        title: "Synthetic pattern",
+        body: `Uses ${TOKEN} twice: ${TOKEN}`,
+        tags: ["a", "a ", TOKEN, `${TOKEN} `],
+        appliesTo: ["src\\a.ts", "src/a.ts"],
+      },
+    };
+    // Two ids that are stored as one masked text.
+    const verdicts = [...decisions([TOKEN, first, `${TOKEN}b`]), promote];
+    const answer = await submit("one", verdicts);
+    expect(answer).toMatchObject({
+      duplicate: false,
+      request: { status: "processing", appliedCount: 2, openCount: 1 },
+      results: { applied: [1, 3], not_in_request: [0, 2] },
+      knowledgeIds: { 3: expect.any(String) },
+      idRule: ID_RULE,
+    });
+    expect(answer.redactions.total).toBeGreaterThan(0);
+    expect(await submit("one", verdicts)).toEqual({ ...answer, duplicate: true });
+    const reordered = await submit("one", [...verdicts].reverse());
+    expect(reordered).toMatchObject({
+      duplicate: true,
+      results: { applied: [0, 2], not_in_request: [1, 3] },
+      knowledgeIds: { 0: answer.knowledgeIds[3] },
+      redactions: answer.redactions,
+    });
+  });
+
+  it("counts the masked values as the store counted them when it wrote them", async () => {
+    const { world, requestId, ids } = await requested(3);
+    const [first, second, third] = ids as [string, string, string];
+    const reason = ` Seen with ${TOKEN}. `;
+    const verdicts = [
+      { itemKind: "decision", itemId: first, verdict: "confirm", reason },
+      { itemKind: "decision", itemId: TOKEN, verdict: "confirm", reason },
+      {
+        itemKind: "decision",
+        itemId: second,
+        verdict: "promote",
+        reason,
+        knowledge: {
+          title: `Pattern ${TOKEN}`,
+          body: `Body ${TOKEN}`,
+          tags: [TOKEN, ` ${TOKEN}`],
+          references: [`ref ${TOKEN}`],
+          appliesTo: [`src\\${TOKEN}`, `src/${TOKEN}`],
+        },
+      },
+      { itemKind: "decision", itemId: third, verdict: "reject", reason: "Plain." },
+    ] as any;
+    const input = { requestId, idempotencyKey: "masked", verdicts };
+    const result = world.store.submitAgentReviewVerdicts(input);
+    if (result.outcome !== "agent_review_verdicts_submitted") throw new Error(result.outcome);
+    const { total, byKind } = result.redactions!;
+    expect(total).toBeGreaterThan(6);
+    const receipt = made(VERDICTS, toAgentReviewVerdictsReceipt(input, result, {}));
+    expect(receipt.redactions).toEqual({
+      total,
+      byKind: Object.fromEntries(Object.entries(byKind).filter(([, masked]) => masked)),
+    });
+    const replay = world.store.submitAgentReviewVerdicts(input);
+    expect(made(VERDICTS, toAgentReviewVerdictsReceipt(input, replay, {}))).toEqual({ ...receipt, duplicate: true });
+  });
+
+  it("50 refused drafts and an import's texts stay within the bound", async () => {
+    const { world, ids, submit } = await requested(20);
+    const db = database(world);
+    db.prepare("UPDATE projects SET name = ?").run(IMPORTED);
+    const answer = await submit(
+      "wide",
+      decisions([...ids, ...times(30, (index) => wideName(index))], wide(2_000)),
+      true,
+    );
+    expect(answer).toMatchObject({
+      request: { status: "completed", appliedCount: 20 },
+      results: { applied: range(20), not_in_request: range(50).slice(20) },
+      completion: { knowledgePages: expect.any(Object) },
+    });
+    const page = [{ slug: IMPORTED, title: IMPORTED, reasons: [IMPORTED] }];
+    db.prepare("UPDATE agent_review_requests SET completion_pages_json = ?, failure_reason = ?").run(
+      JSON.stringify(page),
+      IMPORTED,
+    );
+    const again = await submit(
+      "wide",
+      decisions([...ids, ...times(30, (index) => wideName(index))], wide(2_000)),
+      true,
+    );
+    expect(again).toMatchObject({ duplicate: true, completion: { knowledgePages: {}, knowledgePagesOmitted: 1 } });
+  });
+
+  it("each refusal has its own shape", async () => {
+    const input = { verdicts: [] };
+    expect(made(VERDICTS, toAgentReviewVerdictsReceipt(input, skipped, AROUND))).toEqual(SKIPPED_RECEIPT);
+    expect(
+      made(VERDICTS, toAgentReviewVerdictsReceipt(input, { outcome: "not_found", requestId: WIDE_ID }, AROUND)),
+    ).toEqual(NOT_FOUND_RECEIPT);
+    expect(
+      made(VERDICTS, toAgentReviewVerdictsReceipt(input, { outcome: "rejected", reason: IMPORTED } as any, AROUND)),
+    ).toEqual({ outcome: "rejected", reason: "other", server: SERVER });
+    const { world, ids, submit } = await requested(2);
+    expect(
+      await call(world, VERDICTS, { requestId: WIDE_ID, idempotencyKey: "k", verdicts: decisions(ids) }),
+    ).toMatchObject({ outcome: "not_found", idRule: ID_RULE });
+    const done = await submit("k", [], true);
+    expect(done).toMatchObject({ request: { status: "completed" }, completion: { knowledgePages: {} } });
+    expect(done).not.toHaveProperty("results");
+    expect(await submit("k", decisions(ids))).toMatchObject({ outcome: "rejected", reason: "idempotency_conflict" });
+    expect(await submit("l", decisions(ids))).toMatchObject({ outcome: "rejected", reason: "request_not_open" });
+    world.store.updateProject(world.projectId, { status: "paused" });
+    expect(await submit("m", decisions(ids))).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
+  });
+});
+
+describe(CANDIDATES, () => {
+  const overlap = (index: number) => ({
+    relation: "possible_duplicate",
+    type: "candidate",
+    id: `${FULL_ID.slice(1)}${index}`,
+    title: IMPORTED,
+    status: "archived",
+    score: 0.33,
+  });
+  const submitted = (candidates: Any[], overrides: Any = {}) =>
+    ({
+      outcome: "knowledge_candidates_submitted",
+      request: { id: WIDE_ID, status: "processing", candidateCount: 9_999_999, failureReason: IMPORTED },
+      candidates,
+      completeness: { state: "complete" },
+      ...overrides,
+    }) as any;
+  const stored = (overlaps: Any[], overrides: Any = {}) => ({
+    id: FULL_ID,
+    title: IMPORTED,
+    body: IMPORTED,
+    status: "proposed",
+    overlaps,
+    ...overrides,
+  });
+  const draft = (sourceSessionId: string, index = 0, overrides: Any = {}) => ({
+    sourceSessionId,
+    kind: "gotcha",
+    title: `Orchard pump valve number ${index}`,
+    body: "The orchard pump valve sticks after a frost.",
+    rationale: "Synthetic.",
+    ...overrides,
+  });
+
+  const requested = async () => {
+    const world = await opened();
+    const [source] = seedMany(world, 1) as [string];
+    const request = world.store.requestKnowledgeCandidates(world.root);
+    if (request.outcome !== "knowledge_candidate_request") throw new Error(request.outcome);
+    const submit = (candidates: Any[], requestId = request.request.id) =>
+      call(world, CANDIDATES, { requestId, candidates });
+    return { world, source, requestId: request.request.id, submit };
+  };
+
+  it("writes 30 candidates with three overlaps each at their widest, and no title", () => {
+    const receipt = made(
+      CANDIDATES,
+      toKnowledgeCandidatesReceipt(
+        submitted(
+          times(30, () => stored(times(3, overlap))),
+          {
+            redactions: EVERY_KIND,
+            completeness: {
+              state: "partial",
+              reason: "scan_window",
+              unresumable: { window: "candidates.overlap", examined: 9_999_999, limit: 9_999_999 },
+            },
+            next: {
+              requestId: FULL_ID,
+              sourceSessions: 9_999_999,
+              remaining: { uncoveredSessions: 9_999_999, highValueSessions: 9_999_999 },
+            },
+          },
+        ),
+        AROUND,
+      ),
+    );
+    expect(Object.keys(receipt.candidates).map(Number)).toEqual(range(30));
+    const { title: _title, ...overlapped } = overlap(2);
+    expect(receipt.candidates[29]).toEqual({
+      id: FULL_ID,
+      status: "proposed",
+      overlaps: { 0: { ...overlapped, id: overlap(0).id }, 1: { ...overlapped, id: overlap(1).id }, 2: overlapped },
+    });
+    expect(receipt).toMatchObject({ duplicate: false, redactions: EVERY_KIND, completeness: { state: "partial" } });
+    // The bound is this answer with both an id and its mark in each place, and the count of overlaps left out.
+    const mark = `,"idOmitted":"too_wide"`.length;
+    const spare = BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted - sizeOf(receipt);
+    expect(spare).toBe(
+      30 * 4 * mark +
+        `,"requestIdOmitted":"too_wide"`.length +
+        `,"overlapsOmitted":9999999`.length +
+        90 * ("overlaps_archived".length - "possible_duplicate".length + 1),
+    );
+  });
+
+  it("marks an id too wide, counts overlaps past three, and never writes a code of data raw", () => {
+    const receipt = made(
+      CANDIDATES,
+      toKnowledgeCandidatesReceipt(
+        submitted(
+          [
+            stored(
+              times(5, (index) => ({
+                ...overlap(index),
+                id: index === 0 ? WIDE_ID : "k",
+                relation: IMPORTED,
+                type: IMPORTED,
+                status: IMPORTED,
+                score: 0.123456789,
+              })),
+              { id: WIDE_ID, status: IMPORTED },
+            ),
+          ],
+          {
+            request: { status: IMPORTED, candidateCount: 1 },
+            next: { requestId: WIDE_ID, sourceSessions: 1, remaining: { uncoveredSessions: 1, highValueSessions: 1 } },
+          },
+        ),
+        AROUND,
+      ),
+    );
+    expect(receipt).toMatchObject({
+      request: { status: "other" },
+      candidates: {
+        0: {
+          idOmitted: "too_wide",
+          status: "other",
+          overlaps: {
+            0: { idOmitted: "too_wide", relation: "other", type: "other", status: "other", score: 0.12 },
+            1: { id: "k" },
+          },
+        },
+      },
+      overlapsOmitted: 2,
+      next: { requestIdOmitted: "too_wide" },
+    });
+    expect(receipt).not.toHaveProperty("completeness");
+  });
+
+  it("gives each stored candidate its position, and says the same of the request sent again", async () => {
+    const { world, source, submit } = await requested();
+    const known = world.store.recordKnowledge({
+      projectRoot: world.root,
+      idempotencyKey: "known",
+      kind: "gotcha",
+      title: "Orchard pump valve number 1",
+      body: "The orchard pump valve sticks after a frost.",
+    });
+    if (known.outcome !== "knowledge_recorded") throw new Error(known.outcome);
+    const args = [
+      draft(source, 0, { title: "Greenhouse fan belt", body: `Loose belts squeal. ${TOKEN}` }),
+      draft(source, 1),
+    ];
+    const first = await submit(args);
+    expect(first).toMatchObject({
+      outcome: "knowledge_candidates_submitted",
+      duplicate: false,
+      request: { status: "completed", candidateCount: 2 },
+      candidates: {
+        0: { status: "proposed" },
+        1: { overlaps: { 0: { relation: "possible_duplicate", type: "knowledge", id: known.knowledge.id } } },
+      },
+      redactions: { total: 1 },
+    });
+    const titles = database(world).prepare("SELECT title FROM knowledge_candidates WHERE id = ?");
+    expect(titles.get(first.candidates[0].id)).toEqual({ title: "Greenhouse fan belt" });
+    expect(await submit(args)).toEqual({ ...first, duplicate: true });
+
+    // An import brings a wide id for a candidate and a wide title for what it overlaps.
+    rename(world, [
+      ["UPDATE knowledge_candidates SET id = ? WHERE id = ?", WIDE_ID, first.candidates[0].id],
+      ["UPDATE knowledge SET title = ? WHERE id = ?", IMPORTED, known.knowledge.id],
+    ]);
+    const imported = await submit(args);
+    expect(imported.candidates[0]).toEqual({ idOmitted: "too_wide", status: "proposed" });
+    expect(imported.candidates[1]).toEqual(first.candidates[1]);
+  });
+
+  it("each refusal has its own shape, and names every candidate of another source", async () => {
+    expect(made(CANDIDATES, toKnowledgeCandidatesReceipt(skipped, AROUND))).toEqual(SKIPPED_RECEIPT);
+    expect(
+      made(
+        CANDIDATES,
+        toKnowledgeCandidatesReceipt({ outcome: "not_found", requestId: WIDE_ID, reason: IMPORTED }, AROUND),
+      ),
+    ).toEqual(NOT_FOUND_RECEIPT);
+    const invalid = (code: string) =>
+      made(
+        CANDIDATES,
+        toKnowledgeCandidatesReceipt(
+          { outcome: "invalid_candidates", reason: IMPORTED, code, candidateIndexes: range(30) } as any,
+          AROUND,
+        ),
+      );
+    expect(invalid("source_not_in_request")).toMatchObject({
+      candidates: { source_not_in_request: range(30) },
+      idRule: ID_RULE,
+    });
+    expect(invalid(IMPORTED)).toEqual({
+      outcome: "invalid_candidates",
+      candidates: { other: range(30) },
+      server: SERVER,
+    });
+    const { world, source, submit } = await requested();
+    expect(await submit([draft(source)], WIDE_ID)).toMatchObject({ outcome: "not_found", idRule: ID_RULE });
+    expect(await submit([draft(source), draft(WIDE_ID, 1), draft(source, 2), draft("short", 3)])).toMatchObject({
+      outcome: "invalid_candidates",
+      candidates: { source_not_in_request: [1, 3] },
+      idRule: ID_RULE,
+    });
+    expect(await submit([])).toMatchObject({
+      outcome: "knowledge_candidates_submitted",
+      request: { candidateCount: 0 },
+    });
+    expect(await submit([draft(source)])).toEqual({
+      outcome: "request_not_open",
+      request: { status: "completed" },
+      server: expect.any(Object),
+    });
+    world.store.updateProject(world.projectId, { status: "ignored" });
+    expect(await submit([])).toMatchObject({ outcome: "skipped", projectStatus: "ignored" });
+  });
+});
+
+describe("measured", () => {
+  it("prints the largest answer of each outcome", () => {
+    console.info(`Batch receipt sizes (characters): ${JSON.stringify(Object.fromEntries(largest))}`);
+    expect([...largest.keys()].sort()).toEqual(
+      Object.entries(BATCH_RECEIPT_BOUNDS)
+        .flatMap(([operation, outcomes]) => Object.keys(outcomes).map((outcome) => `${operation} ${outcome}`))
+        .sort(),
+    );
+  });
+});
