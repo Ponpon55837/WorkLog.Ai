@@ -2390,7 +2390,8 @@ export class WorkIntelligenceStore {
     // (outcome = replay ?? reject(request) ?? resolve(prefix) ?? write): a record that exists must answer as it did.
     // A key another project holds is a refusal by the store, which the write transaction decides.
     const before = this.sessions.storedCallOf(input.idempotencyKey, project.id);
-    const answeredFromStore = before !== undefined && !this.completesInPlace(input, text, before);
+    const verdict = this.callVerdict(input, text, before);
+    const answeredFromStore = verdict === "replay" || verdict === "differs";
     const gitRead = answeredFromStore ? undefined : this.readGit(standing, input.git, Boolean(input.completedAt));
     return { decision, project, standing, paths, capturedHandoff, gitRead };
   }
@@ -2500,20 +2501,13 @@ export class WorkIntelligenceStore {
           reason: "這個 idempotencyKey 已被其他紀錄使用，這次沒有寫入任何內容；請改用新的 idempotencyKey 再結案。",
         };
       }
-      // The call is one of three operations, told apart here before anything is masked for storing: it makes a new
-      // record, it completes a start record in place, or it repeats a call already made. A stored summary is that of
-      // this call when it is what one of the two writes would have stored of it.
+      // What the call is to the record, told again from the row this transaction holds and before anything is masked
+      // for storing. A replay is answered with the masking under which the record holds it.
       const asNew = this.maskSessionText(input, text, "new");
       const asUpdate = existing ? this.maskSessionText(input, text, { selected: selection.blocks }) : undefined;
-      const storedAs = !existing
-        ? undefined
-        : existing.summary === asNew.summary.value.trim()
-          ? asNew
-          : existing.summary === asUpdate!.summary.value.trim()
-            ? asUpdate
-            : undefined;
-      // Only a start record is rewritten in place; a completed Session is never downgraded by a late retry.
-      const rewritten = this.completesInPlace(input, text, existing) ? existing : undefined;
+      const verdict = this.callVerdict(input, text, existing);
+      const storedAs = verdict === "replay" ? this.sameSummaryText(input, text, existing!.summary) : undefined;
+      const rewritten = verdict === "rewrite" ? existing : undefined;
       useSessionText(rewritten ? asUpdate! : (storedAs ?? asNew));
       const startRecordStart =
         rewritten && rewritten.startedAt === undefined && !input.completedAt && !input.startedAt
@@ -2528,7 +2522,7 @@ export class WorkIntelligenceStore {
           : earliestObservedStart(completedAt, context.observedStartedAt, startRecordStart);
       const resolvedStart = resolveStartedAtWithSource(input.startedAt, input.events, completedAt, observedCandidate);
       if (existing && !rewritten) {
-        if (!storedAs) {
+        if (verdict === "differs") {
           return {
             outcome: "idempotency_conflict",
             idempotencyKey: input.idempotencyKey,
@@ -3372,18 +3366,40 @@ export class WorkIntelligenceStore {
     return { title, summary, workSummary, verification, tags };
   }
 
-  private completesInPlace(
+  /**
+   * What this call is to the record stored under its key. The observation and the write ask the same function, each
+   * with the row it read:
+   *
+   *   absent   there is no record: a new one is made
+   *   rewrite  a start record, and a call that completes it or says something else: rewritten in place
+   *   replay   the record already holds this call: it answers, and nothing is written
+   *   differs  a completed record, and a different call: refused, so a late retry never downgrades it
+   *
+   * Only absent and rewrite store Git facts, so only they ask Git.
+   */
+  private callVerdict(
     input: FinalizeSessionInput,
     text: FinalizeText,
-    existing: { summary: string; verification?: { status?: unknown } } | undefined,
-  ): boolean {
-    if (existing?.verification?.status !== "in_progress") return false;
-    if (input.verification?.status !== "in_progress") return true;
-    if ("reason" in text.selection) return false;
-    const asNew = this.maskSessionText(input, text, "new").summary.value.trim();
-    if (existing.summary === asNew) return false;
+    stored: { summary: string; verification?: { status?: unknown } } | undefined,
+  ): "absent" | "rewrite" | "replay" | "differs" {
+    if (!stored) return "absent";
+    const open = stored.verification?.status === "in_progress";
+    if (open && input.verification?.status !== "in_progress") return "rewrite";
+    if (this.sameSummaryText(input, text, stored.summary)) return "replay";
+    return open ? "rewrite" : "differs";
+  }
+
+  /** The masking of this call whose summary is the stored one: as a new record stores it, or as a rewrite does. */
+  private sameSummaryText(
+    input: FinalizeSessionInput,
+    text: FinalizeText,
+    summary: string,
+  ): MaskedSessionText | undefined {
+    const asNew = this.maskSessionText(input, text, "new");
+    if (asNew.summary.value.trim() === summary) return asNew;
+    if ("reason" in text.selection) return undefined;
     const asUpdate = this.maskSessionText(input, text, { selected: text.selection.blocks });
-    return existing.summary !== asUpdate.summary.value.trim();
+    return asUpdate.summary.value.trim() === summary ? asUpdate : undefined;
   }
 
   private captureHandoff(
