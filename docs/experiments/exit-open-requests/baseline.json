@@ -4,109 +4,19 @@
     "uncovered": []
   },
   "preview": {
-    "red": [
-      "a new open request [merge, bundle]: no open request is written",
-      "a new open request [merge, stream]: no open request is written",
-      "a new open request [newer-wins, bundle]: no open request is written",
-      "a new open request [newer-wins, stream]: no open request is written",
-      "an open request that is closed here [newer-wins, bundle]: no open request is written",
-      "an open request that is closed here [newer-wins, stream]: no open request is written",
-      "an open request read later there [newer-wins, bundle]: no open request is written",
-      "an open request read later there [newer-wins, stream]: no open request is written",
-      "two open requests of one scope [merge, bundle]: no open request is written",
-      "two open requests of one scope [merge, stream]: no open request is written",
-      "two open requests of one scope [newer-wins, bundle]: no open request is written",
-      "two open requests of one scope [newer-wins, stream]: no open request is written",
-      "open and closed ones together [merge, bundle]: no open request is written",
-      "open and closed ones together [merge, stream]: no open request is written",
-      "open and closed ones together [newer-wins, bundle]: no open request is written",
-      "open and closed ones together [newer-wins, stream]: no open request is written"
-    ],
+    "red": [],
     "uncovered": []
   },
   "product-cases": {
-    "red": [
-      "completed on one, cancelled later on the other, newer-wins: the completed one is left as it is [p1, bundle]",
-      "completed on one, cancelled later on the other, newer-wins: no completion is lost [p1, bundle]",
-      "completed on one, cancelled later on the other, newer-wins: the other one is completed too [p1, bundle]",
-      "completed on one, cancelled later on the other, newer-wins: the completed one is left as it is [p1, stream]",
-      "completed on one, cancelled later on the other, newer-wins: no completion is lost [p1, stream]",
-      "completed on one, cancelled later on the other, newer-wins: the other one is completed too [p1, stream]",
-      "completed on one, cancelled later on the other, newer-wins: the completed one is left as it is [all, bundle]",
-      "completed on one, cancelled later on the other, newer-wins: no completion is lost [all, bundle]",
-      "completed on one, cancelled later on the other, newer-wins: the other one is completed too [all, bundle]",
-      "completed on one, cancelled later on the other, newer-wins: the completed one is left as it is [all, stream]",
-      "completed on one, cancelled later on the other, newer-wins: no completion is lost [all, stream]",
-      "completed on one, cancelled later on the other, newer-wins: the other one is completed too [all, stream]",
-      "completed on one, failed later on the other, newer-wins: the completed one is left as it is [p1, bundle]",
-      "completed on one, failed later on the other, newer-wins: no completion is lost [p1, bundle]",
-      "completed on one, failed later on the other, newer-wins: the other one is completed too [p1, bundle]",
-      "completed on one, failed later on the other, newer-wins: the completed one is left as it is [p1, stream]",
-      "completed on one, failed later on the other, newer-wins: no completion is lost [p1, stream]",
-      "completed on one, failed later on the other, newer-wins: the other one is completed too [p1, stream]",
-      "completed on one, failed later on the other, newer-wins: the completed one is left as it is [all, bundle]",
-      "completed on one, failed later on the other, newer-wins: no completion is lost [all, bundle]",
-      "completed on one, failed later on the other, newer-wins: the other one is completed too [all, bundle]",
-      "completed on one, failed later on the other, newer-wins: the completed one is left as it is [all, stream]",
-      "completed on one, failed later on the other, newer-wins: no completion is lost [all, stream]",
-      "completed on one, failed later on the other, newer-wins: the other one is completed too [all, stream]",
-      "cancelled here, read later there: stays closed [p1, bundle]",
-      "cancelled here, read later there: stays closed [p1, stream]",
-      "cancelled here, read later there: stays closed [all, bundle]",
-      "cancelled here, read later there: stays closed [all, stream]",
-      "completed here, read later there: stays closed [p1, bundle]",
-      "completed here, read later there: stays closed [p1, stream]",
-      "completed here, read later there: stays closed [all, bundle]",
-      "completed here, read later there: stays closed [all, stream]",
-      "timed out here, read later there: stays closed [p1, bundle]",
-      "timed out here, read later there: stays closed [p1, stream]",
-      "timed out here, read later there: stays closed [all, bundle]",
-      "timed out here, read later there: stays closed [all, stream]",
-      "an open request this machine never had: merge does not add it [p1, bundle]",
-      "an open request this machine never had: newer-wins does not add it [p1, bundle]",
-      "an open request this machine never had: merge does not add it [p1, stream]",
-      "an open request this machine never had: newer-wins does not add it [p1, stream]",
-      "an open request this machine never had: merge does not add it [all, bundle]",
-      "an open request this machine never had: newer-wins does not add it [all, bundle]",
-      "an open request this machine never had: merge does not add it [all, stream]",
-      "an open request this machine never had: newer-wins does not add it [all, stream]",
-      "an open request read later there: stays as it is here [p1, bundle]",
-      "an open request read later there: stays as it is here [p1, stream]",
-      "an open request read later there: stays as it is here [all, bundle]",
-      "an open request read later there: stays as it is here [all, stream]",
-      "a file of an older version with two open ones: neither is added [p1, bundle]",
-      "a file of an older version with two open ones: neither is added [p1, stream]",
-      "a file of an older version with two open ones: neither is added [all, bundle]",
-      "a file of an older version with two open ones: neither is added [all, stream]",
-      "cancelled there before it was read here: closed dominates open [p1, bundle]",
-      "cancelled there before it was read here: closed dominates open [p1, stream]",
-      "cancelled there before it was read here: closed dominates open [all, bundle]",
-      "cancelled there before it was read here: closed dominates open [all, stream]",
-      "completed there and cancelled here at one time: both machines agree after a file each way [p1, bundle]",
-      "completed there and cancelled here at one time: both machines agree after a file each way [p1, stream]",
-      "completed there and cancelled here at one time: both machines agree after a file each way [all, bundle]",
-      "completed there and cancelled here at one time: both machines agree after a file each way [all, stream]"
-    ],
-    "uncovered": [
-      "the upgrade of a database with several open requests per scope"
-    ]
+    "red": [],
+    "uncovered": []
   },
   "product-sequences": {
-    "red": [
-      "closed-stays-closed",
-      "completed-stays-completed",
-      "no-open-one-carried",
-      "settles-newer-wins"
-    ],
+    "red": [],
     "uncovered": []
   },
   "scope": {
-    "red": [
-      "a project's request does not write another project's Session",
-      "in one batch the Session of the scope is written and the other is not",
-      "the Session outside the scope is answered as not found",
-      "a Session moved to another project after the request is not written by it"
-    ],
+    "red": [],
     "uncovered": []
   }
 }

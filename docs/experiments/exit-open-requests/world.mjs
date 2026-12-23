@@ -191,6 +191,13 @@ export class ProductMachine {
   }
 }
 
+/** Marks `step` as not applied, without the unique indexes it creates, so that it runs again. */
+export function unapply(db, step) {
+  for (const [, name] of migrations.schemaMigrationSql(step, db).matchAll(/CREATE UNIQUE INDEX (\w+)/g))
+    db.exec(`DROP INDEX IF EXISTS ${name}`);
+  db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(step);
+}
+
 /**
  * Closes `machine` as a database from before the migration that consolidates `table` (after 65, which last touched
  * these tables), with the rows `seed` writes, so opening its path again runs it. False when the product has no such migration or index yet.
@@ -202,7 +209,7 @@ export function beforeUpgrade(machine, table, seed) {
   const indexed = withoutOpenIndex(machine.db, table);
   const found = step !== undefined && indexed;
   if (found) {
-    machine.db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(step);
+    unapply(machine.db, step);
     seed(machine.db);
   }
   machine.close();
