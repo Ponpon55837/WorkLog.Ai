@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { OutstandingItemStatus } from "@work-intelligence/core";
+import { projectListRow, type OutstandingItemStatus } from "@work-intelligence/core";
+import { redactJsonText } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";
 
 export interface MemberRow {
@@ -112,6 +113,51 @@ export function rewrittenItems(
     pairs.at.push(index);
   });
   return pairs;
+}
+
+function maskedList(items: readonly string[]): string[] {
+  return JSON.parse(redactJsonText(JSON.stringify(items)).value) as string[];
+}
+
+/**
+ * The rows with the words today's rules give them. A row holding the item of `list.before` at its own place takes the
+ * words of that item in `list.after`; the rows left are masked together, as one list, so words split across them are
+ * found by the rules for words.
+ */
+export function projectedRows<Row extends { id?: unknown; position?: unknown; text?: unknown }>(
+  rows: readonly Row[],
+  list: { before: string[]; after: string[] },
+): Row[] {
+  const full = [...rows];
+  const rest: Array<{ index: number; position: number; id: string; text: string }> = [];
+  full.forEach((row, index) => {
+    const position = Number(row.position);
+    const text = String(row.text);
+    const words = projectListRow(list.before, list.after, { position, text });
+    if (words === undefined) rest.push({ index, position, id: String(row.id), text });
+    else full[index] = { ...row, text: words };
+  });
+  rest.sort((left, right) => left.position - right.position || (left.id < right.id ? -1 : 1));
+  const masked = maskedList(rest.map((row) => row.text));
+  rest.forEach(({ index }, k) => {
+    full[index] = { ...full[index]!, text: masked[k]! };
+  });
+  return full;
+}
+
+/**
+ * A Session's own rows as a write under today's rules identifies them, when an older release may have stored them:
+ * the listed rows, in place order, are the stored list. A row off the list belongs to no list any more, so it is read
+ * alone: beside other rows it would get a context it was not stored in, and a row of today's words would change.
+ */
+export function readAsStored<Row extends { id: string; position: number; text: string }>(
+  rows: readonly Row[],
+  listed: (row: Row) => boolean,
+): Row[] {
+  const list = rows.filter(listed);
+  const before = list.map((row) => row.text);
+  const read = new Map(projectedRows(list, { before, after: maskedList(before) }).map((row) => [row.id, row]));
+  return rows.map((row) => read.get(row.id) ?? { ...row, text: maskedList([row.text])[0]! });
 }
 
 /** The items of the list a stored work summary holds; none when it is not JSON. */

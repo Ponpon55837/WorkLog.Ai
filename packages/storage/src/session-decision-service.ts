@@ -20,6 +20,7 @@ import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { refusal } from "./policy-helper.js";
 import { movedOn } from "./observation-stamp.js";
+import { readAsStored } from "./outstanding-item-membership.js";
 
 export interface SessionDecisionDraft {
   text: string;
@@ -181,7 +182,7 @@ export function replaceSessionDecisions(
   // (`asSent`), the one the row holds; `text` is what the write stores, which differs only where the write hid a block.
   const matched = pairDecisions(
     decisions.map((decision) => decision.asSent ?? decision.text),
-    existing,
+    readAsStored(existing, (row) => row.retired_at === null),
   );
   const used = new Set(matched.flatMap((row) => (row ? [row.id] : [])));
   const unmatched = existing.filter((row) => !used.has(row.id));

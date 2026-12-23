@@ -53,6 +53,7 @@ import {
   membership,
   rankListed,
   type MemberRow,
+  readAsStored,
 } from "./outstanding-item-membership.js";
 import { normalizePath, parseQueryWords } from "./search-text.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
@@ -820,7 +821,8 @@ export class OutstandingItemService {
     const words = listItems(asSent);
     const stored = listItems(nextSteps);
     if (words.length !== stored.length) throw new Error("A masked list keeps its length.");
-    const { place, create, adopted } = membership(words, existing, rankListed, {
+    const known = readAsStored(existing, (row) => row.retiredAt === null);
+    const { place, create, adopted } = membership(words, known, rankListed, {
       stored,
       // Only an open item still in the list can have been reworded.
       adopt: (open, unused) => {
@@ -839,7 +841,10 @@ export class OutstandingItemService {
     /** Close what left the list on this write, and reopen what leaving had closed and the list holds again. */
     const turned: Array<{ id: string; from: OutstandingItemStatus; to: OutstandingItemStatus }> = [];
     for (const row of existing) {
-      const next = place.get(row.id)!;
+      const placement = place.get(row.id)!;
+      // A row behind the list keeps the words it is stored with.
+      const next = placement.retiredAt === null ? placement : { ...placement, text: row.text };
+      place.set(row.id, next);
       const [was, is] = [row.retiredAt === null, next.retiredAt === null];
       const closes = was && !is && row.status === "pending" && !heldIds.has(row.id);
       if (!closes && !(!was && is && closedByLeaving(row))) continue;

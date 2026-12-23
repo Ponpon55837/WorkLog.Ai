@@ -298,6 +298,65 @@ describe("an item that already left its list", () => {
   });
 });
 
+describe("an item off its list between two others", () => {
+  // The two halves are masked only when they stand in one list, and they never stood in one.
+  const FIRST = "Check the -----BEGIN " + "PRIVATE KEY----- header";
+  const LAST = "Document the -----END " + "PRIVATE KEY----- footer";
+  const KEPT = "Water the figs";
+  const BETWEEN = "Mend the fence";
+
+  it.each(["completed", "not_needed"] as const)("is found again by its own words and stays %s", (status) => {
+    const { store, db, finalize, rewrite } = setup();
+    const sessionId = finalize([KEPT, BETWEEN, LAST]);
+    const between = itemsOf(db, sessionId).find((entry) => entry.text === BETWEEN)!;
+    store.updateOutstandingItemStatus(between.id, status);
+    rewrite(sessionId, [KEPT, FIRST]);
+    rewrite(sessionId, [KEPT]);
+
+    rewrite(sessionId, [KEPT, BETWEEN]);
+
+    expect(itemsOf(db, sessionId).filter((entry) => entry.text === BETWEEN)).toEqual([
+      expect.objectContaining({ id: between.id, status, retiredAt: null }),
+    ]);
+  });
+
+  it("keeps the review of a decision in the same place", () => {
+    const { store, db, finalize } = setup();
+    const sessionId = finalize([]);
+    let keys = 0;
+    const send = (decisions: string[]) => {
+      const result = store.updateSessionWorkSummary({
+        sessionId,
+        idempotencyKey: `decisions-${(keys += 1)}`,
+        mode: "patch",
+        workSummary: { decisions },
+      });
+      if (result.outcome !== "work_summary_updated") throw new Error(result.outcome);
+    };
+    const between = () =>
+      db
+        .prepare(
+          "SELECT id, review_reason, retired_at FROM session_decisions WHERE session_id = ? AND text = ? ORDER BY id",
+        )
+        .all(sessionId, BETWEEN) as Array<{ id: string }>;
+    // A decision nobody reviewed is deleted when it leaves; a reviewed one stays, off the list.
+    const reviewAll = () =>
+      db
+        .prepare("UPDATE session_decisions SET reviewed_at = ?, review_reason = 'kept' WHERE session_id = ?")
+        .run("2026-10-01T00:00:00.000Z", sessionId);
+    send([KEPT, BETWEEN, LAST]);
+    const [{ id }] = between() as [{ id: string }];
+    reviewAll();
+    send([KEPT, FIRST]);
+    reviewAll();
+    send([KEPT]);
+
+    send([KEPT, BETWEEN]);
+
+    expect(between()).toEqual([{ id, review_reason: "kept", retired_at: null }]);
+  });
+});
+
 describe("an item with half a surrogate pair", () => {
   it("is stored as it reads back, and sent again it stays on its row", () => {
     const { db, finalize, rewrite } = setup();
@@ -447,5 +506,93 @@ describe("the upgrade that records which rows are listed", () => {
     expect(Number(db.prepare(LIST_MEMBERSHIP_SQL).run().changes)).toBe(0);
     addMissingListRows(db);
     expect(everything(db)).toEqual(settled);
+  });
+});
+
+describe("a list stored before the current masking rules", () => {
+  // Fictional credentials, put together while the tests run.
+  const token = (seed: string) => "gh" + "p_" + seed.repeat(5);
+  const KEY_LINES = ["-----BEGIN " + "PRIVATE KEY-----", "QUJD".repeat(16), "-----END " + "PRIVATE KEY-----"];
+
+  /** Puts `items` into the stored field and the rows, place by place, as sent: what an older release stored. */
+  function storedAsSent(db: DatabaseSync, sessionId: string, section: "nextSteps" | "decisions", items: string[]) {
+    db.prepare(
+      `UPDATE sessions SET work_summary_json = json_set(work_summary_json, '$.${section}', json(?))
+                WHERE id = ?`,
+    ).run(JSON.stringify(items), sessionId);
+    const [table, column] =
+      section === "nextSteps" ? ["outstanding_items", "source_session_id"] : ["session_decisions", "session_id"];
+    items.forEach((text, position) =>
+      db.prepare(`UPDATE ${table} SET text = ? WHERE ${column} = ? AND position = ?`).run(text, sessionId, position),
+    );
+  }
+
+  const state = (db: DatabaseSync, sessionId: string) =>
+    itemsOf(db, sessionId).map(({ id, position, status, retiredAt }) => ({ id, position, status, retiredAt }));
+
+  function outcomesOnly(store: WorkIntelligenceStore, sessionId: string) {
+    const result = store.updateSessionWorkSummary({
+      sessionId,
+      idempotencyKey: "outcomes-only",
+      mode: "patch",
+      workSummary: { outcomes: ["Measured the fence."] },
+    });
+    if (result.outcome !== "work_summary_updated") throw new Error(result.outcome);
+  }
+
+  it.each([
+    ["one item", [`Rotate ${token("A1b2C3d4")}`, "Mend the fence", "Water the figs"]],
+    ["words split across items", [...KEY_LINES, "Mend the fence"]],
+    [
+      "two items that mask to the same words",
+      [`Rotate ${token("A1b2C3d4")}`, `Rotate ${token("Z9y8X7w6")}`, "Mend the fence"],
+    ],
+  ])("keeps every row and status when another section is written: %s", (_name, items) => {
+    const { store, db, finalize } = setup();
+    const sessionId = finalize(items.map((_item, index) => `Item ${index}`));
+    const rows = itemsOf(db, sessionId);
+    store.updateOutstandingItemStatus(rows[0]!.id, "completed");
+    store.updateOutstandingItemStatus(rows.at(-1)!.id, "not_needed");
+    storedAsSent(db, sessionId, "nextSteps", items);
+    const before = state(db, sessionId);
+
+    outcomesOnly(store, sessionId);
+
+    expect(state(db, sessionId)).toEqual(before);
+    expect(listViolations(db)).toEqual([]);
+    expect(itemsOf(db, sessionId).map((entry) => entry.text)).not.toContain(items[0]);
+    const settled = everything(db);
+    outcomesOnly(store, sessionId);
+    expect(everything(db)).toEqual(settled);
+  });
+
+  it("keeps each decision's row and review when the decisions are sent again", () => {
+    const { store, db, finalize } = setup();
+    const sessionId = finalize([]);
+    const items = [`Rotate ${token("A1b2C3d4")}`, `Keep ${token("Z9y8X7w6")}`];
+    const send = (key: string, decisions: string[]) =>
+      store.updateSessionWorkSummary({
+        sessionId,
+        idempotencyKey: key,
+        mode: "patch",
+        workSummary: { decisions },
+      });
+    send("first", ["First choice", "Second choice"]);
+    db.prepare("UPDATE session_decisions SET reviewed_at = ?, review_reason = 'kept' WHERE position = 0").run(
+      "2026-10-01T00:00:00.000Z",
+    );
+    storedAsSent(db, sessionId, "decisions", items);
+    const rows = () =>
+      db
+        .prepare(
+          `SELECT id, position, review_status, reviewed_at, review_reason, retired_at FROM session_decisions
+           WHERE session_id = ? ORDER BY position, id`,
+        )
+        .all(sessionId);
+    const before = rows();
+
+    send("again", items);
+
+    expect(rows()).toEqual(before);
   });
 });

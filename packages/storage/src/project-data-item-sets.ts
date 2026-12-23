@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { projectListRow, type OutstandingItemStatus, type ProjectDataRow } from "@work-intelligence/core";
+import type { OutstandingItemStatus, ProjectDataRow } from "@work-intelligence/core";
 import { projectDataExportTableColumns } from "@work-intelligence/schema";
 import {
   applyMembership,
@@ -9,13 +9,13 @@ import {
   membership,
   missingItemEventId,
   missingItemId,
+  projectedRows,
   rankListed,
   type MemberRow,
   type Placement,
 } from "./outstanding-item-membership.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
-import { redactJsonText } from "./secret-redaction.js";
 
 /**
  * A Session's item rows stand for one list, so an import does not merge them row by row: the rows of both machines are
@@ -113,31 +113,6 @@ function grouped<T>(entries: readonly T[], key: (entry: T) => string): Map<strin
     else groups.set(key(entry), [entry]);
   }
   return groups;
-}
-
-/**
- * The file's rows of one Session with the words they are stored with. A row holding the item at its own place takes the
- * words of that item in the masked list; the rows left are read together, as one list, so words split across them are
- * found by the rules for words.
- */
-function projectedRows(rows: readonly ProjectDataRow[], list: { before: string[]; after: string[] }): ProjectDataRow[] {
-  const full = rows.map((row) => hydrateRow(row));
-  const rest: Array<{ index: number; position: number; id: string; text: string }> = [];
-  full.forEach((row, index) => {
-    const position = Number(row.position);
-    const text = String(row.text);
-    const words = projectListRow(list.before, list.after, { position, text });
-    if (words === undefined) rest.push({ index, position, id: String(row.id), text });
-    else full[index] = { ...row, text: words };
-  });
-  if (rest.length > 0) {
-    rest.sort((left, right) => left.position - right.position || (left.id < right.id ? -1 : 1));
-    const masked = JSON.parse(redactJsonText(JSON.stringify(rest.map((row) => row.text))).value) as string[];
-    rest.forEach(({ index }, k) => {
-      full[index] = { ...full[index]!, text: masked[k]! };
-    });
-  }
-  return full;
 }
 
 /**
@@ -306,7 +281,14 @@ export function planItemSets(
     const fileItems = fileSession ? summaryItems(hydrateRow(fileSession)) : [];
     const list = lists.get(sessionId) ?? { before: fileItems, after: fileItems };
     const target = source ? fileItems : summaryItems(localSessions.get(sessionId));
-    const theirs = fileSide(projectedRows(file, list), fileSession && fileItems, source !== null);
+    const theirs = fileSide(
+      projectedRows(
+        file.map((row) => hydrateRow(row)),
+        list,
+      ),
+      fileSession && fileItems,
+      source !== null,
+    );
     const { place, create } = membership(target, mergedRows(local, theirs, source !== null), rankImported, {
       proven: (row) => row.winner && row.recorded,
       // A time of the row's own, so both machines record the same one.
