@@ -10,19 +10,7 @@
     "uncovered": []
   },
   "run-context": {
-    "red": [
-      "report context: does not tell the Agent to call it with view",
-      "report context: maxCharacters 24001 is refused",
-      "report context: maxCharacters 60000 is refused",
-      "report context: view agent is refused",
-      "report context: the refusal of view agent says the three things",
-      "report context: view full is refused",
-      "report context: the refusal of view full says the three things",
-      "report context: maxHandoffCharacters is refused",
-      "report context: the refusal of maxHandoffCharacters says the three things",
-      "report context: view and maxHandoffCharacters is refused",
-      "report context: the refusal of view and maxHandoffCharacters says the three things"
-    ],
+    "red": [],
     "uncovered": []
   },
   "run-model": {
@@ -79,7 +67,6 @@
       "work_get_knowledge_page_context stays at most B and answers",
       "work_get_graph stays at most B and answers",
       "work_list_report_synthesis_requests stays at most B and answers",
-      "work_get_report_context stays at most B and answers",
       "work_preview_metadata_backfill stays at most B and answers",
       "work_list_metadata_backfill_requests stays at most B and answers",
       "work_get_metadata_backfill_context stays at most B and answers",

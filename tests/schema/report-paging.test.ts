@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AGENT_ANSWER_CHARACTERS } from "../../packages/core/src/index.js";
 import {
   REPORT_ANSWER_MAX_CHARACTERS,
   REPORT_SOURCES_PAGE_LIMIT,
@@ -43,15 +44,13 @@ describe("report reads page by cursor (#699 card 3b)", () => {
     expect(
       reportSynthesisContextQuerySchema.safeParse({ requestId: "r", limit: REPORT_SOURCES_PAGE_LIMIT + 1 }).success,
     ).toBe(false);
-    expect(
-      mcpReportSynthesisContextQuerySchema.safeParse({ requestId: "r", maxCharacters: REPORT_ANSWER_MAX_CHARACTERS })
-        .success,
-    ).toBe(true);
-    expect(
-      mcpReportSynthesisContextQuerySchema.safeParse({
-        requestId: "r",
-        maxCharacters: REPORT_ANSWER_MAX_CHARACTERS + 1,
-      }).success,
-    ).toBe(false);
+    const answer = (maxCharacters?: number) =>
+      mcpReportSynthesisContextQuerySchema.safeParse({ requestId: "r", maxCharacters });
+    expect(answer().data).toEqual({ requestId: "r", maxCharacters: AGENT_ANSWER_CHARACTERS });
+    expect(answer(AGENT_ANSWER_CHARACTERS).success).toBe(true);
+    expect(answer(AGENT_ANSWER_CHARACTERS + 1).success).toBe(false);
+    // The report itself keeps its larger answer.
+    const report = (maxCharacters: number) => mcpReportQuerySchema.safeParse({ period: "week", maxCharacters }).success;
+    expect([report(REPORT_ANSWER_MAX_CHARACTERS), report(REPORT_ANSWER_MAX_CHARACTERS + 1)]).toEqual([true, false]);
   });
 });

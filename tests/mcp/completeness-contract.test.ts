@@ -202,7 +202,6 @@ describe("MCP completeness contract", () => {
       (
         await call(client, "work_write_idempotent", "work_get_report_context", {
           requestId: request.request.id,
-          view: "full",
         })
       ).text,
     );

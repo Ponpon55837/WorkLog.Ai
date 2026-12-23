@@ -2538,7 +2538,7 @@ describe("Agent report response budgets", () => {
     expect(result.coverage.requestedSessions).toBe(20);
   });
 
-  it("bounds report and fixed-source context, preserves totals, exposes omissions, and retains explicit full reads", async () => {
+  it("bounds report and fixed-source context, preserves totals, exposes omissions, and leaves the full text to the full reads", async () => {
     const { client, store, projectId, projectRoot } = await connectWithSyntheticHistory();
     const source = store.finalizeSession({
       projectRoot,
@@ -2575,42 +2575,59 @@ describe("Agent report response budgets", () => {
     const requested = store.createReportSynthesisRequest(query as never);
     if (requested.outcome !== "report_synthesis_request") throw new Error("Missing request");
     const requestId = requested.request.id;
-    async function context(view: "agent" | "full", maxCharacters = 12_000, cursor?: string) {
+    async function context(cursor?: string) {
       const response = await client.callTool({
         name: "work_write_idempotent",
         arguments: {
           operation: "work_get_report_context",
-          arguments: { requestId, view, ...(view === "agent" ? { maxCharacters } : {}), ...(cursor ? { cursor } : {}) },
+          arguments: { requestId, maxCharacters: 12_000, ...(cursor ? { cursor } : {}) },
         },
       });
       expect(response.isError).not.toBe(true);
       const raw = (response.content as Array<{ type: string; text: string }>)[0]!.text;
       return { raw, value: JSON.parse(raw) };
     }
-    const compact = await context("agent");
+    const compact = await context();
     expect(compact.value.report.sessions).toBeUndefined();
     expect(compact.value.report.completedWork).toBeUndefined();
     expect(compact.value.handoffSummaries).toBeUndefined();
     expect(compact.value.coverage.requestedSessions).toBe(21);
     // Every page fits; the cursor pages read every source once, the long one as a preview.
     const previews: Array<{ id: string; truncatedFields: string[] }> = [];
-    for (let page = compact; ; page = await context("agent", 12_000, page.value.completeness.nextCursor)) {
+    for (let page = compact; ; page = await context(page.value.completeness.nextCursor)) {
       expect(page.raw.length).toBeLessThanOrEqual(12_000);
       previews.push(...page.value.sessions);
       if (page.value.completeness?.state !== "partial") break;
     }
     expect(new Set(previews.map((item) => item.id)).size).toBe(21);
     expect(previews.find((item) => item.id === source.session.id)?.truncatedFields).toEqual(["summary"]);
-    const original = await context("full");
-    expect(original.value.report.sessions).toBeUndefined();
-    expect(original.value.sessions).toHaveLength(21);
-    expect(original.value.handoffSummaries.length).toBeGreaterThan(0);
-    expect(store.getSessionDetail(source.session.id)?.session.summary).toBe("Long fixture evidence. ".repeat(200));
+    // The full text and the handoffs are one read of the Session away, as `readWith` says.
+    expect(compact.value.projection.readWith).toEqual({ source: "work_get_session" });
+    const original = await serializedMcpPayload(client, "work_get_session", { sessionId: source.session.id });
+    expect((original.value as { session: { summary: string } }).session.summary).toBe(
+      "Long fixture evidence. ".repeat(200),
+    );
+    const handoffs = previews.map(({ id }) => store.getSessionDetail(id)!.rawSnapshots.length);
+    expect(Math.max(...handoffs)).toBeGreaterThan(0);
+    for (const removed of [
+      { view: "full" },
+      { view: "agent" },
+      { maxHandoffCharacters: 1_000 },
+      { maxCharacters: 24_001 },
+    ]) {
+      const refused = await client.callTool({
+        name: "work_write_idempotent",
+        arguments: { operation: "work_get_report_context", arguments: { requestId, ...removed } },
+      });
+      expect(refused.isError).toBe(true);
+      const text = JSON.stringify(refused.content);
+      for (const said of ["view", "maxHandoffCharacters", "24,000", "work_get_session"]) expect(text).toContain(said);
+    }
     const defaultView = await serializedMcpPayload(client, "work_get_report", query);
     expect(defaultView.length).toBeLessThanOrEqual(24_000);
     expect((defaultView.value as { projection: { view: string } }).projection.view).toBe("agent");
     store.cancelReportSynthesisRequest(requestId);
-    const cancelled = await context("agent");
+    const cancelled = await context();
     expect(cancelled.value.outcome).toBe("report_synthesis_request_not_ready");
     expect(cancelled.value.sourceSessionCount).toBe(21);
     expect(cancelled.value.request.sourceSessionIds).toBeUndefined();

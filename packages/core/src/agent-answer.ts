@@ -24,8 +24,8 @@ export const AGENT_ID_WIDTH = 66;
 export const AGENT_LABEL_WIDTH = 202;
 
 /** `{ [key]: id }`, or the mark `{ [key]Omitted: "too_wide" }`: a cut id would name another record, so none is given. */
-export function answerId<Key extends string>(key: Key, id: string): AnswerId<Key> {
-  return (serializedLength(id) <= AGENT_ID_WIDTH ? { [key]: id } : { [`${key}Omitted`]: "too_wide" }) as AnswerId<Key>;
+export function answerId<Key extends string>(key: Key, id: string, width: number = AGENT_ID_WIDTH): AnswerId<Key> {
+  return (serializedLength(id) <= width ? { [key]: id } : { [`${key}Omitted`]: "too_wide" }) as AnswerId<Key>;
 }
 export type AnswerId<Key extends string> = { [K in Key]?: string } & { [K in `${Key}Omitted`]?: "too_wide" };
 
