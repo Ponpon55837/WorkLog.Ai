@@ -710,12 +710,23 @@ export function createWorkIntelligenceMcpServer(
             const root = observedRoot;
             segmentObserver.record(root, name, () => store.observeHeadAt(root));
           }
-          const completing =
+          // The Sessions this call says have just finished: one metadata update, or the updates of a backfill batch (the
+          // store writes the first update of each Session and fails the later ones). Each folder is the record's own,
+          // read before the write can change what it says of its checkout.
+          const metadataUpdates = (
             name === "work_update_session_metadata"
-              ? (parsed.data as { completedAtNow?: unknown; sessionId?: string })
-              : undefined;
-          const completedFolder =
-            completing?.completedAtNow && completing.sessionId ? store.sessionFolder(completing.sessionId) : undefined;
+              ? [parsed.data]
+              : name === "work_apply_metadata_backfill"
+                ? (parsed.data as { updates: unknown[] }).updates
+                : []
+          ) as Array<{ sessionId: string; completedAtNow?: true }>;
+          const finishedNow = metadataUpdates
+            .filter(
+              (update, index) =>
+                update.completedAtNow &&
+                metadataUpdates.findIndex((other) => other.sessionId === update.sessionId) === index,
+            )
+            .map((update) => ({ id: update.sessionId, folder: store.sessionFolder(update.sessionId) }));
           // Git runs before the write lock is taken, never inside it; any failure only omits the observation.
           const [observedChangedFileChanges, baselineFingerprint] =
             isFinalize && !readOnly
@@ -764,17 +775,20 @@ export function createWorkIntelligenceMcpServer(
             return invalidResponse;
           }
           const finalized = stored as { outcome?: unknown; duplicate?: unknown } | null;
-          if (observedRoot && finalized?.outcome === "finalized") {
+          // A replayed request saved nothing, so it moves no segment.
+          if (observedRoot && finalized?.outcome === "finalized" && !finalized.duplicate) {
             // A backfill (completedAt) saves earlier work, so the segment stays open for the work in progress.
             if (startRecord) {
-              if (!finalized.duplicate) segmentObserver.clearStart(observedRoot);
+              segmentObserver.clearStart(observedRoot);
             } else if (isFinalize && !finalizeInput.completedAt) {
               segmentObserver.reset(observedRoot);
             }
           }
-          // The folder is the record's own, read before the write can change what it says of its checkout.
-          if (completedFolder && (stored as { outcome?: unknown } | null)?.outcome === "updated") {
-            segmentObserver.reset(completedFolder);
+          const written = stored as { outcome?: unknown; updated?: Array<{ id: string }> } | null;
+          for (const finished of finishedNow) {
+            const saved =
+              written?.outcome === "updated" || written?.updated?.some((record) => record.id === finished.id);
+            if (saved && finished.folder) segmentObserver.reset(finished.folder);
           }
           // A receipt is one bounded value: what the wrappers would add (server state, matching projects) goes
           // through its shape too.

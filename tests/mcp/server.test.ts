@@ -507,6 +507,48 @@ describe("Work Intelligence MCP server", () => {
     expect(next.session.startedAtSource).toBeUndefined();
   });
 
+  it("keeps the segment open when a finished save is sent again", async () => {
+    const { client, store, root } = await connect();
+    const project = store.addProject("Sent again", root);
+    store.updateProject(project.id, { status: "tracked" });
+    type Receipt = { duplicate?: boolean; session: { id: string; startedAtSource?: string } };
+
+    const saved = finalizePayload(root, "again-1", "First");
+    await callJson<Receipt>(client, "work_finalize_session", saved);
+    await callReadOperation(client, "work_get_context", { projectRoot: root, task: "Fictional task" });
+    expect((await callJson<Receipt>(client, "work_finalize_session", saved)).duplicate).toBe(true);
+
+    const next = await callJson<Receipt>(client, "work_finalize_session", finalizePayload(root, "again-2", "Second"));
+    expect(next.session.startedAtSource).toBe("server_observed");
+  });
+
+  it.each([
+    ["ends", "a batch update says the work has just finished", { completedAtNow: true }],
+    ["keeps", "a batch update corrects an earlier completion time", { completedAt: "2020-01-01T01:00:00.000Z" }],
+    ["keeps", "a batch update adds the verification alone", {}],
+  ])("%s the segment when %s", async (effect, _case, change) => {
+    const { client, store, root } = await connect();
+    const project = store.addProject("Backfilled", root);
+    store.updateProject(project.id, { status: "tracked" });
+    type Receipt = { session: { id: string; startedAtSource?: string } };
+
+    const open = await callJson<Receipt>(client, "work_finalize_session", {
+      ...finalizePayload(root, "batch-1", "Start"),
+      startedAt: "2020-01-01T00:00:00.000Z",
+      changedFiles: [],
+      verification: { status: "in_progress" },
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [] },
+    });
+    await callReadOperation(client, "work_get_context", { projectRoot: root, task: "Fictional task" });
+    const applied = await callJson(client, "work_apply_metadata_backfill", {
+      updates: [{ sessionId: open.session.id, verification: { status: "passed" }, ...change }],
+    });
+    expect(applied).toMatchObject({ updated: [{ id: open.session.id }] });
+
+    const next = await callJson<Receipt>(client, "work_finalize_session", finalizePayload(root, "batch-2", "Next"));
+    expect(next.session.startedAtSource).toBe(effect === "ends" ? undefined : "server_observed");
+  });
+
   it("observes segment starts identically through every dispatcher tool, shared with direct-shaped calls", async () => {
     const { client, store, root } = await connect();
     const project = store.addProject("Observed dispatcher", root);
