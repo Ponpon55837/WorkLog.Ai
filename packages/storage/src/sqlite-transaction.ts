@@ -51,9 +51,57 @@ export function runAfterImmediateTransaction(db: DatabaseSync, operation: () => 
   operations.push({ committed: operation, abandoned });
 }
 
+/** Why the engine rolled the open transaction back (its first reason). */
+const lostTransactions = new WeakMap<DatabaseSync, unknown>();
+
+function assertTransactionKept(db: DatabaseSync): void {
+  if (lostTransactions.has(db)) throw lostTransactions.get(db);
+  if (!db.isTransaction) throw new Error("The database rolled this transaction back.");
+}
+
+/**
+ * A nested write leaves nothing behind when it throws, so a caller may go on with its next item. When the engine rolled
+ * the whole transaction back, a new one opens that can only be rolled back: whatever the caller still writes goes with
+ * it, and the outer transaction throws the reason. A caller that catches such an error itself, outside any nested
+ * write, is not seen here: its transaction fails without the reason, and what it then writes outside a nested write
+ * stays.
+ */
+function runNested<T>(db: DatabaseSync, operation: () => T): T {
+  assertTransactionKept(db);
+  const registered = afterCommitOperations.get(db)!;
+  const mark = registered.length;
+  db.exec("SAVEPOINT nested_write");
+  try {
+    const result = operation();
+    assertTransactionKept(db);
+    db.exec("RELEASE nested_write");
+    return result;
+  } catch (error) {
+    if (!db.isTransaction) {
+      if (!lostTransactions.has(db)) lostTransactions.set(db, error);
+      db.exec("BEGIN");
+    } else if (!lostTransactions.has(db)) {
+      db.exec("ROLLBACK TO nested_write");
+      db.exec("RELEASE nested_write");
+    }
+    abandon(registered.splice(mark));
+    throw error;
+  }
+}
+
+function abandon(operations: readonly AfterCommit[]): void {
+  for (const { abandoned } of operations) {
+    try {
+      abandoned?.();
+    } catch {
+      // Keep the original error.
+    }
+  }
+}
+
 export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T): T {
   // A guarded MCP write already owns the immediate transaction; inner services share that atomic boundary.
-  if (immediateTransactions.has(db)) return operation();
+  if (immediateTransactions.has(db)) return runNested(db, operation);
   db.exec("BEGIN IMMEDIATE");
   immediateTransactions.add(db);
   openWrites += 1;
@@ -63,24 +111,21 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
   try {
     writeGates.get(db)?.();
     result = operation();
+    assertTransactionKept(db);
     db.exec("COMMIT");
-  } catch (error) {
+  } catch (thrown) {
+    const error = lostTransactions.get(db) ?? thrown;
     try {
       db.exec("ROLLBACK");
     } catch {
       // Keep the original error.
     }
-    for (const { abandoned } of afterCommit) {
-      try {
-        abandoned?.();
-      } catch {
-        // Keep the original error.
-      }
-    }
+    abandon(afterCommit);
     throw error;
   } finally {
     openWrites -= 1;
     immediateTransactions.delete(db);
+    lostTransactions.delete(db);
     afterCommitOperations.delete(db);
   }
   afterCommit.forEach(({ committed }) => committed());
