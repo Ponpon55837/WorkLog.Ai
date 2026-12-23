@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection, VerificationStatus } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const SLUG = "architecture";
 const SOURCE_LIMIT = 20;
@@ -162,7 +163,12 @@ describe("checkedThroughSessionId on a section update", () => {
     const first = writtenPage();
     const second = finalize("second");
     const third = finalize("third");
-    store.markKnowledgePageChecked({ projectRoot, slug: SLUG, throughSessionId: third });
+    store.markKnowledgePageChecked({
+      projectRoot,
+      slug: SLUG,
+      throughSessionId: third,
+      reviewToken: currentReviewToken(store, projectRoot, SLUG),
+    });
     const result = sectionSave(readToken(), {
       upsertSections: [section("Hive layout", [first], "Changed text.")],
       checkedThroughSessionId: second,
@@ -190,7 +196,12 @@ describe("checkedThroughSessionId on a section update", () => {
     const { store, projectRoot, finalize, section, readToken, fullSave, sectionSave, writtenPage } = setup();
     const first = writtenPage();
     const second = finalize("second");
-    store.markKnowledgePageChecked({ projectRoot, slug: SLUG, throughSessionId: second });
+    store.markKnowledgePageChecked({
+      projectRoot,
+      slug: SLUG,
+      throughSessionId: second,
+      reviewToken: currentReviewToken(store, projectRoot, SLUG),
+    });
     store.setSessionVoid({ sessionId: second, voided: true, reason: "Fictional mistake." });
     // The page's position is still the voided Session, so every read issues it as the token's point.
     expect(
@@ -212,7 +223,14 @@ describe("checkedThroughSessionId on a section update", () => {
     const { store, projectRoot, finalize, writtenPage } = setup();
     writtenPage();
     const inProgress = finalize("working", { status: "in_progress" });
-    expect(store.markKnowledgePageChecked({ projectRoot, slug: SLUG, throughSessionId: inProgress })).toMatchObject({
+    expect(
+      store.markKnowledgePageChecked({
+        projectRoot,
+        slug: SLUG,
+        throughSessionId: inProgress,
+        reviewToken: currentReviewToken(store, projectRoot, SLUG),
+      }),
+    ).toMatchObject({
       outcome: "invalid_cursor",
     });
   });
@@ -316,7 +334,7 @@ describe("retry material on a refused agent save", () => {
       projectRoot,
       slug: SLUG,
       idempotencyKey: "bad-token",
-      reviewToken: "kpr2.not-a-token",
+      reviewToken: "kpr3.not-a-token",
       upsertSections: [section("Hive layout", [first])],
     });
     expect(result).toMatchObject({ outcome: "invalid_review_token" });
@@ -330,7 +348,7 @@ describe("retry material on a refused agent save", () => {
       string,
       unknown
     >;
-    const forged = `kpr2.${Buffer.from(JSON.stringify({ ...payload, at: "2031-01-01T00:00:00.000Z", id: "nope" })).toString("base64url")}`;
+    const forged = `kpr3.${Buffer.from(JSON.stringify({ ...payload, at: "2031-01-01T00:00:00.000Z", id: "nope" })).toString("base64url")}`;
     const refused = sectionSave(forged, { upsertSections: [section("Hive layout", [first], "Changed.")] });
     expect(refused).toMatchObject({ outcome: "invalid_review_token" });
     expect(refused).not.toHaveProperty("reviewToken");
@@ -549,7 +567,12 @@ describe("replaying a save whose cursor has moved on", () => {
       checkedThroughSessionId: second,
     };
     expect(store.saveKnowledgePage(base)).toMatchObject({ duplicate: false });
-    store.markKnowledgePageChecked({ projectRoot, slug: SLUG, throughSessionId: third });
+    store.markKnowledgePageChecked({
+      projectRoot,
+      slug: SLUG,
+      throughSessionId: third,
+      reviewToken: currentReviewToken(store, projectRoot, SLUG),
+    });
     const replay = store.saveKnowledgePage(base);
     expect(replay).toMatchObject({ outcome: "knowledge_page_saved", duplicate: true });
     expect(replay).not.toHaveProperty("warnings");

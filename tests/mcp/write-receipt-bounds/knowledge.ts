@@ -274,11 +274,16 @@ export const knowledgeCases: OperationCase[] = [
     input: "throughSessionId and reviewToken on a full page",
     paths: [
       {
-        name: "checked through the newest Session",
+        name: "checked through the last Session a read listed",
         outcome: "knowledge_page_checked",
         run: (world) => {
-          const { reviewToken } = fullPage(world);
-          const sessionId = world.seedSession("newest", { completedAt: hours(500) }).id;
+          fullPage(world);
+          world.seedSession("newest", { completedAt: hours(500) });
+          // A check may only pass what a read returned, so it names the last Session this one listed.
+          const read = world.store.getKnowledgePageContext({ projectRoot: world.root, slug: PAGE });
+          if (!("mode" in read)) throw new Error("Expected a review read.");
+          const { reviewToken } = read;
+          const sessionId = read.sessions.at(-1)!.id;
           return world.call("work_mark_knowledge_page_checked", {
             projectRoot: world.root,
             slug: PAGE,

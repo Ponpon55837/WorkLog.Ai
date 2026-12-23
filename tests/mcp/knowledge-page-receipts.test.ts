@@ -73,10 +73,11 @@ async function connect() {
 
 describe("work_mark_knowledge_page_checked receipt", () => {
   it("returns the page state without its sections", async () => {
-    const { call, finalize, writtenPage } = await connect();
+    const { call, finalize, readToken, writtenPage } = await connect();
     await writtenPage();
     const second = await finalize();
-    const checked = await call("work_mark_knowledge_page_checked", { throughSessionId: second });
+    const reviewToken = readToken();
+    const checked = await call("work_mark_knowledge_page_checked", { throughSessionId: second, reviewToken });
     expect(checked.isError).toBeFalsy();
     expect(checked.body).toEqual({
       outcome: "knowledge_page_checked",
@@ -92,9 +93,12 @@ describe("work_mark_knowledge_page_checked receipt", () => {
   });
 
   it("keeps the refusals as they are", async () => {
-    const { call, writtenPage } = await connect();
+    const { call, readToken, writtenPage } = await connect();
     await writtenPage();
-    expect((await call("work_mark_knowledge_page_checked", { throughSessionId: "missing" })).body).toMatchObject({
+    const reviewToken = readToken();
+    expect(
+      (await call("work_mark_knowledge_page_checked", { throughSessionId: "missing", reviewToken })).body,
+    ).toMatchObject({
       outcome: "invalid_cursor",
     });
     expect(
@@ -103,11 +107,13 @@ describe("work_mark_knowledge_page_checked receipt", () => {
   });
 
   it("is smaller than the stored page record", async () => {
-    const { store, root, call, finalize, writtenPage } = await connect();
+    const { store, root, call, finalize, readToken, writtenPage } = await connect();
     await writtenPage();
     const second = await finalize();
-    const full = store.markKnowledgePageChecked({ projectRoot: root, slug: SLUG, throughSessionId: second });
-    const compact = await call("work_mark_knowledge_page_checked", { throughSessionId: second });
+    const reviewToken = readToken();
+    const mark = { projectRoot: root, slug: SLUG, throughSessionId: second, reviewToken };
+    const full = store.markKnowledgePageChecked(mark);
+    const compact = await call("work_mark_knowledge_page_checked", { throughSessionId: second, reviewToken });
     expect(JSON.stringify(compact.body).length).toBeLessThan(JSON.stringify(full).length);
     expect(compact.body.page).not.toHaveProperty("sections");
   });
@@ -196,7 +202,7 @@ describe("work_save_knowledge_page receipts", () => {
       baseVersion: 1,
       currentVersion: 2,
       changedHeadings: ["Deploy"],
-      reviewToken: expect.stringMatching(/^kpr2\./),
+      reviewToken: expect.stringMatching(/^kpr3\./),
     });
   });
 });

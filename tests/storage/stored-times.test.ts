@@ -811,10 +811,10 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
     return here;
   }
 
-  const token = (fields: Record<string, unknown>, prefix = "kpr2.") =>
+  const token = (fields: Record<string, unknown>, prefix = "kpr3.") =>
     `${prefix}${Buffer.from(JSON.stringify(fields), "utf8").toString("base64url")}`;
   const decode = (text: string) =>
-    JSON.parse(Buffer.from(text.slice("kpr2.".length), "base64url").toString("utf8")) as Record<string, unknown>;
+    JSON.parse(Buffer.from(text.slice("kpr3.".length), "base64url").toString("utf8")) as Record<string, unknown>;
 
   it("reads a token's time like a stored time: another spelling of the saved point is that point (B31 token)", () => {
     const here = written();

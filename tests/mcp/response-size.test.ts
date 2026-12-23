@@ -62,7 +62,9 @@ const RESPONSE_BUDGETS = {
   knowledgePageReviewOnly: 3_500,
   knowledgePageReviewOnlyIdle: 1_200,
   // The reviewToken carries the read's start time (#697): +41 characters, 7,494 → 7,535 on this fixture.
-  knowledgePageReviewOnlyReleaseShaped: 7_600,
+  // What a later write is checked against: vi +59, qd +32, g +96, rs +0 (a written page has none) characters,
+  // 7,535 → 7,722.
+  knowledgePageReviewOnlyReleaseShaped: 7_800,
   sessionHandoffThirtyFiles: 6_500,
 } as const;
 const CONTEXT_ITEM_KEYS = new Set(["id", "sourceSessionId", "text", "textTruncated"]);

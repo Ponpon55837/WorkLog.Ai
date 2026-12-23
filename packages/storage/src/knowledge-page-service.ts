@@ -182,6 +182,14 @@ type ContextSessionRow = {
   receipt_revision?: number;
 };
 
+interface VersionWriteOptions {
+  idempotencyKey?: string;
+  baseVersion?: number;
+  /** The token of the read an Agent wrote from. */
+  token?: ReviewTokenContent;
+  keepReviewedPoint?: boolean;
+}
+
 /** Sessions that reached this machine after the page's reviewed revision but finished before its cursor, and map to a section. */
 interface LateSessions {
   /** Oldest arrival first. */
@@ -214,6 +222,8 @@ interface ContextSessions {
   sessions: ContextSessionItem[];
   truncated: boolean;
   through: CoveragePoint;
+  given?: CoveragePoint;
+  readStart?: CoveragePoint;
   /** The data revision the read can vouch for: later arrivals stay unreviewed. */
   revision: number;
   shownRows: ContextSessionRow[];
@@ -226,6 +236,11 @@ interface ContextSessions {
 interface ReadPoint {
   revision: number;
   at: string;
+  /**
+   * The page version the read started from, taken right after its page row: every token of the read vouches for this
+   * one, so a write that lands while the read runs leaves a token the checks refuse.
+   */
+  versionId: string;
 }
 
 type NewSessionSections = Map<string, Map<number, Set<KnowledgePageSectionReviewReason>>>;
@@ -277,7 +292,12 @@ const DIGEST_PAGE_CHARS = 1_500;
 const DIGEST_TOTAL_CHARS = 4_500;
 const DIGEST_REVIEW_SOURCE_LIMIT = 8;
 const DIGEST_SOURCE_SESSION_LIMIT = 8;
-const REVIEW_TOKEN_PREFIX = "kpr2.";
+const REVIEW_TOKEN_PREFIX = "kpr3.";
+/**
+ * The longest JSON text of an id a token carries as it is. A longer id (only an imported one) is carried as its digest,
+ * so no id makes a token longer than the input check takes back.
+ */
+const REVIEW_TOKEN_ID_LIMIT = 50;
 const REVIEW_TOKEN_FIELD_LIMIT = 200;
 const SESSIONS_SEEN_IN_INVALID_WARNING =
   "sessionsSeenIn was ignored: it is not a reviewToken from this project, so every Session preview is included.";
@@ -414,9 +434,17 @@ interface ShownWindow {
 }
 
 interface ReviewTokenContent {
-  pageId: string;
+  /** This and every other id in a decoded token is a `tokenRef`. */
+  pageRef: string;
   version: number;
+  /** The current version row; `''` on a page never written. Another row means other content, whatever its number. */
+  versionRef: string;
+  questionDigest: string;
   through: CoveragePoint;
+  /** The last new Session the read gave, when it is not `through`. */
+  given?: CoveragePoint;
+  /** Where the read of a page never written started: `''` means nothing earlier was left out. */
+  readStart?: CoveragePoint;
   /** The data revision this read vouches for. A token without one leaves the page's reviewed revision alone. */
   revision?: number;
   /**
@@ -426,6 +454,14 @@ interface ReviewTokenContent {
   readAt: string;
   window?: ShownWindow;
 }
+
+/** What one read vouches for, before the page's own identity is added to make its token. */
+type ReviewTokenRead = Pick<ReviewTokenContent, "through" | "given" | "readStart" | "revision" | "readAt" | "window">;
+
+/** A token that still speaks for its page, with the Session ids in it resolved. */
+type CheckedReviewToken = Pick<ReviewTokenContent, "through" | "given" | "revision" | "readAt">;
+
+type ReviewTokenRefusal = Extract<MarkKnowledgePageCheckedResult, { outcome: "invalid_review_token" }>;
 
 /** The page's stored position; a page never written has none. */
 function sessionCoverage(row: PageRow): CoveragePoint | undefined {
@@ -463,33 +499,46 @@ function claimedRevision(reviewedRevision: number, late: LateSessions, accounted
   return Math.max(reviewedRevision, bound);
 }
 
+function digest16(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
+
+function tokenRef(id: string): string {
+  return Buffer.byteLength(JSON.stringify(id)) <= REVIEW_TOKEN_ID_LIMIT && !id.startsWith("~")
+    ? id
+    : `~${digest16(id)}`;
+}
+
+function tokenKey(point: CoveragePoint): string[] {
+  return point.id === undefined ? [point.completedAt] : [point.completedAt, tokenRef(point.id)];
+}
+
 function encodeReviewToken(content: ReviewTokenContent): string {
+  const { given, window } = content;
   const payload = {
-    p: content.pageId,
+    p: content.pageRef,
     v: content.version,
+    vi: content.versionRef,
+    qd: content.questionDigest,
     at: content.through.completedAt,
-    ...(content.through.id !== undefined ? { id: content.through.id } : {}),
+    ...(content.through.id !== undefined ? { id: tokenRef(content.through.id) } : {}),
+    ...(given && !sameCoverage(given, content.through) ? { g: tokenKey(given) } : {}),
+    ...(content.readStart ? { rs: tokenKey(content.readStart) } : {}),
     ...(content.revision !== undefined ? { rv: content.revision } : {}),
     t: content.readAt,
-    ...(content.window
-      ? {
-          fi: content.window.fromId,
-          n: content.window.count,
-          m: content.window.mask,
-          d: content.window.digest,
-        }
+    // A window is only a way to shorten a later read, so one that starts at an over-long id is left out.
+    ...(window && tokenRef(window.fromId) === window.fromId
+      ? { fi: window.fromId, n: window.count, m: window.mask, d: window.digest }
       : {}),
   };
   return REVIEW_TOKEN_PREFIX + Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
 }
 
 function pageContext(
-  row: PageRow,
   page: KnowledgePageRecord,
   mode: KnowledgePageContext["mode"],
-  { sessions, truncated, through, revision }: ContextSessions,
-  readAt: string,
-  window?: ShownWindow,
+  { sessions, truncated }: ContextSessions,
+  reviewToken: string,
 ): KnowledgePageContext {
   return {
     outcome: "knowledge_page_context",
@@ -499,14 +548,7 @@ function pageContext(
     omittedSessionFields: ["summary", "workSummary.scope", "workSummary.verification"],
     sessionReadWith: "work_get_session",
     truncated,
-    reviewToken: encodeReviewToken({
-      pageId: row.id,
-      version: row.version,
-      through,
-      revision,
-      readAt,
-      ...(window ? { window } : {}),
-    }),
+    reviewToken,
   };
 }
 
@@ -519,10 +561,11 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
     return undefined;
   }
   if (typeof payload !== "object" || payload === null) return undefined;
-  const { p, v, at, id, rv, t, fi, n, m, d } = payload as Record<string, unknown>;
+  const { p, v, vi, qd, at, id, g, rs, rv, t, fi, n, m, d } = payload as Record<string, unknown>;
   const boundedText = (value: unknown): value is string =>
     typeof value === "string" && value.length <= REVIEW_TOKEN_FIELD_LIMIT;
   if (!boundedText(p) || p.length === 0 || !boundedText(at)) return undefined;
+  if (!boundedText(vi) || !boundedText(qd)) return undefined;
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) return undefined;
   if (id !== undefined && (!boundedText(id) || id.length === 0)) return undefined;
   if (rv !== undefined && (typeof rv !== "number" || !Number.isSafeInteger(rv) || rv < 0)) return undefined;
@@ -546,14 +589,44 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
     /^[0-9a-f]{16}$/.test(d)
       ? { fromId: fi, count: n, mask: m, digest: d }
       : undefined;
+  const key = (value: unknown): CoveragePoint | undefined => {
+    if (!Array.isArray(value) || !value.every(boundedText)) return undefined;
+    const [completedAt, ref] = value as string[];
+    if (completedAt === "" && ref === undefined) return { completedAt: "" };
+    const instant = completedAt === undefined ? undefined : readInstant(completedAt);
+    return instant?.kind === "instant" && ref ? { completedAt: instant.value, id: ref } : undefined;
+  };
+  const given = key(g);
+  const readStart = key(rs);
+  if ((g !== undefined && !given) || (rs !== undefined && !readStart)) return undefined;
   return {
-    pageId: p,
+    pageRef: p,
     version: v,
+    versionRef: vi,
+    questionDigest: qd,
     through: { completedAt: read ? read.value : "", ...(id !== undefined ? { id } : {}) },
+    ...(given ? { given } : {}),
+    ...(readStart ? { readStart } : {}),
     ...(rv !== undefined ? { revision: rv } : {}),
     readAt: readAt.value,
     ...(window ? { window } : {}),
   };
+}
+
+/** The digest of the question as the page shows it, masked. */
+function questionDigest(row: PageRow): string {
+  return digest16(redactText(row.question).value);
+}
+
+/** Compares whole keys: a point without an id counts every Session of its time, so it is (time, +∞). */
+function notAfter(point: CoveragePoint, bound: CoveragePoint): boolean {
+  if (point.completedAt !== bound.completedAt) return compareSqlText(point.completedAt, bound.completedAt) < 0;
+  return bound.id === undefined || (point.id !== undefined && compareSqlText(point.id, bound.id) <= 0);
+}
+
+/** Whether `cursor` is no later than what the read gave: its position, or the last new Session it listed. */
+function withinRead(read: Pick<ReviewTokenContent, "through" | "given">, cursor: CompletedSessionCursor): boolean {
+  return notAfter(cursor, read.through) || (read.given !== undefined && notAfter(cursor, read.given));
 }
 
 function compareCursor(left: CompletedSessionCursor, right: CompletedSessionCursor): number {
@@ -784,6 +857,30 @@ function versionConflict(
   };
 }
 
+const NOT_THE_READ_RESULT = {
+  outcome: "invalid_review_token" as const,
+  reason: "throughSessionId needs the reviewToken of the read that returned that Session, so nothing was written.",
+  fix: "Read the page with work_get_knowledge_page_context and pass its reviewToken unchanged.",
+};
+
+const QUESTION_CHANGED_RESULT = {
+  outcome: "invalid_review_token" as const,
+  reason: "The page's question changed after this read, so nothing was written.",
+  fix: "Read the page again and pass its reviewToken.",
+};
+
+const CONTENT_CHANGED_RESULT = {
+  outcome: "invalid_review_token" as const,
+  reason: "The page content changed after this read, so nothing was written.",
+  fix: "Read the page again and pass its reviewToken. After your own section update, pass the reviewToken that update returned.",
+};
+
+const CURSOR_PAST_READ_RESULT = {
+  outcome: "invalid_cursor" as const,
+  reason: "throughSessionId is later than the last Session this read returned, so nothing was written.",
+  fix: 'Pass the last Session with reason "new" from that read (or its checkedThroughCandidate), or read again.',
+};
+
 const UNREAD_REVIEW_POINT_RESULT = {
   outcome: "invalid_review_token" as const,
   reason: "reviewToken does not point at a Session position this page can have been read at, so nothing was written.",
@@ -991,13 +1088,14 @@ export class KnowledgePageService {
   }
 
   public getContext(query: KnowledgePageContextQuery): KnowledgePageContextResult {
-    const read: ReadPoint = { revision: currentDataRevision(this.db), at: nowIso() };
+    const started = { revision: currentDataRevision(this.db), at: nowIso() };
     const decision = this.dependencies.checkProjectRoot(query.projectRoot);
     if (!decision.allowed || !decision.project) {
       return skipped(decision);
     }
     const row = this.findPage(decision.project.id, query.slug);
     if (!row) return this.pageNotFound(decision.project.id, query.slug);
+    const read: ReadPoint = { ...started, versionId: this.currentVersionId(row) };
     const page = this.recordFor(row);
     const limits = knowledgePageLimits(page.sections);
     const hint = emptyPageHint(row, page.sections);
@@ -1024,13 +1122,11 @@ export class KnowledgePageService {
         ...focusedContext(
           page,
           query,
-          encodeReviewToken({
-            pageId: row.id,
-            version: row.version,
-            through,
-            revision: row.reviewed_through_revision,
-            readAt: read.at,
-          }),
+          this.issueReviewToken(
+            row,
+            { through, revision: row.reviewed_through_revision, readAt: read.at },
+            read.versionId,
+          ),
         ),
         ...(query.sessionsSeenIn !== undefined ? { warnings: [SESSIONS_SEEN_IN_FOCUSED_WARNING] } : {}),
         ...nearLimitFields(limits),
@@ -1063,7 +1159,7 @@ export class KnowledgePageService {
         { version: number; sections_json: string; created_at: string } | undefined;
       if (duplicate) return this.replayedSave(row, duplicate, input);
       const token = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
-      if ((input.reviewToken !== undefined || input.sections === undefined) && token?.pageId !== row.id) {
+      if ((input.reviewToken !== undefined || input.sections === undefined) && token?.pageRef !== tokenRef(row.id)) {
         return {
           outcome: "invalid_review_token",
           reason:
@@ -1083,14 +1179,7 @@ export class KnowledgePageService {
       if (trimmed.sections === undefined) return this.saveSectionUpdate(row, trimmed, token!, limited.dropped);
       const written = this.writeVersion(row, row.title, trimmed.sections, "agent", {
         idempotencyKey: input.idempotencyKey,
-        ...(token
-          ? {
-              baseVersion: token.version,
-              coverage: token.through,
-              readAt: token.readAt,
-              ...(token.revision !== undefined ? { revision: token.revision } : {}),
-            }
-          : { keepReviewedPoint: true }),
+        ...(token ? { baseVersion: token.version, token } : { keepReviewedPoint: true }),
       });
       if ("refusal" in written) return written.refusal;
       const page = this.recordFor(this.findPageById(row.id)!);
@@ -1122,17 +1211,20 @@ export class KnowledgePageService {
         };
       }
 
-      const token = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
-      if (input.reviewToken !== undefined && token?.pageId !== initial.id) {
+      if (input.reviewToken === undefined) return NOT_THE_READ_RESULT;
+      const token = decodeReviewToken(input.reviewToken);
+      if (token?.pageRef !== tokenRef(initial.id)) {
         return {
           outcome: "invalid_review_token",
           reason:
             "reviewToken must be passed unchanged from work_get_knowledge_page_context for this page. Read the page again and pass its reviewToken.",
         };
       }
-      const refusal = runImmediateTransaction(this.db, () =>
-        this.advanceChecked(initial.id, project.id, input.throughSessionId, token?.revision),
-      );
+      const refusal = runImmediateTransaction(this.db, () => {
+        const row = this.findPageById(initial.id)!;
+        const read = this.checkReviewToken(row, token);
+        return "refusal" in read ? read.refusal : this.advanceChecked(row, input.throughSessionId, read);
+      });
       if (refusal) return refusal;
       return { outcome: "knowledge_page_checked", page: this.recordFor(this.findPageById(initial.id)!) };
     };
@@ -1682,17 +1774,13 @@ export class KnowledgePageService {
       parseJson<KnowledgePageSection[]>(saved.sections_json, []),
       saved.created_at,
     );
-    const replayedToken = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
+    const decoded = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
+    const replayedToken = decoded?.pageRef === tokenRef(row.id) ? decoded : undefined;
     const replay = (sectionChanges?: KnowledgePageSectionChanges): SaveKnowledgePageResult => {
       const cursorKept =
         !sectionChanges ||
         input.checkedThroughSessionId === undefined ||
-        this.replayChecked(
-          row.id,
-          row.project_id,
-          input.checkedThroughSessionId,
-          replayedToken?.pageId === row.id ? replayedToken.revision : undefined,
-        );
+        this.replayChecked(row.id, input.checkedThroughSessionId, replayedToken);
       const page = this.recordFor(this.findPageById(row.id)!);
       const warnings = [
         ...(sectionChanges && input.checkedThroughSessionId === undefined && page.newSessionCount > 0
@@ -1741,13 +1829,10 @@ export class KnowledgePageService {
     const written = runImmediateTransaction(this.db, () => {
       const current = this.findPageById(row.id)!;
       if (current.version !== token.version) {
-        return versionConflict(
-          token.version,
-          current.version,
-          this.retryMaterial(current, token.version, token.readAt),
-        );
+        return versionConflict(token.version, current.version, this.retryMaterial(current, token));
       }
-      if (!this.isReadPoint(current, token.through)) return UNREAD_REVIEW_POINT_RESULT;
+      const read = this.checkReviewToken(current, token);
+      if ("refusal" in read) return read.refusal;
       // A kept section carries its baseline; an upserted one has none yet.
       const merged = mergeSections(parseStoredSections(current.sections_json), update, (section) => ({
         ...publicSection(section),
@@ -1768,13 +1853,18 @@ export class KnowledgePageService {
       if (update.checkedThroughSessionId !== undefined) {
         const cursor = this.checkedCursor(current, current.project_id, update.checkedThroughSessionId);
         if ("outcome" in cursor) return cursor;
+        if (!withinRead(read, cursor)) return CURSOR_PAST_READ_RESULT;
         checked = cursor;
-        reviewedRevision = this.revisionAfterMove(current, cursor, token.revision);
+        reviewedRevision = this.revisionAfterMove(current, cursor, read.revision);
       }
       const redacted = storedSections(merged.sections);
       if (!hasContentChange(merged.changes) && !this.needsSourceCheck(current, merged.changes.unchanged ?? [])) {
         if (checked) this.moveCursor(current, checked, reviewedRevision);
-        return { changes: merged.changes, redactions: redacted.redactions };
+        return {
+          changes: merged.changes,
+          redactions: redacted.redactions,
+          reviewToken: this.receiptToken(row.id, read),
+        };
       }
       const version = current.version + 1;
       this.insertVersion(
@@ -1812,7 +1902,7 @@ export class KnowledgePageService {
           reviewedRevision,
           current.id,
         );
-      return { changes: merged.changes, redactions: redacted.redactions };
+      return { changes: merged.changes, redactions: redacted.redactions, reviewToken: this.receiptToken(row.id, read) };
     });
     if ("outcome" in written) return written;
     const page = this.recordFor(this.findPageById(row.id)!);
@@ -1825,6 +1915,7 @@ export class KnowledgePageService {
       duplicate: false,
       page,
       sectionChanges: written.changes,
+      reviewToken: written.reviewToken,
       ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
       ...(dropped.length > 0 ? { droppedSourceSessionIds: dropped } : {}),
@@ -1832,50 +1923,54 @@ export class KnowledgePageService {
     };
   }
 
+  /**
+   * The same read's claims over the content a section update stored, so the Agent's own update does not cost it another
+   * read. Call it in that write transaction, or it could vouch for content another process wrote since.
+   */
+  private receiptToken(pageId: string, read: CheckedReviewToken): string {
+    const page = this.findPageById(pageId)!;
+    return this.issueReviewToken(page, read, this.currentVersionId(page));
+  }
+
   private needsSourceCheck(row: PageRow, headings: readonly string[]): boolean {
     const keys = new Set(headings.map(headingKey));
     return (this.recordFor(row).reviewSections ?? []).some((section) => keys.has(headingKey(section.heading)));
   }
 
-  private replayChecked(
-    pageId: string,
-    projectId: string,
-    throughSessionId: string,
-    claimedRevision: number | undefined,
-  ): boolean {
+  private replayChecked(pageId: string, throughSessionId: string, token: ReviewTokenContent | undefined): boolean {
     return runImmediateTransaction(this.db, () => {
-      const position = this.db.prepare("SELECT id, completed_at FROM sessions WHERE id = ?");
-      const held = this.findPageById(pageId)!.checked_through_session_id;
-      const heldRow = held ? (position.get(held) as { id: string; completed_at: string } | undefined) : undefined;
-      const target = position.get(throughSessionId) as { id: string; completed_at: string } | undefined;
+      const row = this.findPageById(pageId)!;
+      const target = this.db
+        .prepare("SELECT id, completed_at FROM sessions WHERE id = ? AND project_id = ?")
+        .get(throughSessionId, row.project_id) as { id: string; completed_at: string } | undefined;
+      const position = sessionCoverage(row);
+      // Nothing is left to move when the page is already there, whatever became of that Session.
       if (
-        heldRow &&
         target &&
-        compareCursor(
-          { id: heldRow.id, completedAt: heldRow.completed_at },
-          { id: target.id, completedAt: target.completed_at },
-        ) >= 0
+        position &&
+        withinRead({ through: position }, { id: target.id, completedAt: target.completed_at })
       ) {
         return true;
       }
-      return this.advanceChecked(pageId, projectId, throughSessionId, claimedRevision) === undefined;
+      if (!token) return false;
+      const read = this.checkReviewToken(row, token, { replay: true });
+      return !("refusal" in read) && this.advanceChecked(row, throughSessionId, read) === undefined;
     });
   }
 
   private advanceChecked(
-    pageId: string,
-    projectId: string,
+    row: PageRow,
     throughSessionId: string | undefined,
-    claimedRevision: number | undefined,
+    read: CheckedReviewToken,
   ): InvalidCursorResult | undefined {
-    const row = this.findPageById(pageId)!;
     let cursor: CompletedSessionCursor | undefined;
     if (throughSessionId !== undefined) {
-      const checked = this.checkedCursor(row, projectId, throughSessionId);
+      const checked = this.checkedCursor(row, row.project_id, throughSessionId);
       if ("outcome" in checked) return checked;
+      if (!withinRead(read, checked)) return CURSOR_PAST_READ_RESULT;
       cursor = checked;
     }
-    this.moveCursor(row, cursor, this.revisionAfterMove(row, cursor, claimedRevision));
+    this.moveCursor(row, cursor, this.revisionAfterMove(row, cursor, read.revision));
     return undefined;
   }
 
@@ -2054,17 +2149,21 @@ export class KnowledgePageService {
     };
   }
 
-  /** The retry reads nothing new, so its token keeps the read time of the token it replaces. */
-  private retryMaterial(current: PageRow, staleVersion: number, readAt: string): KnowledgePageRetryMaterial {
-    const reviewToken = encodeReviewToken({
-      pageId: current.id,
-      version: current.version,
+  /**
+   * The retry reads nothing new, so its token keeps the read time, the last Session and the question of the token it
+   * replaces: reissuing must not clear a condition the old token fails.
+   */
+  private retryMaterial(current: PageRow, stale: ReviewTokenContent): KnowledgePageRetryMaterial {
+    const givenId = stale.given?.id && this.sessionIdOf(current.project_id, stale.given.completedAt, stale.given.id);
+    const read = {
       through: this.reviewedPoint(current),
+      ...(givenId ? { given: { completedAt: stale.given!.completedAt, id: givenId } } : {}),
       revision: current.reviewed_through_revision,
-      readAt,
-    });
+      readAt: stale.readAt,
+    };
+    const reviewToken = this.issueReviewToken(current, read, this.currentVersionId(current), stale.questionDigest);
     const changedHeadings =
-      staleVersion < current.version ? this.headingsChangedSince(current, staleVersion) : undefined;
+      stale.version < current.version ? this.headingsChangedSince(current, stale.version) : undefined;
     return { reviewToken, ...(changedHeadings ? { changedHeadings } : {}) };
   }
 
@@ -2113,19 +2212,6 @@ export class KnowledgePageService {
       );
   }
 
-  /** Call it in the write transaction, after the version check. */
-  private isReadPoint(row: PageRow, through: CoveragePoint): boolean {
-    if (through.completedAt === "" && through.id === undefined) return true;
-    const saved = sessionCoverage(row);
-    if (saved && sameCoverage(saved, through)) return true;
-    if (through.id === undefined) return false;
-    return (
-      this.db
-        .prepare("SELECT 1 FROM sessions WHERE id = ? AND project_id = ? AND completed_at = ? AND voided_at IS NULL")
-        .get(through.id, row.project_id, through.completedAt) !== undefined
-    );
-  }
-
   private reviewedPoint(row: PageRow): CoveragePoint {
     return sessionCoverage(row) ?? { completedAt: "" };
   }
@@ -2135,72 +2221,46 @@ export class KnowledgePageService {
     title: string,
     sections: readonly KnowledgePageSection[],
     author: KnowledgePageAuthor,
-    options: {
-      idempotencyKey?: string;
-      baseVersion?: number;
-      coverage?: undefined;
-      keepReviewedPoint?: undefined;
-      revision?: undefined;
-      readAt?: undefined;
-    },
+    options: { idempotencyKey?: string; baseVersion?: number; token?: undefined; keepReviewedPoint?: undefined },
   ): WrittenVersion<KnowledgePageVersionConflictResult>;
   private writeVersion(
     row: PageRow,
     title: string,
     sections: readonly KnowledgePageSection[],
     author: KnowledgePageAuthor,
-    options: {
-      idempotencyKey?: string;
-      baseVersion?: number;
-      coverage?: CoveragePoint;
-      keepReviewedPoint?: boolean;
-      revision?: number;
-      readAt?: string;
-    },
-  ): WrittenVersion<KnowledgePageVersionConflictResult | typeof UNREAD_REVIEW_POINT_RESULT>;
+    options: VersionWriteOptions,
+  ): WrittenVersion<KnowledgePageVersionConflictResult | ReviewTokenRefusal>;
   private writeVersion(
     row: PageRow,
     title: string,
     sections: readonly KnowledgePageSection[],
     author: KnowledgePageAuthor,
-    options: {
-      idempotencyKey?: string;
-      baseVersion?: number;
-      coverage?: CoveragePoint;
-      keepReviewedPoint?: boolean;
-      revision?: number;
-      readAt?: string;
-    },
-  ): WrittenVersion<KnowledgePageVersionConflictResult | typeof UNREAD_REVIEW_POINT_RESULT> {
+    options: VersionWriteOptions,
+  ): WrittenVersion<KnowledgePageVersionConflictResult | ReviewTokenRefusal> {
     const redactedTitle = redactText(title);
     const redactedSections = storedSections(sections);
     const now = nowIso();
     const refusal = runImmediateTransaction(
       this.db,
-      (): KnowledgePageVersionConflictResult | typeof UNREAD_REVIEW_POINT_RESULT | undefined => {
+      (): KnowledgePageVersionConflictResult | ReviewTokenRefusal | undefined => {
         const current = this.findPageById(row.id)!;
         if (options.baseVersion !== undefined && current.version !== options.baseVersion) {
           return versionConflict(
             options.baseVersion,
             current.version,
-            options.coverage && options.readAt !== undefined
-              ? this.retryMaterial(current, options.baseVersion, options.readAt)
-              : undefined,
+            options.token ? this.retryMaterial(current, options.token) : undefined,
           );
         }
-        if (options.coverage && !this.isReadPoint(current, options.coverage)) return UNREAD_REVIEW_POINT_RESULT;
-        const reviewed = options.coverage || options.keepReviewedPoint ? this.reviewedPoint(current) : undefined;
+        const read = options.token && this.checkReviewToken(current, options.token);
+        if (read && "refusal" in read) return read.refusal;
+        const reviewed = read || options.keepReviewedPoint ? this.reviewedPoint(current) : undefined;
         // A Web edit is the user's own check, so it moves the position to the save time.
         const coverage =
-          author === "web"
-            ? { completedAt: now }
-            : options.coverage && reviewed
-              ? laterCoverage(options.coverage, reviewed)
-              : reviewed;
-        const reviewedRevision = options.coverage
-          ? options.revision === undefined
+          author === "web" ? { completedAt: now } : read && reviewed ? laterCoverage(read.through, reviewed) : reviewed;
+        const reviewedRevision = read
+          ? read.revision === undefined
             ? current.reviewed_through_revision
-            : Math.max(current.reviewed_through_revision, Math.min(options.revision, currentDataRevision(this.db)))
+            : Math.max(current.reviewed_through_revision, Math.min(read.revision, currentDataRevision(this.db)))
           : options.keepReviewedPoint
             ? current.reviewed_through_revision
             : this.revisionWithoutToken(current);
@@ -2210,7 +2270,7 @@ export class KnowledgePageService {
         // sourced_through is the save time; a Web edit is the user's own check, so its sections keep that default.
         // An Agent write sets each section's baseline from its read (`readBaseline`); with no read behind it, C′ = C
         // or unknown (`previousBaselines`).
-        const readAt = options.readAt;
+        const readAt = read?.readAt;
         const baselines =
           author === "web"
             ? sections.map(() => now)
@@ -2252,7 +2312,11 @@ export class KnowledgePageService {
     const none = new Set<string>();
     if (token === undefined) return { ids: none };
     const content = decodeReviewToken(token);
-    if (!content || this.findPageById(content.pageId)?.project_id !== row.project_id) {
+    const pages = this.db.prepare("SELECT id FROM knowledge_pages WHERE project_id = ?");
+    const known = (pages.all(row.project_id) as Array<{ id: string }>).some(
+      (page) => tokenRef(page.id) === content?.pageRef,
+    );
+    if (!content || !known) {
       return { ids: none, warning: SESSIONS_SEEN_IN_INVALID_WARNING };
     }
     if (!stubbing) return { ids: none };
@@ -2333,11 +2397,22 @@ export class KnowledgePageService {
     const delivered = !first || shownIds.has(first.id);
     const late = this.lateSessions(row, sections, position ?? { completedAt: "" }, read.revision);
     const unlisted = late.rows.findIndex((session) => !shownIds.has(session.id));
+    const newestKey = newest && { completedAt: newest.completed_at, id: newest.id };
+    const oldest = shown.at(-1);
+    const earlierLeftOut = rows.length > shown.length;
+    // A page never written records where its first read started; a read that showed nothing of something has no start.
+    const readStart =
+      row.version > 0 || (!oldest && earlierLeftOut)
+        ? undefined
+        : earlierLeftOut
+          ? { completedAt: oldest!.completed_at, id: oldest!.id }
+          : { completedAt: "" };
     return {
       sessions: budgeted.sessions,
       truncated: budgeted.truncated,
-      through:
-        delivered && newest ? { completedAt: newest.completed_at, id: newest.id } : (position ?? { completedAt: "" }),
+      through: delivered && newestKey ? newestKey : (position ?? { completedAt: "" }),
+      ...(newestKey && (!position || reviewedThrough(position, newestKey) !== position) ? { given: newestKey } : {}),
+      ...(readStart ? { readStart } : {}),
       revision: claimedRevision(row.reviewed_through_revision, late, unlisted === -1 ? late.rows.length : unlisted),
       shownRows: [...shown].reverse(),
     };
@@ -2422,7 +2497,7 @@ export class KnowledgePageService {
       const sessions = this.contextSessions(row, page.sections, read);
       const seen = this.seenSessions(row, sessionsSeenIn, false);
       return {
-        ...pageContext(row, page, "full", sessions, read.at, this.shownWindow(row.project_id, sessions.shownRows)),
+        ...this.sessionContext(row, page, "full", sessions, read, this.shownWindow(row.project_id, sessions.shownRows)),
         ...(seen.warning ? { warnings: [seen.warning] } : {}),
         ...nearLimitFields(limits),
         ...hint,
@@ -2432,11 +2507,100 @@ export class KnowledgePageService {
     const seen = this.seenSessions(row, sessionsSeenIn, true);
     const sessions = this.reviewSessions(sources, seen.ids);
     return {
-      ...pageContext(row, page, "review", sessions, read.at, this.shownWindow(row.project_id, sessions.shownRows)),
+      ...this.sessionContext(row, page, "review", sessions, read, this.shownWindow(row.project_id, sessions.shownRows)),
       ...(seen.warning ? { warnings: [seen.warning] } : {}),
       ...nearLimitFields(limits),
       ...hint,
     };
+  }
+
+  private sessionContext(
+    row: PageRow,
+    page: KnowledgePageRecord,
+    mode: KnowledgePageContext["mode"],
+    sessions: ContextSessions,
+    point: ReadPoint,
+    window?: ShownWindow,
+  ): KnowledgePageContext {
+    const { through, given, readStart, revision } = sessions;
+    const read = { through, given, readStart, revision, readAt: point.at, window };
+    return pageContext(page, mode, sessions, this.issueReviewToken(row, read, point.versionId));
+  }
+
+  /** The one place a review token is made. */
+  private issueReviewToken(
+    row: PageRow,
+    read: ReviewTokenRead,
+    versionId: string,
+    digest = questionDigest(row),
+  ): string {
+    return encodeReviewToken({
+      ...read,
+      pageRef: tokenRef(row.id),
+      version: row.version,
+      versionRef: tokenRef(versionId),
+      questionDigest: digest,
+    });
+  }
+
+  private currentVersionId(row: PageRow): string {
+    const current = this.db
+      .prepare("SELECT id FROM knowledge_page_versions WHERE page_id = ? ORDER BY version DESC LIMIT 1")
+      .get(row.id) as { id: string } | undefined;
+    return current?.id ?? "";
+  }
+
+  /**
+   * The id behind a token's `ref`. A short id is its own ref; a digest is matched against the project's Sessions that
+   * completed at the key's time.
+   */
+  private sessionIdOf(projectId: string, completedAt: string, ref: string): string | undefined {
+    if (!ref.startsWith("~")) return ref;
+    const rows = this.db
+      .prepare("SELECT id FROM sessions WHERE project_id = ? AND completed_at = ?")
+      .all(projectId, completedAt) as Array<{ id: string }>;
+    return rows.find((session) => tokenRef(session.id) === ref)?.id;
+  }
+
+  /**
+   * Whether a token still speaks for this page: the content and the question it read, and a position a read of this
+   * page can have given. A replay skips the content, which its own save changed. Call it in the write transaction.
+   */
+  private checkReviewToken(
+    row: PageRow,
+    token: ReviewTokenContent,
+    { replay = false } = {},
+  ): CheckedReviewToken | { refusal: ReviewTokenRefusal } {
+    if (!replay && token.versionRef !== tokenRef(this.currentVersionId(row)))
+      return { refusal: CONTENT_CHANGED_RESULT };
+    if (token.questionDigest !== questionDigest(row)) return { refusal: QUESTION_CHANGED_RESULT };
+    const through = this.readPoint(row, token.through);
+    if (!through) return { refusal: UNREAD_REVIEW_POINT_RESULT };
+    const givenId = token.given?.id && this.sessionIdOf(row.project_id, token.given.completedAt, token.given.id);
+    return {
+      through,
+      ...(givenId ? { given: { completedAt: token.given!.completedAt, id: givenId } } : {}),
+      ...(token.revision !== undefined ? { revision: token.revision } : {}),
+      readAt: token.readAt,
+    };
+  }
+
+  /** `point` with its id resolved, when it is one a read of this page can have given. */
+  private readPoint(row: PageRow, point: CoveragePoint): CoveragePoint | undefined {
+    const saved = this.reviewedPoint(row);
+    if (point.id === undefined) return notAfter(point, saved) ? point : undefined;
+    const { completedAt } = point;
+    if (saved.id !== undefined && saved.completedAt === completedAt && tokenRef(saved.id) === point.id) return saved;
+    const id = this.sessionIdOf(row.project_id, completedAt, point.id);
+    const found =
+      id !== undefined &&
+      this.db
+        .prepare(
+          `SELECT 1 FROM sessions
+           WHERE id = ? AND project_id = ? AND completed_at = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}`,
+        )
+        .get(id, row.project_id, completedAt) !== undefined;
+    return found ? { completedAt, id } : undefined;
   }
 
   private reviewOnlyContext(
@@ -2553,6 +2717,7 @@ export class KnowledgePageService {
       });
     });
     const lastAccounted = accounted.filter((session) => !lateIds.has(session.id)).at(-1);
+    const given = lastAccounted && { completedAt: lastAccounted.completed_at, id: lastAccounted.id };
     const revision = claimedRevision(
       reviewedRevision,
       late,
@@ -2560,13 +2725,7 @@ export class KnowledgePageService {
     );
     const result: KnowledgePageReviewContext = {
       ...base,
-      reviewToken: encodeReviewToken({
-        pageId: row.id,
-        version: row.version,
-        through: after,
-        revision,
-        readAt: read.at,
-      }),
+      reviewToken: this.issueReviewToken(row, { through: after, given, revision, readAt: read.at }, read.versionId),
       review: sections.length > 0 ? "sections" : unmappedSessions.length > 0 ? "new_sessions" : "none",
       sections,
       otherSections,
@@ -2580,20 +2739,17 @@ export class KnowledgePageService {
       sections.length > Math.max(1, page.sections.length / 2) ||
       sectionChars > REVIEW_SECTION_CONTENT_BUDGET ||
       JSON.stringify(result).length >=
-        JSON.stringify(pageContext(row, page, "review", this.reviewSessions(sources, seen), read.at)).length;
+        JSON.stringify(this.sessionContext(row, page, "review", this.reviewSessions(sources, seen), read)).length;
     if (!useFullRead) {
       const window = stubbed ? undefined : this.shownWindow(row.project_id, shownNewRows);
       if (!window) return result;
       return {
         ...result,
-        reviewToken: encodeReviewToken({
-          pageId: row.id,
-          version: row.version,
-          through: after,
-          revision,
-          readAt: read.at,
-          window,
-        }),
+        reviewToken: this.issueReviewToken(
+          row,
+          { through: after, given, revision, readAt: read.at, window },
+          read.versionId,
+        ),
       };
     }
     return { fallback: "use_full_read" };
