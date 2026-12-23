@@ -13,7 +13,6 @@ import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/im
 type RequestTable = "metadata_backfill_requests" | "agent_review_requests" | "outstanding_cleanup_requests";
 const REVIEW = "agent_review_requests";
 const TAKEN_HERE = "唯一識別值已被另一筆資料使用。";
-const TAKEN_IN_FILE = "匯入檔內有重複的唯一識別值。";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -88,7 +87,8 @@ describe("the open request of a scope", () => {
     put(a, table, "again", "pending", 9);
     const bundle = file();
     bundle.tables[table][0]!.requested_at = at(9);
-    expect(refusals(b.store.importProjectData(input(bundle)), table)).toEqual([TAKEN_HERE]);
+    // A closed request is above every open copy of it, so the file's copy is not a write that could be refused.
+    expect(refusals(b.store.importProjectData(input(bundle)), table)).toEqual([]);
     expect(b.db.prepare(`SELECT status FROM ${table} WHERE id = 'again'`).get()).toEqual({ status: "cancelled" });
   });
 
@@ -110,14 +110,17 @@ describe("the open request of a scope", () => {
     expect(b.db.prepare(`SELECT id FROM ${REVIEW} WHERE status = 'pending'`).all()).toEqual([{ id: "new" }]);
   });
 
-  it("a stored request reopens before a new one of the same file", () => {
+  it("a request closed here stays closed beside a new open one of the same file", () => {
     const { a, b, file, input } = pair();
     put(b, REVIEW, "stored", "cancelled", 1, true);
     put(a, REVIEW, "stored", "pending", 9);
     const bundle = file();
     bundle.tables[REVIEW].unshift(second(bundle));
-    expect(refusals(b.store.importProjectData(input(bundle)), REVIEW)).toEqual([TAKEN_IN_FILE]);
-    expect(b.db.prepare(`SELECT id FROM ${REVIEW}`).all()).toEqual([{ id: "stored" }]);
+    expect(refusals(b.store.importProjectData(input(bundle)), REVIEW)).toEqual([]);
+    expect(b.db.prepare(`SELECT id, status FROM ${REVIEW} ORDER BY id`).all()).toEqual([
+      { id: "new", status: "pending" },
+      { id: "stored", status: "cancelled" },
+    ]);
   });
 
   it("a held scope is named as taken here though the file updated its holder", () => {

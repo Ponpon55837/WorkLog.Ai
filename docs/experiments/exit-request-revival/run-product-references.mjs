@@ -2,7 +2,7 @@
 // The rows that cite a request, on the real store and through each import entry: what arrives while the request stays
 // behind, what is set once it is closed, and what makes an open request a completed one. The rules are references.mjs.
 import { ENTRIES } from "../exit-open-requests/sequences.mjs";
-import { allJudged, completedBy, PROOFS, REFERENCES, withoutOpen } from "./references.mjs";
+import { allJudged, before as earlier, completedBy, PROOFS, REFERENCES, withoutOpen } from "./references.mjs";
 import { at, Report } from "./report.mjs";
 import { TABLES } from "./tables.mjs";
 import { holdsPlace, same } from "./truth.mjs";
@@ -409,7 +409,7 @@ const CASES = {
       const arrived = c.b.row(id);
       return {
         "it arrives completed, at the time of its last item": [
-          arrived?.status === "completed" && arrived.completedAt === at,
+          arrived?.status === "completed" && arrived.completedAt === earlier(at),
           arrived,
         ],
         "without a conflict": none(there.conflicts),
@@ -457,8 +457,8 @@ const CASES = {
       const items = itemsOf(c, c.a, id);
       const next = c.a.machine.store.getAgentReviewContext({ requestId: id });
       return {
-        "it is open and the formula says completed": [holdsPlace(c.table, c.a.row(id)) && allJudged(items), items],
-        "nothing is left to judge": [!next.items.some((item) => item.state === "open"), next.items],
+        "the deletion completes it, as the formula says": [c.a.row(id).status === "completed" && allJudged(items), items],
+        "nothing is left to judge": [next.outcome === "request_not_open" && next.request.openCount === 0, next],
       };
     },
   },

@@ -15,7 +15,7 @@ import {
   rowsIn,
   setClock,
 } from "../exit-open-requests/world.mjs";
-import { allJudged, completedBy, completionSql, PROOFS } from "./references.mjs";
+import { allJudged, before, completedBy, completionSql, PROOFS } from "./references.mjs";
 import { at, Report } from "./report.mjs";
 import { TABLES } from "./tables.mjs";
 import { canRetry, doubledScopes, holdsPlace, misconsolidated, same } from "./truth.mjs";
@@ -44,7 +44,7 @@ const OLD = {
 
 /** The candidates of "answered", a minute apart. */
 const ANSWERS = ["2030-01-01T07:50:00.000Z", "2030-01-01T07:51:00.000Z"];
-const ANSWERED = { status: "completed", completedAt: ANSWERS[1], reason: null };
+const ANSWERED = { status: "completed", completedAt: before(ANSWERS[1]), reason: null };
 
 /** Per table, each entry that takes a request id, in the order an Agent may call them, with the outcome it must have. */
 const ENTRIES = {
@@ -262,14 +262,14 @@ function sameAsTheFormula(name) {
       const row = { id, status, completed_at: closed ? "t0" : null, failure_reason: status, candidate_count: 0 };
       const children = Array.from({ length: below(4) }, () => {
         const left = judged !== undefined && below(4) === 0;
-        return { at: left ? null : `t${1 + below(5)}`, outcome: left ? null : "applied" };
+        return { at: left ? null : `2030-01-01T00:00:0${1 + below(5)}.000Z`, outcome: left ? null : "applied" };
       });
       db.prepare(`INSERT INTO ${table} VALUES (?, ?, ?, ?, ?)`).run(...Object.values(row));
       for (const { at: when, outcome } of children) {
         db.prepare(`INSERT INTO ${child} VALUES (?, ?, ?)`).run(id, when, outcome);
       }
       const proves = judged === undefined || allJudged(children);
-      wanted.push(completedBy(row, proves ? children.map((entry) => entry.at) : [], { counts }));
+      wanted.push(completedBy(row, proves ? children.map((entry) => entry.at) : [], { counts, answered: judged }));
     }
     db.exec(sql);
     const rows = db.prepare(`SELECT * FROM ${table} ORDER BY id`).all();
@@ -346,7 +346,7 @@ function reviews() {
     const closed = of(true).done;
     report.check(
       `${name}: every item judged, it is completed at the time of the last`,
-      closed.status === "completed" && now(true).status === "completed" && now(true).completedAt === closed.completedAt,
+      closed.status === "completed" && now(true).status === "completed" && now(true).completedAt === before(closed.completedAt),
       now(true),
     );
     report.check(

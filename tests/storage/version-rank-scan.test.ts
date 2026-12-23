@@ -101,8 +101,9 @@ const LEDGER: Record<string, Classification[]> = {
   "project-data-decision-sets.ts attention_preferences source_id": [IMPORT],
   "project-data-decision-sets.ts session_decisions position": times(3, IMPORT),
   "project-data-transfer.ts knowledge_pages version": [IMPORT],
-  "project-data-transfer.ts report_synthesis_requests status": [IMPORT],
   "project-data-transfer.ts ${table} $": [IMPORT],
+  "request-merge.ts ${table} status": [IMPORT],
+  "request-merge.ts ${table} candidate_count": [IMPORT],
   "report-synthesis-request-repository.ts report_synthesis_requests status": [STALE],
   "report-synthesis-service.ts report_synthesis_requests status": [
     advances("cancel report"),

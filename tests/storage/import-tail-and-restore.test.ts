@@ -322,6 +322,7 @@ describe("completing a report request by an imported summary", () => {
     load(b, a, path);
     tick();
     b.store.cancelReportSynthesisRequest(request.request.id);
+    const cancelledAt = new Date().toISOString();
     const context = a.store.getReportSynthesisContext({ requestId: request.request.id });
     if (context.outcome !== "report_context") throw new Error(context.outcome);
     tick();
@@ -342,14 +343,23 @@ describe("completing a report request by an imported summary", () => {
     const remap = [{ from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(b.root) }];
     b.store.importProjectData(importInputThrough(path, fileOf(a), { remap }));
 
-    expect(
-      b.db
-        .prepare(
-          `SELECT r.status, r.completed_at = s.created_at AS dated FROM report_synthesis_requests r
-           JOIN report_summaries s ON s.request_id = r.id`,
-        )
-        .get(),
-    ).toEqual({ status: "completed", dated: 1 });
+    // The default strategy changes no row, so the completion is the one the summary proves: 1 ms before it, so that it
+    // ranks before every real completion, and not the time of the cancellation.
+    const completed = b.db
+      .prepare(
+        `SELECT r.status, r.completed_at AS at, s.created_at AS written FROM report_synthesis_requests r
+         JOIN report_summaries s ON s.request_id = r.id`,
+      )
+      .get() as { status: string; at: string; written: string };
+    expect(completed.status).toBe("completed");
+    expect(completed.at).toBe(new Date(Date.parse(completed.written) - 1).toISOString());
+    expect(completed.at).not.toBe(cancelledAt);
+
+    // `newer-wins` takes the file's row, which carries the real completion.
+    b.store.importProjectData(importInputThrough(path, fileOf(a), { remap, strategy: "newer-wins" }));
+    expect(b.db.prepare("SELECT completed_at AS at FROM report_synthesis_requests").get()).toEqual({
+      at: completed.written,
+    });
   });
 });
 

@@ -104,9 +104,10 @@ function seedChildren(a: Machine, projectId: string, sessionId: string, keptId: 
     requested.page.id,
   );
   db.prepare(
-    `INSERT INTO knowledge_candidate_requests (id, project_id, status, requested_at, source_session_ids_json, candidate_count)
-     VALUES ('cand-request', ?, 'pending', ?, ?, 1)`,
-  ).run(projectId, AT, JSON.stringify([sessionId]));
+    `INSERT INTO knowledge_candidate_requests (id, project_id, status, requested_at, completed_at, source_session_ids_json,
+       candidate_count)
+     VALUES ('cand-request', ?, 'completed', ?, ?, ?, 1)`,
+  ).run(projectId, AT, AT, JSON.stringify([sessionId]));
   db.prepare(
     `INSERT INTO knowledge_candidates (id, request_id, project_id, session_id, kind, title, body, rationale, status, created_at)
      VALUES ('cand-1', 'cand-request', ?, ?, 'gotcha', 'Candidate', 'Candidate body', 'Because.', 'proposed', ?)`,

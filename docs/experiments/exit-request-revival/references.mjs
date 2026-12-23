@@ -2,7 +2,8 @@
 //
 //   completed(r)    = status is completed, or some row has request_id = r (a candidate, a summary),
 //                     or r is a review with items and every one of them is judged
-//   completed_at    = max(time of those rows)            candidate_count = how many there are
+//   completed_at    = max(time of those rows) - 1 ms     candidate_count = how many there are
+//                     (before every real completion, which is never earlier than its rows); a cancelled review stays
 //   available(x)    = x is on this machine, or this import writes it
 //   sameVerdict(l, r) = same status, time, reviewer and Knowledge
 //   ref'            = available(row.ref) ? row.ref : sameVerdict(local, row) ? local.ref : NULL
@@ -48,10 +49,13 @@ export const PROOFS = {
   agent_review: { child: "agent_review_request_items", at: "decided_at", answered: "outcome" },
 };
 
+/** One millisecond before `time`: what an inferred completion is dated. */
+export const before = (time) => new Date(Date.parse(time) - 1).toISOString();
+
 /** The request as it is once its children speak for it; `row` itself when there is nothing to add. `times`: of the rows that prove it. */
-export function completedBy(row, times, { counts } = {}) {
-  if (row.status === "completed" || times.length === 0) return row;
-  const done = { status: "completed", completed_at: times.toSorted().at(-1), failure_reason: null };
+export function completedBy(row, times, { counts, answered } = {}) {
+  if (row.status === "completed" || times.length === 0 || (answered && row.status === "cancelled")) return row;
+  const done = { status: "completed", completed_at: before(times.toSorted().at(-1)), failure_reason: null };
   return { ...row, ...done, ...(counts && { [counts]: times.length }) };
 }
 
@@ -60,8 +64,8 @@ export const completionSql = (table, { child, at, counts, answered }) => {
   const of = `FROM ${child} x WHERE x.request_id = ${table}.id`;
   return `
   UPDATE ${table} SET status = 'completed', failure_reason = NULL,
-    completed_at = (SELECT MAX(x.${at}) ${of})${counts ? `, ${counts} = (SELECT COUNT(*) ${of})` : ""}
-  WHERE status <> 'completed' AND EXISTS (SELECT 1 ${of})${answered ? ` AND NOT EXISTS (SELECT 1 ${of} AND x.${answered} IS NULL)` : ""}`;
+    completed_at = (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(x.${at}), '-0.001 seconds') ${of})${counts ? `, ${counts} = (SELECT COUNT(*) ${of})` : ""}
+  WHERE status <> 'completed'${answered ? " AND status <> 'cancelled'" : ""} AND EXISTS (SELECT 1 ${of})${answered ? ` AND NOT EXISTS (SELECT 1 ${of} AND x.${answered} IS NULL)` : ""}`;
 };
 
 /**
