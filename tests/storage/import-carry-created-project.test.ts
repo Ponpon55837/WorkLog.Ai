@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, type ImportPath, importThrough } from "../helpers/import-paths.js";
+import { insertShared } from "../helpers/shared-request.js";
 
 /*
  * #659 red team p1b M-m1. The import carries a hash over the file's time spellings only when the state it reads with
@@ -108,6 +109,14 @@ function file(offset: boolean, sibling = false): { bundle: ProjectDataExport; re
   return { bundle, requestId: review.request.id };
 }
 
+/** The file's open review, held here as by an earlier import: an import does not carry open requests. */
+function shareReview(target: WorkIntelligenceStore, bundle: ProjectDataExport, projectId: string): void {
+  const db = (target as unknown as { db: DatabaseSync }).db;
+  for (const table of ["agent_review_requests", "agent_review_request_items"] as const) {
+    insertShared(db, table, bundle.tables[table], { project_id: projectId });
+  }
+}
+
 function reviewStates(store: WorkIntelligenceStore, requestId: string): string[] | string | undefined {
   const context = store.getAgentReviewContext({ requestId }) as {
     items?: Array<{ itemKind: string; state: string }>;
@@ -131,8 +140,10 @@ describe("the import carries a hash only for a project it creates from one proje
       const project = target.addProject("Synthetic", ROOT);
       target.updateProject(project.id, { status: "tracked" });
       laterWork(target, ROOT);
+      imported(path, target, f.bundle);
+      shareReview(target, f.bundle, project.id);
       // Spelled Z or +08:00, the same instants answer the same.
-      expect(reviewStates(imported(path, target, f.bundle), f.requestId)).toEqual(["knowledge: stale"]);
+      expect(reviewStates(target, f.requestId)).toEqual(["knowledge: stale"]);
     },
   );
 
@@ -141,6 +152,7 @@ describe("the import carries a hash only for a project it creates from one proje
     const { store: target } = open();
     imported(path, target, f.bundle);
     expect(target.listProjects()).toHaveLength(1);
+    shareReview(target, f.bundle, target.listProjects()[0]!.id);
     expect(reviewStates(target, f.requestId)).toEqual(["knowledge: stale"]);
   });
 });

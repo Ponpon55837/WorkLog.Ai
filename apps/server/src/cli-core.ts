@@ -332,6 +332,15 @@ function printImportPreview(
     `將以匯入資料更新 ${totalCounts(preview.updates)} 筆、保留本機較新 ${totalCounts(preview.keptLocal)} 筆、知識頁版本重新編號 ${totalCounts(preview.renumbered)} 筆。`,
   );
   logReplacedLocal(preview.replacedLocal, log);
+  const openRequests =
+    (preview.openRequestsNotCarried?.metadata_backfill_requests ?? 0) +
+    (preview.openRequestsNotCarried?.agent_review_requests ?? 0) +
+    (preview.openRequestsNotCarried?.outstanding_cleanup_requests ?? 0) +
+    (preview.openRequestsNotCarried?.knowledge_candidate_requests ?? 0) +
+    (preview.openRequestsNotCarried?.report_synthesis_requests ?? 0);
+  if (openRequests > 0) {
+    log(`進行中的請求：${openRequests} 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。`);
+  }
   if (preview.conventionsWithdrawn) {
     log(
       `專案慣例：${preview.conventionsWithdrawn} 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。`,

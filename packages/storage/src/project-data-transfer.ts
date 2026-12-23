@@ -94,6 +94,7 @@ import { VERSION_TIME_FIELDS, versionRank } from "./version-rank.js";
 import {
   applyRequestEffects,
   completeFileRequests,
+  dropOpenRequests,
   isRequestTable,
   mergeOutcome,
   planRequestEffects,
@@ -245,7 +246,9 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   knowledge_pages: ["update_requested_at", "sourced_through", "covered_through_completed_at"],
   sessions: ["completed_at"],
   knowledge_page_versions: ["created_at"],
-  session_decisions: ["retired_at"],
+  // `reviewed_by` and the two verdict times say whether two copies hold one verdict, and so keep its citation.
+  session_decisions: ["retired_at", "reviewed_at", "reviewed_by"],
+  knowledge_candidates: ["decided_at", "reviewed_by"],
   outstanding_items: ["retired_at"],
   knowledge_feedback: ["reversed_at"],
   session_links: ["removed_at", "changed_at"],
@@ -344,13 +347,6 @@ function requestReferences(db: DatabaseSync): Map<ProjectDataTable, RequestRefer
   }
   return references;
 }
-
-/** The statuses that keep a request open; a scope (a project, or none) holds one open request of each table. */
-const OPEN_REQUEST_STATUSES: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  outstanding_cleanup_requests: ["pending", "awaiting_review"],
-  agent_review_requests: ["pending", "processing", "failed"],
-  metadata_backfill_requests: ["pending", "processing"],
-};
 
 function firstIssueMessage(issues: Parameters<typeof validationIssueMessage>[0][]): string {
   return validationIssueMessage(issues[0]) ?? "欄位驗證失敗。";
@@ -553,6 +549,7 @@ interface TransferPlan {
   conventionsWithdrawn: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
+  openRequestsNotCarried: ProjectDataCounts;
   /** The file's spelling of each time the plan respelled, by table and row id, to carry the hashes over it. */
   respelledTimes: RespelledTimes;
   pages: PagePlan;
@@ -1093,61 +1090,6 @@ function existingUniqueRow(
     }
   }
   return undefined;
-}
-
-function openScope(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
-  return row && OPEN_REQUEST_STATUSES[table]?.includes(String(row.status)) ? String(row.project_id ?? "") : undefined;
-}
-
-/** The open requests of each scope as the plan leaves them: the stored ones, then every planned write applied. */
-class OpenRequests {
-  /** Per table and scope, the ids that hold it and whether the file put them there. */
-  private readonly held = new Map<string, Map<string, boolean>>();
-
-  constructor(db: DatabaseSync) {
-    for (const [table, statuses] of Object.entries(OPEN_REQUEST_STATUSES) as Array<[ProjectDataTable, string[]]>) {
-      // Literal statuses, as the partial unique indexes spell them: a bound list could not use those indexes.
-      const open = db
-        .prepare(`SELECT id, project_id, status FROM ${table} WHERE status IN ('${statuses.join("', '")}')`)
-        .all() as ProjectDataRow[];
-      for (const row of open) this.take(table, row, false);
-    }
-  }
-
-  /** Why the write cannot open its request: another one holds the scope. One already open there keeps its place. */
-  conflict(table: ProjectDataTable, current: ProjectDataRow | undefined, row: ProjectDataRow): string | undefined {
-    const scope = openScope(table, row);
-    if (scope === undefined || scope === openScope(table, current)) return undefined;
-    const holders = [...(this.held.get(`${table} ${scope}`)?.values() ?? [])];
-    if (holders.length === 0) return undefined;
-    return holders.every((fromFile) => fromFile) ? DUPLICATE_IN_FILE_REASON : UNIQUE_TAKEN_REASON;
-  }
-
-  write(table: ProjectDataTable, current: ProjectDataRow | undefined, row: ProjectDataRow): void {
-    const before = openScope(table, current);
-    if (before !== undefined && before === openScope(table, row)) return;
-    if (before !== undefined) this.held.get(`${table} ${before}`)?.delete(String(row.id));
-    this.take(table, row, true);
-  }
-
-  private take(table: ProjectDataTable, row: ProjectDataRow, fromFile: boolean): void {
-    const scope = openScope(table, row);
-    if (scope === undefined) return;
-    const key = `${table} ${scope}`;
-    const holders = this.held.get(key) ?? new Map<string, boolean>();
-    this.held.set(key, holders.set(String(row.id), fromFile));
-  }
-}
-
-/** Rows that leave a scope come before those that take one, and stored requests before new ones, in the write order too. */
-function orderOpenRequests(
-  table: ProjectDataTable,
-  rows: ProjectDataRow[],
-  stored: ReadonlyMap<string, ProjectDataRow>,
-): ProjectDataRow[] {
-  if (!OPEN_REQUEST_STATUSES[table]) return rows;
-  const place = (row: ProjectDataRow) => (openScope(table, row) === undefined ? 0 : stored.has(String(row.id)) ? 1 : 2);
-  return [0, 1, 2].flatMap((turn) => rows.filter((row) => place(row) === turn));
 }
 
 function countPlan(plan: TransferPlan): Record<PlannedRow["disposition"], ProjectDataCounts> {
@@ -2273,7 +2215,6 @@ function planExistingRow(
   strategy: ProjectDataImportStrategy,
   addPlan: AddPlan,
   onConventionWithdrawn: (id: string, projectId: string) => void,
-  openRequests: OpenRequests,
   releasedIds: ReadonlySet<string> = NO_IDS,
   followsSession = false,
   importedPageVersions: ReadonlyMap<string, readonly ProjectDataRow[]> = new Map(),
@@ -2347,11 +2288,8 @@ function planExistingRow(
       addPlan(table, row, "conflict", "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。", "dependency");
       return;
     }
-    const taken = existingUniqueRow(db, table, row, String(row.id), releasedIds)
-      ? UNIQUE_TAKEN_REASON
-      : openRequests.conflict(table, current, row);
-    if (taken) {
-      addPlan(table, row, "conflict", taken, "unique");
+    if (existingUniqueRow(db, table, row, String(row.id), releasedIds)) {
+      addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
       return;
     }
     for (const field of keptLocalFields(table)) {
@@ -2499,6 +2437,8 @@ function makePlan(
   );
   normalizeLegacyCleanupRows(selectedBundle.tables);
   completeFileRequests(selectedBundle.tables);
+  // Before anything read from this database, so the count is the same for every machine that reads the file.
+  const openRequestsNotCarried = dropOpenRequests(db, TABLE_ORDER, selectedBundle.tables);
   selectedBundle.tables.knowledge_pages = normalizePagePositions(selectedBundle.tables.knowledge_pages);
   // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
   // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
@@ -2550,7 +2490,6 @@ function makePlan(
       ),
     ]),
   ) as Record<ProjectDataTable, Map<string, ProjectDataRow>>;
-  const openRequests = new OpenRequests(db);
   const references = requestReferences(db);
   // The citations this plan writes differently from the file, for the digest.
   const chosenCitations: Array<[ProjectDataTable, string, string | null]> = [];
@@ -2590,9 +2529,6 @@ function makePlan(
         conflictGroups.set(groupKey, { category, table, reason: message, count: 1, sampleIds: [id] });
       }
     } else {
-      if (disposition === "add" || disposition === "update") {
-        openRequests.write(table, existingRowsById[table].get(String(row.id)), row);
-      }
       for (const key of plannedUniqueKeysForRow(table, row)) {
         plannedUniqueKeys[table].add(key);
       }
@@ -2950,9 +2886,7 @@ function makePlan(
       ];
     }
     const sourceRows =
-      table === "knowledge"
-        ? orderKnowledgeRows(selectedBundle.tables.knowledge)
-        : orderOpenRequests(table, selectedBundle.tables[table], existingRowsById[table]);
+      table === "knowledge" ? orderKnowledgeRows(selectedBundle.tables.knowledge) : selectedBundle.tables[table];
     for (const sourceRow of sourceRows) {
       const placement = table === "outstanding_items" ? itemSets.place.get(String(sourceRow.id)) : undefined;
       const theirLeft = placement ? itemSets.leftInFile.get(String(sourceRow.id)) : undefined;
@@ -3076,7 +3010,6 @@ function makePlan(
             const taken = conventionCounts.get(projectId) ?? 0;
             if (taken > 0) conventionCounts.set(projectId, taken - 1);
           },
-          openRequests,
           decisionSets.releasedLocalIds,
           (table === "session_decisions" && decisionSets.followUpdateIds.has(id)) || linkTie === "update",
           importedPageVersions,
@@ -3095,11 +3028,8 @@ function makePlan(
         }
         continue;
       }
-      const taken = plannedUniqueKeysForRow(table, row).some((key) => plannedUniqueKeys[table].has(key))
-        ? DUPLICATE_IN_FILE_REASON
-        : openRequests.conflict(table, undefined, row);
-      if (taken) {
-        addPlan(table, row, "conflict", taken, "unique");
+      if (plannedUniqueKeysForRow(table, row).some((key) => plannedUniqueKeys[table].has(key))) {
+        addPlan(table, row, "conflict", DUPLICATE_IN_FILE_REASON, "unique");
         continue;
       }
       existingIds[table].add(id);
@@ -3261,6 +3191,7 @@ function makePlan(
     knowledgeSessionCleared: rows.knowledge.filter(({ row, disposition }) =>
       takesCitation(citationsEmptied.get(String(row.id)), disposition, existingRowsById.knowledge.get(String(row.id))),
     ).length,
+    openRequestsNotCarried,
     respelledTimes: validated.respelledTimes,
     pages,
   };
@@ -3407,6 +3338,9 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     ...(plan.conventionsWithdrawn > 0 ? { conventionsWithdrawn: plan.conventionsWithdrawn } : {}),
     ...(plan.instantsRewritten > 0 ? { instantsRewritten: plan.instantsRewritten } : {}),
     ...(plan.knowledgeSessionCleared > 0 ? { knowledgeSessionCleared: plan.knowledgeSessionCleared } : {}),
+    ...(Object.keys(plan.openRequestsNotCarried).length > 0
+      ? { openRequestsNotCarried: plan.openRequestsNotCarried }
+      : {}),
   };
 }
 

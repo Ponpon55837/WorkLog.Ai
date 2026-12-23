@@ -7,6 +7,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { projectDataExportSchema } from "../../packages/schema/src/index.js";
 import { AGENT_ANSWER_CHARACTERS } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
+import { insertShared } from "../helpers/shared-request.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { pageReadToken, RELEASE_FILES, sectionFile, seedSectionedPage } from "../helpers/knowledge-page-fixture.js";
@@ -1553,6 +1554,10 @@ describe("synthetic MCP response-size baseline", () => {
     imported.updateProject(project.id, { status: "tracked" });
 
     const importedDb = (imported as unknown as { db: DatabaseSync }).db;
+    // The request is open, so the import leaves it; hold it here with the identity the file gives its rows.
+    for (const table of ["outstanding_cleanup_requests", "outstanding_cleanup_request_items"] as const) {
+      insertShared(importedDb, table, bundle.tables[table]);
+    }
     expect(
       importedDb
         .prepare(

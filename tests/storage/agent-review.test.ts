@@ -553,6 +553,22 @@ describe("Agent review context", () => {
     });
   });
 
+  it("drops the timeout reason of a request the user then cancels", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-02T09:00:00.000Z"));
+    const fixture = setup();
+    finalize(fixture, "a", ["Alpha decision"]);
+    const request = openReview(fixture);
+    fixture.store.getAgentReviewContext({ requestId: request.id });
+    vi.setSystemTime(new Date("2026-10-02T09:31:00.000Z"));
+    listedRequests(fixture, { projectId: fixture.projectId });
+
+    fixture.store.cancelAgentReviewRequest(request.id);
+    const [cancelled] = listedRequests(fixture, { projectId: fixture.projectId });
+    expect(cancelled).toMatchObject({ status: "cancelled" });
+    expect(cancelled).not.toHaveProperty("failureReason");
+  });
+
   it("reports unknown and closed requests", () => {
     const fixture = setup();
     finalize(fixture, "a", ["Alpha decision"]);
@@ -1137,7 +1153,11 @@ describe("Agent review data lifecycle", () => {
     const source = setup();
     const { decisionIds } = finalize(source, "a", ["Alpha decision", "Beta decision"]);
     const request = openReview(source);
-    submitted(source, request.id, [decisionVerdict(decisionIds[0]!, "confirm")]);
+    // Both decisions judged, so the request is finished: an open one is not carried.
+    submitted(source, request.id, [
+      decisionVerdict(decisionIds[0]!, "confirm"),
+      decisionVerdict(decisionIds[1]!, "confirm"),
+    ]);
     const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     expect(bundle.tables.agent_review_requests).toHaveLength(1);
     expect(bundle.tables.agent_review_submissions).toHaveLength(1);

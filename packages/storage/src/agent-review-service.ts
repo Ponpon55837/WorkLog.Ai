@@ -670,7 +670,9 @@ export class AgentReviewService {
       const duplicate = current.status === "cancelled";
       if (!duplicate) {
         this.db
-          .prepare("UPDATE agent_review_requests SET status = 'cancelled', completed_at = ? WHERE id = ?")
+          .prepare(
+            "UPDATE agent_review_requests SET status = 'cancelled', completed_at = ?, failure_reason = NULL WHERE id = ?",
+          )
           .run(nowIso(), requestId);
       }
       return { outcome: "agent_review_request_cancelled", request: this.request(requestId)!, duplicate };

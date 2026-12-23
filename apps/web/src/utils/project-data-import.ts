@@ -16,6 +16,19 @@ export const importCountKinds: readonly ImportCountKind[] = [
   "conflicts",
 ];
 
+const REQUEST_TABLES: readonly ProjectDataTable[] = [
+  "metadata_backfill_requests",
+  "agent_review_requests",
+  "outstanding_cleanup_requests",
+  "knowledge_candidate_requests",
+  "report_synthesis_requests",
+];
+
+/** How many requests of the file are still open where it was written, so the import leaves them there. */
+export function openRequestCount(preview: ProjectDataImportPreview): number {
+  return REQUEST_TABLES.reduce((total, table) => total + (preview.openRequestsNotCarried?.[table] ?? 0), 0);
+}
+
 export function totalCount(counts: ProjectDataCounts): number {
   return Object.values(counts).reduce((total, count) => total + (count ?? 0), 0);
 }

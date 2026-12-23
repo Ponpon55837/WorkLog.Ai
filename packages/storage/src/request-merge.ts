@@ -1,17 +1,18 @@
 /**
- * The one definition of how two copies of a request merge and of what its own child rows prove about it. An import uses
- * it to compare copies and to complete a request, and nothing else defines a level.
+ * The one definition of how two copies of a request merge, of what its own child rows prove about it and of which
+ * requests of a file an import never carries. Nothing else defines a level.
  *
  *   level(r) = 0 (some local call moves the row on under its id) < {failed, cancelled} < completed
  *   key(r)   = (level, rank, the row's text without the derived columns)        rank = completed_at for a completed
  *              row, else max(requested_at, started_at, completed_at)
  *   merge    = the larger key: a max over a total order, so commutative, associative and idempotent
  *
- * A review or candidate request that failed is started again under its own id, so it is of level 0. The rank of a
+ * An import carries no request of level 0 and nothing that would be deleted with one: that work goes on where it was
+ * started. A review or candidate request that failed is started again under its own id, so it is of level 0. The rank of a
  * completed request is its completion alone: a later read cannot make a completion newer.
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
+import type { ProjectDataCounts, ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
 import { projectDataColumnValue, projectDataExportTableColumns } from "@work-intelligence/schema";
 import { versionRank } from "./version-rank.js";
 
@@ -57,19 +58,52 @@ function requestKey(table: RequestTable, row: ProjectDataRow): [number, number, 
 }
 
 /**
- * What the merge makes of a row already here (`local`) and a different copy of it (`theirs`), both as they are stored:
- * undefined while both are of level 0, which the import does not merge here.
+ * What the merge makes of a row already here (`local`) and a different copy of it (`theirs`), both as they are stored;
+ * `theirs` is never of level 0, since an import carries no open request.
  */
-export function mergeOutcome(
-  table: RequestTable,
-  local: ProjectDataRow,
-  theirs: ProjectDataRow,
-): "keep" | "newer" | undefined {
+export function mergeOutcome(table: RequestTable, local: ProjectDataRow, theirs: ProjectDataRow): "keep" | "newer" {
   const left = requestKey(table, local);
   const right = requestKey(table, theirs);
-  if (left[0] === 0 && right[0] === 0) return undefined;
   const at = left.findIndex((part, index) => part !== right[index]);
   return at >= 0 && right[at]! > left[at]! ? "newer" : "keep";
+}
+
+/**
+ * Takes out of a file's rows each request of level 0 and every row declared to be deleted with one (`ON DELETE
+ * CASCADE`, read from the schema, through any number of parents). -> how many rows of each table: a function of the
+ * file alone. `order` lists parents before their children, so one pass over the rows is enough.
+ */
+export function dropOpenRequests(
+  db: DatabaseSync,
+  order: readonly ProjectDataTable[],
+  tables: Record<ProjectDataTable, ProjectDataRow[]>,
+): ProjectDataCounts {
+  const dropped = new Map<string, Set<string>>();
+  const counts: ProjectDataCounts = {};
+  for (const table of order) {
+    const request = isRequestTable(table);
+    const parents = request
+      ? []
+      : (db.prepare(`PRAGMA foreign_key_list(${table})`).all() as Array<Record<string, string>>).filter(
+          (key) => key.on_delete === "CASCADE" && key.to === "id" && dropped.has(key.table!),
+        );
+    if (!request && parents.length === 0) continue;
+    const goes = (row: ProjectDataRow) =>
+      request
+        ? requestLevel(table, row) === 0
+        : parents.some((key) => dropped.get(key.table!)!.has(String(row[key.from!])));
+    const ids = new Set<string>();
+    const kept = tables[table].filter((row) => {
+      if (!goes(row)) return true;
+      ids.add(String(row.id));
+      return false;
+    });
+    if (ids.size === 0) continue;
+    counts[table] = tables[table].length - kept.length;
+    dropped.set(table, ids);
+    tables[table] = kept;
+  }
+  return counts;
 }
 
 /** A child row that says something about its request: a candidate, a summary, or an item and its conclusion time. */

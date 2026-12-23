@@ -8,6 +8,7 @@ import type { ProjectDataExport, ProjectDataImportStrategy } from "../../package
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { shareRequests } from "../helpers/shared-request.js";
 
 const undo: Array<() => void> = [];
 let keys = 0;
@@ -51,7 +52,7 @@ function bring(to: Machine, from: Machine, path: ImportPath, bundle: ProjectData
 }
 type Strategy = ProjectDataImportStrategy;
 
-function record(m: Machine, decisions: string[] = []): string {
+function record(m: Machine, decisions: string[] = [], nextStep?: string): string {
   tick();
   const result = m.store.finalizeSession({
     projectRoot: m.root,
@@ -65,7 +66,7 @@ function record(m: Machine, decisions: string[] = []): string {
       scope: [],
       verification: [],
       decisions: decisions.map((text) => ({ text, origin: "agent_autonomous" as const })),
-      nextSteps: [],
+      nextSteps: nextStep ? [nextStep] : [],
     },
   });
   if (result.outcome !== "finalized") throw new Error(result.outcome);
@@ -130,6 +131,7 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     a.store.submitAgentReviewVerdicts({
       requestId: asked.request.id,
       idempotencyKey: "merge-verdict",
+      complete: true,
       verdicts: [{ itemKind: "decision", itemId: item.id, verdict: "confirm", reason: "Fictional." }],
     });
 
@@ -142,6 +144,10 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     const cited = "SELECT review_status, review_request_id FROM session_decisions WHERE review_status <> 'pending'";
     expect(rows(b, cited)).toEqual([{ review_status: "confirmed", review_request_id: null }]);
 
+    // The way back: a copy of the same verdict without the citation does not take it from the row that has it.
+    bring(a, b, path, file(b), "newer-wins");
+    expect(rows(a, cited)).toEqual([{ review_status: "confirmed", review_request_id: asked.request.id }]);
+
     // `merge` changes no row, and still fills the citation the row lacks.
     expect(bring(b, a, path, file(a), "merge").updates.session_decisions).toBe(1);
     expect(rows(b, cited)).toEqual([{ review_status: "confirmed", review_request_id: asked.request.id }]);
@@ -151,7 +157,7 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
   it("candidates of both machines are counted once and the same file again writes nothing", () => {
     const { a, b } = pair(path);
     const requestId = candidateRequest(a);
-    bring(b, a, path, file(a), "newer-wins");
+    shareRequests(a.db, b.db, "knowledge_candidate_requests");
     // Five each: as text "5" is above "10", so a count in the key would let the file win every time.
     submitCandidates(a, requestId, 5);
     submitCandidates(b, requestId, 5);
@@ -165,7 +171,7 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
   it("a candidate completes the request open here under either strategy, 1 ms before it was written", () => {
     const { a, b } = pair(path);
     const requestId = candidateRequest(a);
-    bring(b, a, path, file(a), "newer-wins");
+    shareRequests(a.db, b.db, "knowledge_candidate_requests");
     submitCandidates(a, requestId);
 
     bring(b, a, path, file(a), "merge");
@@ -210,7 +216,7 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     tick();
     const asked = a.store.requestAgentReview({ projectRoot: a.root });
     if (asked.outcome !== "agent_review_request") throw new Error(asked.outcome);
-    bring(b, a, path, file(a), "newer-wins");
+    shareRequests(a.db, b.db, "agent_review_requests");
     tick();
     const at = new Date().toISOString();
     b.db.prepare("UPDATE agent_review_requests SET status = ?, completed_at = ?").run(held, at);
@@ -224,5 +230,96 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
 
     bring(b, a, path, bundle, "newer-wins");
     expect(rows(b, REVIEW)).toEqual([{ status: held, completed_at: at }]);
+  });
+});
+
+const TABLES_OF_A_FILE = (bundle: ProjectDataExport) =>
+  Object.entries(bundle.tables).filter(([, list]) => list.length > 0);
+
+/** A machine with an open cleanup (one item judged, one not), an open review and every other request open. */
+function working(path: ImportPath) {
+  const { a, b } = pair(path, ["First choice.", "Second choice."]);
+  for (const text of ["First step.", "Second step."]) record(a, [], text);
+  const evidence = record(a);
+  // A Session without metadata, for the backfill request to ask about.
+  a.store.finalizeSession({ projectRoot: a.root, idempotencyKey: "bare", title: "Fictional", summary: "Fictional." });
+  tick();
+  const cleanup = a.store.createOutstandingCleanupRequest({ projectId: a.projectId, idempotencyKey: "open-cleanup" });
+  if (cleanup.outcome !== "outstanding_cleanup_request_created") throw new Error(cleanup.outcome);
+  const context = a.store.getOutstandingCleanupContext({ requestId: cleanup.request.id });
+  if (context.outcome !== "outstanding_cleanup_context") throw new Error(context.outcome);
+  tick();
+  const { id: itemId } = context.items[0]!;
+  const submitted = a.store.submitOutstandingCleanupProposals({
+    requestId: cleanup.request.id,
+    idempotencyKey: "open-cleanup-submit",
+    examinedItemIds: [itemId],
+    proposals: [{ itemId, status: "completed", reason: "Fictional.", evidenceSessionIds: [evidence] }],
+  });
+  if (submitted.outcome !== "outstanding_cleanup_proposals_submitted") throw new Error(JSON.stringify(submitted));
+  tick();
+  const review = a.store.requestAgentReview({ projectRoot: a.root });
+  if (review.outcome !== "agent_review_request") throw new Error(review.outcome);
+  const items = a.store.getAgentReviewContext({ requestId: review.request.id });
+  if (items.outcome !== "agent_review_context") throw new Error(items.outcome);
+  tick();
+  a.store.submitAgentReviewVerdicts({
+    requestId: review.request.id,
+    idempotencyKey: "open-review-verdict",
+    verdicts: [{ itemKind: "decision", itemId: items.items[0]!.id, verdict: "confirm", reason: "Fictional." }],
+  });
+  candidateRequest(a);
+  tick();
+  a.store.createMetadataBackfillRequest({});
+  tick();
+  a.store.createReportSynthesisRequest({ period: "day", date: "2030-01-01", idempotencyKey: "open-report" });
+  return { a, b };
+}
+
+describe.each(IMPORT_PATHS)("open requests in a %s import", (path) => {
+  it("carries none of them nor what goes with one, and gives every row of the file a destination", () => {
+    const { a, b } = working(path);
+    const bundle = file(a);
+    const preview = bring(b, a, path, bundle, "newer-wins");
+    expect(preview.openRequestsNotCarried).toEqual({
+      agent_review_requests: 1,
+      agent_review_submissions: 1,
+      agent_review_request_items: bundle.tables.agent_review_request_items.length,
+      knowledge_candidate_requests: 1,
+      report_synthesis_requests: 1,
+      metadata_backfill_requests: 1,
+      outstanding_cleanup_requests: 1,
+      outstanding_cleanup_submissions: 1,
+      outstanding_cleanup_request_items: bundle.tables.outstanding_cleanup_request_items.length,
+      outstanding_cleanup_proposals: 1,
+      outstanding_cleanup_proposal_evidence: 1,
+      outstanding_item_events: bundle.tables.outstanding_item_events.filter((row) => row.cleanup_request_id).length,
+    });
+    expect(bundle.tables.outstanding_item_events.some((row) => row.cleanup_request_id)).toBe(true);
+    expect(preview.conflictDetails).toEqual([]);
+    const counted = [preview.additions, preview.updates, preview.skipped, preview.keptLocal, preview.conflicts];
+    for (const [table, list] of TABLES_OF_A_FILE(bundle)) {
+      const name = table as keyof typeof preview.additions;
+      const total = [...counted, preview.openRequestsNotCarried!].reduce((sum, counts) => sum + (counts[name] ?? 0), 0);
+      // Items the import creates from a Session's summary are added beside the file's own.
+      expect(total, table).toBeGreaterThanOrEqual(list.length);
+      if (name !== "outstanding_items" && name !== "outstanding_item_events") expect(total, table).toBe(list.length);
+    }
+    expect(
+      rows(b, "SELECT review_status, review_request_id FROM session_decisions WHERE reviewed_by = 'agent'"),
+    ).toEqual([{ review_status: "confirmed", review_request_id: null }]);
+  });
+
+  it("counts them by the file alone: the same for every database that reads it", () => {
+    const { a, b } = working(path);
+    const bundle = file(a);
+    const count = (m: Machine) => {
+      const move = { from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(m.root) };
+      const remap = move.from === move.to ? [] : [move];
+      return m.store.previewProjectDataImport(importInputThrough(path, bundle, { remap })).openRequestsNotCarried;
+    };
+    const empty: Machine = { ...open(), projectId: a.projectId };
+    expect(count(b)).toEqual(count(empty));
+    expect(count(a)).toEqual(count(empty));
   });
 });

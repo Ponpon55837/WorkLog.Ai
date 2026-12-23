@@ -75,7 +75,8 @@ for (const [name, fill] of Object.entries(FILES)) {
       report.check(`${where}: one digest`, preview.planDigest === result.planDigest);
       report.check(
         `${where}: every row of the file has one outcome`,
-        totals(preview).reduce((sum, count) => sum + count, 0) === file.tables[TABLE].length,
+        totals(preview).reduce((sum, count) => sum + count, preview.openRequestsNotCarried?.[TABLE] ?? 0) ===
+          file.tables[TABLE].length,
         applied,
       );
       const carried = [...added, ...updated].filter((id) => openIds.has(id));

@@ -16,6 +16,7 @@ import {
   type ReportReplacement,
 } from "../../packages/storage/src/report-versions.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
+import { insertShared } from "../helpers/shared-request.js";
 
 // Per-row VM steps at two sizes are exact integers only when both sizes read the newest rows alike (useSequentialIds).
 useSequentialIds();
@@ -636,6 +637,9 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     const requestId = createRequest(a, { key: "shared" });
     const b = machine(root);
     merge(b, a);
+    // Held by both machines, as by an earlier import: an import does not carry open requests.
+    const held = a.db.prepare("SELECT * FROM report_synthesis_requests").all() as object[];
+    insertShared(b.db, "report_synthesis_requests", held, { project_id: b.projectId });
     const ra = save(a, requestId, "On A");
     clock(T0 + 1000);
     const rb = save(b, requestId, "On B");

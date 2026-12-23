@@ -8,6 +8,7 @@ import {
 } from "../../packages/storage/src/index.js";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { IMPORT_PATHS, importInputThrough } from "../helpers/import-paths.js";
+import { shareRequests } from "../helpers/shared-request.js";
 import { copyOf17Database, export17, hashOutcomes, TIME_HASH_FACTS } from "../helpers/time-hash-fixture.js";
 
 /*
@@ -34,6 +35,29 @@ function schemaVersion(path: string): number {
 // What 1.7.28 showed for the same file, read by generate.mjs: all four items hidden, nothing stale.
 // Its Knowledge names a file a later Session changed, so its staleness reads its project (B32 round 7, M-2).
 const AS_IN_1_7 = { visibleKinds: [], cleanupStale: [false], reviewStates: ["decision: open", "knowledge: open"] };
+
+/** The open cleanup and review of the 1.7 database, upgraded, copied into the database at `target`. */
+function shareOpenRequests(target: string): void {
+  const source = fixture();
+  new WorkIntelligenceStore(source.databasePath, { backup: source.backup }).close();
+  const from = new DatabaseSync(source.databasePath, { readOnly: true });
+  const to = new DatabaseSync(target);
+  try {
+    for (const table of [
+      "outstanding_cleanup_requests",
+      "outstanding_cleanup_submissions",
+      "outstanding_cleanup_request_items",
+      "agent_review_requests",
+      "agent_review_submissions",
+      "agent_review_request_items",
+    ]) {
+      shareRequests(from, to, table);
+    }
+  } finally {
+    from.close();
+    to.close();
+  }
+}
 
 describe("hashes 1.7.28 stored over offset times (B32 MF-B)", () => {
   it("the fixture holds what the test needs: four hidden items, an open cleanup and an open review, schema 46", () => {
@@ -84,6 +108,9 @@ describe("hashes 1.7.28 stored over offset times (B32 MF-B)", () => {
       expect(imported.outcome).toBe("project_data_imported");
       // The import makes a new project paused; tracking it shows what the user sees.
       for (const { id } of store.listProjects()) store.updateProject(id, { status: "tracked" });
+      // The cleanup and the review are still open, so the import leaves them; hold them here with the hashes 1.7.28
+      // stored, to be compared against the rows the import respelled.
+      shareOpenRequests(join(copy.directory, "imported.sqlite"));
       const outcomes = hashOutcomes(store);
       // An import resets every hide and snooze by design (project-data-transfer.ts, "Portable source identities..."),
       // so the Attention items are visible whatever the hashes say; the cleanup snapshot and the review are not reset.

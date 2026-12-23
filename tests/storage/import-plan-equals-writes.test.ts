@@ -12,7 +12,6 @@ import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/im
 
 type RequestTable = "metadata_backfill_requests" | "agent_review_requests" | "outstanding_cleanup_requests";
 const REVIEW = "agent_review_requests";
-const TAKEN_HERE = "唯一識別值已被另一筆資料使用。";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -92,12 +91,12 @@ describe("the open request of a scope", () => {
     expect(b.db.prepare(`SELECT status FROM ${table} WHERE id = 'again'`).get()).toEqual({ status: "cancelled" });
   });
 
-  it("an open request takes the file's newer open state", () => {
+  it("an open request keeps its own state: the file's open copy is not carried", () => {
     const { a, b, file, input } = pair();
     put(b, REVIEW, "r", "pending", 1);
     put(a, REVIEW, "r", "processing", 9);
     b.store.importProjectData(input(file()));
-    expect(b.db.prepare(`SELECT status FROM ${REVIEW}`).get()).toEqual({ status: "processing" });
+    expect(b.db.prepare(`SELECT status FROM ${REVIEW}`).get()).toEqual({ status: "pending" });
   });
 
   it("a file's older open copy of a request closed here holds nothing", () => {
@@ -107,7 +106,7 @@ describe("the open request of a scope", () => {
     const bundle = file();
     bundle.tables[REVIEW].push(second(bundle));
     b.store.importProjectData(input(bundle));
-    expect(b.db.prepare(`SELECT id FROM ${REVIEW} WHERE status = 'pending'`).all()).toEqual([{ id: "new" }]);
+    expect(b.db.prepare(`SELECT id FROM ${REVIEW} WHERE status = 'pending'`).all()).toEqual([]);
   });
 
   it("a request closed here stays closed beside a new open one of the same file", () => {
@@ -118,18 +117,19 @@ describe("the open request of a scope", () => {
     bundle.tables[REVIEW].unshift(second(bundle));
     expect(refusals(b.store.importProjectData(input(bundle)), REVIEW)).toEqual([]);
     expect(b.db.prepare(`SELECT id, status FROM ${REVIEW} ORDER BY id`).all()).toEqual([
-      { id: "new", status: "pending" },
       { id: "stored", status: "cancelled" },
     ]);
   });
 
-  it("a held scope is named as taken here though the file updated its holder", () => {
+  it("a held scope is left alone: neither open request of the file is carried, and both are counted", () => {
     const { a, b, file, input } = pair();
     put(b, REVIEW, "r", "pending", 1);
     put(a, REVIEW, "r", "processing", 9);
     const bundle = file();
     bundle.tables[REVIEW].push(second(bundle));
-    expect(refusals(b.store.importProjectData(input(bundle)), REVIEW)).toEqual([TAKEN_HERE]);
+    const result = b.store.importProjectData(input(bundle));
+    expect(refusals(result, REVIEW)).toEqual([]);
+    expect(result.openRequestsNotCarried).toEqual({ [REVIEW]: 2 });
   });
 });
 
