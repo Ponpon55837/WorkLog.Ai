@@ -3112,8 +3112,8 @@ export interface MarkKnowledgePageCheckedInput {
 export type MarkKnowledgePageCheckedResult =
   | { outcome: "knowledge_page_checked"; page: KnowledgePageRecord }
   | { outcome: "not_found"; slug: string; reason: string }
-  | { outcome: "invalid_cursor"; reason: string }
-  | { outcome: "invalid_review_token"; reason: string }
+  | { outcome: "invalid_cursor"; reason: string; fix?: string }
+  | { outcome: "invalid_review_token"; reason: string; fix?: string }
   | KnowledgePageSkippedResult;
 
 export interface UpdateKnowledgePageInput {
@@ -3281,6 +3281,8 @@ export type SaveKnowledgePageResult =
       page: KnowledgePageRecord;
       redactions?: RedactionSummary;
       sectionChanges?: KnowledgePageSectionChanges;
+      /** Section update only, not on a replay: the read's token over the new content. */
+      reviewToken?: string;
       warnings?: string[];
       /** Source Sessions cut from sections that cited more than the limit, oldest first, by section heading. */
       droppedSourceSessionIds?: Array<{ heading: string; sessionIds: string[] }>;

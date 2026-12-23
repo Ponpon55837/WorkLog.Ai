@@ -1464,7 +1464,7 @@ export const markKnowledgePageCheckedInputSchemaBase = z
       .max(1_000)
       .optional()
       .describe(
-        "The reviewToken of the read, unchanged: it also marks the late Sessions that read listed as reviewed.",
+        "Required: the unchanged reviewToken of the read that returned the Session; its late Sessions count as reviewed.",
       ),
   })
   .strict();

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -105,7 +106,12 @@ describe("Knowledge page maintenance", () => {
     const before = pageOf(store, projectRoot, slug);
     expect(before).toMatchObject({ status: "has_new_data", newSessionCount: 3 });
 
-    const checked = store.markKnowledgePageChecked({ projectRoot, slug, throughSessionId: two! });
+    const checked = store.markKnowledgePageChecked({
+      projectRoot,
+      slug,
+      throughSessionId: two!,
+      reviewToken: currentReviewToken(store, projectRoot, slug),
+    });
     if (checked.outcome !== "knowledge_page_checked") throw new Error("Expected a check");
     expect(checked.page).toMatchObject({ version: 1, newSessionCount: 1, checkedThrough: { sessionId: two } });
     expect(checked.page.sections).toEqual(before.sections);
@@ -119,7 +125,14 @@ describe("Knowledge page maintenance", () => {
       fullContext(store.getKnowledgePageContext({ projectRoot, slug })).sessions.map((session) => session.id),
     ).toEqual([three, four]);
 
-    expect(store.markKnowledgePageChecked({ projectRoot, slug, throughSessionId: one! })).toMatchObject({
+    expect(
+      store.markKnowledgePageChecked({
+        projectRoot,
+        slug,
+        throughSessionId: one!,
+        reviewToken: currentReviewToken(store, projectRoot, slug),
+      }),
+    ).toMatchObject({
       outcome: "invalid_cursor",
     });
     expect(pageOf(store, projectRoot, slug)).toMatchObject({ checkedThrough: { sessionId: two }, newSessionCount: 2 });
@@ -160,7 +173,12 @@ describe("Knowledge page maintenance", () => {
         reasons: ["source_changed"],
       });
 
-      const checked = store.markKnowledgePageChecked({ projectRoot, slug, throughSessionId: newest });
+      const checked = store.markKnowledgePageChecked({
+        projectRoot,
+        slug,
+        throughSessionId: newest,
+        reviewToken: currentReviewToken(store, projectRoot, slug),
+      });
       expect(checked).toMatchObject({ outcome: "knowledge_page_checked", page: { needsReview: true, version: 1 } });
       expect(versionsOf(store, page.id)).toHaveLength(1);
 
@@ -195,7 +213,14 @@ describe("Knowledge page maintenance", () => {
     tick();
     store.setSessionVoid({ sessionId: cited, voided: false });
     const latest = finalize("k04-latest");
-    expect(store.markKnowledgePageChecked({ projectRoot, slug, throughSessionId: latest })).toMatchObject({
+    expect(
+      store.markKnowledgePageChecked({
+        projectRoot,
+        slug,
+        throughSessionId: latest,
+        reviewToken: currentReviewToken(store, projectRoot, slug),
+      }),
+    ).toMatchObject({
       outcome: "knowledge_page_checked",
       page: { needsReview: true, newSessionCount: 0 },
     });
@@ -239,7 +264,12 @@ describe("Knowledge page maintenance", () => {
     const shown = read.sessions.map((session) => session.id);
     expect(shown).toEqual(ids.slice(0, shown.length));
 
-    const checked = store.markKnowledgePageChecked({ projectRoot, slug, throughSessionId: shown.at(-1)! });
+    const checked = store.markKnowledgePageChecked({
+      projectRoot,
+      slug,
+      throughSessionId: shown.at(-1)!,
+      reviewToken: currentReviewToken(store, projectRoot, slug),
+    });
     expect(checked).toMatchObject({
       outcome: "knowledge_page_checked",
       page: { newSessionCount: total - shown.length },
@@ -255,7 +285,12 @@ describe("Knowledge page maintenance", () => {
     it("returns the stored page without writing anything", () => {
       const { store, projectRoot, slug, page, cited, finalize, tick, sections } = writtenPage();
       const later = finalize("k09-later");
-      store.markKnowledgePageChecked({ projectRoot, slug, throughSessionId: later });
+      store.markKnowledgePageChecked({
+        projectRoot,
+        slug,
+        throughSessionId: later,
+        reviewToken: currentReviewToken(store, projectRoot, slug),
+      });
       finalize("k09-unchecked");
       const before = pageOf(store, projectRoot, slug);
       const versionsBefore = versionsOf(store, page.id);
