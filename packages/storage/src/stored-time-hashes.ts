@@ -221,7 +221,8 @@ export function carryTimeHashesOverRespelling(
         return ids.size === 0 ? ids : new Set([...currentKeys(db, holder)].filter((key) => ids.has(key)));
       });
   } finally {
-    db.exec("ROLLBACK TO carry_time_hashes; RELEASE carry_time_hashes");
+    // The savepoint goes with a transaction the engine rolled back; undoing it then would replace the reason.
+    if (db.isTransaction) db.exec("ROLLBACK TO carry_time_hashes; RELEASE carry_time_hashes");
   }
   if (current) STORED_TIME_HASHES.carry(db, current);
 }
