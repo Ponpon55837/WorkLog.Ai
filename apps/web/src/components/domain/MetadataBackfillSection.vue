@@ -161,6 +161,7 @@ const requestMessage = computed(() => {
         />
         <VirtualList
           :items="preview.items"
+          :item-key="(item) => item.sessionId"
           :enabled="true"
           fit-viewport
           fit-viewport-to-panel

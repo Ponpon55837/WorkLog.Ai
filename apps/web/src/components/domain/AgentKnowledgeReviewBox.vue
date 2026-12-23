@@ -60,6 +60,7 @@ function projectRootFor(item: AgentReviewedKnowledge): string | undefined {
     <VirtualList
       v-else
       :items="reviewedKnowledge"
+      :item-key="(item) => `${item.requestId}:${item.knowledge.id}`"
       :enabled="true"
       fit-viewport
       fit-viewport-to-panel

@@ -251,6 +251,7 @@ onBeforeUnmount(() => {
         v-else-if="projects.length > 0"
         ref="projectList"
         :items="projects"
+        :item-key="(item) => item.id"
         :enabled="true"
         fit-viewport
         fit-viewport-to-panel
@@ -408,6 +409,7 @@ onBeforeUnmount(() => {
       <VirtualList
         v-else-if="trackedProjects.length > 0"
         :items="trackedProjects"
+        :item-key="(item) => item.id"
         :enabled="true"
         fit-viewport
         fit-viewport-to-panel

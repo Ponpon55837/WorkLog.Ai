@@ -239,6 +239,7 @@ onMounted(showFocusedEvidence);
       <VirtualList
         ref="evidenceList"
         :items="detail.evidence"
+        :item-key="(item) => item.id"
         :enabled="detail.evidence.length > 3"
         :estimate-item-height="112"
         max-height="min(38vh, 360px)"

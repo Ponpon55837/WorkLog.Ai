@@ -118,6 +118,7 @@ function openCompletedSession(session: WorkSessionRecord): void {
         <VirtualList
           v-else
           :items="report.completedWork"
+          :item-key="(item) => item.id"
           :enabled="true"
           fit-viewport
           fit-viewport-to-panel

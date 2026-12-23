@@ -543,7 +543,6 @@ onBeforeUnmount(() => {
         >
           <template #default="{ item }">
             <KnowledgeRow
-              :key="item.id"
               :item="item"
               :convention-count="conventionCounts[item.projectId] ?? 0"
               :convention-full="(conventionCounts[item.projectId] ?? 0) >= KNOWLEDGE_CONVENTION_LIMIT"

@@ -15,7 +15,10 @@ import { panelFillHeight } from "../utils/panel-fill";
 const props = withDefaults(
   defineProps<{
     items: readonly T[];
-    /** With stable identities in the same order, background refreshes preserve the reading position. */
+    /**
+     * One DOM node per item, so focus stays on its item when others leave; must be unique within the list. With the
+     * same items in the same order, background refreshes also preserve the reading position.
+     */
     itemKey?: (item: T) => string | number;
     enabled?: boolean;
     estimateItemHeight?: number;
@@ -54,7 +57,7 @@ const fitViewportPanelSharedFill = ref(false);
 const grownMaxHeight = ref<number | null>(null);
 const scrollTop = ref(0);
 const heights = reactive(new Map<number, number>());
-const itemElements = new Map<number, HTMLElement>();
+const itemElements = new Map<string | number, HTMLElement>();
 let itemResizeObserver: ResizeObserver | undefined;
 let viewportResizeObserver: ResizeObserver | undefined;
 let fitViewportContentObserver: ResizeObserver | undefined;
@@ -91,7 +94,7 @@ const endIndex = computed(() => {
 const visibleItems = computed(() =>
   Array.from({ length: Math.max(0, endIndex.value - startIndex.value) }, (_, offset) => {
     const index = startIndex.value + offset;
-    return { index, item: props.items[index]! };
+    return { index, key: keyAt(index), item: props.items[index]! };
   }),
 );
 
@@ -127,8 +130,13 @@ function findIndexAtOffset(offset: number): number {
   return Math.min(low, props.items.length - 1);
 }
 
+function keyAt(index: number): string | number {
+  const item = props.items[index];
+  return props.itemKey && item !== undefined ? props.itemKey(item) : index;
+}
+
 function getFocusableElements(index: number): HTMLElement[] {
-  const item = itemElements.get(index);
+  const item = itemElements.get(keyAt(index));
   if (!item) {
     return [];
   }
@@ -149,7 +157,7 @@ async function focusItemEdge(index: number, edge: "first" | "last"): Promise<voi
   scrollTop.value = element.scrollTop;
   await nextTick();
 
-  const item = itemElements.get(index);
+  const item = itemElements.get(keyAt(index));
   if (!item) {
     return;
   }
@@ -364,11 +372,12 @@ function updateMeasuredHeight(element: HTMLElement): void {
   }
 }
 
-function setItemElement(index: number, element: Element | ComponentPublicInstance | null): void {
-  const previous = itemElements.get(index);
+/** Registered by key, not index: a leaving row reports `null` after the row that takes its index has registered. */
+function setItemElement(key: string | number, index: number, element: Element | ComponentPublicInstance | null): void {
+  const previous = itemElements.get(key);
   if (previous && previous !== element) {
     itemResizeObserver?.unobserve(previous);
-    itemElements.delete(index);
+    itemElements.delete(key);
   }
 
   if (!(element instanceof HTMLElement)) {
@@ -376,7 +385,7 @@ function setItemElement(index: number, element: Element | ComponentPublicInstanc
   }
 
   element.dataset.virtualIndex = String(index);
-  itemElements.set(index, element);
+  itemElements.set(key, element);
   itemResizeObserver?.observe(element);
   updateMeasuredHeight(element);
 }
@@ -499,7 +508,7 @@ defineExpose({ scrollToIndex });
     @keydown="handleKeydown"
   >
     <template v-if="!enabled">
-      <template v-for="(item, index) in items" :key="index">
+      <template v-for="(item, index) in items" :key="keyAt(index)">
         <slot :item="item" :index="index" />
       </template>
     </template>
@@ -507,12 +516,12 @@ defineExpose({ scrollToIndex });
       <div class="virtual-list-spacer" :style="{ height: `${topSpacerHeight}px` }" aria-hidden="true"></div>
       <div
         v-for="entry in visibleItems"
-        :key="entry.index"
+        :key="entry.key"
         class="virtual-list-item"
         role="listitem"
         :aria-setsize="items.length"
         :aria-posinset="entry.index + 1"
-        :ref="(element) => setItemElement(entry.index, element)"
+        :ref="(element) => setItemElement(entry.key, entry.index, element)"
       >
         <slot :item="entry.item" :index="entry.index" />
       </div>

@@ -35,6 +35,7 @@ function openSession(session: WorkSessionRecord): void {
       <VirtualList
         v-else
         :items="items"
+        :item-key="(item) => item.id"
         :enabled="true"
         fit-viewport
         fit-viewport-to-panel

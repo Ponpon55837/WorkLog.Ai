@@ -97,6 +97,7 @@ function shareSwatch(index: number): string {
         <VirtualList
           v-else
           :items="daySessions"
+          :item-key="(item) => item.id"
           :enabled="daySessions.length > 4"
           :estimate-item-height="88"
           max-height="min(56vh, 560px)"

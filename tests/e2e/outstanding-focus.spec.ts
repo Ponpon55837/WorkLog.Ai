@@ -71,3 +71,29 @@ for (const width of [1280, 375]) {
     await expect(action(page.locator(`[data-item-id="${nextId}"]`))).toBeFocused();
   });
 }
+
+for (const width of [1280, 375]) {
+  test(`focus stays on its item when an earlier one is closed elsewhere ${width} @cross-browser`, async ({
+    page,
+    request,
+  }) => {
+    await page.route("**/api/events", () => undefined);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    const rows = page.getByTestId("outstanding-item");
+    await expect(rows).toHaveCount(4);
+    const [closedId, focusedId] = await Promise.all(
+      [0, 2].map(async (index) => (await rows.nth(index).getAttribute("data-item-id"))!),
+    );
+    const focused = action(page.locator(`[data-item-id="${focusedId}"]`));
+    await focused.focus();
+
+    expect((await request.patch(`/api/outstanding-items/${closedId}`, { data: { status: "completed" } })).ok()).toBe(
+      true,
+    );
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+    await expect(rows).toHaveCount(3);
+    await expect(focused).toBeFocused();
+  });
+}

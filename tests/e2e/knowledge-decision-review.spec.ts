@@ -150,6 +150,27 @@ test.describe("Agent decision review", () => {
     expect((await reviewStatuses(request, fixture))[fixture.texts[0]!]).toBe("confirmed");
   });
 
+  test("keeps focus on its decision when an earlier one is reviewed elsewhere", async ({ page, request }) => {
+    const fixture = await seed(request, 3);
+    await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
+    const items = page.getByTestId("agent-decision-item");
+    await expect(items).toHaveCount(3);
+    const [reviewedId, focusedId] = await Promise.all(
+      [0, 2].map(async (index) => (await items.nth(index).getAttribute("data-decision-id"))!),
+    );
+    const confirm = page
+      .locator(`[data-decision-id="${focusedId}"]`)
+      .getByRole("button", { name: tt("common.confirm") });
+    await confirm.focus();
+
+    const reviewed = await request.patch(`/api/session-decisions/${reviewedId}/review`, {
+      data: { projectRoot: fixture.root, reviewStatus: "confirmed" },
+    });
+    expect(reviewed.ok()).toBeTruthy();
+    await expect(items).toHaveCount(2);
+    await expect(confirm).toBeFocused();
+  });
+
   test("keeps focus inside the list box when a batch empties it", async ({ page, request }) => {
     const fixture = await seed(request, 2);
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);

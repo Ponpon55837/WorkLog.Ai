@@ -392,7 +392,7 @@ onBeforeUnmount(() => selectAbort?.abort());
       :label="t('outstanding.openItemsList')"
     >
       <template #default="{ item }">
-        <UiBoxRow :key="item.id" class="outstanding-items__row" data-testid="outstanding-item" :data-item-id="item.id">
+        <UiBoxRow class="outstanding-items__row" data-testid="outstanding-item" :data-item-id="item.id">
           <template #leading>
             <UiCheckbox
               :model-value="selectedIds.includes(item.id)"
