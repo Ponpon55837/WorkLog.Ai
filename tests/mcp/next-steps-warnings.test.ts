@@ -91,7 +91,7 @@ describe("nextStepsWarnings through the MCP server", () => {
       workSummary: workSummary([LASTING_STEP, TRANSIENT_STEP]),
     });
 
-    expect(text.nextStepsWarnings).toMatchObject({ items: EXPECTED_ITEMS });
-    expect(structured?.nextStepsWarnings).toMatchObject({ items: EXPECTED_ITEMS });
+    expect(text.nextStepsWarnings).toEqual({ uncommitted: [1] });
+    expect(structured?.nextStepsWarnings).toEqual({ uncommitted: [1] });
   });
 });

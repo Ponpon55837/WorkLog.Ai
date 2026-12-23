@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ID_RULE } from "../../apps/mcp/src/agent-form.js";
 import {
   toSessionMetadataReceipt,
   toSessionSummaryReceipt,
@@ -37,6 +38,7 @@ const SESSION: Session = {
   verification: { status: "failed", summary: "Fictional checks failed." },
 };
 
+const AROUND = {};
 const RECEIPT_SESSION = {
   id: SESSION.id,
   executionStatus: "completed",
@@ -54,7 +56,8 @@ describe("Session update receipts", () => {
     const receipt = toSessionMetadataReceipt(
       {},
       { outcome: "updated", session: SESSION, redactions: NO_REDACTIONS, gitOmitted: "multiple_worktrees" },
-    ) as Record<string, unknown>;
+      AROUND,
+    );
     expect(receipt.gitOmitted).toBe("multiple_worktrees");
   });
 
@@ -63,43 +66,49 @@ describe("Session update receipts", () => {
     const receipt = toSessionMetadataReceipt(
       {},
       { outcome: "updated", session: inProgress, redactions: NO_REDACTIONS },
-    ) as { session: Record<string, unknown>; hint?: string };
+      AROUND,
+    );
     expect(receipt.session).not.toHaveProperty("executionStatus");
     expect(receipt.hint).toContain("same idempotencyKey");
   });
 
-  it("answers a metadata update with identity, counts, and warnings, and the stored list only when it differs", () => {
+  it("answers a metadata update with identity, counts, and codes, and says when the stored list differs", () => {
     const result: MetadataResult = { outcome: "updated", session: SESSION, redactions: NO_REDACTIONS };
-    expect(toSessionMetadataReceipt({ changedFiles: SESSION.changedFiles }, result)).toEqual({
+    expect(toSessionMetadataReceipt({ changedFiles: SESSION.changedFiles }, result, AROUND)).toEqual({
       outcome: "updated",
       session: RECEIPT_SESSION,
     });
 
     const merged = toSessionMetadataReceipt(
-      { changedFiles: ["src/panel.ts"] },
+      { changedFiles: ["src/panel.ts"], startedAt: "2026-06-01T10:00:00.000Z" },
       {
         ...result,
-        session: { ...SESSION, startedAt: "2026-06-01T08:00:00.000Z", voided: { at: "2026-06-03", reason: "Test" } },
+        session: {
+          ...SESSION,
+          startedAt: "2026-06-01T08:00:00.000Z",
+          voided: { at: "2026-06-03T09:00:00.000Z", reason: "Test" },
+        },
         redactions: ONE_REDACTION,
         timestampWarnings: ["startedAt was not applied."],
       },
+      AROUND,
     );
     expect(merged).toEqual({
       outcome: "updated",
       session: {
         ...RECEIPT_SESSION,
         startedAt: "2026-06-01T08:00:00.000Z",
-        voided: { at: "2026-06-03", reason: "Test" },
+        voidedAt: "2026-06-03T09:00:00.000Z",
+        changedFilesDiffer: true,
       },
-      changedFiles: SESSION.changedFiles,
       redactions: ONE_REDACTION,
-      timestampWarnings: ["startedAt was not applied."],
+      timestampWarnings: ["started_after_completed"],
     });
   });
 
-  it("passes a compact change-status follow-up through a metadata receipt", () => {
+  it("counts the changed files without a status in a metadata receipt", () => {
     const receipt = toSessionMetadataReceipt(
-      { changedFiles: ["src/ledger.ts", "src/panel.ts"], changedFileChanges: [{ path: "src/ledger.ts" }] },
+      { changedFiles: ["src/ledger.ts", "src/panel.ts"] },
       {
         outcome: "updated",
         session: SESSION,
@@ -111,16 +120,12 @@ describe("Session update receipts", () => {
           message: "Fictional long storage message.",
         },
       },
-    ) as Record<string, unknown>;
-    expect(receipt.changedFileChangesFollowUp).toEqual({
-      required: true,
-      missingPaths: ["src/panel.ts"],
-      missingCount: 1,
-      message: expect.any(String),
-    });
+      AROUND,
+    );
+    expect(receipt.changedFileChangesFollowUp).toEqual({ code: "change_status_missing", missingCount: 1 });
   });
 
-  it("returns the summary as masked only when that is not what was sent, on a first answer and a replay alike", () => {
+  it("says the summary was masked only when the text stored is not the one sent, on a first answer and a replay alike", () => {
     const updated = {
       outcome: "summary_updated" as const,
       duplicate: false,
@@ -131,8 +136,8 @@ describe("Session update receipts", () => {
       appliedSummary: "Fictional stored summary.",
       maskedRequest: "Fictional stored summary.",
     };
-    const plain = { outcome: "summary_updated", duplicate: false, mode: "replace", session: RECEIPT_SESSION };
-    expect(toSessionSummaryReceipt({ summary: "Fictional stored summary." }, updated)).toEqual(plain);
+    const plain = { outcome: "summary_updated", duplicate: false, session: RECEIPT_SESSION };
+    expect(toSessionSummaryReceipt({ summary: "Fictional stored summary." }, updated, AROUND)).toEqual(plain);
     expect(
       toSessionSummaryReceipt(
         { summary: "Fictional follow-up." },
@@ -142,23 +147,25 @@ describe("Session update receipts", () => {
           appliedSummary: "Fictional earlier summary.\n\nFictional follow-up.",
           maskedRequest: "Fictional follow-up.",
         },
+        AROUND,
       ),
-    ).toEqual({ ...plain, mode: "append" });
+    ).toEqual(plain);
     const masked = {
       ...updated,
       appliedSummary: "Fictional summary with [REDACTED].",
       maskedRequest: "Fictional summary with [REDACTED].",
       redactions: ONE_REDACTION,
     };
-    const first = toSessionSummaryReceipt({ summary: "Fictional summary with sk-secret." }, masked);
-    expect(first).toEqual({ ...plain, summary: "Fictional summary with [REDACTED].", redactions: ONE_REDACTION });
+    const first = toSessionSummaryReceipt({ summary: "Fictional summary with sk-secret." }, masked, AROUND);
+    expect(first).toEqual({ ...plain, masked: true, redactions: ONE_REDACTION });
     // A replay after a later write: the field holds another text, and the receipt says the same of this request.
     const replay = toSessionSummaryReceipt(
       { summary: "Fictional summary with sk-secret." },
       { ...masked, duplicate: true, appliedSummary: "Fictional later text." },
+      AROUND,
     );
-    expect(replay).toEqual({ ...(first as object), duplicate: true });
-    // An append answers with the text appended as masked, not with the whole field.
+    expect(replay).toEqual({ ...first, duplicate: true });
+    // An append is compared by the text appended, not by the whole field.
     expect(
       toSessionSummaryReceipt(
         { summary: "Fictional follow-up with sk-secret." },
@@ -168,8 +175,9 @@ describe("Session update receipts", () => {
           appliedSummary: "Fictional earlier summary.\n\nFictional follow-up with [REDACTED].",
           maskedRequest: "Fictional follow-up with [REDACTED].",
         },
+        AROUND,
       ),
-    ).toMatchObject({ summary: "Fictional follow-up with [REDACTED]." });
+    ).toMatchObject({ masked: true });
   });
 
   it("keeps the previous title and returns the stored title only when it differs", () => {
@@ -179,18 +187,22 @@ describe("Session update receipts", () => {
       session: SESSION,
       previousTitle: "Fictional misleading title",
     };
-    expect(toSessionTitleReceipt({ title: SESSION.title }, updated)).toEqual({
+    expect(toSessionTitleReceipt({ title: SESSION.title }, updated, AROUND)).toEqual({
       outcome: "title_updated",
       duplicate: false,
       previousTitle: "Fictional misleading title",
       session: RECEIPT_SESSION,
     });
     expect(
-      toSessionTitleReceipt({ title: "Fictional title with sk-secret" }, { ...updated, redactions: ONE_REDACTION }),
+      toSessionTitleReceipt(
+        { title: "Fictional title with sk-secret" },
+        { ...updated, redactions: ONE_REDACTION },
+        AROUND,
+      ),
     ).toMatchObject({ title: SESSION.title, redactions: ONE_REDACTION });
   });
 
-  it("returns only the stored workSummary sections that differ from the submitted ones", () => {
+  it("names the places of the workSummary items that are not stored as sent", () => {
     const updated = {
       outcome: "work_summary_updated" as const,
       duplicate: false,
@@ -201,6 +213,7 @@ describe("Session update receipts", () => {
       appliedWorkSummary: WORK_SUMMARY,
       maskedRequest: { outcomes: ["Fictional outcome."], decisions: ["Fictional decision."] },
     };
+    const plain = { outcome: "work_summary_updated", duplicate: false, session: RECEIPT_SESSION };
     expect(
       toSessionWorkSummaryReceipt(
         {
@@ -210,9 +223,10 @@ describe("Session update receipts", () => {
           },
         },
         updated,
+        AROUND,
       ),
-    ).toEqual({ outcome: "work_summary_updated", duplicate: false, mode: "patch", session: RECEIPT_SESSION });
-    // Nothing of this request was masked, so its replay echoes nothing either, though a later write changed a section.
+    ).toEqual(plain);
+    // Nothing of this request was masked, so its replay names nothing either, though a later write changed a section.
     expect(
       toSessionWorkSummaryReceipt(
         { workSummary: { outcomes: ["Fictional outcome."] } },
@@ -221,38 +235,40 @@ describe("Session update receipts", () => {
           duplicate: true,
           appliedWorkSummary: { ...WORK_SUMMARY, outcomes: ["Fictional later outcome."] },
         },
+        AROUND,
       ),
-    ).toEqual({ outcome: "work_summary_updated", duplicate: true, mode: "patch", session: RECEIPT_SESSION });
-    const request = { workSummary: { outcomes: ["Fictional outcome with sk-secret."], scope: ["Fictional scope."] } };
+    ).toEqual({ ...plain, duplicate: true });
+    const request = {
+      workSummary: {
+        outcomes: ["Fictional first outcome.", "Fictional outcome with sk-secret."],
+        scope: ["Fictional scope."],
+      },
+    };
     const masked = {
       ...updated,
-      maskedRequest: { outcomes: ["Fictional outcome."], scope: ["Fictional scope."] },
+      maskedRequest: {
+        outcomes: ["Fictional first outcome.", "Fictional outcome with [REDACTED]."],
+        scope: ["Fictional scope."],
+      },
       redactions: ONE_REDACTION,
     };
-    const first = {
-      outcome: "work_summary_updated",
-      duplicate: false,
-      mode: "patch",
-      session: RECEIPT_SESSION,
-      workSummary: { outcomes: ["Fictional outcome."] },
-      redactions: ONE_REDACTION,
-    };
-    expect(toSessionWorkSummaryReceipt(request, masked)).toEqual(first);
+    const first = { ...plain, masked: { outcomes: [1] }, redactions: ONE_REDACTION };
+    expect(toSessionWorkSummaryReceipt(request, masked, AROUND)).toEqual(first);
     // A replay after a later write says the same of this request, whatever the sections hold now.
     expect(
-      toSessionWorkSummaryReceipt(request, {
-        ...masked,
-        duplicate: true,
-        appliedWorkSummary: { ...WORK_SUMMARY, outcomes: ["Fictional later outcome."] },
-      }),
+      toSessionWorkSummaryReceipt(
+        request,
+        {
+          ...masked,
+          duplicate: true,
+          appliedWorkSummary: { ...WORK_SUMMARY, outcomes: ["Fictional later outcome."] },
+        },
+        AROUND,
+      ),
     ).toEqual({ ...first, duplicate: true });
   });
 
-  it("passes the transient nextSteps warning through a workSummary receipt", () => {
-    const nextStepsWarnings = {
-      items: [{ index: 0, category: "ci_running" as const }],
-      message: "Fictional warning.",
-    };
+  it("names the nextSteps items that look transient by category and place", () => {
     const receipt = toSessionWorkSummaryReceipt(
       { workSummary: { nextSteps: ["CI 執行中"] } },
       {
@@ -263,13 +279,14 @@ describe("Session update receipts", () => {
         mode: "patch",
         appliedWorkSummary: { ...WORK_SUMMARY, nextSteps: ["CI 執行中"] },
         maskedRequest: { nextSteps: ["CI 執行中"] },
-        nextStepsWarnings,
+        nextStepsWarnings: { items: [{ index: 0, category: "ci_running" }], message: "Fictional warning." },
       },
+      AROUND,
     );
-    expect(receipt).toMatchObject({ nextStepsWarnings });
+    expect(receipt).toMatchObject({ nextStepsWarnings: { ci_running: [0] } });
   });
 
-  it("passes every other outcome through unchanged", () => {
+  it("answers every other outcome with its own codes, without the ids, key or sentence", () => {
     const skipped = refusal({ projectStatus: "paused", reason: "Paused." }, { sessionId: "s" });
     const notFound = { outcome: "not_found" as const, sessionId: "s" };
     const conflict = {
@@ -279,9 +296,18 @@ describe("Session update receipts", () => {
       reason: "Different payload.",
     };
     const workConflict = { ...conflict, outcome: "work_summary_update_idempotency_conflict" as const };
-    expect(toSessionMetadataReceipt({ changedFiles: [] }, skipped)).toBe(skipped);
-    expect(toSessionSummaryReceipt({ summary: "x" }, conflict)).toBe(conflict);
-    expect(toSessionTitleReceipt({ title: "x" }, notFound)).toBe(notFound);
-    expect(toSessionWorkSummaryReceipt({ workSummary: {} }, workConflict)).toBe(workConflict);
+    expect(toSessionMetadataReceipt({ changedFiles: [] }, skipped, AROUND)).toEqual({
+      outcome: "skipped",
+      projectStatus: "paused",
+    });
+    expect(toSessionSummaryReceipt({ summary: "x" }, conflict, AROUND)).toEqual({
+      outcome: "summary_update_idempotency_conflict",
+      cause: "content_differs",
+    });
+    expect(toSessionTitleReceipt({ title: "x" }, notFound, AROUND)).toEqual({ outcome: "not_found", idRule: ID_RULE });
+    expect(toSessionWorkSummaryReceipt({ workSummary: {} }, workConflict, AROUND)).toEqual({
+      outcome: "work_summary_update_idempotency_conflict",
+      cause: "content_differs",
+    });
   });
 });

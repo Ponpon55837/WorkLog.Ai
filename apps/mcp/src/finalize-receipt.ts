@@ -103,7 +103,7 @@ type CountKey = keyof typeof COUNT_MEANINGS;
 const COUNT_KEYS = Object.keys(COUNT_MEANINGS) as CountKey[];
 
 /** What to do about a `git.commitSha` the server could not resolve: one text for the three codes, which name why. */
-const COMMIT_ACTION = "git.commitSha did not name one commit here: send the full id or omit it";
+export const COMMIT_ACTION = "git.commitSha did not name one commit here: send the full id or omit it";
 
 /** Every reason the store gives for storing no Git facts when the request sent none (the receipt's `gitOmitted`). */
 type GitOmittedCode = NonNullable<FinalizedResult["gitOmitted"]>;
@@ -122,7 +122,7 @@ const GIT_OMITTED = {
     unreadable: "checkout or HEAD not proven",
   },
 } as const satisfies { tool: string; send: string; causes: Record<GitOmittedCode, string> };
-const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED.causes) as GitOmittedCode[];
+export const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED.causes) as GitOmittedCode[];
 
 /** A rejected request wrote nothing: what to change before sending it again with the same idempotencyKey. */
 const REJECTION_ACTIONS = {
@@ -136,7 +136,7 @@ const REJECTION_ACTIONS = {
 } as const satisfies Record<FinalizeRejectionCode, string>;
 const REJECTION_CODES = Object.keys(REJECTION_ACTIONS) as FinalizeRejectionCode[];
 /** Why a private selection was refused (the private-content guide says what each asks for): the write stored nothing. */
-const PRIVATE_SELECTION_REASONS = [
+export const PRIVATE_SELECTION_REASONS = [
   "stale_version",
   "not_a_block",
   "field_not_written",
@@ -235,7 +235,7 @@ const SHAPES = {
   },
 } as const satisfies Record<FinalizeResult["outcome"], Shape>;
 
-const NEXT_STEP_CATEGORIES = [
+export const NEXT_STEP_CATEGORIES = [
   "uncommitted",
   "not_pushed",
   "pending_merge",
@@ -368,7 +368,7 @@ function pointers(related: RelatedOutstandingItems | undefined): {
 }
 
 /** The first position of each id in a list the request sent: O(n). */
-function positionsOf(values: readonly string[] | undefined): Map<string, number> {
+export function positionsOf(values: readonly string[] | undefined): Map<string, number> {
   const positions = new Map<string, number>();
   for (const [index, value] of (values ?? []).entries()) if (!positions.has(value)) positions.set(value, index);
   return positions;

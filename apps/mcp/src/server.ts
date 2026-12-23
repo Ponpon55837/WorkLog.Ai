@@ -1252,7 +1252,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_update_session_metadata", {
     title: "Update session metadata",
     description:
-      "Backfill confirmed verification and changed-files metadata on an existing session without creating a duplicate. verification replaces the stored object, so resend status, summary and gaps together; it takes no privateSelection, so never send private content in it. To change changed files, inspect the worktree/diff first and provide the confirmed changedFiles list ([] only when the work intentionally changed no files); omit changedFiles to leave the stored files, provenance, and changes untouched (for example when only correcting startedAt or completedAt). By default changedFilesMode is replace; use changedFilesMode=merge for a separately verified stage or later commit so paths and provenance are safely unioned and deduplicated. Optionally provide changedFilesProvenance and changedFileChanges. It can also correct startedAt and completedAt from evidence (never estimates): a startedAt or completedAt correction is kept as a note event on the Session, and a value that would put startedAt after completedAt is not applied and is reported in timestampWarnings. If you continued this same Session and it has now finished, pass completedAtNow=true instead of completedAt (server time). Send git.commitSha and git.branch together: a different value replaces both. appliedKnowledgeIds and contradictedKnowledgeIds report recalled Knowledge this Session actually used after its save (for example a finalize receipt's unreportedKnowledge); repeating a report changes nothing, and knowledgeFeedback counts the ids the Session now records. The result is a receipt, not an echo: the Session id, times, verification status, and changed-file count, plus only stored values that differ from the request. Non-tracked projects are skipped quietly.",
+      "Backfill confirmed verification and changed-files metadata on an existing session without creating a duplicate. verification replaces the stored object, so resend status, summary and gaps together; it takes no privateSelection, so never send private content in it. To change changed files, inspect the worktree/diff first and provide the confirmed changedFiles list ([] only when the work intentionally changed no files); omit changedFiles to leave the stored files, provenance, and changes untouched (for example when only correcting startedAt or completedAt). By default changedFilesMode is replace; use changedFilesMode=merge for a separately verified stage or later commit so paths and provenance are safely unioned and deduplicated. Optionally provide changedFilesProvenance and changedFileChanges. It can also correct startedAt and completedAt from evidence (never estimates): a startedAt or completedAt correction is kept as a note event on the Session, and a value that would put startedAt after completedAt is not applied and is reported in timestampWarnings. If you continued this same Session and it has now finished, pass completedAtNow=true instead of completedAt (server time). Send git.commitSha and git.branch together: a different value replaces both. appliedKnowledgeIds and contradictedKnowledgeIds report recalled Knowledge this Session actually used after its save (for example a finalize receipt's unreportedKnowledge); repeating a report changes nothing, and knowledgeFeedback counts the ids the Session now records. The receipt holds no content, read it with work_get_session; session.changedFilesDiffer: from your list; knowledgeWarnings: 0-based places in your id lists. Non-tracked projects are skipped quietly.",
     inputShape: updateSessionMetadataInputSchemaBase.shape,
     schema: updateSessionMetadataInputSchema,
     validationNotes: [
@@ -1264,8 +1264,8 @@ export function createWorkIntelligenceMcpServer(
     sessionResult: true,
     observe: (input) => store.observeSessionMetadata(input),
     run: (input, _context, observed) => store.updateSessionMetadata(input, observed),
-    present: (result, input) =>
-      toSessionMetadataReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionMetadata"]>),
+    receipt: (result, input, around) =>
+      toSessionMetadataReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionMetadata"]>, around),
   });
 
   registerStoreTool("work_update_session_summary", {
@@ -1273,29 +1273,29 @@ export function createWorkIntelligenceMcpServer(
     description:
       "Update the primary summary text of an existing finalized Session without creating a new Session. mode=replace replaces the complete summary; mode=append adds a clearly separated follow-up paragraph. changedFiles, verification, events, evidence, handoff snapshots, and the Session id are preserved. It has its own idempotencyKey; retrying the same payload never appends twice. mode=append hides the <private> blocks it sends. mode=replace: " +
       privateSelectionContract +
-      " Sensitive values are masked; the result reports counts by type only and never returns a token fragment. The result is a receipt, not an echo: the Session id, times, verification status, and changed-file count, plus only stored values that differ from the request. Non-tracked projects are skipped quietly.",
+      " Sensitive values are masked; the result reports counts by type only and never returns a token fragment. The receipt holds no content: masked means the stored text is not what you sent; read it with work_get_session. Non-tracked projects are skipped quietly.",
     inputShape: updateSessionSummaryInputSchema.shape,
     schema: updateSessionSummaryInputSchema,
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid session summary payload.",
     sessionResult: true,
     run: (input) => store.updateSessionSummary(input),
-    present: (result, input) =>
-      toSessionSummaryReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionSummary"]>),
+    receipt: (result, input, around) =>
+      toSessionSummaryReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionSummary"]>, around),
   });
 
   registerStoreTool("work_update_session_title", {
     title: "Correct a finalized session title",
     description:
-      "Correct the title of an existing finalized Session when the user asks or confirms the new wording. The previous title is kept as a note event on the Session; nothing else changes. Setting the same title again is a no-op (duplicate: true). It takes no privateSelection, so a <private> block in a title is stored as text: never send private content in one. Voided Sessions are skipped with a reason; restore them in the Web UI first. Sensitive values are masked; results report counts by type only. The result is a receipt, not an echo: the Session id, times, verification status, and changed-file count, plus only stored values that differ from the request. Non-tracked projects are skipped quietly.",
+      "Correct the title of an existing finalized Session when the user asks or confirms the new wording. The previous title is kept as a note event on the Session; nothing else changes. Setting the same title again is a no-op (duplicate: true). It takes no privateSelection, so a <private> block in a title is stored as text: never send private content in one. Voided Sessions are skipped (cause session_voided); restore them in the Web UI first. Sensitive values are masked; results report counts by type only. The receipt shows the replaced title, and the stored one when masked, both cut at 200 characters (...Truncated); work_get_session has them whole. Non-tracked projects are skipped quietly.",
     inputShape: updateSessionTitleInputSchema.shape,
     schema: updateSessionTitleInputSchema,
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid session title payload.",
     sessionResult: true,
     run: (input) => store.updateSessionTitle(input),
-    present: (result, input) =>
-      toSessionTitleReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionTitle"]>),
+    receipt: (result, input, around) =>
+      toSessionTitleReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionTitle"]>, around),
   });
 
   registerStoreTool("work_update_session_work_summary", {
@@ -1303,7 +1303,7 @@ export function createWorkIntelligenceMcpServer(
     description:
       "Update the structured five-section workSummary of an existing finalized Session. mode=replace needs all five sections; mode=patch merges one or more confirmed sections (a legacy missing workSummary starts from empty arrays). The Session id, idempotencyKey, changedFiles, verification, events, evidence, handoff snapshots, and Git metadata are preserved. It has its own idempotencyKey; retries never repeat a change. " +
       privateSelectionContract +
-      " The result is a receipt, not an echo: the Session id, times, verification status, and changed-file count, plus only stored values that differ from the request. Non-tracked projects are skipped quietly. " +
+      " The receipt holds no content (see work_get_session): masked and nextStepsWarnings give 0-based places, by section or category. Non-tracked projects are skipped quietly. " +
       "Sensitive values are masked before storage; the result reports redaction counts by type only and never returns a token fragment. " +
       workRecordContract,
     inputShape: updateSessionWorkSummaryInputSchemaBase.shape,
@@ -1316,8 +1316,12 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid session workSummary payload.",
     sessionResult: true,
     run: (input) => store.updateSessionWorkSummary(input, "agent"),
-    present: (result, input) =>
-      toSessionWorkSummaryReceipt(input, result as ReturnType<WorkIntelligenceStore["updateSessionWorkSummary"]>),
+    receipt: (result, input, around) =>
+      toSessionWorkSummaryReceipt(
+        input,
+        result as ReturnType<WorkIntelligenceStore["updateSessionWorkSummary"]>,
+        around,
+      ),
   });
 
   registerStoreTool("work_void_session", {
