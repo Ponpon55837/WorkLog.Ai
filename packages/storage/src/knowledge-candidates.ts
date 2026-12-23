@@ -535,11 +535,15 @@ export class KnowledgeCandidateService {
     }
     if (!OPEN_STATUSES.includes(request.status)) return this.closedAnswer(request, input.candidates);
     const sources = new Set(request.sourceSessionIds);
-    const outside = input.candidates.find((candidate) => !sources.has(candidate.sourceSessionId));
-    if (outside) {
+    const outside = input.candidates.flatMap(({ sourceSessionId }, index) =>
+      sources.has(sourceSessionId) ? [] : [{ sourceSessionId, index }],
+    );
+    if (outside[0]) {
       return {
         outcome: "invalid_candidates",
-        reason: `sourceSessionId ${outside.sourceSessionId} is not one of this request's source Sessions.`,
+        reason: `sourceSessionId ${outside[0].sourceSessionId} is not one of this request's source Sessions.`,
+        code: "source_not_in_request",
+        candidateIndexes: outside.map(({ index }) => index),
       };
     }
     const sanitizedCandidates = input.candidates.map(sanitizeCandidate);

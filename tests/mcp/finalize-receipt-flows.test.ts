@@ -84,7 +84,7 @@ describe("receipt pointers lead to the record, through the tools the contract na
       sessionId: actor.session.id,
       resolvedOutstandingItemIds: [target.id],
     });
-    expect(resolved).toMatchObject({ outcome: "outstanding_items_resolved", resolvedOutstandingItemIds: [target.id] });
+    expect(resolved).toMatchObject({ outcome: "outstanding_items_resolved", resolved: 1, alreadyApplied: 0 });
     const after = await call<Page>("work_read", "work_list_outstanding_items", { status: "pending" });
     expect(after.items.map((item) => item.text).sort()).toEqual([texts[0], texts[2]].sort());
   });
@@ -127,7 +127,9 @@ describe("receipt pointers lead to the record, through the tools the contract na
       sessionId: actor.session.id,
       resolvedOutstandingItemIds: [found!.id],
     });
-    expect(resolved).toMatchObject({ outcome: "outstanding_items_resolved", resolvedOutstandingItemIds: [found!.id] });
+    expect(resolved).toMatchObject({ outcome: "outstanding_items_resolved", resolved: 1, alreadyApplied: 0 });
+    const closed = await call<Page>("work_read", "work_list_outstanding_items", { status: "completed" });
+    expect(closed.items.map((item) => item.id)).toEqual([found!.id]);
   });
 
   it("a code that names no id (not_found) is answered by the position it came in, and the list says what is pending", async () => {

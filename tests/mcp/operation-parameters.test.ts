@@ -8,6 +8,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { parseMcpInput } from "../../apps/mcp/src/input.js";
+import { ID_RULE } from "../../apps/mcp/src/agent-form.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 
 const CONTRACT_URI = "work-intelligence://agent/tool-contracts";
@@ -314,33 +315,29 @@ describe("work_resolve_outstanding_items not-found hints", () => {
       sessionId: sessionId.slice(0, 8),
       resolvedOutstandingItemIds: ["00000000-0000-4000-8000-000000000000"],
     });
-    expect(shortSession.json).toMatchObject({
-      outcome: "not_found",
-      sessionId: sessionId.slice(0, 8),
-      argument: "sessionId",
-    });
-    expect(String(shortSession.json.hint)).toContain("full session id");
+    // `not_found` is of sessionId, the one id that is not in a list; an item id is under its list below.
+    expect(shortSession.json).toMatchObject({ outcome: "not_found", idRule: ID_RULE });
 
     const fullMissing = await call(client, "work_resolve_outstanding_items", {
       sessionId: "00000000-0000-4000-8000-000000000001",
       resolvedOutstandingItemIds: ["00000000-0000-4000-8000-000000000000"],
     });
-    expect(fullMissing.json).toMatchObject({ outcome: "not_found", argument: "sessionId" });
-    expect(fullMissing.json).not.toHaveProperty("hint");
+    expect(fullMissing.json).toEqual(shortSession.json);
 
     const shortItem = await call(client, "work_resolve_outstanding_items", {
       sessionId,
       resolvedOutstandingItemIds: ["ab12cd34", "ef56ab78"],
     });
-    const warnings = shortItem.json.outstandingItemWarnings as { hint: string; reasons: Array<{ code: string }> };
-    expect(warnings.reasons.map((reason) => reason.code)).toEqual(["not_found", "not_found"]);
-    expect(warnings.hint).toContain("Not found in resolvedOutstandingItemIds: ab12cd34, ef56ab78.");
-    expect(warnings.hint).toContain("full item id");
+    expect(shortItem.json).toMatchObject({
+      outcome: "outstanding_items_resolved",
+      unchanged: { resolvedOutstandingItemIds: { not_found: [0, 1] } },
+      idRule: ID_RULE,
+    });
 
     const fullItem = await call(client, "work_resolve_outstanding_items", {
       sessionId,
       resolvedOutstandingItemIds: ["00000000-0000-4000-8000-000000000000"],
     });
-    expect((fullItem.json.outstandingItemWarnings as { hint?: string }).hint).toBeUndefined();
+    expect(fullItem.json).toMatchObject({ unchanged: { resolvedOutstandingItemIds: { not_found: [0] } } });
   });
 });
