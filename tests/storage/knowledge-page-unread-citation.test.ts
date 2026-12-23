@@ -140,6 +140,10 @@ function machines() {
         next();
         store.setSessionVoid({ sessionId, voided, reason: "Fixture." });
       },
+      link(sessionId: string, relatedSessionId: string) {
+        next();
+        store.linkSessions({ sessionId, relatedSessionId, relation: "related", linked: true });
+      },
       delete: (sessionId: string) => store.deleteSession(sessionId),
       forgetBasis: () => db.exec("UPDATE knowledge_pages SET review_basis_json = NULL"),
       /** What the next read lists as new or late. */
@@ -874,6 +878,8 @@ describe("a source that left the page is judged by relevance, a written one is k
     page.files(a, WICK);
 
     expect(page.pending()).toEqual([x]);
+    page.mark();
+    expect([page.state(), page.pending()]).toEqual(["fresh/0", []]);
   });
 
   it("moves the revision by neither maintenance nor a Web edit while the late list is cut", () => {
@@ -971,5 +977,80 @@ describe("a write that would pass a Session no read listed", () => {
     page.web(sections([a], "Dropped."));
 
     expect(page.pending()).toEqual([c]);
+  });
+
+  /** A page whose section moved from `a` to `b`, a late `x` like `a`, and the receipt of a write that cites `a` again. */
+  const cited = (old = false) => {
+    const page = machines()();
+    const a = page.finalize(LANTERN, at(1));
+    const b = page.finalize(HARBOR, at(2));
+    page.create([a]);
+    page.save({ upsertSections: sections([b], "Moved to b.") });
+    const x = page.finalize(LANTERN, at(1, 30));
+    if (old) page.forgetBasis();
+    const receipt = page.saveWith(page.read().reviewToken, { upsertSections: sections([a, b], "Both.") }).reviewToken!;
+    return { page, a, b, x, receipt };
+  };
+
+  it("does not let the receipt of a further section update vouch for it either", () => {
+    const { page, a, b, x, receipt } = cited();
+    const further = page.saveWith(receipt, { upsertSections: sections([a, b], "Again.") }).reviewToken!;
+
+    page.mark(undefined, further);
+
+    expect(page.pending()).toEqual([x]);
+  });
+
+  it("does not let a receipt vouch for it on a page that stored no basis", () => {
+    const { page, x, receipt } = cited(true);
+
+    page.mark(undefined, receipt);
+
+    expect(page.pending()).toEqual([x]);
+  });
+
+  it("does not let the receipt of a focused read vouch for it", () => {
+    const page = machines()();
+    const a = page.finalize(LANTERN, at(1));
+    const b = page.finalize(HARBOR, at(2));
+    page.create([b]);
+    const x = page.finalize(LANTERN, at(1, 30));
+    page.mark();
+    expect(page.pending()).toEqual([]);
+    const { reviewToken } = page.read({ headings: ["Harbor"] });
+    const receipt = page.saveWith(reviewToken, { upsertSections: sections([a, b], "Both.") }).reviewToken!;
+
+    page.mark(undefined, receipt);
+
+    expect(page.pending()).toEqual([x]);
+  });
+
+  it("does not let a receipt vouch for a Session linked to a source after it was issued", () => {
+    const page = machines()();
+    const a = page.finalize(HARBOR, at(2));
+    page.create([a]);
+    const x = page.finalize(LANTERN, at(1, 30));
+    const receipt = page.saveWith(page.read().reviewToken, { upsertSections: sections([a], "Again.") }).reviewToken!;
+    page.link(x, a);
+
+    expect(() => page.mark(undefined, receipt)).not.toThrow();
+
+    expect(page.pending()).toEqual([x]);
+  });
+
+  it("lists a changed source dropped while it was void once it is back, and no more after a mark", () => {
+    const page = machines()();
+    const a = page.finalize(HARBOR, at(1));
+    const x = page.finalize(LANTERN, at(2));
+    page.create([a, x]);
+    page.files(x, HARBOR);
+    page.void(x);
+    page.web(sections([a], "Dropped."));
+    expect(page.pending()).toEqual([]);
+    page.void(x, false);
+
+    expect(page.pending()).toEqual([x]);
+    page.mark();
+    expect([page.state(), page.pending()]).toEqual(["fresh/0", []]);
   });
 });
