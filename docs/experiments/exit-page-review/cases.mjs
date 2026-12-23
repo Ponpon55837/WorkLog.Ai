@@ -43,6 +43,13 @@ const eachOnce = (expected) => (run) => {
   return wrong.length === 0 || { notOfferedOnce: wrong.length, of: expected.length, first: wrong[0] };
 };
 
+/** A read named each of these to machine a's reader, as new or as a source that changed. */
+const eachNamed = (expected) => (run) => {
+  const named = new Set(run.reads.filter(({ on, full }) => on === "a" && !full).flatMap(({ listed }) => listed));
+  const never = expected.filter((label) => !named.has(label));
+  return never.length === 0 || { neverNamed: never.length, of: expected.length, first: never[0] };
+};
+
 /** What machine a's read number `index` said it did not list. */
 const saidAt = (index, name, expected) => (run) => {
   const said = run.reads.filter(({ on }) => on === "a")[index]?.counts[name] ?? 0;
@@ -451,6 +458,23 @@ export const CASES = [
     steps: [...firstVersion, session("s1"), web([section("Harbor", 2, "s0")])],
     about: [K1],
   },
+  ...["save", "mark and save"].map((how) => ({
+    name: `an Agent drops a changed source that a Web edit kept: ${how}`,
+    steps: [
+      session("s0"),
+      session("s1", ELSE),
+      { op: "request", on: "a" },
+      read(),
+      save([section("Harbor", 1, "s0", "s1")]),
+      { op: "files", on: "a", label: "s1", files: HARBOR },
+      web([section("Harbor", 2, "s0", "s1")]),
+      read(),
+      ...(how === "save" ? [] : [mark(), read()]),
+      save([section("Harbor", 3, "s0")]),
+    ],
+    about: [K1, ENDS, "K5 a reading counts only for its content"],
+    also: { "the dropped one is named": eachNamed(["s1"]) },
+  })),
   {
     name: "a mark names a Session that was never listed",
     steps: [...firstVersion, session("s1"), mark({ how: "beyond" })],

@@ -1,28 +1,6 @@
 {
-  "cases": [
-    "product: Web edits drop a source and put it back while a late Session waits: K1 fresh hides nothing",
-    "product: Web edits drop a source and put it back while a late Session waits: the late one is offered once",
-    "product: a Web edit cites a source that makes a passed Session matter: K1 fresh hides nothing",
-    "product: a Web edit cites a source that makes a passed Session matter: the passed one is offered once",
-    "product: a citation's files change before a Web edit drops it: K1 fresh hides nothing",
-    "product: a citation's files change before a Web edit drops it: it is offered once",
-    "product: a cited source is voided between a read and its mark: K4 a stale credential is warned about",
-    "product: a cited source is voided between a read and its mark: K4 a stale credential moves nothing",
-    "product: a cited source is voided between a read and its mark: the unmarked one is offered again",
-    "product: a late arrival counted as unrelated returns when the only source is voided: K1 fresh hides nothing",
-    "product: a late arrival counted as unrelated returns when the only source is voided: the late one is offered once",
-    "product: a voided source is no evidence that a late arrival is unrelated: K2 the counts are right",
-    "product: a voided source is no evidence that a late arrival is unrelated: it is counted as partial",
-    "product: another Agent advances between a read and a section save: K4 a stale credential is warned about",
-    "product: another Agent advances between a read and a section save: the content is saved",
-    "product: another Agent advances between a read and its mark: K4 a stale credential is warned about"
-  ],
+  "cases": [],
   "model": [],
   "mutants": [],
-  "product-sequences": [
-    "K2 irrelevant is only counted",
-    "K2 the counts are right",
-    "K4 a stale credential is warned about",
-    "K5 a reading counts only for its content"
-  ]
+  "product-sequences": []
 }

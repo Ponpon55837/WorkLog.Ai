@@ -286,6 +286,8 @@ class Run {
     if (!facts.page || !before.version) return [];
     const relevance = relevanceOf(facts);
     const offered = new Set(pendingOf(status));
+    // One read lists 60; what is behind them waits, and the page's own count says so.
+    if (status.newCount > offered.size) return [];
     return pendingOf(before).filter((label) => !offered.has(label) && matters(relevance.get(label)));
   }
 
