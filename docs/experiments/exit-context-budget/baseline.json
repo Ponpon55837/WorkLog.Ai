@@ -1,0 +1,133 @@
+{
+  "run-blank-previews": {
+    "red": [
+      "scope only: agent review context shows content or marks its absence",
+      "scope only: knowledge page context shows content or marks its absence",
+      "verification only: agent review context shows content or marks its absence",
+      "verification only: knowledge page context shows content or marks its absence",
+      "nextSteps only: agent review context shows content or marks its absence"
+    ],
+    "uncovered": []
+  },
+  "run-context": {
+    "red": [
+      "ten mixed Sessions: answer at most B",
+      "ten mixed Sessions: the request counts its sources and lists no id",
+      "ten mixed Sessions: each section gives its total",
+      "ten mixed Sessions: says whether a handoff text exists",
+      "ten full Sessions, K full, widest server value: answer at most B",
+      "ten full Sessions, K full, widest server value: the request counts its sources and lists no id",
+      "ten full Sessions, K full, widest server value: each section gives its total",
+      "ten full Sessions, K full, widest server value: says whether a handoff text exists",
+      "two imported ids of 3,000 characters among ten: answer at most B",
+      "two imported ids of 3,000 characters among ten: the request counts its sources and lists no id",
+      "two imported ids of 3,000 characters among ten: every source is listed or counted as unlisted",
+      "two imported ids of 3,000 characters among ten: each section gives its total",
+      "two imported ids of 3,000 characters among ten: says whether a handoff text exists",
+      "every id too wide (n = 0): answer at most B",
+      "every id too wide (n = 0): the request counts its sources and lists no id",
+      "every id too wide (n = 0): every source is listed or counted as unlisted",
+      "every id too wide (n = 0): each section gives its total",
+      "every id too wide (n = 0): says whether a handoff text exists",
+      "an imported request naming twelve Sessions: answer at most B",
+      "an imported request naming twelve Sessions: the request counts its sources and lists no id",
+      "an imported request naming twelve Sessions: every source is listed or counted as unlisted",
+      "an imported request naming twelve Sessions: each section gives its total",
+      "an imported request naming twelve Sessions: says whether a handoff text exists",
+      "an imported project name of 30,000 characters: answer at most B",
+      "an imported project name of 30,000 characters: the request counts its sources and lists no id",
+      "an imported project name of 30,000 characters: each section gives its total",
+      "an imported project name of 30,000 characters: says whether a handoff text exists",
+      "an imported request id of 30,000 characters: answer at most B",
+      "an imported request id of 30,000 characters: the request counts its sources and lists no id",
+      "an imported request id of 30,000 characters: each section gives its total",
+      "an imported request id of 30,000 characters: says whether a handoff text exists",
+      "report context: does not tell the Agent to call it with view",
+      "report context: maxCharacters 24001 is refused",
+      "report context: maxCharacters 60000 is refused",
+      "report context: view agent is refused",
+      "report context: the refusal of view agent says the three things",
+      "report context: view full is refused",
+      "report context: the refusal of view full says the three things",
+      "report context: maxHandoffCharacters is refused",
+      "report context: the refusal of maxHandoffCharacters says the three things",
+      "report context: view and maxHandoffCharacters is refused",
+      "report context: the refusal of view and maxHandoffCharacters says the three things"
+    ],
+    "uncovered": []
+  },
+  "run-model": {
+    "red": [],
+    "uncovered": []
+  },
+  "run-mutants": {
+    "red": [],
+    "uncovered": []
+  },
+  "run-quota": {
+    "red": [],
+    "uncovered": []
+  },
+  "run-receipts": {
+    "red": [
+      "work_request_outstanding_cleanup, the open request: projects.id leaves the answer at most B",
+      "work_request_outstanding_cleanup, refused: unregistered folder, 5 matching projects: the bound without imported values is at most B",
+      "work_request_outstanding_cleanup, refused: unregistered folder, 5 matching projects: projects.name leaves the answer at most B",
+      "work_request_agent_review, the request: projects.id leaves the answer at most B",
+      "work_request_agent_review, the request: projects.name leaves the answer at most B",
+      "work_request_agent_review, the request: failure_reason leaves the answer at most B",
+      "work_request_agent_review, refused: unregistered folder, 5 matching projects: the bound without imported values is at most B",
+      "work_request_agent_review, refused: unregistered folder, 5 matching projects: projects.name leaves the answer at most B",
+      "work_update_session_title, the title written: sessions.title leaves the answer at most B",
+      "work_attach_evidence, the evidence: evidence.summary leaves the answer at most B",
+      "work_attach_evidence, the evidence: projects.id leaves the answer at most B",
+      "work_request_knowledge_candidates, the request: projects.id leaves the answer at most B",
+      "work_request_knowledge_candidates, the request: projects.name leaves the answer at most B",
+      "work_request_knowledge_candidates, the request: source_session_ids_json leaves the answer at most B",
+      "work_request_knowledge_candidates, the request: failure_reason leaves the answer at most B",
+      "work_request_knowledge_candidates, refused: unregistered folder, 5 matching projects: the bound without imported values is at most B",
+      "work_request_knowledge_candidates, refused: unregistered folder, 5 matching projects: projects.name leaves the answer at most B",
+      "work_mark_knowledge_page_checked, the page checked: knowledge_pages.checked_through_session_id leaves the answer at most B",
+      "work_mark_knowledge_page_checked, refused: unregistered folder, 5 matching projects: the bound without imported values is at most B",
+      "work_mark_knowledge_page_checked, refused: unregistered folder, 5 matching projects: projects.name leaves the answer at most B",
+      "work_request_metadata_backfill, the request, 500 Sessions with gaps: projects.id leaves the answer at most B",
+      "work_request_metadata_backfill, the request, 500 Sessions with gaps: projects.name leaves the answer at most B",
+      "work_request_metadata_backfill, the request, 500 Sessions with gaps: idempotency_key leaves the answer at most B",
+      "work_request_metadata_backfill, the request, 500 Sessions with gaps: source_session_ids_json leaves the answer at most B",
+      "work_request_metadata_backfill, refused: unregistered folder, 5 matching projects: the bound without imported values is at most B",
+      "work_request_metadata_backfill, refused: unregistered folder, 5 matching projects: projects.name leaves the answer at most B",
+      "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: projects.id leaves the answer at most B",
+      "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: projects.name leaves the answer at most B",
+      "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: source_session_ids_json leaves the answer at most B",
+      "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: idempotency_key leaves the answer at most B"
+    ],
+    "uncovered": []
+  },
+  "run-wide-ids": {
+    "red": [
+      "work_get_project_status stays at most B and answers",
+      "work_get_session stays at most B and answers",
+      "work_list_sessions stays at most B and answers",
+      "work_list_outstanding_items stays at most B and answers",
+      "work_list_outstanding_cleanup_requests stays at most B and answers",
+      "work_get_outstanding_cleanup_context stays at most B and answers",
+      "work_recall stays at most B and answers",
+      "work_search stays at most B and answers",
+      "work_get_context stays at most B and answers",
+      "work_get_file_history stays at most B and answers",
+      "work_search_knowledge stays at most B and answers",
+      "work_get_knowledge_history stays at most B and answers",
+      "work_get_knowledge_page_context stays at most B and answers",
+      "work_get_graph stays at most B and answers",
+      "work_list_report_synthesis_requests stays at most B and answers",
+      "work_get_report_context stays at most B and answers",
+      "work_preview_metadata_backfill stays at most B and answers",
+      "work_list_metadata_backfill_requests stays at most B and answers",
+      "work_get_metadata_backfill_context stays at most B and answers",
+      "work_get_agent_review_context stays at most B and answers",
+      "work_get_knowledge_candidate_context stays at most B and answers",
+      "the product takes back the reviewToken it gave"
+    ],
+    "uncovered": []
+  }
+}
