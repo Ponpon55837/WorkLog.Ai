@@ -65,7 +65,8 @@ const LEDGER: Record<string, Classification[]> = {
     now("save page", "save page again", "edit page"),
   ],
   "knowledge-page-service.ts knowledge_pages sections_json": [now("save page section")],
-  "knowledge-page-service.ts knowledge_pages checked_through_session_id": [CURSOR],
+  "knowledge-page-progress.ts knowledge_pages review_basis_json": [DELETION],
+  "knowledge-page-service.ts knowledge_pages covered_through_completed_at": [CURSOR],
   "knowledge-service.ts knowledge status": [advances("supersede")],
   "knowledge-service.ts knowledge updated_at": [
     advances("overturn Knowledge"),
@@ -137,7 +138,7 @@ const LEDGER: Record<string, Classification[]> = {
   "session-record-service.ts sessions content_updated_at": [now("link", "void diagram", "void evidence")],
   "session-record-service.ts sessions changed_files_json": [now("metadata")],
   "session-record-service.ts sessions commit_sha": [now("git metadata")],
-  "session-record-service.ts sessions receipt_revision": times(3, LOCAL),
+  "session-record-service.ts sessions receipt_revision": times(4, LOCAL),
   "session-record-service.ts sessions completed_at": [now("git metadata")],
   "session-record-service.ts sessions started_at": [now("git metadata")],
   "session-record-service.ts sessions summary": [now("summary")],

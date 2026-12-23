@@ -3056,6 +3056,10 @@ export interface KnowledgePageRecord {
 
 /** Sessions a read left out on purpose; a count appears only when there are any. */
 export interface KnowledgePageNotListed {
+  /** Passed by the review progress and left out: no file or link with a source, and every section has sources to judge by. */
+  confirmedUnrelated?: number;
+  /** The same, where a cited Session has no file list, so whether they relate is not established. */
+  partialEvidence?: number;
   /** Older than the first read of a page never written shows: not read, and not new data after the first save. */
   unreadHistory?: number;
   notes: string[];
@@ -3120,7 +3124,7 @@ export interface MarkKnowledgePageCheckedInput {
 }
 
 export type MarkKnowledgePageCheckedResult =
-  | { outcome: "knowledge_page_checked"; page: KnowledgePageRecord }
+  | { outcome: "knowledge_page_checked"; page: KnowledgePageRecord; warnings?: string[] }
   | { outcome: "not_found"; slug: string; reason: string }
   | { outcome: "invalid_cursor"; reason: string; fix?: string }
   | { outcome: "invalid_review_token"; reason: string; fix?: string }
@@ -3216,6 +3220,7 @@ export interface KnowledgePageReviewContext {
   readFullWith: string;
   emptyPageHint?: string;
   warnings?: string[];
+  notListed?: KnowledgePageNotListed;
 }
 
 export type KnowledgePageReviewFallback = "full_rewrite" | "use_full_read";

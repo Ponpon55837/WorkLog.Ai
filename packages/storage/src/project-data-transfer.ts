@@ -3236,7 +3236,16 @@ function updatableColumns(table: ProjectDataTable): string[] {
 const CHECKOUT_KEPT_ASSIGNMENT = "checkout = CASE WHEN commit_sha IS ? AND git_branch IS ? THEN checkout ELSE NULL END";
 
 /** An updated Session moves its receipt revision by the one rule; the new values are what the file says. */
-const IMPORTED_REVISION_ASSIGNMENT = receiptRevisionAssignment("? IS NULL AND ?", "?");
+const IMPORTED_REVISION_ASSIGNMENT = receiptRevisionAssignment("? IS NULL AND ?", "?", {
+  json: "?",
+  confirmed: "?",
+});
+
+/**
+ * A stored review basis speaks for the sections it was stored with, and no file carries one: replaced sections leave the
+ * page without a basis. The right-hand side reads the row as it was.
+ */
+const BASIS_KEPT_ASSIGNMENT = "review_basis_json = CASE WHEN sections_json IS ? THEN review_basis_json ELSE NULL END";
 
 /** Whether the stored verification of a Session row says it is still in progress; unreadable JSON does not. */
 function isInProgressRow(row: ProjectDataRow): boolean {
@@ -3273,12 +3282,16 @@ function updateRow(table: ProjectDataTable, row: ProjectDataRow, statement: Inse
           projectDataColumnValue(table, full, "voided_at") ?? null,
           isInProgressRow(full) ? 0 : 1,
           projectDataColumnValue(table, full, "completed_at") ?? null,
+          projectDataColumnValue(table, full, "changed_files_json") ?? null,
+          projectDataColumnValue(table, full, "changed_files_confirmed") ?? null,
         ]
       : [];
+  const basisGuards = table === "knowledge_pages" ? [projectDataColumnValue(table, full, "sections_json") ?? null] : [];
   statement.run(
     ...rowValues(table, full, updatableColumns(table)),
     ...checkoutGuards,
     ...revisionValues,
+    ...basisGuards,
     String(row.id),
   );
 }
@@ -3417,6 +3430,7 @@ export class ProjectDataTransferService {
               const assignments = [
                 ...updatableColumns(table).map((column) => `${column} = ?`),
                 ...(table === "sessions" ? [CHECKOUT_KEPT_ASSIGNMENT, IMPORTED_REVISION_ASSIGNMENT] : []),
+                ...(table === "knowledge_pages" ? [BASIS_KEPT_ASSIGNMENT] : []),
               ];
               statement = this.db.prepare(`UPDATE ${table} SET ${assignments.join(", ")} WHERE id = ?`);
               updateStatements.set(table, statement);
