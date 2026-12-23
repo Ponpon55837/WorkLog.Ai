@@ -27,7 +27,7 @@ import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
 import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
-import { refusal } from "./policy-helper.js";
+import { projectAsAsked, refusal } from "./policy-helper.js";
 
 export interface KnowledgeCount {
   count: number;
@@ -266,12 +266,13 @@ export class KnowledgeRepository {
   ): { project?: ProjectRecord; projectId?: string } | KnowledgeSkippedResult {
     let project: ProjectRecord | undefined;
     let projectId = options.projectId;
+    let asked: PolicyDecision | undefined;
     if (options.projectRoot) {
       const decision = this.dependencies.checkProjectRoot(options.projectRoot);
       if (!decision.allowed || !decision.project) {
         return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
-      project = decision.project;
+      asked = decision;
       projectId = decision.project.id;
     }
     if (projectId) {
@@ -282,7 +283,10 @@ export class KnowledgeRepository {
       project = decision.project;
       projectId = decision.project.id;
     }
-    return { ...(project ? { project } : {}), ...(projectId ? { projectId } : {}) };
+    return {
+      ...(project ? { project: asked ? projectAsAsked(project, asked) : project } : {}),
+      ...(projectId ? { projectId } : {}),
+    };
   }
 
   public count(options: KnowledgeQuery & { status: KnowledgeStatus }): KnowledgeCount {
