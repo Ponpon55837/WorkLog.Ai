@@ -2536,7 +2536,7 @@ describe("Work Intelligence MCP server", () => {
         relatedSessionId: plan.session.id,
         linked: false,
       }),
-    ).toMatchObject({ outcome: "session_link_updated", session: { id: build.session.id }, links: 0 });
+    ).toMatchObject({ outcome: "session_link_updated", duplicate: false, links: 0 });
     expect(store.getSessionDetail(build.session.id)?.links.items).toEqual([]);
   });
 

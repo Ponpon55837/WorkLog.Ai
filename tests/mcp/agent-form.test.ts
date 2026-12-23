@@ -9,7 +9,12 @@ import { agentForm, ID_RULE } from "../../apps/mcp/src/agent-form.js";
 
 describe("agentForm ID rule", () => {
   it("adds the ID rule to every result that reports an ID that matched nothing", () => {
-    const invalidLink: LinkSessionsResult = { outcome: "invalid_link", sessionId: "s-1", reason: "Fictional miss." };
+    const invalidLink: LinkSessionsResult = {
+      outcome: "invalid_link",
+      sessionId: "s-1",
+      code: "related_not_found",
+      reason: "Fictional miss.",
+    };
     const invalidSources: SaveKnowledgePageResult = {
       outcome: "invalid_sources",
       reason: "Fictional miss.",

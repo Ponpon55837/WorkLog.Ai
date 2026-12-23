@@ -1,5 +1,6 @@
 import {
   CURSOR_DATABASE_HASH_LENGTH,
+  REFUSAL_CAUSES,
   SENSITIVE_DATA_KINDS,
   VERIFICATION_STATUSES,
   type ExecutionStatus,
@@ -186,24 +187,17 @@ export function putPrivateTags(
   if (count(tags.stray) > 0) receipt.put("privateTagWarnings.stray", count(tags.stray));
 }
 
-const REFUSAL_CAUSES = [
-  "ambiguous_checkout",
-  "worktree_not_followed",
-  "project_changed",
-] as const satisfies readonly RefusalCause[];
-
 /** Nothing was read or written: the project is not recorded, or for `cause`. */
 export const SKIPPED = {
   outcome: oneOf("skipped"),
   projectStatus: oneOf("tracked", "paused", "ignored", "unregistered"),
   matchingProjects: COUNT,
-  // `session_voided`: the project is recorded, but a voided Session takes no text until it is restored.
-  cause: oneOf(...REFUSAL_CAUSES, "session_voided"),
+  cause: oneOf(...REFUSAL_CAUSES),
   server: SERVER,
 } as const satisfies Shape;
 
 export function skippedReceipt(
-  result: { projectStatus: PolicyStatus; cause?: string },
+  result: { projectStatus: PolicyStatus; cause?: RefusalCause },
   around: ReceiptSurroundings,
 ): Record<string, unknown> {
   const receipt = new Receipt(SKIPPED);
