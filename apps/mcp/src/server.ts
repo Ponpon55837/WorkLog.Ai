@@ -419,14 +419,19 @@ function backfillPreviewAnswer(page: {
   };
 }
 
-/** The answer of `work_get_metadata_backfill_context`, and with no items its frame F: the request, with its counted sources. */
+/**
+ * The answer of `work_get_metadata_backfill_context`, and with no items its frame F: the request, with its counted
+ * sources, and the `server` status the dispatcher appends.
+ */
 function backfillContextAnswer<Request>(page: {
   outcome: "metadata_backfill_context";
   request: Request;
   items: MetadataBackfillItem[];
   completeness: Completeness;
+  server: McpRestartStatus;
 }) {
-  return { outcome: page.outcome, request: page.request, items: page.items, completeness: page.completeness };
+  const { outcome, request, items, completeness, server } = page;
+  return { outcome, request, items, completeness, server };
 }
 
 /** The answer budget of a request list: B, its fixed frame (no project), and each request as the Agent reads it. */
@@ -795,16 +800,22 @@ export function createWorkIntelligenceMcpServer(
           const presented = definition.receipt
             ? undefined
             : agentForm(definition.present ? definition.present(stored, parsed.data) : stored);
+          const appendsServer = definition.includeServerStatus || !definition.annotations.readOnlyHint;
           const result = definition.receipt
             ? undefined
-            : withMatchingProjects(presented, observedRoot, (root) => store.matchingProjects(root));
+            : withMatchingProjects(
+                presented,
+                observedRoot,
+                (root) => store.matchingProjects(root),
+                appendsServer ? restartStatus : undefined,
+              );
           const durationMs = performance.now() - startedAt;
           const output = definition.receipt
             ? definition.receipt(stored, parsed.data, {
                 server: restartStatus,
                 matchingProjects: matchingProjectCount(stored, observedRoot, (root) => store.matchingProjects(root)),
               })
-            : definition.includeServerStatus || !definition.annotations.readOnlyHint
+            : appendsServer
               ? withServerRestartStatus(result, () => restartStatus)
               : result;
           const response = definition.sessionResult ? sessionTextResult(output) : textResult(output);
@@ -995,7 +1006,16 @@ export function createWorkIntelligenceMcpServer(
     validationNotes: ["At least one of requestId or projectRoot is required; both may be supplied."],
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid Agent review context query.",
-    run: (input) => store.getAgentReviewContext(input),
+    run: (input, { serverStatus: server }) =>
+      store.getAgentReviewContext({
+        ...input,
+        budget: {
+          capacity: AGENT_ANSWER_CHARACTERS,
+          // The dispatcher appends the runtime status to the answer, so the budget counts it in F.
+          frame: (frame) => answerFrameLength({ ...frame, server }),
+          weigh: itemWeight,
+        },
+      }),
   });
 
   registerStoreTool("work_submit_agent_review_verdicts", {
@@ -1752,7 +1772,7 @@ export function createWorkIntelligenceMcpServer(
     schema: metadataBackfillRequestContextQuerySchema,
     annotations: ADDITIVE_IDEMPOTENT,
     invalidMessage: "Invalid metadata backfill context query.",
-    run: (input) => {
+    run: (input, { serverStatus: server }) => {
       const result = store.getMetadataBackfillContext({
         ...input,
         limit: input.limit ?? BACKFILL_CONTEXT_PAGE_LIMIT,
@@ -1765,13 +1785,14 @@ export function createWorkIntelligenceMcpServer(
                 request: countedSources(frame.request),
                 items: [],
                 completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),
+                server,
               }),
             ),
           weigh: (item) => itemWeight(item),
         },
       });
       if (result.outcome !== "metadata_backfill_context") return result;
-      return backfillContextAnswer({ ...result, request: countedSources(result.request) });
+      return backfillContextAnswer({ ...result, request: countedSources(result.request), server });
     },
   });
 

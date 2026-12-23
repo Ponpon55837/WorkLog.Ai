@@ -54,8 +54,10 @@ export async function writeOperations(client: Client): Promise<Map<string, strin
   return dispatcherOf;
 }
 
-export async function connect(store: WorkIntelligenceStore) {
-  const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
+export type ServerStatus = ReturnType<NonNullable<Parameters<typeof createWorkIntelligenceMcpServer>[4]>>;
+
+export async function connect(store: WorkIntelligenceStore, status?: () => ServerStatus) {
+  const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION, undefined, status);
   const client = new Client({ name: "receipt-bounds-client", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
