@@ -52,6 +52,31 @@ async function within(step, promise) {
   }
 }
 
+const REQUEST_TABLES = [
+  "metadata_backfill_requests",
+  "knowledge_candidate_requests",
+  "report_synthesis_requests",
+  "outstanding_cleanup_requests",
+  "outstanding_cleanup_request_items",
+  "agent_review_requests",
+  "agent_review_request_items",
+];
+
+/**
+ * The requests of the file that the import left out. An import carries no open request; an earlier version did, so a
+ * database can still hold one as its file had it.
+ */
+function keepOpenRequests(db, tables) {
+  for (const table of REQUEST_TABLES) {
+    for (const row of tables[table]) {
+      const columns = Object.keys(row);
+      db.prepare(
+        `INSERT OR IGNORE INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+      ).run(...Object.values(row));
+    }
+  }
+}
+
 const open = new Set();
 export class World {
   /** `store`: one filled by an import; `status`: what the MCP server says of its own build. */
@@ -125,6 +150,7 @@ export class World {
       store.close();
       throw new Error(`import: ${JSON.stringify(result).slice(0, 400)}`);
     }
+    keepOpenRequests(store.db, bundle.tables);
     const project = bundle.tables.projects[0];
     if (store.checkProjectRoot(project.root_path).projectStatus !== "tracked")
       store.updateProject(project.id, { status: "tracked" });

@@ -1,6 +1,12 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterEach, describe, expect, it } from "vitest";
-import { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, widestCompleteness } from "../../packages/core/src/index.js";
+import {
+  AGENT_ANSWER_CHARACTERS,
+  KEYSET_CURSOR_SHAPES,
+  fitRow,
+  widestCompleteness,
+} from "../../packages/core/src/index.js";
+import { REVIEW_ROW } from "../../apps/mcp/src/answer-rows.js";
 import {
   connect,
   openWorld,
@@ -22,6 +28,14 @@ const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
+
+/** Every text of a row, at any depth. */
+const texts = (value: unknown): string[] =>
+  typeof value === "string"
+    ? [value]
+    : typeof value === "object" && value !== null
+      ? Object.values(value).flatMap(texts)
+      : [];
 
 /** The widest status the dispatcher may append. */
 const SERVER: ServerStatus = {
@@ -292,6 +306,9 @@ const ENTRIES: Record<string, Entry> = {
   },
 };
 
+/** Ids, times, states and kinds are all narrower than this. */
+const NARROWEST_CUT = 100;
+
 /** Every field that says a row was cut, or how long the list it shows a part of is. */
 const MARKS =
   /"(textTruncated|titleTruncated|bodyTruncated|rationaleTruncated)":true|"(tags|appliesTo|references|overlaps)Count":|"laterSessionsOmitted":/;
@@ -336,6 +353,17 @@ it("has a row for every operation that fills its pages up to the answer's size",
   expect(budgeted.sort()).toEqual([...new Set(Object.values(ENTRIES).map((entry) => entry.operation))].sort());
 });
 
+it("marks each cut text of a review row with the mark its field already has", () => {
+  const text = "x".repeat(2_000);
+  const item = { itemKind: "candidate" as const, id: "a", state: "open" as const, overlaps: [] };
+  const marksOf = (texts: Json) =>
+    Object.keys(fitRow({ ...item, ...texts }, 900, REVIEW_ROW)).filter((key) => key.endsWith("Truncated"));
+  expect(marksOf({ title: text })).toEqual(["titleTruncated"]);
+  expect(marksOf({ body: text, rationale: text })).toEqual(["bodyTruncated", "rationaleTruncated"]);
+  expect(marksOf({ text })).toEqual(["textTruncated"]);
+  expect(marksOf({ doubt: { contradicted: { at: text, sessionId: text } } })).toEqual(["textTruncated"]);
+});
+
 describe("the widest row of every budgeted read fits an answer (I2)", () => {
   it.each(
     Object.entries(ENTRIES).flatMap(([name, entry]) => [
@@ -360,6 +388,9 @@ describe("the widest row of every budgeted read fits an answer (I2)", () => {
       for (const row of rows) {
         keys.push((entry.key ?? ((value: Row) => value.id))(row));
         marked ||= MARKS.test(JSON.stringify(row)) || backfillCut(row);
+        // One width cuts every text of a row, and within the write limits it is far wider than an id, a time or a state.
+        for (const text of texts(row).filter((each) => each.endsWith("…")))
+          expect(JSON.stringify(text).length, text.slice(0, 40)).toBeGreaterThan(NARROWEST_CUT);
       }
       cursor = (json.completeness as { nextCursor?: string } | undefined)?.nextCursor;
     } while (cursor);

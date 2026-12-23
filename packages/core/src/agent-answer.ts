@@ -77,27 +77,86 @@ export function itemWeight(item: unknown): number {
 }
 
 /**
- * What an answer may cut from a row that does not fit an answer of its own. `lists` in the order they are kept: the
- * prefix runs over their concatenation, so the last one is cut first. `mark` gives the fields that tell a cut list's
- * length, for one the row does not already count. `texts` passes each text through `cut`, the least needed first, and
- * marks what came back shorter; `textMarks` holds every such mark.
+ * How a row that does not fit an answer of its own is cut. `lists` in the order they are kept: the prefix runs over
+ * their concatenation, so the last one is cut first. `mark` gives the fields that tell a cut list's length, for one the
+ * row does not already count. `textMarks` names the mark of a text cut under a top-level key; under any other key it is
+ * `textTruncated`. No text is named here to be cut: `fitRow` finds every one, so a new field needs no entry.
  */
 export interface RowForm<Row> {
   readonly lists: ReadonlyArray<{
     readonly key: keyof Row;
     mark?(row: Row, total: number, shown: number): Partial<Row>;
   }>;
-  readonly textMarks: Partial<Row>;
-  texts(row: Row, cut: (text: string) => string): Row;
+  readonly textMarks?: Partial<Record<keyof Row, string>>;
+}
+
+/** The width of an empty text: its quotes. */
+const EMPTY_WIDTH = serializedLength("");
+/** The width of a record's id, wider than a time and any state. */
+const ID_WIDTH = serializedLength("00000000-0000-0000-0000-000000000000");
+
+/** `value` with every string in it, at any depth and under any key, passed through `text`; keys stay as they are. */
+function mapTexts(value: unknown, text: (value: string) => string): unknown {
+  if (typeof value === "string") return text(value);
+  if (Array.isArray(value)) return value.map((item) => mapTexts(item, text));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapTexts(item, text)]));
+}
+
+/**
+ * Max-min allocation: `max{ L : min(w1, L) + ... + min(wn, L) <= room }` for texts that do not all fit, by one scan of
+ * the widths in ascending order: each takes its width while that is within an equal share of what is left, and the
+ * first that is not sets L to the share. O(n log n).
+ */
+function widestCommonWidth(widths: readonly number[], room: number): number {
+  let left = room;
+  const ascending = [...widths].sort((one, other) => one - other);
+  for (const [index, width] of ascending.entries()) {
+    const share = Math.floor(left / (ascending.length - index));
+    if (width > share) return share;
+    left -= width;
+  }
+  return Infinity;
+}
+
+/**
+ * `row` with each of its texts cut to L, the widest one width for all of them that keeps the row, with every mark it
+ * could take, in `room`. So the widest texts are cut first, and one narrower than L (an id, a time) is not touched.
+ * No L exists when the row is too wide even with every text empty (the answer's frame alone can leave no room): the row
+ * cannot fit, so only the texts wider than an id are emptied, and a reader can still tell which record it is.
+ */
+function cutTexts<Row extends object>(row: Row, room: number, marks: RowForm<Row>["textMarks"] = {}): Row {
+  const markOf = (key: string): string => marks[key as keyof Row] ?? "textTruncated";
+  const widths: number[] = [];
+  mapTexts(row, (text) => {
+    widths.push(serializedLength(text));
+    return text;
+  });
+  const everyMark = Object.fromEntries(["", ...Object.keys(marks)].map((key) => [markOf(key), true]));
+  const fixed = serializedLength({ ...row, ...everyMark }) - widths.reduce((sum, width) => sum + width, 0);
+  const width = widestCommonWidth(widths, room - fixed);
+  const cut: Record<string, unknown> = {};
+  const cutMarks: Record<string, true> = {};
+  for (const [key, value] of Object.entries(row)) {
+    cut[key] = mapTexts(value, (text) => {
+      if (width < EMPTY_WIDTH && serializedLength(text) <= ID_WIDTH) return text;
+      const shown = clipToJsonWidth(text, width);
+      if (shown.truncated) cutMarks[markOf(key)] = true;
+      return shown.text;
+    });
+  }
+  return { ...cut, ...cutMarks } as Row;
 }
 
 /**
  * A row in at most `room` characters (I2). One that fits is returned itself; else it is `f` (the row without its lists,
- * every mark counted) and the longest prefix of the lists' items `k = max{ j : f + w1 + ... + wj <= room }`, k >= 0.
- * Only when `f` alone is too wide are its texts cut, each by no more than what is still over. The shape is a function of
- * the row and `room` alone, so a caller that gives every page the same `room` shows a row the same on each (I3).
- * One pass over the row: O(|row|) characters. What no form can cut (ids, times, counts) must fit by itself; the test
- * of each entry's widest row holds that.
+ * every mark counted) and a prefix of the lists' items, `k = max{ j : f + w1 + ... + wj <= room }`, k >= 0. The marks
+ * are reserved before the items are counted, so a list whose mark is not needed in the end may show one item fewer than
+ * would fit. Only when `f` alone is too wide are its texts cut (`cutTexts`), and a cut row always has a mark.
+ * The shape is a function of the row and `room` alone (I3): within one walk, while the request and the server status
+ * stay the same, a caller gives every page the same `room`, and a row looks the same on whatever page it lands.
+ * O(|row| + n log n) for n texts. Known limit: a text is never narrower than its quotes and a key is not cut, so a row
+ * of thousands of texts or unknown keys (only an import file edited by hand has one) can still be wider than `room`.
  */
 export function fitRow<Row extends object>(row: Row, room: number, form: RowForm<Row>): Row {
   if (serializedLength(row) <= room) return row;
@@ -107,17 +166,7 @@ export function fitRow<Row extends object>(row: Row, room: number, form: RowForm
   for (const { key, mark } of lists) {
     Object.assign(bare, { [key]: [] }, mark?.(row, itemsOf(key)!.length, 0));
   }
-  let over = serializedLength({ ...bare, ...form.textMarks }) - room;
-  const fixed =
-    serializedLength(bare) <= room
-      ? bare
-      : form.texts(bare, (text) => {
-          if (over <= 0) return text;
-          const width = serializedLength(text);
-          const cut = clipToJsonWidth(text, Math.max(width - over, serializedLength("")));
-          over -= width - serializedLength(cut.text);
-          return cut.text;
-        });
+  const fixed = serializedLength(bare) <= room ? bare : cutTexts(bare, room, form.textMarks);
   let left = room - serializedLength(fixed);
   let full = false;
   const fitted: Row = { ...fixed };

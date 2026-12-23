@@ -40,8 +40,9 @@ function shownProject({ name, rootPath, status }: MatchingProject) {
 
 /**
  * An unregistered folder's answer with the registered projects that match it: the longest prefix of them that keeps the
- * answer, with the `server` status the dispatcher may still append, within B; the rest are counted in
- * `matchingProjectsOmitted`. One pass over at most five projects.
+ * answer, with the `server` status the dispatcher may still append and the `matchingProjectsOmitted` count, within B.
+ * The count is reserved before the projects are, so a list that would just fit without it may show one project fewer;
+ * it is given only when some are left out. One pass over at most five projects.
  */
 export function withMatchingProjects(
   result: unknown,
