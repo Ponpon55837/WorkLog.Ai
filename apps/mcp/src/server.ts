@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import {
   AGENT_ANSWER_CHARACTERS,
+  answerId,
   addedLength,
   answerFrameLength,
   countedSources,
@@ -226,13 +227,12 @@ import {
   toSessionWorkSummaryReceipt,
 } from "./session-update-receipt.js";
 
-interface StoreToolDefinition<S extends z.ZodType, O extends object = object> {
+interface StoreToolBase<S extends z.ZodType, O extends object> {
   title: string;
   description: string;
   /** Advertised input shape; may be the unrefined base object of `schema`. */
   inputShape: z.ZodObject["shape"];
   schema: S;
-  annotations: ToolAnnotations;
   validationNotes?: readonly string[];
   invalidMessage: string;
   sessionResult?: boolean;
@@ -256,9 +256,26 @@ interface StoreToolDefinition<S extends z.ZodType, O extends object = object> {
   ) => unknown;
   /** Runs after the write commits, so reminders that storage attaches after the commit are included. */
   present?: (result: unknown, input: z.infer<S>) => unknown;
-  /** In place of `present` and the wrappers after it: the whole answer as one bounded value. */
-  receipt?: (result: unknown, input: z.infer<S>, around: ReceiptSurroundings) => unknown;
 }
+
+type ReadAnnotations = ToolAnnotations & { readOnlyHint: true };
+type WriteAnnotations = ToolAnnotations & { readOnlyHint: false };
+
+/**
+ * How an operation's answer is kept within one. A write says it: `receipt`, or `paged` for one that moves a request on
+ * and answers with a page of its context. A write that says neither fails to compile.
+ */
+type StoreToolAnswer<S extends z.ZodType> =
+  | { annotations: ReadAnnotations; receipt?: never; paged?: never }
+  | {
+      annotations: WriteAnnotations;
+      /** In place of `present` and the wrappers after it: the whole answer as one bounded value. */
+      receipt: (result: unknown, input: z.infer<S>, around: ReceiptSurroundings) => unknown;
+      paged?: never;
+    }
+  | { annotations: WriteAnnotations; paged: true; receipt?: never };
+
+type StoreToolDefinition<S extends z.ZodType, O extends object = object> = StoreToolBase<S, O> & StoreToolAnswer<S>;
 
 export type { McpStartupFailure } from "./store-access.js";
 
@@ -273,7 +290,7 @@ interface ToolDispatcherDefinition {
   annotations: ToolAnnotations;
 }
 
-const READ_ONLY: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
+const READ_ONLY: ReadAnnotations = { readOnlyHint: true, openWorldHint: false };
 const COMPACT_KNOWLEDGE_VIEW = {
   view: "compact",
   readFull: "Items omit body, tags, references, appliesTo and trust signals: read one with work_get_knowledge_history.",
@@ -291,19 +308,19 @@ const DATABASE_UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, string> = {
 const SOURCE_SUPPORT_TOOLS = new Set(["work_recall", "work_search", "work_get_context"]);
 const SOURCE_SUPPORT_GUIDANCE =
   "After reading the full source, cite it only if it directly supports the answer; otherwise say 資料不足 and do not infer from wording, confidence, rank, or recency.";
-const ADDITIVE_IDEMPOTENT: ToolAnnotations = {
+const ADDITIVE_IDEMPOTENT: WriteAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
   idempotentHint: true,
   openWorldHint: false,
 };
-const ADDITIVE: ToolAnnotations = {
+const ADDITIVE: WriteAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
   idempotentHint: false,
   openWorldHint: false,
 };
-const OVERWRITE_IDEMPOTENT: ToolAnnotations = {
+const OVERWRITE_IDEMPOTENT: WriteAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,
   idempotentHint: true,
@@ -491,6 +508,39 @@ function contextAnswer<Context extends { truncated: boolean }>(
 ): Context {
   const sent = fitAnswer(context, rows, added);
   return sent === context ? context : { ...sent, truncated: true };
+}
+
+type CleanupContext = Extract<
+  ReturnType<WorkIntelligenceStore["getOutstandingCleanupContext"]>,
+  { outcome: "outstanding_cleanup_context" }
+>;
+
+/** The widest id a proposal accepts is 200 characters, quoted here: an id wider than that no write takes. */
+const CLEANUP_ID_WIDTH = 202;
+
+/** An imported id can be wider than an answer, and a cut one names another record: such an id is marked instead. */
+function markWideIds(context: CleanupContext): CleanupContext {
+  const marked = <Row extends { id: string }>({ id, ...rest }: Row) => ({
+    ...answerId("id", id, CLEANUP_ID_WIDTH),
+    ...rest,
+  });
+  const { request, items, sessions, completedAfterRequest } = context;
+  const { projectId, ...restRequest } = request;
+  return {
+    ...context,
+    request: { ...marked(restRequest), ...answerId("projectId", projectId, CLEANUP_ID_WIDTH) },
+    items: items.map(({ sourceSessionId, ...item }) => ({
+      ...marked(item),
+      ...answerId("sourceSessionId", sourceSessionId, CLEANUP_ID_WIDTH),
+    })),
+    sessions: sessions.map(marked),
+    ...(completedAfterRequest
+      ? {
+          completedAfterRequest: { ...completedAfterRequest, sessions: completedAfterRequest.sessions.map(marked) },
+        }
+      : {}),
+    // The marked form keeps every other field; only an id's key is replaced.
+  } as CleanupContext;
 }
 
 /** The answer budget of a request list: B, its fixed frame (no project), and each request as the Agent reads it. */
@@ -1029,7 +1079,9 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding cleanup context query.",
     run: (input) => {
       const result = store.getOutstandingCleanupContext(input);
-      return result.outcome === "outstanding_cleanup_context" ? contextAnswer(result, ["items", "sessions"]) : result;
+      return result.outcome === "outstanding_cleanup_context"
+        ? contextAnswer(markWideIds(result), ["items", "sessions"])
+        : result;
     },
   });
 
@@ -1077,6 +1129,7 @@ export function createWorkIntelligenceMcpServer(
     schema: agentReviewContextQuerySchema,
     validationNotes: ["At least one of requestId or projectRoot is required; both may be supplied."],
     annotations: ADDITIVE_IDEMPOTENT,
+    paged: true,
     invalidMessage: "Invalid Agent review context query.",
     run: (input, { serverStatus: server }) => {
       const result = store.getAgentReviewContext({
@@ -1564,6 +1617,7 @@ export function createWorkIntelligenceMcpServer(
     schema: knowledgeCandidateContextQuerySchema,
     validationNotes: ["At least one of requestId or projectRoot is required; both may be supplied."],
     annotations: ADDITIVE_IDEMPOTENT,
+    paged: true,
     invalidMessage: "Invalid knowledge candidate context query.",
     run: (input, { serverStatus: server }) =>
       store.getKnowledgeCandidateContext({
@@ -1787,6 +1841,7 @@ export function createWorkIntelligenceMcpServer(
     inputShape: mcpReportSynthesisContextQuerySchema.shape,
     schema: mcpReportSynthesisContextQuerySchema,
     annotations: ADDITIVE_IDEMPOTENT,
+    paged: true,
     invalidMessage:
       "Invalid report synthesis context query: view and maxHandoffCharacters are not accepted, maxCharacters is at most 24,000, and full text comes from work_get_session.",
     run: (input, caller) => {
@@ -1932,6 +1987,7 @@ export function createWorkIntelligenceMcpServer(
     inputShape: metadataBackfillRequestContextQuerySchema.shape,
     schema: metadataBackfillRequestContextQuerySchema,
     annotations: ADDITIVE_IDEMPOTENT,
+    paged: true,
     invalidMessage: "Invalid metadata backfill context query.",
     run: (input, { serverStatus: server }) => {
       const { budget, row } = fittedBudget({

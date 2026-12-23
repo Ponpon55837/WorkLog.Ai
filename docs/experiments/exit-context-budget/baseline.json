@@ -24,26 +24,12 @@
   },
   "run-receipts": {
     "red": [
-      "work_request_outstanding_cleanup, the open request: projects.id leaves the answer at most B",
-      "work_request_agent_review, the request: projects.id leaves the answer at most B",
-      "work_request_agent_review, the request: projects.name leaves the answer at most B",
-      "work_request_agent_review, the request: failure_reason leaves the answer at most B",
-      "work_update_session_title, the title written: sessions.title leaves the answer at most B",
-      "work_attach_evidence, the evidence: evidence.summary leaves the answer at most B",
-      "work_attach_evidence, the evidence: projects.id leaves the answer at most B",
-      "work_request_knowledge_candidates, the request: projects.id leaves the answer at most B",
-      "work_request_knowledge_candidates, the request: projects.name leaves the answer at most B",
-      "work_request_knowledge_candidates, the request: source_session_ids_json leaves the answer at most B",
-      "work_request_knowledge_candidates, the request: failure_reason leaves the answer at most B",
-      "work_mark_knowledge_page_checked, the page checked: knowledge_pages.checked_through_session_id leaves the answer at most B",
-      "work_request_metadata_backfill, the request, 500 Sessions with gaps: projects.id leaves the answer at most B",
-      "work_request_metadata_backfill, the request, 500 Sessions with gaps: projects.name leaves the answer at most B",
-      "work_request_metadata_backfill, the request, 500 Sessions with gaps: idempotency_key leaves the answer at most B",
-      "work_request_metadata_backfill, the request, 500 Sessions with gaps: source_session_ids_json leaves the answer at most B",
-      "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: projects.id leaves the answer at most B",
-      "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: projects.name leaves the answer at most B",
-      "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: source_session_ids_json leaves the answer at most B",
-      "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: idempotency_key leaves the answer at most B"
+      "work_request_agent_review, the request: every field is in the shape and within its width",
+      "work_update_session_title, the title written: every field is in the shape and within its width",
+      "work_request_knowledge_candidates, the request: every field is in the shape and within its width",
+      "work_mark_knowledge_page_checked, the page checked: every field is in the shape and within its width",
+      "work_request_metadata_backfill, the request, 500 Sessions with gaps: every field is in the shape and within its width",
+      "work_cancel_metadata_backfill, the request, 500 Sessions with gaps: every field is in the shape and within its width"
     ],
     "uncovered": []
   },
@@ -51,23 +37,13 @@
     "red": [
       "work_get_project_status stays at most B and answers",
       "work_get_session stays at most B and answers",
-      "work_list_sessions stays at most B and answers",
-      "work_list_outstanding_items stays at most B and answers",
-      "work_list_outstanding_cleanup_requests stays at most B and answers",
-      "work_get_outstanding_cleanup_context stays at most B and answers",
       "work_recall stays at most B and answers",
       "work_search stays at most B and answers",
       "work_get_context stays at most B and answers",
       "work_get_file_history stays at most B and answers",
-      "work_search_knowledge stays at most B and answers",
       "work_get_knowledge_history stays at most B and answers",
       "work_get_knowledge_page_context stays at most B and answers",
-      "work_get_graph stays at most B and answers",
-      "work_list_report_synthesis_requests stays at most B and answers",
-      "work_preview_metadata_backfill stays at most B and answers",
-      "work_list_metadata_backfill_requests stays at most B and answers",
-      "work_get_metadata_backfill_context stays at most B and answers",
-      "work_get_agent_review_context stays at most B and answers"
+      "work_get_graph stays at most B and answers"
     ],
     "uncovered": []
   }

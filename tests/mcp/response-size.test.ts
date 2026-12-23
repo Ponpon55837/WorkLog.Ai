@@ -1501,7 +1501,7 @@ describe("synthetic MCP response-size baseline", () => {
     console.info(`Max MCP Agent review Knowledge context size: ${maxLength} UTF-16 code units`);
   });
 
-  it("returns an imported item whose long source identity outgrows the budget alone, identity intact", async () => {
+  it("returns an imported item whose source identity is wider than an answer, marking the identity", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-long-cleanup-identity-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const source = new WorkIntelligenceStore(":memory:");
@@ -1575,22 +1575,20 @@ describe("synthetic MCP response-size baseline", () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     cleanups.push(() => client.close());
 
-    // A page always takes its first item (else the cursor could not move), so the answer is at most max(B, F + w1):
-    // the excess is this one item's, whose identity no field limit bounds once imported.
+    // No write accepts an id this wide and a cut one would name another record, so the answer marks it.
     const context = await serializedMcpPayload(client, "work_get_outstanding_cleanup_context", {
       requestId: created.request.id,
     });
     const value = context.value as {
       outcome: string;
-      items: Array<{ sourceSessionId: string }>;
+      items: Array<Record<string, unknown>>;
       sessions: unknown[];
-      completeness?: unknown;
     };
     expect(value.outcome).toBe("outstanding_cleanup_context");
-    expect(value.completeness).toBeUndefined();
-    expect(value.items.map((item) => item.sourceSessionId)).toEqual([longSessionId]);
+    expect(value.items).toEqual([expect.objectContaining({ sourceSessionIdOmitted: "too_wide" })]);
+    expect(value.items[0]).not.toHaveProperty("sourceSessionId");
     expect(value.sessions).toEqual([]);
-    expect(context.length).toBeGreaterThan(RESPONSE_BUDGETS.outstandingCleanupContext);
+    expect(context.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingCleanupContext);
   });
 
   it("preserves long imported item text while bounding MCP pages", async () => {
