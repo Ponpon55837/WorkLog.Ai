@@ -6,7 +6,11 @@ import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import type { StoredTimeFinding } from "@work-intelligence/core";
 import { DatabaseInitializationError, openDatabaseConnection } from "./database-connection.js";
-import { acquireMaintenanceLock, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
+import {
+  acquireMaintenanceLock,
+  initializeWorkIntelligenceDatabase,
+  readMigrationState,
+} from "./database-initialization.js";
 import { SearchRepository } from "./search-repository.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
@@ -16,6 +20,7 @@ export type DatabaseMaintenanceErrorCode =
   | "DATABASE_MISSING"
   | "DATABASE_IN_USE"
   | "DATABASE_INVALID"
+  | "DATABASE_NEEDS_MIGRATION"
   | "DATABASE_INTEGRITY_FAILED"
   | "DATABASE_BACKUP_FAILED"
   | "DATABASE_MAINTENANCE_FAILED"
@@ -137,6 +142,8 @@ function recordFailedRun(database: DatabaseSync, id: string, completedAt: string
 export function maintainDatabase(options: {
   databasePath: string;
   backup?: BackupRetentionOptions;
+  /** For a caller that may not upgrade the file: stop, changing nothing, when a migration is pending. */
+  currentVersionOnly?: boolean;
 }): DatabaseMaintenanceResult {
   const { databasePath } = options;
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
@@ -157,6 +164,10 @@ export function maintainDatabase(options: {
       );
     }
     assertDatabaseIntegrity(database);
+    // Read under the maintenance lock: another process can change the version after any earlier look.
+    if (options.currentVersionOnly && readMigrationState(database).migrationPending) {
+      throw new DatabaseMaintenanceError("DATABASE_NEEDS_MIGRATION", "資料庫需要先更新；維護程序沒有變更檔案。");
+    }
 
     initializeWorkIntelligenceDatabase(database, databasePath, options.backup);
 

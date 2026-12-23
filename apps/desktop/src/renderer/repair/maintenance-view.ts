@@ -27,6 +27,8 @@ export interface MaintenanceViewHost {
   readonly pageBusy: boolean;
   /** An unfinished change is beside the database: neither button may run until it is dealt with. */
   readonly needsRecovery: boolean;
+  /** The database needs an update first: maintaining does not do it. The check only reads and stays available. */
+  readonly needsMigration: boolean;
   readonly rerender: () => void;
   readonly refresh: () => void;
 }
@@ -37,16 +39,20 @@ async function run(host: MaintenanceViewHost, mode: MaintenanceMode): Promise<vo
   working = mode;
   answer = null;
   host.rerender();
-  const result = await host.api
-    .runMaintenance(mode)
-    .catch((): MaintenanceRunResult => ({ ok: false, mode, reason: "failed", dataIntact: true, backendRunning: true }));
+  const result = await host.api.runMaintenance(mode).catch((): MaintenanceRunResult => ({
+    ok: false,
+    mode,
+    reason: "failed",
+    dataIntact: false,
+    backendRunning: true,
+  }));
   working = null;
   if (result.ok) answer = { text: maintenanceSuccessText(text, result), ok: true };
   else {
     answer = {
       text: maintenanceFailureText(text, host.locale, {
         ...result,
-        dataIntact: result.dataIntact ?? true,
+        dataIntact: result.dataIntact ?? false,
         backendRunning: result.backendRunning ?? true,
       }),
       ok: false,
@@ -77,13 +83,18 @@ export function maintenanceSection(host: MaintenanceViewHost): HTMLElement {
     blocked.dataset.id = "maintenance-blocked";
     body.push(blocked);
   }
+  if (host.needsMigration) {
+    const blocked = hint(text.needsMigration, "div");
+    blocked.dataset.id = "maintenance-needs-migration";
+    body.push(blocked);
+  }
   const idle = working === null && !host.pageBusy && !host.needsRecovery;
   body.push(
     actions(
       button(
         modeLabels(text, "maintain", working === "maintain"),
         "maintenance-run",
-        idle,
+        idle && !host.needsMigration,
         () => void run(host, "maintain"),
         true,
       ),

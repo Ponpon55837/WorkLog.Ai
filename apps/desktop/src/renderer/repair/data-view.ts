@@ -184,6 +184,7 @@ function maintenanceCard(ctx: ViewContext): HTMLElement | null {
     maintenance: ctx.state.maintenance,
     pageBusy: ctx.busy,
     needsRecovery: ctx.state.database.status === "needs-recovery",
+    needsMigration: ctx.state.database.status === "needs-migration",
     rerender: ctx.act.rerender,
     refresh: ctx.act.refresh,
   });

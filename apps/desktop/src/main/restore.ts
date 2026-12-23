@@ -25,7 +25,9 @@ import {
   type RestartOutcome,
   type RestoreRunResult,
 } from "@work-intelligence/desktop-core";
+import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import type { BackendController } from "./backend.js";
+import { databaseFingerprint } from "./database-fingerprint.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";
 
@@ -76,8 +78,20 @@ export interface RestoreOptions {
 
 export const RESTORE_LIST_LIMIT = 12;
 
+// What merely held the restore back (a lock, an Agent, space, an interruption): the same backup may be tried again.
+const MAY_TRY_AGAIN: ReadonlySet<RestoreFailureReason | DatabaseInitializationErrorCode> = new Set([
+  "locked",
+  "agents-running",
+  "no-space",
+  "failed",
+  "DATABASE_BUSY",
+  "DATABASE_READ_ONLY",
+  "DATABASE_UPGRADE_REVOKED",
+  "DATABASE_UPGRADE_UNCONFIRMED",
+]);
+
 class RestoreStepFailure extends Error {
-  constructor(readonly reason: RestoreFailureReason) {
+  constructor(readonly reason: RestoreFailureReason | DatabaseInitializationErrorCode) {
     super(`restore refused: ${reason}`);
   }
 }
@@ -85,15 +99,6 @@ class RestoreStepFailure extends Error {
 function modifiedAt(path: string): string | null {
   try {
     return statSync(path).mtime.toISOString();
-  } catch {
-    return null;
-  }
-}
-
-function fileFingerprint(path: string): string | null {
-  try {
-    const stat = statSync(path);
-    return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
   } catch {
     return null;
   }
@@ -115,7 +120,7 @@ function keptOf(child: DatabaseRestoreOutcome | undefined): { previousKeptAs?: s
 
 export function createRestore(options: RestoreOptions): RestoreController {
   const { state, coordinator, supervisor, backend, log } = options;
-  const fingerprintOf = options.fingerprint ?? fileFingerprint;
+  const fingerprintOf = options.fingerprint ?? databaseFingerprint;
   const directoryExists =
     options.directoryExists ??
     ((folder: string) =>
@@ -139,7 +144,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
   }
 
   function failure(
-    reason: RestoreFailureReason,
+    reason: RestoreFailureReason | DatabaseInitializationErrorCode,
     extra: Partial<Extract<RestoreRunResult, { ok: false }>> = {},
   ): RestoreRunResult {
     return { ok: false, reason, dataIntact: true, backendRunning: supervisor.running !== undefined, ...extra };
@@ -390,10 +395,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
       }
     }
     log(`[shell] restore did not replace the database (${reason})`);
-    // A file that is itself unusable stays refused; one that was merely held (lock, Agent, space) may be tried again.
-    if (reason === "locked" || reason === "agents-running" || reason === "no-space" || reason === "failed") {
-      claim.release();
-    }
+    if (MAY_TRY_AGAIN.has(reason)) claim.release();
     const running = await bringBackOriginal();
     // The files could not go back under their own name: the database is not where it was, and the answer says where.
     const kept = keptOf(child);

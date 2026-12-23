@@ -1,5 +1,9 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
 import { createMaintenance, maintenanceFailureOf } from "../../apps/desktop/src/main/maintenance.js";
 import {
   maintenanceFailureText,
@@ -11,7 +15,15 @@ import {
 const DATABASE = "/synthetic/data/work-intelligence.sqlite";
 
 type ChildStatus =
-  "ok" | "in-use" | "missing" | "invalid" | "integrity-failed" | "backup-failed" | "needs-recovery" | "failed";
+  | "ok"
+  | "in-use"
+  | "missing"
+  | "invalid"
+  | "integrity-failed"
+  | "backup-failed"
+  | "needs-recovery"
+  | "needs-migration"
+  | "failed";
 
 interface Setup {
   readonly noDatabase?: boolean;
@@ -23,6 +35,35 @@ interface Setup {
   readonly startFails?: boolean;
   readonly stepNeverRuns?: boolean;
   readonly fingerprints?: readonly [string | null, string | null];
+  /** A real file, fingerprinted as the product does. */
+  readonly database?: string;
+  readonly onChild?: () => void;
+  readonly onRestart?: () => void;
+}
+
+const directories: string[] = [];
+const connections: DatabaseSync[] = [];
+
+afterEach(() => {
+  for (const connection of connections.splice(0)) connection.close();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+function walDatabase(): string {
+  const directory = mkdtempSync(join(tmpdir(), "wi-maintenance-wal-"));
+  directories.push(directory);
+  const file = join(directory, "work.sqlite");
+  const database = new DatabaseSync(file);
+  database.exec("PRAGMA journal_mode = WAL; CREATE TABLE rows (value TEXT);");
+  database.close();
+  return file;
+}
+
+/** A commit that stays in `-wal`, as a serving backend's does: the connection is left open. */
+function writeBesideMainFile(file: string): void {
+  const database = new DatabaseSync(file);
+  connections.push(database);
+  database.exec("INSERT INTO rows VALUES ('repaired')");
 }
 
 function setup(options: Setup = {}) {
@@ -34,7 +75,7 @@ function setup(options: Setup = {}) {
     busy: false,
     busyAction: null as string | null,
     locale: "en" as const,
-    databasePath: () => (options.noDatabase ? null : DATABASE),
+    databasePath: () => (options.noDatabase ? null : (options.database ?? DATABASE)),
     backupDirectory: () => null,
     touch: () => events.push("touch"),
   };
@@ -56,6 +97,7 @@ function setup(options: Setup = {}) {
       maintainDatabase: async (request: Record<string, unknown>) => {
         events.push(`maintain:${String(request.mode)}`);
         requests.push(request);
+        options.onChild?.();
         if (options.noVerdict) return { outcome: "unknown" as const, code: "CHILD_EXITED", detail: "ended" } as never;
         const status = options.child ?? "ok";
         return {
@@ -88,6 +130,7 @@ function setup(options: Setup = {}) {
       }) as never,
       start: async () => {
         events.push("restart");
+        options.onRestart?.();
         running = { port: 43_100 };
         return { ok: true as const };
       },
@@ -101,10 +144,14 @@ function setup(options: Setup = {}) {
     },
     backupsChanged: () => events.push("backups"),
     changed: () => events.push("changed"),
-    fingerprint: () => {
-      const pair = options.fingerprints ?? ["a", "a"];
-      return pair[Math.min(fingerprintCalls++, 1)] ?? null;
-    },
+    ...(options.database
+      ? {}
+      : {
+          fingerprint: () => {
+            const pair = options.fingerprints ?? ["a", "a"];
+            return pair[Math.min(fingerprintCalls++, 1)] ?? null;
+          },
+        }),
     log: () => undefined,
   });
   return { controller, events, requests, state };
@@ -213,6 +260,32 @@ describe("maintenance controller: a run", () => {
       reason: "outcome-unknown",
       dataIntact: false,
     });
+  });
+});
+
+describe("maintenance controller: nothing changed is said only of an unchanged file", () => {
+  it("does not say it when the restart wrote to the database, though the work was refused", async () => {
+    const database = walDatabase();
+    const run = setup({ child: "needs-migration", database, onRestart: () => writeBesideMainFile(database) });
+    expect(await run.controller.run("maintain")).toMatchObject({ reason: "needs-migration", dataIntact: false });
+  });
+
+  it("says it when neither the refused work nor the restart wrote", async () => {
+    const run = setup({ child: "needs-migration", database: walDatabase() });
+    expect(await run.controller.run("maintain")).toMatchObject({ reason: "needs-migration", dataIntact: true });
+  });
+
+  it("does not say it of a silent child that only wrote beside the main file", async () => {
+    const database = walDatabase();
+    const run = setup({ noVerdict: true, database, onChild: () => writeBesideMainFile(database) });
+    expect(await run.controller.run("maintain")).toMatchObject({ reason: "outcome-unknown", dataIntact: false });
+  });
+
+  it.each([
+    ["integrity-failed", ["a", "a"]],
+    ["missing", [null, null]],
+  ] as const)("does not reassure after a check that answered %s", async (child, fingerprints) => {
+    expect(await setup({ child, fingerprints }).controller.run("check")).toMatchObject({ dataIntact: false });
   });
 });
 

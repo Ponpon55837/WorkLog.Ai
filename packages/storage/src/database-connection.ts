@@ -1,6 +1,6 @@
 import * as nodePath from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { UpgradeStop } from "@work-intelligence/schema";
+import type { DatabaseInitializationErrorCode, UpgradeStop } from "@work-intelligence/schema";
 import { commandName, MINIMUM_NODE_VERSION } from "@work-intelligence/shared";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
 import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
@@ -28,21 +28,7 @@ export {
  * (`backup-export-store.ts`) stays out of that import graph.
  */
 
-export type DatabaseInitializationErrorCode =
-  | "DATABASE_SCHEMA_VERSION_TOO_NEW"
-  | "DATABASE_SCHEMA_VERSION_INVALID"
-  | "DATABASE_MIGRATION_BACKUP_FAILED"
-  | "DATABASE_MIGRATION_FAILED"
-  | "DATABASE_UNREADABLE_TIMES"
-  | "DATABASE_TEXT_ENCODING_UNSUPPORTED"
-  | "DATABASE_BUSY"
-  | "DATABASE_READ_ONLY"
-  | "DATABASE_DISK_FULL"
-  | "DATABASE_UPGRADE_REVOKED"
-  | "DATABASE_UPGRADE_UNCONFIRMED"
-  | "DATABASE_FILE_MISSING"
-  | "DATABASE_NEEDS_RECOVERY"
-  | "NODE_SQLITE_UNSUPPORTED";
+export type { DatabaseInitializationErrorCode };
 
 export class DatabaseInitializationError extends Error {
   /**

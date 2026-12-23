@@ -1,3 +1,4 @@
+import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import type { RestoreBusyDetail } from "./restore-types.js";
 
 export const MAINTENANCE_MODES = ["maintain", "check"] as const;
@@ -29,6 +30,7 @@ export const MAINTENANCE_FAILURE_REASONS = [
   "integrity-failed",
   "backup-failed",
   "needs-recovery",
+  "needs-migration",
   "start-failed",
   "outcome-unknown",
   "failed",
@@ -45,7 +47,8 @@ export type MaintenanceRunResult =
   | {
       readonly ok: false;
       readonly mode: MaintenanceMode;
-      readonly reason: MaintenanceFailureReason;
+      /** A storage stop code is its own reason: it speaks of the database in use. */
+      readonly reason: MaintenanceFailureReason | DatabaseInitializationErrorCode;
       readonly busy?: RestoreBusyDetail;
       readonly dataIntact: boolean;
       readonly backendRunning: boolean;

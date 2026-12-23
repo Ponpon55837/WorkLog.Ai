@@ -1,3 +1,4 @@
+import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import type { OperationKind } from "../operations/journal-record.js";
 import { formatMessage, type ShellLocale } from "./i18n.js";
@@ -35,6 +36,8 @@ export interface RestoreMessages {
   readonly pickFailed: string;
   readonly expired: string;
   readonly cancelled: string;
+  /** What the busy sentences say to do again once the other work is over. */
+  readonly busyRetry: string;
   readonly busyOperation: string;
   readonly busyActivity: string;
   readonly busyPageAction: string;
@@ -47,6 +50,8 @@ export interface RestoreMessages {
   readonly sameFile: string;
   readonly noDatabaseToRestore: string;
   readonly failed: string;
+  /** Why storage stopped on the backup's copy, by its code; the sentence about the database in use is added after. */
+  readonly stopped: Readonly<Record<DatabaseInitializationErrorCode, string>>;
   readonly notRunning: string;
   readonly dataIntact: string;
   readonly outcomeUnknown: string;
@@ -124,10 +129,11 @@ const zhTW: RestoreMessages = {
   pickFailed: "無法檢查這個檔案，沒有變更任何資料。",
   expired: "這份備份的選擇已過期，請重新整理清單後再選一次。沒有變更任何資料。",
   cancelled: "已取消，沒有變更任何資料。",
-  busyOperation: "App 正在處理另一項操作，請等它完成後再還原。",
-  busyOperationNamed: "App 正在{what}，請等它完成後再還原。沒有變更任何資料。",
-  busyActivity: "Dashboard 正在匯入、備份或匯出資料，請等它完成後再還原。沒有變更任何資料。",
-  busyPageAction: "這個視窗正在進行另一項操作，請等它完成後再還原。沒有變更任何資料。",
+  busyRetry: "還原",
+  busyOperation: "App 正在處理另一項操作，請等它完成後再{retry}。",
+  busyOperationNamed: "App 正在{what}，請等它完成後再{retry}。沒有變更任何資料。",
+  busyActivity: "Dashboard 正在匯入、備份或匯出資料，請等它完成後再{retry}。沒有變更任何資料。",
+  busyPageAction: "這個視窗正在進行另一項操作，請等它完成後再{retry}。沒有變更任何資料。",
   busyUnknown: "暫時無法確認 Dashboard 是否正在處理資料，請稍後再試。沒有變更任何資料。",
   operations: {
     takeover: "啟動服務",
@@ -146,6 +152,22 @@ const zhTW: RestoreMessages = {
   sameFile: "這個檔案就是目前使用的資料庫，不需要還原。",
   noDatabaseToRestore: "尚未設定資料庫，無法還原。",
   failed: "還原沒有成功。原本的資料庫沒有任何變更。",
+  stopped: {
+    DATABASE_SCHEMA_VERSION_TOO_NEW: "這份備份來自較新版本的 Work Intelligence，這個版本還不能使用。請先更新 App。",
+    DATABASE_SCHEMA_VERSION_INVALID: "這份備份的版本記錄無效，請改選另一份備份。",
+    DATABASE_MIGRATION_BACKUP_FAILED: "沒有辦法把這份備份更新到目前版本，請改選另一份備份。",
+    DATABASE_MIGRATION_FAILED: "沒有辦法把這份備份更新到目前版本，請改選另一份備份。",
+    DATABASE_UNREADABLE_TIMES: "這份備份含有目前版本讀不懂的時間，請改選另一份備份。",
+    DATABASE_TEXT_ENCODING_UNSUPPORTED: "這份備份的文字編碼不支援，請改選另一份備份。",
+    DATABASE_BUSY: "其他程式正在使用檔案，請稍後再試。",
+    DATABASE_READ_ONLY: "沒有辦法寫入還原用的暫存檔，請確認資料夾權限。",
+    DATABASE_DISK_FULL: "磁碟空間不足，請釋出空間後再試。",
+    DATABASE_UPGRADE_REVOKED: "還原被中斷，請再試一次。",
+    DATABASE_UPGRADE_UNCONFIRMED: "還原被中斷，請再試一次。",
+    DATABASE_FILE_MISSING: "找不到這份備份檔，它可能已被移動或刪除。",
+    DATABASE_NEEDS_RECOVERY: "這份備份有沒寫完的變更，請改選另一份備份。",
+    NODE_SQLITE_UNSUPPORTED: "程式的執行環境太舊，請重新安裝 App。",
+  },
   notRunning: "服務目前沒有執行。請到「狀態」分頁按「重試」，或再試一次還原。",
   dataIntact: "原本的資料庫沒有任何變更。",
   outcomeUnknown:
@@ -233,11 +255,12 @@ const en: RestoreMessages = {
   pickFailed: "This file could not be checked. Nothing was changed.",
   expired: "This backup choice has expired. Refresh the list and choose it again. Nothing was changed.",
   cancelled: "Cancelled. Nothing was changed.",
-  busyOperation: "The App is busy with another operation. Wait for it to finish, then restore.",
-  busyOperationNamed: "The App is busy: {what}. Wait for it to finish, then restore. Nothing was changed.",
+  busyRetry: "restore",
+  busyOperation: "The App is busy with another operation. Wait for it to finish, then {retry}.",
+  busyOperationNamed: "The App is busy: {what}. Wait for it to finish, then {retry}. Nothing was changed.",
   busyActivity:
-    "The Dashboard is importing, backing up or exporting data. Wait for it to finish, then restore. Nothing was changed.",
-  busyPageAction: "This window is running another action. Wait for it to finish, then restore. Nothing was changed.",
+    "The Dashboard is importing, backing up or exporting data. Wait for it to finish, then {retry}. Nothing was changed.",
+  busyPageAction: "This window is running another action. Wait for it to finish, then {retry}. Nothing was changed.",
   busyUnknown:
     "The App could not confirm whether the Dashboard is working on data right now. Try again in a moment. Nothing was changed.",
   operations: {
@@ -259,6 +282,24 @@ const en: RestoreMessages = {
   sameFile: "This file is the database in use right now; there is nothing to restore.",
   noDatabaseToRestore: "No database is set up yet, so nothing can be restored.",
   failed: "The restore did not succeed. The original database was not changed.",
+  stopped: {
+    DATABASE_SCHEMA_VERSION_TOO_NEW:
+      "This backup comes from a newer version of Work Intelligence that this version cannot use yet. Update the App first.",
+    DATABASE_SCHEMA_VERSION_INVALID: "The version record in this backup is invalid. Choose another backup.",
+    DATABASE_MIGRATION_BACKUP_FAILED: "This backup could not be brought to the current version. Choose another backup.",
+    DATABASE_MIGRATION_FAILED: "This backup could not be brought to the current version. Choose another backup.",
+    DATABASE_UNREADABLE_TIMES: "This backup holds times that this version cannot read. Choose another backup.",
+    DATABASE_TEXT_ENCODING_UNSUPPORTED: "The text encoding of this backup is not supported. Choose another backup.",
+    DATABASE_BUSY: "Another program is using the file. Try again in a moment.",
+    DATABASE_READ_ONLY:
+      "The temporary file the restore works on could not be written. Check the permissions of the folder.",
+    DATABASE_DISK_FULL: "There is not enough disk space. Free some space and try again.",
+    DATABASE_UPGRADE_REVOKED: "The restore was interrupted. Try again.",
+    DATABASE_UPGRADE_UNCONFIRMED: "The restore was interrupted. Try again.",
+    DATABASE_FILE_MISSING: "This backup file was not found; it may have been moved or deleted.",
+    DATABASE_NEEDS_RECOVERY: "This backup has a change that was never finished. Choose another backup.",
+    NODE_SQLITE_UNSUPPORTED: "The runtime of the program is too old. Install the App again.",
+  },
   notRunning: "The service is not running. Open the Status tab and press Retry, or try the restore again.",
   dataIntact: "The original database was not changed.",
   outcomeUnknown:
@@ -318,18 +359,22 @@ export function formatBackupSize(bytes: number): string {
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-export function busyText(messages: RestoreMessages, busy: RestoreBusyDetail | undefined): string {
+export function busyText(
+  messages: RestoreMessages,
+  busy: RestoreBusyDetail | undefined,
+  retry: string = messages.busyRetry,
+): string {
   switch (busy?.source) {
     case "operation":
-      return formatMessage(messages.busyOperationNamed, { what: messages.operations[busy.operation] });
+      return formatMessage(messages.busyOperationNamed, { what: messages.operations[busy.operation], retry });
     case "activity":
-      return messages.busyActivity;
+      return formatMessage(messages.busyActivity, { retry });
     case "page-action":
-      return messages.busyPageAction;
+      return formatMessage(messages.busyPageAction, { retry });
     case "unknown":
       return messages.busyUnknown;
     default:
-      return messages.busyOperation;
+      return formatMessage(messages.busyOperation, { retry });
   }
 }
 
@@ -348,11 +393,20 @@ export function pickFailureText(messages: RestoreMessages, result: Extract<Resto
   }
 }
 
+/** A storage stop code is its own reason, worded by the `stopped` table of the entry that met it. */
+export function isStop(
+  messages: { readonly stopped: Readonly<Record<DatabaseInitializationErrorCode, string>> },
+  reason: string,
+): reason is DatabaseInitializationErrorCode {
+  return Object.hasOwn(messages.stopped, reason);
+}
+
 export function runFailureText(messages: RestoreMessages, result: Extract<RestoreRunResult, { ok: false }>): string {
   const tail = result.backendRunning ? "" : ` ${messages.notRunning}`;
   if (result.previousKeptAs && result.reason !== "start-failed") {
     return `${formatMessage(messages.failedKept, { kept: result.previousKeptAs })}${tail}`;
   }
+  if (isStop(messages, result.reason)) return `${messages.stopped[result.reason]} ${messages.dataIntact}${tail}`;
   switch (result.reason) {
     case "expired":
       return messages.expired;
@@ -386,7 +440,8 @@ export function runFailureText(messages: RestoreMessages, result: Extract<Restor
             { kept: result.previousKeptAs },
           )
         : formatMessage(messages.startFailed, { safety: result.safetyBackup ?? "" });
-    default:
+    case "failed":
+    case "invalid":
       return `${messages.failed}${tail}`;
   }
 }

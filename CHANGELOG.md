@@ -6,6 +6,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
+- Maintaining the database in the desktop App no longer upgrades it: when an update or repair is pending it stops without writing or backing up, the button is disabled while the database needs an update, and `pnpm db:maintain` still upgrades (#659).
 - Finalize and the other writes now read Git in the folder the request names, and say where it was observed (#706). When the registered folder has other worktrees and nothing says which one the Agent works in, its HEAD is no longer stored: the receipt says `gitOmitted: multiple_worktrees`, and a request that names a linked worktree directly is recorded as that worktree. A commit or branch corrected afterwards through `work_update_session_metadata` becomes the Agent's claim (the observed value stays in an event); the same value sent again changes nothing. A start record keeps where the work began (`startSource`) when it is completed. The receipt gains `position`, `gitOmitted`, `session.checkout` (a kind only: `main`, `linked`, `unknown`) and `session.elsewhere`, and `session.commitSha` is shown only for a checkout that observed it. The `work_finalize_session` contract text grew by 308 characters for the new lines, so its two reading budgets rise to 14,300 and 36,700. A SHA-256 repository reached through a linked worktree is now told apart from a SHA-1 one.
 - The `work_finalize_session` MCP response is now a receipt with a proven upper bound: the text block and `structuredContent` are each at most 2,000 characters for every value the tool can return. It carries codes, counts and ids only (`next`, `counts`, and the lists `unresolved`, `continued`, `related`, `knowledgeToReview`, `unreportedKnowledge`, `nextStepsFlags`), never text echoed from the request or the record. Each code maps to one tool call in a table in the tool description. Ids longer than 64 characters are not shown (`idOmitted: "too_wide"`), and `commitSha` is shown only when it is a full object id. The storage result is unchanged. The tool description grows by about 3,900 characters because of that table.
 
@@ -33,6 +34,9 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Restore and maintenance in the App name why storage stopped instead of a general failure (#659).
+- Maintenance says the database was not changed only when the database file and its `-wal` show it, including changes the service makes when it starts again (#659).
+- A backup refused for a passing reason (another program, a read-only file, an interruption) stays selectable; one that is itself unusable does not. A busy maintenance run now says to maintain again, not to restore (#659).
 - A scope (one project, or all) keeps at most one open metadata backfill request: creating again answers with the open one, and a completed, failed or cancelled one no longer blocks a new request for the same gaps. The page shows the request the create answered with (#659).
 - A metadata backfill request completes only when none of its Sessions keeps a gap. One whose project was paused completed as soon as its list came back empty (#659).
 - Hiding a selected block that runs across several list items (`nextSteps`, decisions) now also hides its parts in the items, cleanup requests and decision records kept from earlier lists, whatever their order and also when only some of them are left (#718). Copies that overlap are covered by one marker.

@@ -1,4 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
 import { describe, expect, it } from "vitest";
 import { createRestore, type RestoreOptions } from "../../apps/desktop/src/main/restore.js";
@@ -18,11 +21,16 @@ interface Setup {
   readonly agents?: boolean;
   readonly confirm?: boolean;
   readonly restore?: RestoreStatus;
+  /** The child answers that storage stopped, with this code. */
+  readonly stopCode?: string;
   /** The child's `previousKeptAs`, on any status. */
   readonly keptAs?: string;
   readonly startFails?: boolean;
   readonly noVerdict?: boolean;
   readonly fingerprints?: readonly [string | null, string | null];
+  /** A real file, fingerprinted as the product does. */
+  readonly database?: string;
+  readonly onReplace?: () => void;
   readonly lockDuringLateCheck?: boolean;
   readonly restart?: { ok: true } | { ok: false; code: string };
   readonly roots?: readonly string[];
@@ -46,7 +54,7 @@ function setup(options: Setup = {}) {
   const state = {
     busy: false,
     locale: "en" as const,
-    databasePath: () => (options.noDatabase ? null : DATABASE),
+    databasePath: () => (options.noDatabase ? null : (options.database ?? DATABASE)),
     backupDirectory: () => null,
     touch: () => events.push("touch"),
   };
@@ -102,13 +110,15 @@ function setup(options: Setup = {}) {
       restoreDatabase: async (request: unknown) => {
         events.push("replace");
         restoreRequests.push(request);
+        options.onReplace?.();
         if (options.noVerdict) return { outcome: "unknown" as const, code: "CHILD_EXITED", detail: "the child ended" };
-        const status = options.restore ?? "ok";
+        const status = options.stopCode ? "stopped" : (options.restore ?? "ok");
         return {
           outcome: "checked" as const,
           result: {
             type: "restore-result",
             status,
+            ...(options.stopCode ? { code: options.stopCode } : {}),
             ...(status === "ok"
               ? {
                   safetyBackup: "safety.sqlite",
@@ -152,11 +162,15 @@ function setup(options: Setup = {}) {
         handleFailure: ({ code }: { code: string }) => failures.push(code),
       },
     },
-    fingerprint: () => {
-      const [before, after] = options.fingerprints ?? [null, null];
-      fingerprintCalls += 1;
-      return fingerprintCalls === 1 ? before : after;
-    },
+    ...(options.database
+      ? {}
+      : {
+          fingerprint: () => {
+            const [before, after] = options.fingerprints ?? [null, null];
+            fingerprintCalls += 1;
+            return fingerprintCalls === 1 ? before : after;
+          },
+        }),
     agentsRunning: async () => options.agents === true,
     ...(options.roots
       ? {
@@ -363,6 +377,22 @@ describe("running a restore", () => {
     expect(failures).toContain("REPAIR_REQUIRED");
   });
 
+  it.each([
+    ["DATABASE_BUSY", true],
+    ["DATABASE_READ_ONLY", true],
+    ["DATABASE_UPGRADE_REVOKED", true],
+    ["DATABASE_UPGRADE_UNCONFIRMED", true],
+    ["DATABASE_SCHEMA_VERSION_INVALID", false],
+    ["DATABASE_MIGRATION_FAILED", false],
+    ["DATABASE_NEEDS_RECOVERY", false],
+    ["DATABASE_TEXT_ENCODING_UNSUPPORTED", false],
+  ])("after the stop %s keeps the same backup choosable: %s", async (stopCode, again) => {
+    const { controller } = setup({ stopCode });
+    const id = await firstListedId(controller);
+    expect(await controller.run(WINDOW, id)).toMatchObject({ reason: stopCode });
+    expect(await controller.run(WINDOW, id)).toMatchObject({ reason: again ? stopCode : "expired" });
+  });
+
   it("claims nothing when the restore child gave no verdict and the database cannot be shown unchanged", async () => {
     for (const fingerprints of [undefined, ["a", "b"], ["a", null]] as const) {
       const { controller, isRunning, state } = setup({ noVerdict: true, ...(fingerprints ? { fingerprints } : {}) });
@@ -372,6 +402,33 @@ describe("running a restore", () => {
       expect(isRunning()).toBe(true);
       expect(state.busy).toBe(false);
       expect(await controller.run(WINDOW, id)).toMatchObject({ reason: "expired" });
+    }
+  });
+
+  it("claims nothing after a silent child that only wrote beside the main file", async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "wi-restore-wal-"));
+    const database = path.join(directory, "work.sqlite");
+    const initial = new DatabaseSync(database);
+    initial.exec("PRAGMA journal_mode = WAL; CREATE TABLE rows (value TEXT);");
+    initial.close();
+    const writers: DatabaseSync[] = [];
+    try {
+      const { controller } = setup({
+        noVerdict: true,
+        database,
+        onReplace: () => {
+          const writer = new DatabaseSync(database);
+          writers.push(writer);
+          writer.exec("INSERT INTO rows VALUES ('half-done')");
+        },
+      });
+      expect(await controller.run(WINDOW, await firstListedId(controller))).toMatchObject({
+        reason: "outcome-unknown",
+        dataIntact: false,
+      });
+    } finally {
+      for (const writer of writers) writer.close();
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 

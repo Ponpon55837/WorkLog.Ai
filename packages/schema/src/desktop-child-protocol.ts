@@ -6,6 +6,25 @@ import { upgradeStopSchema } from "./upgrade-stop.js";
 /** Version of the private parent/child control protocol; a different version is a repair case, never a fallback. */
 export const DESKTOP_CHILD_PROTOCOL_VERSION = 1;
 
+/** Every code storage stops an open or an upgrade with; storage's own type is derived from this list. */
+export const DATABASE_INITIALIZATION_ERROR_CODES = [
+  "DATABASE_SCHEMA_VERSION_TOO_NEW",
+  "DATABASE_SCHEMA_VERSION_INVALID",
+  "DATABASE_MIGRATION_BACKUP_FAILED",
+  "DATABASE_MIGRATION_FAILED",
+  "DATABASE_UNREADABLE_TIMES",
+  "DATABASE_TEXT_ENCODING_UNSUPPORTED",
+  "DATABASE_BUSY",
+  "DATABASE_READ_ONLY",
+  "DATABASE_DISK_FULL",
+  "DATABASE_UPGRADE_REVOKED",
+  "DATABASE_UPGRADE_UNCONFIRMED",
+  "DATABASE_FILE_MISSING",
+  "DATABASE_NEEDS_RECOVERY",
+  "NODE_SQLITE_UNSUPPORTED",
+] as const;
+export type DatabaseInitializationErrorCode = (typeof DATABASE_INITIALIZATION_ERROR_CODES)[number];
+
 export const DESKTOP_BACKEND_ERROR_CODES = [
   "DB_MISSING",
   "DB_OFFLINE",
@@ -272,23 +291,33 @@ const backupRootsResultSchema = z.strictObject({
 });
 
 // Everything but `ok` means the database was left as it was.
-const maintainResultSchema = z.strictObject({
+const stoppedShape = { status: z.literal("stopped"), code: z.enum(DATABASE_INITIALIZATION_ERROR_CODES) };
+
+const maintainResultShape = {
   type: z.literal("maintain-result"),
   mode: z.enum(["maintain", "check"]),
-  status: z.enum([
-    "ok",
-    "in-use",
-    "missing",
-    "invalid",
-    "read-only",
-    "integrity-failed",
-    "backup-failed",
-    "needs-recovery",
-    "failed",
-  ]),
   backupFileName: z.string().max(512).optional(),
   reclaimedBytes: z.number().int().nonnegative().optional(),
-});
+};
+
+const maintainResultSchema = z.discriminatedUnion("status", [
+  z.strictObject({ ...maintainResultShape, ...stoppedShape }),
+  z.strictObject({
+    ...maintainResultShape,
+    status: z.enum([
+      "ok",
+      "in-use",
+      "missing",
+      "invalid",
+      "read-only",
+      "integrity-failed",
+      "backup-failed",
+      "needs-recovery",
+      "needs-migration",
+      "failed",
+    ]),
+  }),
+]);
 
 const maintenanceRunSchema = z.strictObject({
   status: z.enum(["running", "completed", "failed"]),
@@ -343,21 +372,8 @@ const inspectResultSchema = z.strictObject({
  * Everything but `ok` means the current database was NOT replaced; `locked` is a file lock (EBUSY / EPERM, mostly
  * Windows), `in-use` another process holding the database.
  */
-const restoreResultSchema = z.strictObject({
+const restoreResultShape = {
   type: z.literal("restore-result"),
-  status: z.enum([
-    "ok",
-    "in-use",
-    "locked",
-    "newer-schema",
-    "not-database",
-    "corrupt",
-    "verify-failed",
-    "missing",
-    "same-file",
-    "no-space",
-    "failed",
-  ]),
   safetyBackup: z.string().max(512).optional(),
   /**
    * The previous database could not be read, so it was renamed, unchanged, to this name in its folder. On a
@@ -369,7 +385,27 @@ const restoreResultSchema = z.strictObject({
   sessions: z.number().int().nonnegative().optional(),
   remappedProjects: z.number().int().nonnegative().optional(),
   detail: z.string().max(MAX_DETAIL_LENGTH).optional(),
-});
+};
+
+const restoreResultSchema = z.discriminatedUnion("status", [
+  z.strictObject({ ...restoreResultShape, ...stoppedShape }),
+  z.strictObject({
+    ...restoreResultShape,
+    status: z.enum([
+      "ok",
+      "in-use",
+      "locked",
+      "newer-schema",
+      "not-database",
+      "corrupt",
+      "verify-failed",
+      "missing",
+      "same-file",
+      "no-space",
+      "failed",
+    ]),
+  }),
+]);
 
 export const desktopParentMessageSchema = z.discriminatedUnion("type", [
   preflightRequestSchema,

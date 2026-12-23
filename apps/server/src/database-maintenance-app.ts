@@ -1,14 +1,52 @@
-import { DatabaseInitializationError, DatabaseMaintenanceError, maintainDatabase } from "@work-intelligence/storage";
-import type { DesktopMaintainResultMessage, DesktopMaintenanceHintMessage } from "@work-intelligence/schema";
+import {
+  DatabaseInitializationError,
+  DatabaseMaintenanceError,
+  maintainDatabase,
+  type DatabaseMaintenanceErrorCode,
+} from "@work-intelligence/storage";
+import type {
+  DatabaseInitializationErrorCode,
+  DesktopMaintainResultMessage,
+  DesktopMaintenanceHintMessage,
+} from "@work-intelligence/schema";
 import { statSync } from "node:fs";
 import { inspectDatabaseReadOnlyMetadata, shouldSuggestReclaim } from "./database-inspection.js";
 import { preflightDatabase } from "./database-preflight.js";
+
+type MaintainAnswer = DesktopMaintainResultMessage extends infer T
+  ? T extends unknown
+    ? Omit<T, "type">
+    : never
+  : never;
+
+// Storage stops maintenance already has a status for; every other code goes up as it is.
+const STOPS_WITH_A_STATUS: Partial<
+  Record<DatabaseInitializationErrorCode, "read-only" | "missing" | "needs-recovery">
+> = {
+  DATABASE_READ_ONLY: "read-only",
+  DATABASE_FILE_MISSING: "missing",
+  DATABASE_NEEDS_RECOVERY: "needs-recovery",
+};
+
+// Every code has a row, so a new one fails the build. The time-reading codes belong to the repair command alone.
+const MAINTENANCE_ERROR_STATUS = {
+  DATABASE_MISSING: "missing",
+  DATABASE_IN_USE: "in-use",
+  DATABASE_INVALID: "invalid",
+  DATABASE_NEEDS_MIGRATION: "needs-migration",
+  DATABASE_INTEGRITY_FAILED: "integrity-failed",
+  DATABASE_BACKUP_FAILED: "backup-failed",
+  DATABASE_MAINTENANCE_FAILED: "failed",
+  TIME_READING_NOT_LISTED: "failed",
+  TIME_READING_INVALID: "failed",
+  TIME_READING_CONFLICT: "failed",
+} as const satisfies Record<DatabaseMaintenanceErrorCode, string>;
 
 export async function maintainForApp(request: {
   readonly mode: "maintain" | "check";
   readonly databasePath: string;
   readonly backupDirectory?: string;
-}): Promise<Omit<DesktopMaintainResultMessage, "type">> {
+}): Promise<MaintainAnswer> {
   const { mode } = request;
   // A writable connection would make SQLite undo a hot journal beside the file, which only the App's own undo may do.
   // A read-only look comes first, and nothing more happens while it finds one; the check cannot read past one either.
@@ -25,6 +63,8 @@ export async function maintainForApp(request: {
   try {
     const result = maintainDatabase({
       databasePath: request.databasePath,
+      // The App upgrades a database in use only through the update the user approves.
+      currentVersionOnly: true,
       ...(request.backupDirectory ? { backup: { directory: request.backupDirectory } } : {}),
     });
     const after = fileBytes(request.databasePath);
@@ -35,25 +75,10 @@ export async function maintainForApp(request: {
       ...(before !== undefined && after !== undefined && before > after ? { reclaimedBytes: before - after } : {}),
     };
   } catch (error) {
-    if (error instanceof DatabaseMaintenanceError) {
-      switch (error.code) {
-        case "DATABASE_MISSING":
-          return { mode, status: "missing" };
-        case "DATABASE_IN_USE":
-          return { mode, status: "in-use" };
-        case "DATABASE_INVALID":
-          return { mode, status: "invalid" };
-        case "DATABASE_INTEGRITY_FAILED":
-          return { mode, status: "integrity-failed" };
-        case "DATABASE_BACKUP_FAILED":
-          return { mode, status: "backup-failed" };
-        default:
-          return { mode, status: "failed" };
-      }
-    }
+    if (error instanceof DatabaseMaintenanceError) return { mode, status: MAINTENANCE_ERROR_STATUS[error.code] };
     if (error instanceof DatabaseInitializationError) {
-      // The maintenance lock refused a file this user cannot write, before any backup (rule W).
-      return { mode, status: error.code === "DATABASE_READ_ONLY" ? "read-only" : "invalid" };
+      const status = STOPS_WITH_A_STATUS[error.code];
+      return status ? { mode, status } : { mode, status: "stopped", code: error.code };
     }
     return { mode, status: "failed" };
   }
