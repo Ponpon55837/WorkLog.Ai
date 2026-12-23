@@ -1012,7 +1012,7 @@ describe("portable project data transfer", () => {
         scope: [],
         decisions: [],
         verification: [],
-        nextSteps: ["Synthetic conflict-project obligation."],
+        nextSteps: ["Synthetic conflict-project obligation.", "Synthetic obligation nobody has examined."],
       },
       completedAt: "2026-09-22T10:00:00.000Z",
     });
@@ -1094,8 +1094,23 @@ describe("portable project data transfer", () => {
       throw new Error("Expected complete synthetic cleanup review records for both projects.");
     }
 
-    // Only a pending request is still active; an old file's awaiting_review one is closed on import.
+    // Only a pending request is still active; an old file's awaiting_review one is closed on import. It needs an item
+    // nobody examined: one whose items all are examined is read as completed.
     otherRequest.status = "pending";
+    const examined = bundle.tables.outstanding_cleanup_request_items.find(
+      (item) => item.request_id === otherRequest.id,
+    );
+    const waiting = bundle.tables.outstanding_items.find(
+      (item) => item.source_session_id === examined?.source_session_id && item.id !== examined?.item_id,
+    );
+    if (!examined || !waiting) throw new Error("Expected a second item of the other project's cleanup source.");
+    bundle.tables.outstanding_cleanup_request_items.push({
+      ...examined,
+      id: "cleanup-other-waiting-item",
+      item_id: waiting.id as string,
+      position: 1,
+      examined_submission_id: null,
+    });
     const duplicateActive = {
       ...otherRequest,
       id: "zz-cleanup-duplicate-active-request",

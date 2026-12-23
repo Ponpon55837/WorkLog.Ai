@@ -60,6 +60,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Importing data no longer reopens or downgrades a request that already finished on either computer, a request whose results arrive with the file shows as completed, and a verdict or decision whose request did not come along is imported without that reference instead of being refused.
 - A saved change is no longer reported as failed because the list could not be reloaded afterwards (projects, reports, diagrams, handoff import).
 - An open dialog keeps Esc and Tab when the focused button is disabled or removed, and Esc closes only the top dialog, panel or menu.
 - A click on an outstanding item's checkbox is no longer lost when the list is being read again in the background.

@@ -1,6 +1,7 @@
 // The reference: one machine of each request table around the one merge of ../exit-open-requests/merge.mjs. Written from
 // tables.mjs, not from the product. A table gives its open statuses and nothing else to the merge.
 import { consolidate, keyOf, merge } from "../exit-open-requests/merge.mjs";
+import { before as earlier } from "./references.mjs";
 import { holdsPlace, rankOf, same, scopeOf } from "./truth.mjs";
 
 const TIMEOUT_MS = 30 * 60_000;
@@ -137,7 +138,7 @@ export class Machine {
     if (row.status === "completed") return;
     const times = this.results().flatMap((result) => (result.requestId === id ? [result.at] : []));
     const content = this.#table.counts ? `${times.length} results` : row.content;
-    this.#set(row, { status: "completed", completedAt: times.sort().at(-1), reason: null, content });
+    this.#set(row, { status: "completed", completedAt: earlier(times.sort().at(-1)), reason: null, content });
   }
 
   /** Brings a file in; answers what the preview would have counted. */

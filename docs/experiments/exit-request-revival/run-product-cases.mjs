@@ -275,8 +275,12 @@ const CASES = {
       const results = [...c.a.results(), ...c.b.results()];
       const agrees = c.settles();
       const now = c.a.row(id);
+      // The number of results is counted from the rows the two machines united, not taken from either copy.
+      const larger = RULES.merge(c.table, left, right);
+      const wanted = c.table.counts ? { ...larger, content: now.content } : larger;
+      const counted = !c.table.counts || now.content === new Set(results.map((result) => result.id)).size;
       return {
-        "it is the completed copy with the larger key": [same(now, RULES.merge(c.table, left, right)), now],
+        "it is the completed copy with the larger key": [counted && same(now, wanted), now],
         "both agree after a file each way": agrees,
         "the results of both are on both": [c.a, c.b].every(
           (side) => ununited(c.table, side.rows(), side.results(), results).length === 0,
@@ -370,9 +374,9 @@ const CASES = {
     why: "no version of this table had the status",
     run(c) {
       const id = c.shared();
-      const before = c.b.row(id);
       c.bring(c.a, c.b, { change: (file) => awaited(c, file, id) });
-      return { "it is open, so the one here stays as it is": [same(c.b.row(id), before), c.b.row(id)] };
+      // An old status is rewritten as the upgrade rewrites it before the two copies are compared.
+      return { "it is read as completed, so the one here completes": c.is(c.b, id, "completed") };
     },
   },
   "an old file whose review was still awaited, unknown here": {
@@ -382,7 +386,7 @@ const CASES = {
       tick();
       const id = c.a.create("p1", "key-a");
       c.bring(c.a, c.b, { change: (file) => awaited(c, file, id) });
-      return { "it is open, so it is not added": [c.b.row(id) === undefined, c.b.row(id)] };
+      return { "it is read as completed, so it is added as completed": c.is(c.b, id, "completed") };
     },
   },
 };
