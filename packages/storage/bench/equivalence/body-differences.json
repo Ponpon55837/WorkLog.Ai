@@ -4,9 +4,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "The two builds answer this case with a different number of calls here (The old list returned only the newest 200 standing Agent verdicts on Knowledge; the new list walks by cursor and reports the exact total. Only W has Agent verdicts), so the calls do not line up and nothing below is compared.",
-      "digests": {
-        "W": "663e8b7c65524db424fa21a8dad96214583232c4f7586576ca39f4fb2cf5743a"
-      }
+      "digests": { "W": "663e8b7c65524db424fa21a8dad96214583232c4f7586576ca39f4fb2cf5743a" }
     }
   },
   "candidates.pending": {
@@ -26,9 +24,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "The two builds answer this case with a different number of calls here (The old list returned only the newest 200 rejected candidates, ordered by creation time; the new list walks by cursor in decision-time order and reports the exact total), so the calls do not line up and nothing below is compared.",
-      "digests": {
-        "W": "8e90a05d864a92569c65ad75b4950039b7b32ef28ccbf3cf41195b07abaa49be"
-      }
+      "digests": { "W": "8e90a05d864a92569c65ad75b4950039b7b32ef28ccbf3cf41195b07abaa49be" }
     },
     "[].completeness": {
       "tiers": ["S", "M"],
@@ -108,9 +104,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "The date line (the third) of the exported Markdown ends with the time zone note (時區未記錄 where none was recorded); the base build's has none. Only W has a report presentation.",
-      "digests": {
-        "W": "027c6a2292bf231677ae5ecc8f6f10eb69b16069d7b441fcd6caa73ae80fd528"
-      }
+      "digests": { "W": "027c6a2292bf231677ae5ecc8f6f10eb69b16069d7b441fcd6caa73ae80fd528" }
     }
   },
   "fileHistory (cold)": {
@@ -273,9 +267,7 @@
       "tiers": ["S"],
       "issue": "#659",
       "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": {
-        "S": "077d4695904be5dfa41ea759b2adcfce66c254b425976e6233ab6e3053c2e20b"
-      }
+      "digests": { "S": "077d4695904be5dfa41ea759b2adcfce66c254b425976e6233ab6e3053c2e20b" }
     }
   },
   "getContext (task, a week after the last candidate request)": {
@@ -293,25 +285,19 @@
       "tiers": ["S"],
       "issue": "#659",
       "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S).",
-      "digests": {
-        "S": "9ccb4e6387ab27024451818fbc9d6d221b26794b5df191bca1445b101992c7a3"
-      }
+      "digests": { "S": "9ccb4e6387ab27024451818fbc9d6d221b26794b5df191bca1445b101992c7a3" }
     },
     "[].pendingOutstandingItemsOmitted": {
       "tiers": ["S"],
       "issue": "#659",
       "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S).",
-      "digests": {
-        "S": "d95fa6d7d563c86f2e033c25c5d4765ad368a7cae2d7c72514b9c1c155047cf4"
-      }
+      "digests": { "S": "d95fa6d7d563c86f2e033c25c5d4765ad368a7cae2d7c72514b9c1c155047cf4" }
     },
     "[].pendingOutstandingItems[]": {
       "tiers": ["S"],
       "issue": "#659",
       "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S).",
-      "digests": {
-        "S": "488fe0895132dbe4c3a86ce1ea34afeb988543589e9960dcb0a9037691a10af9"
-      }
+      "digests": { "S": "488fe0895132dbe4c3a86ce1ea34afeb988543589e9960dcb0a9037691a10af9" }
     }
   },
   "getKnowledgePageContext": {
@@ -330,9 +316,9 @@
       "issue": "#659",
       "why": "This build's token carries a digest of what the page's progress was judged against (cited Sessions, their files and links, the stored basis, position and revision), so a write after somebody else changed one of them moves nothing; a `kpr1.` token has no such field.",
       "digests": {
-        "W": "29bd87eabb4d2446acbdb50123be62e5a3f9ae4e466e0ec5570c97882c9f1df2",
-        "S": "9fb17467944bff0af1ac1013b6635dfda81a1b0a09c9ac6b646b24feb695653d",
-        "M": "5cb74e8d638bb65a8610233207246c073e84765d046259d88f1f1a3e1608e488"
+        "W": "a1671d71df0c7216089f504cd9a200cd62cbcc10062e0857444f2a850729eb6b",
+        "S": "59520d33e8034e8613620bf78c869e95b109760a173692f0a3b44dadff0f166e",
+        "M": "b943207964714b67ff958882f23ed2ee5133a5b65f654a748b4d3055320a8ce4"
       }
     },
     "[].reviewToken.payload.qd": {
@@ -392,9 +378,9 @@
       "issue": "#659",
       "why": "This build's token carries a digest of what the page's progress was judged against (cited Sessions, their files and links, the stored basis, position and revision), so a write after somebody else changed one of them moves nothing; a `kpr1.` token has no such field.",
       "digests": {
-        "W": "29bd87eabb4d2446acbdb50123be62e5a3f9ae4e466e0ec5570c97882c9f1df2",
-        "S": "9fb17467944bff0af1ac1013b6635dfda81a1b0a09c9ac6b646b24feb695653d",
-        "M": "5cb74e8d638bb65a8610233207246c073e84765d046259d88f1f1a3e1608e488"
+        "W": "a1671d71df0c7216089f504cd9a200cd62cbcc10062e0857444f2a850729eb6b",
+        "S": "59520d33e8034e8613620bf78c869e95b109760a173692f0a3b44dadff0f166e",
+        "M": "b943207964714b67ff958882f23ed2ee5133a5b65f654a748b4d3055320a8ce4"
       }
     },
     "[].reviewToken.payload.g": {
@@ -603,9 +589,7 @@
       "tiers": ["W"],
       "issue": "#651",
       "why": "The two builds answer this case with a different number of calls here (The old graph read dropped edges beyond the per-request edge window, so a page walk never reached every edge), so the calls do not line up and nothing below is compared.",
-      "digests": {
-        "W": "bd3378d2e46f34fed0b4ff7addf9f2c2b7750d32c41fa264d36842d0ec8f1f79"
-      }
+      "digests": { "W": "bd3378d2e46f34fed0b4ff7addf9f2c2b7750d32c41fa264d36842d0ec8f1f79" }
     },
     "[].completeness": {
       "tiers": ["S", "M"],
@@ -815,9 +799,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "The base build repeats rows that tie on every sort column (#657, old_duplicated on W).",
-      "digests": {
-        "W": "850670e5fb4bb825e8b7237fe4d462ebbdf03eacdcf01849651314c8dc0c104f"
-      }
+      "digests": { "W": "850670e5fb4bb825e8b7237fe4d462ebbdf03eacdcf01849651314c8dc0c104f" }
     },
     "[].timeZone": {
       "tiers": ["W", "S", "M"],
@@ -835,9 +817,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "The base build repeats rows that tie on every sort column (#657, old_duplicated on W).",
-      "digests": {
-        "W": "dad9e573b5b50a7c3e94bce6a3687aa969f2858c1f37c788d33891cac7ed6df1"
-      }
+      "digests": { "W": "dad9e573b5b50a7c3e94bce6a3687aa969f2858c1f37c788d33891cac7ed6df1" }
     },
     "[].timeZone": {
       "tiers": ["W", "S", "M"],
@@ -887,41 +867,31 @@
       "tiers": ["S"],
       "issue": "#659",
       "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": {
-        "S": "c4b090507258f34a900f1edc3dc2deeffbdc2e6ccbd3ba99545b33b8855f1e54"
-      }
+      "digests": { "S": "c4b090507258f34a900f1edc3dc2deeffbdc2e6ccbd3ba99545b33b8855f1e54" }
     },
     "[].omitted[].ids[]": {
       "tiers": ["S"],
       "issue": "#659",
       "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": {
-        "S": "646112bf1f4faf1e3f98a58ea9a42da270d116cf6f6e15ca6232c2fcd5db562c"
-      }
+      "digests": { "S": "646112bf1f4faf1e3f98a58ea9a42da270d116cf6f6e15ca6232c2fcd5db562c" }
     },
     "[].omitted[].reasons[]": {
       "tiers": ["S"],
       "issue": "#659",
       "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": {
-        "S": "23d106c0ec25d9b24077e717cd0e77626cc1759b6a86b11a218225e8925d7131"
-      }
+      "digests": { "S": "23d106c0ec25d9b24077e717cd0e77626cc1759b6a86b11a218225e8925d7131" }
     },
     "[].pendingOutstandingItemsOmitted": {
       "tiers": ["S"],
       "issue": "#659",
       "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": {
-        "S": "429567d9cb5806dbcb00b6792066a82547a96d6691f6cf347172999f377cd6bd"
-      }
+      "digests": { "S": "429567d9cb5806dbcb00b6792066a82547a96d6691f6cf347172999f377cd6bd" }
     },
     "[].pendingOutstandingItems[]": {
       "tiers": ["S"],
       "issue": "#659",
       "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": {
-        "S": "652708454c326c61fa5ca0a811598db4a5965561c1d727aaab6e266789b22529"
-      }
+      "digests": { "S": "652708454c326c61fa5ca0a811598db4a5965561c1d727aaab6e266789b22529" }
     }
   },
   "knowledge.appliesTo (recall)": {
@@ -975,9 +945,7 @@
       "tiers": ["W"],
       "issue": "#655",
       "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 50 versions of a page), so the calls do not line up and nothing below is compared.",
-      "digests": {
-        "W": "b4afd16c1aa5718d3a5ffb55330e0e6a4cce9530e80fab2e523c2cdca387a7d2"
-      }
+      "digests": { "W": "b4afd16c1aa5718d3a5ffb55330e0e6a4cce9530e80fab2e523c2cdca387a7d2" }
     },
     "[].completeness": {
       "tiers": ["S", "M"],
@@ -1174,9 +1142,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "Traced (git log -S): 8b5ab94e (#657, P1-6) lists each (project, path) hotspot once; the fixture file src/tie/shared.ts is in two projects. Measured: base 5 risks (1 metadata and 4 identical hotspot lines), this build 3 (1 and 2).",
-      "digests": {
-        "W": "015e076eb3716339af14c66894b7b6f1f4ca6a01bef621e34dda2941aa82815f"
-      }
+      "digests": { "W": "015e076eb3716339af14c66894b7b6f1f4ca6a01bef621e34dda2941aa82815f" }
     }
   },
   "report (week)": {
@@ -1194,9 +1160,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "Traced (git log -S): 8b5ab94e (#657, P1-6) lists each (project, path) hotspot once; the fixture file src/tie/shared.ts is in two projects. Measured: base 5 risks (1 metadata and 4 identical hotspot lines), this build 3 (1 and 2).",
-      "digests": {
-        "W": "015e076eb3716339af14c66894b7b6f1f4ca6a01bef621e34dda2941aa82815f"
-      }
+      "digests": { "W": "015e076eb3716339af14c66894b7b6f1f4ca6a01bef621e34dda2941aa82815f" }
     }
   },
   "report.presentationHistory": {
@@ -1204,9 +1168,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 20 presentation revisions of a report; older ones are read by cursor), so the calls do not line up and nothing below is compared.",
-      "digests": {
-        "W": "1ad28e33a8773f93196c2f505e329e7efed79b39df35632a642d7c00cc211172"
-      }
+      "digests": { "W": "1ad28e33a8773f93196c2f505e329e7efed79b39df35632a642d7c00cc211172" }
     }
   },
   "searchKnowledgeCompactForAgent": {
@@ -1302,33 +1264,25 @@
       "tiers": ["M"],
       "issue": "#659",
       "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
-      "digests": {
-        "M": "a2dce221ae9fa0cd8eb9d6a9fc206219c30d43da3a3720a9b5a365a2b51de599"
-      }
+      "digests": { "M": "a2dce221ae9fa0cd8eb9d6a9fc206219c30d43da3a3720a9b5a365a2b51de599" }
     },
     "[].knowledgeEvents[].projectId": {
       "tiers": ["M"],
       "issue": "#659",
       "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
-      "digests": {
-        "M": "7869eb4e02717a4ff0d52cd76c4166853fd3bc4527e7a53ca17003ba9b2996c5"
-      }
+      "digests": { "M": "7869eb4e02717a4ff0d52cd76c4166853fd3bc4527e7a53ca17003ba9b2996c5" }
     },
     "[].knowledgeEvents[].sessionId": {
       "tiers": ["M"],
       "issue": "#659",
       "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
-      "digests": {
-        "M": "09d995de0cc448aae23501cca792d9043e7f4189216714509d2dea93b9455a42"
-      }
+      "digests": { "M": "09d995de0cc448aae23501cca792d9043e7f4189216714509d2dea93b9455a42" }
     },
     "[].knowledgeEvents[].title": {
       "tiers": ["M"],
       "issue": "#659",
       "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
-      "digests": {
-        "M": "d5dcfc3aca85fb87d5eafbcf5fca2cdc8efe67abe1b8927c990fdf6b90d30ca2"
-      }
+      "digests": { "M": "d5dcfc3aca85fb87d5eafbcf5fca2cdc8efe67abe1b8927c990fdf6b90d30ca2" }
     },
     "[].sessions[].id": {
       "tiers": ["W", "S", "M"],
@@ -1344,9 +1298,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "Traced (git log -S): tie-break order. The base ordered by completed_at DESC, id; 732de926 made one keyset stream over (at, source, id) and 78590b59 ended the keysets in walk_seq (ORDER BY at DESC, walk_seq DESC). Measured: the id sets are equal and both orders are sorted by time descending; every differing position has equal timestamps (sessions W 4 of 4, S 2, M 4; M knowledgeEvents 2 positions, 0 with different time).",
-      "digests": {
-        "W": "53ffcfb13de1414a06ca7a75bd7d922b19dde9be5c48ba84bb7d0db12c7fd51d"
-      }
+      "digests": { "W": "53ffcfb13de1414a06ca7a75bd7d922b19dde9be5c48ba84bb7d0db12c7fd51d" }
     },
     "[].sessions[].title": {
       "tiers": ["S", "M"],
@@ -1393,9 +1345,7 @@
       "tiers": ["W"],
       "issue": "#659",
       "why": "The two builds answer this case with a different number of calls here (The old timeline returned at most 2,000 Knowledge events of a range without saying so; the new one reads Sessions and Knowledge events as one stream by cursor. Only the W fixture has more than 2,000 events in one month), so the calls do not line up and nothing below is compared.",
-      "digests": {
-        "W": "71f7fa461cdede35b91bb47c2315c281884969bf1dda3bb59ecb0095f2c1c39f"
-      }
+      "digests": { "W": "71f7fa461cdede35b91bb47c2315c281884969bf1dda3bb59ecb0095f2c1c39f" }
     }
   }
 }

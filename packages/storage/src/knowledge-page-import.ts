@@ -14,10 +14,12 @@ import {
   readLinkedSessions,
   returnedAmong,
   citedSessionFiles,
+  idsOf,
   sessionFiles,
   type PagePoint,
   type ProgressSession,
   type ProgressSessionRow,
+  unlistedCitation,
 } from "./knowledge-page-progress.js";
 import {
   adoptedProgress,
@@ -187,7 +189,7 @@ export class PageImport {
     const vouched = this.vouched(page.project_id, through, sections, basis);
     const next = advancedPosition(after, position, vouched);
     const moved = next !== position;
-    const { revision } = advancedRevision(after, basis, next, page.reviewed_through_revision, vouched);
+    const revision = advancedRevision(after, basis, next, page.reviewed_through_revision, vouched);
     return {
       transfer: { kind: "same", pageId, moved, through },
       position: moved ? next : undefined,
@@ -231,11 +233,23 @@ export class PageImport {
       const { basis, evidence } = worldBasis(after, sections);
       const vouched = this.vouched(page.project_id, transfer.through, sections, basis);
       const stored = pointOf(page.covered_through_completed_at, page.covered_through_session_id);
+      // Every citation up to here is either vouched for by the file or kept as unread, wherever the position stops.
+      const known = after.byArrival.at(-1)?.revision ?? 0;
+      const { sessions } = after;
+      const notVouched = (ids: readonly string[]) =>
+        [...new Set(ids)].flatMap((id) => {
+          const session = sessions.get(id);
+          return session && !(session.visible && vouched(session)) ? [session] : [];
+        });
       if (transfer.kind === "same") {
-        const { revision, unread } = advancedRevision(after, basis, stored!, page.reviewed_through_revision, vouched);
+        const revision = advancedRevision(after, basis, stored!, page.reviewed_through_revision, vouched);
         if (!transfer.moved && revision === page.reviewed_through_revision) continue;
         const before = parseBasis(page.review_basis_json);
-        raise.run(revision, movedBasis(basis, before, [...(before?.unread ?? []), ...unread]), transfer.pageId);
+        const unlisted = unlistedCitation(page.reviewed_through_revision, before);
+        const unread = notVouched([...basis.cited, ...(before?.unread ?? [])]).filter((s) =>
+          unlisted(s.id, s.revision),
+        );
+        raise.run(revision, movedBasis(basis, before, idsOf(unread), known), transfer.pageId);
         continue;
       }
       const progress = adoptedProgress(after, basis, transfer.through, page.reviewed_through_revision, vouched);
@@ -246,7 +260,7 @@ export class PageImport {
         id ?? null,
         id !== undefined && transfer.label === id ? id : null,
         progress.revision,
-        movedBasis(basis, undefined, progress.unread),
+        movedBasis(basis, undefined, idsOf(notVouched(basis.cited)), known),
         transfer.pageId,
       );
     }
