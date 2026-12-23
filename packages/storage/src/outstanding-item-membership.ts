@@ -41,6 +41,17 @@ export interface Membership {
   adopted: Set<string>;
 }
 
+/**
+ * Whether this copy of a row was closed by leaving its list: the write that takes a pending row off its list closes it
+ * and gives both times one value. A status someone chose has a later `updated_at`, and an import retires a row at its
+ * `created_at`, which no status write can equal.
+ */
+export function closedByLeaving(row: { status: string; retiredAt: string | null; updatedAt: string }): boolean {
+  return (
+    row.status === "not_needed" && row.retiredAt !== null && Date.parse(row.retiredAt) === Date.parse(row.updatedAt)
+  );
+}
+
 /** Above every position a list holds, so a row moved out of the way meets no other row. */
 const SHIFT = 1_000_000;
 /** A recorded position past this is not one a list gave: it counts as the end of the list, so none leaves the safe integers. */

@@ -171,12 +171,18 @@ describe("rewriting a list", () => {
     let list = [WORDS[0]!, WORDS[0]!, WORDS[2]!];
     const sessionId = finalize(list);
     let requestId: string | undefined;
+    /** Rows a rewrite closed by taking them off the list, and whose status nothing has written since. */
+    const closedByList = new Set<string>();
     for (let step = 0; step < 60; step += 1) {
       const label = `seed ${seed} step ${step}`;
       const kind = pick(["shorten", "reorder", "prepend", "clear", "grow", "reopen", "request", "resend"]);
       const rows = itemsOf(db, sessionId);
       if (kind === "reopen") {
-        if (rows.length > 0) store.updateOutstandingItemStatus(pick(rows).id, pick(STATUSES));
+        if (rows.length > 0) {
+          const [{ id, status }, next] = [pick(rows), pick(STATUSES)];
+          if (status !== next) closedByList.delete(id);
+          store.updateOutstandingItemStatus(id, next);
+        }
       } else if (kind === "request") {
         if (requestId) {
           store.cancelOutstandingCleanupRequest(requestId);
@@ -198,13 +204,77 @@ describe("rewriting a list", () => {
         const left = rows.filter(
           (entry) => entry.retiredAt === null && entry.status === "pending" && after.get(entry.id)!.retiredAt !== null,
         );
-        expect(closed, label).toEqual(left.map((entry) => entry.id));
+        const reopened = rows.filter((entry) => closedByList.has(entry.id) && after.get(entry.id)!.retiredAt === null);
+        const turned = new Set([...left, ...reopened].map((entry) => entry.id));
+        expect(closed, label).toEqual(rows.filter((entry) => turned.has(entry.id)).map((entry) => entry.id));
+        for (const { id } of reopened) closedByList.delete(id);
+        for (const { id } of left) closedByList.add(id);
       }
       expect(listViolations(db), label).toEqual([]);
       const before = everything(db);
       rewrite(sessionId, list);
       expect(everything(db), `${label}: sent again`).toEqual(before);
     }
+  });
+});
+
+describe("an item listed again after leaving", () => {
+  const transitions = (db: DatabaseSync, itemId: string) =>
+    (
+      db
+        .prepare(
+          `SELECT from_status AS fromStatus, to_status AS toStatus FROM outstanding_item_events
+           WHERE item_id = ? AND from_status IS NOT NULL ORDER BY created_at, rowid`,
+        )
+        .all(itemId) as Array<{ fromStatus: string; toStatus: string }>
+    ).map(({ fromStatus, toStatus }) => `${fromStatus}>${toStatus}`);
+
+  it("is open again when leaving is what closed it", () => {
+    const { db, finalize, rewrite } = setup();
+    const sessionId = finalize(["Prune the pears"]);
+    rewrite(sessionId, []);
+    rewrite(sessionId, ["Prune the pears"]);
+
+    const [entry] = itemsOf(db, sessionId);
+    expect(entry).toMatchObject({ status: "pending", retiredAt: null });
+    expect(transitions(db, entry!.id)).toEqual(["pending>not_needed", "not_needed>pending"]);
+  });
+
+  it("stays not needed when someone chose that before it left", () => {
+    const { store, db, finalize, rewrite } = setup();
+    const sessionId = finalize(["Prune the pears"]);
+    const [entry] = itemsOf(db, sessionId);
+    store.updateOutstandingItemStatus(entry!.id, "not_needed");
+    rewrite(sessionId, []);
+    rewrite(sessionId, ["Prune the pears"]);
+
+    expect(itemsOf(db, sessionId)[0]).toMatchObject({ status: "not_needed", retiredAt: null });
+    expect(transitions(db, entry!.id)).toEqual(["pending>not_needed"]);
+  });
+});
+
+describe("an item one finalize both supersedes and leaves out", () => {
+  it("stays not needed when the list holds it again", () => {
+    const { store, db, root, rewrite } = setup();
+    const finalize = (status: "in_progress" | "passed", nextSteps: string[], superseded: string[] = []) => {
+      const result = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: "same-session",
+        title: "Prune the orchard",
+        summary: "Fictional summary.",
+        workSummary: { outcomes: ["Pruned."], scope: [], decisions: [], verification: [], nextSteps },
+        verification: { status },
+        supersededOutstandingItemIds: superseded,
+      });
+      if (result.outcome !== "finalized") throw new Error(JSON.stringify(result));
+      return result.session.id;
+    };
+    const sessionId = finalize("in_progress", ["Prune the pears"]);
+    finalize("passed", ["Mend the fence"], [itemsOf(db, sessionId)[0]!.id]);
+    rewrite(sessionId, ["Prune the pears"]);
+
+    const pears = itemsOf(db, sessionId).find((entry) => entry.text === "Prune the pears");
+    expect(pears).toMatchObject({ status: "not_needed", retiredAt: null });
   });
 });
 

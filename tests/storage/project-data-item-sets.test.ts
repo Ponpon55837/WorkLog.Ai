@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   OutstandingItemStatus,
   ProjectDataExport,
@@ -391,7 +391,7 @@ const addedTo = (before: Map<string, string>, after: Map<string, string>) =>
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 describe.each(IMPORT_PATHS)("what an import of item rows says it does (%s)", (path) => {
-  it("leaves an item the local list keeps listed, with the newer status and event of the machine that dropped it", async () => {
+  it("keeps open an item the local list keeps listed, with the event of the machine that dropped it", async () => {
     const { all, sessionId } = machines(["Prune the pears", "Water the figs"]);
     const [a, b] = all as [Machine, Machine];
     const item = itemsOf(a, sessionId)[0]!;
@@ -411,7 +411,7 @@ describe.each(IMPORT_PATHS)("what an import of item rows says it does (%s)", (pa
       position: 0,
       text: "Prune the pears",
       retiredAt: null,
-      status: "not_needed",
+      status: "pending",
     });
     const events = (db: DatabaseSync) =>
       db
@@ -422,7 +422,8 @@ describe.each(IMPORT_PATHS)("what an import of item rows says it does (%s)", (pa
         .all(item.id);
     expect(events(b.db)).toHaveLength(1);
     expect(events(a.db)).toEqual(events(b.db));
-    expect(preview.updates.outstanding_items).toBe(1);
+    expect(preview.keptLocal.outstanding_items).toBe(1);
+    expect(preview.updates.outstanding_items ?? 0).toBe(0);
     expect(preview.replacedLocal).toEqual({});
     expect(listViolations(a.db)).toEqual([]);
   });
@@ -548,5 +549,234 @@ describe.each(IMPORT_PATHS)("the released sample database, exported without the 
 
     expect(listViolations(empty.db)).toEqual([]);
     expect(importThrough(path, empty.store, bundle, request).changed).toBe(false);
+  });
+});
+
+/** A status written by leaving a list gives way to the list that won; a status someone chose does not. */
+describe.each(IMPORT_PATHS)("the status of an item one side dropped from its list (%s)", (path) => {
+  const [X, Y] = ["Prune the pears before the frost arrives", "Mend the fence"];
+  const LONGER = `${X} next week`;
+
+  /** Imports `from` into `to`, checking that the preview, the report and the rows agree. */
+  function pull(from: Machine, to: Machine, older = false) {
+    const bundle = older ? withoutRetiredAt(fileOf(from)) : fileOf(from);
+    const request = requestOf(bundle, to);
+    const rows = rowsById(to, "outstanding_items");
+    const preview = to.store.previewProjectDataImport(request);
+    const result = importThrough(path, to.store, bundle, request);
+    for (const key of ["additions", "updates", "replacedLocal", "keptLocal", "conflicts"] as const) {
+      expect(result[key], key).toEqual(preview[key]);
+    }
+    expect(result.changed).toBe(preview.writesData);
+    const after = rowsById(to, "outstanding_items");
+    const changed = [...rows].filter(([id, row]) => after.get(id) !== row).length;
+    if (!preview.writesData) expect(changed).toBe(0);
+    expect(importThrough(path, to.store, bundle, request).changed, "again").toBe(false);
+    expect(listViolations(to.db)).toEqual([]);
+    return { updates: preview.updates.outstanding_items ?? 0, kept: preview.keptLocal.outstanding_items ?? 0, changed };
+  }
+
+  const found = (on: Machine, sessionId: string, start: string) =>
+    itemsOf(on, sessionId).find((row) => row.text.startsWith(start))!;
+  const statusOf = (on: Machine, sessionId: string, start = "Prune") => found(on, sessionId, start).status;
+  const mark = (on: Machine, sessionId: string, status: OutstandingItemStatus, start = "Prune") =>
+    on.store.updateOutstandingItemStatus(found(on, sessionId, start).id, status);
+
+  /** Every machine takes every other's file, twice over; answers the statuses each then shows for the item. */
+  function exchange(all: Machine[], sessionId: string): OutstandingItemStatus[] {
+    for (let round = 0; round < 2; round += 1) {
+      for (const from of all) for (const to of all) if (from !== to) pull(from, to);
+    }
+    return all.map((on) => statusOf(on, sessionId));
+  }
+
+  async function dropped(write: (a: Machine, sessionId: string) => void) {
+    const { all, sessionId } = machines([X]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    rewrite(b, sessionId, []);
+    await tick();
+    write(a, sessionId);
+    await tick();
+    return { a, b, sessionId };
+  }
+
+  it.each([
+    ["an item added in front of it", [Y, X]],
+    ["a longer wording of it", [LONGER]],
+  ])("stays open where the newer list has %s, whichever imports first", async (_name, list) => {
+    for (const forward of [true, false]) {
+      const { a, b, sessionId } = await dropped((on, id) => rewrite(on, id, list));
+      const order: Array<[Machine, Machine]> = forward
+        ? [
+            [b, a],
+            [a, b],
+          ]
+        : [
+            [a, b],
+            [b, a],
+          ];
+      for (const [from, to] of order) pull(from, to);
+      expect([statusOf(a, sessionId), statusOf(b, sessionId)]).toEqual(["pending", "pending"]);
+    }
+  });
+
+  it("is kept on the side with the newer list, and counted as updated on the side that dropped it", async () => {
+    const { a, b, sessionId } = await dropped((on, id) => rewrite(on, id, [Y, X]));
+    expect(pull(b, a)).toEqual({ updates: 0, kept: 1, changed: 0 });
+    expect(pull(a, b)).toEqual({ updates: 1, kept: 0, changed: 1 });
+    expect(statusOf(b, sessionId)).toBe("pending");
+  });
+
+  it("is not counted once both hold the same closed copy and only the Session changed since", async () => {
+    const { all, sessionId } = machines([X]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    rewrite(b, sessionId, []);
+    pull(b, a);
+    await tick();
+    b.store.updateSessionWorkSummary({
+      sessionId,
+      idempotencyKey: "outcome",
+      mode: "patch",
+      workSummary: { outcomes: ["Measured the fence."] },
+    });
+    expect(pull(a, b)).toEqual({ updates: 0, kept: 0, changed: 0 });
+    expect(pull(b, a)).toEqual({ updates: 0, kept: 0, changed: 0 });
+    expect([statusOf(a, sessionId), statusOf(b, sessionId)]).toEqual(["not_needed", "not_needed"]);
+  });
+
+  it("stays as someone chose it: marked not needed there, then reworded here", async () => {
+    const { all, sessionId } = machines([X]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    mark(b, sessionId, "not_needed");
+    await tick();
+    rewrite(a, sessionId, [LONGER]);
+    expect(exchange(all, sessionId)).toEqual(["not_needed", "not_needed"]);
+  });
+
+  it("stays completed where the machine that completed it rewrote the list after the other dropped it", async () => {
+    const { all, sessionId } = machines([X]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    mark(a, sessionId, "completed");
+    await tick();
+    rewrite(b, sessionId, []);
+    await tick();
+    rewrite(a, sessionId, [X, Y]);
+    expect(exchange(all, sessionId)).toEqual(["completed", "completed"]);
+  });
+
+  it("is dropped on a machine that had not changed its list", async () => {
+    const { a, b, sessionId } = await dropped(() => {});
+    pull(b, a);
+    expect(statusOf(a, sessionId)).toBe("not_needed");
+  });
+
+  it("is read from a file that records no leaving as closed by the list it is missing from", async () => {
+    const { a, b, sessionId } = await dropped((on, id) => rewrite(on, id, [LONGER]));
+    pull(b, a, true);
+    expect(statusOf(a, sessionId)).toBe("pending");
+  });
+
+  it("stays open when the other machine changed and dropped it within one millisecond", async () => {
+    const { all, sessionId } = machines([X]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date() });
+    try {
+      mark(b, sessionId, "completed");
+      mark(b, sessionId, "pending");
+      rewrite(b, sessionId, []);
+    } finally {
+      vi.useRealTimers();
+    }
+    await tick();
+    rewrite(a, sessionId, [LONGER]);
+    expect(exchange(all, sessionId)).toEqual(["pending", "pending"]);
+  });
+
+  it("is open again on both when both dropped it and one then listed it again", async () => {
+    const { all, sessionId } = machines([X]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    rewrite(b, sessionId, []);
+    await tick();
+    rewrite(a, sessionId, []);
+    await tick();
+    rewrite(a, sessionId, [X]);
+    expect(exchange(all, sessionId)).toEqual(["pending", "pending"]);
+  });
+
+  it("compares the two copies as usual when both hold the Session in one version", async () => {
+    const { all, sessionId } = machines([X]);
+    const [a, b] = all as [Machine, Machine];
+    await tick();
+    rewrite(a, sessionId, []);
+    pull(a, b);
+    // The same Session on both, and one copy of the row left its list still pending, at an earlier version.
+    b.db.exec("UPDATE outstanding_items SET status = 'pending', updated_at = created_at");
+    pull(b, a);
+    pull(a, b);
+    expect([statusOf(a, sessionId), statusOf(b, sessionId)]).toEqual(["not_needed", "not_needed"]);
+  });
+
+  it("stays open where three machines dropped and listed it in turn", async () => {
+    const { all, sessionId } = machines([X], 3);
+    const [a, b, c] = all as [Machine, Machine, Machine];
+    await tick();
+    rewrite(c, sessionId, []);
+    await tick();
+    rewrite(b, sessionId, []);
+    await tick();
+    rewrite(c, sessionId, [Y]);
+    await tick();
+    rewrite(a, sessionId, [LONGER]);
+    pull(b, c);
+    pull(c, a);
+    expect(statusOf(a, sessionId)).toBe("pending");
+    expect(exchange(all, sessionId)).toEqual(["pending", "pending", "pending"]);
+  });
+
+  it("stays as chosen on a row an import retired, when a newer list holds it again", async () => {
+    const { all, sessionId } = machines([X], 3);
+    const [a, b, c] = all as [Machine, Machine, Machine];
+    await tick();
+    rewrite(b, sessionId, [X, Y]);
+    pull(b, c);
+    await tick();
+    mark(c, sessionId, "not_needed", "Mend");
+    await tick();
+    rewrite(a, sessionId, [X, "Water the figs"]);
+    pull(a, c);
+    await tick();
+    rewrite(b, sessionId, [X, Y, "Dig the bed"]);
+    pull(c, b);
+    expect(statusOf(b, sessionId, "Mend")).toBe("not_needed");
+  });
+
+  // Current behaviour, pinned: a completion that a later drop has already covered on one machine is gone from it, so
+  // the order of imports decides between the two answers. Each order ends with every machine agreeing.
+  it.each([
+    ["the machine that completed it imports the drop first", true, "pending"],
+    ["the newest list imports the completion first", false, "completed"],
+  ] as const)("with a completion, a later drop and a newest list: %s", async (_name, dropFirst, expected) => {
+    const { all, sessionId } = machines([X], 3);
+    const [a, b, c] = all as [Machine, Machine, Machine];
+    await tick();
+    mark(c, sessionId, "completed");
+    await tick();
+    rewrite(b, sessionId, []);
+    await tick();
+    rewrite(a, sessionId, [LONGER]);
+    if (dropFirst) {
+      pull(b, c);
+      pull(c, a);
+    } else {
+      pull(c, a);
+      pull(b, a);
+    }
+    expect(exchange(all, sessionId)).toEqual([expected, expected, expected]);
   });
 });

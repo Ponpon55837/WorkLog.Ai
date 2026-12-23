@@ -2982,16 +2982,27 @@ function makePlan(
       }
       if (current) {
         const moved = table === "session_decisions" && decisionSets.movedIds.has(id);
+        // A copy closed by leaving a list that lost has no say: both sides are read with the other copy's status.
+        const overruled = table === "outstanding_items" ? itemSets.overruled.get(id) : undefined;
+        const read: ProjectDataRow = moved ? { ...current, position: row.position ?? null } : { ...current };
+        if (overruled !== undefined) {
+          const [from, to] = overruled ? [row, read] : [read, row];
+          to.status = from.status ?? null;
+          to.updated_at = from.updated_at ?? null;
+        }
+        const changed = moved || overruled === true;
         planExistingRow(
           db,
           table,
-          moved ? { ...current, position: row.position ?? null } : current,
+          read,
           row,
           strategy,
           (rowTable, plannedRow, disposition, reason, category) => {
             // An update that would put a reviewed decision back to pending keeps the local review fields.
             if (rowTable === "session_decisions" && disposition === "update") keepLocalVerdict(db, current, plannedRow);
-            addPlan(rowTable, plannedRow, moved && disposition === "skip" ? "update" : disposition, reason, category);
+            // Alike after the above, yet one side of what was compared is not what is stored or what was sent.
+            const unwritten = changed ? "update" : overruled === false ? "keep" : "skip";
+            addPlan(rowTable, plannedRow, disposition === "skip" ? unwritten : disposition, reason, category);
           },
           (itemId, projectId) => {
             conventionsWithdrawn.push(itemId);

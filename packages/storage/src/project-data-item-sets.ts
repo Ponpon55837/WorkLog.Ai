@@ -4,10 +4,12 @@ import { projectListRow, type OutstandingItemStatus, type ProjectDataRow } from 
 import { projectDataExportTableColumns } from "@work-intelligence/schema";
 import {
   applyMembership,
+  closedByLeaving,
   listItemsOfSummary,
   membership,
   missingItemEventId,
   missingItemId,
+  wellFormed,
   type MemberRow,
   type Placement,
 } from "./outstanding-item-membership.js";
@@ -32,15 +34,22 @@ export interface ItemSetPlan {
   writes: number;
   /** Among them, the rows that leave their list. */
   retired: number;
+  /**
+   * Rows whose copy on the side that lost the Session was closed by leaving that side's list: the list that closed it
+   * lost, so the row takes the status of the other copy. True when that other copy is the file's.
+   */
+  overruled: Map<string, boolean>;
 }
 
 interface LocalItem extends MemberRow {
   sessionId: string;
   updatedAt: string;
+  createdAt: string;
 }
 
 interface SideItem extends MemberRow {
   updatedAt: string;
+  createdAt: string;
   /** Whether this side won the Session, and whether its own row says where it stands in the list. */
   winner: boolean;
   recorded: boolean;
@@ -56,7 +65,7 @@ const NON_BLOCKING = new Set(["content", "newer_content"]);
 const STATUS_RANK: Record<OutstandingItemStatus, number> = { pending: 0, completed: 1, not_needed: 2 };
 
 export function emptyItemSets(): ItemSetPlan {
-  return { place: new Map(), local: [], create: [], unplanned: new Set(), writes: 0, retired: 0 };
+  return { place: new Map(), local: [], create: [], unplanned: new Set(), writes: 0, retired: 0, overruled: new Map() };
 }
 
 /** Listed rows of the winning side first, then by status, then by place: which rows stay when there are too many. */
@@ -128,6 +137,7 @@ function mergedRows(local: readonly LocalItem[], file: readonly ProjectDataRow[]
     text: String(row.text),
     status: row.status as OutstandingItemStatus,
     updatedAt: String(row.updated_at),
+    createdAt: String(row.created_at),
     winner: fileWins,
     recorded: Object.hasOwn(row, "retired_at"),
   }));
@@ -168,6 +178,35 @@ function createdItem(session: ProjectDataRow, id: string, position: number, text
 }
 
 /**
+ * The rows both sides hold whose losing copy was closed by leaving its list. A row of a file from before rows recorded
+ * leaving reads as closed that way when it is not needed and the file's own list does not hold its words.
+ */
+function overruledCopies(
+  local: readonly LocalItem[],
+  file: readonly ProjectDataRow[],
+  fileItems: readonly string[],
+  fileWins: boolean,
+): Array<[string, boolean]> {
+  const here = new Map(local.map((row) => [row.id, row]));
+  return file.flatMap((raw): Array<[string, boolean]> => {
+    const row = hydrateRow(raw);
+    const id = String(row.id);
+    const mine = here.get(id);
+    if (!mine) return [];
+    const updatedAt = String(row.updated_at);
+    const left = !Object.hasOwn(row, "retired_at") && !fileItems.includes(wellFormed(String(row.text)));
+    const theirs = {
+      status: String(row.status),
+      retiredAt: left ? updatedAt : typeof row.retired_at === "string" ? row.retired_at : null,
+      updatedAt,
+    };
+    // One copy on both sides has no loser, so the import neither writes nor keeps anything.
+    if (mine.status === theirs.status && mine.updatedAt === theirs.updatedAt) return [];
+    return closedByLeaving(fileWins ? mine : theirs) ? [[id, fileWins]] : [];
+  });
+}
+
+/**
  * Plans the items of every Session the import writes, and of every Session that stays local while the file holds rows of
  * it. The file's rows lose to the local ones when the Session stays, and win when it is added or updated.
  */
@@ -182,9 +221,12 @@ export function planItemSets(
   /** The Session's row in the file when the import writes it, or null when the local one stays. */
   const sources = new Map<string, ProjectDataRow | null>();
   const fileSessions = new Map<string, ProjectDataRow>();
+  /** Sessions one side holds in a newer version: its list won and the other's lost. */
+  const decided = new Set<string>();
   for (const { row, disposition, category } of sessions) {
     const id = String(row.id);
     fileSessions.set(id, row);
+    if (disposition === "add" || disposition === "update" || disposition === "keep") decided.add(id);
     if (disposition === "add" || disposition === "update") sources.set(id, row);
     else if (disposition === "skip" || disposition === "keep" || NON_BLOCKING.has(category ?? ""))
       sources.set(id, null);
@@ -206,7 +248,7 @@ export function planItemSets(
   const localItems = db
     .prepare(
       `SELECT id, source_session_id AS sessionId, position, text, status, retired_at AS retiredAt,
-              updated_at AS updatedAt FROM outstanding_items
+              updated_at AS updatedAt, created_at AS createdAt FROM outstanding_items
        WHERE source_session_id IN (SELECT value FROM json_each(?)) ORDER BY source_session_id, position, id`,
     )
     .all(sessionIds) as unknown as LocalItem[];
@@ -242,10 +284,16 @@ export function planItemSets(
       rankImported,
       {
         proven: (row) => row.winner && row.recorded,
-        retireAt: (row) => row.updatedAt,
+        // A time of the row's own, so both machines record the same one; a file without the column keeps the old one.
+        retireAt: (row) => (row.recorded ? row.createdAt : row.updatedAt),
         zip: zipImported,
       },
     );
+    if (decided.has(sessionId)) {
+      for (const [id, fileWins] of overruledCopies(local, file, fileItems, source !== null)) {
+        plan.overruled.set(id, fileWins);
+      }
+    }
     for (const [id, placement] of place) plan.place.set(id, placement);
     plan.local.push(local);
     for (const row of local) {

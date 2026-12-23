@@ -46,7 +46,14 @@ import {
 import { advancedAtSql } from "./version-rank.js";
 import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
 import { pairRewordedItems } from "./outstanding-item-matching.js";
-import { applyMembership, listItems, membership, rankListed, type MemberRow } from "./outstanding-item-membership.js";
+import {
+  applyMembership,
+  closedByLeaving,
+  listItems,
+  membership,
+  rankListed,
+  type MemberRow,
+} from "./outstanding-item-membership.js";
 import { normalizePath, parseQueryWords } from "./search-text.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
@@ -791,10 +798,11 @@ export class OutstandingItemService {
   ): OutstandingItemSyncSummary {
     const existing = this.db
       .prepare(
-        `SELECT id, position, text, status, retired_at AS retiredAt
+        `SELECT id, position, text, status, retired_at AS retiredAt, updated_at AS updatedAt,
+                created_at AS createdAt
          FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id`,
       )
-      .all(sessionId) as unknown as MemberRow[];
+      .all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; createdAt: string }>;
     // An Agent's compatibility-array edit must not close obligations awaiting human cleanup review.
     const heldIds =
       source === "agent" && existing.some((row) => row.status === "pending")
@@ -822,8 +830,25 @@ export class OutstandingItemService {
         const byId = new Map(candidates.map((row) => [row.id, row]));
         return pairRewordedItems(candidates, open).map((pair) => [pair.index, byId.get(pair.id)!]);
       },
-      retireAt: () => updatedAt,
+      // A status someone already chose keeps a time of its own, so it never reads as closed by leaving.
+      retireAt: (row) => (row.status === "not_needed" ? row.createdAt : updatedAt),
     });
+    const setStatus = this.db.prepare(
+      `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? RETURNING updated_at AS at`,
+    );
+    /** Close what left the list on this write, and reopen what leaving had closed and the list holds again. */
+    const turned: Array<{ id: string; from: OutstandingItemStatus; to: OutstandingItemStatus }> = [];
+    for (const row of existing) {
+      const next = place.get(row.id)!;
+      const [was, is] = [row.retiredAt === null, next.retiredAt === null];
+      const closes = was && !is && row.status === "pending" && !heldIds.has(row.id);
+      if (!closes && !(!was && is && closedByLeaving(row))) continue;
+      const to = closes ? "not_needed" : "pending";
+      const { at } = setStatus.get({ now: updatedAt }, to, row.id) as { at: string };
+      // The row left at the version that closed it: that is how leaving is told from a choice (`closedByLeaving`).
+      if (closes) place.set(row.id, { ...next, retiredAt: at });
+      turned.push({ id: row.id, from: row.status, to });
+    }
     applyMembership(this.db, existing, place);
     const insert = this.db.prepare(
       `INSERT INTO outstanding_items
@@ -835,24 +860,15 @@ export class OutstandingItemService {
       insert.run(id, sessionId, projectId, position, text, updatedAt, updatedAt);
       appendEvent(this.db, id, projectId, null, "pending", source, actorSessionId, updatedAt);
     }
-    const summary: OutstandingItemSyncSummary = {
+    for (const { id, from, to } of turned) {
+      appendEvent(this.db, id, projectId, from, to, source, actorSessionId, updatedAt);
+    }
+    return {
       created: create.length,
       retained: words.length - create.length - adopted.size,
       reworded: adopted.size,
-      closed: 0,
+      closed: turned.filter(({ to }) => to === "not_needed").length,
     };
-    const markNotNeeded = this.db.prepare(
-      `UPDATE outstanding_items SET status = 'not_needed', updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? AND status = 'pending'`,
-    );
-    for (const row of existing) {
-      // Close what left the list on this write, and nothing that had left it before.
-      const left = row.retiredAt === null && place.get(row.id)!.retiredAt !== null;
-      if (!left || row.status !== "pending" || heldIds.has(row.id)) continue;
-      markNotNeeded.run({ now: updatedAt }, row.id);
-      appendEvent(this.db, row.id, projectId, "pending", "not_needed", source, actorSessionId, updatedAt);
-      summary.closed += 1;
-    }
-    return summary;
   }
 
   public resolvePendingInTransaction(
