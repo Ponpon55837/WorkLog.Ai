@@ -4,32 +4,14 @@
 //   pending -> processing -> completed | failed          (read, complete, time out)
 //   pending | processing -> cancelled | failed           (the user; the upgrade that leaves one open per scope)
 //   closed -> closed only                                (an import may bring a later closing, never an opening)
+import { consolidate, CONSOLIDATED_STATUS, merge, OPEN_STATUSES, rankOf } from "./merge.mjs";
 import { isOpen, openByScope } from "./truth.mjs";
 
 const TIMEOUT_MS = 30 * 60_000;
 const TIMED_OUT = "timed out";
-export const CONSOLIDATED = "another open request of this scope was kept by the upgrade";
+const OPEN = OPEN_STATUSES.metadata_backfill;
 
 const iso = (ms) => new Date(ms).toISOString();
-const rankOf = (row) => [row.requestedAt, row.startedAt ?? "", row.completedAt ?? ""].sort().at(-1);
-/** Breaks a tie of two closings at one time, so the order of two closed copies is total. */
-const CLOSED_ORDER = ["failed", "cancelled", "completed"];
-
-/** Whether `theirs`, a closed copy, replaces `ours`. Closed dominates open; between closed copies the later one wins. */
-function supersedes(theirs, ours) {
-  if (isOpen(ours)) return true;
-  if (rankOf(theirs) !== rankOf(ours)) return rankOf(theirs) > rankOf(ours);
-  if (theirs.status !== ours.status) return CLOSED_ORDER.indexOf(theirs.status) > CLOSED_ORDER.indexOf(ours.status);
-  return JSON.stringify(theirs) > JSON.stringify(ours);
-}
-
-/** The one an upgrade keeps comes first: being worked on, then read last, then asked for last, then the larger id. */
-function keepFirst(left, right) {
-  const key = (row) => [row.status === "processing" ? "1" : "0", row.startedAt ?? "", row.requestedAt, row.id];
-  const [a, b] = [key(left), key(right)];
-  const at = a.findIndex((part, index) => part !== b[index]);
-  return at < 0 ? 0 : a[at] > b[at] ? -1 : 1;
-}
 
 export class Machine {
   #rows = new Map();
@@ -90,16 +72,10 @@ export class Machine {
     this.#set(row, { status: "cancelled", completedAt: after, reason: "cancelled" });
   }
 
-  /**
-   * One open request per scope. Time-outs first, so a silent request is not kept over a fresh one. The rest is a function
-   * of the rows alone (no clock), so two machines with the same rows write the same result.
-   */
-  upgrade(now) {
-    this.#expire(now);
-    for (const held of openByScope(this.rows()).values()) {
-      const others = held.sort(keepFirst).slice(1);
-      for (const row of others) this.#set(row, { status: "failed", completedAt: null, reason: CONSOLIDATED });
-    }
+  /** One open request per scope. No time-out runs first: the result is a function of the rows alone. */
+  upgrade() {
+    for (const row of consolidate(OPEN, CONSOLIDATED_STATUS.metadata_backfill, this.rows()))
+      this.#rows.set(row.id, row);
     this.upgraded = true;
   }
 
@@ -109,7 +85,8 @@ export class Machine {
       const ours = this.#rows.get(theirs.id);
       if (isOpen(theirs)) continue;
       if (!ours && this.rows().some((row) => row.key === theirs.key)) continue;
-      if (!ours || (strategy === "newer-wins" && supersedes(theirs, ours))) this.#rows.set(theirs.id, { ...theirs });
+      if (!ours) this.#rows.set(theirs.id, { ...theirs });
+      else if (strategy === "newer-wins") this.#rows.set(theirs.id, merge(OPEN, ours, theirs));
     }
   }
 }

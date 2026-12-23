@@ -2,13 +2,16 @@
 // What the unique index needs: requests consolidated first, and a spelling that makes NULL one scope.
 import {
   attempt,
+  consolidation,
   CONSOLIDATIONS,
   INDEXES,
+  indexesOf,
   judgeConsolidation,
   judgeIndex,
   onTable,
   openRow,
-  RECOMMENDED,
+  SETTLED,
+  TARGETS,
 } from "./index.mjs";
 import { at, Report } from "./report.mjs";
 import { insertRow, TABLE } from "./world.mjs";
@@ -29,7 +32,7 @@ for (const scope of ["a project", "all projects"]) {
       before.startsWith("UNIQUE constraint failed"),
       before,
     );
-    db.exec(CONSOLIDATIONS[RECOMMENDED]);
+    db.exec(CONSOLIDATIONS[SETTLED]);
     const after = attempt(() => db.exec(chosen[0]));
     report.check(`${scope}: it succeeds after the consolidation`, after === "accepted", after);
   });
@@ -50,8 +53,15 @@ for (const [name, statements] of Object.entries(INDEXES)) {
 }
 
 at("consolidation");
-for (const [property, holds] of Object.entries(judgeConsolidation(CONSOLIDATIONS[RECOMMENDED]))) {
-  report.check(`consolidation over 300 random tables: ${property}`, holds);
+for (const [name, target] of Object.entries(TARGETS)) {
+  for (const [property, holds] of Object.entries(judgeConsolidation(consolidation(target), target))) {
+    report.check(`${name}, consolidation over 300 random tables: ${property}`, holds);
+  }
+}
+for (const [property, holds] of Object.entries(
+  judgeIndex(indexesOf(TARGETS.knowledge_candidate).expression, TARGETS.knowledge_candidate),
+)) {
+  report.check(`knowledge_candidate, the index: ${property}`, holds);
 }
 
 at("plans");

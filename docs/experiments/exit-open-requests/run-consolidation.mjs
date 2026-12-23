@@ -1,7 +1,8 @@
 // node docs/experiments/exit-open-requests/run-consolidation.mjs
 // Which open request an upgrade should keep, and how it should close the others: what the Agent that holds a requestId
-// and the user see from the product after each choice. The table compares; the checks are what the proposed choice needs.
-import { CONSOLIDATIONS, openRow, RECOMMENDED } from "./index.mjs";
+// and the user see from the product after each choice. The table compares; the checks are what the settled choice needs:
+// the request created last stays, the others become `failed`.
+import { CONSOLIDATIONS, openRow, SETTLED } from "./index.mjs";
 import { at, Report } from "./report.mjs";
 import { isOpen } from "./truth.mjs";
 import { insertRow, setClock, twoMachines, withoutOpenIndex } from "./world.mjs";
@@ -60,18 +61,18 @@ for (const state of Object.keys(STATES)) {
   }
 }
 const [working, silent] = Object.keys(STATES);
-const late = look(silent, RECOMMENDED, false);
+const late = look(silent, SETTLED, false);
 console.log(`  without the time-outs first            open: ${late.kept}; attention: ${late.shown}\n`);
 
-const chosen = seen.get(`${working}: ${RECOMMENDED}`);
-report.check("the request an Agent works on stays open", chosen.kept === "older", chosen);
-report.check("its Agent's work is written and completes it", chosen.agent === "written, request completed", chosen);
+const chosen = seen.get(`${working}: ${SETTLED}`);
+report.check("the request created last stays open", chosen.kept === "newer", chosen);
+report.check("the work of the Agent on the other one is still written", chosen.agent.startsWith("written"), chosen);
 report.check(
   "attention names the open request, not the one the upgrade closed",
-  chosen.shown.startsWith("older"),
+  chosen.shown.startsWith("newer"),
   chosen,
 );
-const fresh = seen.get(`${silent}: ${RECOMMENDED}`);
+const fresh = seen.get(`${silent}: ${SETTLED}`);
 report.check("a silent request is not kept over a fresh one", fresh.kept === "newer", fresh);
-report.check("which needs the time-outs to run first", late.kept === "none", late);
+report.check("whether or not the time-outs run first", late.kept === "newer", late);
 report.finish();

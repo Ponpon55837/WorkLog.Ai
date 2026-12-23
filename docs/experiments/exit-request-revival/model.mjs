@@ -1,42 +1,23 @@
-// The reference: one merge for every request table, and one machine of each table around it. Written from tables.mjs, not
-// from the product.
-//
-//   merge(ours, theirs) = max by (level(status), rank, STATUS_ORDER(status), text of the row)
-//
-// max over a total order is a join: commutative, associative, idempotent. A table gives its levels and nothing else.
-import { STATUS_ORDER } from "./tables.mjs";
+// The reference: one machine of each request table around the one merge of ../exit-open-requests/merge.mjs. Written from
+// tables.mjs, not from the product. A table gives its open statuses and nothing else to the merge.
+import { consolidate, keyOf, merge } from "../exit-open-requests/merge.mjs";
 import { isOpen, rankOf, same, scopeOf } from "./truth.mjs";
 
 const TIMEOUT_MS = 30 * 60_000;
 const iso = (ms) => new Date(ms).toISOString();
 
-export function compareKeys(left, right) {
-  const at = left.findIndex((part, index) => part !== right[index]);
-  return at < 0 ? 0 : left[at] < right[at] ? -1 : 1;
-}
-
 /** What a mutant replaces. */
 export const RULES = {
-  levelOf: (table, status) => table.levels.findIndex((level) => level.includes(status)),
-  key(table, row) {
-    return [this.levelOf(table, row.status), rankOf(row), STATUS_ORDER.indexOf(row.status), JSON.stringify(row)];
-  },
+  key: (table, row) => keyOf(table.open, row),
   /** The row to store when the file holds `theirs` and this machine `ours`; `ours` itself when nothing changes. */
   merge(table, ours, theirs) {
-    return compareKeys(this.key(table, theirs), this.key(table, ours)) > 0 ? { ...theirs } : ours;
+    return merge(table.open, ours, theirs, (_open, row) => this.key(table, row));
   },
-  /** A new open request needs a free scope. */
-  guardsScope: (table) => table.oneOpen,
-  /** Rows that free a scope come before those that take one. */
-  turn: (table, row, ours) => (!isOpen(table, row) ? 0 : ours ? 1 : 2),
+  /** An open request is the work of the machine it is on: no file brings one. */
+  carries: (table, row) => !isOpen(table, row),
+  consolidate: (table, rows) => consolidate(table.open, table.consolidated, rows),
   /** The requests a new result completes are part of the plan, so the preview counts them. */
   plansPublished: true,
-};
-
-/** The merge as the task proposes it: a set of closed statuses, then the rank, then the order of statuses. */
-export const PROPOSED = {
-  ...RULES,
-  key: (table, row) => [isOpen(table, row) ? 0 : 1, rankOf(row), STATUS_ORDER.indexOf(row.status)],
 };
 
 export class Machine {
@@ -45,9 +26,22 @@ export class Machine {
   #table;
   #rules;
 
-  constructor(table, rules = RULES) {
+  /** `upgraded` false: a database of an older version. Until its upgrade the machine can only export. */
+  constructor(table, rules = RULES, upgraded = true) {
     this.#table = table;
     this.#rules = rules;
+    this.upgraded = upgraded;
+  }
+
+  /** A request an older version left. */
+  old(row) {
+    if (!this.upgraded) this.#rows.set(row.id, { ...row });
+  }
+
+  upgrade() {
+    if (this.upgraded) return;
+    for (const row of this.#rules.consolidate(this.#table, this.rows())) this.#rows.set(row.id, row);
+    this.upgraded = true;
   }
 
   rows() {
@@ -139,19 +133,14 @@ export class Machine {
   import(file, { strategy, entry }) {
     const [table, rules] = [this.#table, this.#rules];
     const before = this.rows();
-    const turn = (row) => rules.turn(table, row, this.#rows.get(row.id));
-    const ordered = file.rows
-      .map((row) => [turn(row), row])
-      .sort(([left], [right]) => left - right)
-      .map(([, row]) => row);
-    for (const theirs of ordered) {
+    for (const theirs of file.rows) {
+      if (!rules.carries(table, theirs, { entry })) continue;
       const ours = this.#rows.get(theirs.id);
       if (ours) {
         if (strategy === "newer-wins") this.#rows.set(theirs.id, rules.merge(table, ours, theirs, { entry }));
         continue;
       }
       if (this.rows().some((row) => row.key === theirs.key)) continue;
-      if (isOpen(table, theirs) && rules.guardsScope(table) && this.#held(theirs.projectId)) continue;
       this.#rows.set(theirs.id, { ...theirs });
     }
     const planned = count(before, this.rows());
@@ -178,8 +167,12 @@ export class ModelWorld {
   #machines;
   #ids = new Map();
 
-  constructor(table, rules) {
-    this.#machines = { a: new Machine(table, rules), b: new Machine(table, rules) };
+  constructor(table, rules, legacy = false) {
+    this.#machines = { a: new Machine(table, rules, !legacy), b: new Machine(table, rules, !legacy) };
+  }
+
+  checked(name) {
+    return this.#machines[name].upgraded;
   }
 
   rows(name) {
@@ -191,6 +184,14 @@ export class ModelWorld {
   }
 
   step(step, now) {
+    const machine = this.#machines[step.on ?? step.to];
+    if (step.op === "old") {
+      machine.old(step.row);
+      this.#ids.set(step.label, step.label);
+      return;
+    }
+    if (step.op === "upgrade") machine.upgrade();
+    if (step.op === "upgrade" || !machine.upgraded) return;
     const id = this.#ids.get(step.label);
     if (step.op === "create") {
       const wanted = { id: step.label, projectId: step.scope };
@@ -203,8 +204,9 @@ export class ModelWorld {
   }
 
   import({ from, to, strategy, entry }) {
+    if (!this.#machines[to].upgraded) return undefined;
     const file = { rows: this.rows(from), results: this.results(from) };
     const run = () => this.#machines[to].import(file, { strategy, entry });
-    return { file: file.rows, planned: run(), sameDigest: true, again: run };
+    return { file: file.rows, results: file.results, planned: run(), sameDigest: true, again: run };
   }
 }

@@ -288,12 +288,14 @@ export class ProductWorld {
     setClock(now);
     const side = this.#sides[to];
     const file = this.#sides[from].file();
+    const results = this.#sides[from].results();
     const how = { strategy, entry };
     const preview = side.preview(file, how);
     const result = side.import(file, { ...how, expectedPlanDigest: preview.planDigest });
     const planned = { added: preview.additions[this.#table.table] ?? 0, updated: preview.updates[this.#table.table] ?? 0 };
     return {
       file: side.rowsOf(file),
+      results,
       planned,
       sameDigest: preview.planDigest === result.planDigest,
       again: () => side.import(file, how),

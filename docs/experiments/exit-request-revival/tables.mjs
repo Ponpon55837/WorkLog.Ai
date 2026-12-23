@@ -1,12 +1,14 @@
 // The truth of this folder: what each request table's states mean, read from the product's services and written down as
 // data. Nothing here imports the product; run-product-cases.mjs and run-product-sequences.mjs compare the two.
 
-/** One order of all statuses, lowest first; it decides only between two copies of one level and one rank. */
-export const STATUS_ORDER = ["pending", "awaiting_review", "processing", "failed", "cancelled", "completed"];
+import { CONSOLIDATED_STATUS, OPEN_STATUSES } from "../exit-open-requests/merge.mjs";
 
 /**
- * levels       the statuses by what may still follow, lowest first. Level 0 is open: some local call moves the row on
- *              under the same id. No local call leads from a level to a lower one.
+ * open         the statuses of level 0: some local call moves the row on under the same id. The levels above it are the
+ *              same for every table ({failed, cancelled} < completed). No local call leads to a lower level.
+ * consolidated what an upgrade makes of the open requests it does not keep, for a table that gains the unique index.
+ * unites       a completed request's results are rows of their own, so an import adds those of the other machine.
+ * partlyAnswered  decisions and candidates cite the request (review_request_id) while it is still open.
  * oneOpen      the product's contract is at most one open request per project.
  * allProjects  a request may have no project.
  * publishes    a stored result makes its request completed, whatever its state (`completeRequestsOfSummaries`).
@@ -17,10 +19,8 @@ export const STATUS_ORDER = ["pending", "awaiting_review", "processing", "failed
 export const TABLES = {
   agent_review: {
     table: "agent_review_requests",
-    levels: [
-      ["pending", "processing", "failed"],
-      ["cancelled", "completed"],
-    ],
+    open: OPEN_STATUSES.agent_review,
+    partlyAnswered: true,
     oneOpen: true,
     rereads: true,
     transitions: [
@@ -38,10 +38,7 @@ export const TABLES = {
   },
   outstanding_cleanup: {
     table: "outstanding_cleanup_requests",
-    levels: [
-      ["pending", "awaiting_review"],
-      ["cancelled", "completed"],
-    ],
+    open: OPEN_STATUSES.outstanding_cleanup,
     oneOpen: true,
     noAgentState: true,
     transitions: [
@@ -54,10 +51,9 @@ export const TABLES = {
   },
   knowledge_candidate: {
     table: "knowledge_candidate_requests",
-    levels: [
-      ["pending", "processing", "failed"],
-      ["cancelled", "completed"],
-    ],
+    open: OPEN_STATUSES.knowledge_candidate,
+    consolidated: CONSOLIDATED_STATUS.knowledge_candidate,
+    unites: true,
     oneOpen: true,
     rereads: true,
     transitions: [
@@ -71,11 +67,15 @@ export const TABLES = {
       ["pending", "cancelled", "later", "KnowledgeCandidateService.cancel"],
       ["processing", "cancelled", "later", "KnowledgeCandidateService.cancel"],
       ["failed", "cancelled", "later", "KnowledgeCandidateService.cancel"],
+      ["pending", "cancelled", "same", "the upgrade that leaves one open per scope (batch b3)"],
+      ["processing", "cancelled", "same", "the upgrade that leaves one open per scope (batch b3)"],
+      ["failed", "cancelled", "same", "the upgrade that leaves one open per scope (batch b3)"],
     ],
   },
   report_synthesis: {
     table: "report_synthesis_requests",
-    levels: [["pending", "processing"], ["failed", "cancelled"], ["completed"]],
+    open: OPEN_STATUSES.report_synthesis,
+    unites: true,
     oneOpen: false,
     allProjects: true,
     publishes: true,
@@ -101,10 +101,8 @@ export const TABLES = {
   // Judged on the product by ../exit-open-requests; here for the question whether one function serves all five.
   metadata_backfill: {
     table: "metadata_backfill_requests",
-    levels: [
-      ["pending", "processing"],
-      ["failed", "cancelled", "completed"],
-    ],
+    open: OPEN_STATUSES.metadata_backfill,
+    consolidated: CONSOLIDATED_STATUS.metadata_backfill,
     oneOpen: true,
     allProjects: true,
     advances: true,
@@ -115,6 +113,7 @@ export const TABLES = {
       ["processing", "completed", "later", "MetadataBackfillService.apply"],
       ["pending", "cancelled", "later", "MetadataBackfillService.cancel"],
       ["processing", "cancelled", "later", "MetadataBackfillService.cancel"],
+      ["pending", "failed", "same", "the upgrade that leaves one open per scope (batch b3)"],
     ],
   },
 };

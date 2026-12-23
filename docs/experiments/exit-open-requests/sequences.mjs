@@ -1,7 +1,7 @@
 // Seeded sequences of steps on two machines, the checks after every step, and automatic shrinking. The model and the
 // product run the same steps. A step names a request by the label its `create` gave it and does nothing when there is
 // none, so any subsequence is a valid sequence and shrinking needs no replay of preconditions.
-import { doubledScopes, revived, unsettled, wroteNothing } from "./truth.mjs";
+import { carried, doubledScopes, misplaced, revived, uncompleted, unsettled, wroteNothing } from "./truth.mjs";
 
 const MACHINES = ["a", "b"];
 const SCOPES = ["p1", "p2", null];
@@ -87,6 +87,10 @@ export function breachesOf(world, steps, only) {
       if (doubled.length > 0) found("one-open-per-scope", index, { machine, scopes: doubled });
       const back = revived(before[machine], after);
       if (back.length > 0) found("closed-stays-closed", index, { machine, ids: back });
+      const lost = uncompleted(before[machine], after);
+      if (lost.length > 0) found("completed-stays-completed", index, { machine, ids: lost });
+      const wrong = steps[index].op === "upgrade" ? misplaced(before[machine], after) : [];
+      if (wrong.length > 0) found("upgrade-keeps-the-newest", index, { machine, scopes: wrong });
     }
     return result;
   };
@@ -98,8 +102,11 @@ export function breachesOf(world, steps, only) {
       const ways = step.op === "sync" ? [step, { ...step, from: step.to, to: step.from }] : [step];
       const done = ways.map((way) => {
         clock += MINUTE;
+        const held = world.rows(way.to);
         const again = settle(index, () => world.import(way, nowOf(way.to)));
         if (!again) return false;
+        const brought = carried(held, world.rows(way.to));
+        if (brought.length > 0) found("no-open-one-carried", index, { machine: way.to, ids: brought });
         const before = world.rows(way.to);
         const changed = settle(index, again);
         if (changed || !wroteNothing(before, world.rows(way.to))) found("repeat-writes-nothing", index, way);
@@ -121,6 +128,8 @@ export function breachesOf(world, steps, only) {
 export const PROPERTIES = [
   "one-open-per-scope",
   "closed-stays-closed",
+  "completed-stays-completed",
+  "no-open-one-carried",
   "repeat-writes-nothing",
   ...STRATEGIES.map((strategy) => `settles-${strategy}`),
 ];

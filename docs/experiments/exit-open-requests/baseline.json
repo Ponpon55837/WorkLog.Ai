@@ -1,6 +1,6 @@
 {
   "consolidation": {
-    "red": ["attention names the open request, not the one the upgrade closed"],
+    "red": [],
     "uncovered": []
   },
   "preview": {
@@ -26,6 +26,30 @@
   },
   "product-cases": {
     "red": [
+      "completed on one, cancelled later on the other, newer-wins: the completed one is left as it is [p1, bundle]",
+      "completed on one, cancelled later on the other, newer-wins: no completion is lost [p1, bundle]",
+      "completed on one, cancelled later on the other, newer-wins: the other one is completed too [p1, bundle]",
+      "completed on one, cancelled later on the other, newer-wins: the completed one is left as it is [p1, stream]",
+      "completed on one, cancelled later on the other, newer-wins: no completion is lost [p1, stream]",
+      "completed on one, cancelled later on the other, newer-wins: the other one is completed too [p1, stream]",
+      "completed on one, cancelled later on the other, newer-wins: the completed one is left as it is [all, bundle]",
+      "completed on one, cancelled later on the other, newer-wins: no completion is lost [all, bundle]",
+      "completed on one, cancelled later on the other, newer-wins: the other one is completed too [all, bundle]",
+      "completed on one, cancelled later on the other, newer-wins: the completed one is left as it is [all, stream]",
+      "completed on one, cancelled later on the other, newer-wins: no completion is lost [all, stream]",
+      "completed on one, cancelled later on the other, newer-wins: the other one is completed too [all, stream]",
+      "completed on one, failed later on the other, newer-wins: the completed one is left as it is [p1, bundle]",
+      "completed on one, failed later on the other, newer-wins: no completion is lost [p1, bundle]",
+      "completed on one, failed later on the other, newer-wins: the other one is completed too [p1, bundle]",
+      "completed on one, failed later on the other, newer-wins: the completed one is left as it is [p1, stream]",
+      "completed on one, failed later on the other, newer-wins: no completion is lost [p1, stream]",
+      "completed on one, failed later on the other, newer-wins: the other one is completed too [p1, stream]",
+      "completed on one, failed later on the other, newer-wins: the completed one is left as it is [all, bundle]",
+      "completed on one, failed later on the other, newer-wins: no completion is lost [all, bundle]",
+      "completed on one, failed later on the other, newer-wins: the other one is completed too [all, bundle]",
+      "completed on one, failed later on the other, newer-wins: the completed one is left as it is [all, stream]",
+      "completed on one, failed later on the other, newer-wins: no completion is lost [all, stream]",
+      "completed on one, failed later on the other, newer-wins: the other one is completed too [all, stream]",
       "cancelled here, read later there: stays closed [p1, bundle]",
       "cancelled here, read later there: stays closed [p1, stream]",
       "cancelled here, read later there: stays closed [all, bundle]",
@@ -63,16 +87,24 @@
       "completed there and cancelled here at one time: both machines agree after a file each way [all, bundle]",
       "completed there and cancelled here at one time: both machines agree after a file each way [all, stream]"
     ],
-    "uncovered": ["the upgrade of a database with several open requests per scope"]
+    "uncovered": [
+      "the upgrade of a database with several open requests per scope"
+    ]
   },
   "product-sequences": {
-    "red": ["closed-stays-closed", "settles-newer-wins"],
+    "red": [
+      "closed-stays-closed",
+      "completed-stays-completed",
+      "no-open-one-carried",
+      "settles-newer-wins"
+    ],
     "uncovered": []
   },
   "scope": {
     "red": [
       "a project's request does not write another project's Session",
       "in one batch the Session of the scope is written and the other is not",
+      "the Session outside the scope is answered as not found",
       "a Session moved to another project after the request is not written by it"
     ],
     "uncovered": []

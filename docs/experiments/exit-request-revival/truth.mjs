@@ -4,11 +4,10 @@
 // text, so text order is time order. `content` is what completing wrote into the row itself. A result is what completing
 // stored beside it: { id, requestId } of a verdict, an examined item, a candidate or a summary.
 
-export const isOpen = (table, row) => table.levels[0].includes(row.status);
-export const rankOf = (row) => [row.requestedAt, row.startedAt ?? "", row.completedAt ?? ""].sort().at(-1);
+import { rankOf, scopeOf } from "../exit-open-requests/merge.mjs";
 
-/** null and a project named "null" must not share a scope. */
-export const scopeOf = (row) => JSON.stringify(row.projectId);
+export { rankOf, scopeOf };
+export const isOpen = (table, row) => table.open.includes(row.status);
 export const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 export const byId = (rows) => new Map(rows.map((row) => [row.id, row]));
 
@@ -24,6 +23,45 @@ export function revived(table, before, after) {
   const now = byId(after);
   return before
     .filter((row) => !isOpen(table, row) && now.has(row.id) && isOpen(table, now.get(row.id)))
+    .map((row) => `${row.id}: ${row.status} -> ${now.get(row.id).status}`);
+}
+
+/** Completed before a step, and after it either not completed or with what neither completed copy holds. */
+export function uncompleted(before, after, file = []) {
+  const [now, theirs] = [byId(after), byId(file)];
+  return before
+    .filter((row) => row.status === "completed" && now.has(row.id) && !same(row, now.get(row.id)))
+    .filter((row) => now.get(row.id).status !== "completed" || !same(now.get(row.id), theirs.get(row.id)))
+    .map((row) => `${row.id}: completed -> ${now.get(row.id).status}`);
+}
+
+/** Open requests an import wrote: one that is open after it is the row that was here before it. */
+export function carried(table, before, after) {
+  const was = byId(before);
+  return after
+    .filter((row) => isOpen(table, row) && !(was.has(row.id) && same(was.get(row.id), row)))
+    .map((row) => `${row.id}: ${was.get(row.id)?.status ?? "(none)"} -> ${row.status}`);
+}
+
+/** Results of the file that an import did not add although their request is here, where results are rows of their own. */
+export function ununited(table, after, results, fileResults) {
+  if (!table.unites) return [];
+  const [here, kept] = [byId(after), byId(results)];
+  return fileResults.filter(({ id, requestId }) => here.has(requestId) && !kept.has(id)).map(({ id }) => id);
+}
+
+/** What an upgrade left other than: the request of a scope created last as it was, the other open ones closed, no time. */
+export function misconsolidated(table, before, after) {
+  const now = byId(after);
+  const open = before.filter((row) => isOpen(table, row));
+  const later = (left, right) =>
+    left.requestedAt === right.requestedAt ? left.id > right.id : left.requestedAt > right.requestedAt;
+  return open
+    .filter((row) => {
+      const newest = open.every((other) => other === row || scopeOf(other) !== scopeOf(row) || later(row, other));
+      const left = now.get(row.id);
+      return newest ? !same(left, row) : isOpen(table, left) || left.completedAt !== null;
+    })
     .map((row) => `${row.id}: ${row.status} -> ${now.get(row.id).status}`);
 }
 
@@ -86,25 +124,25 @@ export function written(before, after) {
 }
 
 /**
- * After an import each way: the requests the two machines disagree on. A request closed on either side is on both; with
- * newer-wins one that both hold is the same row. Open requests that only one side holds are that machine's own work.
+ * After an import each way: the requests closed on either side that the two machines disagree on. Each is on both; with
+ * newer-wins both hold the same row. A request open on both is each machine's own work and may differ.
  * Two requests under one key (both machines retried the same report) can never be on one machine: not counted.
  */
 export function unsettled(table, left, right, strategy) {
   const sides = [byId(left), byId(right)];
   const keys = [left, right].map((rows) => new Map(rows.map((row) => [row.key, row.id])));
-  const [closed, open] = [[], []];
+  const found = [];
   for (const id of new Set([...sides[0].keys(), ...sides[1].keys()])) {
     const copies = sides.map((side) => side.get(id));
     const known = copies.filter(Boolean);
-    const isClosed = known.some((row) => !isOpen(table, row));
+    if (known.every((row) => isOpen(table, row))) continue;
     if (known.length === 1) {
       const { key } = known[0];
       const taken = key !== null && keys[copies[0] ? 1 : 0].has(key);
-      if (isClosed && !taken) closed.push(`${id}: on one machine only`);
+      if (!taken) found.push(`${id}: on one machine only`);
     } else if (strategy === "newer-wins" && !same(...copies)) {
-      (isClosed ? closed : open).push(`${id}: ${copies.map((row) => row.status).join(" / ")}`);
+      found.push(`${id}: ${copies.map((row) => row.status).join(" / ")}`);
     }
   }
-  return { closed, open };
+  return found;
 }

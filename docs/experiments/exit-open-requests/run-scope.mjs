@@ -48,6 +48,11 @@ const mixed = applyUnder("p1", () => [session("p1"), session("p2")]);
 judge("in one batch the Session of the scope is written and the other is not", mixed, [true, false]);
 const { requestedCount, updated, skipped, failures } = mixed.answer;
 report.check(
+  "the Session outside the scope is answered as not found",
+  failures.length === 1 && /not.found/i.test(failures[0].reason),
+  mixed.answer.failures,
+);
+report.check(
   "every Session of the batch is answered once",
   requestedCount === updated.length + skipped.length + failures.length,
 );

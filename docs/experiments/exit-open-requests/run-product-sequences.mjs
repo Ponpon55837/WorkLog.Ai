@@ -24,9 +24,9 @@ for (let seed = first; seed < first + count; seed += 1) {
   at(`seed ${seed}`);
   const sequence = generate({ seed, steps: 30, legacy: false });
   steps += sequence.length;
-  for (const property of run(seed, sequence).keys()) {
+  for (const [property, { index }] of run(seed, sequence)) {
     if (bad.has(property)) continue;
-    const small = shrink(sequence, (candidate) => {
+    const small = shrink(sequence.slice(0, index + 1), (candidate) => {
       at(`shrinking seed ${seed} for ${property}`);
       return run(seed, candidate, property).size > 0;
     });

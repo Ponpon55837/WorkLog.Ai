@@ -2,15 +2,14 @@
 // Named cases on the real store: each scope (one project, all projects) through each import entry. The checks state the
 // contract of batch b3; baseline.json lists the ones today's product fails.
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { attempt, openRow } from "./index.mjs";
 import { at, Report } from "./report.mjs";
 import { ENTRIES } from "./sequences.mjs";
-import { doubledScopes, isOpen, revived, unsettled, wroteNothing } from "./truth.mjs";
+import { doubledScopes, isOpen, revived, uncompleted, unsettled, wroteNothing } from "./truth.mjs";
 import {
+  beforeUpgrade,
   folder,
   insertRow,
-  migrations,
   ProductMachine,
   rowsIn,
   setClock,
@@ -45,8 +44,54 @@ function bring(from, to, how) {
   return { before, after, repeats: !again.changed && wroteNothing(after, to.rows()) };
 }
 
+/** `a` completes the request; `b`, which does not know, closes its copy later. */
+const LATER = {
+  cancelled(b, id) {
+    b.cancel(id);
+  },
+  failed(b, id) {
+    b.read(id);
+    tick(31);
+    b.timeOut();
+  },
+};
+
+/** Completed on one machine, closed otherwise and later on the other: both ways, under both strategies. */
+const completedAndLater = Object.fromEntries(
+  Object.entries(LATER).flatMap(([status, close]) =>
+    ["merge", NEWER].map((strategy) => [
+      `completed on one, ${status} later on the other, ${strategy}`,
+      ({ a, b }, scope, entry) => {
+        const id = sharedRequest({ a, b }, scope);
+        a.complete(id);
+        tick();
+        close(b, id);
+        const [done, closed] = [a, b].map((machine) => machine.rows().find((row) => row.id === id));
+        const ready =
+          done.status === "completed" && closed.status === status && closed.completedAt !== done.completedAt;
+        const toCompleted = bring(b, a, { strategy, entry });
+        const toOther = bring(a, b, { strategy, entry });
+        const now = b.rows().find((row) => row.id === id);
+        const expected = strategy === NEWER ? "completed" : status;
+        return {
+          "the case is what it says": [ready, [done, closed]],
+          "the completed one is left as it is": [wroteNothing(toCompleted.before, toCompleted.after), a.rows()],
+          "no completion is lost": uncompleted(toCompleted.before, toCompleted.after).length === 0,
+          [`the other one is ${strategy === NEWER ? "completed too" : "left as it is"}`]: [
+            now.status === expected,
+            now,
+          ],
+          "both machines agree after a file each way": unsettled(a.rows(), b.rows(), strategy).length === 0,
+          "the same files again write nothing": toCompleted.repeats && toOther.repeats,
+        };
+      },
+    ]),
+  ),
+);
+
 /** name -> (machines, scope, how) -> { check: holds or [holds, detail] } */
 const CASES = {
+  ...completedAndLater,
   "gap 3: cancelled and asked again here, read later there"({ a, b }, scope, entry) {
     const id = sharedRequest({ a, b }, scope);
     b.cancel(id);
@@ -159,38 +204,39 @@ for (const [name, run] of Object.entries(CASES)) {
 judgeUpgrade("the upgrade of a database with several open requests per scope");
 report.finish();
 
-/** Runs the product's own migration of this table, once there is one after the last that touched it (65). */
+/** Runs the product's own migration of this table, once there is one. */
 function judgeUpgrade(name) {
   at(name);
   const path = join(folder("upgrade"), "work.db");
   const machine = new ProductMachine(path);
   machine.addProject("p1");
   const { id } = machine.projects.p1;
-  const step = migrations.SCHEMA_MIGRATION_VERSIONS.findLast(
-    (version) => version > 65 && migrations.schemaMigrationSql(version, machine.db)?.includes(TABLE),
-  );
-  const indexed = withoutOpenIndex(machine.db);
-  machine.close();
-  if (step === undefined || !indexed) {
-    report.uncovered(name, `no migration after 65 names ${TABLE}, and it has no partial unique index`);
-    return;
-  }
-  const db = new DatabaseSync(path);
-  db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(step);
   const doubled = [
     openRow("read-last", id, { status: "processing", asked: 1, read: 59 }),
     openRow("asked-last", id, { asked: 58 }),
     openRow("all-1", null, { asked: 1 }),
     openRow("all-2", null, { asked: 2 }),
   ];
-  for (const row of doubled) insertRow(db, row);
-  db.close();
+  const seed = (db) => doubled.forEach((row) => insertRow(db, row));
+  if (!beforeUpgrade(machine, TABLE, seed)) {
+    report.uncovered(name, `no migration after 65 names ${TABLE}, or it has no partial unique index`);
+    return;
+  }
   setClock(Date.UTC(2030, 0, 1, 8, 5));
   const upgraded = new ProductMachine(path);
   const rows = rowsIn(upgraded.db);
   const refused = attempt(() => insertRow(upgraded.db, openRow("one-more", null)));
-  report.check(`${name}: one open per scope is left`, rows.filter(isOpen).length === 2, rows);
-  report.check(`${name}: the one read last is kept`, isOpen(rows.find((row) => row.id === "read-last")), rows);
+  report.check(
+    `${name}: the one created last is left per scope`,
+    rows
+      .filter(isOpen)
+      .map((row) => row.id)
+      .join() === "all-2,asked-last",
+    rows,
+  );
+  const others = rows.filter((row) => !isOpen(row));
+  const closed = others.every((row) => row.status === "failed" && row.completedAt === null);
+  report.check(`${name}: the others are failed, without a time`, closed && others.length === 2, rows);
   report.check(`${name}: the index refuses a second for all projects`, refused.startsWith("UNIQUE"), refused);
   upgraded.close();
 }
