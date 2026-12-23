@@ -80,7 +80,7 @@ import {
   perTrackedProjectRow,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
-import { refusal } from "./policy-helper.js";
+import { projectAsAsked, refusal } from "./policy-helper.js";
 import { writeFor } from "./observation-stamp.js";
 
 export interface KnowledgeFeedbackResult {
@@ -1699,7 +1699,7 @@ export class KnowledgeService {
 
     return {
       outcome: "knowledge_history",
-      project: decision.project,
+      project: projectAsAsked(decision.project, decision),
       knowledge: this.withKnowledgeTrust(toKnowledge(row)),
       history,
       feedback,

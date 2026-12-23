@@ -115,6 +115,8 @@ export class GraphPathSearch {
   private readonly sessionCounts = new Map<string, number>();
   private readonly projectsInScope = new Map<string, TrackedProjectRow | null>();
   private scopeProjectId: string | undefined;
+  /** The folder a request by `projectRoot` named; the project node shows it as `projectAsAsked` does. */
+  private askedRoot: string | undefined;
 
   public constructor(
     private readonly db: DatabaseSync,
@@ -154,6 +156,7 @@ export class GraphPathSearch {
         );
       }
       projectId = decision.project.id;
+      this.askedRoot = decision.canonicalRoot;
     }
     if (projectId) {
       if (!this.scope.getProjectById(projectId)) return { projectId };
@@ -354,7 +357,7 @@ export class GraphPathSearch {
               kind: "project",
               label: row.name,
               projectId: row.id,
-              metadata: { rootPath: row.root_path, status: row.status },
+              metadata: { rootPath: this.askedRoot ?? row.root_path, status: row.status },
             }
           : undefined;
       }

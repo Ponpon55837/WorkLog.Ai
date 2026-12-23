@@ -42,7 +42,7 @@ import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-an
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-import { refusal } from "./policy-helper.js";
+import { projectAsAsked, refusal } from "./policy-helper.js";
 
 interface GraphBuilderDependencies {
   /** The tracked projects, in the order of the project list. */
@@ -416,6 +416,7 @@ export class GraphBuilder {
   private buildRecorded(options: GraphQuery): RecordedGraphResult {
     let scopedProject: ProjectRecord | undefined;
     let projectId = options.projectId;
+    let asked: PolicyDecision | undefined;
     const sessionLimit = clampLimit(GRAPH_WALK, options.limit);
     // At least three nodes, so a page always holds a project, a Session and one of its relations: the walk never stalls.
     const nodeLimit = Math.min(Math.max(options.pageSize ?? options.maxNodes ?? 180, 3), 500);
@@ -433,7 +434,7 @@ export class GraphBuilder {
           { projectRoot: decision.canonicalRoot },
         );
       }
-      scopedProject = decision.project;
+      asked = decision;
       projectId = decision.project.id;
     }
 
@@ -444,7 +445,7 @@ export class GraphBuilder {
       if (!decision.allowed || !decision.project) {
         return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
-      scopedProject = decision.project;
+      scopedProject = asked ? projectAsAsked(decision.project, asked) : decision.project;
     }
 
     return runReadTransaction(this.db, () => {

@@ -78,7 +78,7 @@ import { parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
 import { limitKnowledgePageReviewSections } from "./knowledge-page-service.js";
-import { refusal } from "./policy-helper.js";
+import { projectAsAsked, refusal } from "./policy-helper.js";
 
 const RECENT_DECISION_LIMIT = 12;
 const RECENT_KNOWLEDGE_LIMIT = 12;
@@ -581,7 +581,7 @@ export class ContextRecallService {
         return { ...skipped, tracked: false, reason };
       }
 
-      return this.buildContext(decision.project, focus);
+      return this.buildContext(decision.project, focus, decision);
     }
 
     const projects = this.store.listTrackedProjects();
@@ -771,7 +771,7 @@ export class ContextRecallService {
     };
   }
 
-  private buildContext(project: ProjectRecord, focus: ContextFocus): ContextResult {
+  private buildContext(project: ProjectRecord, focus: ContextFocus, decision?: PolicyDecision): ContextResult {
     const { relevant, completeness } = this.getRelevantContext(focus, project.id);
     const conventions = this.getConventions(project.id);
     const recentSessions = this.store.listSessions({ projectId: project.id, limit: 12, trackedOnly: true });
@@ -793,7 +793,7 @@ export class ContextRecallService {
       projectStatus: "tracked",
       tracked: true,
       clock: serverClock(),
-      project,
+      project: decision ? projectAsAsked(project, decision) : project,
       projects: [],
       pendingOutstandingItems: pendingOutstandingItems.map((item) =>
         withoutProjectFields(this.boundOutstandingItem(item)),

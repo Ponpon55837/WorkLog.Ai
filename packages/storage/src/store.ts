@@ -280,6 +280,7 @@ import {
   skippedByProjectId,
   skippedByRoot,
   refusal,
+  projectAsAsked,
 } from "./policy-helper.js";
 import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
@@ -1332,7 +1333,7 @@ export class WorkIntelligenceStore {
     });
     const preview: HandoffImportPreview = {
       outcome: "preview",
-      project,
+      project: projectAsAsked(project, decision),
       projectStatus: "tracked",
       handoffDirectory: discovery.handoffDirectory,
       directoryFound: discovery.directoryFound,
@@ -1422,7 +1423,7 @@ export class WorkIntelligenceStore {
 
     return {
       outcome: "imported",
-      project: plan.project,
+      project: plan.preview.project,
       selectedCount: input.sourcePaths.length,
       imported,
       skipped,
@@ -3145,7 +3146,7 @@ export class WorkIntelligenceStore {
       projectRoot: decision.canonicalRoot,
       projectStatus: decision.projectStatus,
       tracked: decision.allowed && decision.project !== undefined,
-      ...(project ? { project } : {}),
+      ...(project ? { project: projectAsAsked(project, decision) } : {}),
       ...(decision.reason ? { reason: decision.reason } : {}),
     };
   }
