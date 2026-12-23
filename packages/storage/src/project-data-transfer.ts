@@ -3140,6 +3140,15 @@ function makePlan(
       // Conventions never move a version, so only the names of the withdrawn ones make a preview stale.
       conventionsWithdrawn: [...conventionsWithdrawn].sort(),
       itemPlacements: itemSetsDigest(itemSets),
+      // A Session the file does not carry has no entry of its own: its version is what says its list was rewritten.
+      ...(itemSets.unfiled.size > 0
+        ? {
+            unfiledSessions: rowsByIds(db, "sessions", "id", [...itemSets.unfiled].sort()).map((row) => [
+              row.id,
+              localVersion("sessions", row),
+            ]),
+          }
+        : {}),
     },
   });
   return {

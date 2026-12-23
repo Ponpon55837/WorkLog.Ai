@@ -39,6 +39,8 @@ export interface ItemSetPlan {
    * lost, so the row takes the status of the other copy. True when that other copy is the file's.
    */
   overruled: Map<string, boolean>;
+  /** Local Sessions whose list places rows of a file that does not carry them: the preview holds to their version. */
+  unfiled: Set<string>;
 }
 
 interface LocalItem extends MemberRow {
@@ -65,7 +67,16 @@ const NON_BLOCKING = new Set(["content", "newer_content"]);
 const STATUS_RANK: Record<OutstandingItemStatus, number> = { pending: 0, completed: 1, not_needed: 2 };
 
 export function emptyItemSets(): ItemSetPlan {
-  return { place: new Map(), local: [], create: [], unplanned: new Set(), writes: 0, retired: 0, overruled: new Map() };
+  return {
+    place: new Map(),
+    local: [],
+    create: [],
+    unplanned: new Set(),
+    writes: 0,
+    retired: 0,
+    overruled: new Map(),
+    unfiled: new Set(),
+  };
 }
 
 /** Listed rows of the winning side first, then by status, then by place: which rows stay when there are too many. */
@@ -243,7 +254,10 @@ export function planItemSets(
   );
   // Rows of a Session the file does not carry and this database has: the local Session stays.
   for (const id of importedBySession.keys()) {
-    if (!fileSessions.has(id) && localSessions.has(id)) sources.set(id, null);
+    if (!fileSessions.has(id) && localSessions.has(id)) {
+      sources.set(id, null);
+      plan.unfiled.add(id);
+    }
   }
   const localItems = db
     .prepare(

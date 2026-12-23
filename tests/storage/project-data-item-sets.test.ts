@@ -428,6 +428,33 @@ describe.each(IMPORT_PATHS)("what an import of item rows says it does (%s)", (pa
     expect(listViolations(a.db)).toEqual([]);
   });
 
+  it.each([
+    ["was rewritten", true],
+    ["stayed as it was", false],
+  ])("confirms a file of items without their Session only while the local list %s", async (_name, rewritten) => {
+    const { all, sessionId } = machines(["Prune the pears"]);
+    const [a, b] = all as [Machine, Machine];
+    rewrite(b, sessionId, ["Water the figs"]);
+    const full = fileOf(b);
+    const bundle: ProjectDataExport = {
+      ...full,
+      tables: { ...full.tables, sessions: [], session_work_summary_updates: [], work_events: [] },
+    };
+    const request = requestOf(bundle, a);
+    const preview = a.store.previewProjectDataImport(request);
+    await tick();
+    if (rewritten) rewrite(a, sessionId, ["Prune the pears next week"]);
+    const before = [rowsById(a, "outstanding_items"), rowsById(a, "outstanding_item_events")];
+    const confirm = () => a.store.importProjectData({ ...request, expectedPlanDigest: preview.planDigest });
+
+    if (!rewritten) {
+      expect(confirm().changed).toBe(true);
+      return;
+    }
+    expect(confirm).toThrow(expect.objectContaining({ code: "import_plan_changed" }));
+    expect([rowsById(a, "outstanding_items"), rowsById(a, "outstanding_item_events")]).toEqual(before);
+  });
+
   it("counts in the preview what the import reports and what the database then changed", async () => {
     const { all, sessionId } = machines(["Prune the pears", "Water the figs"]);
     const [a, b] = all as [Machine, Machine];
