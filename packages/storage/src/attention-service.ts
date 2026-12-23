@@ -285,16 +285,19 @@ export class AttentionService {
     if (kind === "knowledge_page") {
       const result = this.dependencies.pages(projectId);
       // Each listed page by its key, then its project's live, finished Sessions after the page's checkpoint as one
-      // aggregate per page: a range seek of the Session index. Joined and grouped instead, the Sessions of every page
-      // went through a temporary B-tree for the GROUP BY. Cost: the Sessions after each page's checkpoint.
+      // aggregate per page: a range seek of the Session index. The checkpoint is a (time, id) position, so a Session
+      // completed at the same instant with a later id counts; without an id the comparison stays strict on time.
+      // Joined and grouped instead, the Sessions of every page went through a temporary B-tree for the GROUP BY.
+      // Cost: the Sessions after each page's checkpoint.
       const revisions = this.db
         .prepare(
           `SELECT kp.id,
              (SELECT json_array(COUNT(s.id),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))
               FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
               WHERE s.project_id=kp.project_id AND s.voided_at IS NULL
-                AND COALESCE(json_extract(s.verification_json,'$.status'),'')<>'in_progress' AND s.completed_at>
-                COALESCE(kp.covered_through_completed_at,'')) AS fingerprint
+                AND COALESCE(json_extract(s.verification_json,'$.status'),'')<>'in_progress'
+                AND (s.completed_at,s.id)>(COALESCE(kp.covered_through_completed_at,''),kp.covered_through_session_id)
+             ) AS fingerprint
         FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "kp")} ON kp.id = ids.value
         WHERE ${TRACKED_PROJECT_SQL("kp")}`,
         )
@@ -315,7 +318,7 @@ export class AttentionService {
               updated_at: page.updateRequestedAt ?? page.updatedAt,
             },
             { slug: page.slug },
-            [page.version, page.updatedAt, page.checkedThrough, page.reviewSections, pageFingerprints.get(page.id)],
+            [page.version, page.updatedAt, page.reviewSections, pageFingerprints.get(page.id)],
           ),
         );
       const complete = result.total <= result.items.length;

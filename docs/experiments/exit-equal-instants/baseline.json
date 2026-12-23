@@ -1,6 +1,5 @@
 {
   "red": [
-    "attention fingerprint (attention-service.ts:296): equal instants",
     "staleness (later-change-index.ts:196, knowledge-service.ts:832 and 1228): equal instants",
     "review hint on save (knowledge-review-hint.ts:85, 153, 176, 214): equal instants",
     "contradiction (knowledge-service.ts:832-837): equal instants",

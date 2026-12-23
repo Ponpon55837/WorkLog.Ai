@@ -80,7 +80,9 @@ export const SITES = {
       // Three later Sessions keep the page on the list whatever the start is.
       for (const id of [91, 92, 93]) world.finalize({ at: 30, id });
       const throughSessionId = made.get(start(entries).id).session.id;
-      expect(store.markKnowledgePageChecked({ ...project, throughSessionId }), "knowledge_page_checked");
+      const shown = expect(store.getKnowledgePageContext(project), "knowledge_page_context");
+      const mark = { ...project, throughSessionId, reviewToken: shown.reviewToken };
+      expect(store.markKnowledgePageChecked(mark), "knowledge_page_checked");
 
       const query = { projectId: world.projectId, kind: "knowledge_page" };
       const item = (view) => expect(store.getAttention({ ...query, ...(view ? { view } : {}) }), "attention").items[0];
