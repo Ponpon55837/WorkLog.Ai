@@ -4,12 +4,19 @@
  * and then, in the same transaction: the receipt revision moves, G becomes what is known at completion (unknown for the
  * Web and REST verification writes), the value replaced is kept in a server event, the identity of the checkout goes.
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 const OID = "a".repeat(40);
 const LATER_OID = "b".repeat(40);
+const FILE = "src/a.ts";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** A start record whose commit is a claim (no start source says it), with the identity facts a start leaves. */
 function start(f: Fixture, name: string) {
@@ -21,6 +28,7 @@ function start(f: Fixture, name: string) {
       title: "Fictional start",
       summary: "Fictional work begins.",
       git: { commitSha: OID, branch: "main" },
+      changedFiles: [FILE],
       verification: { status: "in_progress" },
     });
   const made = make();
@@ -60,23 +68,45 @@ function stored(db: DatabaseSync, id: string) {
 const revision = (db: DatabaseSync) =>
   Number((db.prepare("SELECT data_revision AS r FROM change_revisions").get() as { r: number }).r);
 
-/** Every entry that completes a start record: the four implementations, and backfill through the metadata one. */
+const completion = (s: ReturnType<typeof start>) => ({
+  projectRoot: s.owner.root,
+  idempotencyKey: s.key,
+  title: "Fictional start",
+  summary: "Fictional work is done.",
+  verification: { status: "passed" as const },
+});
+
+/**
+ * Every caller that completes a start record, each with the store calls it makes (the transports are not run).
+ * The list is `git grep -nE "updateSessionVerification|updateSessionMetadata|saveSessionEdits|finalizeSession\("`
+ * over packages/*\/src and apps/*\/src. The eighth caller, the handoff import, only makes new records: below.
+ */
 const ENTRIES: ReadonlyArray<[string, (f: Fixture, s: ReturnType<typeof start>) => void]> = [
   [
-    "finalize in place",
+    "MCP finalize",
     (f, s) => {
-      const done = f.store.finalizeSession({
-        projectRoot: s.owner.root,
-        idempotencyKey: s.key,
-        title: "Fictional start",
-        summary: "Fictional work is done.",
-        verification: { status: "passed" },
-      });
+      const request = completion(s);
+      const done = f.store.finalizeSession(request, {}, f.store.observeFinalize(request));
       if (done.outcome !== "finalized") throw new Error(done.outcome);
     },
   ],
   [
-    "metadata update",
+    "REST finalize",
+    (f, s) => {
+      const done = f.store.finalizeSession(completion(s));
+      if (done.outcome !== "finalized") throw new Error(done.outcome);
+    },
+  ],
+  [
+    "MCP metadata update",
+    (f, s) => {
+      const request = { sessionId: s.id, verification: { status: "passed" as const } };
+      const done = f.store.updateSessionMetadata(request, f.store.observeSessionMetadata(request));
+      if (done.outcome !== "updated") throw new Error(done.outcome);
+    },
+  ],
+  [
+    "REST metadata update",
     (f, s) => {
       const done = f.store.updateSessionMetadata({ sessionId: s.id, verification: { status: "passed" } });
       if (done.outcome !== "updated") throw new Error(done.outcome);
@@ -94,7 +124,7 @@ const ENTRIES: ReadonlyArray<[string, (f: Fixture, s: ReturnType<typeof start>) 
   [
     "REST verification",
     (f, s) => {
-      const done = f.store.updateSessionVerification(s.id, { status: "passed" });
+      const done = f.store.updateSessionVerification(s.id, { status: "passed" }, "web");
       if (done.outcome !== "updated") throw new Error(done.outcome);
     },
   ],
@@ -102,16 +132,48 @@ const ENTRIES: ReadonlyArray<[string, (f: Fixture, s: ReturnType<typeof start>) 
     "web save",
     (f, s) => {
       const read = f.store.getSessionDetail(s.id);
-      const done = f.store.saveSessionEdits({
-        sessionId: s.id,
-        idempotencyKey: "save-1",
-        baseVersion: read!.session.writeRevision!,
-        verification: { status: "passed" },
-      });
+      const done = f.store.saveSessionEdits(
+        {
+          sessionId: s.id,
+          idempotencyKey: "save-1",
+          baseVersion: read!.session.writeRevision!,
+          verification: { status: "passed" },
+        },
+        "web",
+      );
       if (done.outcome !== "session_edits_saved") throw new Error(done.outcome);
     },
   ],
 ];
+
+/** A start record, then a page reviewed over later work on the same file; returns what the page has not read yet. */
+function startBehindAPage() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse(at(9)));
+  const f = fixture();
+  const s = start(f, "a");
+  const cited = f.finalize(s.owner, "cited", { completedAt: at(10), files: [FILE] });
+  f.finalize(s.owner, "latest", { completedAt: at(12), files: ["src/b.ts"] });
+  vi.setSystemTime(Date.parse(at(13)));
+  const page = { projectRoot: s.owner.root, slug: "architecture" };
+  f.store.requestKnowledgePageUpdate(page);
+  const context = f.store.getKnowledgePageContext(page);
+  if (context.outcome !== "knowledge_page_context" || !("mode" in context)) throw new Error("Expected a full read.");
+  const saved = f.store.saveKnowledgePage({
+    ...page,
+    idempotencyKey: "v1",
+    sections: [{ heading: "Fictional", content: "The work is cited here.", sourceSessionIds: [cited] }],
+    reviewToken: context.reviewToken,
+  });
+  if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
+  vi.setSystemTime(Date.parse(at(20)));
+  const unread = () => {
+    const listed = f.store.listKnowledgePages({ projectRoot: s.owner.root });
+    if (listed.outcome !== "knowledge_pages") throw new Error(listed.outcome);
+    return listed.items[0]?.newSessionCount ?? 0;
+  };
+  return { f, s, unread };
+}
 
 describe.each(ENTRIES)("a start record completed by %s", (_name, complete) => {
   it("moves the receipt revision, keeps the replaced Git value and drops the checkout identity", () => {
@@ -129,6 +191,15 @@ describe.each(ENTRIES)("a start record completed by %s", (_name, complete) => {
     expect(after.git).toEqual([{ field: "git", previous: { commitSha: OID, branch: "main", checkout: null } }]);
   });
 
+  it("is listed for a page that was reviewed before it was completed", () => {
+    const { f, s, unread } = startBehindAPage();
+    expect(unread()).toBe(0);
+
+    complete(f, s);
+
+    expect(unread()).toBe(1);
+  });
+
   it("changes nothing at all when the event cannot be written", () => {
     const f = fixture();
     const s = start(f, "a");
@@ -143,6 +214,29 @@ describe.each(ENTRIES)("a start record completed by %s", (_name, complete) => {
 
     expect(stored(f.db, s.id)).toEqual(before);
     expect(revision(f.db)).toBe(revisionBefore);
+  });
+});
+
+describe("a handoff import while a start record is open", () => {
+  it("makes its own record and leaves the start record in progress with its facts", () => {
+    const f = fixture();
+    const s = start(f, "a");
+    mkdirSync(join(s.owner.root, ".openspec", "handoffs"), { recursive: true });
+    writeFileSync(
+      join(s.owner.root, ".openspec", "handoffs", "done.md"),
+      "# Fictional start\n\nStatus: completed\nCompleted: 2026-01-02\n\n## Summary\n\nFictional work is done.\n",
+    );
+    const before = stored(f.db, s.id);
+
+    const imported = f.store.importHandoffs({
+      projectRoot: s.owner.root,
+      sourcePaths: [".openspec/handoffs/done.md"],
+    });
+
+    if (imported.outcome !== "imported") throw new Error(imported.outcome);
+    expect(imported.imported).toHaveLength(1);
+    expect(imported.imported[0]!.id).not.toBe(s.id);
+    expect(stored(f.db, s.id)).toEqual(before);
   });
 });
 
