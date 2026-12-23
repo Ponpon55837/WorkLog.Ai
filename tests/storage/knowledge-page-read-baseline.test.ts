@@ -355,6 +355,7 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
       ]) {
         expect(save(`old-${token.length}-${"sections" in input}`, input, token)).toEqual({
           outcome: "invalid_review_token",
+          code: "not_this_page",
           reason: expect.any(String),
         });
       }

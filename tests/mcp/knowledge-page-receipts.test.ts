@@ -132,7 +132,7 @@ describe("work_save_knowledge_page receipts", () => {
     });
     expect(receipt.body).toMatchObject({
       outcome: "knowledge_page_saved",
-      sectionChanges: { replaced: ["Build"] },
+      sectionChanges: { replaced: [0] },
       page: { status: "fresh", newSessionCount: 0 },
     });
     expect(receipt.body).not.toHaveProperty("warnings");
@@ -160,7 +160,7 @@ describe("work_save_knowledge_page receipts", () => {
       reviewToken: readToken(),
       upsertSections: [{ heading: "Build", content: "Changed.", sourceSessionIds: [first] }],
     });
-    expect(receipt.body).toMatchObject({ warnings: [expect.stringContaining("checkedThroughSessionId")] });
+    expect(receipt.body).toMatchObject({ warnings: ["coverage_not_advanced"] });
   });
 
   it("keeps the newest 20 sources and reports the rest in the receipt", async () => {
@@ -176,8 +176,8 @@ describe("work_save_knowledge_page receipts", () => {
     expect(receipt.isError).toBeFalsy();
     expect(receipt.body).toMatchObject({
       outcome: "knowledge_page_saved",
-      droppedSourceSessionIds: [{ heading: "Build", sessionIds: ids.slice(0, 3) }],
-      warnings: expect.arrayContaining([expect.stringContaining("droppedSourceSessionIds")]),
+      droppedSources: { "0": [0, 1, 2] },
+      warnings: expect.arrayContaining(["sources_dropped"]),
     });
   });
 
@@ -201,7 +201,7 @@ describe("work_save_knowledge_page receipts", () => {
       outcome: "version_conflict",
       baseVersion: 1,
       currentVersion: 2,
-      changedHeadings: ["Deploy"],
+      changedElsewhere: 1,
       reviewToken: expect.stringMatching(/^kpr3\./),
     });
   });

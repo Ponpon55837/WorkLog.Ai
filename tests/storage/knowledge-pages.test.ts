@@ -1071,7 +1071,7 @@ describe("Knowledge pages", () => {
             sections: sections(first, "Never saved."),
             reviewToken,
           }),
-        ).toEqual({ outcome: "invalid_review_token", reason: expect.any(String) });
+        ).toEqual({ outcome: "invalid_review_token", code: "not_this_page", reason: expect.any(String) });
       }
       expect(pageOf(store, projectRoot).version).toBe(1);
     });

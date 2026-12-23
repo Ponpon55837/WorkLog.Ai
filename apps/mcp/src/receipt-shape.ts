@@ -68,9 +68,7 @@ export function codeOf(leaf: Leaf, value: string): string {
   return leaf.codes === undefined || leaf.codes.includes(value) ? value : UNKNOWN_CODE;
 }
 
-/**
- * The value of a `groupsOf` leaf: each element under its code, in the order given; undefined when there is none. O(n).
- */
+/** The value of a `groupsOf` leaf: each element under its code, in the order given; undefined when there is none. O(n). */
 export function groupBy<Element extends string | number>(
   leaf: Leaf,
   entries: Iterable<readonly [code: string, element: Element]>,
