@@ -33,6 +33,7 @@ import type {
   RecordKnowledgeResult,
   SetKnowledgeConventionResult,
   UpdatedKnowledgeResult,
+  KnowledgeWarningCode,
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
@@ -85,6 +86,8 @@ import { writeFor } from "./observation-stamp.js";
 
 export interface KnowledgeFeedbackResult {
   warnings: string[];
+  /** The id and the code of each warning, in the order of `warnings`. */
+  warningItems: Array<{ id: string; code: KnowledgeWarningCode }>;
   counts?: KnowledgeFeedbackCounts;
 }
 
@@ -792,12 +795,17 @@ export class KnowledgeService {
     input: Pick<FinalizeSessionInput, "appliedKnowledgeIds" | "contradictedKnowledgeIds">,
   ): KnowledgeFeedbackResult {
     const warnings: string[] = [];
+    const warningItems: KnowledgeFeedbackResult["warningItems"] = [];
+    const warn = (id: string, code: KnowledgeWarningCode, sentence: string) => {
+      warnings.push(`${id}: ${sentence}`);
+      warningItems.push({ id, code });
+    };
     const contradicted = new Set(input.contradictedKnowledgeIds ?? []);
     const feedback = [
       ...[...new Set(input.appliedKnowledgeIds ?? [])]
         .filter((id) => {
           if (contradicted.has(id)) {
-            warnings.push(`${id}: listed as both applied and contradicted; kept as contradicted.`);
+            warn(id, "in_both_lists", "listed as both applied and contradicted; kept as contradicted.");
             return false;
           }
           return true;
@@ -805,7 +813,7 @@ export class KnowledgeService {
         .map((id) => ({ id, applied: true })),
       ...[...contradicted].map((id) => ({ id, applied: false })),
     ];
-    if (feedback.length === 0) return { warnings };
+    if (feedback.length === 0) return { warnings, warningItems };
 
     const rows = this.db
       .prepare(
@@ -831,7 +839,7 @@ export class KnowledgeService {
     for (const { id, applied } of feedback) {
       const row = rowsById.get(id);
       if (!row) {
-        warnings.push(`${id}: Knowledge was not found in this project.`);
+        warn(id, applied ? "applied_not_found" : "contradicted_not_found", "Knowledge was not found in this project.");
         continue;
       }
       counts[applied ? "applied" : "contradicted"] += 1;
@@ -888,7 +896,7 @@ export class KnowledgeService {
       });
       this.insertFeedback(auditId, after, applied ? "applied" : "contradicted", completedAt, sessionId);
     }
-    return { warnings, counts };
+    return { warnings, warningItems, counts };
   }
 
   public appliedKnowledgeIdsBySessions(sessionIds: readonly string[]): Map<string, string[]> {

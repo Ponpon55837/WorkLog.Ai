@@ -1,3 +1,10 @@
+import {
+  INVALID_LINK_CODES,
+  KEY_CONFLICT_CAUSES,
+  KNOWLEDGE_WARNING_CODES,
+  TIMESTAMP_WARNING_CODES,
+  type KeyConflictCause,
+} from "@work-intelligence/core";
 import type { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
 import {
@@ -52,18 +59,10 @@ type LinkResult = ReturnType<WorkIntelligenceStore["linkSessions"]>;
 type WorkSessionRecord = Extract<MetadataResult, { outcome: "updated" }>["session"];
 type WorkSummarySectionName = keyof NonNullable<WorkSessionRecord["workSummary"]>;
 
-/** What `work_link_sessions` wrote, with the Session as it reads right after the write. */
-export type LinkedSessionResult =
-  | (Extract<LinkResult, { outcome: "session_link_updated" }> & { session: WorkSessionRecord | undefined })
-  | Exclude<LinkResult, { outcome: "session_link_updated" }>;
-
 type SubmittedSection = ReadonlyArray<string | { text: string }>;
 
 interface MetadataRequest {
   changedFiles?: readonly string[];
-  startedAt?: string;
-  completedAt?: string;
-  completedAtNow?: true;
   appliedKnowledgeIds?: readonly string[];
   contradictedKnowledgeIds?: readonly string[];
 }
@@ -78,11 +77,6 @@ interface TitleRequest {
 
 interface WorkSummaryRequest {
   workSummary: Partial<Record<WorkSummarySectionName, SubmittedSection>>;
-}
-
-interface LinkRequest {
-  sessionId: string;
-  relatedSessionId: string;
 }
 
 /** What every update of a Session answers with beside its own fields. */
@@ -113,13 +107,7 @@ const POSITION: Leaf = { width: 2 };
 
 /** `updateSessionMetadata` takes at most this many ids in each of its two Knowledge lists. */
 const MAX_KNOWLEDGE_IDS = 30;
-const KNOWLEDGE_WARNINGS = groupsOf(
-  ["applied_not_found", "contradicted_not_found", "in_both_lists"],
-  POSITION,
-  2 * MAX_KNOWLEDGE_IDS,
-);
-/** What the store writes after the id it did not find; the tests hold this to its answers. */
-const KNOWLEDGE_NOT_FOUND = ": Knowledge was not found in this project.";
+const KNOWLEDGE_WARNINGS = groupsOf(KNOWLEDGE_WARNING_CODES, POSITION, 2 * MAX_KNOWLEDGE_IDS);
 
 const METADATA_SHAPES = {
   updated: {
@@ -128,7 +116,7 @@ const METADATA_SHAPES = {
     // changedFilesDiffer ⟺ ¬Equal(submitted, persisted), as in a finalize receipt; the stored list is one read away.
     session: { ...SESSION, changedFilesDiffer: TRUE },
     gitOmitted: oneOf(...GIT_OMITTED_CODES),
-    timestampWarnings: subsetOf("completed_before_started", "started_after_completed", "long_segment"),
+    timestampWarnings: subsetOf(...TIMESTAMP_WARNING_CODES),
     changedFileChangesFollowUp: { code: oneOf("change_status_missing"), missingCount: COUNT },
     knowledgeFeedback: { applied: COUNT, contradicted: COUNT },
     knowledgeWarnings: KNOWLEDGE_WARNINGS,
@@ -146,51 +134,23 @@ const METADATA_SHAPES = {
 } as const satisfies Record<MetadataResult["outcome"], Shape>;
 
 /**
- * Why the store warned of a time, read from the request and the record: a time sent that the record does not hold was
- * not applied, and any warning beyond those is the one of a segment longer than a week.
- */
-function timestampCodes(
-  input: MetadataRequest,
-  session: WorkSessionRecord,
-  warnings: readonly string[] | undefined,
-): string[] | undefined {
-  if (!warnings?.length) return undefined;
-  const completedAt = input.completedAtNow ? session.updatedAt : input.completedAt;
-  const codes: string[] = [];
-  if (completedAt !== undefined && completedAt !== session.completedAt) codes.push("completed_before_started");
-  if (input.startedAt !== undefined && input.startedAt !== session.startedAt) codes.push("started_after_completed");
-  if (warnings.length > codes.length) codes.push("long_segment");
-  return codes;
-}
-
-/**
- * The Knowledge ids that were not recorded as sent, by why, each as its first place in its own list (an id in both
- * lists: its place in appliedKnowledgeIds). One pass over the warnings and the two lists: O(n).
+ * The Knowledge ids that were not recorded as sent, by the store's code, each as its first place in the list the code
+ * is of (an id in both lists: its place in appliedKnowledgeIds). One pass over the warnings and the two lists: O(n).
  */
 function putKnowledgeWarnings(
   receipt: Pick<Receipt<(typeof METADATA_SHAPES)["updated"]>, "put">,
   input: MetadataRequest,
-  warnings: readonly string[] | undefined,
+  warned: Extract<MetadataResult, { outcome: "updated" }>["knowledgeWarningItems"],
 ): void {
-  if (!warnings?.length) return;
-  const contradicted = new Set(input.contradictedKnowledgeIds);
-  const missing = new Set(
-    warnings
-      .filter((warning) => warning.endsWith(KNOWLEDGE_NOT_FOUND))
-      .map((warning) => warning.slice(0, -KNOWLEDGE_NOT_FOUND.length)),
-  );
-  const entries: Array<[code: string, position: number]> = [];
-  for (const [id, position] of positionsOf(input.appliedKnowledgeIds)) {
-    if (contradicted.has(id)) entries.push(["in_both_lists", position]);
-    else if (missing.has(id)) entries.push(["applied_not_found", position]);
-  }
-  for (const [id, position] of positionsOf(input.contradictedKnowledgeIds)) {
-    if (missing.has(id)) entries.push(["contradicted_not_found", position]);
-  }
+  if (!warned?.length) return;
+  const applied = positionsOf(input.appliedKnowledgeIds);
+  const contradicted = positionsOf(input.contradictedKnowledgeIds);
+  const entries = warned.flatMap(({ id, code }) => {
+    const position = (code === "contradicted_not_found" ? contradicted : applied).get(id);
+    return position === undefined ? [] : [[code, position] as const];
+  });
   receipt.put("knowledgeWarnings", groupBy(KNOWLEDGE_WARNINGS, entries));
-  if (warnings.length > entries.length) {
-    receipt.put("knowledgeWarningsOmitted", count(warnings.length - entries.length));
-  }
+  if (warned.length > entries.length) receipt.put("knowledgeWarningsOmitted", count(warned.length - entries.length));
 }
 
 export function toSessionMetadataReceipt(
@@ -216,7 +176,7 @@ export function toSessionMetadataReceipt(
     receipt.put("session.changedFilesDiffer", true);
   }
   receipt.put("gitOmitted", result.gitOmitted);
-  receipt.put("timestampWarnings", timestampCodes(input, result.session, result.timestampWarnings));
+  receipt.put("timestampWarnings", result.timestampWarningCodes);
   if (result.changedFileChangesFollowUp) {
     receipt.put("changedFileChangesFollowUp.code", "change_status_missing");
     receipt.put("changedFileChangesFollowUp.missingCount", count(result.changedFileChangesFollowUp.missingCount));
@@ -225,24 +185,23 @@ export function toSessionMetadataReceipt(
     receipt.put("knowledgeFeedback.applied", count(result.knowledgeFeedback.applied));
     receipt.put("knowledgeFeedback.contradicted", count(result.knowledgeFeedback.contradicted));
   }
-  putKnowledgeWarnings(receipt, input, result.knowledgeWarnings);
+  putKnowledgeWarnings(receipt, input, result.knowledgeWarningItems);
   putServer(receipt, around.server);
   return receipt.value;
 }
 
 /** The key was used for another request, or for one an earlier version kept too little of to compare. */
 const conflictShape = <Outcome extends string>(outcome: Outcome) =>
-  ({ outcome: oneOf(outcome), cause: oneOf("content_differs", "unconfirmed"), server: SERVER }) as const;
+  ({ outcome: oneOf(outcome), cause: oneOf(...KEY_CONFLICT_CAUSES), server: SERVER }) as const;
 
-/** The store names the cause in a sentence only; the tests hold this to the sentences it writes. */
 function conflictReceipt(
   shape: ReturnType<typeof conflictShape>,
-  result: { outcome: string; reason: string },
+  result: { outcome: string; cause: KeyConflictCause },
   around: ReceiptSurroundings,
 ): Record<string, unknown> {
   const receipt = new Receipt(shape);
   receipt.put("outcome", result.outcome);
-  receipt.put("cause", result.reason.includes("無法確認") ? "unconfirmed" : "content_differs");
+  receipt.put("cause", result.cause);
   putServer(receipt, around.server);
   return receipt.value;
 }
@@ -299,15 +258,6 @@ export function toSessionSummaryReceipt(
   return receipt.value;
 }
 
-/**
- * A refusal of a text of a voided Session has no cause of its own: the project is recorded, and every other refusal
- * under a recorded project names one.
- */
-const textRefusal = (result: Extract<TitleResult, { outcome: "skipped" }>) => ({
-  projectStatus: result.projectStatus,
-  cause: result.cause ?? (result.projectStatus === "tracked" ? "session_voided" : undefined),
-});
-
 const TITLE_SHAPES = {
   title_updated: {
     outcome: oneOf("title_updated"),
@@ -329,7 +279,7 @@ export function toSessionTitleReceipt(
   around: ReceiptSurroundings,
 ): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
-  if (result.outcome === "skipped") return skippedReceipt(textRefusal(result), around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
   const receipt = new Receipt(TITLE_SHAPES.title_updated);
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
@@ -380,7 +330,7 @@ export function toSessionWorkSummaryReceipt(
   around: ReceiptSurroundings,
 ): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
-  if (result.outcome === "skipped") return skippedReceipt(textRefusal(result), around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
   if (result.outcome === "private_selection_rejected") return privateSelectionReceipt(result, around);
   if (result.outcome === "work_summary_update_idempotency_conflict") {
     return conflictReceipt(WORK_SUMMARY_SHAPES[result.outcome], result, around);
@@ -435,14 +385,13 @@ const LINK_SHAPES = {
   session_link_updated: {
     outcome: oneOf("session_link_updated"),
     duplicate: BOOL,
-    session: SESSION,
     links: COUNT,
     linksPartial: TRUE,
     server: SERVER,
   },
   invalid_link: {
     outcome: oneOf("invalid_link"),
-    code: oneOf("same_session", "related_not_found", "related_not_tracked"),
+    code: oneOf(...INVALID_LINK_CODES),
     idRule: oneOf(ID_RULE),
     server: SERVER,
   },
@@ -450,33 +399,21 @@ const LINK_SHAPES = {
   skipped: SKIPPED,
 } as const satisfies Record<LinkResult["outcome"], Shape>;
 
-/** The store names the cause of a refused link in a sentence only; the tests hold this to the sentences it writes. */
-function invalidLinkCode(input: LinkRequest, reason: string) {
-  if (input.sessionId === input.relatedSessionId) return "same_session";
-  return reason.includes("not tracked") ? "related_not_tracked" : "related_not_found";
-}
-
-/** The Session and how many links it has; the links themselves are read with work_get_session. */
-export function toSessionLinkReceipt(
-  input: LinkRequest,
-  result: LinkedSessionResult,
-  around: ReceiptSurroundings,
-): Record<string, unknown> {
+/** How many links the Session has now; the links and the Session are read with work_get_session. */
+export function toSessionLinkReceipt(result: LinkResult, around: ReceiptSurroundings): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
   if (result.outcome === "invalid_link") {
     const receipt = new Receipt(LINK_SHAPES.invalid_link);
-    const code = invalidLinkCode(input, result.reason);
     receipt.put("outcome", result.outcome);
-    receipt.put("code", code);
-    if (code === "related_not_found") receipt.put("idRule", ID_RULE);
+    receipt.put("code", result.code);
+    if (result.code === "related_not_found") receipt.put("idRule", ID_RULE);
     putServer(receipt, around.server);
     return receipt.value;
   }
   const receipt = new Receipt(LINK_SHAPES.session_link_updated);
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
-  if (result.session) putSession(receipt, result.session);
   // The store reads one page of links; a Session with more has at least this many.
   receipt.put("links", count(result.links.items.length));
   if (result.links.completeness.state !== "complete") receipt.put("linksPartial", true);

@@ -341,6 +341,7 @@ import {
   completes,
   sessionCompleted,
   SessionRecordService,
+  type LinkProblem,
   type MetadataObservation,
   type RecordFolder,
 } from "./session-record-service.js";
@@ -1869,7 +1870,7 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.linkSessions(input, source);
   }
 
-  private linkProblem(sessionId: string, relatedSessionId: string): string | undefined {
+  private linkProblem(sessionId: string, relatedSessionId: string): LinkProblem | undefined {
     return this.sessionRecords.linkProblem(sessionId, relatedSessionId);
   }
 
@@ -3009,7 +3010,7 @@ export class WorkIntelligenceStore {
       ].flatMap(({ id, relation }) => {
         const problem = this.linkProblem(sessionId, id);
         if (problem) {
-          return [`${id}: ${problem}`];
+          return [`${id}: ${problem.reason}`];
         }
         // A finalize that reports the same Session again does not undo a person's unlink.
         if (this.sessionRecords.linkRemovedByPerson(sessionId, id)) {

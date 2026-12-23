@@ -80,7 +80,7 @@ describe("Session update receipts", () => {
     });
 
     const merged = toSessionMetadataReceipt(
-      { changedFiles: ["src/panel.ts"], startedAt: "2026-06-01T10:00:00.000Z" },
+      { changedFiles: ["src/panel.ts"] },
       {
         ...result,
         session: {
@@ -90,6 +90,7 @@ describe("Session update receipts", () => {
         },
         redactions: ONE_REDACTION,
         timestampWarnings: ["startedAt was not applied."],
+        timestampWarningCodes: ["started_after_completed"],
       },
       AROUND,
     );
@@ -293,6 +294,7 @@ describe("Session update receipts", () => {
       outcome: "summary_update_idempotency_conflict" as const,
       sessionId: "s",
       idempotencyKey: "k",
+      cause: "content_differs" as const,
       reason: "Different payload.",
     };
     const workConflict = { ...conflict, outcome: "work_summary_update_idempotency_conflict" as const };

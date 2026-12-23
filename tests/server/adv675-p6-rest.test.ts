@@ -127,6 +127,29 @@ describe("Web: one save over REST", () => {
     expect(s.read().summary).toBe(`Apps summary. ${PB}`);
   });
 
+  it("a refused write carries the store's code beside its sentence", async () => {
+    const s = seeded();
+    const call = await rest(s.store);
+    const path = `/api/sessions/${s.sessionId}`;
+    const save = (title: string) =>
+      call("PUT", `${path}/edits`, { idempotencyKey: "web-code", title, baseVersion: s.read().writeRevision });
+    expect((await save("One")).status).toBe(200);
+    const conflict = await save("Two");
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.details).toMatchObject({
+      outcome: "session_edits_idempotency_conflict",
+      cause: "content_differs",
+      reason: expect.any(String),
+    });
+    const link = await call("POST", `${path}/links`, { relatedSessionId: s.sessionId, relation: "related" });
+    expect(link.body).toMatchObject({ outcome: "invalid_link", code: "same_session", reason: expect.any(String) });
+    const metadata = await call("PATCH", `${path}/metadata`, { appliedKnowledgeIds: ["missing"] });
+    expect(metadata.body.knowledgeWarningItems).toEqual([{ id: "missing", code: "applied_not_found" }]);
+    s.store.setSessionVoid({ sessionId: s.sessionId, voided: true, reason: "Test" });
+    const title = await call("PATCH", `${path}/title`, { title: "Three" });
+    expect(title.body).toMatchObject({ outcome: "skipped", cause: "session_voided", reason: expect.any(String) });
+  });
+
   it("property: a block of the editor's text maps to a whole block of the list text", () => {
     let seed = 20261211;
     const next = (n: number) => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 8) % n;
