@@ -18,6 +18,8 @@ export const RULES = {
   consolidate: (table, rows) => consolidate(table.open, table.consolidated, rows),
   /** The requests a new result completes are part of the plan, so the preview counts them. */
   plansPublished: true,
+  /** A new result completes its request, under either strategy. */
+  publishes: (table) => table.publishes === true,
 };
 
 export class Machine {
@@ -129,6 +131,15 @@ export class Machine {
     this.#rows.set(row.id, { ...row });
   }
 
+  /** The request as its results prove it: completed at the last of them, and with their number where it holds one. */
+  #publish(id) {
+    const row = this.#rows.get(id);
+    if (row.status === "completed") return;
+    const times = this.results().flatMap((result) => (result.requestId === id ? [result.at] : []));
+    const content = this.#table.counts ? `${times.length} results` : row.content;
+    this.#set(row, { status: "completed", completedAt: times.sort().at(-1), reason: null, content });
+  }
+
   /** Brings a file in; answers what the preview would have counted. */
   import(file, { strategy, entry }) {
     const [table, rules] = [this.#table, this.#rules];
@@ -144,14 +155,9 @@ export class Machine {
       this.#rows.set(theirs.id, { ...theirs });
     }
     const planned = count(before, this.rows());
-    for (const result of file.results) {
-      if (this.#results.has(result.id) || !this.#rows.has(result.requestId)) continue;
-      this.#results.set(result.id, { ...result });
-      const row = this.#rows.get(result.requestId);
-      if (!table.publishes || row.status === "completed") continue;
-      const completedAt = (row.status !== "cancelled" && row.completedAt) || result.at;
-      this.#set(row, { status: "completed", completedAt, reason: null });
-    }
+    const added = file.results.filter(({ id, requestId }) => !this.#results.has(id) && this.#rows.has(requestId));
+    for (const result of added) this.#results.set(result.id, { ...result });
+    if (rules.publishes(table, { strategy })) for (const { requestId } of added) this.#publish(requestId);
     return rules.plansPublished ? count(before, this.rows()) : planned;
   }
 }

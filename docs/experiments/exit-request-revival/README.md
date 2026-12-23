@@ -44,13 +44,15 @@
 
 ```
 完成(r)        = status 是 completed ∨ 存在 request_id = r 的候選或摘要
-completed_at   = max(那些列的 created_at)        candidate_count = 那些列的數目
+                 ∨ r 是審查、有項目、而且每一項都有結論
+completed_at   = max(那些列的時間)        candidate_count = 候選的數目
 可用(x)        = x 在本機，或這次會寫入
 同一個裁決(l, r) = 狀態、裁決時間、reviewed_by、knowledge_id 都相同
 ref'           = 可用(row.ref) ? row.ref : 同一個裁決(本機, row) ? 本機.ref : NULL
 ```
 
 - **補完成**：升級時在收斂之前跑（`completionSql`），讀檔時也用同一條。先收斂再補，已完成的那筆會占掉名額，真正等著做的那筆反而被關掉；`run-upgrade.mjs` 有兩個對照。
+- **匯入帶來候選或摘要**：它的請求就完成，不論本機那筆是什麼狀態、用哪一種策略。這是由新列推出的事實，不是改寫既有內容；和報告的 `completeRequestsOfSummaries` 相同，但時間取最晚的子列（今天取最早的）。
 - **`ON DELETE SET NULL`**：列照收。請求還沒關閉時引用留空；請求關閉後再匯入一次就補上。同一個裁決裡引用只會從空變成有值，所以不怕匯入的順序。
 - **`ON DELETE CASCADE`**：跟著請求走。請求沒帶就一起不帶，算在「未帶入的進行中請求」，不算衝突。
 
@@ -67,11 +69,11 @@ ref'           = 可用(row.ref) ? row.ref : 同一個裁決(本機, row) ? 本�
 
 沒有任何表引用 `metadata_backfill_requests`。清單由 `run-references.mjs` 從真實的結構讀出來核對，多一個外鍵就紅。
 
-**審查請求被弄回進行中，能不能由項目推回完成**：能推回一部分。`allJudged` =「有項目，而且每一項都有結論」。
+**審查請求被弄回進行中，由項目推回完成**：能推回一部分，定案採用。`allJudged` =「有項目，而且每一項都有結論」。
 
 - 清理不會被弄回進行中：進行中的列只有 `requested_at`，秩不會比完成的大。
 - 審查由最後一項完成的，公式找得到。
-- 審查用 `complete: true` 提早完成的，找不到：弄回進行中以後，它和從來沒完成過的請求是同樣的狀態、同樣的項目結論。案例「review completed with items left」量到留在原機器的是 1 筆提交、3 筆項目，沒有事件；決策都到得了。那台再完成一次就會一起帶過去。
+- 審查用 `complete: true` 提早完成的，找不到（已知限制）：弄回進行中以後，它和從來沒完成過的請求是同樣的狀態、同樣的項目結論。案例「review completed with items left」量到留在原機器的是 1 筆提交、3 筆項目，沒有事件；決策都到得了。那台再完成一次就會一起帶過去。
 - 反例：最後一項的 Session 被刪除，剩下的都有結論，但請求從沒完成過。公式會說完成；這時已經沒有東西可審，所以沒有損失。
 
 **已知限制**
@@ -79,8 +81,6 @@ ref'           = 可用(row.ref) ? row.ref : 同一個裁決(本機, row) ? 本�
 - 清理的裁決已套用、請求還沒完成時，另一台看得到新的狀態，但少一筆事件。來源機器在完成之前就不用了，那筆事件就永遠缺。
 - 另一台在引用補上之前改了同一筆決策的其他欄位時，要「去、回、去」三次檔案才補上；沒有改就只要一次。
 - 沒有交出任何候選就完成的候選請求，被弄回進行中後看不出來。沒有列會失去，只是會再做一次。
-
-**還沒定案**：`merge` 策略不改既有列，但會把候選加進本機仍在進行中的同一筆請求。那筆請求依公式是完成，依 `merge` 是不變。今天它仍是進行中，再完成一次就有兩份候選。只發生在舊版匯入留下「同一筆在兩台都進行中」的資料庫。`run-product-references.mjs` 把它列為未涵蓋。
 
 ## 怎麼跑
 
@@ -90,17 +90,17 @@ ref'           = 可用(row.ref) ? row.ref : 同一個裁決(本機, row) ? 本�
 | --- | --- | --- | --- |
 | `run-join.mjs` | 合併在五張表上可交換、可結合、冪等：小的列全部窮舉，再加每表 5000 次五份隨機列任意順序；可重試的一定占用名額 | 47 綠 | 約 2 秒 |
 | `run-model.mjs` | 五張表各 3000 個隨機順序守住全部性質；回補與候選再從舊庫、途中升級跑一次；合法重開仍可用 | 9 綠 | 約 15 秒 |
-| `run-mutants.mjs` | 每個錯版在每張適用的表上都讓它破壞的性質變紅 | 53 綠 | 約 40 秒 |
+| `run-mutants.mjs` | 每個錯版在每張適用的表上都讓它破壞的性質變紅 | 56 綠 | 約 40 秒 |
 | `run-references.mjs` | 外鍵清單和真實結構相同；引用的規則在兩台機器能到達的每一個狀態都成立；5 個錯版各自變紅 | 36 綠 | 約 2 秒 |
-| `run-product-references.mjs` | 引用的具名案例 × 兩個入口：審查一部分、來回、補上、較新的列、由人改判、清理、補完成 | 84 綠 24 紅 3 未涵蓋 | 約 5 秒 |
-| `run-upgrade.mjs` | 真實 store 上先補完成再收斂候選與回補：每個範圍只剩最新、索引建得起來、重跑零寫入；每一個被收掉的 id 走過每一個入口（讀取、提交內容；回補再加同一把 key 重建、取消），請求表一列都不變 | 36 綠 2 未涵蓋（兩張表的產品 migration，等 b3） | 約 3 秒 |
+| `run-product-references.mjs` | 引用的具名案例 × 兩個入口：審查一部分、來回、補上、較新的列、由人改判、清理、補完成 | 90 綠 32 紅 1 未涵蓋（預覽沒有未帶入的欄位） | 約 5 秒 |
+| `run-upgrade.mjs` | 真實 store 上先補完成再收斂候選與回補：每個範圍只剩最新、索引建得起來、重跑零寫入；每一個被收掉的 id 走過每一個入口（讀取、提交內容；回補再加同一把 key 重建、取消），請求表一列都不變 | 39 綠 3 未涵蓋（三張表的產品 migration，等 b3） | 約 3 秒 |
 | `run-product-cases.mjs --table agent_review` | 具名案例 × 兩個入口 | 124 綠 54 紅 4 未涵蓋 | 約 8 秒 |
 | `run-product-cases.mjs --table outstanding_cleanup` | 同上 | 98 綠 20 紅 9 未涵蓋 | 約 5 秒 |
-| `run-product-cases.mjs --table knowledge_candidate` | 同上 | 120 綠 58 紅 5 未涵蓋 | 約 8 秒 |
+| `run-product-cases.mjs --table knowledge_candidate` | 同上 | 116 綠 64 紅 5 未涵蓋 | 約 8 秒 |
 | `run-product-cases.mjs --table report_synthesis` | 同上 | 138 綠 34 紅 6 未涵蓋 | 約 8 秒 |
 | `run-product-sequences.mjs --table agent_review` | 產品跑隨機順序（41 組 × 25 步），自動縮小反例 | 10 綠 5 紅 | 約 35 秒 |
 | `run-product-sequences.mjs --table outstanding_cleanup` | 同上；時鐘落後與同時的反例要靠具名案例 | 13 綠 2 紅 | 約 20 秒 |
-| `run-product-sequences.mjs --table knowledge_candidate` | 同上 | 8 綠 7 紅 | 約 35 秒 |
+| `run-product-sequences.mjs --table knowledge_candidate` | 同上 | 8 綠 8 紅 | 約 35 秒 |
 | `run-product-sequences.mjs --table report_synthesis` | 同上 | 8 綠 6 紅 2 未涵蓋 | 約 35 秒 |
 
 - 結束碼：0 全綠，1 有紅，2 腳本自己失敗或超過 55 秒（印出卡在哪一步），3 沒有紅但有未涵蓋。
@@ -129,8 +129,9 @@ ref'           = 可用(row.ref) ? row.ref : 同一個裁決(本機, row) ? 本�
 - 本機沒有的進行中請求：四張表都會被新增。
 - 兩台都完成：請求列等於其中一份，結果列取聯集。全綠。
 - 審查了一部分、還沒完成：引用它的決策要到得了。今天綠，b3 容易弄壞。
-- 引用請求的列（`run-product-references.mjs`，新的一格）：24 紅都是新案例。今天會帶進行中的請求，所以引用不是空的、子列也跟著帶；較新的列會把引用清空；只差引用時不會補；被弄回進行中的候選請求仍以進行中帶過去。
-- `run-upgrade.mjs` 多 8 綠：收斂前多一筆「有候選、卻是進行中、而且最晚建立」的請求。舊的檢查名稱不變。
+- 引用請求的列（`run-product-references.mjs`，新的一格）：32 紅都是新案例。今天會帶進行中的請求，所以引用不是空的、子列也跟著帶；較新的列會把引用清空；只差引用時不會補；被弄回進行中的候選請求仍以進行中帶過去。
+- `run-upgrade.mjs` 多 11 綠：收斂前多一筆「有候選、卻是進行中、而且最晚建立」的請求，另加兩筆被弄回進行中的審查。舊的檢查名稱不變。
+- 候選的「completed there, open here, merged」原本期望 `merge` 讓它維持進行中（綠），裁定後改成「its result completes it」（紅）。一台完成、另一台稍後取消或失敗，`merge` 之後也要是完成，再多 4 紅。隨機順序多 `published-is-completed` 一紅。
 
 ## 代價
 
