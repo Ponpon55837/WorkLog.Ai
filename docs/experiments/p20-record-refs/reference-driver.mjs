@@ -3,7 +3,7 @@
 import { issueSpansIn } from "../../../packages/storage/dist/outstanding-item-relevance.js"; // Not exported by the root.
 import { World } from "./world.mjs";
 
-/** Owners named by their row id: src_type, and whether a role of that src_type belongs to them. */
+/** Each owner table and its src_type. Every owner is one row, named by its id: a mark is (table, id). */
 const ROW_OWNERS = {
   knowledge: "knowledge",
   knowledge_pages: "knowledge_page",
@@ -11,40 +11,41 @@ const ROW_OWNERS = {
   knowledge_candidates: "candidate",
   knowledge_feedback: "feedback",
   outstanding_items: "outstanding_item",
+  outstanding_item_events: "item_event",
+  outstanding_cleanup_proposal_evidence: "cleanup_evidence",
+  session_links: "session_link",
 };
 const REPORT_SECTIONS = ["themes", "highlights", "verification", "comparison", "risks", "decisions", "next_steps"];
 
 const SCHEMA = `
   CREATE TEMP TABLE record_refs (
     src_type TEXT NOT NULL, src_id TEXT NOT NULL, role TEXT NOT NULL, slot TEXT NOT NULL,
-    dst_type TEXT NOT NULL, dst_id TEXT NOT NULL, project_id TEXT, dst_seen_version TEXT,
+    dst_type TEXT NOT NULL, dst_id TEXT NOT NULL, project_id TEXT,
     PRIMARY KEY (src_type, src_id, role, slot, dst_type, dst_id)
   ) WITHOUT ROWID;
   CREATE INDEX temp.record_refs_to ON record_refs (dst_type, dst_id, role, src_type, src_id);
   CREATE INDEX temp.record_refs_project ON record_refs (project_id, dst_type, role, dst_id);
-  CREATE TEMP TABLE ref_dirty (owner TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (owner, key)) WITHOUT ROWID;`;
+  CREATE TEMP TABLE ref_dirty (owner TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (owner, key)) WITHOUT ROWID;
+  CREATE TEMP TABLE ref_writes (inserted INTEGER NOT NULL, deleted INTEGER NOT NULL);
+  INSERT INTO ref_writes VALUES (0, 0);
+  CREATE TEMP TRIGGER refs_count_insert AFTER INSERT ON record_refs
+    BEGIN UPDATE ref_writes SET inserted = inserted + 1; END;
+  CREATE TEMP TRIGGER refs_count_delete AFTER DELETE ON record_refs
+    BEGIN UPDATE ref_writes SET deleted = deleted + 1; END;`;
 
 /** Not INSERT OR IGNORE: an outer statement's conflict rule replaces the one written in a trigger. */
-const mark = (owner, key, from = "") =>
-  `INSERT INTO ref_dirty SELECT '${owner}', ${key} ${from || "WHERE 1"}
-   AND NOT EXISTS (SELECT 1 FROM ref_dirty WHERE owner = '${owner}' AND key = ${key});`;
-/** A deleted link leaves only what the mark holds, so its mark is its two Sessions and not its id. */
-const pair = (row) => `json_array(${row}.session_id, ${row}.related_session_id)`;
+const mark = (owner, key) =>
+  `INSERT INTO ref_dirty SELECT '${owner}', ${key}
+   WHERE NOT EXISTS (SELECT 1 FROM ref_dirty WHERE owner = '${owner}' AND key = ${key});`;
 
 function triggersSql() {
-  const on = (event, table, body, when = "") =>
-    `CREATE TEMP TRIGGER refs_${table}_${event.split(" ")[0]} AFTER ${event} ON main.${table} ${when} BEGIN ${body} END;`;
+  const on = (event, table, body) =>
+    `CREATE TEMP TRIGGER refs_${table}_${event} AFTER ${event} ON main.${table} BEGIN ${body} END;`;
   const all = Object.keys(ROW_OWNERS).flatMap((table) => [
     on("INSERT", table, mark(table, "NEW.id")),
-    on("UPDATE", table, mark(table, "NEW.id")),
+    on("UPDATE", table, mark(table, "OLD.id") + mark(table, "NEW.id")),
     on("DELETE", table, mark(table, "OLD.id")),
   ]);
-  all.push(on("INSERT", "session_links", mark("session_links", pair("NEW"))));
-  all.push(on("UPDATE", "session_links", mark("session_links", pair("OLD")) + mark("session_links", pair("NEW"))));
-  all.push(on("DELETE", "session_links", mark("session_links", pair("OLD"))));
-  // A link has no project of its own: the Session's project is part of its edge.
-  const outgoing = mark("session_links", pair("l"), "FROM session_links l WHERE l.session_id = NEW.id");
-  all.push(on("UPDATE OF project_id", "sessions", outgoing));
   return all.join("\n");
 }
 
@@ -56,12 +57,14 @@ const isId = (value) => `${value}.type = 'text' AND ${value}.value <> ''`;
 const block = "CASE WHEN b.type = 'object' THEN b.value ELSE '{}' END";
 const isList = (column) => `json_type(CASE WHEN json_valid(${column}) THEN ${column} ELSE 'null' END) = 'array'`;
 
-/** Each owner's edges: role, slot, dst_type, dst_id, project_id. */
+/** f of each owner row: role, slot, dst_type, dst_id, project_id. Each query reads that one row and no other. */
 const DERIVE = {
   knowledge: `
     SELECT 'source', '', 'session', session_id, project_id FROM knowledge WHERE id = :key AND session_id <> ''
     UNION SELECT 'supersedes', '', 'knowledge', supersedes_id, project_id FROM knowledge
-      WHERE id = :key AND supersedes_id <> ''`,
+      WHERE id = :key AND supersedes_id <> ''
+    UNION SELECT 'knowledge_confirmer', '', 'session', last_confirmed_session_id, project_id FROM knowledge
+      WHERE id = :key AND last_confirmed_session_id <> ''`,
   knowledge_pages: `
     SELECT DISTINCT 'section_source', CAST(b.key AS TEXT), 'session', c.value, p.project_id
     FROM knowledge_pages p, ${blocks("p.sections_json")}, ${sources(block)}
@@ -82,10 +85,16 @@ const DERIVE = {
     WHERE id = :key AND session_id <> '' AND reversed_at IS NULL`,
   outstanding_items: `SELECT 'source', '', 'session', source_session_id, project_id FROM outstanding_items
     WHERE id = :key`,
-  session_links: `SELECT CASE l.relation WHEN 'continues' THEN 'link_continues' ELSE 'link_related' END, '', 'session',
-      l.related_session_id, s.project_id
-    FROM session_links l JOIN sessions s ON s.id = l.session_id
-    WHERE l.session_id = :key ->> 0 AND l.related_session_id = :key ->> 1 AND l.removed_at IS NULL`,
+  outstanding_item_events: `SELECT 'item_closer', '', 'session', actor_session_id, project_id
+    FROM outstanding_item_events
+    WHERE id = :key AND to_status <> 'pending' AND source = 'agent' AND actor_session_id <> ''`,
+  outstanding_cleanup_proposal_evidence: `SELECT 'cleanup_evidence', '', 'session', session_id, project_id
+    FROM outstanding_cleanup_proposal_evidence WHERE id = :key`,
+  session_links: `
+    SELECT 'link_from_' || relation, '', 'session', session_id, NULL FROM session_links
+      WHERE id = :key AND removed_at IS NULL
+    UNION ALL SELECT 'link_to_' || relation, '', 'session', related_session_id, NULL FROM session_links
+      WHERE id = :key AND removed_at IS NULL`,
 };
 const TARGET_TABLE = { session: "sessions", knowledge: "knowledge" };
 
@@ -125,28 +134,32 @@ export class Driver {
       dstType: row.dst_type,
       dstId: row.dst_id,
       projectId: row.project_id,
-      dstSeenVersion: row.dst_seen_version,
     }));
     return { outcome: "ok", pending: this.#pending(), edges };
   }
 
-  /** One item per (role, source); the cursor is that key, which no edit of the source changes (a slot can move). */
-  refsTo({ dstType, dstId, limit, cursor }) {
+  /**
+   * One item per (role, source); the cursor is that key, which no edit of the source changes (a slot can move).
+   * An issue is (projectId, `#N`), so only an issue target is filtered by project.
+   */
+  refsTo({ dstType, dstId, projectId, limit, cursor }) {
     const after = cursor === undefined ? ["", "", ""] : JSON.parse(cursor);
+    const scope = dstType === "issue" ? " AND project_id IS ?" : "";
+    const where = dstType === "issue" ? [dstType, dstId, projectId] : [dstType, dstId];
     const items = this.#db
       .prepare(
         `SELECT role, src_type, src_id, project_id, json_group_array(slot ORDER BY slot) AS slots FROM record_refs
-         WHERE dst_type = ? AND dst_id = ? AND (role, src_type, src_id) > (?, ?, ?)
+         WHERE dst_type = ? AND dst_id = ?${scope} AND (role, src_type, src_id) > (?, ?, ?)
          GROUP BY role, src_type, src_id ORDER BY role, src_type, src_id LIMIT ?`,
       )
-      .all(dstType, dstId, ...after, limit + 1);
+      .all(...where, ...after, limit + 1);
     const totals = this.#db
       .prepare(
         `SELECT COUNT(*) AS edges, COUNT(DISTINCT json_array(role, src_type, src_id)) AS refs,
            COUNT(DISTINCT json_array(src_type, src_id)) AS sources
-         FROM record_refs WHERE dst_type = ? AND dst_id = ?`,
+         FROM record_refs WHERE dst_type = ? AND dst_id = ?${scope}`,
       )
-      .get(dstType, dstId);
+      .get(...where);
     const table = TARGET_TABLE[dstType];
     const target = table && this.#db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(dstId);
     const live = target && !target.voided_at && target.status !== "archived";
@@ -168,6 +181,11 @@ export class Driver {
     };
   }
 
+  /** Rows written to record_refs since the driver opened. */
+  writes() {
+    return { ...this.#db.prepare("SELECT inserted, deleted FROM ref_writes").get() };
+  }
+
   close() {
     this.world.close();
   }
@@ -176,20 +194,16 @@ export class Driver {
     return this.#db.prepare("SELECT COUNT(*) AS n FROM ref_dirty").get().n;
   }
 
+  /** Replaces the edges of one owner row by f(that row); a row that is gone leaves none. */
   #derive(owner, key) {
-    const srcType = ROW_OWNERS[owner] ?? "session";
-    const isLink = owner === "session_links";
-    const srcId = isLink ? JSON.parse(key)[0] : key;
-    const roles = isLink ? "role IN ('link_related', 'link_continues') AND dst_id = ?" : "?";
-    this.#db
-      .prepare(`DELETE FROM record_refs WHERE src_type = ? AND src_id = ? AND ${roles}`)
-      .run(srcType, srcId, isLink ? JSON.parse(key)[1] : 1);
+    const srcType = ROW_OWNERS[owner];
+    this.#db.prepare("DELETE FROM record_refs WHERE src_type = ? AND src_id = ?").run(srcType, key);
     this.#db
       .prepare(
-        `INSERT INTO record_refs SELECT ?, ?, column1, column2, column3, column4, column5, NULL FROM (
+        `INSERT INTO record_refs SELECT ?, ?, column1, column2, column3, column4, column5 FROM (
         WITH derived (column1, column2, column3, column4, column5) AS (${DERIVE[owner]}) SELECT * FROM derived)`,
       )
-      .run({ key }, srcType, srcId);
+      .run({ key }, srcType, key);
     if (owner === "outstanding_items") this.#deriveIssues(key);
     this.#db.prepare("DELETE FROM ref_dirty WHERE owner = ? AND key = ?").run(owner, key);
   }
@@ -200,7 +214,7 @@ export class Driver {
     for (const [first, last] of item ? issueSpansIn(item.text) : [])
       for (let number = first; number <= last; number += 1) numbers.add(number);
     const insert = this.#db.prepare(
-      "INSERT INTO record_refs VALUES ('outstanding_item', ?, 'issue', '', 'issue', ?, ?, NULL)",
+      "INSERT INTO record_refs VALUES ('outstanding_item', ?, 'issue', '', 'issue', ?, ?)",
     );
     for (const number of numbers) insert.run(id, `#${number}`, item.project_id);
   }

@@ -12,7 +12,9 @@ const template = join(directory, "template.db");
 new WorkIntelligenceStore(template, { backup: { directory: join(directory, "template-backups") } }).close();
 let worlds = 0;
 
-const COMPLETED_AT = "2026-09-10T12:00:00.000Z";
+/** A Session completes on a day of this month: confirmations and cleanup evidence need a later one. */
+const dayOf = (day) => `2026-09-${String(day).padStart(2, "0")}T12:00:00.000Z`;
+const COMPLETED_AT = dayOf(10);
 /** Name type -> table; a name is `type:name`, as in `session:a`. */
 export const TABLE_OF = {
   session: "sessions",
@@ -21,6 +23,7 @@ export const TABLE_OF = {
   report: "report_summaries",
   candidate: "knowledge_candidates",
 };
+const DEFAULT_DAY = 10;
 const FACT_TABLES = [
   "projects",
   "sessions",
@@ -32,6 +35,8 @@ const FACT_TABLES = [
   "knowledge_candidates",
   "knowledge_feedback",
   "outstanding_items",
+  "outstanding_item_events",
+  "outstanding_cleanup_proposal_evidence",
 ];
 
 export class World {
@@ -69,6 +74,22 @@ export class World {
   /** `type:name` of a row id, for messages and hand-written expectations. */
   nameOf(type, id) {
     if (type === "issue") return `issue:${id}`;
+    if (type === "session_link") {
+      const row = this.db.prepare("SELECT * FROM session_links WHERE id = ?").get(id);
+      return `session_link:${row && `${this.#bare(row.session_id)}>${this.#bare(row.related_session_id)}`}`;
+    }
+    if (type === "item_event") {
+      const sql = `SELECT i.text, e.to_status FROM outstanding_item_events e
+        JOIN outstanding_items i ON i.id = e.item_id WHERE e.id = ?`;
+      const row = this.db.prepare(sql).get(id);
+      return `item_event:${row && `${row.text} ${row.to_status}`}`;
+    }
+    if (type === "cleanup_evidence") {
+      const sql = `SELECT ri.text FROM outstanding_cleanup_proposal_evidence e
+        JOIN outstanding_cleanup_proposals p ON p.id = e.proposal_id
+        JOIN outstanding_cleanup_request_items ri ON ri.id = p.request_item_id WHERE e.id = ?`;
+      return `cleanup_evidence:${this.db.prepare(sql).get(id)?.text}`;
+    }
     if (type === "outstanding_item")
       return `outstanding_item:${this.db.prepare("SELECT text FROM outstanding_items WHERE id = ?").get(id)?.text}`;
     if (type === "feedback") {
@@ -79,7 +100,7 @@ export class World {
   }
 
   projectName(id) {
-    return id === null ? "all" : (this.db.prepare("SELECT name FROM projects WHERE id = ?").get(id)?.name ?? "gone");
+    return id === null ? "none" : (this.db.prepare("SELECT name FROM projects WHERE id = ?").get(id)?.name ?? "gone");
   }
 
   /** Writes one fact: "done", or "skipped" when the product refuses it or a name is not there (random sequences). */
@@ -109,14 +130,18 @@ export class World {
     return Boolean(row) && this.store.deleteProject(row.id, project).outcome === "project_deleted";
   }
 
-  _session({ name, project, nextSteps = [] }) {
+  /** `continues`, `applies` and `resolves` (item texts) make it a finalize that also writes those references. */
+  _session({ name, project, nextSteps = [], day = DEFAULT_DAY, continues, applies = [], resolves = [] }) {
     if (this.#row("session", name) || !this.#project(project)) return false;
     const result = this.store.finalizeSession({
       projectRoot: this.#project(project).root_path,
       idempotencyKey: `${name}-${this.#writes}`,
       title: `Session ${name}`,
       summary: "Synthetic.",
-      completedAt: COMPLETED_AT,
+      completedAt: dayOf(day),
+      ...(continues ? { parentSessionId: this.idOf(`session:${continues}`) } : {}),
+      ...(applies.length > 0 ? { appliedKnowledgeIds: applies.map((each) => this.idOf(`knowledge:${each}`)) } : {}),
+      ...(resolves.length > 0 ? { resolvedOutstandingItemIds: this.#pendingItems(resolves) } : {}),
       workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps },
       changedFiles: [],
       verification: { status: "passed" },
@@ -130,6 +155,52 @@ export class World {
     const workSummary = { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: texts };
     const input = { sessionId: row.id, idempotencyKey: `steps-${this.#writes}`, mode: "replace", workSummary };
     return this.store.updateSessionWorkSummary(input).outcome.includes("updated");
+  }
+
+  /** The Session closes pending items: `resolved` become completed, `superseded` not_needed. */
+  _resolve({ session, resolved = [], superseded = [] }) {
+    const row = this.#row("session", session);
+    const [done, dropped] = [this.#pendingItems(resolved), this.#pendingItems(superseded)];
+    if (!row || done.length + dropped.length === 0) return false;
+    const result = this.store.resolveOutstandingItems({
+      sessionId: row.id,
+      ...(done.length > 0 ? { resolvedOutstandingItemIds: done } : {}),
+      ...(dropped.length > 0 ? { supersededOutstandingItemIds: dropped } : {}),
+    });
+    // The product answers "resolved" also when it took no item (a Session that is not later than the source).
+    const closed = this.db.prepare("SELECT 1 FROM outstanding_items WHERE id = ? AND status <> 'pending'");
+    return result.outcome === "outstanding_items_resolved" && [...done, ...dropped].some((id) => closed.get(id));
+  }
+
+  _reopen({ text }) {
+    const row = this.db.prepare("SELECT id FROM outstanding_items WHERE text = ? AND status <> 'pending'").get(text);
+    return Boolean(row) && this.store.updateOutstandingItemStatus(row.id, "pending").outcome !== "not_found";
+  }
+
+  /** An Agent's cleanup verdict on one pending item, with the Sessions it gives as evidence. */
+  _cleanup({ project, text, evidence }) {
+    const root = this.#project(project)?.root_path;
+    const [itemId] = this.#pendingItems([text], this.#project(project)?.id);
+    if (!root || !itemId || evidence.some((name) => !this.#row("session", name))) return false;
+    const asked = this.store.requestOutstandingCleanup({ projectRoot: root });
+    if (!asked.request) return false;
+    const result = this.store.submitOutstandingCleanupProposals({
+      requestId: asked.request.id,
+      idempotencyKey: `cleanup-${this.#writes}`,
+      examinedItemIds: [itemId],
+      proposals: [
+        {
+          itemId,
+          status: "completed",
+          reason: "Synthetic.",
+          evidenceSessionIds: evidence.map((name) => this.idOf(`session:${name}`)),
+        },
+      ],
+    });
+    const done = result.outcome === "outstanding_cleanup_proposals_submitted";
+    // A request with items left over would refuse the next one.
+    this.store.cancelOutstandingCleanupRequest(asked.request.id);
+    return done;
   }
 
   _void({ session, voided = true }) {
@@ -150,6 +221,23 @@ export class World {
     if (!left || !right || left.id === right.id) return false;
     const input = { sessionId: left.id, relatedSessionId: right.id, relation, linked };
     return this.store.linkSessions(input).outcome === "session_link_updated";
+  }
+
+  /** SQL: moves one end of a stored link; the product only removes a link and writes another. */
+  _rewireLink({
+    nth,
+    from = this.#endOfLink(nth, "session_id"),
+    to = this.#endOfLink(nth, "related_session_id"),
+    ...end
+  }) {
+    const [newFrom, newTo] = [end.newFrom ?? from, end.newTo ?? to];
+    const [a, b, c, d] = [from, to, newFrom, newTo].map((name) => this.idOf(`session:${name}`));
+    if (!a || !b || !this.#row("session", newFrom) || !this.#row("session", newTo) || c === d) return false;
+    const taken = this.db.prepare("SELECT 1 FROM session_links WHERE session_id = ? AND related_session_id = ?");
+    if ((a !== c || b !== d) && taken.get(c, d)) return false;
+    const sql =
+      "UPDATE session_links SET session_id = ?, related_session_id = ? WHERE session_id = ? AND related_session_id = ?";
+    return this.db.prepare(sql).run(c, d, a, b).changes > 0;
   }
 
   _knowledge({ name, project, session, supersedes }) {
@@ -289,15 +377,18 @@ export class World {
       this.db
         .prepare(`UPDATE ${TABLE_OF[type]} SET ${column} = ? WHERE id = ?`)
         .run(value?.replace(/\{(\w+:[\w-]+)\}/g, (_, other) => this.idOf(other)) ?? null, row.id);
+    if (set.id) this.#keep(name, this.idOf(set.id.slice(1, -1)));
   }
 
   /**
    * SQL: no product write moves a stored Session to another project (an import maps the project as it inserts).
-   * A Session that a knowledge item cites stays: the schema refuses knowledge that cites another project's Session.
+   * A Session stays when the schema ties its project to another row: knowledge that cites it, cleanup evidence or a cleanup request's copy of its item.
    */
   _moveSession({ session, project }) {
     const [row, target] = [this.#row("session", session), this.#project(project)];
-    const cites = "SELECT 1 FROM knowledge WHERE session_id = ?1 OR last_confirmed_session_id = ?1";
+    const cites = `SELECT 1 FROM knowledge WHERE session_id = ?1 OR last_confirmed_session_id = ?1
+      UNION ALL SELECT 1 FROM outstanding_cleanup_proposal_evidence WHERE session_id = ?1
+      UNION ALL SELECT 1 FROM outstanding_cleanup_request_items WHERE source_session_id = ?1`;
     if (!row || !target || this.db.prepare(cites).get(row.id)) return false;
     this.db.prepare("UPDATE sessions SET project_id = ? WHERE id = ?").run(target.id, row.id);
   }
@@ -305,6 +396,19 @@ export class World {
   #bare(id) {
     for (const [name, known] of this.#shared.ids) if (known === id) return name.slice(name.indexOf(":") + 1);
     return id;
+  }
+
+  /** The name of one end of the `nth` stored link, counted around: a random sequence has no names to give. */
+  #endOfLink(nth, column) {
+    const rows = this.db.prepare(`SELECT ${column} AS id FROM session_links ORDER BY rowid`).all();
+    return rows.length > 0 ? this.#bare(rows[nth % rows.length].id) : undefined;
+  }
+
+  /** The pending items with these texts, one per text. */
+  #pendingItems(texts, projectId) {
+    const sql = `SELECT id FROM outstanding_items WHERE text = ?1 AND status = 'pending'
+      AND (?2 IS NULL OR project_id = ?2) ORDER BY created_at DESC, id LIMIT 1`;
+    return texts.flatMap((text) => this.db.prepare(sql).get(text, projectId ?? null)?.id ?? []);
   }
 
   #keep(name, id) {

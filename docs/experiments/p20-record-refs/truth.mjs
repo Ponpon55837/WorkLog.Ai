@@ -1,4 +1,5 @@
 // The reference set computed from the fact rows alone, with plain loops. Nothing here calls a product derivation.
+// Rule: the edges are the union, over every owner row, of f(that row); (srcType, srcId) names the row.
 const REPORT_BLOCKS = ["themes", "highlights", "verification", "comparison", "risks", "decisions", "next_steps"];
 const MAX_RANGE_WIDTH = 50;
 
@@ -57,25 +58,20 @@ export function edgesOf(facts) {
   const edges = new Map();
   const add = (srcType, srcId, projectId, role, slot, dstType, dstId) => {
     if (!isId(dstId)) return;
-    // No fact row of a designed role records its target's version, so dstSeenVersion is always null (README).
-    const edge = { srcType, srcId, role, slot, dstType, dstId, projectId, dstSeenVersion: null };
+    const edge = { srcType, srcId, role, slot, dstType, dstId, projectId };
     edges.set(edgeKey(edge), edge);
   };
-  const projectOfSession = new Map(facts.sessions.map((row) => [row.id, row.project_id]));
+  // A link row has no project_id, so its edges have none. `link_from_*` points at the end the link starts from.
   for (const row of facts.session_links)
-    if (row.removed_at === null)
-      add(
-        "session",
-        row.session_id,
-        projectOfSession.get(row.session_id),
-        row.relation === "continues" ? "link_continues" : "link_related",
-        "",
-        "session",
-        row.related_session_id,
-      );
+    if (row.removed_at === null) {
+      const relation = row.relation === "continues" ? "continues" : "related";
+      add("session_link", row.id, null, `link_from_${relation}`, "", "session", row.session_id);
+      add("session_link", row.id, null, `link_to_${relation}`, "", "session", row.related_session_id);
+    }
   for (const row of facts.knowledge) {
     add("knowledge", row.id, row.project_id, "source", "", "session", row.session_id);
     add("knowledge", row.id, row.project_id, "supersedes", "", "knowledge", row.supersedes_id);
+    add("knowledge", row.id, row.project_id, "knowledge_confirmer", "", "session", row.last_confirmed_session_id);
   }
   for (const row of facts.knowledge_pages)
     listOf(row.sections_json).forEach((section, index) => {
@@ -101,6 +97,13 @@ export function edgesOf(facts) {
     for (const issue of issuesIn(row.text))
       add("outstanding_item", row.id, row.project_id, "issue", "", "issue", issue);
   }
+  // One event row says that its actor closed the item then; whether the item is still closed is on other rows. A web
+  // edit records a Session as actor too, but it is a person's decision (outstanding-item-service.ts, CLOSED_BY_SQL).
+  for (const row of facts.outstanding_item_events)
+    if (row.to_status !== "pending" && row.source === "agent")
+      add("item_event", row.id, row.project_id, "item_closer", "", "session", row.actor_session_id);
+  for (const row of facts.outstanding_cleanup_proposal_evidence)
+    add("cleanup_evidence", row.id, row.project_id, "cleanup_evidence", "", "session", row.session_id);
   return [...edges.values()];
 }
 
@@ -108,9 +111,14 @@ export function edgeKey(edge) {
   return JSON.stringify([edge.srcType, edge.srcId, edge.role, edge.slot, edge.dstType, edge.dstId]);
 }
 
-/** What `refsTo` answers for one target with no page limit: one item per (role, source), in that order. */
-export function refsToOf(facts, edges, { dstType, dstId }) {
-  const hits = edges.filter((edge) => edge.dstType === dstType && edge.dstId === dstId);
+/**
+ * What `refsTo` answers for one target with no page limit: one item per (role, source), in that order. An issue is
+ * (projectId, `#N`), so its target names the project too.
+ */
+export function refsToOf(facts, edges, { dstType, dstId, projectId: scope }) {
+  const hits = edges.filter(
+    (edge) => edge.dstType === dstType && edge.dstId === dstId && (dstType !== "issue" || edge.projectId === scope),
+  );
   const table = { session: facts.sessions, knowledge: facts.knowledge }[dstType];
   const row = table?.find((candidate) => candidate.id === dstId);
   const state = !table

@@ -1,11 +1,28 @@
 // Named fact changes with the edges they must leave, written by hand: they check the truth as well as the driver.
 // `origin` says who can make the state: "product", or "sql" for a state only an import, an older version or damage has.
-const S = (name, project = "alpha", nextSteps = []) => ({ op: "session", name, project, nextSteps });
+const S = (name, project = "alpha", nextSteps = [], extra = {}) => ({
+  op: "session",
+  name,
+  project,
+  nextSteps,
+  ...extra,
+});
 const P = (project) => ({ op: "project", project });
 const page = (sections, name = "notes") => ({ op: "page", page: name, project: "alpha", sections });
 const raw = (name, set) => ({ op: "raw", name, set });
 const on = (computer, ...steps) => steps.map((step) => ({ op: "on", computer, step }));
 const start = [P("alpha"), S("a"), S("b"), S("c")];
+const link = (from, to, more = {}) => ({ op: "link", from, to, ...more });
+/** The two edges a live link row owns, one for each end. */
+const L = (from, to, relation = "related") => [
+  `session_link:${from}>${to} link_from_${relation}[] > session:${from} @none`,
+  `session_link:${from}>${to} link_to_${relation}[] > session:${to} @none`,
+];
+const items = (session, ...texts) =>
+  texts.flatMap((text) => [
+    `outstanding_item:${text} source[] > session:${session} @alpha`,
+    ...[...text.matchAll(/#\d+/g)].map(([issue]) => `outstanding_item:${text} issue[] > issue:${issue} @alpha`),
+  ]);
 
 export const CASES = [
   {
@@ -13,11 +30,13 @@ export const CASES = [
     origin: "product",
     steps: [
       P("alpha"),
-      S("a", "alpha", ["Close #571"]),
-      S("b"),
-      S("c"),
-      { op: "link", from: "b", to: "a" },
-      { op: "link", from: "a", to: "c", relation: "continues" },
+      S("a", "alpha", ["Close #571", "Read #567"]),
+      S("b", "alpha", [], { day: 11 }),
+      S("c", "alpha", [], { day: 11 }),
+      { op: "resolve", session: "b", resolved: ["Close #571"] },
+      { op: "cleanup", project: "alpha", text: "Read #567", evidence: ["c"] },
+      link("b", "a"),
+      link("a", "c", { relation: "continues" }),
       { op: "knowledge", name: "old", project: "alpha", session: "a" },
       { op: "knowledge", name: "new", project: "alpha", session: "b", supersedes: "old" },
       { op: "feedback", session: "b", knowledge: "new" },
@@ -27,18 +46,20 @@ export const CASES = [
     ],
     edges: [
       "candidate:tip candidate_source[] > session:c @alpha",
+      "cleanup_evidence:Read #567 cleanup_evidence[] > session:c @alpha",
       "feedback:applied new feedback_evidence[] > session:b @alpha",
+      "item_event:Close #571 completed item_closer[] > session:b @alpha",
+      "knowledge:new knowledge_confirmer[] > session:b @alpha",
       "knowledge:new source[] > session:b @alpha",
       "knowledge:new supersedes[] > knowledge:old @alpha",
       "knowledge:old source[] > session:a @alpha",
       "knowledge_page:notes section_source[0] > session:a @alpha",
-      "outstanding_item:Close #571 issue[] > issue:#571 @alpha",
-      "outstanding_item:Close #571 source[] > session:a @alpha",
+      ...items("a", "Close #571", "Read #567"),
       "report:week section_source[risks:0] > session:b @alpha",
       "report:week summary_source[] > session:a @alpha",
       "report:week summary_source[] > session:b @alpha",
-      "session:a link_continues[] > session:c @alpha",
-      "session:b link_related[] > session:a @alpha",
+      ...L("a", "c", "continues"),
+      ...L("b", "a"),
     ],
   },
   {
@@ -128,7 +149,7 @@ export const CASES = [
       { op: "link", from: "a", to: "c", linked: false },
       { op: "link", from: "a", to: "c" },
     ],
-    edges: ["session:a link_related[] > session:c @alpha"],
+    edges: L("a", "c"),
   },
   {
     name: "a reversed feedback is no evidence",
@@ -140,13 +161,17 @@ export const CASES = [
       { op: "feedback", session: "b", knowledge: "rule", kind: "contradicted" },
       { op: "reverseFeedback", session: "a", knowledge: "rule" },
     ],
-    edges: ["feedback:contradicted rule feedback_evidence[] > session:b @alpha"],
+    edges: [
+      "feedback:contradicted rule feedback_evidence[] > session:b @alpha",
+      // The reversal is SQL on the feedback row alone, so the knowledge row still names its confirmer.
+      "knowledge:rule knowledge_confirmer[] > session:a @alpha",
+    ],
   },
   {
     name: "a link is turned around: the product keeps one live direction",
     origin: "product",
     steps: [...start, { op: "link", from: "a", to: "b" }, { op: "link", from: "b", to: "a", relation: "continues" }],
-    edges: ["session:b link_continues[] > session:a @alpha"],
+    edges: L("b", "a", "continues"),
   },
   {
     name: "a cited Session is voided, then restored",
@@ -158,7 +183,7 @@ export const CASES = [
       { op: "void", session: "a" },
       { op: "void", session: "a", voided: false },
     ],
-    edges: ["knowledge_page:notes section_source[0] > session:a @alpha", "session:b link_related[] > session:a @alpha"],
+    edges: ["knowledge_page:notes section_source[0] > session:a @alpha", ...L("b", "a")],
   },
   {
     name: "a cited Session is deleted: JSON keeps its id, foreign keys drop theirs",
@@ -198,7 +223,7 @@ export const CASES = [
       "knowledge:mid supersedes[] > knowledge:old @alpha",
       "knowledge:new supersedes[] > knowledge:mid @alpha",
       "knowledge:old source[] > session:a @alpha",
-      "session:b link_related[] > session:a @alpha",
+      ...L("b", "a"),
     ],
   },
   {
@@ -233,10 +258,10 @@ export const CASES = [
       { op: "deleteReport", report: "week" },
       { op: "deleteProject", project: "beta" },
     ],
-    edges: ["session:b link_related[] > session:a @alpha"],
+    edges: L("b", "a"),
   },
   {
-    name: "references across projects belong to the source's project, or to none",
+    name: "references across projects: a report of all projects and a link have no project",
     origin: "product",
     steps: [
       ...start,
@@ -246,23 +271,24 @@ export const CASES = [
       { op: "report", name: "all", sources: ["a", "d"], blocks: [["nextSteps", ["d"]]] },
     ],
     edges: [
-      "report:all section_source[next_steps:0] > session:d @all",
-      "report:all summary_source[] > session:a @all",
-      "report:all summary_source[] > session:d @all",
-      "session:d link_related[] > session:a @beta",
+      "report:all section_source[next_steps:0] > session:d @none",
+      "report:all summary_source[] > session:a @none",
+      "report:all summary_source[] > session:d @none",
+      ...L("d", "a"),
     ],
   },
   {
-    name: "a stored Session moves to another project: so do its links, not the ones to it",
+    name: "either end of a link moves to another project: no edge is rewritten",
     origin: "sql",
     steps: [
       ...start,
       P("beta"),
-      { op: "link", from: "a", to: "b" },
-      { op: "link", from: "c", to: "a" },
-      { op: "moveSession", session: "a", project: "beta" },
+      link("a", "b"),
+      link("c", "a", { relation: "continues" }),
+      { op: "moveSession", session: "a", project: "beta", frozen: true },
+      { op: "moveSession", session: "b", project: "beta", frozen: true },
     ],
-    edges: ["session:a link_related[] > session:b @beta", "session:c link_related[] > session:a @alpha"],
+    edges: [...L("a", "b"), ...L("c", "a", "continues")],
   },
   {
     name: "an import maps the project of the same root, whose id is another one",
@@ -272,7 +298,7 @@ export const CASES = [
       P("alpha"),
       { op: "import", file: "laptop" },
     ],
-    edges: ["session:a link_related[] > session:b @alpha"],
+    edges: L("a", "b"),
   },
   {
     name: "the source is imported first, its target later",
@@ -340,6 +366,175 @@ export const CASES = [
       "outstanding_item:Range #10-#12 source[] > session:a @alpha",
       "outstanding_item:Zero #0571 and #571 issue[] > issue:#571 @alpha",
       "outstanding_item:Zero #0571 and #571 source[] > session:a @alpha",
+    ],
+  },
+  {
+    name: "a link changes kind, then turns the other way round",
+    origin: "product",
+    steps: [...start, link("a", "b"), link("a", "b", { relation: "continues" }), link("b", "a")],
+    edges: L("b", "a"),
+  },
+  {
+    name: "a link changes kind in place",
+    origin: "product",
+    steps: [...start, link("a", "b"), link("a", "b", { relation: "continues" })],
+    edges: L("a", "b", "continues"),
+  },
+  {
+    name: "a link row gets another end, at either side (only SQL keeps the row)",
+    origin: "sql",
+    steps: [
+      ...start,
+      S("d"),
+      link("a", "b"),
+      { op: "rewireLink", from: "a", to: "b", newTo: "c" },
+      { op: "rewireLink", from: "a", to: "c", newFrom: "d" },
+    ],
+    edges: L("d", "c"),
+  },
+  {
+    name: "a link is removed, then restored",
+    origin: "product",
+    steps: [...start, link("a", "b"), link("a", "b", { linked: false }), link("a", "b")],
+    edges: L("a", "b"),
+  },
+  {
+    name: "the from end of a link is deleted",
+    origin: "product",
+    steps: [...start, link("a", "b"), link("c", "b"), { op: "deleteSession", session: "a" }],
+    edges: L("c", "b"),
+  },
+  {
+    name: "the to end of a link is deleted",
+    origin: "product",
+    steps: [...start, link("a", "b"), link("a", "c"), { op: "deleteSession", session: "b" }],
+    edges: L("a", "c"),
+  },
+  {
+    name: "the confirmer is the last Session that applied the knowledge",
+    origin: "product",
+    steps: [
+      ...start,
+      S("d", "alpha", [], { day: 11 }),
+      { op: "knowledge", name: "rule", project: "alpha" },
+      { op: "feedback", session: "a", knowledge: "rule" },
+      { op: "feedback", session: "d", knowledge: "rule" },
+      { op: "feedback", session: "b", knowledge: "rule", kind: "contradicted" },
+      { op: "void", session: "d" },
+    ],
+    edges: [
+      "feedback:applied rule feedback_evidence[] > session:a @alpha",
+      "feedback:applied rule feedback_evidence[] > session:d @alpha",
+      "feedback:contradicted rule feedback_evidence[] > session:b @alpha",
+      "knowledge:rule knowledge_confirmer[] > session:d @alpha",
+    ],
+  },
+  {
+    name: "the confirming Session is deleted: the knowledge no longer names it",
+    origin: "product",
+    steps: [
+      ...start,
+      { op: "knowledge", name: "rule", project: "alpha", session: "b" },
+      { op: "feedback", session: "a", knowledge: "rule" },
+      { op: "deleteSession", session: "a" },
+    ],
+    edges: ["knowledge:rule source[] > session:b @alpha"],
+  },
+  {
+    name: "a reopened item keeps who closed it each time",
+    origin: "product",
+    steps: [
+      P("alpha"),
+      S("a", "alpha", ["Close #571"]),
+      S("b", "alpha", [], { day: 11 }),
+      S("c", "alpha", [], { day: 12 }),
+      { op: "resolve", session: "b", resolved: ["Close #571"] },
+      { op: "reopen", text: "Close #571" },
+      { op: "resolve", session: "c", resolved: ["Close #571"] },
+    ],
+    edges: [
+      "item_event:Close #571 completed item_closer[] > session:b @alpha",
+      "item_event:Close #571 completed item_closer[] > session:c @alpha",
+      ...items("a", "Close #571"),
+    ],
+  },
+  {
+    name: "the closer is voided and deleted: the event still names it",
+    origin: "product",
+    steps: [
+      P("alpha"),
+      S("a", "alpha", ["Close #571"]),
+      S("b", "alpha", [], { day: 11, resolves: ["Close #571"] }),
+      { op: "deleteSession", session: "b" },
+    ],
+    edges: ["item_event:Close #571 completed item_closer[] > session:b @alpha", ...items("a", "Close #571")],
+  },
+  {
+    name: "the item's source is deleted: its events go, and the closer with them",
+    origin: "product",
+    steps: [
+      P("alpha"),
+      S("a", "alpha", ["Close #571"]),
+      S("b", "alpha", [], { day: 11 }),
+      { op: "resolve", session: "b", resolved: ["Close #571"] },
+      { op: "deleteSession", session: "a" },
+    ],
+    edges: [],
+  },
+  {
+    name: "a cleanup verdict cites its evidence; reopening the item leaves it",
+    origin: "product",
+    steps: [
+      P("alpha"),
+      S("a", "alpha", ["Read #567"]),
+      S("b", "alpha", [], { day: 11 }),
+      S("c", "alpha", [], { day: 12 }),
+      { op: "cleanup", project: "alpha", text: "Read #567", evidence: ["b", "c"] },
+      { op: "reopen", text: "Read #567" },
+      { op: "void", session: "b" },
+    ],
+    edges: [
+      "cleanup_evidence:Read #567 cleanup_evidence[] > session:b @alpha",
+      "cleanup_evidence:Read #567 cleanup_evidence[] > session:c @alpha",
+      ...items("a", "Read #567"),
+    ],
+  },
+  {
+    name: "an evidence Session is deleted: its evidence row goes, the other stays",
+    origin: "product",
+    steps: [
+      P("alpha"),
+      S("a", "alpha", ["Read #567"]),
+      S("b", "alpha", [], { day: 11 }),
+      S("c", "alpha", [], { day: 12 }),
+      { op: "cleanup", project: "alpha", text: "Read #567", evidence: ["b", "c"] },
+      { op: "deleteSession", session: "b" },
+    ],
+    edges: ["cleanup_evidence:Read #567 cleanup_evidence[] > session:c @alpha", ...items("a", "Read #567")],
+  },
+  {
+    name: "two projects each have #571",
+    origin: "product",
+    steps: [P("alpha"), P("beta"), S("a", "alpha", ["Close #571"]), S("b", "beta", ["Read #571"])],
+    edges: [
+      ...items("a", "Close #571"),
+      "outstanding_item:Read #571 issue[] > issue:#571 @beta",
+      "outstanding_item:Read #571 source[] > session:b @beta",
+    ],
+  },
+  {
+    name: "a page and a report share one id: two sources, not one",
+    origin: "sql",
+    steps: [
+      ...start,
+      page([["Rules", ["a"]]]),
+      { op: "report", name: "week", project: "alpha", sources: ["a"], blocks: [["risks", ["a"]]] },
+      raw("report:week", { id: "{knowledge_page:notes}" }),
+    ],
+    edges: [
+      "knowledge_page:notes section_source[0] > session:a @alpha",
+      "report:notes section_source[risks:0] > session:a @alpha",
+      "report:notes summary_source[] > session:a @alpha",
     ],
   },
 ];

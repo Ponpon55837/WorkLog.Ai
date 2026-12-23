@@ -6,7 +6,7 @@ import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { CASES } from "./cases.mjs";
-import { check, edgeName, supported, Unsupported } from "./check.mjs";
+import { canonical, check, edgeName, supported, Unsupported } from "./check.mjs";
 import { edgesOf } from "./truth.mjs";
 
 function handWrittenProblems(world, wanted) {
@@ -17,17 +17,31 @@ function handWrittenProblems(world, wanted) {
   ];
 }
 
+/** The stored edges and, if the driver counts them, the rows it has written. */
+const projection = (driver) =>
+  canonical({
+    edges: supported(driver.snapshot(), "snapshot").edges.map(canonical).sort(),
+    writes: driver.writes?.(),
+  });
+
 function runCase(Driver, { steps, edges }) {
   let driver;
+  // A difference of order alone does not stop a case: a later step may show a lost reference.
+  const misordered = [];
   try {
     driver = Driver.open();
     for (const [index, step] of steps.entries()) {
+      // A frozen step changes a fact that no edge is computed from, so the projection must not be written at all.
+      const before = step.frozen && projection(driver);
       const { outcome } = supported(driver.writeFact(step), `writeFact ${step.op}`);
       if (outcome !== "done") return { problems: [{ kind: "refused step", detail: JSON.stringify(step) }] };
       const problems = check(driver).map((problem) => ({ ...problem, step: index + 1 }));
-      if (problems.length > 0) return { problems };
+      if (step.frozen && projection(driver) !== before)
+        problems.push({ kind: "rewritten", detail: JSON.stringify(step), step: index + 1 });
+      if (problems.some(({ kind }) => kind !== "refsTo order")) return { problems: [...problems, ...misordered] };
+      misordered.push(...problems);
     }
-    return { problems: handWrittenProblems(driver.world, edges) };
+    return { problems: [...handWrittenProblems(driver.world, edges), ...misordered] };
   } catch (error) {
     if (error instanceof Unsupported) return { problems: [], unsupported: error.message };
     return { problems: [{ kind: "threw", detail: error.message }] };

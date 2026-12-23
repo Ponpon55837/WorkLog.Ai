@@ -54,27 +54,33 @@ function edgeProblems(driver, truth) {
     ...edges.filter((edge) => !wanted.has(edgeKey(edge))).map((edge) => named("extra edge", edge)),
     ...edges
       .filter((edge) => wanted.has(edgeKey(edge)) && canonical(edge) !== canonical(wanted.get(edgeKey(edge))))
-      .map((edge) => named("wrong project or version", edge)),
+      .map((edge) => named("wrong project", edge)),
   ];
 }
 
+/** A lost, repeated or wrong answer is `refsTo`; the right references in another order are `refsTo order`. */
+const unordered = (answer) => canonical({ ...answer, items: answer.items.map(canonical).sort() });
+
 function readProblems(driver, facts, truth) {
   const targets = new Map();
-  const add = (dstType, dstId) => targets.set(`${dstType} ${dstId}`, { dstType, dstId });
-  for (const edge of truth) add(edge.dstType, edge.dstId);
+  const add = (dstType, dstId, projectId) =>
+    targets.set(`${dstType} ${dstId} ${projectId}`, { dstType, dstId, ...(projectId ? { projectId } : {}) });
+  for (const edge of truth) add(edge.dstType, edge.dstId, edge.dstType === "issue" ? edge.projectId : undefined);
   for (const row of facts.sessions) add("session", row.id);
   const problems = [];
   for (const target of targets.values()) {
-    const wanted = canonical(refsToOf(facts, truth, target));
+    const expected = refsToOf(facts, truth, target);
+    const wanted = canonical(expected);
     for (const limit of PAGE_SIZES) {
       const pages = walk(driver, target, limit);
       const items = pages.flatMap((page) => page.items);
-      const answers = pages.map(({ target: state, totals }) => canonical({ target: state, totals, items }));
-      const wrong = answers.find((answer) => answer !== wanted) ?? pages.find((page) => page.items.length > limit);
+      const answers = pages.map(({ target: state, totals }) => ({ target: state, totals, items }));
+      const wrong =
+        answers.find((answer) => canonical(answer) !== wanted) ?? pages.find((page) => page.items.length > limit);
       if (wrong)
         problems.push({
-          kind: "refsTo",
-          detail: `${driver.world.nameOf(target.dstType, target.dstId)}, ${limit} per page: ${wrong}, not ${wanted}`,
+          kind: wrong.items === items && unordered(wrong) === unordered(expected) ? "refsTo order" : "refsTo",
+          detail: `${driver.world.nameOf(target.dstType, target.dstId)}, ${limit} per page: ${canonical(wrong)}, not ${wanted}`,
         });
     }
   }

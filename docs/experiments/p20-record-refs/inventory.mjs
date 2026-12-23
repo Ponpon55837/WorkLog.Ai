@@ -1,6 +1,6 @@
 // Every column of the migrated schema, judged once. `run-inventory.mjs` compares it with the schema and the data.
-// kind: "edge" (a designed role), "gap" (a reference no designed role covers), "exclude" (a reference by its content,
-// left out for the reason given). The rest is in NOT_A_REFERENCE.
+// kind: "edge" (a role), "exclude" (a reference by its content, left out for the reason given). The rest is in
+// NOT_A_REFERENCE.
 const FROZEN = "凍結的整理輸入：請求當時選了哪些，不是結論的依據；完成後由成品自己的引用回答";
 const HISTORY = "歷史版本：算進來就會把已更正的引用當成現在的（錯版 6）";
 const CHILD = "Session 自己的子列（隨它串聯刪除），是組成部分，不是引用";
@@ -8,6 +8,7 @@ const AUDIT = "稽核或回條：記錄發生過的事，不是主張的依據�
 const DERIVED = "可重建的衍生資料，由別的事實算出；再推導一次就重複";
 const CURSOR = "讀到哪裡的位置游標，不是內容依據";
 const QUEUE = "工作佇列的項目，處理完就沒有意義";
+const NO_READER = "沒有讀者在問它（#659 P2-5 裁定）";
 
 /** [table.column, kind, shape, writers, readers, "src_type / role / slot" or "", owner row, reason or remark] */
 export const REFERENCES = [
@@ -27,20 +28,20 @@ export const REFERENCES = [
   ]),
   ["knowledge_candidates.session_id", "edge", "純 id，刪除時 SET NULL", "knowledge-candidates.ts", "候選清單", "candidate / candidate_source / ''", "knowledge_candidates", ""],
   ["knowledge_feedback.session_id", "edge", "純 id，隨 Session 刪除", "knowledge-service.ts", "知識可信度", "feedback / feedback_evidence / ''", "knowledge_feedback", "reversed_at 有值就不是引用"],
-  ["session_links.related_session_id", "edge", "純 id，隨 Session 刪除", "session-record-service.ts", "listSessionLinks", "session / link_related、link_continues / ''", "session_links", "removed_at 有值就不是引用"],
-  ["session_links.session_id", "edge", "純 id，隨 Session 刪除", "session-record-service.ts", "listSessionLinks", "（上一列的 src_id）", "session_links", "邊的來源端；這一端的專案決定 project_id"],
+  ["session_links.related_session_id", "edge", "純 id，隨 Session 刪除", "session-record-service.ts", "listSessionLinks", "session_link / link_to_related、link_to_continues / ''", "session_links", "removed_at 有值就不是引用；project_id 為 NULL"],
+  ["session_links.session_id", "edge", "純 id，隨 Session 刪除", "session-record-service.ts", "listSessionLinks", "session_link / link_from_related、link_from_continues / ''", "session_links", "removed_at 有值就不是引用；project_id 為 NULL"],
   ["outstanding_items.source_session_id", "edge", "純 id，隨 Session 刪除", "outstanding-item-service.ts；匯入", "待處理清單", "outstanding_item / source / ''", "outstanding_items", ""],
   ["outstanding_items.text", "edge", "文字內的號碼", "outstanding-item-service.ts；匯入", "同議題提示（outstanding-item-relevance.ts）", "outstanding_item / issue / ''", "outstanding_items", "dst_type=issue"],
+  ["knowledge.last_confirmed_session_id", "edge", "純 id，無外鍵", "knowledge-service.ts", "知識可信度、審查指紋", "knowledge / knowledge_confirmer / ''", "knowledge", "最後一個確認它的 Session"],
+  ["outstanding_item_events.actor_session_id", "edge", "純 id，無外鍵", "outstanding-item-service.ts；outstanding-cleanup-service.ts；匯入", "closedBy、結案紀錄", "item_event / item_closer / ''", "outstanding_item_events", "只算 source='agent' 且 to_status 非 pending 的事件；意思是「結掉過」，不是「現在的結案者」"],
+  ["outstanding_cleanup_proposal_evidence.session_id", "edge", "純 id，隨 Session 刪除", "outstanding-cleanup-service.ts", "整理提案、永久刪除的阻擋條件", "cleanup_evidence / cleanup_evidence / ''", "outstanding_cleanup_proposal_evidence", "提案是否待審在別的列，讀取時判斷"],
 
-  ["knowledge.last_confirmed_session_id", "gap", "純 id，無外鍵", "knowledge-service.ts", "知識可信度、審查指紋", "", "knowledge", "「哪個 Session 確認了這條知識」；作廢它時沒有角色能回答"],
-  ["knowledge.review_json", "gap", "JSON 內巢狀：sessionId", "knowledge-service.ts", "待核對提示", "", "knowledge", "被哪個 Session 反駁；與同一次的 contradicted 回饋重疊，可由回饋列回答，建議確認後改列排除"],
-  ["knowledge_feedback.knowledge_id", "gap", "純 id，隨知識刪除", "knowledge-service.ts", "知識可信度", "", "knowledge_feedback", "回饋的對象；feedback_evidence 只有 Session 那一端，查不到「誰回饋了這條知識」"],
-  ["knowledge_candidates.knowledge_id", "gap", "純 id，刪除時 SET NULL", "knowledge-candidates.ts；agent-review-service.ts", "候選清單", "", "knowledge_candidates", "候選被接受成哪條知識"],
-  ["knowledge_candidates.overlaps_json", "gap", "JSON 內巢狀：[]{type,id}", "knowledge-candidates.ts", "候選審查", "", "knowledge_candidates", "指向知識或另一個候選；設計的 dst_type 沒有 candidate"],
-  ["session_decisions.knowledge_id", "gap", "純 id", "session-decision-service.ts；agent-review-service.ts", "決策清單", "", "session_decisions", "決策整理成哪條知識；src_type 也沒有 decision"],
-  ["outstanding_item_events.actor_session_id", "gap", "純 id，無外鍵", "outstanding-item-service.ts；outstanding-cleanup-service.ts；匯入", "closedBy、結案紀錄", "", "outstanding_item_events", "哪個 Session 結掉這個項目；作廢它時沒有角色能回答"],
-  ["outstanding_cleanup_proposal_evidence.session_id", "gap", "純 id", "outstanding-cleanup-service.ts", "整理提案、永久刪除的阻擋條件", "", "outstanding_cleanup_proposal_evidence", "提案的依據；待審時產品已用它擋下永久刪除，是現在就有後果的引用"],
 
+  ["knowledge.review_json", "exclude", "JSON 內巢狀：sessionId", "knowledge-service.ts", "待核對提示", "", "knowledge", NO_READER],
+  ["knowledge_feedback.knowledge_id", "exclude", "純 id，隨知識刪除", "knowledge-service.ts", "知識可信度", "", "knowledge_feedback", NO_READER],
+  ["knowledge_candidates.knowledge_id", "exclude", "純 id，刪除時 SET NULL", "knowledge-candidates.ts；agent-review-service.ts", "候選清單", "", "knowledge_candidates", NO_READER],
+  ["knowledge_candidates.overlaps_json", "exclude", "JSON 內巢狀：[]{type,id}", "knowledge-candidates.ts", "候選審查", "", "knowledge_candidates", NO_READER],
+  ["session_decisions.knowledge_id", "exclude", "純 id", "session-decision-service.ts；agent-review-service.ts", "決策清單", "", "session_decisions", NO_READER],
   ["knowledge.references_json", "exclude", "JSON 陣列，自由文字", "knowledge-service.ts", "知識內容", "", "knowledge", "人寫的檔案或網址，沒有 id 形狀；若要收議題號碼，設計須先寫明"],
   ["knowledge_candidates.references_json", "exclude", "JSON 陣列，自由文字", "knowledge-candidates.ts", "候選內容", "", "knowledge_candidates", "同上"],
   ["evidence.reference", "exclude", "自由文字", "store.ts", "Session 詳情", "", "evidence", "檔案、commit 或網址；若要收議題號碼，設計須先寫明"],

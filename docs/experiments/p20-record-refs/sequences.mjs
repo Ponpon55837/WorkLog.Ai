@@ -23,12 +23,25 @@ export function generate({ seed, steps }) {
   const random = randomOf(seed);
   const pick = (list) => list[Math.floor(random() * list.length)];
   const some = (list) => list.filter(() => random() < 0.5);
+  const day = () => 9 + Math.floor(random() * 5); // Inside the week the reports cover.
+  const session = (name) => ({
+    op: "session",
+    name,
+    project: pick(PROJECTS),
+    nextSteps: some(TEXTS),
+    day: day(),
+  });
   const cited = () => [...new Set([pick(SESSIONS), pick(SESSIONS)])];
   let named = 0;
   const fresh = () => `n${(named += 1)}`;
   const known = () => `n${1 + Math.floor(random() * Math.max(1, named))}`;
   const FACTS = [
-    [6, () => ({ op: "session", name: pick(SESSIONS), project: pick(PROJECTS), nextSteps: some(TEXTS) })],
+    [6, () => session(pick(SESSIONS))],
+    [8, () => ({ op: "resolve", session: pick(SESSIONS), resolved: [pick(TEXTS), pick(TEXTS)] })],
+    [3, () => ({ op: "reopen", text: pick(TEXTS) })],
+    [14, () => ({ op: "cleanup", project: pick(PROJECTS), text: pick(TEXTS), evidence: [pick(SESSIONS)] })],
+    [2, () => ({ op: "rewireLink", nth: day(), newTo: pick(SESSIONS) })],
+    [2, () => ({ op: "rewireLink", nth: day(), newFrom: pick(SESSIONS) })],
     [4, () => ({ op: "nextSteps", session: pick(SESSIONS), texts: some(TEXTS) })],
     [4, () => ({ op: "void", session: pick(SESSIONS), voided: random() < 0.4 })],
     [2, () => ({ op: "deleteSession", session: pick(SESSIONS) })],
@@ -89,7 +102,7 @@ export function generate({ seed, steps }) {
   const write = (each) => ({ do: "write", fact: each });
   const sequence = [
     ...["alpha", "beta"].map((project) => write({ op: "project", project })),
-    ...SESSIONS.map((name) => write({ op: "session", name, project: pick(PROJECTS), nextSteps: some(TEXTS) })),
+    ...SESSIONS.map((name) => write(session(name))),
   ];
   while (sequence.length < steps) {
     const roll = random();

@@ -20,7 +20,7 @@ const RECORDS = [
   "outstanding_items",
   "session_decisions",
 ];
-const KINDS = { edge: "有角色", gap: "缺口", exclude: "排除" };
+const KINDS = { edge: "有角色", exclude: "排除" };
 const HEADINGS = { shape: "內容形狀", writers: "寫入點", readers: "現在的讀者" };
 
 const { values } = parseArgs({ options: { table: { type: "boolean", default: false } } });
@@ -82,8 +82,7 @@ if (values.table)
   for (const [kind, title] of Object.entries(KINDS)) {
     const rows = REFERENCES.filter((row) => row[1] === kind);
     console.log(`\n### ${title}（${rows.length} 欄）\n`);
-    const last =
-      kind === "edge" ? ["src_type / role / slot", "擁有者", "備註"] : kind === "gap" ? ["擁有者", "說明"] : ["理由"];
+    const last = kind === "edge" ? ["src_type / role / slot", "擁有者", "備註"] : ["理由"];
     const head = ["表.欄位", ...Object.values(HEADINGS), ...last];
     console.log(`| ${head.join(" | ")} |\n|${head.map(() => " --- |").join("")}`);
     for (const [column, , shape, writers, readers, role, owner, remark] of rows)
@@ -94,7 +93,7 @@ if (values.table)
 else {
   const count = (kind) => REFERENCES.filter((row) => row[1] === kind).length;
   console.log(
-    `${inSchema.length} columns: ${count("edge")} with a role, ${count("gap")} gaps, ${count("exclude")} left out, ${plain.length} not a reference`,
+    `${inSchema.length} columns: ${count("edge")} with a role, ${count("exclude")} left out, ${plain.length} not a reference`,
   );
   console.log(`${scanned.size} "not a reference" columns had data; ${writes.size} writes looked up`);
 }

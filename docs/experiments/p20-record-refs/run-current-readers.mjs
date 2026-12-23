@@ -82,9 +82,11 @@ const before = { items: refsToA(), presentable: presentable(), review: toReview(
 const detail = store.getSessionDetail(a);
 const shown = new Set([
   ...detail.knowledge.map((entry) => world.nameOf("knowledge", entry.id)),
-  ...detail.links.items.map((link) =>
-    world.nameOf("session", link.sessionId === a ? link.relatedSessionId : link.sessionId),
-  ),
+  // A link item names the other Session only; the pair has one live link, in either direction.
+  ...detail.links.items.flatMap((link) => {
+    const other = world.nameOf("session", link.sessionId).slice("session:".length);
+    return [`session_link:${other}>a`, `session_link:a>${other}`];
+  }),
 ]);
 
 console.log("1. Every reference to session:a, and which reader names it before the void");
