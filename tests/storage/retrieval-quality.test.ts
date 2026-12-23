@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { pageReadToken } from "../helpers/knowledge-page-fixture.js";
+import { pageReadToken, currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 type Category = "K" | "S" | "R" | "N" | "P";
 
@@ -1160,6 +1160,7 @@ describe("synthetic retrieval quality regression", () => {
         projectRoot: root,
         slug: "review-checkpoint",
         throughSessionId: newSessionId,
+        reviewToken: currentReviewToken(store, root, "review-checkpoint"),
       });
       expect(checked).toMatchObject({
         outcome: "knowledge_page_checked",
@@ -1175,6 +1176,7 @@ describe("synthetic retrieval quality regression", () => {
         projectRoot: root,
         slug: "review-checkpoint",
         throughSessionId: newSessionId,
+        reviewToken: currentReviewToken(store, root, "review-checkpoint"),
       });
       expect(requestedAfterCheck).toMatchObject({
         outcome: "knowledge_page_checked",

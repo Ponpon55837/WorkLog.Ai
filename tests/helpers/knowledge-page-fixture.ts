@@ -19,9 +19,7 @@ export function afterWrites(): void {
 /** The reviewToken of a page read that starts after the writes before it (`afterWrites`). */
 export function pageReadToken(store: WorkIntelligenceStore, projectRoot: string, slug: string): string {
   afterWrites();
-  const read = store.getKnowledgePageContext({ projectRoot, slug });
-  if (read.outcome !== "knowledge_page_context") throw new Error(`Expected a read of ${slug}.`);
-  return read.reviewToken;
+  return currentReviewToken(store, projectRoot, slug);
 }
 
 /** 12 sections near the page limit, each citing 10 Sessions of its own file; RELEASE_FILES change in about 10% of them. */
@@ -55,6 +53,26 @@ export function seedSectionedPage(
     })),
   });
   if (saved.outcome !== "knowledge_page_saved") throw new Error(`Expected a save, got ${saved.outcome}`);
-  store.markKnowledgePageChecked({ projectRoot, slug, throughSessionId: cited.at(-1)!.at(-1)! });
+  // A check may only pass what a read returned, so the page is checked read by read up to the newest cited Session.
+  for (;;) {
+    const next = store.getKnowledgePageContext({ projectRoot, slug });
+    if (next.outcome !== "knowledge_page_context" || !("mode" in next)) throw new Error("Expected a review read");
+    const last = next.sessions.filter((session) => session.reasons?.includes("new")).at(-1);
+    if (!last) break;
+    const checked = store.markKnowledgePageChecked({
+      projectRoot,
+      slug,
+      throughSessionId: last.id,
+      reviewToken: next.reviewToken,
+    });
+    if (checked.outcome !== "knowledge_page_checked") throw new Error(`Expected a check, got ${checked.outcome}`);
+  }
   return { cited };
+}
+
+/** The token of a read made now, for a test that checks a Session without caring which read listed it. */
+export function currentReviewToken(store: WorkIntelligenceStore, projectRoot: string, slug: string): string {
+  const read = store.getKnowledgePageContext({ projectRoot, slug });
+  if (read.outcome !== "knowledge_page_context") throw new Error(`Expected a read of ${slug}.`);
+  return read.reviewToken;
 }

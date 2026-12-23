@@ -2962,11 +2962,16 @@ describe("Work Intelligence MCP server", () => {
         reviewToken: pageContext.reviewToken,
       }),
     ).toMatchObject({ outcome: "knowledge_page_saved", page: { version: 1, status: "fresh" } });
+    const written = await callJson<{ reviewToken: string }>(client, "work_get_knowledge_page_context", {
+      projectRoot: root,
+      slug: "pitfalls",
+    });
     expect(
       await callJson(client, "work_mark_knowledge_page_checked", {
         projectRoot: root,
         slug: "pitfalls",
         throughSessionId: finalized.session.id,
+        reviewToken: written.reviewToken,
       }),
     ).toMatchObject({
       outcome: "knowledge_page_checked",

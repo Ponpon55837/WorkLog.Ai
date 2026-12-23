@@ -28,10 +28,10 @@ afterEach(() => {
 });
 
 function decodeToken(token: string): Record<string, unknown> {
-  return JSON.parse(Buffer.from(token.slice("kpr2.".length), "base64url").toString("utf8")) as Record<string, unknown>;
+  return JSON.parse(Buffer.from(token.slice("kpr3.".length), "base64url").toString("utf8")) as Record<string, unknown>;
 }
 
-function encodeToken(payload: Record<string, unknown>, prefix = "kpr2."): string {
+function encodeToken(payload: Record<string, unknown>, prefix = "kpr3."): string {
   return `${prefix}${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
 }
 

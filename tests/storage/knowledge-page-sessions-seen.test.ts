@@ -58,11 +58,11 @@ function restored<T extends Read>(read: T, shown: Read): T {
 }
 
 function decodeToken(token: string): Record<string, unknown> {
-  return JSON.parse(Buffer.from(token.slice("kpr2.".length), "base64url").toString("utf8")) as Record<string, unknown>;
+  return JSON.parse(Buffer.from(token.slice("kpr3.".length), "base64url").toString("utf8")) as Record<string, unknown>;
 }
 
 function encodeToken(payload: Record<string, unknown>): string {
-  return `kpr2.${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
+  return `kpr3.${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
 }
 
 function withoutWindow(token: string): string {
@@ -505,8 +505,8 @@ describe("window edges", () => {
 describe("sessionsSeenIn that cannot be used", () => {
   it.each([
     ["not a token", "garbage"],
-    ["a prefix with no payload", "kpr2."],
-    ["a payload that is not JSON", "kpr2.AAAA"],
+    ["a prefix with no payload", "kpr3."],
+    ["a payload that is not JSON", "kpr3.AAAA"],
   ])("ignores %s with a warning in every kind of read", (_name, token) => {
     const { store, projectRoot, plain, reviewOnly } = pages();
     store.requestKnowledgePageUpdate({ projectRoot, slug: THIRD });

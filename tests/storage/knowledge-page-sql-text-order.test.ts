@@ -11,6 +11,7 @@ import type {
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { compareSqlText } from "../../packages/storage/src/sql-text-order.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 // #696: every comparison of a page position with a Session follows SQLite's order, `(completed_at, id)` in BINARY
 // (UTF-8 bytes). Import does not check the shape of a Session id, so ids that differ in letter case or carry non-ASCII
@@ -233,6 +234,7 @@ describe("a page position follows SQLite's text order (#696)", () => {
           projectRoot: page.projectRoot,
           slug: SLUG,
           throughSessionId: through,
+          reviewToken: currentReviewToken(page.target, page.projectRoot, SLUG),
         });
         expect(checked.outcome).toBe("knowledge_page_checked");
         expect(page.position().id).toBe(through);
