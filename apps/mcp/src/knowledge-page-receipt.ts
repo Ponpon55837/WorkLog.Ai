@@ -41,5 +41,6 @@ export function toKnowledgePageCheckedReceipt(result: CheckedResult): unknown {
       ...(page.needsReview ? { needsReview: true } : {}),
       ...(page.updateRequestedAt ? { updateRequestedAt: page.updateRequestedAt } : {}),
     },
+    ...(result.warnings ? { warnings: result.warnings } : {}),
   };
 }

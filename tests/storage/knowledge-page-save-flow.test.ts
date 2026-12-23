@@ -158,7 +158,7 @@ describe("checkedThroughSessionId on a section update", () => {
     expect(page()).toEqual(before);
   });
 
-  it("does not move the cursor backwards", () => {
+  it("stores the content and does not move the cursor backwards", () => {
     const { store, projectRoot, finalize, section, readToken, sectionSave, page, writtenPage } = setup();
     const first = writtenPage();
     const second = finalize("second");
@@ -173,8 +173,11 @@ describe("checkedThroughSessionId on a section update", () => {
       upsertSections: [section("Hive layout", [first], "Changed text.")],
       checkedThroughSessionId: second,
     });
-    expect(result).toMatchObject({ outcome: "invalid_cursor", reason: "The review cursor cannot move backwards." });
-    expect(page()).toMatchObject({ version: 1, checkedThrough: { sessionId: third } });
+    expect(result).toMatchObject({
+      outcome: "knowledge_page_saved",
+      warnings: [expect.stringContaining("not advanced")],
+    });
+    expect(page()).toMatchObject({ version: 2, checkedThrough: { sessionId: third } });
   });
 
   it("keeps the cursor when the field is absent and hints that coverage did not advance", () => {

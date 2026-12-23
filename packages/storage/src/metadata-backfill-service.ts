@@ -31,7 +31,7 @@ import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import { advancedAtSql } from "./version-rank.js";
-import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
+import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
@@ -112,16 +112,7 @@ function liveTrackedSessionsSql(given: boolean): string {
 }
 
 function changedFilesMetadataMissingSql(alias: string): string {
-  const json = `${alias}.changed_files_json`;
-  const validJsonArray =
-    `CASE WHEN json_valid(${json}) THEN CASE WHEN json_type(${json}) = 'array' ` +
-    `THEN ${json} ELSE '[]' END ELSE '[]' END`;
-  return (
-    `CASE WHEN json_valid(${json}) THEN CASE WHEN json_type(${json}) = 'array' ` +
-    `AND NOT EXISTS (SELECT 1 FROM json_each(${validJsonArray}) AS changed_file WHERE changed_file.type <> 'text') ` +
-    `AND (json_array_length(${json}) > 0 OR ${alias}.changed_files_confirmed = 1) ` +
-    `THEN 0 ELSE 1 END ELSE 1 END`
-  );
+  return `NOT (${changedFilesConfirmedSql(`${alias}.changed_files_json`, `${alias}.changed_files_confirmed`)})`;
 }
 
 function verificationValueFalsySql(alias: string): string {

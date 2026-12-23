@@ -1630,7 +1630,10 @@ describe("Knowledge pages", () => {
         sectionUpdate("cursor-forward", { upsertSections: [feeding(a)], checkedThroughSessionId: b });
         expect(
           sectionUpdate("cursor-back", { upsertSections: [feeding(a)], checkedThroughSessionId: a }),
-        ).toMatchObject({ outcome: "invalid_cursor" });
+        ).toMatchObject({
+          page: { checkedThrough: { sessionId: b } },
+          warnings: [expect.stringContaining("not advanced")],
+        });
       });
 
       it("treats other content, sources or headings as a replacement", () => {
