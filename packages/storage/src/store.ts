@@ -3088,7 +3088,11 @@ export class WorkIntelligenceStore {
         const verificationGapsHint = findVerificationGapsHint(session);
         if (verificationGapsHint) result.verificationGapsHint = verificationGapsHint;
       }
-      // Read-only reminders after the commit, outside the write lock; a failed lookup only omits its reminder.
+      // Read-only reminders after the commit, outside the write lock; a failed lookup only omits its reminder. The
+      // answer does not tell "none" from "could not be looked up": the write stands either way, and a reminder is a
+      // function of the committed rows, so the same request sent again with its idempotencyKey (a duplicate, which
+      // writes nothing) looks them up again. A duplicate writes no links, so the pending items of the linked Sessions
+      // come back under relatedOutstandingItems instead of continuedOutstandingItems.
       runAfterImmediateTransaction(this.db, () => {
         try {
           const knowledgePageMaintenanceHint = this.knowledgePages.maintenanceHintForProject(session.projectId);

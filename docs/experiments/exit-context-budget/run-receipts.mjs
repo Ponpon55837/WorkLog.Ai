@@ -59,14 +59,15 @@ const REQUEST_STATUS = oneOf("pending", "processing", "completed", "failed", "ca
 
 // ---- the refusals several operations share
 const ROOT = "projectRoot sent (a relative one also gets the working folder)";
+const DISPLAY = fixed(202, "display text, cut at 200 characters of JSON text");
 const refusedByRoot = {
   outcome: oneOf("skipped"),
   projectRoot: text(1_000, ROOT),
   projectStatus: oneOf("unregistered", "tracked", "ignored", "paused"),
   reason: reason(260),
   matchingProjects: fixed(
-    1 + 5 * (objectWidth({ name: name(), rootPath: text(1_000, "path"), status: oneOf("tracked") }) + 1),
-    "5 projects: name 120 units, rootPath 1,000 units, status",
+    1 + 5 * (objectWidth({ name: DISPLAY, rootPath: DISPLAY, status: oneOf("tracked", "paused"), truncated: BOOL }) + 1),
+    "5 projects: name and rootPath cut at 200 characters of JSON text, status, truncated",
     "projects.name, projects.root_path",
   ),
   server: SERVER,
@@ -410,7 +411,10 @@ const OPERATIONS = {
         page(world);
         const session = world.finalize("later", { completedAt: instant(50) }).id;
         const other = world.imported(rename(session, "\u0001".repeat(200)), { status: STATUS });
-        return [other, { projectRoot: other.root, slug: SLUG, throughSessionId: "\u0001".repeat(200) }];
+        // A Session is named together with the token of the read that returned it.
+        const read = await other.call("work_get_knowledge_page_context", { projectRoot: other.root, slug: SLUG });
+        const { reviewToken } = read.json;
+        return [other, { projectRoot: other.root, slug: SLUG, reviewToken, throughSessionId: "\u0001".repeat(200) }];
       },
       imports: {
         "knowledge_pages.checked_through_session_id": async (world) => {
@@ -420,11 +424,11 @@ const OPERATIONS = {
             projectRoot: world.root,
             slug: SLUG,
             throughSessionId: session,
+            reviewToken: world.store.getKnowledgePageContext({ projectRoot: world.root, slug: SLUG }).reviewToken,
           });
           if (marked.outcome !== "knowledge_page_checked") throw new Error(marked.outcome);
           const other = world.imported(rename(session, "i".repeat(LONG)));
-          // Checked again by the token alone: the cursor stays, so the page answers with the id it already holds. The
-          // token is read after a new Session with a short id, or the product would refuse its own token as too long.
+          // Checked again by the token alone: the cursor stays, so the page answers with the id it already holds.
           other.finalize("after", { completedAt: instant(60) });
           const read = await other.call("work_get_knowledge_page_context", { projectRoot: other.root, slug: SLUG });
           return [other, { projectRoot: other.root, slug: SLUG, reviewToken: read.json.reviewToken }];
