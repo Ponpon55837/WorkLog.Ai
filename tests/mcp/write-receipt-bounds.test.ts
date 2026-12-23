@@ -23,25 +23,9 @@ const MEASURED_ELSEWHERE: Readonly<Record<string, string>> = {
  * a row that now fits fails, and so does an operation over the limit without a row.
  */
 const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {
-  work_resolve_outstanding_items: {
-    measured: 1_442_422,
-    reason: "repeats the sent ids and lists each unknown one again with its reason",
-  },
   work_get_knowledge_candidate_context: {
     measured: 3_658_357,
     reason: "ten Sessions with every text, no answer budget",
-  },
-  work_submit_knowledge_candidates: {
-    measured: 1_405_923,
-    reason: "answers with every stored candidate",
-  },
-  work_submit_outstanding_cleanup_proposals: {
-    measured: 700_112,
-    reason: "lists every item and evidence id pair it refuses",
-  },
-  work_submit_agent_review_verdicts: {
-    measured: 63_951,
-    reason: "repeats each item id that is not in the request",
   },
 };
 

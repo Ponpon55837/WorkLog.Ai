@@ -1009,11 +1009,14 @@ export class OutstandingItemService {
       if (actor.voided_at) {
         return refusal(
           { projectStatus: current.projectStatus, reason: "已作廢的 Session 不可結案未結項；請先還原。" },
-          { sessionId },
+          { sessionId, code: "session_voided" },
         );
       }
       if (actor.status !== "finalized") {
-        return refusal({ projectStatus: current.projectStatus, reason: "Session 尚未完成 finalize。" }, { sessionId });
+        return refusal(
+          { projectStatus: current.projectStatus, reason: "Session 尚未完成 finalize。" },
+          { sessionId, code: "session_not_finalized" },
+        );
       }
       const resolvedRequested = input.resolvedOutstandingItemIds ?? [];
       const supersededRequested = input.supersededOutstandingItemIds ?? [];
