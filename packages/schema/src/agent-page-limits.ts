@@ -262,7 +262,7 @@ export const BACKFILL_CONTEXT_PAGE_LIMIT = Math.floor(
     itemWeight(LIGHTEST_BACKFILL_ITEM),
 );
 
-/** The largest answer an Agent report read may ask for (`maxCharacters`); 24,000 (B) is its default. */
+/** The largest answer `work_get_report` may be asked for (`maxCharacters`); 24,000 (B) is its default. */
 export const REPORT_ANSWER_MAX_CHARACTERS = 60_000;
 
 /**
@@ -283,8 +283,9 @@ export const LIGHTEST_REPORT_SOURCE: ReportSourcePreview = {
 };
 
 /**
- * L of the report reads (`work_get_report`, `work_get_report_context`): `floor((B - F) / w_min)` at their largest B,
- * F the smallest page (a cursor page: no report block, no project), w_min the lightest source.
+ * L of the report context's sources, for the MCP and REST alike: `floor((B' - F) / w_min)` at B' = 60,000, F the
+ * smallest page (a cursor page: no report block, no project), w_min the lightest source. The MCP's answer is at most B
+ * (24,000), so its budget ends a page before L does; a page cut by `limit` alone (REST) reaches it.
  */
 export const REPORT_SOURCES_PAGE_LIMIT = Math.floor(
   (REPORT_ANSWER_MAX_CHARACTERS -

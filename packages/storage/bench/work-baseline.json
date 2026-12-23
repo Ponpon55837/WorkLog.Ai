@@ -445,6 +445,13 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "result": "86819019af37ee193be437adc96a9710"
+      },
+      "issue": "#659",
+      "reason": "The report context has one form: projection names no view, and readWith names only the read of a whole Session"
     }
   ],
   "report Agent context later page": [
@@ -547,6 +554,13 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "result": "2be9c92972d0e42ea5f8891d2cb1186f"
+      },
+      "issue": "#659",
+      "reason": "The report context has one form: projection names no view, and readWith names only the read of a whole Session"
     }
   ],
   "getAttention (suppressed preferences)": [
