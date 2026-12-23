@@ -251,11 +251,19 @@ describe("a page position follows SQLite's text order (#696)", () => {
       const ids = { F: page.finalize(at(13), sessionId("F", 1)), a: page.finalize(at(13), sessionId("a", 2)) };
       page.bring();
       const setCursor = (id: string) =>
-        page.db.prepare("UPDATE knowledge_pages SET checked_through_session_id = ? WHERE slug = ?").run(id, SLUG);
+        page.db
+          .prepare(
+            `UPDATE knowledge_pages SET checked_through_session_id = ?1, covered_through_session_id = ?1,
+               covered_through_completed_at = (SELECT completed_at FROM sessions WHERE id = ?1)
+             WHERE slug = ?2`,
+          )
+          .run(id, SLUG);
       // The export is the target's own page with only the cursor changed, so the bodies match and only the cursor merges.
       const exported = page.target.exportProjectData({ type: "project", projectId: page.project.id });
       const pageRow = (exported.tables.knowledge_pages ?? []).find((row) => row.slug === SLUG)!;
       pageRow.checked_through_session_id = ids[imported];
+      pageRow.covered_through_session_id = ids[imported];
+      pageRow.covered_through_completed_at = at(13);
       setCursor(ids[local]);
       page.target.importProjectData({ bundle: exported, strategy: "newer-wins" });
       const cursor = page.db

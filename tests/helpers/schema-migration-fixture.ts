@@ -114,6 +114,29 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 72) {
+    // As for 71 on the versions table, whose instant triggers name the new time too: they go first, and return as
+    // migration 57 generates them from the columns that are left.
+    // A fixture that plays a release before the instant triggers has dropped them all already.
+    const present = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_knowledge_page_versions_%'",
+      )
+      .all() as Array<{ name: string }>;
+    for (const { name } of present) db.exec(`DROP TRIGGER ${name}`);
+    db.exec(`DROP TRIGGER trg_stamp_knowledge_page_versions_alone;
+    ALTER TABLE knowledge_page_versions DROP COLUMN read_from_completed_at;
+    ALTER TABLE knowledge_page_versions DROP COLUMN read_from_session_id;
+    ALTER TABLE knowledge_pages DROP COLUMN review_basis_json;
+    CREATE TRIGGER trg_stamp_knowledge_page_versions_alone BEFORE UPDATE OF walk_seq ON knowledge_page_versions BEGIN SELECT 1; END;`);
+    db.exec(stampedTableSql(db, { table: "knowledge_page_versions", stamps: ["walk_seq"], previous: ["walk_seq"] }));
+    const instants = schemaMigrationSql(57, db)!;
+    for (const [trigger] of instants.matchAll(/CREATE TRIGGER trg_instant_knowledge_page_versions_[\s\S]*?END;/g)) {
+      if (present.length > 0) db.exec(trigger);
+    }
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 69) {
     // The column is its own CHECK's only name, so it can be dropped without touching a trigger.
     db.exec("ALTER TABLE work_events DROP COLUMN origin");

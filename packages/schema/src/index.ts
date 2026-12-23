@@ -2633,6 +2633,7 @@ export const projectDataColumnDefaults: Partial<
   report_summary_replacements: omittedColumns("report_summary_replacements"),
   // A format-1 decision has no sequence; 0 orders it after the numbered decisions of its millisecond, then by ID.
   agent_review_request_items: { ...omittedColumns("agent_review_request_items"), decision_sequence: 0 },
+  knowledge_page_versions: { read_from_completed_at: null, read_from_session_id: null },
   knowledge_pages: {
     checked_through_session_id: null,
     covered_through_completed_at: null,

@@ -2902,8 +2902,17 @@ describe("knowledge page checked cursor across machines", () => {
   const stampOf = (store: WorkIntelligenceStore): unknown =>
     (readRows(store, "SELECT updated_at FROM knowledge_pages WHERE id = ?", pageId)[0] as { updated_at: string })
       .updated_at;
+  // A check stores the label and the position together.
   const setCursor = (store: WorkIntelligenceStore, sessionId: string | null): void =>
-    runSql(store, "UPDATE knowledge_pages SET checked_through_session_id = ? WHERE id = ?", sessionId, pageId);
+    runSql(
+      store,
+      `UPDATE knowledge_pages SET checked_through_session_id = ?1,
+         covered_through_completed_at = COALESCE((SELECT completed_at FROM sessions WHERE id = ?1), sourced_through),
+         covered_through_session_id = ?1
+       WHERE id = ?2`,
+      sessionId,
+      pageId,
+    );
   const editContent = (store: WorkIntelligenceStore, body: string, updatedAt: string): void =>
     runSql(
       store,
