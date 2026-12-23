@@ -2133,7 +2133,9 @@ export const overturnAgentReviewInputSchema = z
     projectRoot: z.string().trim().min(1).max(1_000),
     itemKind: z.enum(AGENT_REVIEW_ITEM_KINDS),
     itemId: agentReviewIdSchema,
-    expectedRequestId: agentReviewIdSchema.describe("The request of the Agent decision being reversed, as listed."),
+    expectedRequestId: agentReviewIdSchema
+      .optional()
+      .describe("The request of the Agent decision being reversed, as listed. Left out only when the list names none."),
     expectedKnowledgeRevision: z
       .string()
       .max(200)
@@ -2147,6 +2149,12 @@ export const overturnAgentReviewInputSchema = z
         code: "custom",
         path: ["expectedKnowledgeRevision"],
         message: "A Knowledge overturn names the knowledgeRevision it saw.",
+      });
+    if (input.itemKind === "knowledge" && input.expectedRequestId === undefined)
+      context.addIssue({
+        code: "custom",
+        path: ["expectedRequestId"],
+        message: "A Knowledge overturn names the request it saw.",
       });
   });
 

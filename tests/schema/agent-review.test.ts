@@ -116,6 +116,15 @@ describe("Agent review inputs", () => {
     expect(
       overturnAgentReviewInputSchema.safeParse({ projectRoot: "/tmp/orchard", itemKind: "decision", itemId: "d-1" })
         .success,
+    ).toBe(true);
+    // The Knowledge list always names the request, and only the request says what to put back.
+    expect(
+      overturnAgentReviewInputSchema.safeParse({
+        projectRoot: "/tmp/orchard",
+        itemKind: "knowledge",
+        itemId: "k-1",
+        expectedKnowledgeRevision: "1",
+      }).success,
     ).toBe(false);
     expect(
       overturnAgentReviewInputSchema.safeParse({ projectRoot: "/tmp/orchard", itemKind: "report", itemId: "d-1" })

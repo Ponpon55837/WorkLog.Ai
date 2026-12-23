@@ -4159,7 +4159,8 @@ export interface OverturnAgentReviewInput {
   projectRoot: string;
   itemKind: AgentReviewItemKind;
   itemId: string;
-  expectedRequestId: string;
+  /** Absent when the listed decision or candidate names no request: it came with an import, its review still open. */
+  expectedRequestId?: string;
   /** Required for Knowledge: the `knowledgeRevision` the person saw. */
   expectedKnowledgeRevision?: string;
 }

@@ -154,6 +154,94 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     expect(bring(b, a, path, file(a), "merge").changed).toBe(false);
   });
 
+  it.each(["processing", "failed"])(
+    "a decision and a candidate judged in a review still %s on the other machine can be put back here",
+    (status) => {
+      const { a, b } = pair(path, ["First choice.", "Second choice."]);
+      submitCandidates(a, candidateRequest(a));
+      tick();
+      const asked = a.store.requestAgentReview({ projectRoot: a.root });
+      if (asked.outcome !== "agent_review_request") throw new Error(asked.outcome);
+      const requestId = asked.request.id;
+      const context = a.store.getAgentReviewContext({ requestId });
+      if (context.outcome !== "agent_review_context") throw new Error(context.outcome);
+      const picked = (["decision", "candidate"] as const).map((itemKind) =>
+        context.items.find((item) => item.itemKind === itemKind)!,
+      );
+      tick();
+      a.store.submitAgentReviewVerdicts({
+        requestId,
+        idempotencyKey: "merge-open-verdicts",
+        verdicts: picked.map(({ itemKind, id }) => ({
+          itemKind: itemKind as "decision" | "candidate",
+          itemId: id,
+          verdict: "reject",
+          reason: "Fictional.",
+        })),
+      });
+      if (status === "failed") {
+        vi.setSystemTime(Date.now() + 31 * 60_000);
+        a.store.listAgentReviewRequests({});
+      }
+      expect(rows(a, "SELECT status FROM agent_review_requests")).toEqual([{ status }]);
+      bring(b, a, path, file(a), "newer-wins");
+
+      for (const { itemKind, id } of picked) {
+        const input = { projectRoot: b.root, itemKind, itemId: id };
+        tick();
+        // The other machine has the request: there it must be named.
+        expect(a.store.overturnAgentReview({ ...input, projectRoot: a.root })).toEqual({
+          outcome: "rejected",
+          reason: "decision_changed",
+          requestId,
+        });
+        expect(b.store.overturnAgentReview(input)).toMatchObject({ outcome: "agent_review_overturned" });
+        expect(b.store.overturnAgentReview(input)).toEqual({ outcome: "rejected", reason: "not_agent_reviewed" });
+      }
+      const state = `SELECT review_status AS state, reviewed_by, review_request_id FROM session_decisions
+        WHERE text = 'First choice.' UNION ALL SELECT status, reviewed_by, review_request_id FROM knowledge_candidates`;
+      const back = { reviewed_by: null, review_request_id: null };
+      expect(rows(b, state)).toEqual([
+        { state: "pending", ...back },
+        { state: "proposed", ...back },
+      ]);
+
+      // The review ends there and its rows arrive: what was put back here later stays.
+      tick();
+      a.store.cancelAgentReviewRequest(requestId);
+      bring(b, a, path, file(a), "newer-wins");
+      expect(rows(b, state)).toEqual([
+        { state: "pending", ...back },
+        { state: "proposed", ...back },
+      ]);
+    },
+  );
+
+  it("a decision the file confirms without a time is a verdict by either entry", () => {
+    const { a, b } = pair(path, ["First choice."]);
+    tick();
+    expect(b.store.requestAgentReview({ projectRoot: b.root }).outcome).toBe("agent_review_request");
+    tick();
+    const [session] = rows(a, "SELECT id FROM sessions");
+    a.store.updateSessionWorkSummary({
+      sessionId: session!.id as string,
+      idempotencyKey: "merge-later-summary",
+      mode: "replace",
+      workSummary: {
+        outcomes: ["Later outcome."],
+        scope: [],
+        verification: [],
+        decisions: [{ text: "First choice.", origin: "agent_autonomous" }],
+        nextSteps: [],
+      },
+    });
+    // Only an edited file holds this verdict: the product always stores its time.
+    const edited = file(a);
+    for (const row of edited.tables.session_decisions!) row.review_status = "confirmed";
+    bring(b, a, path, edited, "newer-wins");
+    expect(rows(b, "SELECT review_status FROM session_decisions")).toEqual([{ review_status: "confirmed" }]);
+  });
+
   it("candidates of both machines are counted once and the same file again writes nothing", () => {
     const { a, b } = pair(path);
     const requestId = candidateRequest(a);

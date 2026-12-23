@@ -61,7 +61,7 @@ export function createAgentReviewApi(client: ApiTransport): AgentReviewApi {
         "POST",
         {
           projectRoot: input.projectRoot,
-          expectedRequestId: input.expectedRequestId,
+          ...(input.expectedRequestId !== undefined ? { expectedRequestId: input.expectedRequestId } : {}),
           ...(input.expectedKnowledgeRevision !== undefined
             ? { expectedKnowledgeRevision: input.expectedKnowledgeRevision }
             : {}),

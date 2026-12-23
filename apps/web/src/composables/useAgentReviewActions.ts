@@ -98,7 +98,7 @@ export function useAgentReviewActions() {
   }
 
   /**
-   * Reverses the verdict the person sees: `expected` names it (its request) and, for Knowledge, the record revision
+   * Reverses the verdict the person sees: `expected` names it (its request, where the list names one) and, for Knowledge, the record revision
    * listed with it. If either changed since the list was read, nothing is written and the list reloads.
    */
   async function overturn(
@@ -108,7 +108,7 @@ export function useAgentReviewActions() {
     expected: { requestId: string | undefined; knowledgeRevision?: string },
     knowledgeVerdict?: KnowledgeVerdict,
   ): Promise<void> {
-    if (!projectRoot || !expected.requestId) {
+    if (!projectRoot) {
       showToast(t("knowledge.couldNotFindTheTracked"), "danger");
       return;
     }
@@ -124,7 +124,7 @@ export function useAgentReviewActions() {
         projectRoot,
         itemKind,
         itemId,
-        expectedRequestId: expected.requestId,
+        ...(expected.requestId !== undefined ? { expectedRequestId: expected.requestId } : {}),
         ...(expected.knowledgeRevision !== undefined ? { expectedKnowledgeRevision: expected.knowledgeRevision } : {}),
       });
       if (result.outcome === "agent_review_overturned") {

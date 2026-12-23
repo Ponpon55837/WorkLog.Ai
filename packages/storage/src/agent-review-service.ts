@@ -685,6 +685,8 @@ export class AgentReviewService {
    * standing answers `decision_changed`; a Knowledge record changed since it was read answers `knowledge_changed`.
    * Only that one decision is marked overturned, so the decision before it stands again and can be reversed in turn.
    * Three seeks and one row write besides the undo itself.
+   * An import does not bring a request that is still open on the computer it came from, so a decision or candidate may
+   * say that an Agent judged it and name no request. That row alone is what is reversed then, while it still says so.
    */
   public overturn(input: OverturnAgentReviewInput): OverturnAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
@@ -696,6 +698,8 @@ export class AgentReviewService {
       return runImmediateTransaction(this.db, (): OverturnAgentReviewResult => {
         if (!this.itemExists(projectId, input.itemKind, input.itemId))
           return { outcome: "not_found", itemId: input.itemId };
+        if (input.expectedRequestId === undefined)
+          return this.overturnWithoutRequest(projectId, projectRoot, input.itemKind, input.itemId);
         const named = this.db
           .prepare(
             `SELECT * FROM agent_review_request_items
@@ -719,7 +723,7 @@ export class AgentReviewService {
         const undone =
           input.itemKind === "knowledge"
             ? this.undoKnowledgeVerdict(projectId, projectRoot, named)
-            : this.undoItemVerdict(projectId, projectRoot, named);
+            : this.undoItemVerdict(projectId, projectRoot, named.item_kind, named.item_id, named);
         if ("outcome" in undone) return undone;
         this.db
           .prepare(
@@ -731,6 +735,22 @@ export class AgentReviewService {
       });
     };
     return writeFor(this.db, policy, write);
+  }
+
+  /** A Knowledge verdict cannot be undone from its row: what the record was before stands only in the request. */
+  private overturnWithoutRequest(
+    projectId: string,
+    projectRoot: string,
+    itemKind: AgentReviewItemKind,
+    itemId: string,
+  ): OverturnAgentReviewResult {
+    if (itemKind === "knowledge") return { outcome: "rejected", reason: "not_agent_reviewed" };
+    const reviewed = this.reviewedByAgent(projectId, itemKind, itemId);
+    if ("outcome" in reviewed) return reviewed;
+    if (reviewed.requestId !== undefined)
+      return { outcome: "rejected", reason: "decision_changed", requestId: reviewed.requestId };
+    const undone = this.undoItemVerdict(projectId, projectRoot, itemKind, itemId);
+    return "outcome" in undone ? undone : this.overturnAnswer(projectId, itemKind, itemId, undone);
   }
 
   /** The answer of an overturn: the item as it is now and the Agent decision that stands on it. */
@@ -785,16 +805,18 @@ export class AgentReviewService {
   private undoItemVerdict(
     projectId: string,
     projectRoot: string,
-    decision: ItemRow,
+    itemKind: AgentReviewItemKind,
+    itemId: string,
+    decision?: ItemRow,
   ): OverturnDetail | AgentReviewFailure {
-    const reviewed = this.reviewedByAgent(projectId, decision.item_kind, decision.item_id);
+    const reviewed = this.reviewedByAgent(projectId, itemKind, itemId);
     if ("outcome" in reviewed) return reviewed;
-    const createdKnowledge = decision.verdict === "promote" || decision.verdict === "accept";
+    const createdKnowledge = decision?.verdict === "promote" || decision?.verdict === "accept";
     const knowledge =
       reviewed.knowledgeId !== undefined || createdKnowledge
-        ? this.archiveCreated(projectId, projectRoot, reviewed.knowledgeId ?? decision.knowledge_id ?? undefined)
+        ? this.archiveCreated(projectId, projectRoot, reviewed.knowledgeId ?? decision?.knowledge_id ?? undefined)
         : undefined;
-    if (decision.item_kind === "decision") {
+    if (itemKind === "decision") {
       this.db
         .prepare(
           `UPDATE session_decisions
@@ -802,7 +824,7 @@ export class AgentReviewService {
                knowledge_id = NULL, reviewed_by = NULL, review_reason = NULL, review_request_id = NULL
            WHERE id = ?`,
         )
-        .run({ now: nowIso() }, decision.item_id);
+        .run({ now: nowIso() }, itemId);
     } else {
       this.db
         .prepare(
@@ -811,7 +833,7 @@ export class AgentReviewService {
                knowledge_id = NULL, reviewed_by = NULL, review_reason = NULL, review_request_id = NULL
            WHERE id = ?`,
         )
-        .run({ now: nowIso() }, decision.item_id);
+        .run({ now: nowIso() }, itemId);
     }
     return knowledge ? { knowledge } : {};
   }
@@ -1550,17 +1572,16 @@ export class AgentReviewService {
     projectId: string,
     kind: AgentReviewItemKind,
     itemId: string,
-  ): { knowledgeId: string | undefined } | Extract<OverturnAgentReviewResult, { outcome: "rejected" }> {
-    const row =
-      kind === "decision"
-        ? (this.db
-            .prepare("SELECT reviewed_by, knowledge_id FROM session_decisions WHERE id = ? AND project_id = ?")
-            .get(itemId, projectId) as { reviewed_by: string | null; knowledge_id: string | null } | undefined)
-        : (this.db
-            .prepare("SELECT reviewed_by, knowledge_id FROM knowledge_candidates WHERE id = ? AND project_id = ?")
-            .get(itemId, projectId) as { reviewed_by: string | null; knowledge_id: string | null } | undefined);
+  ):
+    | { knowledgeId: string | undefined; requestId: string | undefined }
+    | Extract<OverturnAgentReviewResult, { outcome: "rejected" }> {
+    const table = kind === "decision" ? "session_decisions" : "knowledge_candidates";
+    const row = this.db
+      .prepare(`SELECT reviewed_by, knowledge_id, review_request_id FROM ${table} WHERE id = ? AND project_id = ?`)
+      .get(itemId, projectId) as
+      { reviewed_by: string | null; knowledge_id: string | null; review_request_id: string | null } | undefined;
     if (row?.reviewed_by !== "agent") return { outcome: "rejected", reason: "not_agent_reviewed" };
-    return { knowledgeId: row.knowledge_id ?? undefined };
+    return { knowledgeId: row.knowledge_id ?? undefined, requestId: row.review_request_id ?? undefined };
   }
 
   /** Only while still active: an edited, replaced or deleted Knowledge is left alone. */
