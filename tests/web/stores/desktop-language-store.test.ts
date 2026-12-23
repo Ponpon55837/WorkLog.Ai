@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createStoreHarness } from "../helpers/store-harness.js";
+import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { loadCatalog, locale } from "../../../apps/web/src/i18n/index.js";
 import { useDesktopLanguageStore } from "../../../apps/web/src/stores/desktop-language.js";
 import { usePreferencesStore } from "../../../apps/web/src/stores/preferences.js";
@@ -77,6 +77,26 @@ describe("desktop language store", () => {
     await store.changeLocale("en-US");
     expect(preferences.locale).toBe("en-US");
     expect(languageCalls()).toBe(0);
+  });
+
+  it("adopts the language with the System status page's refresh after its own read failed", async () => {
+    harness = createStoreHarness(() => jsonResponse({ code: "service_unavailable" }, 503));
+    const preferences = usePreferencesStore();
+    preferences.locale = "zh-TW";
+    useDesktopLanguageStore().loadStatus();
+    const page = useSystemStatusStore();
+    page.setSystemStatusActive(true);
+    await vi.waitFor(() => expect(page.systemStatusError).toBeTruthy());
+    expect(harness.count("/api/system/status")).toBe(2);
+
+    harness.setResponder(() => ({
+      version: "1.0.0",
+      desktop: { managed: true, language: { preference: "en", locale: "en" } },
+    }));
+    await page.refreshSystemStatus();
+    expect(page.systemStatusError).toBe("");
+    await vi.waitFor(() => expect(preferences.locale).toBe("en-US"));
+    expect(harness.count("/api/system/status")).toBe(4);
   });
 
   describe.each(["still in flight", "already answered"] as const)("with its first read %s", (timing) => {

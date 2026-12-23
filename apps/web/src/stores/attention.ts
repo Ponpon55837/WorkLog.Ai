@@ -99,9 +99,10 @@ export const useAttentionStore = defineStore("attention", () => {
   function setActive(value: boolean): void {
     active.value = value;
   }
+  /** Reads the sidebar count too: it asks the same question through its own entry, and this is the only retry on the page. */
   async function reload(): Promise<void> {
     try {
-      await query.refetch(true);
+      await Promise.all([query.refetch(true), cache.invalidateQueries({ key: queryKeys.attention.overview })]);
     } catch {
       // The query keeps the error and the view renders it.
     }

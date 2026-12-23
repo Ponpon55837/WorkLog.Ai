@@ -1,7 +1,7 @@
 // The first known root cause: a one-time focus intent was spent on the list before its row went away. HEAD keeps the
-// intent, so focus is never lost to the page. WHICH row got it was still a matter of order: VirtualList keys its rows
-// by position, so a row focused before the acted row left handed its element, and the focus, to the row after it. The rows
-// of this list now carry the item id as their own key, so the second test is declared green.
+// intent, so focus is never lost to the page. WHICH row got it was still a matter of order: VirtualList keyed its
+// rows by position, so a row focused before the acted row left handed its element, and the focus, to the row after it.
+// It now keys them by item, so the second test is declared green.
 //   red <=> the old rows are drawn once more between the write and the first list without the row.
 import { expect, test } from "@playwright/test";
 import { gate, GREEN, holdChangeStream, refreshAll, seed } from "./order.mjs";

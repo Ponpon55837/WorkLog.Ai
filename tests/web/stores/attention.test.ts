@@ -60,6 +60,28 @@ describe("attention view state", () => {
     expect(store.error).toBeTruthy();
     expect(store.hasIncomplete).toBe(true);
   });
+  it("recovers the shell count with the list's retry", async () => {
+    harness.setResponder(() => jsonResponse({ code: "service_unavailable" }, 503));
+    const dashboard = useDashboardStore();
+    await dashboard.loadDashboardData();
+    const store = useAttentionStore();
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.error).toBeTruthy());
+    expect(dashboard.attentionFailed).toBe(true);
+
+    harness.setResponder(() => ({
+      outcome: "attention",
+      items: [],
+      groups: [],
+      total: 1,
+      minimumTotal: 1,
+      pageInfo: {},
+    }));
+    await store.reload();
+    expect(store.error).toBe("");
+    expect(dashboard.attentionFailed).toBe(false);
+    expect(dashboard.attentionCount).toBe(1);
+  });
   it("maps exact cleanup and custom-report scopes only to application routes", () => {
     const base = {
       id: "item",
