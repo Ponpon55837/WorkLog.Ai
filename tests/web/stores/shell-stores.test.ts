@@ -145,12 +145,15 @@ describe("shell stores", () => {
     expect(store.knowledge).toEqual([]);
   });
 
-  it("loads the full report and unfiltered aggregate count independently", async () => {
+  it("reads the count for the shell, and the weekly report only while the overview shows it", async () => {
     const store = useDashboardStore();
     expect(store.attentionLoaded).toBe(false);
     expect(store.attentionCount).toBeUndefined();
     await store.loadDashboardData();
-    expect(harness.calls.map(({ url }) => url.pathname).sort()).toEqual(["/api/attention", "/api/reports"]);
+    expect(harness.calls.map(({ url }) => url.pathname)).toEqual(["/api/attention"]);
+    store.setCycleActive(true);
+    await vi.waitFor(() => expect(store.weekReportLoaded).toBe(true));
+    expect(harness.count("/api/reports")).toBe(1);
     expect(harness.calls.find(({ url }) => url.pathname === "/api/reports")?.url.searchParams.has("date")).toBe(false);
     expect(store.weekReport).toBeNull();
     expect(store.attentionCount).toBe(7);
@@ -165,13 +168,19 @@ describe("shell stores", () => {
       notSupplied: 0,
       passedWithGaps: 0,
     });
+
+    store.setCycleActive(false);
+    await harness.invalidateAll();
+    expect(harness.count("/api/attention")).toBe(2);
+    expect(harness.count("/api/reports")).toBe(1);
   });
 
   it("does not turn failed overview requests into a healthy empty queue", async () => {
     const store = useDashboardStore();
     harness.setResponder(() => jsonResponse({ code: "service_unavailable", error: "offline" }, 503));
     await store.loadDashboardData();
-    expect(harness.calls).toHaveLength(2);
+    expect(harness.calls).toHaveLength(1);
+    await store.reloadWeekReport();
     expect(store.weekReportFailed).toBe(true);
     expect(store.attentionCount).toBeUndefined();
     expect(store.attentionFailed).toBe(true);

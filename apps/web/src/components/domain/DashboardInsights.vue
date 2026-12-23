@@ -65,7 +65,7 @@ const verificationText = computed(() => {
     <UiFlash v-if="weekReportFailed" tone="danger"
       >{{ t("insights.failedToLoad")
       }}<template #actions
-        ><UiButton size="sm" @click="store.loadDashboardData()">{{ t("common.retry") }}</UiButton></template
+        ><UiButton size="sm" @click="store.reloadWeekReport()">{{ t("common.retry") }}</UiButton></template
       ></UiFlash
     >
     <UiSkeleton v-else-if="!weekReportLoaded" variant="text" :count="2" :label="t('insights.loading')" />

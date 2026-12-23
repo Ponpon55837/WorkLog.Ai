@@ -7,11 +7,11 @@ import { countKnowledgeEvents, countRevisedPages } from "../utils/dashboard-cycl
 import { queryKeys } from "./query-keys";
 
 export const useDashboardStore = defineStore("dashboard", () => {
-  const overviewEnabled = ref(false);
+  const attentionEnabled = ref(false);
   const cycleEnabled = ref(false);
   const overviewQuery = useQuery({
     key: queryKeys.dashboard.overview,
-    enabled: overviewEnabled,
+    enabled: cycleEnabled,
     query: async ({ signal }): Promise<WorkReport | null> => {
       const result = await useApi().client.getReport({ period: "week", evidencePageSize: 1 }, signal);
       return result.outcome === "report" ? result : null;
@@ -19,7 +19,7 @@ export const useDashboardStore = defineStore("dashboard", () => {
   });
   const attentionQuery = useQuery<AttentionResult>({
     key: queryKeys.attention.overview,
-    enabled: overviewEnabled,
+    enabled: attentionEnabled,
     query: ({ signal }) => useApi().client.getAttention({ page: 1, pageSize: 10 }, signal),
   });
   const weekRange = computed(() => {
@@ -91,8 +91,12 @@ export const useDashboardStore = defineStore("dashboard", () => {
     await Promise.allSettled([timelineQuery.refetch(true), pagesQuery.refetch(true)]);
   }
   async function loadDashboardData(): Promise<void> {
-    overviewEnabled.value = true;
-    await Promise.allSettled([overviewQuery.refetch(true), attentionQuery.refetch(true)]);
+    attentionEnabled.value = true;
+    await Promise.allSettled([attentionQuery.refetch(true)]);
+  }
+  /** Only from the overview page: the weekly report is read while that page shows it. */
+  async function reloadWeekReport(): Promise<void> {
+    await Promise.allSettled([overviewQuery.refetch(true)]);
   }
   return {
     weekReport,
@@ -112,5 +116,6 @@ export const useDashboardStore = defineStore("dashboard", () => {
     setCycleActive,
     reloadCycle,
     loadDashboardData,
+    reloadWeekReport,
   };
 });

@@ -372,6 +372,7 @@ onBeforeUnmount(() => {
   kindCountsStore.scope = null;
   setKnowledgeListActive(false);
   setConventionsActive(false);
+  knowledgeStore.setCandidatesActive(false);
   editorStore.knowledgeHistoryItem = null;
   knowledgeStore.closeKnowledgeHistory();
 });

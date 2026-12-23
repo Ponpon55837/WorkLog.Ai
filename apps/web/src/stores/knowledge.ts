@@ -364,6 +364,10 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     },
   );
 
+  function setCandidatesActive(active: boolean): void {
+    candidatesEnabled.value = active;
+  }
+
   function setKnowledgeListActive(active: boolean): void {
     listEnabled.value = active;
     if (active) appliedKnowledgeQuery.value = knowledgeQuery.value.trim();
@@ -503,6 +507,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     knowledgeSkippedRecords,
     knowledgeError,
     setKnowledgeListActive,
+    setCandidatesActive,
     setConventionsActive,
     loadKnowledge,
     retryKnowledge,

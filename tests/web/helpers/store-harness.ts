@@ -49,6 +49,10 @@ export function createStoreHarness(responder: StoreResponder = () => ({})) {
     count(path: string, method = "GET") {
       return calls.filter((call) => call.url.pathname === path && call.method === method).length;
     },
+    /** What the App does on a server notification or its refresh button. */
+    async invalidateAll() {
+      await app.runWithContext(() => useQueryCache().invalidateQueries());
+    },
     async cleanup() {
       // Stop queries still in flight so they cannot resolve into the next test's cache.
       app.runWithContext(() => useQueryCache().cancelQueries());

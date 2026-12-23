@@ -192,4 +192,20 @@ describe("useActiveRequestWatch", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(removeListener).toHaveBeenCalledOnce();
   });
+
+  it("schedules nothing after an unmount during a check", async () => {
+    const { app, requests, check } = mountWatcher();
+    let finish = (): void => undefined;
+    check.mockImplementation(() => new Promise<void>((done) => (finish = done)));
+    requests.value = [{ id: "r", status: "pending" }];
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(check).toHaveBeenCalledTimes(1);
+
+    app.unmount();
+    mountedApps.splice(mountedApps.indexOf(app), 1);
+    finish();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(check).toHaveBeenCalledTimes(1);
+  });
 });
