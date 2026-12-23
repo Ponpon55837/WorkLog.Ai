@@ -1,0 +1,361 @@
+{
+  "runs": 60,
+  "oldest": "2026-12-20T22:08:27Z",
+  "newest": "2026-12-23T05:37:20Z",
+  "conclusions": {
+    "queued": 1,
+    "in_progress": 1,
+    "cancelled": 11,
+    "failure": 32,
+    "success": 15
+  },
+  "e2eJobs": 209,
+  "e2eJobsWithoutLog": [
+    {
+      "job": 158178140635,
+      "run": 51211238089,
+      "attempt": 1,
+      "sha": "5904c531",
+      "conclusion": "cancelled"
+    },
+    {
+      "job": 158178140728,
+      "run": 51211238089,
+      "attempt": 1,
+      "sha": "5904c531",
+      "conclusion": "cancelled"
+    },
+    {
+      "job": 158178141002,
+      "run": 51211238089,
+      "attempt": 1,
+      "sha": "5904c531",
+      "conclusion": "cancelled"
+    }
+  ],
+  "e2eJobsFailedBeforeAnyTest": [
+    {
+      "job": 157922516598,
+      "run": 51137037851,
+      "attempt": 1,
+      "sha": "86f6cc3b"
+    },
+    {
+      "job": 158006742990,
+      "run": 51161219923,
+      "attempt": 1,
+      "sha": "10273ab3"
+    },
+    {
+      "job": 158030133974,
+      "run": 51167968392,
+      "attempt": 1,
+      "sha": "e9a26715"
+    }
+  ],
+  "tests": [
+    {
+      "test": "tests/e2e/knowledge-reading.spec.ts › Knowledge reading › shows staleness not checked on the row and above the page <theme> <width> @cross-browser",
+      "passedOnRetry": 14,
+      "failed": 0,
+      "byBrowser": {
+        "webkit": 5,
+        "firefox": 8,
+        "chromium": 1
+      },
+      "occurrences": [
+        {
+          "job": 156403691429,
+          "run": 50686503653,
+          "attempt": 1,
+          "sha": "87e4e2ea",
+          "outcome": "flaky",
+          "browser": "webkit",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 156403691557,
+          "run": 50686503653,
+          "attempt": 1,
+          "sha": "87e4e2ea",
+          "outcome": "flaky",
+          "browser": "firefox",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 156496326490,
+          "run": 50715726647,
+          "attempt": 1,
+          "sha": "a96398a6",
+          "outcome": "flaky",
+          "browser": "firefox",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 1280 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 157218967661,
+          "run": 50929796721,
+          "attempt": 1,
+          "sha": "bfda28ba",
+          "outcome": "flaky",
+          "browser": "firefox",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 157234484655,
+          "run": 50929796721,
+          "attempt": 2,
+          "sha": "bfda28ba",
+          "outcome": "flaky",
+          "browser": "firefox",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 157731608852,
+          "run": 51082654629,
+          "attempt": 1,
+          "sha": "52e92dd4",
+          "outcome": "flaky",
+          "browser": "webkit",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page dark 1280 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 157876059021,
+          "run": 51123770407,
+          "attempt": 1,
+          "sha": "53e8c0cb",
+          "outcome": "flaky",
+          "browser": "webkit",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 158061156286,
+          "run": 51176955259,
+          "attempt": 1,
+          "sha": "03ad2e7f",
+          "outcome": "flaky",
+          "browser": "webkit",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 158075187709,
+          "run": 51176955259,
+          "attempt": 2,
+          "sha": "03ad2e7f",
+          "outcome": "flaky",
+          "browser": "webkit",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 158141403884,
+          "run": 51200303811,
+          "attempt": 1,
+          "sha": "03ad2e7f",
+          "outcome": "flaky",
+          "browser": "firefox",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page dark 1280 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 158260106240,
+          "run": 51235847174,
+          "attempt": 1,
+          "sha": "7f9ea3eb",
+          "outcome": "flaky",
+          "browser": "firefox",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 158271825091,
+          "run": 51235847174,
+          "attempt": 2,
+          "sha": "7f9ea3eb",
+          "outcome": "flaky",
+          "browser": "firefox",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 158284711329,
+          "run": 51235847174,
+          "attempt": 3,
+          "sha": "7f9ea3eb",
+          "outcome": "flaky",
+          "browser": "firefox",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page light 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        },
+        {
+          "job": 158324978229,
+          "run": 51255474856,
+          "attempt": 1,
+          "sha": "a32ce904",
+          "outcome": "flaky",
+          "browser": "chromium",
+          "line": 214,
+          "title": "Knowledge reading › shows staleness not checked on the row and above the page dark 375 @cross-browser",
+          "error": "Error: route.fulfill: Route is already handled!"
+        }
+      ]
+    },
+    {
+      "test": "tests/e2e/knowledge-decision-review.spec.ts › Work knowledge entry › opens the decisions tab while something waits and keeps the URL bare",
+      "passedOnRetry": 2,
+      "failed": 0,
+      "byBrowser": {
+        "chromium": 2
+      },
+      "occurrences": [
+        {
+          "job": 157480085826,
+          "run": 51008951474,
+          "attempt": 1,
+          "sha": "00dcec29",
+          "outcome": "flaky",
+          "browser": "chromium",
+          "line": 238,
+          "title": "Work knowledge entry › opens the decisions tab while something waits and keeps the URL bare",
+          "error": "Error: expect(locator).toHaveAttribute(expected) failed"
+        },
+        {
+          "job": 158061156592,
+          "run": 51176955259,
+          "attempt": 1,
+          "sha": "03ad2e7f",
+          "outcome": "flaky",
+          "browser": "chromium",
+          "line": 238,
+          "title": "Work knowledge entry › opens the decisions tab while something waits and keeps the URL bare",
+          "error": "Error: expect(locator).toHaveAttribute(expected) failed"
+        }
+      ]
+    },
+    {
+      "test": "tests/e2e/dashboard-insights.spec.ts › weekly insights distinguish loading, failure and empty @cross-browser",
+      "passedOnRetry": 1,
+      "failed": 0,
+      "byBrowser": {
+        "firefox": 1
+      },
+      "occurrences": [
+        {
+          "job": 157876058913,
+          "run": 51123770407,
+          "attempt": 1,
+          "sha": "53e8c0cb",
+          "outcome": "flaky",
+          "browser": "firefox",
+          "line": 68,
+          "title": "weekly insights distinguish loading, failure and empty @cross-browser",
+          "error": "Test timeout of 30000ms exceeded."
+        }
+      ]
+    },
+    {
+      "test": "tests/e2e/keyboard-layers.spec.ts › @cross-browser Esc reaches the dialog after focus moved into the panel under it",
+      "passedOnRetry": 1,
+      "failed": 0,
+      "byBrowser": {
+        "webkit": 1
+      },
+      "occurrences": [
+        {
+          "job": 158317131727,
+          "run": 51253145139,
+          "attempt": 1,
+          "sha": "4be5f7ee",
+          "outcome": "flaky",
+          "browser": "webkit",
+          "line": 57,
+          "title": "@cross-browser Esc reaches the dialog after focus moved into the panel under it",
+          "error": "Error: expect(locator).toBeFocused() failed"
+        }
+      ]
+    },
+    {
+      "test": "tests/e2e/work-intelligence.spec.ts › Work Intelligence browser regression › batches at most 100 outstanding items and undoes the complete batch from another page",
+      "passedOnRetry": 0,
+      "failed": 1,
+      "byBrowser": {
+        "chromium": 1
+      },
+      "occurrences": [
+        {
+          "job": 156708422834,
+          "run": 50781399676,
+          "attempt": 1,
+          "sha": "06d42f6e",
+          "outcome": "failed",
+          "browser": "chromium",
+          "line": 569,
+          "title": "Work Intelligence browser regression › batches at most 100 outstanding items and undoes the complete batch from another page",
+          "error": "Error: locator.check: Clicking the checkbox did not change its state"
+        }
+      ]
+    },
+    {
+      "test": "tests/e2e/work-intelligence.spec.ts › Work Intelligence browser regression › clears outstanding batch selection when the page or project filter changes",
+      "passedOnRetry": 0,
+      "failed": 1,
+      "byBrowser": {
+        "chromium": 1
+      },
+      "occurrences": [
+        {
+          "job": 158061156592,
+          "run": 51176955259,
+          "attempt": 1,
+          "sha": "03ad2e7f",
+          "outcome": "failed",
+          "browser": "chromium",
+          "line": 718,
+          "title": "Work Intelligence browser regression › clears outstanding batch selection when the page or project filter changes",
+          "error": "Error: locator.check: Clicking the checkbox did not change its state"
+        }
+      ]
+    },
+    {
+      "test": "tests/e2e/work-intelligence.spec.ts › Work Intelligence browser regression › edits in-progress verification and preserves report/audit distinctions @cross-browser",
+      "passedOnRetry": 0,
+      "failed": 1,
+      "byBrowser": {
+        "webkit": 1
+      },
+      "occurrences": [
+        {
+          "job": 157218967372,
+          "run": 50929796721,
+          "attempt": 1,
+          "sha": "bfda28ba",
+          "outcome": "failed",
+          "browser": "webkit",
+          "line": 4587,
+          "title": "Work Intelligence browser regression › edits in-progress verification and preserves report/audit distinctions @cross-browser",
+          "error": "Error: expect(received).toBeGreaterThan(expected)"
+        }
+      ]
+    }
+  ]
+}
