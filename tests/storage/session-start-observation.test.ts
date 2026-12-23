@@ -139,13 +139,13 @@ describe("server-observed segment start", () => {
     const { store, finalize } = setup();
     const at = hoursAgo(2);
     const first = finalize(
-      { idempotencyKey: "observed-retry", summary: "Same summary." },
+      { idempotencyKey: "observed-retry", title: "Fictional retry", summary: "Same summary." },
       { observedStartedAt: { at, tool: "work_recall" } },
     );
     const eventCount = store.getSessionDetail(first.session.id)?.events.length;
 
     const retry = finalize(
-      { idempotencyKey: "observed-retry", summary: "Same summary." },
+      { idempotencyKey: "observed-retry", title: "Fictional retry", summary: "Same summary." },
       { observedStartedAt: { at: hoursAgo(1), tool: "x" } },
     );
 

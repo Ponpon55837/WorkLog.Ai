@@ -174,6 +174,33 @@ describe("what a completion does not do", () => {
     expect(after.git).toEqual([]);
   });
 
+  it("keeps the identity facts when a rewrite gives a completion time and stays in progress", () => {
+    const f = fixture();
+    const s = start(f, "a");
+    // A fingerprint that reads back, as a start leaves one.
+    f.db.prepare("UPDATE work_events SET details_json = ? WHERE id = ?").run(
+      JSON.stringify({
+        field: "baselineFingerprint",
+        capturedAt: at(1),
+        worktree: "d".repeat(64),
+        paths: [{ path: "src/a.ts", index: "e".repeat(40), worktree: "f".repeat(40) }],
+      }),
+      `${s.id}-print`,
+    );
+
+    const rewritten = f.store.finalizeSession({
+      projectRoot: s.owner.root,
+      idempotencyKey: s.key,
+      title: "Fictional start",
+      summary: "Fictional work goes on.",
+      completedAt: at(2),
+      verification: { status: "in_progress" },
+    });
+
+    expect(rewritten).toMatchObject({ outcome: "finalized", duplicate: false });
+    expect(stored(f.db, s.id)).toMatchObject({ status: "in_progress", local: 2 });
+  });
+
   it("keeps the value observed at an earlier completion when the record is opened and completed again", () => {
     const f = fixture();
     const s = start(f, "a");
@@ -246,6 +273,19 @@ describe("a restore and a corrected completion time", () => {
     f.store.setSessionVoid({ sessionId: id, voided: false });
 
     expect(stored(f.db, id).receipt).toBeGreaterThan(before);
+  });
+
+  it("leaves it on a voided record that finalize completes, and moves it when that record is restored", () => {
+    const f = fixture();
+    const s = start(f, "a");
+    f.store.setSessionVoid({ sessionId: s.id, voided: true, reason: "fictional" });
+    const voided = stored(f.db, s.id).receipt;
+
+    f.store.finalizeSession(completion(s));
+
+    expect(stored(f.db, s.id)).toMatchObject({ status: "passed", receipt: voided });
+    f.store.setSessionVoid({ sessionId: s.id, voided: false });
+    expect(stored(f.db, s.id).receipt).toBeGreaterThan(voided);
   });
 
   it("moves it for a completion time corrected to earlier, and not to later", () => {

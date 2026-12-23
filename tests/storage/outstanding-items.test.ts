@@ -447,12 +447,7 @@ describe("outstanding items", () => {
     const retry = finalize(store, root, actorKey, ["Ignored retry replacement"], [stillPending.id], undefined, {
       supersededOutstandingItemIds: [stillPending.id],
     });
-    expect(retry).toMatchObject({
-      outcome: "finalized",
-      duplicate: true,
-      resolvedOutstandingItemIds: [resolved.id],
-      supersededOutstandingItemIds: [superseded.id],
-    });
+    expect(retry).toMatchObject({ outcome: "idempotency_conflict" });
     expect(store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events).toEqual(afterFirst);
     expect(store.listOutstandingItems({ projectId, status: "pending", pageSize: 0 })).toMatchObject({
       outcome: "outstanding_items",

@@ -68,7 +68,7 @@ describe("finalize rejections through MCP", () => {
     },
   );
 
-  it("still answers a retry of an already saved key as a duplicate", async () => {
+  it("answers a saved key sent with other content as a conflict, not as a rejection of that content", async () => {
     const { store, root, client } = await connect();
     expect(
       store.finalizeSession(mcpFinalizeSessionInputSchema.parse(finalizeRequest(root, "parity-retry"))).outcome,
@@ -77,6 +77,6 @@ describe("finalize rejections through MCP", () => {
       client,
       finalizeRequest(root, "parity-retry", { supersededOutstandingItemIds: ["item-b"] }),
     );
-    expect(retry.body).toMatchObject({ outcome: "finalized", duplicate: true });
+    expect(retry.body).toMatchObject({ outcome: "idempotency_conflict" });
   });
 });

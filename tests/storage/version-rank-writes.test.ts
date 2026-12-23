@@ -354,6 +354,7 @@ describe("every public write ranks the rows it changes above what they replace",
     const job = (status: "in_progress" | "passed", nextSteps: string[], decisions: string[]) => () =>
       fixture.finalize(nextSteps, decisions, [], {
         idempotencyKey: "job",
+        title: "Job",
         summary: `Job ${status}.`,
         verification: { status },
       });
@@ -365,6 +366,23 @@ describe("every public write ranks the rows it changes above what they replace",
       job("passed", ["Turn the soil twice"], ["Water at dusk", "Plant in rows"]),
     );
     const jobId = job("passed", ["Turn the soil twice"], ["Water at dusk", "Plant in rows"])();
+    const sketch = (status: "in_progress" | "passed", label: string) => () =>
+      fixture.finalize([], [], [], {
+        idempotencyKey: "sketch",
+        title: "Sketch",
+        summary: `Sketch ${status}.`,
+        verification: { status },
+        diagrams: [
+          {
+            kind: "architecture" as const,
+            formatVersion: 1 as const,
+            title: label,
+            source: JSON.stringify({ version: 1, nodes: [{ id: "shed", label }], edges: [] }),
+          },
+        ],
+      });
+    sketch("in_progress", "Fictional shed")();
+    step(fixture, "replace diagrams", ["sessions", "session_diagrams"], sketch("passed", "Fictional barn"));
     step(fixture, "rewrite decisions", ["sessions"], () =>
       store.updateSessionWorkSummary({
         sessionId: jobId,
