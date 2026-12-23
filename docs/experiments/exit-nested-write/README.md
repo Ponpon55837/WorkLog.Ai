@@ -94,7 +94,37 @@ git grep -nE "SAVEPOINT|ROLLBACK TO" -- 'packages/*/src/*' 'apps/*/src/*'
 
 ## 既有測試與工作量
 
-四個套件套用前後的比對還在跑，下一個 commit 補上。
+套上候選後變紅的既有測試：**0 個**。兩份各自建置的程式（基準、只多了候選的 `sqlite-transaction.ts`），Node v24.24.0：
+
+| 套件                    | 沒套                                   | 套上 | 逐條狀態不同 |
+| ----------------------- | -------------------------------------- | ---- | ------------ |
+| `packages/storage`      | 4628 過、15 略過、1 個預期失敗（4644） | 相同 | 0            |
+| `apps/mcp`              | 687 過、2 略過（689）                  | 相同 | 0            |
+| `apps/server`           | 1207 過、15 略過（1222）               | 相同 | 0            |
+| `packages/desktop-core` | 3305 過、9 略過（3314）                | 相同 | 0            |
+
+```bash
+cd <套件>
+../../node_modules/.bin/vitest run --root ../.. --config <套件>/vitest.config.ts --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=<檔案>
+# desktop-core 另加 tests/desktop-core，和它的 test script 相同
+```
+
+比對的是 JSON 報告裡每個測試的狀態。`migration-interruption.test.ts` 有四個測試把隨機種子寫在名稱裡，比對時去掉種子；兩邊都通過。0 個變紅也表示：沒有既有測試記下舊的半套行為，也沒有測試看得到上面的漏洞。
+
+工作量：`test:work` 在 v24.24.0 上一定失敗，因為基準要 Node 26.15.1，而 v24 沒有 `StatementSync.stat`，量不到 VM steps。改用同一個量測、不對照基準：
+
+```bash
+node packages/storage/bench/read-paths.bench.mjs 5000 --work --emit=<檔案>
+node packages/storage/bench/read-paths.bench.mjs 5000 --work --verify-cold --emit=<檔案>
+```
+
+| 量測   | 案例 | 格數 | 不同 |
+| ------ | ---- | ---- | ---- |
+| 一般   | 104  | 743  | 0    |
+| `cold` | 104  | 744  | 0    |
+
+- 比的是語句數、列數、位元組、寫入列數、`appliesToUnits`、FTS 段數、連線數與結果雜湊。**VM steps 未查**，要在 Node 26.15.1 上補。
+- 這個量測看不到保存點的成本：`read-probe.ts` 的 `TRANSACTION_CONTROL` 讓 `exec` 的 SAVEPOINT、RELEASE 不計入。
 
 ## 前例
 
