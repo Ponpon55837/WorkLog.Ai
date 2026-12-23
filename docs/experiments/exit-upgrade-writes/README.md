@@ -14,6 +14,8 @@
 
 原因：規則只在寫入（還原 Knowledge）與匯入時執行，沒有任何 migration 對既有的列執行一次。這裡只回報，沒有改設計。已決定由主線的 migration 對既有的列執行一次匯入用的同一條規則（`supersededKnowledge`）。在那之前這一項保持紅；之後它會轉綠，`--baseline` 會說 `no longer red`，那時用 `--record` 重寫基準。
 
+更新：b3 的 migration 已對既有的列執行這條規則，這一項轉綠，已從 `baseline.json` 拿掉。同一支另有兩項紅（空資料庫匯入 1.7.36 檔案時 `knowledge_pages.covered_through_completed_at`、`outstanding_items.position` 各差一筆），在 b3 之前的基準上同樣出現，沒有記進基準。
+
 `run-chains.mjs` 是那個 migration 的驗收案例，現在就是綠的，之後也必須是綠的：
 
 - **分岔**：B1、B2 各自取代 A，兩筆都仍有效。A 也有效時，規則可以封存 A，不能動 B1、B2。

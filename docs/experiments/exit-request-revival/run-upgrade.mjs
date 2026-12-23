@@ -8,6 +8,8 @@ import { attempt, consolidation, indexesOf, openRow, TARGETS } from "../exit-ope
 import { randomOf } from "../exit-open-requests/sequences.mjs";
 import {
   beforeUpgrade,
+  unapply,
+  withoutOpenIndex,
   folder,
   insertRow,
   migrations,
@@ -92,6 +94,8 @@ function older(name) {
     return row;
   });
   const seed = (db) => {
+    // The rows are those of a database that has no unique index yet.
+    withoutOpenIndex(db, target.table);
     before.forEach((row) => insertRow(db, row, JSON.stringify(sessions[row.id]), target.table));
     if (!PROOFS[name]) return;
     ANSWERS.forEach((time, index) => insertCandidate(db, `candidate ${index}`, "answered", projects.p1.id, time));
@@ -299,7 +303,7 @@ function reviews() {
         (version) =>
           version > 65 && names(version).includes(table) && names(version).includes(PROOFS.agent_review.child),
       );
-      if (step !== undefined) machine.db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(step);
+      if (step !== undefined) unapply(machine.db, step);
       return step !== undefined;
     },
   };

@@ -8,7 +8,5 @@
   "prints": [],
   "readers": [],
   "roundtrip": [],
-  "transfer": [
-    "upgraded: a chain of superseded Knowledge has at most one active item"
-  ]
+  "transfer": []
 }
