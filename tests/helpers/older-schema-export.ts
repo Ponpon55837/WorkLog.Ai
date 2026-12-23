@@ -7,6 +7,9 @@ import { PROJECT_DATA_EXPORT_COLUMNS, PROJECT_DATA_TABLES } from "../../packages
  * name a column the schema does not have yet; the product exporter is not changed, since no release exports before its
  * own migrations. The lists are put back afterwards, and a file written this way has no such column, as a real older
  * file has none (an import then reads its default).
+ *
+ * The exporter also stops a page's position by columns that the older schema may lack. They stand empty while `read`
+ * runs: a page without a position leaves unchanged, as the older exporter left every page.
  */
 export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
   const lists = PROJECT_DATA_EXPORT_COLUMNS as unknown as Record<string, string[]>;
@@ -21,9 +24,17 @@ export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
       lists[table] = kept;
     }
   }
+  const pageColumns = new Set(
+    (db.prepare("PRAGMA table_info(knowledge_pages)").all() as Array<{ name: string }>).map(({ name }) => name),
+  );
+  const added = ["covered_through_completed_at", "covered_through_session_id", "review_basis_json"].filter(
+    (column) => !pageColumns.has(column),
+  );
+  for (const column of added) db.exec(`ALTER TABLE knowledge_pages ADD COLUMN ${column} TEXT`);
   try {
     return read();
   } finally {
+    for (const column of added) db.exec(`ALTER TABLE knowledge_pages DROP COLUMN ${column}`);
     for (const [table, columns] of original) lists[table] = columns;
   }
 }

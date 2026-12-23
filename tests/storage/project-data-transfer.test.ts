@@ -2909,7 +2909,8 @@ describe("knowledge page checked cursor across machines", () => {
       store,
       `UPDATE knowledge_pages SET checked_through_session_id = ?1,
          covered_through_completed_at = COALESCE((SELECT completed_at FROM sessions WHERE id = ?1), sourced_through),
-         covered_through_session_id = ?1
+         covered_through_session_id = ?1,
+         reviewed_through_revision = (SELECT data_revision FROM change_revisions)
        WHERE id = ?2`,
       sessionId,
       pageId,
