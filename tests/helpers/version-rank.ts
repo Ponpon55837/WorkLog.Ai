@@ -10,8 +10,8 @@ export const RANKED_TABLES = Object.keys(VERSION_TIME_FIELDS) as ProjectDataTabl
 export const ORDERED_ELSEWHERE: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // A decision's words and place follow its Session's version (project-data-decision-sets).
   session_decisions: ["position", "text", "origin", "retired_at"],
-  // The review cursor merges to the further Session of the two copies, whatever their versions say.
-  knowledge_pages: ["checked_through_session_id"],
+  // The check position and its label move by what the file vouches for (knowledge-page-import), not by version time.
+  knowledge_pages: ["checked_through_session_id", "covered_through_completed_at", "covered_through_session_id"],
 };
 
 export type RankedSnapshot = Map<ProjectDataTable, Map<string, ProjectDataRow>>;

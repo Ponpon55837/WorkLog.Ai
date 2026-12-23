@@ -66,6 +66,7 @@
       "NOT_FOUND_SLUG_LIMIT": "display-cap-with-count",
       "REVIEW_SECTION_CONTENT_BUDGET": "text",
       "REVIEW_TOKEN_FIELD_LIMIT": "text",
+      "REVIEW_TOKEN_ID_LIMIT": "text",
       "UNMAPPED_SESSION_CHAR_BUDGET": "text"
     },
     "packages/storage/src/knowledge-review-hint.ts": {

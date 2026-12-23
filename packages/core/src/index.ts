@@ -3049,6 +3049,22 @@ export interface KnowledgePageRecord {
   updateRequestedAt?: string;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Where the first read of a written page started, in the page-context read only. Sessions before it were not read;
+   * `unknown`: no record (a page first written before this was stored, or in the Web UI).
+   */
+  readFrom?: "start" | "unknown" | { completedAt: string; sessionId: string };
+}
+
+/** Sessions a read left out on purpose; a count appears only when there are any. */
+export interface KnowledgePageNotListed {
+  /** Passed by the review progress and left out: no file or link with a source, and every section has sources to judge by. */
+  confirmedUnrelated?: number;
+  /** The same, where a cited Session has no file list, so whether they relate is not established. */
+  partialEvidence?: number;
+  /** Older than the first read of a page never written shows: not read, and not new data after the first save. */
+  unreadHistory?: number;
+  notes: string[];
 }
 
 export interface KnowledgePageVersionRecord {
@@ -3110,10 +3126,10 @@ export interface MarkKnowledgePageCheckedInput {
 }
 
 export type MarkKnowledgePageCheckedResult =
-  | { outcome: "knowledge_page_checked"; page: KnowledgePageRecord }
+  | { outcome: "knowledge_page_checked"; page: KnowledgePageRecord; warnings?: string[] }
   | { outcome: "not_found"; slug: string; reason: string }
-  | { outcome: "invalid_cursor"; reason: string }
-  | { outcome: "invalid_review_token"; reason: string }
+  | { outcome: "invalid_cursor"; reason: string; fix?: string }
+  | { outcome: "invalid_review_token"; reason: string; fix?: string }
   | KnowledgePageSkippedResult;
 
 export interface UpdateKnowledgePageInput {
@@ -3158,6 +3174,7 @@ export interface KnowledgePageContext {
   splitSuggestion?: KnowledgePageSplitSuggestion;
   emptyPageHint?: string;
   warnings?: string[];
+  notListed?: KnowledgePageNotListed;
 }
 
 export interface KnowledgePageFocusedContext {
@@ -3205,6 +3222,7 @@ export interface KnowledgePageReviewContext {
   readFullWith: string;
   emptyPageHint?: string;
   warnings?: string[];
+  notListed?: KnowledgePageNotListed;
 }
 
 export type KnowledgePageReviewFallback = "full_rewrite" | "use_full_read";
@@ -3281,6 +3299,8 @@ export type SaveKnowledgePageResult =
       page: KnowledgePageRecord;
       redactions?: RedactionSummary;
       sectionChanges?: KnowledgePageSectionChanges;
+      /** Section update only, not on a replay: the read's token over the new content. */
+      reviewToken?: string;
       warnings?: string[];
       /** Source Sessions cut from sections that cited more than the limit, oldest first, by section heading. */
       droppedSourceSessionIds?: Array<{ heading: string; sessionIds: string[] }>;
@@ -4928,6 +4948,10 @@ export interface ProjectDataImportResult extends Omit<ProjectDataImportPreview, 
   changed: boolean;
   redactions?: RedactionSummary;
   backupFileName?: string;
+  /** This machine's records a page's new content shares no file or link with, passed without being listed. */
+  knowledgePagesConfirmedUnrelated?: number;
+  /** The same, where a cited source has no file list, so whether they relate is not established. */
+  knowledgePagesPartialEvidence?: number;
 }
 
 export type FolderPickResult =

@@ -22,7 +22,8 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
 });
 
-function schema66(): DatabaseSync {
+/** `before72`: without the columns of migration 72 either, for the comparison with a rewound database. */
+function schema66({ before72 = false } = {}): DatabaseSync {
   const db = new DatabaseSync(":memory:");
   databases.push(db);
   db.exec(DATABASE_SCHEMA);
@@ -38,6 +39,7 @@ function schema66(): DatabaseSync {
   INSERT INTO schema_migrations VALUES (70, 'project-git-checkout-root', 'fixture');
   -- Migration 71 generates the \`sessions\` guard again from the list of stamps 67 makes, which is not there yet.
   INSERT INTO schema_migrations VALUES (71, 'session-request-fingerprint', 'fixture')`);
+  if (before72) db.exec("INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture')");
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
@@ -45,8 +47,8 @@ function schema66(): DatabaseSync {
 }
 
 /** Schema 66 with rows, some of them written after the first so that the Sessions carry different `walk_seq`. */
-function world66(): DatabaseSync {
-  const db = schema66();
+function world66(options?: { before72: boolean }): DatabaseSync {
+  const db = schema66(options);
   seedSessionStampWorld(db);
   db.exec("UPDATE sessions SET title = 'Edited' WHERE id = 's2'");
   return db;
@@ -199,7 +201,7 @@ describe("migration 67 on a database with rows", () => {
 
 describe("undoing migration 67", () => {
   it("gives a schema equal to the real schema 66, and keeps the rows", () => {
-    const real = world66();
+    const real = world66({ before72: true });
     const undone = new DatabaseSync(":memory:");
     databases.push(undone);
     initializeWorkIntelligenceDatabase(undone, ":memory:");

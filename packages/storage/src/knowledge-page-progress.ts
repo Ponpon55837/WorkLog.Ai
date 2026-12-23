@@ -1,0 +1,446 @@
+/**
+ * What a Knowledge page's review progress is judged against (#659). The basis N of the page now is derived from its
+ * sections and the Sessions they cite; W is the basis stored when the progress last moved. A Session x can matter to a
+ * page under a basis B when `x ∉ B.cited ∧ (B.lack ∨ F(x) = unknown ∨ x ∈ B.linked ∨ F(x) ∩ B.files ≠ ∅)`, where
+ * F(x) is its changed files when that list is confirmed. A Session the progress already passed comes back when it can
+ * matter under N and could not under W.
+ *
+ * `w` is the data revision the page's writer knew: a cited Session received after it (`e > w`) changed without the
+ * writer, and a whole read names it. Writing a source into the page is knowing it, so one that leaves the page is left
+ * to relevance.
+ */
+import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { KnowledgePageSection } from "@work-intelligence/core";
+import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
+import { throughIndex } from "./database-schema.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
+import { compareSqlText } from "./sql-text-order.js";
+import { LIVE_LINK_SQL } from "./query/validity.js";
+import { parseChangedFiles, parseJson } from "./stored-json.js";
+
+/** A Session row without this is one a read can list. */
+export const NOT_IN_PROGRESS = "COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress'";
+
+/** A position in completion order; without an id it covers its whole instant. */
+export interface PagePoint {
+  completedAt: string;
+  id?: string;
+}
+
+/** `key <= point`. */
+export function atOrBefore(key: { completedAt: string; id: string }, point: PagePoint): boolean {
+  const byTime = compareSqlText(key.completedAt, point.completedAt);
+  return byTime < 0 || (byTime === 0 && (point.id === undefined || compareSqlText(key.id, point.id) <= 0));
+}
+
+/** Arrays are sorted and without repeats, so one basis has one text. */
+export interface ReviewBasis {
+  /** No sections, or a section none of whose sources has a confirmed, non-empty file list. */
+  lack: boolean;
+  cited: string[];
+  files: string[];
+  /** Sessions with a live link to a cited one, the cited ones excluded. */
+  linked: string[];
+  /** In W only: the revision the page was reviewed through when it was first written. */
+  h?: number;
+  /** In W only: the revision a whole read last checked this content to. Without it the reviewed revision stands in. */
+  w?: number;
+}
+
+/** How far the page's sources can show that a Session does not matter. */
+export type PageEvidence = "none" | "partial" | "full";
+
+export interface PageBasis {
+  basis: ReviewBasis;
+  evidence: PageEvidence;
+}
+
+export interface SessionFileColumns {
+  id: string;
+  changed_files_json: string;
+  changed_files_confirmed: number;
+}
+
+/** F(s): undefined is unknown, which differs from a confirmed empty list. */
+export function sessionFiles(row: Omit<SessionFileColumns, "id">): ReadonlySet<string> | undefined {
+  return isChangedFilesMetadataConfirmed(row.changed_files_json, row.changed_files_confirmed)
+    ? new Set(parseChangedFiles(row.changed_files_json))
+    : undefined;
+}
+
+/** The files a Session vouches for as a cited source: a voided one vouches for none, so its files are unknown. */
+export function citedSessionFiles(
+  row: Omit<SessionFileColumns, "id"> & { voided_at: string | null },
+): ReadonlySet<string> | undefined {
+  return row.voided_at === null ? sessionFiles(row) : undefined;
+}
+
+const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
+
+/** `filesOf` answers for a cited Session of the page's project; any other has no known files. O(cited files + links). */
+export function pageBasis(
+  sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[],
+  filesOf: (id: string) => ReadonlySet<string> | undefined,
+  linkedOf: (id: string) => Iterable<string>,
+): PageBasis {
+  const cited = sorted(sections.flatMap((section) => section.sourceSessionIds ?? []));
+  const citedSet = new Set(cited);
+  const lack =
+    sections.length === 0 ||
+    sections.some((section) => !(section.sourceSessionIds ?? []).some((id) => (filesOf(id)?.size ?? 0) > 0));
+  const files: string[] = [];
+  const linked: string[] = [];
+  let unknown = false;
+  for (const id of cited) {
+    const own = filesOf(id);
+    if (own) for (const file of own) files.push(file);
+    else unknown = true;
+    for (const other of linkedOf(id)) if (!citedSet.has(other)) linked.push(other);
+  }
+  return {
+    basis: { lack, cited, files: sorted(files), linked: sorted(linked) },
+    evidence: lack ? "none" : unknown ? "partial" : "full",
+  };
+}
+
+/**
+ * The Sessions of the same project linked to each of `ids`, both directions, through one seek per id and side. A
+ * Session of another project is never a candidate of a page, so a stored basis never holds its id.
+ */
+export function readLinkedSessions(db: DatabaseSync, ids: readonly string[]): Map<string, string[]> {
+  const linked = new Map<string, string[]>();
+  if (ids.length === 0) return linked;
+  const list = idListJson(ids);
+  for (const row of db
+    .prepare(
+      `SELECT c.value AS cited_id, l.related_session_id AS other_id
+       FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
+         ON l.session_id = c.value
+         CROSS JOIN ${throughIndex("idx_sessions_id_project", "mine")} ON mine.id = c.value
+         CROSS JOIN ${throughIndex("idx_sessions_id_project", "other")} ON other.id = l.related_session_id AND other.project_id = mine.project_id
+       WHERE ${LIVE_LINK_SQL("l")}
+       UNION ALL
+       SELECT c.value, l.session_id
+       FROM json_each(?) c CROSS JOIN ${throughIndex("idx_session_links_to_walk", "l")}
+         ON l.related_session_id = c.value
+         CROSS JOIN ${throughIndex("idx_sessions_id_project", "mine")} ON mine.id = c.value
+         CROSS JOIN ${throughIndex("idx_sessions_id_project", "other")} ON other.id = l.session_id AND other.project_id = mine.project_id
+       WHERE ${LIVE_LINK_SQL("l")}`,
+    )
+    .all(list, list) as Array<{ cited_id: string; other_id: string }>) {
+    const others = linked.get(row.cited_id);
+    if (others) others.push(row.other_id);
+    else linked.set(row.cited_id, [row.other_id]);
+  }
+  return linked;
+}
+
+function citedFileColumns(
+  db: DatabaseSync,
+  projectId: string,
+  ids: readonly string[],
+): Array<SessionFileColumns & { voided_at: string | null }> {
+  if (ids.length === 0) return [];
+  return db
+    .prepare(
+      `SELECT s.id, s.changed_files_json, s.changed_files_confirmed, s.voided_at
+       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?`,
+    )
+    .all(idListJson(ids), projectId) as unknown as Array<SessionFileColumns & { voided_at: string | null }>;
+}
+
+export function readPageBasis(
+  db: DatabaseSync,
+  projectId: string,
+  sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[],
+): PageBasis {
+  const cited = sorted(sections.flatMap((section) => section.sourceSessionIds ?? []));
+  const files = new Map(citedFileColumns(db, projectId, cited).map((row) => [row.id, citedSessionFiles(row)]));
+  const linked = readLinkedSessions(db, cited);
+  return pageBasis(
+    sections,
+    (id) => files.get(id),
+    (id) => linked.get(id) ?? [],
+  );
+}
+
+export function serializeBasis({ lack, cited, files, linked, h, w }: ReviewBasis): string {
+  return JSON.stringify({
+    lack,
+    cited,
+    files,
+    linked,
+    ...(h === undefined ? {} : { h }),
+    ...(w === undefined ? {} : { w }),
+  });
+}
+
+/**
+ * The basis to store after a token-backed write. `base` is the one Sessions were passed under: that of its read, `was`,
+ * when the write moves the progress, else the stored one. A Session that only the new sources make related returns. A
+ * source the write dropped and its writer knew joins the linked ones, judged; one that changed since (`changed`) stays
+ * among the cited ones, so it returns too if it still matters.
+ * `D = {x ∈ N₀.cited : x ∉ N′.cited ∧ x ∉ changed}`,
+ * `W′ = {lack, files: base, cited: (base.cited ∪ N₀.cited) − D, linked: base.linked ∪ D}`. O(cited + linked).
+ */
+export function movedBasis(
+  base: ReviewBasis,
+  was: ReviewBasis,
+  next: ReviewBasis,
+  changed: ReadonlySet<string>,
+  h: number | undefined,
+  w: number | undefined,
+): string {
+  const cites = new Set(next.cited);
+  const dropped = new Set(was.cited.filter((id) => !cites.has(id) && !changed.has(id)));
+  const cited = sorted([...base.cited, ...was.cited].filter((id) => !dropped.has(id)));
+  return serializeBasis({
+    lack: base.lack,
+    files: base.files,
+    cited,
+    linked: sorted([...base.linked, ...dropped]),
+    h,
+    w,
+  });
+}
+
+export function parseBasis(json: string | null): ReviewBasis | undefined {
+  const value = parseJson<Partial<ReviewBasis> | null>(json, null);
+  if (!value || !Array.isArray(value.cited) || !Array.isArray(value.files) || !Array.isArray(value.linked)) {
+    return undefined;
+  }
+  return {
+    lack: value.lack === true,
+    cited: value.cited,
+    files: value.files,
+    linked: value.linked,
+    ...(typeof value.h === "number" ? { h: value.h } : {}),
+    ...(typeof value.w === "number" ? { w: value.w } : {}),
+  };
+}
+
+/** What a token holds to show that nothing a move depends on changed since its read. */
+export function basisDigest(
+  now: ReviewBasis,
+  storedBasis: string | null,
+  reviewedRevision: number,
+  position: { completedAt: string; id?: string } | undefined,
+): string {
+  const { lack, cited, files, linked } = now;
+  // `w` says what later reads name; a move reads it only to keep a changed source it drops.
+  const stored = parseBasis(storedBasis);
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        { lack, cited, files, linked },
+        stored ? serializeBasis({ ...stored, w: undefined }) : null,
+        reviewedRevision,
+        position?.completedAt ?? null,
+        position?.id ?? null,
+      ]),
+    )
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/** The candidate test of one basis, its sets built once for many Sessions. */
+export function candidateUnder(basis: ReviewBasis): (id: string, files: ReadonlySet<string> | undefined) => boolean {
+  const cited = new Set(basis.cited);
+  const linked = new Set(basis.linked);
+  const paths = new Set(basis.files);
+  return (id, files) =>
+    !cited.has(id) && (basis.lack || !files || linked.has(id) || [...files].some((file) => paths.has(file)));
+}
+
+/**
+ * Whether some Session can be a candidate now that was none before:
+ * `W.cited ⊄ N.cited ∨ (¬W.lack ∧ (N.lack ∨ N.files ⊄ W.files ∨ N.linked ⊄ W.linked))`. With `W.lack` every Session
+ * that was not cited was a candidate already, so only a dropped citation can bring one back.
+ */
+export function mayReturn(now: ReviewBasis, before: ReviewBasis): boolean {
+  const within = (part: readonly string[], whole: readonly string[]) => {
+    const set = new Set(whole);
+    return part.every((value) => set.has(value));
+  };
+  return (
+    !within(before.cited, now.cited) ||
+    (!before.lack && (now.lack || !within(now.files, before.files) || !within(now.linked, before.linked)))
+  );
+}
+
+/** The `w` of a page: the revision its content's writer knew. */
+export const knownRevision = (reviewedRevision: number, stored: ReviewBasis | undefined): number =>
+  stored?.w ?? reviewedRevision;
+
+export interface ChangedCitation {
+  id: string;
+  completedAt: string;
+  /** A voided Session, or one in progress, is shown nowhere until it is readable. */
+  visible: boolean;
+}
+
+/** Those of `ids` in the project received after `known`, `e > known`: the cited sources that changed without the writer. */
+export function readChangedCitations(
+  db: DatabaseSync,
+  projectId: string,
+  ids: readonly string[],
+  known: number,
+): ChangedCitation[] {
+  if (ids.length === 0) return [];
+  const rows = db
+    .prepare(
+      `SELECT s.id, s.completed_at, s.voided_at IS NULL AND ${NOT_IN_PROGRESS} AS visible
+       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?
+       WHERE s.receipt_revision > ?`,
+    )
+    .all(idListJson(ids), projectId, known) as Array<{ id: string; completed_at: string; visible: number }>;
+  return rows.map((row) => ({ id: row.id, completedAt: row.completed_at, visible: row.visible === 1 }));
+}
+
+export const idsOf = (sessions: readonly { id: string }[]): string[] => sessions.map((session) => session.id);
+
+/**
+ * Before a Session row goes, takes its id and the paths only it gave out of every stored basis of the project: `files`
+ * becomes its part that the other sources in W still name. A smaller basis can only return more, never less.
+ */
+export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId: string): void {
+  const doomed = citedFileColumns(db, projectId, [sessionId])[0];
+  if (!doomed) return;
+  const doomedFiles = parseChangedFiles(doomed.changed_files_json);
+  const update = db.prepare("UPDATE knowledge_pages SET review_basis_json = ? WHERE id = ?");
+  for (const page of db
+    .prepare("SELECT id, review_basis_json FROM knowledge_pages WHERE project_id = ? AND review_basis_json IS NOT NULL")
+    .all(projectId) as Array<{ id: string; review_basis_json: string }>) {
+    const basis = parseBasis(page.review_basis_json);
+    if (!basis) continue;
+    const paths = new Set(basis.files);
+    const mentions = basis.cited.includes(sessionId) || basis.linked.includes(sessionId);
+    if (!mentions && !doomedFiles.some((file) => paths.has(file))) continue;
+    const others = basis.cited.filter((id) => id !== sessionId);
+    const kept = new Set(
+      citedFileColumns(db, projectId, others).flatMap((row) => parseChangedFiles(row.changed_files_json)),
+    );
+    update.run(
+      serializeBasis({
+        ...basis,
+        cited: others,
+        files: basis.files.filter((file) => kept.has(file)),
+        linked: basis.linked.filter((id) => id !== sessionId),
+      }),
+      page.id,
+    );
+  }
+}
+
+/** What the progress of a page asks of one Session. */
+export interface ProgressSession {
+  id: string;
+  completedAt: string;
+  /** Its receipt revision on this machine. */
+  revision: number;
+  visible: boolean;
+  /** F(s): undefined is unknown. */
+  files: ReadonlySet<string> | undefined;
+  /** The same as a cited source (`citedSessionFiles`). */
+  citedFiles: ReadonlySet<string> | undefined;
+}
+
+/**
+ * The Sessions already passed that can matter under the basis now and could not under the stored one:
+ * `visible ∧ key ≤ p ∧ e ≤ r ∧ (no h ∨ e > h) ∧ candidate(x, N) ∧ ¬candidate(x, W)`, in no order.
+ */
+export function returnedAmong(
+  sessions: Iterable<ProgressSession>,
+  now: ReviewBasis,
+  before: ReviewBasis,
+  position: PagePoint,
+  reviewedRevision: number,
+): ProgressSession[] {
+  const isCandidate = candidateUnder(now);
+  const wasCandidate = candidateUnder(before);
+  const returned: ProgressSession[] = [];
+  for (const session of sessions) {
+    const { id, revision, files } = session;
+    if (!session.visible || revision > reviewedRevision) continue;
+    if (before.h !== undefined && revision <= before.h) continue;
+    if (!atOrBefore(session, position)) continue;
+    if (isCandidate(id, files) && !wasCandidate(id, files)) returned.push(session);
+  }
+  return returned;
+}
+
+export interface ProgressSessionRow extends SessionFileColumns {
+  completed_at: string;
+  receipt_revision: number;
+  visible: number;
+  voided_at: string | null;
+}
+
+export const progressSession = (row: ProgressSessionRow): ProgressSession => ({
+  id: row.id,
+  completedAt: row.completed_at,
+  revision: row.receipt_revision,
+  visible: row.visible === 1,
+  files: sessionFiles(row),
+  citedFiles: citedSessionFiles(row),
+});
+
+/** The light columns of a project's Sessions, the readable ones only. One read of the project's completion index. */
+export function readReadableSessions(db: DatabaseSync, projectId: string): ProgressSession[] {
+  const rows = db
+    .prepare(
+      `SELECT id, completed_at, receipt_revision, changed_files_json, changed_files_confirmed, voided_at, 1 AS visible
+       FROM ${throughIndex("idx_sessions_project_voided_completed", "sessions")}
+       WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}`,
+    )
+    .all(projectId) as unknown as ProgressSessionRow[];
+  return rows.map(progressSession);
+}
+
+/**
+ * The arrivals a page has not reviewed that can matter to it (`candidateUnder` its basis now, as SQL): revision above
+ * the reviewed one, key at or before the position, not cited. `related` is undefined when every one of them can.
+ */
+export function arrivalFilter(
+  page: { projectId: string; reviewedRevision: number },
+  after: PagePoint,
+  readRevision: number,
+  basis: ReviewBasis,
+) {
+  const range = `s.project_id = ? AND s.receipt_revision > 0 AND s.receipt_revision > ? AND s.receipt_revision <= ?
+         AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}
+         AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?)
+         AND s.id NOT IN (SELECT value FROM json_each(?))`;
+  const citedJson = idListJson(basis.cited);
+  const rangeValues = [
+    page.projectId,
+    page.reviewedRevision,
+    readRevision,
+    after.completedAt,
+    after.completedAt,
+    after.id ?? null,
+    after.id ?? null,
+    citedJson,
+  ];
+  if (basis.lack) return { range, rangeValues, related: undefined, relatedValues: [] };
+  // Each link side is a seek on the (session_id, related_session_id) key per cited Session, and the cited Sessions are
+  // an id list read first: an `OR` of two `IN` lists left the choice between the two link indexes, or a scan of the
+  // links, to the planner statistics (docs/architecture.md, "資料庫沒有規劃器統計").
+  const related = `(
+           EXISTS (
+             SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
+             WHERE l.session_id = s.id AND l.related_session_id = c.value AND ${LIVE_LINK_SQL("l")}
+           )
+           OR EXISTS (
+             SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
+             WHERE l.session_id = c.value AND l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")}
+           )
+           OR NOT (${changedFilesConfirmedSql("s.changed_files_json", "s.changed_files_confirmed")})
+           OR EXISTS (
+             SELECT 1 FROM json_each(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END) f
+             WHERE f.value IN (SELECT value FROM json_each(?))
+           )
+         )`;
+  return { range, rangeValues, related, relatedValues: [citedJson, citedJson, JSON.stringify(basis.files)] };
+}

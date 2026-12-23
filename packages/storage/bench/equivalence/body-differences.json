@@ -301,6 +301,36 @@
     }
   },
   "getKnowledgePageContext": {
+    "[].page.readFrom": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's page says where its first read started (`knowledge_page_versions.read_from_*`); a page written before schema 72 has no record of it and answers `unknown`. The base build has no such field.",
+      "digests": {
+        "W": "bce92bd8a56a80bc44edb2053e610ba0ff0846180dc4d7bbe314c273c9708d7c",
+        "S": "bce92bd8a56a80bc44edb2053e610ba0ff0846180dc4d7bbe314c273c9708d7c",
+        "M": "bce92bd8a56a80bc44edb2053e610ba0ff0846180dc4d7bbe314c273c9708d7c"
+      }
+    },
+    "[].reviewToken.payload.bd": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's token carries a digest of what the page's progress was judged against (cited Sessions, their files and links, the stored basis, position and revision), so a write after somebody else changed one of them moves nothing; a `kpr1.` token has no such field.",
+      "digests": {
+        "W": "a1671d71df0c7216089f504cd9a200cd62cbcc10062e0857444f2a850729eb6b",
+        "S": "59520d33e8034e8613620bf78c869e95b109760a173692f0a3b44dadff0f166e",
+        "M": "b943207964714b67ff958882f23ed2ee5133a5b65f654a748b4d3055320a8ce4"
+      }
+    },
+    "[].reviewToken.payload.qd": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's token carries a digest of the page question as the read showed it (masked); a `kpr1.` token has no such field.",
+      "digests": {
+        "W": "a2f8c9e6fe1035902b1f46382b97290e4e1fb845e0feb1d094d5b501a344d1b3",
+        "S": "a2f8c9e6fe1035902b1f46382b97290e4e1fb845e0feb1d094d5b501a344d1b3",
+        "M": "a2f8c9e6fe1035902b1f46382b97290e4e1fb845e0feb1d094d5b501a344d1b3"
+      }
+    },
     "[].reviewToken.payload.rv": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
@@ -321,18 +351,58 @@
         "M": "c45fd3a59d363cec8f656f8b2b86a19cf68ad5034682f75aad0f45a0be483af2"
       }
     },
+    "[].reviewToken.payload.vi": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's token names the stored version it was read from, so a save or a mark against other content of the same version number is refused; a `kpr1.` token has no such field.",
+      "digests": {
+        "W": "cd3426280222609b21a0d2943f5ea8f825ac23b72b83e1b9fa1dfca11a33689d",
+        "S": "78deaa93ec49670d5152c6f10b4bade419a76b43d4693f9cf4a2a42948afc179",
+        "M": "1d01c9e28941bf9818d355743c9607ec6b71e1196a40b5255ded0ac2261b3a05"
+      }
+    },
     "[].reviewToken.version": {
       "tiers": ["W", "S", "M"],
       "issue": "#697",
-      "why": "The review token is `kpr2.` here and `kpr1.` in the base build: this build's token carries the instant the read started, which bounds the baseline of the sections a save writes (0678ecda, #697).",
+      "why": "The review token is `kpr3.` here and `kpr1.` in the base build: `kpr2.` added the instant the read started, which bounds the baseline of the sections a save writes (0678ecda, #697), and `kpr3.` what the read was made against (#659).",
       "digests": {
-        "W": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31",
-        "S": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31",
-        "M": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31"
+        "W": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0",
+        "S": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0",
+        "M": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0"
       }
     }
   },
   "getKnowledgePageContext (review only)": {
+    "[].reviewToken.payload.bd": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's token carries a digest of what the page's progress was judged against (cited Sessions, their files and links, the stored basis, position and revision), so a write after somebody else changed one of them moves nothing; a `kpr1.` token has no such field.",
+      "digests": {
+        "W": "a1671d71df0c7216089f504cd9a200cd62cbcc10062e0857444f2a850729eb6b",
+        "S": "59520d33e8034e8613620bf78c869e95b109760a173692f0a3b44dadff0f166e",
+        "M": "b943207964714b67ff958882f23ed2ee5133a5b65f654a748b4d3055320a8ce4"
+      }
+    },
+    "[].reviewToken.payload.g": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This read gave new Sessions it could not count as delivered, so this build's token also carries the last of them: a mark may go up to it and no further. A `kpr1.` token has no such field.",
+      "digests": {
+        "W": "bfeb5b0f4ff3114b7a7a3e39eb07558761f7186a93120b922ef199afa0783467",
+        "S": "6649345361fa4466779c20089b0719ee297f14c8513944f6a01dad12aa6165aa",
+        "M": "b832355b62e72f3d92733c9a794404455f88d52f19f376d8f3d4d6120e22b455"
+      }
+    },
+    "[].reviewToken.payload.qd": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's token carries a digest of the page question as the read showed it (masked); a `kpr1.` token has no such field.",
+      "digests": {
+        "W": "a2f8c9e6fe1035902b1f46382b97290e4e1fb845e0feb1d094d5b501a344d1b3",
+        "S": "a2f8c9e6fe1035902b1f46382b97290e4e1fb845e0feb1d094d5b501a344d1b3",
+        "M": "a2f8c9e6fe1035902b1f46382b97290e4e1fb845e0feb1d094d5b501a344d1b3"
+      }
+    },
     "[].reviewToken.payload.rv": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
@@ -353,14 +423,24 @@
         "M": "c45fd3a59d363cec8f656f8b2b86a19cf68ad5034682f75aad0f45a0be483af2"
       }
     },
+    "[].reviewToken.payload.vi": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's token names the stored version it was read from, so a save or a mark against other content of the same version number is refused; a `kpr1.` token has no such field.",
+      "digests": {
+        "W": "cd3426280222609b21a0d2943f5ea8f825ac23b72b83e1b9fa1dfca11a33689d",
+        "S": "78deaa93ec49670d5152c6f10b4bade419a76b43d4693f9cf4a2a42948afc179",
+        "M": "1d01c9e28941bf9818d355743c9607ec6b71e1196a40b5255ded0ac2261b3a05"
+      }
+    },
     "[].reviewToken.version": {
       "tiers": ["W", "S", "M"],
       "issue": "#697",
-      "why": "The review token is `kpr2.` here and `kpr1.` in the base build: this build's token carries the instant the read started, which bounds the baseline of the sections a save writes (0678ecda, #697).",
+      "why": "The review token is `kpr3.` here and `kpr1.` in the base build: `kpr2.` added the instant the read started, which bounds the baseline of the sections a save writes (0678ecda, #697), and `kpr3.` what the read was made against (#659).",
       "digests": {
-        "W": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31",
-        "S": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31",
-        "M": "2695d09cd1b0af80424bb2d0dfef383e96898536ed3db90afb9bb6b19c61dc31"
+        "W": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0",
+        "S": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0",
+        "M": "74c598a35939c83a31ab2dfd4040a87a8e1643eec96143537db9b128780d4de0"
       }
     }
   },

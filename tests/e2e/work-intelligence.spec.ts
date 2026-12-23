@@ -11,6 +11,7 @@ import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-s
 import { filterMenu } from "./helpers/filter-menu.js";
 import { dayNameIn, dayNamePattern, LANGUAGE_NAMES, textIn, tt, ttPattern } from "./helpers/i18n.js";
 import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const projectRoot = process.cwd();
 // Report calendar dates follow the host time zone, like the server computing them.
@@ -1608,6 +1609,7 @@ test.describe("Work Intelligence browser regression", () => {
         projectRoot,
         slug: "c2-checkpoint",
         throughSessionId: newSessionId,
+        reviewToken: currentReviewToken(store, projectRoot, "c2-checkpoint"),
       }),
     );
     expect(checked).toMatchObject({ outcome: "knowledge_page_checked", page: { version: 1, status: "fresh" } });

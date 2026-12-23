@@ -49,6 +49,7 @@ import {
   runReadTransaction,
   type ProjectDataTransferErrorCode,
 } from "./project-data-export.js";
+import { PageImport, type PageTransfer } from "./knowledge-page-import.js";
 import { writeProjectDataExport } from "./project-data-export-stream.js";
 import {
   applyDecisionSets,
@@ -70,7 +71,6 @@ import {
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS } from "./server-facts.js";
-import { compareSqlText } from "./sql-text-order.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
@@ -218,8 +218,8 @@ const PATH_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = { raw
 /** An older file has no state_changed_at, so the planner derives it from the file's own void events. */
 const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   void_audit: ["occurred_at", "action"],
-  knowledge_pages: ["update_requested_at"],
-  // A page merge compares its cursor's Session by completion time.
+  // The last two are read by `normalizePagePositions`.
+  knowledge_pages: ["update_requested_at", "sourced_through", "covered_through_completed_at"],
   sessions: ["completed_at"],
   knowledge_page_versions: ["created_at"],
   session_decisions: ["retired_at"],
@@ -241,18 +241,13 @@ const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」�
  * Agent decision's sequence were backfilled per machine from its local row order (or are 0 from a format-1 file).
  */
 const REASSIGNED_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  knowledge_page_versions: ["version"],
+  // The reading start belongs to the machine that made the version; the same version keeps the local one.
+  knowledge_page_versions: ["version", "read_from_completed_at", "read_from_session_id"],
   knowledge_audit: ["sequence"],
   agent_review_request_items: ["decision_sequence"],
 };
 /** A page's body travels with its history; every other page column is maintenance state or the row's identity. */
-const PAGE_BODY_COLUMNS: readonly string[] = [
-  "sections_json",
-  "sourced_through",
-  "last_author",
-  "covered_through_completed_at",
-  "covered_through_session_id",
-];
+const PAGE_BODY_COLUMNS: readonly string[] = ["sections_json", "sourced_through", "last_author"];
 const PAGE_IDENTITY_COLUMNS: readonly string[] = ["project_id", "slug", "created_at"];
 const PAGE_NON_BODY_COLUMNS: readonly string[] = projectDataExportTableColumns.knowledge_pages.filter(
   (column) => !PAGE_BODY_COLUMNS.includes(column),
@@ -495,6 +490,7 @@ interface TransferPlan {
   knowledgeSessionCleared: number;
   /** The file's spelling of each time the plan respelled, by table and row id, to carry the hashes over it. */
   respelledTimes: RespelledTimes;
+  pages: PagePlan;
   digest: string;
 }
 
@@ -1786,34 +1782,16 @@ function belongsToAnotherOwner(table: ProjectDataTable, current: ProjectDataRow,
   );
 }
 
-function sessionCompletedAt(
-  db: DatabaseSync,
-  sessionId: string,
-  importedSessionCompletedAt: ReadonlyMap<string, string>,
-): string | undefined {
-  const fromFile = importedSessionCompletedAt.get(sessionId);
-  if (fromFile !== undefined) return fromFile;
-  const stored = cachedStatement(db, "SELECT completed_at FROM sessions WHERE id = ?").get(sessionId) as
-    { completed_at: string } | undefined;
-  return stored?.completed_at;
-}
-
-function importedCursorIsAhead(
-  db: DatabaseSync,
-  current: ProjectDataRow,
-  row: ProjectDataRow,
-  importedSessionCompletedAt: ReadonlyMap<string, string>,
-): boolean {
-  const importedId = typeof row.checked_through_session_id === "string" ? row.checked_through_session_id : undefined;
-  if (importedId === undefined) return false;
-  const localId =
-    typeof current.checked_through_session_id === "string" ? current.checked_through_session_id : undefined;
-  if (localId === undefined) return true;
-  const importedAt = sessionCompletedAt(db, importedId, importedSessionCompletedAt);
-  const localAt = sessionCompletedAt(db, localId, importedSessionCompletedAt);
-  // A cursor whose Session cannot be dated is never trusted to move the local one.
-  if (importedAt === undefined || localAt === undefined) return false;
-  return (compareSqlText(importedAt, localAt) || compareSqlText(importedId, localId)) > 0;
+/**
+ * A written page's position as this version stores it: a file written before positions were stored leaves it empty, and
+ * means the page's save time (migration 72 does the same to stored rows). No input row is changed.
+ */
+function normalizePagePositions(rows: readonly ProjectDataRow[]): ProjectDataRow[] {
+  return rows.map((row) =>
+    Number(row.version) > 0 && (row.covered_through_completed_at ?? null) === null
+      ? { ...row, covered_through_completed_at: row.sourced_through ?? "", covered_through_session_id: null }
+      : row,
+  );
 }
 
 interface PageVersionEntry {
@@ -1956,8 +1934,9 @@ function mergedUpdateRequest(
 const PAGE_UNPROVABLE_ORDER_REASON = "無法判斷兩台電腦的版本先後，保留本機正文。";
 
 /**
- * The body (sections, sources, version number) follows the newest history version, the pending update request and
- * the checked cursor merge on their own, so a later request never makes an older body win.
+ * The body (sections, sources, version number) follows the newest history version and the pending update request merges
+ * on its own, so a later request never makes an older body win. The review progress never takes the further of two
+ * positions: what it does is decided by `PageImport` and written after the planned rows.
  */
 function planKnowledgePage(
   db: DatabaseSync,
@@ -1965,14 +1944,15 @@ function planKnowledgePage(
   row: ProjectDataRow,
   strategy: ProjectDataImportStrategy,
   addPlan: AddPlan,
-  importedSessionCompletedAt: ReadonlyMap<string, string>,
   importedVersions: readonly ProjectDataRow[],
+  pages: PagePlan,
 ): boolean {
   const imported = hydrateRow(row);
   const sameIdentity = PAGE_IDENTITY_COLUMNS.every(
     (column) => (projectDataColumnValue("knowledge_pages", current, column) ?? null) === (imported[column] ?? null),
   );
   if (!sameIdentity) return false;
+  const identical = equalRows("knowledge_pages", current, row);
   const sameBody = equalRows("knowledge_pages", current, row, PAGE_NON_BODY_COLUMNS);
   let importedBody = false;
   let newest: OrderedPageVersion | undefined;
@@ -1985,7 +1965,7 @@ function planKnowledgePage(
         return true;
       }
       importedBody = newest.row !== undefined;
-    } else if (!importedBodyIsSettledHistory(history, imported, importedVersions)) {
+    } else if (Number(imported.version) !== 0 && !importedBodyIsSettledHistory(history, imported, importedVersions)) {
       const localRank = versionRank("knowledge_pages", current);
       const importedRank = versionRank("knowledge_pages", row);
       if (localRank === undefined || importedRank === undefined || localRank === importedRank) {
@@ -1995,11 +1975,30 @@ function planKnowledgePage(
       importedBody = importedRank > localRank;
     }
   }
+  // A page never written has no body, however late its update was asked for.
+  if (Number(imported.version) === 0) importedBody = false;
+  // The same text under another current version is the content of whichever version ends up current.
+  let adopted = importedBody;
+  let sameVersion = false;
+  if (sameBody) {
+    const local = db
+      .prepare("SELECT id FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
+      .get(String(current.id), Number(current.version)) as { id: string } | undefined;
+    const theirs = importedVersions.find((version) => Number(version.version) === Number(imported.version));
+    sameVersion = local !== undefined && theirs !== undefined && local.id === String(theirs.id);
+    if (!sameVersion && theirs !== undefined) {
+      const history = pageHistoryOf(db, String(current.id), importedVersions);
+      adopted = history.added.length > 0 && newestPageVersion(history)?.row !== undefined;
+    }
+  }
   if (importedBody && strategy !== "newer-wins") {
     addPlan("knowledge_pages", row, "conflict", NEWER_CONTENT_REASON, "newer_content");
     return true;
   }
   const merged: ProjectDataRow = { ...row };
+  const same =
+    sameVersion && strategy === "newer-wins" ? pages.imports.sameContent(String(current.id), imported) : undefined;
+  const moved = same?.position;
   const importedRowIsNewer = laterTimestamp(current.updated_at, imported.updated_at);
   for (const column of projectDataExportTableColumns.knowledge_pages) {
     if (column === "id" || column === "project_id") continue;
@@ -2017,15 +2016,24 @@ function planKnowledgePage(
     } else if (column === "update_requested_at") {
       merged[column] = mergedUpdateRequest(current, imported, newest);
     } else if (column === "checked_through_session_id") {
-      const importedCursor =
-        importedBody || (sameBody && importedCursorIsAhead(db, current, row, importedSessionCompletedAt));
-      merged[column] = importedCursor ? (imported[column] ?? null) : local;
+      // The label names a Session somebody listed: the file's, when it names the position. A position moved to a Session
+      // that was only confirmed unrelated has none.
+      const at = moved
+        ? (moved.id ?? null)
+        : (projectDataColumnValue("knowledge_pages", current, "covered_through_session_id") ?? null);
+      merged[column] = same && (imported[column] ?? null) === at ? at : moved ? null : local;
+    } else if (column === "covered_through_completed_at") {
+      merged[column] = moved ? moved.completedAt : local;
+    } else if (column === "covered_through_session_id") {
+      merged[column] = moved ? (moved.id ?? null) : local;
     } else {
       merged[column] = importedBody ? (imported[column] ?? null) : local;
     }
   }
-  if (equalRows("knowledge_pages", current, merged)) {
-    addPlan("knowledge_pages", row, "keep");
+  const takes = adopted && strategy === "newer-wins";
+  if (!takes && !same?.writes && equalRows("knowledge_pages", current, merged)) {
+    if (same) pages.transfers.push(same.transfer);
+    addPlan("knowledge_pages", row, identical ? "skip" : "keep");
     return true;
   }
   if (strategy !== "newer-wins") {
@@ -2042,8 +2050,16 @@ function planKnowledgePage(
     );
     return true;
   }
+  if (same) pages.transfers.push(same.transfer);
+  if (takes) pages.transfers.push(pages.imports.adopted(imported));
   addPlan("knowledge_pages", merged, "update");
   return true;
+}
+
+/** The review progress the tail settles, gathered while the pages are planned. */
+interface PagePlan {
+  imports: PageImport;
+  transfers: PageTransfer[];
 }
 
 interface EvidenceVoidEvent {
@@ -2214,29 +2230,20 @@ function planExistingRow(
   row: ProjectDataRow,
   strategy: ProjectDataImportStrategy,
   addPlan: AddPlan,
-  importedSessionCompletedAt: ReadonlyMap<string, string>,
   onConventionWithdrawn: (id: string, projectId: string) => void,
   openRequests: OpenRequests,
   releasedIds: ReadonlySet<string> = NO_IDS,
   followsSession = false,
   importedPageVersions: ReadonlyMap<string, readonly ProjectDataRow[]> = new Map(),
+  pages?: PagePlan,
 ): void {
+  // Before the identical-row skip: a page both machines store alike can still have progress to take from the file.
+  if (table === "knowledge_pages") {
+    const versions = importedPageVersions.get(String(row.id)) ?? [];
+    if (planKnowledgePage(db, current, row, strategy, addPlan, versions, pages!)) return;
+  }
   if (equalRows(table, current, row)) {
     addPlan(table, row, "skip");
-    return;
-  }
-  if (
-    table === "knowledge_pages" &&
-    planKnowledgePage(
-      db,
-      current,
-      row,
-      strategy,
-      addPlan,
-      importedSessionCompletedAt,
-      importedPageVersions.get(String(row.id)) ?? [],
-    )
-  ) {
     return;
   }
   const full = hydrateRow(row);
@@ -2448,6 +2455,7 @@ function makePlan(
     selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
   );
   normalizeLegacyCleanupRows(selectedBundle.tables);
+  selectedBundle.tables.knowledge_pages = normalizePagePositions(selectedBundle.tables.knowledge_pages);
   // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
   // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
   const citationsEmptied = new Map(
@@ -2785,9 +2793,6 @@ function makePlan(
     ]),
   );
 
-  const importedSessionCompletedAt = new Map(
-    selectedBundle.tables.sessions.map((session) => [String(session.id), String(session.completed_at)] as const),
-  );
   const conventionCounts = new Map(
     (
       db
@@ -2853,6 +2858,11 @@ function makePlan(
     return session !== undefined && !isInProgressRow(hydrateRow(session));
   };
 
+  // The rows of the two tables a page is judged by are all planned before the pages (`TABLE_ORDER`).
+  const pages: PagePlan = {
+    imports: new PageImport(db, rows.sessions, rows.session_links, input.bundle.schemaVersion),
+    transfers: [],
+  };
   for (const table of TABLE_ORDER) {
     if (table === "projects") {
       continue;
@@ -2934,7 +2944,6 @@ function makePlan(
             if (rowTable === "session_decisions" && disposition === "update") keepLocalVerdict(db, current, plannedRow);
             addPlan(rowTable, plannedRow, moved && disposition === "skip" ? "update" : disposition, reason, category);
           },
-          importedSessionCompletedAt,
           (itemId, projectId) => {
             conventionsWithdrawn.push(itemId);
             const taken = conventionCounts.get(projectId) ?? 0;
@@ -2944,6 +2953,7 @@ function makePlan(
           decisionSets.releasedLocalIds,
           (table === "session_decisions" && decisionSets.followUpdateIds.has(id)) || linkTie === "update",
           importedPageVersions,
+          pages,
         );
         continue;
       }
@@ -2992,6 +3002,7 @@ function makePlan(
         addPlan(table, row, "skip");
         continue;
       }
+      if (table === "knowledge_pages") pages.transfers.push(pages.imports.adopted(row));
       addPlan(table, row, "add");
     }
   }
@@ -3098,6 +3109,7 @@ function makePlan(
       takesCitation(citationsEmptied.get(String(row.id)), disposition, existingRowsById.knowledge.get(String(row.id))),
     ).length,
     respelledTimes: validated.respelledTimes,
+    pages,
   };
 }
 
@@ -3252,7 +3264,10 @@ function updatableColumns(table: ProjectDataTable): string[] {
 const CHECKOUT_KEPT_ASSIGNMENT = "checkout = CASE WHEN commit_sha IS ? AND git_branch IS ? THEN checkout ELSE NULL END";
 
 /** An updated Session moves its receipt revision by the one rule; the new values are what the file says. */
-const IMPORTED_REVISION_ASSIGNMENT = receiptRevisionAssignment("? IS NULL AND ?", "?");
+const IMPORTED_REVISION_ASSIGNMENT = receiptRevisionAssignment("? IS NULL AND ?", "?", {
+  json: "?",
+  confirmed: "?",
+});
 
 /** Whether the stored verification of a Session row says it is still in progress; unreadable JSON does not. */
 function isInProgressRow(row: ProjectDataRow): boolean {
@@ -3289,6 +3304,8 @@ function updateRow(table: ProjectDataTable, row: ProjectDataRow, statement: Inse
           projectDataColumnValue(table, full, "voided_at") ?? null,
           isInProgressRow(full) ? 0 : 1,
           projectDataColumnValue(table, full, "completed_at") ?? null,
+          projectDataColumnValue(table, full, "changed_files_json") ?? null,
+          projectDataColumnValue(table, full, "changed_files_confirmed") ?? null,
         ]
       : [];
   statement.run(
@@ -3319,14 +3336,6 @@ function syncPageVersionCounters(db: DatabaseSync, pageIds: readonly string[]): 
                                           WHERE v.page_id = knowledge_pages.id), 0))
      WHERE id IN (SELECT value FROM json_each(?))`,
   ).run(JSON.stringify(pageIds));
-}
-
-/** A page that arrives with the file has no local review history, so everything already here counts as seen. */
-function markAddedPagesReviewed(db: DatabaseSync, pageIds: readonly string[]): void {
-  if (pageIds.length === 0) return;
-  db.prepare(
-    "UPDATE knowledge_pages SET reviewed_through_revision = ? WHERE id IN (SELECT value FROM json_each(?))",
-  ).run(dataRevision(db), JSON.stringify(pageIds));
 }
 
 /**
@@ -3458,10 +3467,8 @@ export class ProjectDataTransferService {
         written("report_summaries").map((entry) => String(entry.row.id)),
       );
       revertConfirmations(this.db, plan.reversedConfirmations, nowIso());
-      markAddedPagesReviewed(
-        this.db,
-        plan.rows.knowledge_pages.filter((entry) => entry.disposition === "add").map((entry) => String(entry.row.id)),
-      );
+      // After every planned row is in place and before nothing else moves a receipt revision.
+      const transferred = plan.pages.imports.settle(plan.pages.transfers);
       // The bundle's hashes over the times it spelled another way stay current, as migration 57 keeps a file's (MF-B),
       // for the holder rows of a project the import creates from one project of the file (#659 M-m1).
       const created = projectsCreatedFromOne(plan);
@@ -3501,6 +3508,12 @@ export class ProjectDataTransferService {
         );
       return {
         ...preview,
+        ...(transferred.knowledgePagesConfirmedUnrelated > 0
+          ? { knowledgePagesConfirmedUnrelated: transferred.knowledgePagesConfirmedUnrelated }
+          : {}),
+        ...(transferred.knowledgePagesPartialEvidence > 0
+          ? { knowledgePagesPartialEvidence: transferred.knowledgePagesPartialEvidence }
+          : {}),
         outcome: "project_data_imported",
         importedAt,
         changed,

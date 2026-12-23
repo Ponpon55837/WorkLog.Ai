@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContextSession, KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -556,6 +557,7 @@ describe("Knowledge pages", () => {
       projectRoot,
       slug: "pitfalls",
       throughSessionId: afterSave,
+      reviewToken: currentReviewToken(store, projectRoot, "pitfalls"),
     });
     expect(checked).toMatchObject({
       outcome: "knowledge_page_checked",
@@ -573,7 +575,14 @@ describe("Knowledge pages", () => {
       outcome: "knowledge_page_version_list",
       versions: [{ version: 1 }],
     });
-    expect(store.markKnowledgePageChecked({ projectRoot, slug: "pitfalls", throughSessionId: cited })).toMatchObject({
+    expect(
+      store.markKnowledgePageChecked({
+        projectRoot,
+        slug: "pitfalls",
+        throughSessionId: cited,
+        reviewToken: currentReviewToken(store, projectRoot, "pitfalls"),
+      }),
+    ).toMatchObject({
       outcome: "invalid_cursor",
     });
     expect(
@@ -581,11 +590,19 @@ describe("Knowledge pages", () => {
         projectRoot,
         slug: "pitfalls",
         throughSessionId: finalize("foreign-cursor", otherRoot),
+        reviewToken: currentReviewToken(store, projectRoot, "pitfalls"),
       }),
     ).toMatchObject({ outcome: "invalid_cursor" });
 
     const later = finalize("later-after-check");
-    expect(store.markKnowledgePageChecked({ projectRoot, slug: "pitfalls", throughSessionId: later })).toMatchObject({
+    expect(
+      store.markKnowledgePageChecked({
+        projectRoot,
+        slug: "pitfalls",
+        throughSessionId: later,
+        reviewToken: currentReviewToken(store, projectRoot, "pitfalls"),
+      }),
+    ).toMatchObject({
       outcome: "knowledge_page_checked",
       page: { version: 1, status: "fresh", newSessionCount: 0, needsReview: true },
     });
@@ -628,7 +645,12 @@ describe("Knowledge pages", () => {
     ]);
     expect(review.sessions.some((session) => session.id === older)).toBe(false);
 
-    store.markKnowledgePageChecked({ projectRoot, slug: "pitfalls", throughSessionId: firstNew });
+    store.markKnowledgePageChecked({
+      projectRoot,
+      slug: "pitfalls",
+      throughSessionId: firstNew,
+      reviewToken: currentReviewToken(store, projectRoot, "pitfalls"),
+    });
     const afterCheck = fullContext(store.getKnowledgePageContext({ projectRoot, slug: "pitfalls" }));
     expect(afterCheck.sessions.map((session) => session.id)).toEqual([cited, secondNew]);
   });
@@ -695,7 +717,12 @@ describe("Knowledge pages", () => {
     store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
     store.saveKnowledgePage({ projectRoot, slug: "architecture", idempotencyKey: "a-1", sections: sections(source) });
     expect(
-      store.markKnowledgePageChecked({ projectRoot, slug: "architecture", throughSessionId: source }),
+      store.markKnowledgePageChecked({
+        projectRoot,
+        slug: "architecture",
+        throughSessionId: source,
+        reviewToken: currentReviewToken(store, projectRoot, "architecture"),
+      }),
     ).toMatchObject({ outcome: "knowledge_page_checked" });
 
     const bundle = store.exportProjectData({ type: "project", projectId: project.id });
@@ -984,7 +1011,7 @@ describe("Knowledge pages", () => {
         reason: expect.any(String),
         baseVersion: 1,
         currentVersion: 2,
-        reviewToken: expect.stringMatching(/^kpr2\./),
+        reviewToken: expect.stringMatching(/^kpr3\./),
         changedHeadings: ["Hive layout"],
       });
       expect(pageOf(store, projectRoot)).toMatchObject({ version: 2, sections: [{ content: "Left wins." }, {}] });
@@ -1032,8 +1059,8 @@ describe("Knowledge pages", () => {
       const otherToken = fullContext(store.getKnowledgePageContext({ projectRoot, slug: "pitfalls" })).reviewToken;
       for (const reviewToken of [
         "not-a-token",
-        "kpr2.%%%",
-        "kpr2." + Buffer.from("[]").toString("base64url"),
+        "kpr3.%%%",
+        "kpr3." + Buffer.from("[]").toString("base64url"),
         otherToken,
       ]) {
         expect(
@@ -1425,7 +1452,12 @@ describe("Knowledge pages", () => {
         const { store, projectRoot, finalize, sectionUpdate, rawPage, page } = sectionPage();
         const checked = finalize("section-checked");
         finalize("section-after-checked");
-        store.markKnowledgePageChecked({ projectRoot, slug: "architecture", throughSessionId: checked });
+        store.markKnowledgePageChecked({
+          projectRoot,
+          slug: "architecture",
+          throughSessionId: checked,
+          reviewToken: currentReviewToken(store, projectRoot, "architecture"),
+        });
         store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
         const before = rawPage();
         expect(before.update_requested_at).not.toBeNull();
@@ -1444,7 +1476,7 @@ describe("Knowledge pages", () => {
       it("keeps the new Session count of a page saved before coverage was recorded, without inventing a Session", () => {
         const { db, finalize, sectionUpdate, rawPage, page } = sectionPage();
         db.prepare(
-          "UPDATE knowledge_pages SET covered_through_completed_at = NULL, covered_through_session_id = NULL",
+          "UPDATE knowledge_pages SET covered_through_completed_at = sourced_through, covered_through_session_id = NULL",
         ).run();
         finalize("legacy-new-1");
         finalize("legacy-new-2");
@@ -1598,7 +1630,10 @@ describe("Knowledge pages", () => {
         sectionUpdate("cursor-forward", { upsertSections: [feeding(a)], checkedThroughSessionId: b });
         expect(
           sectionUpdate("cursor-back", { upsertSections: [feeding(a)], checkedThroughSessionId: a }),
-        ).toMatchObject({ outcome: "invalid_cursor" });
+        ).toMatchObject({
+          page: { checkedThrough: { sessionId: b } },
+          warnings: [expect.stringContaining("not advanced")],
+        });
       });
 
       it("treats other content, sources or headings as a replacement", () => {

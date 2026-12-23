@@ -869,6 +869,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 235
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ],
         "L": [
@@ -887,6 +894,14 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 257,
+              "vmSteps": 6707477
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ]
       }
@@ -910,6 +925,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 12688
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ],
         "L": [
@@ -919,6 +941,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 20936
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ]
       }
@@ -1071,6 +1100,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 446
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ],
         "L": [
@@ -1088,6 +1124,14 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 2110,
+              "vmSteps": 289820643
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ]
       }
@@ -1111,6 +1155,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 20114
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ],
         "L": [
@@ -1120,6 +1171,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 100282
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ]
       }
@@ -1215,6 +1273,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 14
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ],
         "L": [
@@ -1225,6 +1290,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 14
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ]
       }
@@ -1248,6 +1320,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 4050
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ],
         "L": [
@@ -1257,6 +1336,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 19730
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ]
       }
@@ -1303,6 +1389,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 210
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ],
         "L": [
@@ -1340,6 +1433,13 @@
             },
             "issue": "#659",
             "reason": "Tier L was last measured before #659 U1: G17 (400b8682) reads the database identity once per connection (-1 statement, -1 row, -32 bytes, -8 VM steps on graph, fileHistory and timeline); the named-column projection (b3cfb96f) drops 8 bytes per unread integer column (getContext, agentReview.pending, finalizeSession related pending, session.detail); #675 B adds +8 bytes and +8 VM steps (writeRevision) to getContext and session.detail. Rows and statements are otherwise equal; S/M equivalence is green. No R L-3 change is included in these values."
+          },
+          {
+            "to": {
+              "executions": 530
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ]
       }
@@ -1363,6 +1463,13 @@
             },
             "issue": "#659",
             "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "rows": 24259
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ],
         "L": [
@@ -1372,6 +1479,13 @@
             },
             "issue": "#659",
             "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "rows": 117372
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ]
       }
@@ -2913,6 +3027,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 3420
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ],
         "L": [
@@ -2923,6 +3044,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 16860
+            },
+            "issue": "#659",
+            "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
           }
         ]
       }

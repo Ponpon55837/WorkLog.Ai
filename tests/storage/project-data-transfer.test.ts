@@ -28,6 +28,7 @@ import { reportCalendarKey } from "../../packages/storage/src/report-versions.js
 import { ValidatedProjectDataImport } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -2902,8 +2903,18 @@ describe("knowledge page checked cursor across machines", () => {
   const stampOf = (store: WorkIntelligenceStore): unknown =>
     (readRows(store, "SELECT updated_at FROM knowledge_pages WHERE id = ?", pageId)[0] as { updated_at: string })
       .updated_at;
+  // A check stores the label and the position together.
   const setCursor = (store: WorkIntelligenceStore, sessionId: string | null): void =>
-    runSql(store, "UPDATE knowledge_pages SET checked_through_session_id = ? WHERE id = ?", sessionId, pageId);
+    runSql(
+      store,
+      `UPDATE knowledge_pages SET checked_through_session_id = ?1,
+         covered_through_completed_at = COALESCE((SELECT completed_at FROM sessions WHERE id = ?1), sourced_through),
+         covered_through_session_id = ?1,
+         reviewed_through_revision = (SELECT data_revision FROM change_revisions)
+       WHERE id = ?2`,
+      sessionId,
+      pageId,
+    );
   const editContent = (store: WorkIntelligenceStore, body: string, updatedAt: string): void =>
     runSql(
       store,
@@ -2915,11 +2926,14 @@ describe("knowledge page checked cursor across machines", () => {
 
   it("marking a page checked moves the cursor but not updated_at, the premise of the merge", () => {
     const { machineB, machineBRoot, second } = createCursorMachines();
+    // Marking takes the token of a read, and a read needs sections in the stored shape.
+    runSql(machineB, "UPDATE knowledge_pages SET sections_json = '[]' WHERE id = ?", pageId);
     const before = stampOf(machineB);
     const checked = machineB.markKnowledgePageChecked({
       projectRoot: machineBRoot,
       slug: "cursor-notes",
       throughSessionId: second,
+      reviewToken: currentReviewToken(machineB, machineBRoot, "cursor-notes"),
     });
     expect(checked).toMatchObject({ outcome: "knowledge_page_checked" });
     expect(cursorOf(machineB)).toBe(second);

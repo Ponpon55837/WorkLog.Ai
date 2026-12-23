@@ -161,7 +161,7 @@ describe("a volatile path", () => {
 });
 
 describe("a review token", () => {
-  const token = (payload: object, prefix = "kpr2.") =>
+  const token = (payload: object, prefix = "kpr3.") =>
     `${prefix}${Buffer.from(JSON.stringify(payload)).toString("base64url")}`;
   const volatile = { "[].reviewToken.payload.t": "instant of this read" };
   const decoded = { "[].reviewToken": "review token" };
@@ -170,8 +170,8 @@ describe("a review token", () => {
   const payload = { p: "pg", v: 60, at: "", rv: 7447, t: "2026-12-01T12:00:01.100Z" };
 
   it("is opened into its fields: version and payload", () => {
-    expect(DECODERS["review token"](token({ p: "pg" }))).toEqual({ version: "kpr2", payload: { p: "pg" } });
-    expect(DECODERS["review token"]("kpr2.not json")).toBeUndefined();
+    expect(DECODERS["review token"](token({ p: "pg" }))).toEqual({ version: "kpr3", payload: { p: "pg" } });
+    expect(DECODERS["review token"]("kpr3.not json")).toBeUndefined();
     expect(DECODERS["review token"](token([1]))).toBeUndefined();
     expect(DECODERS["review token"]("page-0")).toBeUndefined();
   });
@@ -191,7 +191,7 @@ describe("a review token", () => {
 
   it("is red when the read time is not of this read, and when the token is no token", () => {
     expect(read({ ...payload, t: "2026-05-01T00:00:00.000Z" }).bodyShape).toEqual(["[].reviewToken.payload.t"]);
-    const broken = columnsOf({ answers: [{ reviewToken: "kpr2.!" }], salt, volatile, decoded, window });
+    const broken = columnsOf({ answers: [{ reviewToken: "kpr3.!" }], salt, volatile, decoded, window });
     expect(broken.bodyShape).toEqual(["[].reviewToken"]);
     const notText = columnsOf({ answers: [{ reviewToken: 7 }], salt, volatile, decoded, window });
     expect(notText.bodyShape).toEqual(["[].reviewToken"]);

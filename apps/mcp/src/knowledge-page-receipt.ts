@@ -18,6 +18,7 @@ export function toKnowledgePageSaveReceipt(result: SaveResult): unknown {
       ...(page.updateRequestedAt ? { updateRequestedAt: page.updateRequestedAt } : {}),
     },
     sectionChanges: result.sectionChanges,
+    ...(result.reviewToken ? { reviewToken: result.reviewToken } : {}),
     ...(result.warnings ? { warnings: result.warnings } : {}),
     ...(result.droppedSourceSessionIds ? { droppedSourceSessionIds: result.droppedSourceSessionIds } : {}),
     ...(result.redactions ? { redactions: result.redactions } : {}),
@@ -40,5 +41,6 @@ export function toKnowledgePageCheckedReceipt(result: CheckedResult): unknown {
       ...(page.needsReview ? { needsReview: true } : {}),
       ...(page.updateRequestedAt ? { updateRequestedAt: page.updateRequestedAt } : {}),
     },
+    ...(result.warnings ? { warnings: result.warnings } : {}),
   };
 }

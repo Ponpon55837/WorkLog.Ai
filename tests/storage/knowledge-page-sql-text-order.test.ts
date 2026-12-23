@@ -11,6 +11,7 @@ import type {
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { compareSqlText } from "../../packages/storage/src/sql-text-order.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 // #696: every comparison of a page position with a Session follows SQLite's order, `(completed_at, id)` in BINARY
 // (UTF-8 bytes). Import does not check the shape of a Session id, so ids that differ in letter case or carry non-ASCII
@@ -233,6 +234,7 @@ describe("a page position follows SQLite's text order (#696)", () => {
           projectRoot: page.projectRoot,
           slug: SLUG,
           throughSessionId: through,
+          reviewToken: currentReviewToken(page.target, page.projectRoot, SLUG),
         });
         expect(checked.outcome).toBe("knowledge_page_checked");
         expect(page.position().id).toBe(through);
@@ -251,11 +253,19 @@ describe("a page position follows SQLite's text order (#696)", () => {
       const ids = { F: page.finalize(at(13), sessionId("F", 1)), a: page.finalize(at(13), sessionId("a", 2)) };
       page.bring();
       const setCursor = (id: string) =>
-        page.db.prepare("UPDATE knowledge_pages SET checked_through_session_id = ? WHERE slug = ?").run(id, SLUG);
+        page.db
+          .prepare(
+            `UPDATE knowledge_pages SET checked_through_session_id = ?1, covered_through_session_id = ?1,
+               covered_through_completed_at = (SELECT completed_at FROM sessions WHERE id = ?1)
+             WHERE slug = ?2`,
+          )
+          .run(id, SLUG);
       // The export is the target's own page with only the cursor changed, so the bodies match and only the cursor merges.
       const exported = page.target.exportProjectData({ type: "project", projectId: page.project.id });
       const pageRow = (exported.tables.knowledge_pages ?? []).find((row) => row.slug === SLUG)!;
       pageRow.checked_through_session_id = ids[imported];
+      pageRow.covered_through_session_id = ids[imported];
+      pageRow.covered_through_completed_at = at(13);
       setCursor(ids[local]);
       page.target.importProjectData({ bundle: exported, strategy: "newer-wins" });
       const cursor = page.db

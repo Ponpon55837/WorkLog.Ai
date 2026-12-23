@@ -10,7 +10,8 @@ import { readInstant } from "./instant.js";
  *
  * `empty` names the meaning the empty text had in 1.7 where it had one:
  * - `"kept"`: the empty text is a stored value of the column, below every instant. Only a Knowledge page's coverage time
- *   (`''` is "every Session is new", what 1.7 and 1.8 write for a first save without a review token).
+ *   (`''` is "every Session is new", what 1.7 and 1.8 write for a first save without a review token) and a page
+ *   version's reading start (`''` is "read from the very first Session").
  * - `"absent"`: the empty text meant "no time", and is stored as NULL by the upgrade and by import.
  */
 export interface TimeColumnEntry {
@@ -30,7 +31,7 @@ export const TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, TimeC
   knowledge_candidates: { created_at: {}, decided_at: {} },
   knowledge_feedback: { occurred_at: {}, reversed_at: {} },
   knowledge_page_deletion_audit: { deleted_at: {} },
-  knowledge_page_versions: { created_at: {} },
+  knowledge_page_versions: { created_at: {}, read_from_completed_at: { empty: "kept" } },
   knowledge_pages: {
     sourced_through: {},
     update_requested_at: {},

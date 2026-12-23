@@ -121,6 +121,14 @@
       },
       "issue": "#706",
       "reason": "Migration 71 adds sessions.request_fingerprint, local to the database, and a finalize stores it: one more schema_migrations row and one more column. The recall evaluator reads both (its quick_check takes a step per row and column). No answer changed."
+    },
+    {
+      "to": {
+        "fixture": "c9df8071402bd55ae149ee6405c73bea",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getContext (large report source request)": [
@@ -208,6 +216,14 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 58,
+        "bytes": 933036
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "report fixed-source context page": [
@@ -727,6 +743,14 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "executions": 31,
+        "bytes": 537455
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": [
@@ -878,6 +902,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "result": "83853e6c6c11a1289691f690b098027e"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getSessionDetailForAgent (full + revision, 200 nodes)": [
@@ -968,6 +999,13 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "result": "349e36e9ae74ab765faf8e040b534b26"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": [
@@ -1058,6 +1096,13 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "result": "c15d985e85800b937ecd88bf0a71d78f"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getSessionProjection (completion, 200 nodes omitted)": [
@@ -1148,6 +1193,13 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "result": "4eb2600839e5e6dabec3bc1f1e046276"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getSessionProjection (handoff, 200 nodes omitted)": [
@@ -1238,6 +1290,13 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "result": "1a4854a214a43aadae348d5f4ee0f0df"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getSessionProjection (selected native source)": [
@@ -1328,6 +1387,13 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "result": "0dc1545d132829413d9350d8c0ca29ed"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "listSessionsPage (default)": [
@@ -1977,6 +2043,15 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "executions": 54,
+        "bytes": 593814,
+        "vmSteps": 970515
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "metadata follow-up counts": [
@@ -1992,6 +2067,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "vmSteps": 712521
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "metadata follow-up counts (after a write)": [
@@ -2183,6 +2265,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 58,
+        "rows": 7596,
+        "bytes": 933108
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getContext with knowledge backlog (warm token)": [
@@ -2277,6 +2368,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 58,
+        "rows": 7596,
+        "bytes": 933108
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getContext (project with pages)": [
@@ -2364,6 +2464,14 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 58,
+        "bytes": 933036
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getContext (related pending items)": [
@@ -2465,6 +2573,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 149,
+        "bytes": 2320231,
+        "vmSteps": 1348150
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -2551,6 +2668,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 125,
+        "bytes": 2200323,
+        "vmSteps": 1406643
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -2695,6 +2821,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 132,
+        "bytes": 1967344,
+        "vmSteps": 1183225
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -2796,6 +2931,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 143,
+        "bytes": 2311568,
+        "vmSteps": 1223339
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -2915,6 +3059,15 @@
       },
       "issue": "#706",
       "reason": "finalize asks the project's row again inside its write (one read by primary key)"
+    },
+    {
+      "to": {
+        "executions": 31,
+        "bytes": 306227,
+        "result": "f6daedd5a9ab6ece4135353bbbd1be4d"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -3019,6 +3172,15 @@
       },
       "issue": "#706",
       "reason": "finalize asks the project's row again inside its write (one read by primary key)"
+    },
+    {
+      "to": {
+        "executions": 35,
+        "bytes": 606617,
+        "result": "ee3cc076501fd21225c2bc27d2278ca0"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -3043,6 +3205,14 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "bytes": 165882
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "finalizeSession (knowledge page reminder)": [
@@ -3140,6 +3310,15 @@
       },
       "issue": "#706",
       "reason": "finalize asks the project's row again inside its write (one read by primary key)"
+    },
+    {
+      "to": {
+        "executions": 31,
+        "bytes": 305778,
+        "result": "8c1d046114fc753096d17a2ad39f21e8"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -3237,6 +3416,15 @@
       },
       "issue": "#706",
       "reason": "finalize asks the project's row again inside its write (one read by primary key)"
+    },
+    {
+      "to": {
+        "executions": 31,
+        "bytes": 305898,
+        "result": "934ddba3f42c48b4beed3525348cff96"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -3325,6 +3513,17 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 14,
+        "rows": 2639,
+        "bytes": 181417,
+        "vmSteps": 102247,
+        "result": "ae42e550559744a48a136c59261a7ca0"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getKnowledgePageContext (review-only)": [
@@ -3368,6 +3567,16 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "rows": 2762,
+        "bytes": 199601,
+        "vmSteps": 105163,
+        "result": "8c9f5aa7fb13383a8a038011cec39022"
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getKnowledgePageContext (not_found diagnostics)": [
@@ -4175,6 +4384,15 @@
       },
       "issue": "#706",
       "reason": "Migration 71 adds sessions.request_fingerprint, local to the database, and a finalize stores it: one more schema_migrations row and one more column. The recall evaluator reads both (its quick_check takes a step per row and column). No answer changed."
+    },
+    {
+      "to": {
+        "executions": 294,
+        "rows": 32781,
+        "bytes": 2365471
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "searchKnowledge (staleness)": [
@@ -4386,6 +4604,13 @@
       },
       "issue": "#659",
       "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes (and VM steps) per row; measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1"
+    },
+    {
+      "to": {
+        "vmSteps": 732909
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "getGraph": [
@@ -5778,6 +6003,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 16,
+        "rows": 117,
+        "bytes": 15994
+      },
+      "issue": "#659",
+      "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
     }
   ],
   "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out)": [

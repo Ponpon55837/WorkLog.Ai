@@ -37,7 +37,11 @@ export interface AttentionDependencies {
   refreshRequests(kind: "synthesis" | "backfill"): void;
   knowledgeInDoubt(projectId?: string): InDoubtResult;
   knowledgeInDoubtOf(projectId: string, id: string): InDoubtKnowledge | undefined;
-  pages(projectId?: string): { items: KnowledgePageRecord[]; total: number };
+  pages(projectId?: string): {
+    items: KnowledgePageRecord[];
+    total: number;
+    late: ReadonlyMap<string, readonly string[]>;
+  };
 }
 
 type PointerRow = {
@@ -285,22 +289,41 @@ export class AttentionService {
     if (kind === "knowledge_page") {
       const result = this.dependencies.pages(projectId);
       // Each listed page by its key, then its project's live, finished Sessions after the page's checkpoint as one
-      // aggregate per page: a range seek of the Session index. Joined and grouped instead, the Sessions of every page
-      // went through a temporary B-tree for the GROUP BY. Cost: the Sessions after each page's checkpoint.
+      // aggregate per page: a range seek of the Session index. The checkpoint is a (time, id) position and the index
+      // holds no id, so the later instants and the later ids of its own instant are two seeks: one comparison of the
+      // pair would be evaluated again for every Session passed. Without an id only later instants count.
+      // Joined and grouped instead, the Sessions of every page went through a temporary B-tree for the GROUP BY.
+      // Cost: the Sessions after each page's checkpoint, and those of its instant.
+      const arrivals = (after: string) =>
+        `(SELECT json_array(COUNT(s.id),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))
+              FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
+              WHERE s.project_id=kp.project_id AND s.voided_at IS NULL
+                AND COALESCE(json_extract(s.verification_json,'$.status'),'')<>'in_progress' AND ${after})`;
       const revisions = this.db
         .prepare(
           `SELECT kp.id,
-             (SELECT json_array(COUNT(s.id),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))
-              FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
-              WHERE s.project_id=kp.project_id AND s.voided_at IS NULL
-                AND COALESCE(json_extract(s.verification_json,'$.status'),'')<>'in_progress' AND s.completed_at>
-                COALESCE(${SESSION_COLUMN_SQL("kp", "completed_at", "checked_through_session_id")},
-                  kp.covered_through_completed_at,kp.sourced_through,'')) AS fingerprint
+             ${arrivals("s.completed_at>COALESCE(kp.covered_through_completed_at,'')")} AS later,
+             ${arrivals("s.completed_at=kp.covered_through_completed_at AND s.id>kp.covered_through_session_id")} AS same_instant
         FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "kp")} ON kp.id = ids.value
         WHERE ${TRACKED_PROJECT_SQL("kp")}`,
         )
-        .all(idListJson(result.items.map((page) => page.id))) as Array<{ id: string; fingerprint: string }>;
-      const pageFingerprints = new Map(revisions.map((row) => [row.id, row.fingerprint]));
+        .all(idListJson(result.items.map((page) => page.id))) as Array<{
+        id: string;
+        later: string;
+        same_instant: string;
+      }>;
+      // What waits for the page: the Sessions after its position, then those of its own instant and the late ones, each
+      // part only when it has any. Without them the text is the one released versions stored, so what a user hid in one
+      // stays hidden after the upgrade and in an import. No part is a number of this machine alone.
+      const waiting = new Map(
+        revisions.map(({ id, later, same_instant: sameInstant }) => {
+          const late = result.late.get(id);
+          return [
+            id,
+            [later, ...(sameInstant.startsWith("[0,") ? [] : [sameInstant]), ...(late ? [[...late].sort()] : [])],
+          ];
+        }),
+      );
       const items = result.items
         .filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3)
         .map((page) =>
@@ -316,7 +339,7 @@ export class AttentionService {
               updated_at: page.updateRequestedAt ?? page.updatedAt,
             },
             { slug: page.slug },
-            [page.version, page.updatedAt, page.checkedThrough, page.reviewSections, pageFingerprints.get(page.id)],
+            [page.version, page.updatedAt, page.checkedThrough, page.reviewSections, ...(waiting.get(page.id) ?? [])],
           ),
         );
       const complete = result.total <= result.items.length;

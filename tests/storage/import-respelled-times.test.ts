@@ -34,6 +34,7 @@ function finalize(store: WorkIntelligenceStore, key: string, completedAt: string
     title: `Synthetic ${key}`,
     summary: "Synthetic.",
     completedAt,
+    changedFiles: [`src/${key}.ts`],
     workSummary: {
       outcomes: [],
       scope: [],

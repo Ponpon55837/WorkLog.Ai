@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContextResult, KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { RELEASE_FILES, sectionFile, seedSectionedPage } from "../helpers/knowledge-page-fixture.js";
+import {
+  RELEASE_FILES,
+  sectionFile,
+  seedSectionedPage,
+  currentReviewToken,
+} from "../helpers/knowledge-page-fixture.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -71,8 +76,10 @@ function fullContext(result: KnowledgePageContextResult) {
 }
 
 const QUIET_SECTIONS = ["Swarming", "Honey harvest", "Pests"];
+/** Long enough that the whole page is clearly larger than the sections that need review. */
+const quietContent = (heading: string) => `${heading} notes.${" Nothing here changed this season.".repeat(4)}`;
 
-function writtenPage() {
+function writtenPage(contentOf = quietContent) {
   const context = setup();
   const { store, projectRoot, finalize, read, save } = context;
   const hive = finalize("hive", { changedFiles: ["src/hive.ts", "CHANGELOG.md"] });
@@ -87,7 +94,7 @@ function writtenPage() {
       { heading: "Feeding", content: "資料不足", sourceSessionIds: [] },
       ...QUIET_SECTIONS.map((heading, index) => ({
         heading,
-        content: `${heading} notes.`,
+        content: contentOf(heading),
         sourceSessionIds: [quiet[index]!],
       })),
     ],
@@ -139,7 +146,7 @@ describe("review-only Knowledge page reads", () => {
       "Queen excluders go on first.".length +
         "Insulate the lid before frost.".length +
         "資料不足".length +
-        QUIET_SECTIONS.reduce((total, heading) => total + `${heading} notes.`.length, 0),
+        QUIET_SECTIONS.reduce((total, heading) => total + quietContent(heading).length, 0),
     );
     expect(result.sections).toEqual([
       {
@@ -159,7 +166,7 @@ describe("review-only Knowledge page reads", () => {
     ]);
     expect(result.otherSections).toEqual([
       { heading: "Feeding", chars: "資料不足".length },
-      ...QUIET_SECTIONS.map((heading) => ({ heading, chars: `${heading} notes.`.length })),
+      ...QUIET_SECTIONS.map((heading) => ({ heading, chars: quietContent(heading).length })),
     ]);
     expect(size(result)).toBeLessThan(size(fullContext(read())));
     expect(result.sessions.map((session) => [session.id, session.reasons])).toEqual([
@@ -181,7 +188,12 @@ describe("review-only Knowledge page reads", () => {
     });
     expect(updated).toMatchObject({ outcome: "knowledge_page_saved", page: { newSessionCount: 3 } });
     expect(
-      store.markKnowledgePageChecked({ projectRoot, slug, throughSessionId: result.checkedThroughCandidate! }),
+      store.markKnowledgePageChecked({
+        projectRoot,
+        slug,
+        throughSessionId: result.checkedThroughCandidate!,
+        reviewToken: currentReviewToken(store, projectRoot, slug),
+      }),
     ).toMatchObject({
       outcome: "knowledge_page_checked",
       page: { newSessionCount: 0 },
@@ -207,8 +219,10 @@ describe("review-only Knowledge page reads", () => {
       reviewToken: token,
     });
     const afterCite = reviewOnly(read({ reviewOnly: true }));
+    // Feeding is here too until a mark: the update moved nothing, so `w` is still before the Session it wrote in.
     expect(afterCite.sections.map((section) => [section.heading, section.newSessionIds])).toEqual([
       ["Hive layout", [followUp]],
+      ["Feeding", undefined],
     ]);
     expect(afterCite.sections[0]?.sourceSessionIds).toEqual([hive]);
   });
@@ -319,6 +333,15 @@ describe("review-only Knowledge page reads", () => {
       expect(result.checkedThroughCandidate).toBe(newIds.at(-1));
       expect(size(result)).toBeLessThan(size(full) / 2);
     }
+  });
+
+  it("sends the Agent to the full read when the review-only answer would be the larger one", () => {
+    const { finalize, read, winter } = writtenPage(() => "ok");
+    finalize("linked", { relatedSessionIds: [winter] });
+    finalize("shared-file", { changedFiles: ["src/hive.ts"] });
+
+    // Two of six sections need review, so only the size of the answer sends the Agent here.
+    expect(fallback(read({ reviewOnly: true })).review).toBe("use_full_read");
   });
 
   it("sends the Agent to the full read when most sections need review", () => {

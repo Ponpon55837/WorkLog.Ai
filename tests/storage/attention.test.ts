@@ -330,7 +330,7 @@ describe("attention aggregate", () => {
       const service = new AttentionService(db, {
         checkProjectById: () => ({ allowed: false, projectStatus: "paused", canonicalRoot: "/fictional" }),
         refreshRequests: () => {},
-        pages: () => ({ items: [], total: 0 }),
+        pages: () => ({ items: [], total: 0, late: new Map() }),
         knowledgeInDoubt: () => {
           throw new Error("private SQL body secret");
         },

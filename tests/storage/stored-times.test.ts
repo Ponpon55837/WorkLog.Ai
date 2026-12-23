@@ -32,6 +32,7 @@ import {
   storedTimeTriggersSql,
   timeColumnCopyFollowSql,
   timeColumnCopyMismatchSql,
+  presentTimeColumns,
 } from "../../packages/storage/src/stored-times.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
@@ -453,7 +454,7 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
       rows: Object.keys(TIME_COLUMNS).map(
         (table) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number },
       ),
-      times: TIME_COLUMN_LIST.map((entry) =>
+      times: presentTimeColumns(db, TIME_COLUMN_LIST).map((entry) =>
         db.prepare(`SELECT group_concat(${entry.column}, '|') AS v FROM ${entry.table}`).get(),
       ),
     });
@@ -572,7 +573,7 @@ describe("the definition of the stored times (B18)", () => {
     const copies = [...new Set(TIME_COLUMN_COPIES.map((copy) => `${copy.table}.${copy.column}`))];
     expect([...listed, ...excluded, ...copies].sort()).toEqual(found.sort());
     expect(new Set(listed).size).toBe(listed.length);
-    expect(listed).toHaveLength(79);
+    expect(listed).toHaveLength(80);
   });
 
   it('quotes every identifier: columns named order, to, ended at and a"b compile and refuse', () => {
@@ -810,10 +811,10 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
     return here;
   }
 
-  const token = (fields: Record<string, unknown>, prefix = "kpr2.") =>
+  const token = (fields: Record<string, unknown>, prefix = "kpr3.") =>
     `${prefix}${Buffer.from(JSON.stringify(fields), "utf8").toString("base64url")}`;
   const decode = (text: string) =>
-    JSON.parse(Buffer.from(text.slice("kpr2.".length), "base64url").toString("utf8")) as Record<string, unknown>;
+    JSON.parse(Buffer.from(text.slice("kpr3.".length), "base64url").toString("utf8")) as Record<string, unknown>;
 
   it("reads a token's time like a stored time: another spelling of the saved point is that point (B31 token)", () => {
     const here = written();
@@ -851,6 +852,8 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
   it("keeps each 1.7 coverage state, with only a time's spelling changed, and counts the list from the context's position (B31 state, readers)", () => {
     const here = written();
     const raw = here.db;
+    // The cited Sessions change a known file, so a Session of another file is unrelated to the page.
+    raw.exec(`UPDATE sessions SET changed_files_json = '["src/lamp.ts"]'`);
     const page = raw.prepare("SELECT id FROM knowledge_pages WHERE version > 0").get() as { id: string };
     // Two Sessions at one time; the page covers that time without an ID and its review cursor names the first.
     const t = "2026-01-05T00:00:00.000Z";
@@ -861,7 +864,7 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
         title: key,
         summary: `${key}.`,
         completedAt: t,
-        changedFiles: [],
+        changedFiles: [`src/${key}.ts`],
         verification: { status: "passed" },
       });
       if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
@@ -870,9 +873,9 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
     const [first, second] = [...tied].sort();
     raw
       .prepare(
-        "UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = NULL, checked_through_session_id = ? WHERE id = ?",
+        "UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ?, checked_through_session_id = ? WHERE id = ?",
       )
-      .run(t, first!, page.id);
+      .run(t, first!, first!, page.id);
     const listed = here.store.listKnowledgePages({ projectRoot: here.root }) as unknown as {
       items?: Array<{ slug: string; newSessionCount: number }>;
       pages?: Array<{ slug: string; newSessionCount: number }>;
@@ -892,14 +895,19 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
       [null, null],
       ["2026-01-05T00:00:00Z", first!],
     ];
+    const saved = (
+      raw.prepare("SELECT sourced_through FROM knowledge_pages WHERE id = ?").get(page.id) as {
+        sourced_through: string;
+      }
+    ).sourced_through;
     const kept: unknown[] = [];
     for (const [time, id] of states) {
       undoMigrationsAfter(raw, 56);
       raw
         .prepare(
-          "UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ? WHERE id = ?",
+          "UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ?, checked_through_session_id = ? WHERE id = ?",
         )
-        .run(time, id, page.id);
+        .run(time, id, id, page.id);
       raw.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(raw, { timeHashes: null });
       raw.exec("COMMIT");
@@ -914,7 +922,8 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
     expect(kept).toEqual([
       { t, i: null },
       { t: "", i: null },
-      { t: null, i: null },
+      // A written page is given its save time by migration 72.
+      { t: saved, i: null },
       { t, i: first },
     ]);
   });
@@ -1055,7 +1064,10 @@ describe("the preflight reads the file once per entry point (M4)", () => {
       readStoredTimePreflight(db);
       db.close();
     });
-    expect(perPass).toBe(TIME_COLUMN_LIST.length + TIME_JSON_FIELDS.length);
+    // The file is at schema 56, so a column a later migration adds is not scanned.
+    const scanned = new DatabaseSync(clean, { readOnly: true });
+    expect(perPass).toBe(presentTimeColumns(scanned, TIME_COLUMN_LIST).length + TIME_JSON_FIELDS.length);
+    scanned.close();
 
     const opened = copyOf(clean, "opened");
     const counts = {
@@ -1466,8 +1478,8 @@ function indexedAt56(
 }
 
 describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)", () => {
-  it("lists 79 stored times, names each index copy with its source once, with no instant trigger on an index table (A1)", () => {
-    expect(TIME_COLUMN_LIST).toHaveLength(79);
+  it("lists 80 stored times, names each index copy with its source once, with no instant trigger on an index table (A1)", () => {
+    expect(TIME_COLUMN_LIST).toHaveLength(80);
     expect(new Set(TIME_COLUMN_LIST.map((entry) => entry.table)).size).toBe(40);
     for (const table of DERIVED_TIME_TABLES) {
       expect(TIME_COLUMNS[table], table).toBeUndefined();
