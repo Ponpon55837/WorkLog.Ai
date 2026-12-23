@@ -63,6 +63,9 @@ export interface KeysetQuery {
  * The response budget of one page: `capacity` is what the answer may hold besides its fixed part, `weigh` a row's size
  * in that answer (its serialized length, not an estimate). The page is the longest prefix of the list whose weights sum
  * to at most `capacity`, never fewer than one row: `k = max{ j <= limit : w1 + ... + wj <= capacity }`, `k >= 1`.
+ * So a page is within `capacity` only while every single row is (I2: `W(row) <= capacity`), which this file neither
+ * checks nor enforces: each reader's row form does (`fitRow`), and `agent-answer-widest-row.test.ts` holds every
+ * budgeted read to it with the widest row its write schema allows.
  */
 interface KeysetBudget<Row> {
   readonly capacity: number;

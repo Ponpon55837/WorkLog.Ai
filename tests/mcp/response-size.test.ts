@@ -1678,7 +1678,7 @@ describe("synthetic MCP response-size baseline", () => {
     expect(page.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingItemsPage);
   });
 
-  it("returns an item whose stored metadata alone exceeds the answer alone, and moves past it", async () => {
+  it("cuts an item whose stored metadata exceeds the answer to its least, and moves past it", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-oversized-item-metadata-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = new WorkIntelligenceStore(":memory:");
@@ -1719,8 +1719,9 @@ describe("synthetic MCP response-size baseline", () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     cleanups.push(() => client.close());
 
-    // A page always holds its first item (otherwise the cursor could not move), so an item that does not fit an empty
-    // answer comes alone, whole: the answer is then F + w1, bounded by the field limits, not shortened or dropped.
+    // A page always holds its first item (otherwise the cursor could not move). Here the frame alone is wider than the
+    // answer (a project name no write accepts), so no room is left: the item is cut to its least and says so, never
+    // dropped.
     const ids: string[] = [];
     let cursor: string | undefined;
     for (let call = 0; call < 10; call += 1) {
@@ -1735,7 +1736,7 @@ describe("synthetic MCP response-size baseline", () => {
       };
       expect(payload.project.name).toBe(oversizedMetadata);
       expect(payload.items).toHaveLength(1);
-      expect(payload.items[0]!.sourceSessionTitle).toBe(oversizedMetadata);
+      expect(payload.items[0]).toMatchObject({ sourceSessionTitle: "", text: "", textTruncated: true });
       expect(
         Object.keys(payload.items[0]!).filter((key) => key.endsWith("Truncated") && key !== "textTruncated"),
       ).toEqual([]);

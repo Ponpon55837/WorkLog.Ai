@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   AGENT_ANSWER_CHARACTERS,
   KEYSET_CURSOR_SHAPES,
+  WIDEST_INTEGER,
   answerFrameLength,
   combineCompleteness,
   itemWeight,
@@ -208,6 +209,8 @@ interface BuiltItem {
   item: AgentReviewContextItem;
   sessionIds: string[];
   scans: ScanCompleteness[];
+  /** The item is not whole: it was cut to fit a page (`fit`). */
+  cut?: true;
 }
 
 const MAX_SNAPSHOT_ITEMS = 500;
@@ -945,15 +948,17 @@ export class AgentReviewService {
    * One page of the snapshot from `cursor`: the longest prefix of the items after it (position order) whose answer fits
    * B, at least one item (`runKeyset` with a budget: keyset on `position`, next-fit on the prefix). A first page also
    * carries existingKnowledge, part of its frame F. An item weighs its own serialized length plus each Session excerpt
-   * it brings to the page first, so `F + Σw` is the answer's length. The items' context comes in batches read ahead of
-   * the keyset's rows, each twice the last (galloping), so a page of k items builds at most 2k + 1 items' context with
-   * O(log k) batched reads of what is read per page (staleness, later Sessions, overlap windows).
+   * it brings to the page first, so `F + Σw` is the answer's length. With a budget that has `fit`, an item wider than
+   * R less its excerpt is cut by its row form, R the same on every page, and the titles of a first page give way to its
+   * first row. The items' context comes in batches read ahead of the keyset's rows, each twice the last (galloping), so
+   * a page of k items builds at most 2k + 1 items' context with O(log k) batched reads of what is read per page
+   * (staleness, later Sessions, overlap windows).
    */
   private contextPage(
     request: AgentReviewRequest,
     { cursor, budget }: Pick<AgentReviewContextQuery, "cursor" | "budget">,
   ): AgentReviewContextResult {
-    const answer = budget ?? {
+    const answer: NonNullable<AgentReviewContextQuery["budget"]> = budget ?? {
       capacity: AGENT_ANSWER_CHARACTERS,
       frame: (frame: AgentReviewContext) => answerFrameLength(frame),
       weigh: itemWeight,
@@ -962,36 +967,55 @@ export class AgentReviewService {
     const frameWidth = (frame: AgentReviewContext) =>
       Math.max(answerFrameLength(frame) + SERVER_STATUS_RESERVE, answer.frame(frame));
     const existing = cursor === undefined ? loadExistingKnowledge(this.db, request.projectId) : undefined;
-    // E <= floor(B / 2): the first page's existingKnowledge never takes more than half the answer, so the page keeps at
-    // least B/2 - F' for its items (F' the rest of the frame) and E stays within B at every B.
-    const capped =
-      existing && capExistingKnowledge(existing.entries, existing.omitted, Math.floor(answer.capacity / 2));
-    const frame: ContextResult = {
-      outcome: "agent_review_context",
-      request,
-      items: [],
-      sessions: [],
-      ...(capped ? { existingKnowledge: capped.existingKnowledge } : {}),
-      ...(capped && capped.omitted > 0 ? { existingKnowledgeOmitted: capped.omitted } : {}),
-      truncated: false,
-      hint: CONTEXT_HINT,
-      completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.reviewContext, [OVERLAP_WINDOW_ID]),
-    };
+    const framed = (existingKnowledge: Pick<ContextResult, "existingKnowledge" | "existingKnowledgeOmitted">) =>
+      ({
+        outcome: "agent_review_context",
+        request,
+        items: [],
+        sessions: [],
+        ...existingKnowledge,
+        truncated: false,
+        hint: CONTEXT_HINT,
+        completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.reviewContext, [OVERLAP_WINDOW_ID]),
+      }) satisfies ContextResult;
     const built = new Map<number, BuiltItem>();
     const sessions = new Map<string, AgentReviewSessionContext>();
     const shown = new Set<string>();
     let batch = 1;
-    const weigh = (row: Pick<ItemRow, "position">): number => {
-      if (!built.has(row.position)) {
-        const rows = this.db
-          .prepare(
-            `SELECT ${SNAPSHOT_COLUMNS} FROM ${SNAPSHOT_ITEMS}
+    // R, the same on every page: what a row (an item and the excerpt it cites) has beside a frame without titles.
+    const room =
+      answer.capacity - frameWidth(framed({ existingKnowledge: {}, existingKnowledgeOmitted: WIDEST_INTEGER })) - 1;
+    const excerptWidth = ({ sessionIds }: BuiltItem) =>
+      sessionIds.reduce((width, id) => width + serializedLength(sessions.get(id)), 0);
+    const build = (position: number): void => {
+      const rows = this.db
+        .prepare(
+          `SELECT ${SNAPSHOT_COLUMNS} FROM ${SNAPSHOT_ITEMS}
              WHERE i.request_id = ? AND i.position >= ? ORDER BY i.position LIMIT ?`,
-          )
-          .all(request.id, row.position, batch) as ItemRow[];
-        batch *= 2;
-        this.buildItems(request, rows, built, sessions);
+        )
+        .all(request.id, position, batch) as ItemRow[];
+      batch *= 2;
+      this.buildItems(request, rows, built, sessions);
+      for (const row of answer.fit ? rows : []) {
+        const entry = built.get(row.position)!;
+        const item = answer.fit!(entry.item, room - excerptWidth(entry));
+        if (item !== entry.item) built.set(row.position, { ...entry, item, cut: true });
       }
+    };
+    // The titles give way to the first row, which paging always takes: E <= floor(B / 2) and E <= R - W(first row).
+    let titles = Math.floor(answer.capacity / 2);
+    if (existing && answer.fit) {
+      build(0);
+      const [first] = built.values();
+      if (first) titles = Math.min(titles, room - serializedLength(first.item) - excerptWidth(first));
+    }
+    const capped = existing && capExistingKnowledge(existing.entries, existing.omitted, titles);
+    const frame = framed({
+      ...(capped ? { existingKnowledge: capped.existingKnowledge } : {}),
+      ...(capped && capped.omitted > 0 ? { existingKnowledgeOmitted: capped.omitted } : {}),
+    });
+    const weigh = (row: Pick<ItemRow, "position">): number => {
+      if (!built.has(row.position)) build(row.position);
       const item = built.get(row.position)!;
       let weight = answer.weigh(item.item);
       for (const id of item.sessionIds) {
@@ -1027,6 +1051,7 @@ export class AgentReviewService {
       sessions: pageSessions,
       truncated:
         (capped !== undefined && capped.omitted > existing!.omitted) ||
+        taken.some((entry) => entry.cut) ||
         items.some(
           (item) => item.textTruncated || item.titleTruncated || item.bodyTruncated || item.rationaleTruncated,
         ) ||
