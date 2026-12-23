@@ -5,7 +5,7 @@
 // Whatever the order, typed text is in exactly one place the user can reach: the field, the set-aside list or the store.
 /* global requestAnimationFrame, URL */
 import { expect, test } from "@playwright/test";
-import { gate, GREEN, holdChangeStream, RED, refreshAll, seed } from "./order.mjs";
+import { gate, GREEN, holdChangeStream, refreshAll, seed } from "./order.mjs";
 
 const TYPED = "Typed while another writer saved.";
 const ORDERS = ["save", "notice", "reload"].flatMap((first, _, all) =>
@@ -96,10 +96,10 @@ for (const order of ORDERS) {
 }
 
 // Not an order of requests: a press that starts in the dialog and ends outside is a click on the common ancestor, the
-// backdrop, and that closes the editor. Selecting text with the mouse does it.
+// backdrop, and that used to close the editor. Selecting text with the mouse did it. Repaired, so it is declared green.
 test(
   "repro: text selected with the mouse past the edge closes the editor",
-  RED("element(s) not found"),
+  GREEN,
   async ({ page, request }) => {
     const id = await sessionOf(request, await seed(request));
     await holdChangeStream(page);
