@@ -3047,6 +3047,18 @@ export interface KnowledgePageRecord {
   updateRequestedAt?: string;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Where the first read of a written page started, in the page-context read only. Sessions before it were not read;
+   * `unknown`: no record (a page first written before this was stored, or in the Web UI).
+   */
+  readFrom?: "start" | "unknown" | { completedAt: string; sessionId: string };
+}
+
+/** Sessions a read left out on purpose; a count appears only when there are any. */
+export interface KnowledgePageNotListed {
+  /** Older than the first read of a page never written shows: not read, and not new data after the first save. */
+  unreadHistory?: number;
+  notes: string[];
 }
 
 export interface KnowledgePageVersionRecord {
@@ -3156,6 +3168,7 @@ export interface KnowledgePageContext {
   splitSuggestion?: KnowledgePageSplitSuggestion;
   emptyPageHint?: string;
   warnings?: string[];
+  notListed?: KnowledgePageNotListed;
 }
 
 export interface KnowledgePageFocusedContext {
