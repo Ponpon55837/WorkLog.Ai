@@ -64,6 +64,7 @@ import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { existingColumns } from "./stored-times.js";
 import { refusal } from "./policy-helper.js";
 import { writeFor } from "./observation-stamp.js";
+import { settledStatus } from "./request-settlement.js";
 
 interface CleanupDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -906,7 +907,7 @@ export class OutstandingCleanupService {
           "UPDATE outstanding_cleanup_request_items SET examined_submission_id = ? WHERE request_id = ? AND examined_submission_id IS NULL AND item_id IN (SELECT value FROM json_each(?))",
         )
         .run(submissionId, current.id, JSON.stringify(input.examinedItemIds));
-      this.refreshStatus(current.id, at);
+      this.settle(current.id, at);
       return this.submissionResult(current.id, submissionId, false);
     });
   }
@@ -931,6 +932,21 @@ export class OutstandingCleanupService {
       if (!updated) throw new Error("Missing cleanup request");
       return { outcome: "outstanding_cleanup_request_cancelled", request: toRequest(updated), duplicate };
     });
+  }
+
+  /**
+   * Closes an open request whose items all have a conclusion or are gone, in the caller's write transaction. One that
+   * still waits is written back as it is: every submission has counted as a write of its request in `data_revision`,
+   * and the stamps taken after it follow that count.
+   */
+  public settle(requestId: string, at: string): void {
+    const status = settledStatus(this.db, "cleanup", requestId) ?? null;
+    this.db
+      .prepare(
+        `UPDATE outstanding_cleanup_requests SET status = COALESCE(?, status), completed_at = COALESCE(?, completed_at)
+         WHERE id = ? AND status IN ('pending', 'awaiting_review')`,
+      )
+      .run(status, status && at, requestId);
   }
 
   private denied(projectId: string): ProjectIdSkippedResult | undefined {
@@ -1080,15 +1096,6 @@ export class OutstandingCleanupService {
       proposalIds: proposals.map((row) => row.id),
       duplicate,
     };
-  }
-
-  private refreshStatus(requestId: string, at: string): void {
-    const request = this.request(requestId);
-    if (!request || request.status === "cancelled") return;
-    const status = request.examined_count === request.item_count ? "completed" : "pending";
-    this.db
-      .prepare("UPDATE outstanding_cleanup_requests SET status = ?, completed_at = ? WHERE id = ?")
-      .run(status, status === "completed" ? at : null, requestId);
   }
 
   private pullRequests(sessionIds: string[]): Map<string, { values: string[]; total: number }> {

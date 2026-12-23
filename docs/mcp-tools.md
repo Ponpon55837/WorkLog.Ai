@@ -341,7 +341,7 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 
 請求固定當時未處理項目的快照（最多 10,000 項，超過則不建立）。context 的 Session 分頁只列同專案、未作廢、finalized 的後續 Session，完成／建立時間均不晚於 requestedAt（分頁總數因此穩定）；後續必須相對每個項目的來源時間判定。請求開立後才完成的 Session 不在分頁內，改由第 1 頁的 `completedAfterRequest` 指標列出；它們與請求前完成的 Session 一樣可作為證據，讀完整內容後再引用。item 與 Session 分頁各有 pageInfo，摘要、outcomes 與 PR 截短／省略均明示。讀完整來源並檢查後續矛盾後才能提案；PR 或 passed 標記本身不是完成證據。`pendingRequests.outstandingCleanup` 在一般 context 顯示最多 5 個 pending 請求。
 
-提交時在同一個交易內再次核對 item、來源與每個 evidence Session 的版本及內容指紋。證據 Session 須同專案、未作廢、finalized、已完成、完成時間嚴格晚於該項目的來源，且不在未來；不再要求早於請求開立。任何過期或不合格的判定都使整批拒絕、不寫入，`invalid_evidence` 除 `itemIds` 外另附 `evidenceIssues: [{ itemId, sessionId, code }]` 逐筆列出原因，`code` 為 `not_found_or_other_project`、`voided`、`not_finalized`、`not_completed`、`not_later_than_source`、`completed_in_future`；通過則直接把項目改為 completed／not_needed，並寫入 `source: agent` 的稽核事件（連到 request 與 proposal；不記錄 Session actor），`closedBy` 仍為 `cleanup_review`。全部項目核對完時請求即為 completed。使用者可在 Web 逐筆或批次重新開啟。升級時，舊版留下的待審建議會標為 rejected、項目維持 pending，等待審核的請求改為 completed。MCP 不能用 finalize 繞過整理請求。
+提交時在同一個交易內再次核對 item、來源與每個 evidence Session 的版本及內容指紋。證據 Session 須同專案、未作廢、finalized、已完成、完成時間嚴格晚於該項目的來源，且不在未來；不再要求早於請求開立。任何過期或不合格的判定都使整批拒絕、不寫入，`invalid_evidence` 除 `itemIds` 外另附 `evidenceIssues: [{ itemId, sessionId, code }]` 逐筆列出原因，`code` 為 `not_found_or_other_project`、`voided`、`not_finalized`、`not_completed`、`not_later_than_source`、`completed_in_future`；通過則直接把項目改為 completed／not_needed，並寫入 `source: agent` 的稽核事件（連到 request 與 proposal；不記錄 Session actor），`closedBy` 仍為 `cleanup_review`。全部項目核對完時請求即為 completed；項目隨來源 Session 永久刪除時，剩下的都核對過也算完成，一項都不剩則為 cancelled。使用者可在 Web 逐筆或批次重新開啟。升級時，舊版留下的待審建議會標為 rejected、項目維持 pending，等待審核的請求改為 completed。MCP 不能用 finalize 繞過整理請求。
 
 活躍整理請求（pending／awaiting_review）中的快照項目由儲存層保護：Agent finalize 的完成／取代 ID 會被略過並回傳警告，Agent 編輯來源 nextSteps 也不會將它們標為不再需要。取消或完成請求後解除此限制；Web 明確人工操作仍可執行，並使舊建議依版本核對失效。
 
@@ -652,7 +652,7 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 
 結果逐項回報 `applied`（`promote`／`accept`／`supersede` 另帶 `knowledgeId`）、`skipped_stale`、`skipped_reviewed`、`not_in_request` 或 `knowledge_rejected`；skipped 的項目在快照之後被他人更動或審查過，不會被覆寫。`knowledge_rejected`（帶 `knowledgeOutcome`，有原因時帶 `knowledgeReason`）表示 Knowledge 寫入被拒絕：沒有套用任何變更，項目不是 stale 也不是已完成，維持 open；Agent 要回報拒絕與原因，修正草稿或留待使用者處理，需要重送時使用新的 key。同 key 與相同內容重送回傳原結果（`duplicate: true`），不同內容重用同一個 key 回傳 `idempotency_conflict`。`work_submit_agent_review_verdicts` 歸類為 `work_write_overwrite`，因為它會改變既有決策、候選與 Knowledge 的審查狀態（前一個狀態保留在稽核紀錄）。
 
-請求在所有項目都有結果，或最後一次提交帶 `complete: true` 時完成，結果帶 `completion.knowledgePages`：有新資料的 Knowledge 頁面（`slug`、`title`、`reasons`）。伺服器不會改寫頁面；Agent 須自行用 `work_get_knowledge_page_context` 與 `work_save_knowledge_page` 更新，優先使用段落更新（`upsertSections`）。完成後 Agent 向使用者回報套用、略過與仍待處理的數量，並說明可在知識頁以「由 Agent 處理」篩選檢查或推翻。
+請求在所有項目都有結果（隨來源 Session 永久刪除的項目不算；沒有剩下任何項目時改為 cancelled），或最後一次提交帶 `complete: true` 時完成，結果帶 `completion.knowledgePages`：有新資料的 Knowledge 頁面（`slug`、`title`、`reasons`）。伺服器不會改寫頁面；Agent 須自行用 `work_get_knowledge_page_context` 與 `work_save_knowledge_page` 更新，優先使用段落更新（`upsertSections`）。完成後 Agent 向使用者回報套用、略過與仍待處理的數量，並說明可在知識頁以「由 Agent 處理」篩選檢查或推翻。
 
 ## 常駐知識頁：`work_request_knowledge_page_update` / `work_get_knowledge_page_context` / `work_save_knowledge_page` / `work_mark_knowledge_page_checked`
 

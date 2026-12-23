@@ -9,6 +9,7 @@ import { throughIndex } from "./database-schema.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import type { SearchRepository } from "./search-repository.js";
+import { openRequestHolding, type ItemRequestKind } from "./request-settlement.js";
 
 export type SessionDeletionErrorCode =
   | "session_not_found"
@@ -26,6 +27,10 @@ export class SessionDeletionError extends Error {
 
 type SessionStateRow = { id: string; project_id: string; voided_at: string | null };
 type CountRow = { count: number };
+/** Closes an open request of a kind once its remaining items leave nothing to wait for. */
+type SettleRequest = (requestId: string, at: string) => void;
+
+const ITEM_REQUEST_KINDS = ["cleanup", "review"] as const satisfies readonly ItemRequestKind[];
 
 const SESSION_CHILD_TABLES = [
   ["workEvents", "work_events"],
@@ -77,6 +82,7 @@ export class SessionDeletionService {
     private readonly databasePath: string,
     private readonly backupOptions: BackupRetentionOptions,
     private readonly searchIndex: SearchRepository,
+    private readonly settleRequest: Record<ItemRequestKind, SettleRequest>,
   ) {}
 
   public deleteSession(sessionId: string): DeleteSessionResult {
@@ -96,6 +102,11 @@ export class SessionDeletionService {
         const session = this.assertDeletable(sessionId);
         const backupFileName = backUp();
         const counts = makeDeletionCounts(this.db, sessionId);
+        // Read before the items go: these are the requests this Session's items are leaving.
+        const shrunk = ITEM_REQUEST_KINDS.map((kind) => ({
+          kind,
+          requestId: openRequestHolding(this.db, kind, session.project_id, sessionId),
+        }));
 
         this.db
           .prepare("DELETE FROM agent_read_audit_records WHERE record_type = 'session' AND record_id = ?")
@@ -126,6 +137,7 @@ export class SessionDeletionService {
         this.db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
 
         const deletedAt = nowIso();
+        for (const { kind, requestId } of shrunk) if (requestId) this.settleRequest[kind](requestId, deletedAt);
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(deletedAt, session.project_id);
         this.db
           .prepare(

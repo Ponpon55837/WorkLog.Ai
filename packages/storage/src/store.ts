@@ -920,6 +920,10 @@ export class WorkIntelligenceStore {
       this.databasePath,
       this.backupOptions,
       this.searchIndex,
+      {
+        cleanup: (requestId, at) => this.outstandingCleanup.settle(requestId, at),
+        review: (requestId, at) => this.agentReviews.settle(requestId, at),
+      },
     );
     this.knowledgePageDeletion = new KnowledgePageDeletionService(this.db, (projectId) =>
       this.checkProjectById(projectId),
