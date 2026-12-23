@@ -15,6 +15,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # One pull request for all: each one runs every macOS job, and those wait for the same few machines as main.
+    groups:
+      npm:
+        patterns: ["*"]
     ignore:
       # vue-router 5.x pulls picomatch (GHSA-fc5q-39xc-vjpf, no patched release yet) into the production tree; 1.6.53
       # moved back to 4.6.5 to drop it. Revisit when vue-router 5.x no longer depends on picomatch or picomatch ships a
