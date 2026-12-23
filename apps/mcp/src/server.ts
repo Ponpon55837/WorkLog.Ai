@@ -1041,7 +1041,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_submit_agent_review_verdicts", {
     title: "Submit Agent review verdicts",
     description:
-      "Submit up to 50 evidence-based verdicts for a request's snapshot items; they apply directly, changing the review state of existing decisions, candidates and Knowledge (promote, accept and supersede create Knowledge; archive and supersede archive it), and the previous state stays in audit history. The receipt names a verdict by its 0-based position: results, knowledgeOutcome, knowledgeReason and warnings (convention_withdrawn: tell the user this convention was withdrawn) are code → positions, knowledgeIds is position → created Knowledge. A replay returns the first result (duplicate: true). " +
+      "Submit up to 50 evidence-based verdicts for a request's snapshot items; they apply directly, changing the review state of existing decisions, candidates and Knowledge (promote, accept and supersede create Knowledge; archive and supersede archive it), and the previous state stays in audit history. The receipt names a verdict by its 0-based position: results, knowledgeOutcome, knowledgeReason and warnings (convention_withdrawn: tell the user) are code → positions, knowledgeIds is position → created Knowledge. A replay (duplicate: true) returns the first result, without redactions. " +
       agentReviewContract,
     inputShape: submitAgentReviewVerdictsInputSchemaBase.shape,
     schema: submitAgentReviewVerdictsInputSchema,

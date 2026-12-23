@@ -12,16 +12,10 @@ import {
   type OutstandingCleanupEvidenceIssueCode,
   type OutstandingCleanupRejectedResult,
   type OutstandingItemRejectionCode,
-  type RedactionSummary,
   type SubmitAgentReviewVerdictsInput,
   type SubmitOutstandingCleanupProposalsInput,
 } from "@work-intelligence/core";
-import {
-  combineRedactionSummaries,
-  redactText,
-  redactValue,
-  type WorkIntelligenceStore,
-} from "@work-intelligence/storage";
+import { redactText, type WorkIntelligenceStore } from "@work-intelligence/storage";
 import { ID_RULE, isIdMiss } from "./agent-form.js";
 import {
   NOT_FOUND,
@@ -349,29 +343,6 @@ function matchVerdicts(
   }));
 }
 
-/**
- * What of the request was masked, as the store masks it: each item id, the reason of an item in the request and the
- * draft of an applied verdict. The store keeps no count, so this is computed alike for the first answer and a replay.
- */
-function verdictRedactions(matched: ReturnType<typeof matchVerdicts>): RedactionSummary {
-  return combineRedactionSummaries(
-    ...matched.flatMap(({ verdict, result }) => {
-      const found = [redactText(verdict.itemId).redactions];
-      if (!result || result.outcome === "not_in_request") return found;
-      found.push(redactText(verdict.reason.trim()).redactions);
-      const draft = verdict.itemKind === "candidate" ? verdict.edits : verdict.knowledge;
-      if (result.outcome !== "applied" || !draft) return found;
-      for (const text of [draft.title, draft.body]) if (text) found.push(redactText(text.trim()).redactions);
-      const appliesTo = draft.appliesTo?.map((path) => path.replace(/\\/g, "/"));
-      for (const list of [draft.tags, draft.references, appliesTo]) {
-        const cleaned = [...new Set((list ?? []).map((entry) => entry.trim()).filter(Boolean))];
-        if (cleaned.length > 0) found.push(redactValue(cleaned).redactions);
-      }
-      return found;
-    }),
-  );
-}
-
 /** Items are read with work_get_agent_review_context, Knowledge and pages with their own reads. */
 export function toAgentReviewVerdictsReceipt(
   input: Pick<SubmitAgentReviewVerdictsInput, "verdicts">,
@@ -448,7 +419,8 @@ export function toAgentReviewVerdictsReceipt(
       receipt.put("completion.knowledgePagesOmitted", count(pages.length - listed.length));
     }
   }
-  putRedactions(receipt, verdictRedactions(matched));
+  // The store counts while it writes and keeps no count, so a replay has none.
+  putRedactions(receipt, result.redactions);
   if (outcomes.some(([code]) => isIdMiss(code))) receipt.put("idRule", ID_RULE);
   putServer(receipt, around.server);
   return receipt.value;

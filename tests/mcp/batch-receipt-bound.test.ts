@@ -29,7 +29,7 @@ import { hours, seedMany } from "./write-receipt-bounds/shared.js";
 // The receipts of the writes that take a list:
 //   R1  max(T, S) ≤ bound(shape) ≤ AGENT_ANSWER_CHARACTERS    R2  every outcome has a shape
 //   R3  nothing the request holds is sent back                R4  what is left out is marked, counted or `other`
-//   R6  a request sent again answers alike
+//   R6  a request sent again answers alike, but for what the store does not keep (the masked counts of verdicts)
 
 type Operation = keyof typeof BATCH_RECEIPT_BOUNDS;
 type Any = Record<string, any>;
@@ -646,6 +646,7 @@ describe(VERDICTS, () => {
       toAgentReviewVerdictsReceipt(
         { verdicts: decisions(ids) },
         submitted(results, {
+          redactions: EVERY_KIND,
           completion: { knowledgePages: slugs.map((slug) => ({ slug, title: IMPORTED, reasons })) },
         }),
         AROUND,
@@ -661,7 +662,7 @@ describe(VERDICTS, () => {
     expect(receipt.completion).toEqual({
       knowledgePages: { cites_reviewed_session: slugs, queued_for_update: slugs, other: slugs },
     });
-    expect(receipt.idRule).toBe(ID_RULE);
+    expect(receipt).toMatchObject({ redactions: EVERY_KIND, idRule: ID_RULE });
   });
 
   it("counts a Knowledge id or a page that is too wide, and a code of data is never raw", () => {
@@ -728,17 +729,18 @@ describe(VERDICTS, () => {
       idRule: ID_RULE,
     });
     expect(answer.redactions.total).toBeGreaterThan(0);
-    expect(await submit("one", verdicts)).toEqual({ ...answer, duplicate: true });
+    const { redactions: _counted, ...stored } = answer;
+    expect(await submit("one", verdicts)).toEqual({ ...stored, duplicate: true });
     const reordered = await submit("one", [...verdicts].reverse());
     expect(reordered).toMatchObject({
       duplicate: true,
       results: { applied: [0, 2], not_in_request: [1, 3] },
       knowledgeIds: { 0: answer.knowledgeIds[3] },
-      redactions: answer.redactions,
     });
+    expect(reordered).not.toHaveProperty("redactions");
   });
 
-  it("counts the masked values as the store counted them when it wrote them", async () => {
+  it("sends the store's count of masked values, which a replay does not have", async () => {
     const { world, requestId, ids } = await requested(3);
     const [first, second, third] = ids as [string, string, string];
     const reason = ` Seen with ${TOKEN}. `;
@@ -770,8 +772,9 @@ describe(VERDICTS, () => {
       total,
       byKind: Object.fromEntries(Object.entries(byKind).filter(([, masked]) => masked)),
     });
+    const { redactions: _counted, ...stored } = receipt;
     const replay = world.store.submitAgentReviewVerdicts(input);
-    expect(made(VERDICTS, toAgentReviewVerdictsReceipt(input, replay, {}))).toEqual({ ...receipt, duplicate: true });
+    expect(made(VERDICTS, toAgentReviewVerdictsReceipt(input, replay, {}))).toEqual({ ...stored, duplicate: true });
   });
 
   it("50 refused drafts and an import's texts stay within the bound", async () => {
