@@ -17,6 +17,7 @@ import {
   type AgentOutstandingItem,
   type CompactKnowledgeItem,
   type Completeness,
+  type CountedSources,
   type KnowledgeListFrame,
   type KnowledgeRecord,
   type ListFrame,
@@ -24,7 +25,9 @@ import {
   type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
   type OutstandingItem,
+  type ReportSynthesisRequest,
   type SessionDigest,
+  type SessionListFrame,
 } from "@work-intelligence/core";
 import { z } from "zod";
 import {
@@ -120,6 +123,8 @@ import {
 import { truncateAtCodeUnitLimit, truncateText } from "@work-intelligence/shared";
 import type { McpRestartStatus } from "@work-intelligence/shared/mcp-runtime";
 import {
+  DIGEST_ITEM_LENGTH,
+  DIGEST_OPEN_ITEMS,
   databaseUnavailableMessage,
   databaseUnavailableReason,
   type DatabaseUnavailableReason,
@@ -137,7 +142,7 @@ import {
   type GitObservedChanges,
   type SeenHead,
 } from "@work-intelligence/storage";
-import { BACKFILL_ROW, KNOWLEDGE_ROW, OUTSTANDING_ROW, REVIEW_ROW } from "./answer-rows.js";
+import { BACKFILL_ROW, KNOWLEDGE_ROW, REVIEW_ROW, TEXT_ROW } from "./answer-rows.js";
 import { agentForm } from "./agent-form.js";
 import {
   registerAgentResources,
@@ -239,6 +244,8 @@ const COMPACT_KNOWLEDGE_VIEW = {
 // work_recall keeps each hit's matched fields in strength order up to this many (there are 11 possible names).
 const RECALL_MATCHED_IN_LIMIT = 4;
 const OUTSTANDING_ITEM_TEXT_LENGTH = 4_000;
+/** The widest `openItems` a Session digest can hold: a control character takes six characters of JSON. */
+const WIDEST_OPEN_ITEMS = Array.from({ length: DIGEST_OPEN_ITEMS }, () => "\u0001".repeat(DIGEST_ITEM_LENGTH));
 const DATABASE_UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, string> = {
   busy: "DATABASE_BUSY",
   read_only: "DATABASE_READ_ONLY",
@@ -313,7 +320,9 @@ export function agentOutstandingItem(item: OutstandingItem, projectAtTop: boolea
 
 /** A digest's `updatedAt` is left out when it is its `completedAt`: the one time is said once (the Session was not edited after it). */
 type SessionDigestForAgent = Omit<SessionDigest, "updatedAt"> & { updatedAt?: string };
-type AgentSessionDigest = SessionDigestForAgent | Omit<SessionDigestForAgent, "projectId" | "projectName">;
+type AgentSessionDigest = (SessionDigestForAgent | Omit<SessionDigestForAgent, "projectId" | "projectName">) & {
+  textTruncated?: true;
+};
 
 /**
  * A Session digest as the Agent reads it: without the project fields when the read names its project once at the top,
@@ -346,13 +355,14 @@ function sessionsAnswer<Item>(page: {
 
 /**
  * The answer of `work_search_knowledge`, and with no items its frame F (`answerFrameLength`): a scoped read names its
- * project once (with its root) instead of the projects; its items come without the project fields.
+ * project once (with its root) and its items come without the project fields; a read across projects gives only their
+ * number, because each item names its own and F must not grow with the projects tracked.
  */
 function knowledgeAnswer<Item>(result: AgentKnowledgeQueryResult<Item>, compact: boolean) {
   const { project } = result;
   return {
     outcome: result.outcome,
-    ...(project ? { project: scopeProject(project) } : { projects: result.projects }),
+    ...(project ? { project: scopeProject(project) } : { projectCount: result.projects.length }),
     ...(compact ? COMPACT_KNOWLEDGE_VIEW : {}),
     ...(result.match ? { match: result.match } : {}),
     items: result.items,
@@ -438,15 +448,16 @@ function backfillContextAnswer<Request>(page: {
 }
 
 /** The answer budget of a request list: B, its fixed frame (no project), and each request as the Agent reads it. */
-function requestListBudget(
+function requestListBudget<Request extends object>(
   outcome: string,
   shape: (typeof KEYSET_CURSOR_SHAPES)["synthesisRequests" | "backfillRequests"],
 ) {
-  return {
+  return fittedBudget({
     capacity: AGENT_ANSWER_CHARACTERS,
     frame: () => listFrameLength(outcome, shape),
-    weigh: (request: unknown) => itemWeight(request),
-  };
+    row: (request: Request) => request,
+    form: TEXT_ROW,
+  });
 }
 
 function dispatcherForAnnotations(annotations: ToolAnnotations): ToolDispatcherDefinition {
@@ -923,28 +934,27 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding cleanup request query.",
     run: (input) => {
       const scoped = input.projectRoot !== undefined || input.projectId !== undefined;
+      const { budget, row } = fittedBudget({
+        capacity: AGENT_ANSWER_CHARACTERS,
+        frame: (frame: ListFrame) =>
+          answerFrameLength(
+            cleanupRequestsAnswer({
+              outcome: "outstanding_cleanup_requests",
+              ...(frame.project ? { project: frame.project } : {}),
+              items: [],
+              completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.cleanupRequests),
+            }),
+          ),
+        row: (request: OutstandingCleanupRequest) => agentCleanupRequest(request, scoped),
+        form: TEXT_ROW,
+      });
       const result = store.listOutstandingCleanupRequestsForAgent({
         ...input,
         limit: input.limit ?? CLEANUP_REQUESTS_PAGE_LIMIT,
-        budget: {
-          capacity: AGENT_ANSWER_CHARACTERS,
-          frame: (frame) =>
-            answerFrameLength(
-              cleanupRequestsAnswer({
-                outcome: "outstanding_cleanup_requests",
-                ...(frame.project ? { project: frame.project } : {}),
-                items: [],
-                completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.cleanupRequests),
-              }),
-            ),
-          weigh: (request) => itemWeight(agentCleanupRequest(request, scoped)),
-        },
+        budget,
       });
       if (result.outcome !== "outstanding_cleanup_requests") return result;
-      return cleanupRequestsAnswer({
-        ...result,
-        items: result.items.map((request) => agentCleanupRequest(request, scoped)),
-      });
+      return cleanupRequestsAnswer({ ...result, items: result.items.map(row) });
     },
   });
 
@@ -1051,28 +1061,37 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       const scoped = input.projectRoot !== undefined || input.projectId !== undefined;
       const digests = new Map<string, AgentSessionDigest>();
+      const { budget, row } = fittedBudget({
+        capacity: AGENT_ANSWER_CHARACTERS,
+        frame: (frame: SessionListFrame) =>
+          answerFrameLength(
+            sessionsAnswer({
+              outcome: "sessions",
+              ...(frame.project ? { project: frame.project } : {}),
+              items: [],
+              completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.sessionsList, frame.windows),
+              warnings: frame.warnings,
+            }),
+          ),
+        row: (digest: SessionDigest) => agentSessionDigest(digest, scoped),
+        form: TEXT_ROW,
+      });
       const result = store.listSessionsForAgent({
         ...input,
         limit: input.limit ?? SESSION_DIGESTS_PAGE_LIMIT,
         budget: {
-          capacity: AGENT_ANSWER_CHARACTERS,
-          frame: (frame) =>
-            answerFrameLength(
-              sessionsAnswer({
-                outcome: "sessions",
-                ...(frame.project ? { project: frame.project } : {}),
-                items: [],
-                completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.sessionsList, frame.windows),
-                warnings: frame.warnings,
-              }),
-            ),
-          // A digest without its open items is a lower bound of it; the page's open items are read once (`exact`).
-          weigh: (session) => itemWeight(agentSessionDigest(toSessionDigest(session, []), scoped)),
+          ...budget,
+          // A lower bound of the digest: the page's open items are read once (`exact`), so this leaves them out. One that
+          // is whole with the widest open items is whole with any; the size of any other is known only once they are read.
+          weigh: (session) => {
+            const widest = row(toSessionDigest(session, WIDEST_OPEN_ITEMS));
+            return widest.textTruncated ? 0 : itemWeight({ ...widest, openItems: [] });
+          },
           exact: (sessions) => {
             const pending = store.pendingOutstandingItemsForSessions(sessions.map((session) => session.id));
-            return toSessionDigests(sessions, pending).map((digest) => {
-              const agentDigest = agentSessionDigest(digest, scoped);
-              digests.set(digest.id, agentDigest);
+            return toSessionDigests(sessions, pending).map((stored) => {
+              const agentDigest = row(stored);
+              digests.set(stored.id, agentDigest);
               return itemWeight(agentDigest);
             });
           },
@@ -1104,7 +1123,7 @@ export function createWorkIntelligenceMcpServer(
         // Only the first page has a total; its widest is counted on every page, so a row has the same room on each.
         rowFrame: ({ project }) => frame({ project, total: WIDEST_INTEGER }),
         row: (item: OutstandingItem) => agentOutstandingItem(item, projectAtTop),
-        form: OUTSTANDING_ROW,
+        form: TEXT_ROW,
       });
       const result = store.walkOutstandingItems({ ...input, budget });
       if (result.outcome !== "outstanding_items") return result;
@@ -1387,7 +1406,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_search_knowledge", {
     title: "Search recorded work knowledge",
     description:
-      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without projects or per-item projectId and projectName. Each page is filled up to the answer\'s size (about 24,000 characters); limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete; there is no total. Knowledge edited while you page can move (newest edit first), so it may appear twice or not at all. view "compact" (for long lists and cleanup) keeps the same filters, order and paging but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty) and needsReview, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history.',
+      'Search explicitly recorded knowledge by title, body, tags, references, appliesTo paths, project, or kind, newest first. Each space-separated word (or "quoted phrase") must appear in some field, so several words narrow the list; use work_recall for ranked matching of looser questions. With q, match tells how the search was answered: "strict" when items hold every word; otherwise items stays empty and match is "relaxed" with up to 3 relaxedMatches, or "none". relaxedMatches are digests of ranked records of the same scope and status that share only some query terms: id, kind, status, title, up to 3 appliesTo entries, matchedTerms (the tokenized words, identifier parts, or Chinese character pairs it contains), matchedPaths for a path-like word matched by appliesTo or references, and a body excerpt of up to 400 characters around those terms (excerptTruncated when the body was cut). They are partial matches, not answers: read one in full with work_get_knowledge_history before relying on it. An empty or relaxed answer also gives otherStatusMatches, a count per status the filter left out (for example archived), otherStatusFullMatches (statuses whose records contain every word; others are partial leads), effectiveQuery (the cut query the counts used when over 8 words, on any answer; resend it), termHits (per word, records containing it; 0 means replace the word), termHitsTruncated, and a hint naming the status to pass. Results are limited to active knowledge from tracked projects by default; a projectRoot or projectId scope is policy-gated before returning data and names the project once as project { id, name, rootPath }, without per-item projectId and projectName; otherwise projectCount says how many projects were read. Each page is filled up to the answer\'s size (about 24,000 characters); limit caps it lower. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete; there is no total. Knowledge edited while you page can move (newest edit first), so it may appear twice or not at all. view "compact" (for long lists and cleanup) keeps the same filters, order and paging but returns items of only id, kind, status, title, updatedAt, appliesToCount (when non-empty) and needsReview, adds view and readFull, and leaves relaxedMatches as they are; read a full record with work_get_knowledge_history.',
     inputShape: mcpKnowledgeQuerySchema.shape,
     schema: mcpKnowledgeQuerySchema,
     annotations: READ_ONLY,
@@ -1410,11 +1429,13 @@ export function createWorkIntelligenceMcpServer(
         );
       const request = { ...query, limit: input.limit ?? KNOWLEDGE_ITEMS_PAGE_LIMIT };
       if (compact) {
-        const row = (item: CompactKnowledgeItem) => (scoped ? withoutProjectFields(item) : item);
-        const result = store.searchKnowledgeCompactForAgent({
-          ...request,
-          budget: { capacity: AGENT_ANSWER_CHARACTERS, frame, weigh: (item) => itemWeight(row(item)) },
+        const { budget, row } = fittedBudget({
+          capacity: AGENT_ANSWER_CHARACTERS,
+          frame,
+          row: (item: CompactKnowledgeItem) => (scoped ? withoutProjectFields(item) : item),
+          form: TEXT_ROW,
         });
+        const result = store.searchKnowledgeCompactForAgent({ ...request, budget });
         return result.outcome === "knowledge"
           ? knowledgeAnswer({ ...result, items: result.items.map(row) }, true)
           : result;
@@ -1636,13 +1657,17 @@ export function createWorkIntelligenceMcpServer(
     annotations: READ_ONLY,
     invalidMessage: "Invalid report synthesis request query.",
     run: (input) => {
+      const { budget, row } = requestListBudget<CountedSources<ReportSynthesisRequest>>(
+        "report_synthesis_requests",
+        KEYSET_CURSOR_SHAPES.synthesisRequests,
+      );
       const result = store.listReportSynthesisRequestsByCursor({
         ...input,
         limit: input.limit ?? SYNTHESIS_REQUESTS_PAGE_LIMIT,
-        budget: requestListBudget("report_synthesis_requests", KEYSET_CURSOR_SHAPES.synthesisRequests),
+        budget,
       });
       if (result.outcome !== "report_synthesis_requests") return result;
-      return requestsAnswer(result);
+      return requestsAnswer({ ...result, items: result.items.map(row) });
     },
   });
 
@@ -1769,13 +1794,17 @@ export function createWorkIntelligenceMcpServer(
     annotations: READ_ONLY,
     invalidMessage: "Invalid metadata backfill request query.",
     run: (input) => {
+      const { budget, row } = requestListBudget<CountedSources<MetadataBackfillRequest>>(
+        "metadata_backfill_requests",
+        KEYSET_CURSOR_SHAPES.backfillRequests,
+      );
       const result = store.listMetadataBackfillRequestsByCursor({
         ...input,
         limit: input.limit ?? BACKFILL_REQUESTS_PAGE_LIMIT,
-        budget: requestListBudget("metadata_backfill_requests", KEYSET_CURSOR_SHAPES.backfillRequests),
+        budget,
       });
       if (result.outcome !== "metadata_backfill_requests") return result;
-      return requestsAnswer(result);
+      return requestsAnswer({ ...result, items: result.items.map(row) });
     },
   });
 

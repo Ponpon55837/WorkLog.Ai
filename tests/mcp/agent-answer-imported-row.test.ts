@@ -1,0 +1,256 @@
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { AGENT_ANSWER_CHARACTERS } from "../../packages/core/src/index.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { connect, openWorld, times } from "./write-receipt-bounds/harness.js";
+import { hours } from "./write-receipt-bounds/shared.js";
+
+// Every page of a list <= B when no write limit held its values: an import file brings a text of any length into any
+// column, and a tracked folder more costs a read across projects nothing.
+
+type Json = Record<string, unknown>;
+type Tables = Record<string, Json[]>;
+const cleanups: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const WIDE = "w".repeat(30_000);
+const SESSIONS = 3;
+
+/** A project with a row in every list, exported, changed by `change` and imported into a store of its own. */
+async function imported(change: (tables: Tables) => void): Promise<Client> {
+  const world = await openWorld("Imported");
+  cleanups.push(() => world.close());
+  const { store, root: projectRoot } = world;
+  for (const index of times(SESSIONS, (value) => value)) {
+    const { id: sessionId } = world.seedSession(`session-${index}`, {
+      verification: { status: "not_run", summary: "Synthetic." },
+      git: { branch: "main" },
+      changedFiles: [],
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [`Next ${index}`] },
+      completedAt: hours(index),
+    });
+    const recorded = store.recordKnowledge({
+      projectRoot,
+      idempotencyKey: `knowledge-${index}`,
+      kind: "decision",
+      title: `Knowledge ${index}`,
+      body: "Synthetic.",
+      sessionId,
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
+  }
+  store.requestOutstandingCleanup({ projectRoot });
+  store.requestMetadataBackfill({ projectRoot });
+  store.requestReportSynthesis({ period: "day", date: "2026-01-01", projectRoot });
+  const bundle = store.exportProjectData({ type: "project", projectId: world.projectId });
+  change(bundle.tables as unknown as Tables);
+
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-imported-row-")));
+  const target = new WorkIntelligenceStore(join(folder, "target.sqlite"));
+  target.importProjectData({ bundle, remap: [] });
+  for (const project of target.listProjects()) target.updateProject(project.id, { status: "tracked" });
+  const client = await connect(target);
+  cleanups.push(
+    () => rmSync(folder, { recursive: true, force: true }),
+    () => target.close(),
+    () => client.close(),
+  );
+  return client;
+}
+
+/** Every row of a list, each page held to B. */
+async function walk(client: Client, operation: string, args: Json = {}): Promise<Json[]> {
+  const rows: Json[] = [];
+  let cursor: string | undefined;
+  do {
+    const response = await client.callTool({
+      name: "work_read",
+      arguments: { operation, arguments: { ...args, ...(cursor && { cursor }) } },
+    });
+    const { text } = (response.content as Array<{ text: string }>)[0]!;
+    const structured = response.structuredContent ? JSON.stringify(response.structuredContent).length : 0;
+    expect(Math.max(text.length, structured)).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
+    const page = JSON.parse(text) as Json;
+    expect(page.items, text.slice(0, 300)).toBeInstanceOf(Array);
+    rows.push(...(page.items as Json[]));
+    cursor = (page.completeness as { nextCursor?: string } | undefined)?.nextCursor;
+  } while (cursor);
+  return rows;
+}
+
+const every =
+  (table: string, column: string, value: (stored: unknown) => unknown = () => WIDE) =>
+  (tables: Tables): void => {
+    expect(tables[table]!.length).toBeGreaterThan(0);
+    for (const row of tables[table]!) row[column] = value(row[column]);
+  };
+const json = (merge: Json) => (stored: unknown) => JSON.stringify({ ...JSON.parse(String(stored ?? "{}")), ...merge });
+const review = (merge: Json) => () =>
+  JSON.stringify({ reason: "contradicted", at: "2026-01-02T00:00:00.000Z", ...merge });
+
+/** One record's id, wherever the file names it. */
+const wideId =
+  (table: string) =>
+  (tables: Tables): void => {
+    const stored = JSON.stringify(tables);
+    const wide = tables[table]!.reduce(
+      (text, row, index) => text.replaceAll(String(row.id), `${index}${WIDE}`),
+      stored,
+    );
+    Object.assign(tables, JSON.parse(wide));
+  };
+
+const LISTS = {
+  sessions: ["work_list_sessions", {}, SESSIONS],
+  items: ["work_list_outstanding_items", {}, SESSIONS],
+  full: ["work_search_knowledge", {}, SESSIONS],
+  compact: ["work_search_knowledge", { view: "compact" }, SESSIONS],
+  preview: ["work_preview_metadata_backfill", {}, SESSIONS],
+  cleanup: ["work_list_outstanding_cleanup_requests", {}, 1],
+  backfill: ["work_list_metadata_backfill_requests", {}, 1],
+  synthesis: ["work_list_report_synthesis_requests", {}, 1],
+} as const satisfies Record<string, readonly [string, Json, number]>;
+
+/** An imported column wider than an answer, the lists that show it, and the change that makes it so. */
+const FIELDS: ReadonlyArray<readonly [string, ReadonlyArray<keyof typeof LISTS>, (tables: Tables) => void]> = [
+  [
+    "projects.name",
+    ["sessions", "items", "full", "compact", "preview", "backfill", "synthesis"],
+    every("projects", "name"),
+  ],
+  ["projects.root_path", ["preview"], every("projects", "root_path", (root) => `${String(root)}/${WIDE}`)],
+  ["sessions.title", ["sessions", "items", "preview"], every("sessions", "title")],
+  ["sessions.verification_json summary", ["preview"], every("sessions", "verification_json", json({ summary: WIDE }))],
+  [
+    "sessions.verification_json unknown key",
+    ["preview"],
+    every("sessions", "verification_json", json({ note: { deep: [WIDE] } })),
+  ],
+  ["knowledge.title", ["full", "compact"], every("knowledge", "title")],
+  ["knowledge.idempotency_key", ["full"], every("knowledge", "idempotency_key", (key) => `${String(key)}${WIDE}`)],
+  ["knowledge.review_json at", ["full"], every("knowledge", "review_json", review({ at: WIDE }))],
+  ["knowledge.review_json sessionId", ["full"], every("knowledge", "review_json", review({ sessionId: WIDE }))],
+  [
+    "metadata_backfill_requests.idempotency_key",
+    ["backfill"],
+    every("metadata_backfill_requests", "idempotency_key", (key) => `${String(key)}${WIDE}`),
+  ],
+  ["metadata_backfill_requests.failure_reason", ["backfill"], every("metadata_backfill_requests", "failure_reason")],
+  [
+    "report_synthesis_requests.idempotency_key",
+    ["synthesis"],
+    every("report_synthesis_requests", "idempotency_key", (key) => `${String(key)}${WIDE}`),
+  ],
+  ["report_synthesis_requests.failure_reason", ["synthesis"], every("report_synthesis_requests", "failure_reason")],
+  ["outstanding_cleanup_requests.id", ["cleanup"], wideId("outstanding_cleanup_requests")],
+  ["sessions.id", ["sessions", "items", "preview", "full"], wideId("sessions")],
+  ["knowledge.id", ["full", "compact"], wideId("knowledge")],
+];
+
+describe("an imported text wider than an answer is cut and marked", () => {
+  it.each(FIELDS.flatMap(([field, lists, change]) => lists.map((list) => ({ field, list, change }))))(
+    "$field in $list",
+    async ({ list, change }) => {
+      const [operation, args, count] = LISTS[list];
+      const rows = await walk(await imported(change), operation, args);
+      expect(rows).toHaveLength(count);
+      for (const row of rows) {
+        expect(row.textTruncated).toBe(true);
+        expect(JSON.stringify(row)).toMatch(/w…"/);
+      }
+    },
+  );
+
+  it("covers every list with rows of its own, and leaves ordinary rows whole", async () => {
+    expect(new Set(FIELDS.flatMap(([, lists]) => lists))).toEqual(new Set(Object.keys(LISTS)));
+    const client = await imported(() => undefined);
+    for (const [operation, args, count] of Object.values(LISTS)) {
+      const rows = await walk(client, operation, args);
+      expect(rows).toHaveLength(count);
+      expect(JSON.stringify(rows)).not.toMatch(/Truncated|…/);
+    }
+  });
+});
+
+describe("a Knowledge read across projects", () => {
+  it.each([100, 106, 120])("costs the same frame with %i tracked projects", async (count) => {
+    const world = await openWorld("Projects 0");
+    cleanups.push(() => world.close());
+    const folder = world.folder();
+    for (const index of times(count - 1, (value) => value + 1)) {
+      const project = world.store.addProject(`Projects ${index}`, join(folder, `synthetic-project-${index}`));
+      world.store.updateProject(project.id, { status: "tracked" });
+    }
+    const body = "b".repeat(9_000);
+    for (const index of times(4, (value) => value)) {
+      const recorded = world.store.recordKnowledge({
+        projectRoot: world.root,
+        idempotencyKey: `knowledge-${index}`,
+        kind: "decision",
+        title: `Knowledge ${index}`,
+        body,
+      });
+      if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
+    }
+    const client = await connect(world.store);
+    cleanups.push(() => client.close());
+    const full = await walk(client, "work_search_knowledge");
+    expect(full.map((row) => row.body)).toEqual(times(4, () => body));
+    expect(await walk(client, "work_search_knowledge", { view: "compact" })).toHaveLength(4);
+    for (const view of ["full", "compact"]) {
+      const response = await client.callTool({
+        name: "work_read",
+        arguments: { operation: "work_search_knowledge", arguments: { view } },
+      });
+      const page = JSON.parse((response.content as Array<{ text: string }>)[0]!.text) as Json;
+      expect(page.projectCount).toBe(count);
+      expect(page).not.toHaveProperty("projects");
+      const { items: _items, completeness: _completeness, ...frame } = page;
+      expect(JSON.stringify(frame).length).toBeLessThan(250);
+    }
+  });
+});
+
+it("weighs a Session at no more than its digest with the open items (a lower bound at every width)", async () => {
+  const world = await openWorld("Weighed");
+  cleanups.push(() => world.close());
+  world.seedSession("weighed", {
+    workSummary: {
+      outcomes: [],
+      scope: [],
+      decisions: [],
+      verification: [],
+      nextSteps: times(4, (index) => `${index}${"\u0001".repeat(300)}`),
+    },
+  });
+  type Budget = NonNullable<Parameters<WorkIntelligenceStore["listSessionsForAgent"]>[0]["budget"]>;
+  type Session = Parameters<Budget["weigh"]>[0];
+  let budget: Budget | undefined;
+  let session: Session | undefined;
+  const list = world.store.listSessionsForAgent.bind(world.store);
+  world.store.listSessionsForAgent = (input) => {
+    budget = input.budget!;
+    return list({ ...input, budget: { ...budget, weigh: (row) => budget!.weigh((session = row)) } });
+  };
+  const client = await connect(world.store);
+  cleanups.push(() => client.close());
+  await walk(client, "work_list_sessions");
+
+  let whole = 0;
+  let cut = 0;
+  for (let units = 0; units < 4_300; units += 7) {
+    const titled = { ...session!, title: "\u0001".repeat(units) };
+    const [exact] = budget!.exact!([titled]);
+    const lower = budget!.weigh(titled);
+    expect(lower, `${units}`).toBeLessThanOrEqual(exact!);
+    if (lower > 0) whole += 1;
+    else cut += 1;
+  }
+  expect(whole).toBeGreaterThan(300);
+  expect(cut).toBeGreaterThan(50);
+});

@@ -22,8 +22,6 @@ const FORM: RowForm<Row> = {
     { key: "second", mark: (_row, total) => ({ secondCount: total }) },
     { key: "third" },
   ],
-  textMarks: { textTruncated: true },
-  texts: (row, cut) => ({ ...row, body: cut(row.body), title: cut(row.title), textTruncated: true }),
 };
 const width = (value: unknown): number => JSON.stringify(value).length;
 
@@ -118,6 +116,74 @@ describe("a row wider than its room", () => {
     expect(shown.first).toEqual([]);
     expect(width(shown)).toBe(400);
   });
+});
+
+describe("the one width all texts of a row are cut to", () => {
+  interface Loose {
+    id: string;
+    at: string;
+    title?: string;
+    note: unknown;
+    textTruncated?: true;
+    titleTruncated?: true;
+  }
+  const LOOSE: RowForm<Loose> = { lists: [], textMarks: { title: "titleTruncated" } };
+  const leaves = (value: unknown): string[] =>
+    typeof value === "string"
+      ? [value]
+      : typeof value === "object" && value !== null
+        ? Object.values(value).flatMap(leaves)
+        : [];
+
+  it.each(Array.from({ length: 20 }, (_, seed) => seed))(
+    "is the widest that fits, for texts at any depth: seed %i",
+    (seed) => {
+      const random = randomFrom(seed + 1_000);
+      for (let round = 0; round < 40; round += 1) {
+        // One character of JSON per unit, so a cut text is exactly as wide as it may be.
+        const text = () => "x".repeat(random(4) === 0 ? random(3_000) : random(60));
+        const row: Loose = {
+          id: "0".repeat(36),
+          at: "2026-01-01T00:00:00.000Z",
+          ...(random(2) === 0 && { title: text() }),
+          note: { any: [text(), { deep: text(), count: random(9), none: null }], other: text() },
+        };
+        const room = 450 + random(2_000);
+        const shown = fitRow(row, room, LOOSE);
+        if (width(row) <= room) {
+          expect(shown).toBe(row);
+          continue;
+        }
+        // L by its definition, one candidate at a time.
+        const widths = leaves(row).map(width);
+        const marked = width({ ...row, textTruncated: true, titleTruncated: true });
+        const taken = (limit: number) => widths.reduce((sum, each) => sum + Math.min(each, limit) - each, marked);
+        let limit = 2;
+        while (taken(limit + 1) <= room) limit += 1;
+        const expected = leaves(row).map((each) =>
+          width(each) <= limit ? each : limit < 3 ? "" : `${"x".repeat(limit - 3)}…`,
+        );
+        expect(leaves(shown)).toEqual(expected);
+        expect(width(shown)).toBeLessThanOrEqual(room);
+        expect(shown.titleTruncated === true).toBe(shown.title !== row.title);
+        expect(shown.textTruncated === true).toBe(JSON.stringify(shown.note) !== JSON.stringify(row.note));
+      }
+    },
+  );
+
+  it("cuts an id only when it is wider than L itself, and says so", () => {
+    const row: Loose = { id: "i".repeat(5_000), at: "2026-01-01T00:00:00.000Z", title: "Title", note: null };
+    const shown = fitRow(row, 1_000, LOOSE);
+    expect(shown).toEqual({ ...row, id: expect.stringMatching(/^i+…$/), textTruncated: true });
+    expect(width(shown)).toBe(1_000 - width("titleTruncated") - width(true) - 2);
+  });
+});
+
+it("empties only what is wider than an id when no width can make the row fit", () => {
+  const row = { id: "0".repeat(36), title: "t".repeat(37), body: "b".repeat(900) };
+  for (const room of [-5_000, 0, 40]) {
+    expect(fitRow(row, room, { lists: [] })).toEqual({ ...row, title: "", body: "", textTruncated: true });
+  }
 });
 
 describe("a budget whose rows are fitted", () => {
