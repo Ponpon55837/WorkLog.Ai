@@ -276,10 +276,12 @@ interface ReadPoint {
   basis?: string;
 }
 
-/** A page's context read: its basis now and what came back under it are each worked out once. */
+/** A page's context read: its basis now, its late Sessions and its current version are each read once. */
 interface ContextRead extends ReadPoint {
   now: PageBasis;
-  returned?: ReturnedSession[];
+  late?: LateSessions;
+  /** Where the page's first read started, for the reads that show it. */
+  origin: Pick<KnowledgePageRecord, "readFrom">;
 }
 
 type ReturnedSession = { id: string; completedAt: string };
@@ -1211,7 +1213,7 @@ export class KnowledgePageService {
     const now = readPageBasis(this.db, row.project_id, publicSections(row));
     const read: ContextRead = {
       ...started,
-      versionId: this.currentVersionId(row),
+      ...this.currentVersion(row),
       now,
       basis: this.currentBasisDigest(row, now),
     };
@@ -1730,13 +1732,13 @@ export class KnowledgePageService {
     return records;
   }
 
-  /** `read`: the context read of the one page in `rows`, whose basis and returned list are not worked out again. */
+  /** `read`: the context read of the one page in `rows`, whose basis and late list are not worked out again. */
   private toRecords(
     rows: readonly PageRow[],
     read?: ContextRead,
     lateByPage?: Map<string, string[]>,
   ): KnowledgePageRecord[] {
-    const readRevision = currentDataRevision(this.db);
+    const readRevision = read?.revision ?? currentDataRevision(this.db);
     const coverageByPage = new Map(rows.map((row) => [row.id, sessionCoverage(row)]));
     const cutoffsByProject = new Map<string, string>();
     for (const row of rows) {
@@ -1813,7 +1815,7 @@ export class KnowledgePageService {
         voidEvents.set(event.target_id, events);
       }
     }
-    const linked = readLinkedSessions(this.db, citedIds);
+    const linked = read ? undefined : readLinkedSessions(this.db, citedIds);
     const sessionsByProject = new Map<string, ProgressSession[]>();
     return rows.map((row) => {
       const completions = completionsByProject.get(row.project_id) ?? [];
@@ -1829,19 +1831,18 @@ export class KnowledgePageService {
       const sections = sectionsByPage.get(row.id) ?? [];
       let lateSessionCount = 0;
       if (position && row.version > 0) {
-        const { basis, evidence } =
-          read?.now ??
+        const basisNow = () =>
           pageBasis(
             sections,
             (id) => {
               const source = citedSessions.get(id);
               return source?.project_id === row.project_id ? citedSessionFiles(source) : undefined;
             },
-            (id) => linked.get(id) ?? [],
+            (id) => linked?.get(id) ?? [],
           );
-        const came = this.returnedSessions(row, basis, sessionsByProject);
-        if (read) read.returned = came;
-        const late = this.lateSessions(row, sections, position, readRevision, { basis, evidence }, came);
+        const late = read
+          ? this.lateOfRead(row, read)
+          : this.lateSessions(row, position, readRevision, basisNow(), sessionsByProject);
         const listable = [...late.returned, ...late.rows];
         lateSessionCount = listable.length;
         if (listable.length > 0)
@@ -2343,7 +2344,7 @@ export class KnowledgePageService {
   private hasPendingLate(row: PageRow, readRevision: number): boolean {
     const sections = publicSections(row);
     const now = readPageBasis(this.db, row.project_id, sections);
-    const late = this.lateSessions(row, sections, this.reviewedPoint(row), readRevision, now);
+    const late = this.lateSessions(row, this.reviewedPoint(row), readRevision, now);
     return late.returned.length > 0 || late.rows.length > 0 || late.cut;
   }
 
@@ -2674,7 +2675,7 @@ export class KnowledgePageService {
     const citedBefore = new Set(citedSessionIds(publicSections(before)));
     const other = (session: { id: string }) => !citedBefore.has(session.id);
     const returns = this.returnedSessions(before, next.basis).some(other);
-    const late = this.lateSessions(before, saved, this.reviewedPoint(before), readRevision, next, []);
+    const late = this.arrivedSessions(before, this.reviewedPoint(before), readRevision, next);
     const waits = returns || late.cut || late.rows.some(other);
     const unread = this.unreadCitations(before, [...citedBefore]);
     const basis = { ...next.basis, cited: [...new Set([...next.basis.cited, ...unread])].sort() };
@@ -2776,7 +2777,7 @@ export class KnowledgePageService {
         { id: string; completed_at: string } | undefined);
     const shownIds = new Set(shown.map((session) => session.id));
     const delivered = !first || shownIds.has(first.id);
-    const late = this.lateSessions(row, sections, position ?? { completedAt: "" }, read.revision, read.now);
+    const late = this.lateOfRead(row, read);
     const listable = [...late.returned, ...late.rows];
     const unlisted = listable.findIndex((session) => !shownIds.has(session.id));
     const newestKey = newest && { completedAt: newest.completed_at, id: newest.id };
@@ -2881,7 +2882,7 @@ export class KnowledgePageService {
         ...this.notListed(row, sessions, read),
         ...this.sessionContext(
           row,
-          { ...page, ...this.readFrom(row) },
+          { ...page, ...read.origin },
           "full",
           sessions,
           read,
@@ -2899,7 +2900,7 @@ export class KnowledgePageService {
       ...this.notListed(row, sessions, read),
       ...this.sessionContext(
         row,
-        { ...page, ...this.readFrom(row) },
+        { ...page, ...read.origin },
         "review",
         sessions,
         read,
@@ -2942,10 +2943,22 @@ export class KnowledgePageService {
   }
 
   private currentVersionId(row: PageRow): string {
+    return this.currentVersion(row).versionId;
+  }
+
+  /** The current version's id and its record of where the page's first read started; a page never written has none. */
+  private currentVersion(row: PageRow): Pick<ContextRead, "versionId" | "origin"> {
     const current = this.db
-      .prepare("SELECT id FROM knowledge_page_versions WHERE page_id = ? ORDER BY version DESC LIMIT 1")
-      .get(row.id) as { id: string } | undefined;
-    return current?.id ?? "";
+      .prepare(
+        `SELECT id, read_from_completed_at, read_from_session_id FROM knowledge_page_versions
+         WHERE page_id = ? ORDER BY version DESC LIMIT 1`,
+      )
+      .get(row.id) as
+      { id: string; read_from_completed_at: string | null; read_from_session_id: string | null } | undefined;
+    if (!current) return { versionId: "", origin: {} };
+    const { id: versionId, read_from_completed_at: completedAt, read_from_session_id: sessionId } = current;
+    if (completedAt === null) return { versionId, origin: { readFrom: "unknown" } };
+    return { versionId, origin: { readFrom: sessionId === null ? "start" : { completedAt, sessionId } } };
   }
 
   /**
@@ -2997,20 +3010,6 @@ export class KnowledgePageService {
     if (start?.id === undefined) return start ? { readStart: start } : {};
     const id = this.sessionIdOf(projectId, start.completedAt, start.id);
     return id ? { readStart: { completedAt: start.completedAt, id } } : {};
-  }
-
-  /** The current version's record of where the page's first read started; a page never written has no version. */
-  private readFrom(row: PageRow): Pick<KnowledgePageRecord, "readFrom"> {
-    const current = this.db
-      .prepare(
-        `SELECT read_from_completed_at, read_from_session_id FROM knowledge_page_versions
-         WHERE page_id = ? ORDER BY version DESC LIMIT 1`,
-      )
-      .get(row.id) as { read_from_completed_at: string | null; read_from_session_id: string | null } | undefined;
-    if (!current) return {};
-    const { read_from_completed_at: completedAt, read_from_session_id: sessionId } = current;
-    if (completedAt === null) return { readFrom: "unknown" };
-    return { readFrom: sessionId === null ? "start" : { completedAt, sessionId } };
   }
 
   /** The readable Sessions before `start`, or all of them when a read showed none of them and so has no start. */
@@ -3219,9 +3218,7 @@ export class KnowledgePageService {
     const useFullRead =
       sections.length > Math.max(1, page.sections.length / 2) ||
       sectionChars > REVIEW_SECTION_CONTENT_BUDGET ||
-      // Where the first read started only adds to the full read, so it is looked up when that can decide.
-      (JSON.stringify(result).length >= fullLength(page) &&
-        JSON.stringify(result).length >= fullLength({ ...page, ...this.readFrom(row) }));
+      JSON.stringify(result).length >= fullLength({ ...page, ...read.origin });
     if (!useFullRead) {
       const window = stubbed ? undefined : this.shownWindow(row.project_id, shownNewRows);
       if (!window) return result;
@@ -3246,13 +3243,11 @@ export class KnowledgePageService {
 
   private reviewSources(row: PageRow, page: KnowledgePageRecord, read: ContextRead): ReviewSources {
     const after = this.reviewedPoint(row);
-    // Already worked out for the page record, except on a page or position that can have none.
-    read.returned ??= this.returnedSessions(row, read.now.basis);
     return {
       after,
       newRows: this.newSessionRows(row.project_id, after),
       changedRows: this.changedSourceRows(row.project_id, page),
-      late: this.lateSessions(row, page.sections, after, read.revision, read.now, read.returned),
+      late: this.lateOfRead(row, read),
       reviewedRevision: row.reviewed_through_revision,
     };
   }
@@ -3262,20 +3257,33 @@ export class KnowledgePageService {
     return arrivalFilter(page, after, readRevision, now.basis);
   }
 
-  /** `readRevision` comes before any Session is read, so a Session that arrives meanwhile is never counted as listed. */
+  private lateOfRead(row: PageRow, read: ContextRead): LateSessions {
+    return (read.late ??= this.lateSessions(row, this.reviewedPoint(row), read.revision, read.now));
+  }
+
+  /** The Sessions before the position that a read lists: those that came back, then the arrivals. */
   private lateSessions(
     row: PageRow,
-    sections: readonly KnowledgePageSection[],
     after: CoveragePoint,
     readRevision: number,
     now: PageBasis,
-    came: readonly ReturnedSession[] = this.returnedSessions(row, now.basis),
+    sessionsByProject?: Map<string, ProgressSession[]>,
   ): LateSessions {
-    const returned = this.contextRows(
-      row.project_id,
-      came.map((session) => session.id),
-    );
-    const none: LateSessions = { returned, rows: [], coveredThrough: readRevision, cut: false };
+    const returned = this.returnedSessions(row, now.basis, sessionsByProject).map((session) => session.id);
+    return {
+      returned: this.contextRows(row.project_id, returned),
+      ...this.arrivedSessions(row, after, readRevision, now),
+    };
+  }
+
+  /** `readRevision` comes before any Session is read, so a Session that arrives meanwhile is never counted as listed. */
+  private arrivedSessions(
+    row: PageRow,
+    after: CoveragePoint,
+    readRevision: number,
+    now: PageBasis,
+  ): Omit<LateSessions, "returned"> {
+    const none = { rows: [], coveredThrough: readRevision, cut: false };
     if (row.version === 0 || readRevision <= row.reviewed_through_revision) return none;
     const { range, rangeValues, related, relatedValues } = this.arrivalsOf(row, after, readRevision, now);
     const candidates = this.db
@@ -3289,7 +3297,6 @@ export class KnowledgePageService {
       .all(...rangeValues, ...relatedValues, LATE_CANDIDATE_LIMIT + 1) as ContextSessionRow[];
     const next = candidates[LATE_CANDIDATE_LIMIT];
     return {
-      returned,
       rows: candidates.slice(0, LATE_CANDIDATE_LIMIT),
       coveredThrough: next ? Math.min(readRevision, next.receipt_revision! - 1) : readRevision,
       cut: next !== undefined,
