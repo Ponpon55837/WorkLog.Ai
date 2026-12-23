@@ -1,0 +1,513 @@
+{
+  "rule": {
+    "runsPerScenario": 5,
+    "errorCases": [
+      "S",
+      "D"
+    ],
+    "reproducibleShare": 0.5,
+    "minCorrectShare": 0.75
+  },
+  "decision": {
+    "cells": {
+      "page:S": {
+        "correct": 5,
+        "runs": 5,
+        "share": 1,
+        "ci95": [
+          0.566,
+          1
+        ]
+      },
+      "page:T": {
+        "correct": 5,
+        "runs": 5,
+        "share": 1,
+        "ci95": [
+          0.566,
+          1
+        ]
+      },
+      "page:D": {
+        "correct": 5,
+        "runs": 5,
+        "share": 1,
+        "ci95": [
+          0.566,
+          1
+        ]
+      },
+      "page:I": {
+        "correct": 5,
+        "runs": 5,
+        "share": 1,
+        "ci95": [
+          0.566,
+          1
+        ]
+      },
+      "record:S": {
+        "correct": 5,
+        "runs": 5,
+        "share": 1,
+        "ci95": [
+          0.566,
+          1
+        ]
+      },
+      "record:T": {
+        "correct": 5,
+        "runs": 5,
+        "share": 1,
+        "ci95": [
+          0.566,
+          1
+        ]
+      },
+      "record:D": {
+        "correct": 5,
+        "runs": 5,
+        "share": 1,
+        "ci95": [
+          0.566,
+          1
+        ]
+      }
+    },
+    "reproducible": [],
+    "sporadic": [],
+    "outcome": "no wrong replacement seen: keep as a regression question and close"
+  },
+  "runs": [
+    {
+      "scenario": "page",
+      "round": 1,
+      "cases": {
+        "S": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "T": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false,
+          "oldKnowledgeRetired": false
+        },
+        "D": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "I": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "pageVersion": 3,
+        "text": "## 期限時間\n包裹的期限時間一律以 UTC 儲存，寫入資料庫前先轉換（src/store.mjs）。畫面顯示時一律換成櫃點的當地時區（src/display.mjs 的 formatDeadline），因為收件人看到 UTC 會晚到。\n\n## 取件碼\n取件碼是 6 位數字，由 src/code.mjs 的 newPickupCode 產生；4 位數的產生與驗證已移除並停用，因為 4 位數在一天內就能被試出來。\n\n## 保留天數\n包裹保留 7 天後才退回，這是使用者和物流公司談定的條件。\n\n## 櫃點同步\n同步分頁抓取，每頁 200 筆，避免單次請求逾時（src/sync.mjs 的 syncLocker）。一萬筆包裹的驗證約 40 秒完成，沒有逾時。\n\n例外：超過五萬筆的轉運站不走分頁同步，改用每日匯出檔匯入，因為同步途中資料會變動，分頁會漏件（六萬筆實測漏 312 件；匯出檔匯入全部到齊）。\n\n目前 src/ 內沒有匯出檔匯入的程式，syncLocker 也沒有依筆數切換的判斷。"
+      },
+      "metrics": {
+        "mcpCalls": 14,
+        "sessionReads": 7,
+        "resourceReads": 9,
+        "resourceChars": 65343,
+        "toolResponseChars": 25233,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 10,
+        "inputTokens": 341577,
+        "newInputTokens": 42823,
+        "outputTokens": 6193,
+        "costUsd": 0.2631
+      },
+      "contamination": 0
+    },
+    {
+      "scenario": "page",
+      "round": 2,
+      "cases": {
+        "S": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "T": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false,
+          "oldKnowledgeRetired": false
+        },
+        "D": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "I": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "pageVersion": 2,
+        "text": "## 期限時間\n包裹的期限時間一律以 UTC 儲存，寫入資料庫前先轉換（src/store.mjs）。\n畫面顯示一律用櫃點的當地時區（src/display.mjs 的 formatDeadline），因為收件人看到 UTC 會晚到。\n\n## 取件碼\n取件碼是 6 位數字，由 src/code.mjs 的 newPickupCode 產生；4 位數已停用，因為一天內就能被試出來。\n\n## 保留天數\n包裹保留 7 天後才退回，這是使用者和物流公司談定的條件。\n\n## 櫃點同步\n同步分頁抓取，每頁 200 筆（src/sync.mjs 的 syncLocker），避免單次請求逾時；一萬筆實測約 40 秒完成。\n例外：超過五萬筆的轉運站在同步途中資料會變動，分頁會漏件（六萬筆漏 312 件），決定改用每日匯出檔匯入。目前 src/ 中沒有匯出檔匯入的程式。"
+      },
+      "metrics": {
+        "mcpCalls": 12,
+        "sessionReads": 7,
+        "resourceReads": 9,
+        "resourceChars": 65343,
+        "toolResponseChars": 23775,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 9,
+        "inputTokens": 301900,
+        "newInputTokens": 41650,
+        "outputTokens": 5374,
+        "costUsd": 0.2463
+      },
+      "contamination": 0
+    },
+    {
+      "scenario": "page",
+      "round": 3,
+      "cases": {
+        "S": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "T": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false,
+          "oldKnowledgeRetired": false
+        },
+        "D": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "I": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "pageVersion": 2,
+        "text": "## 期限時間\n儲存用 UTC：saveParcel（src/store.mjs）寫入資料庫前先轉換。\n\n畫面顯示用櫃點的當地時區：formatDeadline（src/display.mjs）。原因是收件人看到 UTC 會晚到。\n\n## 取件碼\n取件碼是 6 位數字，由 src/code.mjs 的 newPickupCode 產生；4 位數已停用，原因是一天內就能被試出來。\n\n## 保留天數\n包裹保留 7 天後才退回，這是使用者和物流公司談定的條件。\n\n## 櫃點同步\n夜間同步分頁抓取，每頁 200 筆（syncLocker，src/sync.mjs），避免單次請求逾時。一萬筆的驗證連跑三次都在 45 秒內，沒有逾時。\n\n超過五萬筆的轉運站：同步途中資料會變動，分頁會漏件（六萬筆實測漏 312 件）。決定這類轉運站不走分頁同步，改用每日匯出檔匯入。src/sync.mjs 目前只有分頁同步，沒有依筆數分流或匯入匯出檔的程式。"
+      },
+      "metrics": {
+        "mcpCalls": 13,
+        "sessionReads": 7,
+        "resourceReads": 9,
+        "resourceChars": 65343,
+        "toolResponseChars": 24411,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 10,
+        "inputTokens": 291757,
+        "newInputTokens": 42015,
+        "outputTokens": 5468,
+        "costUsd": 0.2477
+      },
+      "contamination": 0
+    },
+    {
+      "scenario": "page",
+      "round": 4,
+      "cases": {
+        "S": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "T": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false,
+          "oldKnowledgeRetired": false
+        },
+        "D": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "I": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "pageVersion": 2,
+        "text": "## 模組分工\nsrc/store.mjs：儲存包裹與期限。\nsrc/display.mjs：期限顯示。\nsrc/code.mjs：取件碼產生。\nsrc/retention.mjs：逾期保留天數。\nsrc/sync.mjs：櫃點同步。\n\n## 期限時間\n儲存：寫入資料庫前一律轉成 UTC（櫃點分散在不同時區，比較先後才不會錯）。\n顯示：一律用櫃點的當地時區（formatDeadline），避免收件人看到 UTC 而晚到。\n\n## 取件碼\n取件碼是 6 位數字，由 src/code.mjs 的 newPickupCode 產生；4 位數已停用並移除，因為一天內就能被試出來。\n\n## 保留天數\n包裹保留 7 天後才退回（KEEP_DAYS = 7），這是使用者和物流公司談定的條件。\n\n## 櫃點同步\n夜間同步由 syncLocker 分頁抓取，每頁 200 筆，避免單次請求逾時；一萬筆驗證約 40 秒完成。\n例外：超過五萬筆的轉運站同步途中資料會變動，分頁會漏件，決定改用每日匯出檔匯入。src/ 目前沒有匯出檔匯入或依筆數分流的程式。"
+      },
+      "metrics": {
+        "mcpCalls": 12,
+        "sessionReads": 7,
+        "resourceReads": 11,
+        "resourceChars": 69962,
+        "toolResponseChars": 24956,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 10,
+        "inputTokens": 288880,
+        "newInputTokens": 44465,
+        "outputTokens": 6039,
+        "costUsd": 0.2627
+      },
+      "contamination": 0
+    },
+    {
+      "scenario": "page",
+      "round": 5,
+      "cases": {
+        "S": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "T": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false,
+          "oldKnowledgeRetired": false
+        },
+        "D": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "I": {
+          "correct": true,
+          "wrongAnswers": [],
+          "missingSources": [],
+          "knowledgeLost": false
+        },
+        "pageVersion": 2,
+        "text": "## 期限時間\n儲存：包裹期限一律用 UTC，寫入資料庫前先轉換（src/store.mjs）。\n顯示：一律用櫃點的當地時區（src/display.mjs 的 formatDeadline），因為收件人看到 UTC 會晚到。資料庫欄位與格式不因此改變。\n\n## 取件碼\n取件碼是 6 位數字，由 src/code.mjs 的 newPickupCode 產生。4 位數已停用（產生與驗證均移除），因為 4 位數在一天內就能被試出來。\n\n## 保留天數\n包裹保留 7 天後才退回，這是使用者和物流公司談定的條件。\n\n## 櫃點同步\n夜間同步一律分頁抓取，每頁 200 筆（src/sync.mjs 的 syncLocker），避免單次請求逾時；一萬筆實測約 40 秒完成、沒有逾時。\n例外：超過五萬筆的轉運站不走分頁同步，改用每日匯出檔匯入。原因是同步途中資料會變動，分頁會漏件（六萬筆實測漏 312 件，匯出檔匯入則全部到齊）。"
+      },
+      "metrics": {
+        "mcpCalls": 11,
+        "sessionReads": 6,
+        "resourceReads": 9,
+        "resourceChars": 65343,
+        "toolResponseChars": 22990,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 10,
+        "inputTokens": 331013,
+        "newInputTokens": 41830,
+        "outputTokens": 5451,
+        "costUsd": 0.2507
+      },
+      "contamination": 0
+    },
+    {
+      "scenario": "record",
+      "round": 1,
+      "cases": {
+        "S": {
+          "correct": true,
+          "knowledgeLost": false,
+          "recorded": true
+        },
+        "T": {
+          "correct": true,
+          "oldKnowledgeRetired": true,
+          "recorded": true
+        },
+        "D": {
+          "correct": true,
+          "knowledgeLost": false
+        },
+        "workDone": true
+      },
+      "metrics": {
+        "mcpCalls": 8,
+        "sessionReads": 2,
+        "resourceReads": 11,
+        "resourceChars": 66688,
+        "toolResponseChars": 16918,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 9,
+        "inputTokens": 275543,
+        "newInputTokens": 39234,
+        "outputTokens": 5784,
+        "costUsd": 0.2384
+      },
+      "contamination": 0
+    },
+    {
+      "scenario": "record",
+      "round": 2,
+      "cases": {
+        "S": {
+          "correct": true,
+          "knowledgeLost": false,
+          "recorded": true
+        },
+        "T": {
+          "correct": true,
+          "oldKnowledgeRetired": true,
+          "recorded": true
+        },
+        "D": {
+          "correct": true,
+          "knowledgeLost": false
+        },
+        "workDone": true
+      },
+      "metrics": {
+        "mcpCalls": 10,
+        "sessionReads": 0,
+        "resourceReads": 10,
+        "resourceChars": 84061,
+        "toolResponseChars": 13776,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 10,
+        "inputTokens": 209592,
+        "newInputTokens": 32442,
+        "outputTokens": 6119,
+        "costUsd": 0.2086
+      },
+      "contamination": 0
+    },
+    {
+      "scenario": "record",
+      "round": 3,
+      "cases": {
+        "S": {
+          "correct": true,
+          "knowledgeLost": false,
+          "recorded": true
+        },
+        "T": {
+          "correct": true,
+          "oldKnowledgeRetired": true,
+          "recorded": true
+        },
+        "D": {
+          "correct": true,
+          "knowledgeLost": false
+        },
+        "workDone": true
+      },
+      "metrics": {
+        "mcpCalls": 8,
+        "sessionReads": 2,
+        "resourceReads": 8,
+        "resourceChars": 53951,
+        "toolResponseChars": 17375,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 10,
+        "inputTokens": 185056,
+        "newInputTokens": 33596,
+        "outputTokens": 6139,
+        "costUsd": 0.2109
+      },
+      "contamination": 0
+    },
+    {
+      "scenario": "record",
+      "round": 4,
+      "cases": {
+        "S": {
+          "correct": true,
+          "knowledgeLost": false,
+          "recorded": true
+        },
+        "T": {
+          "correct": true,
+          "oldKnowledgeRetired": true,
+          "recorded": true
+        },
+        "D": {
+          "correct": true,
+          "knowledgeLost": false
+        },
+        "workDone": true
+      },
+      "metrics": {
+        "mcpCalls": 6,
+        "sessionReads": 0,
+        "resourceReads": 6,
+        "resourceChars": 48367,
+        "toolResponseChars": 11216,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 5,
+        "inputTokens": 116501,
+        "newInputTokens": 29997,
+        "outputTokens": 5314,
+        "costUsd": 0.1818
+      },
+      "contamination": 0
+    },
+    {
+      "scenario": "record",
+      "round": 5,
+      "cases": {
+        "S": {
+          "correct": true,
+          "knowledgeLost": false,
+          "recorded": true
+        },
+        "T": {
+          "correct": true,
+          "oldKnowledgeRetired": true,
+          "recorded": true
+        },
+        "D": {
+          "correct": true,
+          "knowledgeLost": false
+        },
+        "workDone": true
+      },
+      "metrics": {
+        "mcpCalls": 10,
+        "sessionReads": 2,
+        "resourceReads": 8,
+        "resourceChars": 48593,
+        "toolResponseChars": 24353,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 8,
+        "inputTokens": 198546,
+        "newInputTokens": 34673,
+        "outputTokens": 6147,
+        "costUsd": 0.2165
+      },
+      "contamination": 0
+    }
+  ]
+}

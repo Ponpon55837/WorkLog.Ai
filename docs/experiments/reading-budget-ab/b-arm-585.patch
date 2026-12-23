@@ -1,0 +1,7 @@
+--- a/apps/mcp/src/contracts.ts
++++ b/apps/mcp/src/contracts.ts
+@@ -19,3 +19,3 @@ export const workRecordContract =
+ export const finalizeClosingContract =
+-  "Closing contract: supersededOutstandingItemIds needs this Session's nextSteps to replace the older work explicitly. Ambiguous or unsupported items stay pending. Read the diagrams guide before attaching a diagram, and the knowledge guide when you maintained Knowledge pages.";
++  "Closing contract: supersededOutstandingItemIds needs this Session's nextSteps to replace the older work explicitly. Ambiguous or unsupported items stay pending. If this work changed a cross-module data flow or a multi-step process, read the diagrams guide first, then attach the flow you actually built when it helps the handoff; skip small fixes and test-only changes. Read the knowledge guide when you maintained Knowledge pages.";
+ 

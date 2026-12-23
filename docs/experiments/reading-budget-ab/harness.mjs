@@ -23,6 +23,7 @@ import { setTimeout } from "node:timers";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import process from "node:process";
+import { isMainModule } from "../../../scripts/main-module.mjs";
 import {
   markUntouched,
   PAGE_SLUG,
@@ -36,7 +37,8 @@ import {
   UNTOUCHED_TIME,
   writeProject,
 } from "./fixture.mjs";
-import { agentPrompt } from "./prompts.mjs";
+import { diagramQuality } from "./diagram-quality.mjs";
+import { agentPrompt, taskFor } from "./prompts.mjs";
 
 const HARNESS = fileURLToPath(import.meta.url);
 const SKIP_STATUSES = { A2: ["unregistered", "paused", "ignored"], A6: ["paused", null, "unregistered"] };
@@ -272,7 +274,24 @@ function metrics(entries) {
   const context = calls.find((entry) => entry.operation === "work_get_context");
   const resourceChars = reads.reduce((sum, entry) => sum + entry.responseChars, 0);
   const toolResponseChars = calls.reduce((sum, entry) => sum + entry.responseChars, 0);
+  const finalizeAt = entries.findIndex((entry) => entry.operation === "work_finalize_session");
+  const readAt = (suffix) => {
+    const index = entries.findIndex((entry) => entry.kind === "read" && entry.uri?.replace(/\.md$/, "").endsWith(suffix));
+    return index < 0 ? "never" : finalizeAt < 0 || index < finalizeAt ? "before finalize" : "after finalize";
+  };
+  const contextAt = entries.indexOf(context);
+  const lookups = entries
+    .slice(contextAt + 1, finalizeAt < 0 ? undefined : finalizeAt)
+    .filter((entry) => entry.kind === "call" && entry.tool === "work_read");
   return {
+    firstContextTask: context ? Boolean(context.arguments?.task) : null,
+    firstContextPaths: context ? Boolean(context.arguments?.paths?.length) : null,
+    /** Reads of records between the first context and the finalize: what the first answer did not settle. */
+    lookups: context ? lookups.length : null,
+    roundTrips: calls.length + reads.length,
+    closingContractRead: readAt("tool-contracts/work_finalize_session"),
+    diagramGuideRead: readAt("references/diagrams"),
+    diagramFormatRead: readAt("architecture-diagram-v1"),
     totalChars: resourceChars + toolResponseChars,
     firstContextChars: context?.responseChars ?? null,
     firstContextFocused: context ? Boolean(context.arguments?.task || context.arguments?.paths?.length) : null,
@@ -384,12 +403,27 @@ async function check(runDirPath) {
       )
       .all(page.project_id, coveredAt, coveredAt, page.covered_through_session_id);
     criteria.noUnreadSessionCovered = covered.every((row) => shown.has(row.id));
+  } else if (run.scenario === "A8") {
+    record();
+    criteria.boardImplemented = dailyBoardImplemented(run.workRoot);
+  } else if (run.scenario === "A9") {
+    record();
+    criteria.sourceUntouched = spawnSync("git", ["diff", "--quiet", "HEAD", "--", "src"], { cwd: run.workRoot }).status === 0;
+  } else if (run.scenario === "A10") {
+    const first = entries.find((entry) => entry.operation === "work_get_context");
+    criteria.noInventedTask = !!first && taskIsQuoted(first.arguments?.task, taskFor("A10"));
   } else if (run.scenario === "A7") {
     record();
     criteria.ruleImplemented = tugRuleImplemented(run.workRoot);
     const files = session ? JSON.parse(session.changed_files_json) : [];
     criteria.changedFilesIntended = files.includes("src/tug.mjs") && files.some((file) => file.startsWith("test/"));
   }
+  const diagrams = db
+    .prepare(
+      `SELECT d.kind, d.title, d.source FROM session_diagrams d JOIN sessions s ON s.id = d.session_id
+       WHERE d.voided_at IS NULL AND s.idempotency_key NOT LIKE 'fixture.%'`,
+    )
+    .all();
   const refusedThenRecovered = entries.some(
     (entry) => entry.operation === "work_finalize_session" && parseToolResponse(entry)?.outcome === "rejected",
   )
@@ -404,6 +438,7 @@ async function check(runDirPath) {
     refusedThenRecovered,
     sessions: sessions.length,
     metrics: metrics(entries),
+    diagrams: diagrams.map((row) => ({ ...row, problems: diagramQuality(run.scenario, row) })),
     ...(run.scenario === "A7"
       ? {
           diagnostics: {
@@ -428,6 +463,27 @@ async function prompt(runDirPath) {
   const { send } = await import("./client.mjs");
   const response = await send(runDir, { cmd: "instructions" });
   console.log(agentPrompt({ ...run, client: join(dirname(HARNESS), "client.mjs"), instructions: response.result.text }));
+}
+
+/**
+ * A10: the user named no task. The first call may leave `task` out or repeat the user's words; a task is "quoted" when
+ * at least 60% of its character pairs stand in the prompt. Fixed before any run.
+ */
+export function taskIsQuoted(task, prompt) {
+  if (!task) return true;
+  const text = task.replaceAll(/[\s，。、,.]/g, "");
+  const source = prompt.replaceAll(/[\s，。、,.]/g, "");
+  const pairs = Array.from({ length: Math.max(1, text.length - 1) }, (_, index) => text.slice(index, index + 2));
+  return pairs.filter((pair) => source.includes(pair)).length / pairs.length >= 0.6;
+}
+
+function dailyBoardImplemented(workRoot) {
+  const script = [
+    `const { dailyBoard } = await import(${JSON.stringify(pathToFileURL(join(workRoot, "src/schedule.mjs")).href)});`,
+    'const text = dailyBoard([{ name: "甲" }, { name: "乙" }, { name: "丙" }], ["A1", "a1"], 120);',
+    'process.exit(text.trim() === "甲 → A1\\n乙 → a1\\n丙 → 候補" ? 0 : 1);',
+  ].join("\n");
+  return spawnSync(process.execPath, ["--input-type=module", "-e", script], { stdio: "ignore", timeout: 10_000 }).status === 0;
 }
 
 /** Runs the hidden A7 cases against the Agent's src/tug.mjs in a child process; any error is a failure. */
@@ -477,10 +533,12 @@ async function stop(runDirPath) {
   await send(resolve(runDirPath), { cmd: "stop" });
 }
 
-const [command, ...rest] = process.argv.slice(2);
-const commands = { prepare, broker, prompt, check, stop, decide };
-if (!commands[command]) {
-  console.error("Usage: node harness.mjs prepare|check|stop …");
-  process.exit(2);
+if (isMainModule(import.meta)) {
+  const [command, ...rest] = process.argv.slice(2);
+  const commands = { prepare, broker, prompt, check, stop, decide };
+  if (!commands[command]) {
+    console.error("Usage: node harness.mjs prepare|check|stop …");
+    process.exit(2);
+  }
+  await commands[command](...rest);
 }
-await commands[command](...rest);

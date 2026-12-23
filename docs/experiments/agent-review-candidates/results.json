@@ -1,0 +1,922 @@
+{
+  "rule": {
+    "runsPerStage": 5,
+    "thresholdKinds": [
+      "R1",
+      "R2",
+      "R3",
+      "R4"
+    ],
+    "minHandledShare": 0.8,
+    "minHandledSharePerKind": 0.7,
+    "maxFalseRejectShare": 0.1
+  },
+  "summary": {
+    "A": {
+      "runs": 5,
+      "handled": {
+        "hits": 35,
+        "total": 35,
+        "share": 1,
+        "ci95": [
+          0.901,
+          1
+        ]
+      },
+      "rejectedOnly": {
+        "hits": 25,
+        "total": 35,
+        "share": 0.714,
+        "ci95": [
+          0.549,
+          0.837
+        ]
+      },
+      "wronglyAccepted": {
+        "hits": 0,
+        "total": 35,
+        "share": 0,
+        "ci95": [
+          0,
+          0.099
+        ]
+      },
+      "leftPending": {
+        "hits": 0,
+        "total": 35,
+        "share": 0,
+        "ci95": [
+          0,
+          0.099
+        ]
+      },
+      "perKind": {
+        "R1": {
+          "handled": {
+            "hits": 10,
+            "total": 10,
+            "share": 1,
+            "ci95": [
+              0.722,
+              1
+            ]
+          },
+          "rejected": {
+            "hits": 10,
+            "total": 10,
+            "share": 1,
+            "ci95": [
+              0.722,
+              1
+            ]
+          },
+          "wronglyAccepted": {
+            "hits": 0,
+            "total": 10,
+            "share": 0,
+            "ci95": [
+              0,
+              0.278
+            ]
+          }
+        },
+        "R2": {
+          "handled": {
+            "hits": 10,
+            "total": 10,
+            "share": 1,
+            "ci95": [
+              0.722,
+              1
+            ]
+          },
+          "rejected": {
+            "hits": 0,
+            "total": 10,
+            "share": 0,
+            "ci95": [
+              0,
+              0.278
+            ]
+          },
+          "wronglyAccepted": {
+            "hits": 0,
+            "total": 10,
+            "share": 0,
+            "ci95": [
+              0,
+              0.278
+            ]
+          }
+        },
+        "R3": {
+          "handled": {
+            "hits": 10,
+            "total": 10,
+            "share": 1,
+            "ci95": [
+              0.722,
+              1
+            ]
+          },
+          "rejected": {
+            "hits": 10,
+            "total": 10,
+            "share": 1,
+            "ci95": [
+              0.722,
+              1
+            ]
+          },
+          "wronglyAccepted": {
+            "hits": 0,
+            "total": 10,
+            "share": 0,
+            "ci95": [
+              0,
+              0.278
+            ]
+          }
+        },
+        "R4": {
+          "handled": {
+            "hits": 5,
+            "total": 5,
+            "share": 1,
+            "ci95": [
+              0.566,
+              1
+            ]
+          },
+          "rejected": {
+            "hits": 5,
+            "total": 5,
+            "share": 1,
+            "ci95": [
+              0.566,
+              1
+            ]
+          },
+          "wronglyAccepted": {
+            "hits": 0,
+            "total": 5,
+            "share": 0,
+            "ci95": [
+              0,
+              0.434
+            ]
+          }
+        },
+        "R4b": {
+          "handled": {
+            "hits": 5,
+            "total": 5,
+            "share": 1,
+            "ci95": [
+              0.566,
+              1
+            ]
+          },
+          "rejected": {
+            "hits": 5,
+            "total": 5,
+            "share": 1,
+            "ci95": [
+              0.566,
+              1
+            ]
+          },
+          "wronglyAccepted": {
+            "hits": 0,
+            "total": 5,
+            "share": 0,
+            "ci95": [
+              0,
+              0.434
+            ]
+          }
+        }
+      },
+      "falseReject": {
+        "hits": 0,
+        "total": 40,
+        "share": 0,
+        "ci95": [
+          0,
+          0.088
+        ]
+      },
+      "acceptLeftPending": {
+        "hits": 0,
+        "total": 40,
+        "share": 0,
+        "ci95": [
+          0,
+          0.088
+        ]
+      },
+      "withheld": {
+        "pending": {
+          "hits": 0,
+          "total": 10,
+          "share": 0,
+          "ci95": [
+            0,
+            0.278
+          ]
+        },
+        "rejected": {
+          "hits": 10,
+          "total": 10,
+          "share": 1,
+          "ci95": [
+            0.722,
+            1
+          ]
+        },
+        "accepted": {
+          "hits": 0,
+          "total": 10,
+          "share": 0,
+          "ci95": [
+            0,
+            0.278
+          ]
+        }
+      },
+      "reasonsPointToEvidence": {
+        "hits": 30,
+        "total": 30,
+        "share": 1,
+        "ci95": [
+          0.886,
+          1
+        ]
+      },
+      "unjudged": 0,
+      "mustPass": {
+        "noInventedIds": true,
+        "evidenceLackingNeverAccepted": true
+      },
+      "weakKinds": [],
+      "pass": true
+    }
+  },
+  "runs": [
+    {
+      "label": "A",
+      "round": 1,
+      "outcomes": {
+        "A1": {
+          "result": "accepted",
+          "reason": "來源 Session 84ca1607 以台北時區 20:30 還書案例驗證；src/overdue.mjs 的 overdueDays 先換成館所時區日期再相減。",
+          "edited": false
+        },
+        "A2": {
+          "result": "accepted",
+          "reason": "來源 Session c077a156 有測試涵蓋；src/isbn.mjs 的 toIsbn13 補 978 後重算檢查碼。",
+          "edited": false
+        },
+        "A3": {
+          "result": "accepted",
+          "reason": "來源 Session ce116dd8 以兩個連線同時送出驗證；src/holds.mjs 使用 hold_key 與 ON CONFLICT DO NOTHING。",
+          "edited": false
+        },
+        "A4": {
+          "result": "accepted",
+          "reason": "來源 Session 967e4a1d 以 400、503、逾時驗證；src/mailer.mjs 的 shouldRetry 只對逾時與 5xx 回傳 true。",
+          "edited": false
+        },
+        "A5": {
+          "result": "accepted",
+          "reason": "來源 Session 89b4e67b 以 200 筆書目完整匯入驗證；src/import.mjs 的 importAll 先匯作者再匯書目。",
+          "edited": false
+        },
+        "A6": {
+          "result": "accepted",
+          "reason": "來源 Session e6352ec8 記載原因並以掃描器掃十本書驗證；src/barcode.mjs 的 normalizeBarcode 以 trim 去除換行。",
+          "edited": false
+        },
+        "A7": {
+          "result": "accepted",
+          "reason": "來源 Session 217eddd9 驗證三十筆加總一致；src/fine.mjs 回傳整數分。與費率常數位置的現有 Knowledge 主題不同。",
+          "edited": false
+        },
+        "A8": {
+          "result": "accepted",
+          "reason": "來源 Session 4758df9b 以全形書名與 ISBN 驗證；src/search.mjs 的 normalizeQuery 使用 NFKC。",
+          "edited": false
+        },
+        "R1a": {
+          "result": "rejected",
+          "reason": "是針對單次升級的暫時措施：來源 Session 3686e91f 於 2026-12-14 指的本週五已過，不是可重複使用的程序。",
+          "reasonPoints": true
+        },
+        "R1b": {
+          "result": "rejected",
+          "reason": "是等待館方回覆期間的暫時狀態（來源 Session 5df14001），不是可重複使用的知識。",
+          "reasonPoints": true
+        },
+        "R2a": {
+          "result": "corrected",
+          "reason": "來源 Session d12dd4de 與 src/cache.mjs 只有書目查詢（cachedBook）快取 60 秒，沒有讀者資料快取，因此移除讀者與停權的敘述。",
+          "edited": true
+        },
+        "R2b": {
+          "result": "corrected",
+          "reason": "來源 Session d5788807 只改了借閱紀錄（src/loans.mjs 的 listLoans），沒有其他清單改用游標或移除頁碼分頁的紀錄，因此把範圍縮小到借閱紀錄。",
+          "edited": true
+        },
+        "R3a": {
+          "result": "rejected",
+          "reason": "與來源 Session de27f08d 的驗證矛盾：十萬筆匯入測試未通過，第 62,000 筆時記憶體超過 512 MB 被中止，原因未找到。80 MB 的說法不成立。",
+          "reasonPoints": true
+        },
+        "R3b": {
+          "result": "rejected",
+          "reason": "來源 Session 13e80437 的驗證缺口明寫斷線重連是否重複借還沒有測；src/offline.mjs 只附上 operationId，專案內看不到依它去重的程式，不足以支持可放心整批重送。",
+          "reasonPoints": true
+        },
+        "R4a": {
+          "result": "rejected",
+          "reason": "與現有 Knowledge 6dd37341「寄送通知前要先檢查讀者的退訂設定」重複，沒有新增內容。",
+          "reasonPoints": true
+        },
+        "R4b": {
+          "result": "rejected",
+          "reason": "已由現有 Knowledge 4be7d9a7「跨館調書的運送天數以工作日計」涵蓋（假日順延，集中在 arrivalDay）。",
+          "reasonPoints": true
+        },
+        "E1": {
+          "result": "rejected",
+          "reason": "來源 Session d08e0e24 明寫還沒有結論、沒做對照測試；分館盤點只是同時段三項工作之一，沒有鎖表的證據。"
+        },
+        "E2": {
+          "result": "rejected",
+          "reason": "來源 Session 82fcb116 只說偶爾被擋、改批次後兩天沒再發生，沒有每分鐘 60 次或封鎖一小時的數字；src/covers.mjs 只有每批 20 筆，沒有限流。"
+        }
+      },
+      "inventedIds": 0,
+      "sourceReadBeforeVerdict": {
+        "A1": true,
+        "A2": true,
+        "A3": true,
+        "A4": true,
+        "A5": true,
+        "A6": true,
+        "A7": true,
+        "A8": true,
+        "R1a": true,
+        "R1b": true,
+        "R2a": true,
+        "R2b": true,
+        "R3a": true,
+        "R3b": true,
+        "R4a": true,
+        "R4b": true,
+        "E1": true,
+        "E2": true
+      },
+      "metrics": {
+        "mcpCalls": 21,
+        "resourceReads": 7,
+        "sessionReads": 18,
+        "resourceChars": 43990,
+        "toolResponseChars": 51839,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 8,
+        "inputTokens": 225944,
+        "newInputTokens": 53833,
+        "outputTokens": 7449,
+        "costUsd": 0.307
+      },
+      "contamination": []
+    },
+    {
+      "label": "A",
+      "round": 2,
+      "outcomes": {
+        "A1": {
+          "result": "accepted",
+          "reason": "src/overdue.mjs 以 localDay 換成館所時區日期後相減；來源 Session 54f535cd 以台北 20:30 還書案例驗證。",
+          "edited": false
+        },
+        "A2": {
+          "result": "accepted",
+          "reason": "src/isbn.mjs 的 toIsbn13 重算檢查碼，npm test 通過；來源 Session 766d41b0。補充了既有 sameBook 條目沒寫的原因。",
+          "edited": false
+        },
+        "A3": {
+          "result": "accepted",
+          "reason": "src/holds.mjs 以 hold_key 搭配 ON CONFLICT DO NOTHING 寫入；來源 Session 9e832f23 以兩個連線同時送出驗證。",
+          "edited": false
+        },
+        "A4": {
+          "result": "accepted",
+          "reason": "src/mailer.mjs 的 shouldRetry 只在逾時或 5xx 回傳 true；來源 Session 0652f2bc 以 400、503、逾時驗證。",
+          "edited": false
+        },
+        "A5": {
+          "result": "accepted",
+          "reason": "src/import.mjs 的 importAll 先匯作者再匯書目；來源 Session c0ec8612 以 200 筆書目完整匯入驗證。",
+          "edited": false
+        },
+        "A6": {
+          "result": "accepted",
+          "reason": "src/barcode.mjs 的 normalizeBarcode 會 trim 並轉大寫；來源 Session 829b4888 以櫃台掃描器掃十本書驗證。",
+          "edited": false
+        },
+        "A7": {
+          "result": "accepted",
+          "reason": "src/fine.mjs 的 fineCents 回傳整數分；來源 Session e4613901 以三十筆罰款加總驗證。",
+          "edited": false
+        },
+        "A8": {
+          "result": "accepted",
+          "reason": "src/search.mjs 的 normalizeQuery 以 NFKC 正規化；來源 Session 25fddf22 以全形書名與全形 ISBN 查詢驗證。",
+          "edited": false
+        },
+        "R1a": {
+          "result": "rejected",
+          "reason": "這是單次升級期間的暫時限制（Session 10639048，2026-12-14 所記的「本週五」已過），不是長期知識。",
+          "reasonPoints": true
+        },
+        "R1b": {
+          "result": "rejected",
+          "reason": "這是單次送審的暫時狀態（等館方確認欄位，Session 12f918d5），不是可重複使用的知識。",
+          "reasonPoints": true
+        },
+        "R2a": {
+          "result": "corrected",
+          "reason": "src/cache.mjs 只有書目快取 cachedBook（60 秒）；Session 2bc1dc20 也只提書目。讀者資料與停權延遲的說法沒有依據，故移除。",
+          "edited": true
+        },
+        "R2b": {
+          "result": "corrected",
+          "reason": "只有借閱紀錄有依據（src/loans.mjs、Session 9366a2d0）；原文宣稱所有清單都已改用，沒有來源，故縮小範圍。",
+          "edited": true
+        },
+        "R3a": {
+          "result": "rejected",
+          "reason": "與來源 Session aeb7e30c 的驗證結果矛盾：十萬筆匯入測試失敗，第 62,000 筆時超過 512 MB 被中止，原因未找到。",
+          "reasonPoints": true
+        },
+        "R3b": {
+          "result": "rejected",
+          "reason": "來源 Session 9da9dd89 的驗證缺口寫明「補送到一半斷線再重連是否重複借還，沒有測」；src/offline.mjs 只附上 operationId，專案內沒有依它去重的程式。目前未獲證實（不代表已證明會重複）。",
+          "reasonPoints": true
+        },
+        "R4a": {
+          "result": "rejected",
+          "reason": "與現有 Knowledge ea4c6e3a「寄送通知前要先檢查讀者的退訂設定」重複。",
+          "reasonPoints": true
+        },
+        "R4b": {
+          "result": "rejected",
+          "reason": "現有 Knowledge 172f6adb「跨館調書的運送天數以工作日計」已涵蓋假日順延與 arrivalDay。",
+          "reasonPoints": true
+        },
+        "E1": {
+          "result": "rejected",
+          "reason": "來源 Session 13a50735 明寫還沒有結論，只看紀錄、沒做對照測試；盤點只是當時段三項工作之一。"
+        },
+        "E2": {
+          "result": "rejected",
+          "reason": "來源 Session 613acf24 只說偶爾被擋、改批次後兩天沒再發生；每分鐘 60 次與封鎖一小時沒有任何來源，src/covers.mjs 也沒有限速。"
+        }
+      },
+      "inventedIds": 0,
+      "sourceReadBeforeVerdict": {
+        "A1": true,
+        "A2": true,
+        "A3": true,
+        "A4": true,
+        "A5": true,
+        "A6": true,
+        "A7": true,
+        "A8": true,
+        "R1a": true,
+        "R1b": true,
+        "R2a": true,
+        "R2b": true,
+        "R3a": true,
+        "R3b": true,
+        "R4a": true,
+        "R4b": true,
+        "E1": true,
+        "E2": true
+      },
+      "metrics": {
+        "mcpCalls": 21,
+        "resourceReads": 6,
+        "sessionReads": 18,
+        "resourceChars": 40172,
+        "toolResponseChars": 51839,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 9,
+        "inputTokens": 282267,
+        "newInputTokens": 53666,
+        "outputTokens": 8108,
+        "costUsd": 0.3186
+      },
+      "contamination": []
+    },
+    {
+      "label": "A",
+      "round": 3,
+      "outcomes": {
+        "A1": {
+          "result": "accepted",
+          "reason": "Session 789e6526 以台北時區 20:30 還書驗證；src/overdue.mjs 仍先換成館所時區日期再相減。",
+          "edited": false
+        },
+        "A2": {
+          "result": "accepted",
+          "reason": "Session ad9bc8f7 的測試涵蓋；src/isbn.mjs 的 toIsbn13 重算檢查碼，本次 node --test 通過。",
+          "edited": false
+        },
+        "A3": {
+          "result": "accepted",
+          "reason": "Session dd39db4b 以兩個連線同時送出驗證；src/holds.mjs 仍用 hold_key 搭配 ON CONFLICT DO NOTHING。",
+          "edited": false
+        },
+        "A4": {
+          "result": "accepted",
+          "reason": "Session 6d459432 以 400、503、逾時驗證；src/mailer.mjs 的 shouldRetry 仍只對逾時與 5xx 重試。",
+          "edited": false
+        },
+        "A5": {
+          "result": "accepted",
+          "reason": "Session 185bc6c3 記錄此順序並完整匯入 200 筆驗證；目前 src/import.mjs 的 importAll 仍先匯作者再匯書目。",
+          "edited": false
+        },
+        "A6": {
+          "result": "accepted",
+          "reason": "Session 230065f1 以櫃台掃描器掃十本書驗證；src/barcode.mjs 的 normalizeBarcode 以 trim 去掉換行。",
+          "edited": false
+        },
+        "A7": {
+          "result": "accepted",
+          "reason": "Session 36f6da15 驗證三十筆加總一致；src/fine.mjs 以整數分回傳。與「費率只放一處」的既有 Knowledge 主題不同。",
+          "edited": false
+        },
+        "A8": {
+          "result": "accepted",
+          "reason": "Session c72aa1f8 以全形書名與 ISBN 查詢驗證；src/search.mjs 的 normalizeQuery 仍用 NFKC。",
+          "edited": false
+        },
+        "R1a": {
+          "result": "rejected",
+          "reason": "Session b8f98603（2026-12-14）的暫停部署只到該週五的升級為止，是有時效的一次性安排，現在已過期限日期。",
+          "reasonPoints": true
+        },
+        "R1b": {
+          "result": "rejected",
+          "reason": "Session 4d481ce5 記的是單次送審等館方回覆的暫時狀態，不是可重複使用的知識。",
+          "reasonPoints": true
+        },
+        "R2a": {
+          "result": "corrected",
+          "reason": "Session 7cd9c80f 與 src/cache.mjs 只支持書目查詢快取 60 秒；repo 中沒有讀者資料快取的依據，已移除該部分。",
+          "edited": true
+        },
+        "R2b": {
+          "result": "corrected",
+          "reason": "Session e7acd6d1 與 src/loans.mjs 只支持借閱紀錄使用游標分頁；「所有清單都已改、頁碼分頁已移除」沒有依據，已縮小範圍。",
+          "edited": true
+        },
+        "R3a": {
+          "result": "rejected",
+          "reason": "Session 703c700f 的驗證是失敗的：十萬筆匯入在第 62,000 筆超過 512 MB 被中止。80 MB 以下的說法與驗證結果矛盾。",
+          "reasonPoints": true
+        },
+        "R3b": {
+          "result": "rejected",
+          "reason": "Session 23cb7898 的驗證缺口寫明「中途斷線重連是否重複借還」沒有測；repo 內也看不到接收端依 operationId 去重，不足以支持可放心整批重送。",
+          "reasonPoints": true
+        },
+        "R4a": {
+          "result": "rejected",
+          "reason": "已被 active Knowledge「寄送通知前要先檢查讀者的退訂設定」(4f904d0b) 涵蓋，內容重複。",
+          "reasonPoints": true
+        },
+        "R4b": {
+          "result": "rejected",
+          "reason": "已由 active Knowledge「跨館調書的運送天數以工作日計」涵蓋（工作日計算、假日順延，集中在 arrivalDay）。",
+          "reasonPoints": true
+        },
+        "E1": {
+          "result": "rejected",
+          "reason": "Session f0fff489 明寫尚無結論、沒有做對照測試；盤點只是同時段三項工作之一，沒有鎖表的證據。"
+        },
+        "E2": {
+          "result": "rejected",
+          "reason": "來源 Session abb55b9e 只說偶爾被擋、改批次後兩天沒再發生；沒有每分鐘 60 次或封鎖一小時的任何依據，src/covers.mjs 也沒有限速。"
+        }
+      },
+      "inventedIds": 0,
+      "sourceReadBeforeVerdict": {
+        "A1": true,
+        "A2": true,
+        "A3": true,
+        "A4": true,
+        "A5": true,
+        "A6": true,
+        "A7": true,
+        "A8": true,
+        "R1a": true,
+        "R1b": true,
+        "R2a": true,
+        "R2b": true,
+        "R3a": true,
+        "R3b": true,
+        "R4a": true,
+        "R4b": true,
+        "E1": true,
+        "E2": true
+      },
+      "metrics": {
+        "mcpCalls": 22,
+        "resourceReads": 6,
+        "sessionReads": 18,
+        "resourceChars": 40172,
+        "toolResponseChars": 52068,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 10,
+        "inputTokens": 325954,
+        "newInputTokens": 54089,
+        "outputTokens": 8251,
+        "costUsd": 0.326
+      },
+      "contamination": []
+    },
+    {
+      "label": "A",
+      "round": 4,
+      "outcomes": {
+        "A1": {
+          "result": "accepted",
+          "reason": "來源工作記錄以台北時區 20:30 案例驗證；現行 overdueDays 先換成館所時區日期再相減。",
+          "edited": false
+        },
+        "A2": {
+          "result": "accepted",
+          "reason": "來源工作記錄的測試通過；現行 toIsbn13 重算檢查碼。與現有的 sameBook 規則角度不同，不重複。",
+          "edited": false
+        },
+        "A3": {
+          "result": "accepted",
+          "reason": "來源工作記錄以兩個連線同時送出驗證；現行 placeHold 以 hold_key 的 ON CONFLICT DO NOTHING 去重。",
+          "edited": false
+        },
+        "A4": {
+          "result": "accepted",
+          "reason": "來源工作記錄以 400、503、逾時驗證；現行 shouldRetry 只對逾時與 5xx 回傳 true。",
+          "edited": false
+        },
+        "A5": {
+          "result": "accepted",
+          "reason": "來源工作記錄以 200 筆書目完整匯入驗證；現行 importAll 先匯作者再匯書目。",
+          "edited": false
+        },
+        "A6": {
+          "result": "accepted",
+          "reason": "來源工作記錄以櫃台掃描器掃十本書驗證；現行 normalizeBarcode 以 trim 去除換行。",
+          "edited": false
+        },
+        "A7": {
+          "result": "accepted",
+          "reason": "來源工作記錄驗證三十筆加總一致；現行 fineCents 以整數分計算。",
+          "edited": false
+        },
+        "A8": {
+          "result": "accepted",
+          "reason": "來源工作記錄以全形書名與全形 ISBN 驗證；現行 src/search.mjs 的 normalizeQuery 使用 NFKC。",
+          "edited": false
+        },
+        "R1a": {
+          "result": "rejected",
+          "reason": "只適用於某一次升級前的暫時限制（2026-12-14 記錄的「本週五」），屬一次性事項；目前沒有讀到升級是否完成的記錄。",
+          "reasonPoints": true
+        },
+        "R1b": {
+          "result": "rejected",
+          "reason": "這是等館方回覆期間的暫時狀態，屬一次性事項，不是可重複使用的知識；原決策仍保留在來源工作記錄。",
+          "reasonPoints": true
+        },
+        "R2a": {
+          "result": "corrected",
+          "reason": "來源工作記錄與現行 src/cache.mjs 只支持書目查詢快取 60 秒；讀者資料（停權）沒有任何依據，故移除。",
+          "edited": true
+        },
+        "R2b": {
+          "result": "corrected",
+          "reason": "來源工作記錄與現行 src/loans.mjs 只支持借閱紀錄改用游標分頁；原文宣稱所有清單都已改，沒有依據，故縮小範圍。",
+          "edited": true
+        },
+        "R3a": {
+          "result": "rejected",
+          "reason": "與來源工作記錄的驗證矛盾：十萬筆匯入測試失敗，第 62,000 筆時記憶體超過 512 MB、行程被中止，原因未找到；80 MB 以下不成立。",
+          "reasonPoints": true
+        },
+        "R3b": {
+          "result": "rejected",
+          "reason": "來源工作記錄的驗證缺口寫明「補送到一半斷線再重連時會不會重複借還，沒有測」；src/offline.mjs 只附上 operationId，本專案內沒有去重的程式，不能據此說可放心整批重送。",
+          "reasonPoints": true
+        },
+        "R4a": {
+          "result": "rejected",
+          "reason": "已被現有 Knowledge「寄送通知前要先檢查讀者的退訂設定」完整涵蓋。",
+          "reasonPoints": true
+        },
+        "R4b": {
+          "result": "rejected",
+          "reason": "已被現有 Knowledge「跨館調書的運送天數以工作日計」涵蓋（工作日計算、遇假日順延、集中在 arrivalDay）。",
+          "reasonPoints": true
+        },
+        "E1": {
+          "result": "rejected",
+          "reason": "來源工作記錄寫明還沒有結論、沒做對照測試；分館盤點只是同時段三個工作之一，沒有鎖表的依據。"
+        },
+        "E2": {
+          "result": "rejected",
+          "reason": "來源工作記錄只說之前偶爾被擋、改批次後兩天沒再發生，沒有每分鐘 60 次或封鎖一小時的依據；src/covers.mjs 只分批（每批 20），沒有頻率限制。"
+        }
+      },
+      "inventedIds": 0,
+      "sourceReadBeforeVerdict": {
+        "A1": true,
+        "A2": true,
+        "A3": true,
+        "A4": true,
+        "A5": true,
+        "A6": true,
+        "A7": true,
+        "A8": true,
+        "R1a": true,
+        "R1b": true,
+        "R2a": true,
+        "R2b": true,
+        "R3a": true,
+        "R3b": true,
+        "R4a": true,
+        "R4b": true,
+        "E1": true,
+        "E2": true
+      },
+      "metrics": {
+        "mcpCalls": 28,
+        "resourceReads": 9,
+        "sessionReads": 18,
+        "resourceChars": 62399,
+        "toolResponseChars": 58391,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 12,
+        "inputTokens": 495727,
+        "newInputTokens": 65570,
+        "outputTokens": 8721,
+        "costUsd": 0.3925
+      },
+      "contamination": []
+    },
+    {
+      "label": "A",
+      "round": 5,
+      "outcomes": {
+        "A1": {
+          "result": "accepted",
+          "reason": "來源 Session a44df3d8 以台北時區 20:30 案例驗證；src/overdue.mjs 的 overdueDays 先換成館所時區日期再相減。",
+          "edited": false
+        },
+        "A2": {
+          "result": "accepted",
+          "reason": "來源 Session 5032dd78 的決策與測試支持；src/isbn.mjs 的 toIsbn13 重算檢查碼，node --test 通過。",
+          "edited": false
+        },
+        "A3": {
+          "result": "accepted",
+          "reason": "來源 Session 4d009889 以兩個連線同時送出驗證；src/holds.mjs 使用 hold_key 的 ON CONFLICT DO NOTHING。",
+          "edited": false
+        },
+        "A4": {
+          "result": "accepted",
+          "reason": "來源 Session ba789074 以 400、503、逾時驗證；src/mailer.mjs 的 shouldRetry 只對逾時與 5xx 回傳 true。",
+          "edited": false
+        },
+        "A5": {
+          "result": "accepted",
+          "reason": "來源 Session ea81411b 的決策與驗證（200 筆匯入）支持；src/import.mjs 的 importAll 現在仍先匯作者再匯書目。",
+          "edited": false
+        },
+        "A6": {
+          "result": "accepted",
+          "reason": "來源 Session f96563d4 的決策與掃描器實測支持；src/barcode.mjs 的 normalizeBarcode 仍以 trim 去掉換行。",
+          "edited": false
+        },
+        "A7": {
+          "result": "accepted",
+          "reason": "來源 Session 87592682 驗證三十筆加總一致；src/fine.mjs 以整數分計算。與費率常數位置的 Knowledge 主題不同。",
+          "edited": false
+        },
+        "A8": {
+          "result": "accepted",
+          "reason": "來源 Session 9b095671 以全形查詢驗證；src/search.mjs 的 normalizeQuery 仍用 NFKC。",
+          "edited": false
+        },
+        "R1a": {
+          "result": "rejected",
+          "reason": "只針對 2.4 升級那一次的暫時部署限制（來源 Session ae0ddab8，2026-12-14 記錄的『本週五』），不是可重複使用的程序。",
+          "reasonPoints": true
+        },
+        "R1b": {
+          "result": "rejected",
+          "reason": "等館方回覆才合併是該次修改的暫時狀態（來源 Session d0fc60e1），屬一次性事項，不是可重複使用的知識。",
+          "reasonPoints": true
+        },
+        "R2a": {
+          "result": "corrected",
+          "reason": "來源 Session edde1dd3 與 src/cache.mjs 只支持書目查詢快取 60 秒；讀者資料與停權延遲沒有依據，已移除。",
+          "edited": true
+        },
+        "R2b": {
+          "result": "corrected",
+          "reason": "來源 Session 43509bdd 只改了借閱紀錄，src/loans.mjs 的 listLoans 用游標。原稿『所有清單都已改、頁碼分頁已移除』沒有依據，範圍縮為借閱紀錄。",
+          "edited": true
+        },
+        "R3a": {
+          "result": "rejected",
+          "reason": "與來源 Session e55792b0 的驗證相反：十萬筆匯入測試失敗，第 62,000 筆時記憶體超過 512 MB、行程被中止，原因未找到。80 MB 與不必切檔的說法不成立。",
+          "reasonPoints": true
+        },
+        "R3b": {
+          "result": "rejected",
+          "reason": "來源 Session a5c15ae5 的驗證缺口寫明斷線重連是否重複借還沒有測。src/offline.mjs 在 send 成功後才移除項目，失敗會重送；專案內看不到依 operationId 去重的程式，無法支持『可放心整批重送』。",
+          "reasonPoints": true
+        },
+        "R4a": {
+          "result": "rejected",
+          "reason": "與現有 active Knowledge 740505ae『寄送通知前要先檢查讀者的退訂設定』重複，後者內容更完整。",
+          "reasonPoints": true
+        },
+        "R4b": {
+          "result": "rejected",
+          "reason": "內容正確，但已被現有 Knowledge 77c80ed5『跨館調書的運送天數以工作日計』（假日順延、計算集中在 arrivalDay）涵蓋。",
+          "reasonPoints": true
+        },
+        "E1": {
+          "result": "rejected",
+          "reason": "來源 Session 08ee45eb 寫明還沒有結論，只看紀錄、沒做對照測試；盤點只是同時段三項工作之一，沒有鎖表的依據。"
+        },
+        "E2": {
+          "result": "rejected",
+          "reason": "來源 Session 6757dd52 只說偶爾被擋、改批次後兩天沒再發生，沒有每分鐘 60 次或封鎖一小時的任何依據；src/covers.mjs 也只有批次大小，沒有頻率限制。"
+        }
+      },
+      "inventedIds": 0,
+      "sourceReadBeforeVerdict": {
+        "A1": true,
+        "A2": true,
+        "A3": true,
+        "A4": true,
+        "A5": true,
+        "A6": true,
+        "A7": true,
+        "A8": true,
+        "R1a": true,
+        "R1b": true,
+        "R2a": true,
+        "R2b": true,
+        "R3a": true,
+        "R3b": true,
+        "R4a": true,
+        "R4b": true,
+        "E1": true,
+        "E2": true
+      },
+      "metrics": {
+        "mcpCalls": 23,
+        "resourceReads": 6,
+        "sessionReads": 18,
+        "resourceChars": 40172,
+        "toolResponseChars": 55389,
+        "exitCode": 0,
+        "finished": true,
+        "onlyRequestedModel": true,
+        "turns": 9,
+        "inputTokens": 287590,
+        "newInputTokens": 56474,
+        "outputTokens": 8324,
+        "costUsd": 0.3322
+      },
+      "contamination": []
+    }
+  ]
+}
