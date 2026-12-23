@@ -53,8 +53,6 @@ export const subsetOf = (...values: readonly string[]): Leaf => ({
  * come from data it includes `UNKNOWN_CODE`. `groupBy` makes the value.
  *
  *   2 + Σ over codes c of (|c| + 5) + (k − 1) + max · (b(element) + 1)
- *
- * @internal test-only
  */
 export const groupsOf = (codes: readonly string[], element: Leaf | Shape, max: number): Leaf => ({
   width:
@@ -70,11 +68,7 @@ export function codeOf(leaf: Leaf, value: string): string {
   return leaf.codes === undefined || leaf.codes.includes(value) ? value : UNKNOWN_CODE;
 }
 
-/**
- * The value of a `groupsOf` leaf: each element under its code, in the order given; undefined when there is none. O(n).
- *
- * @internal test-only
- */
+/** The value of a `groupsOf` leaf: each element under its code, in the order given; undefined when there is none. O(n). */
 export function groupBy<Element extends string | number>(
   leaf: Leaf,
   entries: Iterable<readonly [code: string, element: Element]>,

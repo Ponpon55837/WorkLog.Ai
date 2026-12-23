@@ -158,6 +158,12 @@ import {
   serverInstructions,
   workRecordContract,
 } from "./contracts.js";
+import {
+  toAgentReviewVerdictsReceipt,
+  toCleanupProposalsReceipt,
+  toKnowledgeCandidatesReceipt,
+  toOutstandingItemsReceipt,
+} from "./batch-receipt.js";
 import { FINALIZE_RECEIPT_GUIDE, toFinalizeReceipt } from "./finalize-receipt.js";
 import { toKnowledgePageCheckedReceipt, toKnowledgePageSaveReceipt } from "./knowledge-page-receipt.js";
 import { matchingProjectCount, withMatchingProjects } from "./matching-projects.js";
@@ -979,7 +985,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_submit_outstanding_cleanup_proposals", {
     title: "Submit outstanding cleanup verdicts",
     description:
-      "Submit up to 100 examined snapshot item IDs with a subset of verdicts; each verdict is { itemId, status, reason, evidenceSessionIds } and the field is `status` (completed/not_needed/acknowledged), not `verdict`. completed and not_needed need a reason and 1–10 supporting later Session IDs, acknowledged (a scope exclusion or known limitation with no later action; stored as not_needed) needs only a reason. They apply directly: each verdict changes the item status and writes an Agent-sourced audit event linked to the request; the user can reopen items in Web. Empty proposals explicitly withholds all examined items. Same idempotency key and normalized payload replays the original proposal IDs; differing payload conflicts, and so does an item that already has a verdict or an examined item resubmitted without one; an item examined earlier without a verdict can get its verdict now, while the request is pending. Once every item is examined the request completes and accepts nothing more; then open a new request with work_request_outstanding_cleanup (still-pending items are included again). Only pending requests accept new pages. Evidence and item/source eligibility are rechecked atomically: one ineligible verdict rejects the whole submission, and invalid_evidence lists every bad citation in evidenceIssues [{ itemId, sessionId, code }] (not_found_or_other_project, voided, not_finalized, not_completed, not_later_than_source, completed_in_future) next to itemIds. " +
+      'Submit up to 100 examined snapshot item IDs with a subset of verdicts; each verdict is { itemId, status, reason, evidenceSessionIds } and the field is `status` (completed/not_needed/acknowledged), not `verdict`. completed and not_needed need a reason and 1–10 supporting later Session IDs, acknowledged (a scope exclusion or known limitation with no later action; stored as not_needed) needs only a reason. They apply directly: each verdict changes the item status and writes an Agent-sourced audit event linked to the request; the user can reopen items in Web. Same idempotency key and normalized payload replays; differing payload conflicts, and so does an item that already has a verdict or an examined item resubmitted without one; an item examined earlier without a verdict can get its verdict now, while the request is pending. Only pending requests accept new pages. Evidence and item/source eligibility are rechecked atomically: one ineligible verdict rejects the whole submission. A rejection names what you sent by 0-based position: positions (examinedItemIds or proposals), and for invalid_evidence evidenceIssues, code → "proposal.citation" (not_found_or_other_project, voided, not_finalized, not_completed, not_later_than_source, completed_in_future). ' +
       outstandingCleanupContract,
     inputShape: submitOutstandingCleanupProposalsInputSchema.shape,
     schema: submitOutstandingCleanupProposalsInputSchema,
@@ -989,6 +995,12 @@ export function createWorkIntelligenceMcpServer(
     ],
     invalidMessage: "Invalid outstanding cleanup proposals.",
     run: (input) => store.submitOutstandingCleanupProposals(input),
+    receipt: (result, input, around) =>
+      toCleanupProposalsReceipt(
+        input,
+        result as ReturnType<WorkIntelligenceStore["submitOutstandingCleanupProposals"]>,
+        around,
+      ),
   });
 
   registerStoreTool("work_request_agent_review", {
@@ -1029,7 +1041,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_submit_agent_review_verdicts", {
     title: "Submit Agent review verdicts",
     description:
-      "Submit up to 50 evidence-based verdicts for a request's snapshot items; they apply directly, changing the review state of existing decisions, candidates and Knowledge (promote, accept and supersede create Knowledge; archive and supersede archive it), and the previous state stays in audit history. A replay of the same key and payload returns the first result (duplicate: true). " +
+      "Submit up to 50 evidence-based verdicts for a request's snapshot items; they apply directly, changing the review state of existing decisions, candidates and Knowledge (promote, accept and supersede create Knowledge; archive and supersede archive it), and the previous state stays in audit history. The receipt names a verdict by its 0-based position: results, knowledgeOutcome, knowledgeReason and warnings (convention_withdrawn: tell the user this convention was withdrawn) are code → positions, knowledgeIds is position → created Knowledge. A replay returns the first result (duplicate: true). " +
       agentReviewContract,
     inputShape: submitAgentReviewVerdictsInputSchemaBase.shape,
     schema: submitAgentReviewVerdictsInputSchema,
@@ -1039,6 +1051,12 @@ export function createWorkIntelligenceMcpServer(
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid Agent review verdicts.",
     run: (input) => store.submitAgentReviewVerdicts(input),
+    receipt: (result, input, around) =>
+      toAgentReviewVerdictsReceipt(
+        input,
+        result as ReturnType<WorkIntelligenceStore["submitAgentReviewVerdicts"]>,
+        around,
+      ),
   });
 
   registerStoreTool("work_list_sessions", {
@@ -1126,7 +1144,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_resolve_outstanding_items", {
     title: "Close verified outstanding items",
     description:
-      "Right after work_finalize_session, close pending items that this Session's own work directly verified: resolvedOutstandingItemIds become completed, supersededOutstandingItemIds (needs this Session's nextSteps to be non-empty) become not_needed, both audited with sessionId as the actor. Use it for items listed in the finalize receipt's continuedOutstandingItems or relatedOutstandingItems (possiblyDone: true means the item names an issue or version this Session also names: verify it first), or in the context, that you verified yourself, and for this Session's own nextSteps that its later work finished. It only changes a pending item in the same project whose source Session is nonvoided and not held by a cleanup request (the warning then names the request in reasons[].requestId and says to submit the verdict through it), and whose source is either this Session itself (resolvedOutstandingItemIds only) or completed earlier than this Session; anything else stays pending and is listed in outstandingItemWarnings. An id in both lists changes nothing. Repeating a call reports already applied ids instead of warning. It never closes uncertain items, never bypasses cleanup review, and cannot reopen items; ranking or wording similarity is not evidence. Untracked projects are skipped quietly. " +
+      "Right after work_finalize_session, close pending items that this Session's own work directly verified: resolvedOutstandingItemIds become completed, supersededOutstandingItemIds (needs this Session's nextSteps to be non-empty) become not_needed, both audited with sessionId as the actor. Use it for items listed in the finalize receipt's continuedOutstandingItems or relatedOutstandingItems (possiblyDone: true means the item names an issue or version this Session also names: verify it first), or in the context, that you verified yourself, and for this Session's own nextSteps that its later work finished. It only changes a pending item in the same project whose source Session is nonvoided and not held by a cleanup request (held_by_cleanup: submit the verdict through the request in cleanupRequestIds with work_submit_outstanding_cleanup_proposals), and whose source is either this Session itself (resolvedOutstandingItemIds only) or completed earlier than this Session; anything else is left as it was, in unchanged: for each list you sent, code → 0-based positions in it. An id in both lists changes nothing. Repeating a call counts alreadyApplied. It never closes uncertain items, never bypasses cleanup review, and cannot reopen items; ranking or wording similarity is not evidence. Untracked projects are skipped quietly. " +
       outstandingClosingContract,
     inputShape: resolveOutstandingItemsInputSchemaBase.shape,
     schema: resolveOutstandingItemsInputSchema,
@@ -1136,6 +1154,8 @@ export function createWorkIntelligenceMcpServer(
     annotations: OVERWRITE_IDEMPOTENT,
     invalidMessage: "Invalid outstanding item resolution payload.",
     run: (input) => store.resolveOutstandingItems(input),
+    receipt: (result, input, around) =>
+      toOutstandingItemsReceipt(input, result as ReturnType<WorkIntelligenceStore["resolveOutstandingItems"]>, around),
   });
 
   registerStoreTool("work_recall", {
@@ -1472,13 +1492,15 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_submit_knowledge_candidates", {
     title: "Submit Knowledge candidates",
     description:
-      "Submit proposed Knowledge for a request and complete it. Candidates are stored for the user to accept or reject on the Knowledge page; they are not Knowledge yet. A returned candidate may carry advisory overlaps (possible_duplicate, overlaps_archived, or overlaps_rejected, with the matched id, title, status, and score) found among the same project's Knowledge and earlier candidates; they are stored with the candidate for the Web review and never reject, merge, or change anything. overlapScan (state partial) means only the newest 1,000 Knowledge and candidates were compared. Resubmitting the same payload returns the stored candidates and advisories with duplicate: true. When more valuable Sessions remain, the result carries next { requestId, sourceSessions, remaining } for the already opened follow-up request (a replay returns the request still open). Sensitive values are masked; the result reports counts by type only and never returns a token fragment. " +
+      "Submit proposed Knowledge for a request and complete it. Candidates are stored for the user to accept or reject on the Knowledge page; they are not Knowledge yet. The receipt lists candidates by 0-based position with id and status, and advisory overlaps (possible_duplicate, overlaps_archived, or overlaps_rejected, with the matched type, id, status and score; read Knowledge with work_get_knowledge_history) among the same project's Knowledge and earlier candidates; they are stored for the Web review and never reject, merge, or change anything. A partial completeness means only the newest 1,000 were compared. Resubmitting the same payload returns the same receipt with duplicate: true. When more valuable Sessions remain, the result carries next { requestId, sourceSessions, remaining } for the already opened follow-up request (a replay returns the request still open). Sensitive values are masked and counted by type. " +
       knowledgeCandidateContract,
     inputShape: submitKnowledgeCandidatesInputSchema.shape,
     schema: submitKnowledgeCandidatesInputSchema,
     annotations: ADDITIVE,
     invalidMessage: "Invalid knowledge candidates payload.",
     run: (input) => store.submitKnowledgeCandidates(input),
+    receipt: (result, _input, around) =>
+      toKnowledgeCandidatesReceipt(result as ReturnType<WorkIntelligenceStore["submitKnowledgeCandidates"]>, around),
   });
 
   registerStoreTool("work_update_knowledge", {

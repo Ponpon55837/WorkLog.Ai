@@ -498,7 +498,14 @@ export type ResolveOutstandingItemsResult =
       };
     }
   | { outcome: "not_found"; sessionId: string; argument: "sessionId"; hint?: string }
-  | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
+  | (Refused & {
+      outcome: "skipped";
+      sessionId: string;
+      projectStatus: PolicyStatus;
+      reason: string;
+      /** Set when the project is recorded and the Session itself is what refuses. */
+      code?: "session_voided" | "session_not_finalized";
+    });
 
 export interface ListSessionDecisionsInput {
   projectRoot?: string;
@@ -2970,7 +2977,13 @@ export type SubmitKnowledgeCandidatesResult =
     }
   | { outcome: "not_found"; requestId: string; reason: string }
   | { outcome: "request_not_open"; request: KnowledgeCandidateRequest; reason: string }
-  | { outcome: "invalid_candidates"; reason: string }
+  | {
+      outcome: "invalid_candidates";
+      reason: string;
+      code: "source_not_in_request";
+      /** The 0-based index in `candidates` of every one refused, not only the one `reason` names. */
+      candidateIndexes: number[];
+    }
   | KnowledgeCandidateSkippedResult;
 
 export const KNOWLEDGE_PAGE_DEFAULTS = [

@@ -1687,12 +1687,26 @@ describe("Work Intelligence MCP server", () => {
     const submitted = await callJson<{
       outcome: string;
       duplicate: boolean;
-      proposalIds: string[];
+      examined: number;
+      proposals: number;
       request: { status: string };
     }>(client, "work_submit_outstanding_cleanup_proposals", proposalInput);
-    expect(submitted).toMatchObject({ outcome: "outstanding_cleanup_proposals_submitted", duplicate: false });
+    expect(submitted).toMatchObject({
+      outcome: "outstanding_cleanup_proposals_submitted",
+      duplicate: false,
+      examined: 1,
+      proposals: 1,
+    });
+    const storedProposalIds = () => {
+      const listed = store.listOutstandingCleanupProposals({ requestId: created.request.id, pageSize: 10 });
+      if (listed.outcome !== "outstanding_cleanup_proposals") throw new Error("Expected proposals.");
+      return listed.proposals.map((proposal) => proposal.id);
+    };
+    const proposalIds = storedProposalIds();
+    expect(proposalIds).toHaveLength(1);
     const replay = await callJson<typeof submitted>(client, "work_submit_outstanding_cleanup_proposals", proposalInput);
-    expect(replay).toMatchObject({ duplicate: true, proposalIds: submitted.proposalIds });
+    expect(replay).toEqual({ ...submitted, duplicate: true });
+    expect(storedProposalIds()).toEqual(proposalIds);
     const conflict = await callJson<{ outcome: string; reason: string }>(
       client,
       "work_submit_outstanding_cleanup_proposals",
@@ -1723,14 +1737,14 @@ describe("Work Intelligence MCP server", () => {
       item_id: itemId,
       source: "agent",
       cleanup_request_id: created.request.id,
-      cleanup_proposal_id: submitted.proposalIds[0],
+      cleanup_proposal_id: proposalIds[0],
       to_status: "completed",
     });
     expect(store.listOutstandingCleanupProposals({ requestId: created.request.id, pageSize: 10 })).toMatchObject({
       outcome: "outstanding_cleanup_proposals",
       proposals: [
         expect.objectContaining({
-          id: submitted.proposalIds[0],
+          id: proposalIds[0],
           reviewStatus: "accepted",
           kind: "resolution",
           itemStatus: "completed",
@@ -1778,15 +1792,19 @@ describe("Work Intelligence MCP server", () => {
     });
 
     const held = await callJson<{
-      outstandingItemWarnings: { reasons: Array<{ code: string; requestId?: string }>; hint?: string };
+      unchanged: Record<string, Record<string, number[]>>;
+      cleanupRequestIds: string[];
     }>(client, "work_resolve_outstanding_items", {
       sessionId: published.session.id,
       resolvedOutstandingItemIds: [itemIds[0]],
     });
-    expect(held.outstandingItemWarnings.reasons).toEqual([
-      expect.objectContaining({ code: "held_by_cleanup", requestId: created.request.id }),
-    ]);
-    expect(held.outstandingItemWarnings.hint).toContain("work_submit_outstanding_cleanup_proposals");
+    expect(held.unchanged).toEqual({ resolvedOutstandingItemIds: { held_by_cleanup: [0] } });
+    expect(held.cleanupRequestIds).toEqual([created.request.id]);
+    // What to do about it is said where the code is explained.
+    const { sections } = await getToolContractCatalog(client);
+    expect(sections.get("work_resolve_outstanding_items")).toMatch(
+      /held_by_cleanup[^;.]*work_submit_outstanding_cleanup_proposals/,
+    );
 
     const verdict = (itemId: string, evidenceSessionIds: string[]) => ({
       itemId,
@@ -1797,18 +1815,16 @@ describe("Work Intelligence MCP server", () => {
     const rejected = await callJson<{
       outcome: string;
       reason: string;
-      itemIds: string[];
-      evidenceIssues: Array<{ itemId: string; sessionId: string; code: string }>;
+      evidenceIssues: Record<string, string[]>;
     }>(client, "work_submit_outstanding_cleanup_proposals", {
       requestId: created.request.id,
       idempotencyKey: "mcp-later-submit-bad",
       examinedItemIds: itemIds,
       proposals: [verdict(itemIds[0]!, [published.session.id]), verdict(itemIds[1]!, [earlier.session.id])],
     });
-    expect(rejected).toMatchObject({ outcome: "rejected", reason: "invalid_evidence", itemIds: [itemIds[1]] });
-    expect(rejected.evidenceIssues).toEqual([
-      { itemId: itemIds[1], sessionId: earlier.session.id, code: "not_later_than_source" },
-    ]);
+    expect(rejected).toMatchObject({ outcome: "rejected", reason: "invalid_evidence" });
+    // The second verdict's first citation.
+    expect(rejected.evidenceIssues).toEqual({ not_later_than_source: ["1.0"] });
     expect(store.listOutstandingItems({ projectId: project.id, status: "pending", pageSize: 10 })).toMatchObject({
       pageInfo: { total: 2 },
     });
@@ -2576,15 +2592,20 @@ describe("Work Intelligence MCP server", () => {
     });
     expect(resolved).toMatchObject({
       outcome: "outstanding_items_resolved",
-      resolvedOutstandingItemIds: [item?.id],
-      supersededOutstandingItemIds: [],
+      resolved: 1,
+      superseded: 0,
+      alreadyApplied: 0,
+    });
+    expect(resolved).not.toHaveProperty("unchanged");
+    expect(store.listOutstandingItems({ status: "completed", pageSize: 10 })).toMatchObject({
+      items: [expect.objectContaining({ id: item?.id })],
     });
     expect(
       await callJson(client, "work_resolve_outstanding_items", {
         sessionId: actor.session.id,
         resolvedOutstandingItemIds: [item?.id],
       }),
-    ).toMatchObject({ duplicate: true, alreadyAppliedIds: [item?.id] });
+    ).toMatchObject({ duplicate: true, resolved: 0, alreadyApplied: 1 });
     expect(await operationAnnotations(client, "work_resolve_outstanding_items")).toMatchObject({
       destructiveHint: true,
       idempotentHint: true,
@@ -2632,7 +2653,7 @@ describe("Work Intelligence MCP server", () => {
           },
         ],
       }),
-    ).toMatchObject({ outcome: "knowledge_candidates_submitted", candidates: [{ status: "proposed" }] });
+    ).toMatchObject({ outcome: "knowledge_candidates_submitted", candidates: { 0: { status: "proposed" } } });
 
     const catalog = await getToolContractCatalog(client);
     expect([...catalog.sections.keys()].some((operation) => /accept|decide/.test(operation))).toBe(false);
@@ -2702,7 +2723,7 @@ describe("Work Intelligence MCP server", () => {
     expect(await callJson(client, "work_submit_agent_review_verdicts", verdicts)).toMatchObject({
       outcome: "agent_review_verdicts_submitted",
       duplicate: false,
-      results: [{ itemKind: "decision", itemId: kept!.id, outcome: "applied" }],
+      results: { applied: [0] },
       request: { status: "processing", appliedCount: 1, openCount: 1 },
     });
     expect(await callJson(client, "work_submit_agent_review_verdicts", verdicts)).toMatchObject({
@@ -2710,7 +2731,7 @@ describe("Work Intelligence MCP server", () => {
       duplicate: true,
     });
 
-    const completed = await callJson<{ completion?: { knowledgePages: Array<{ slug: string }> } }>(
+    const completed = await callJson<{ completion?: { knowledgePages: Record<string, string[]> } }>(
       client,
       "work_submit_agent_review_verdicts",
       {
@@ -2723,7 +2744,7 @@ describe("Work Intelligence MCP server", () => {
       },
     );
     expect(completed).toMatchObject({ request: { status: "completed", openCount: 0 } });
-    expect(completed.completion?.knowledgePages.map((page) => page.slug)).toContain("pitfalls");
+    expect(Object.values(completed.completion?.knowledgePages ?? {}).flat()).toContain("pitfalls");
   });
 
   describe("Agent review of Knowledge in doubt", () => {
@@ -2801,7 +2822,8 @@ describe("Work Intelligence MCP server", () => {
       expect(context.items[0]!.createdAt).toBeTruthy();
 
       const submitted = await callJson<{
-        results: Array<{ itemId: string; outcome: string; knowledgeId?: string }>;
+        results: Record<string, number[]>;
+        knowledgeIds: Record<string, string>;
         request: { status: string; appliedCount: number; openCount: number };
       }>(client, "work_submit_agent_review_verdicts", {
         requestId: request.request.id,
@@ -2828,14 +2850,14 @@ describe("Work Intelligence MCP server", () => {
           },
         ],
       });
-      expect(submitted.results.map((entry) => entry.outcome)).toEqual(["applied", "applied", "applied"]);
-      expect(submitted.results[2]!.knowledgeId).toBeDefined();
+      expect(submitted.results).toEqual({ applied: [0, 1, 2] });
+      expect(submitted.knowledgeIds).toEqual({ 2: expect.any(String) });
       expect(submitted.request).toMatchObject({ status: "completed", appliedCount: 3, openCount: 0 });
 
       expect(status(ids.get("hives")!)).toMatchObject({ status: "active", lastConfirmedAt: expect.any(String) });
       expect(status(ids.get("bees")!).status).toBe("archived");
       expect(status(ids.get("wax")!).status).toBe("archived");
-      expect(status(submitted.results[2]!.knowledgeId!)).toMatchObject({
+      expect(status(submitted.knowledgeIds[2]!)).toMatchObject({
         status: "active",
         kind: "gotcha",
         title: "Orchard wax now",
@@ -2857,31 +2879,28 @@ describe("Work Intelligence MCP server", () => {
       );
 
       const refused = await callJson<{
-        results: Array<{ itemId: string; outcome: string; knowledgeOutcome?: string; knowledgeReason?: string }>;
+        results: Record<string, number[]>;
+        knowledgeOutcome: Record<string, number[]>;
+        knowledgeReason: Record<string, number[]>;
         request: { status: string; openCount: number };
       }>(client, "work_submit_agent_review_verdicts", {
         requestId: request.request.id,
         idempotencyKey: "mcp-knowledge-refused",
         verdicts: [supersede],
       });
-      expect(refused.results).toEqual([
-        {
-          itemKind: "knowledge",
-          itemId: ids.get("hives"),
-          outcome: "knowledge_rejected",
-          knowledgeOutcome: "skipped",
-          knowledgeReason: "Recording is off.",
-        },
-      ]);
+      expect(refused.results).toEqual({ knowledge_rejected: [0] });
+      expect(refused.knowledgeOutcome).toEqual({ skipped: [0] });
+      // A sentence of the policy gate, not a code: `skipped` above is what says why.
+      expect(refused.knowledgeReason).toEqual({ other: [0] });
       expect(refused.request).toMatchObject({ openCount: 1 });
       expect(status(ids.get("hives")!).status).toBe("active");
 
-      const applied = await callJson<{ results: Array<{ outcome: string }>; request: { status: string } }>(
+      const applied = await callJson<{ results: Record<string, number[]>; request: { status: string } }>(
         client,
         "work_submit_agent_review_verdicts",
         { requestId: request.request.id, idempotencyKey: "mcp-knowledge-resubmitted", verdicts: [supersede] },
       );
-      expect(applied.results[0]).toMatchObject({ outcome: "applied" });
+      expect(applied.results).toEqual({ applied: [0] });
       expect(applied.request.status).toBe("completed");
       expect(status(ids.get("hives")!).status).toBe("archived");
     });

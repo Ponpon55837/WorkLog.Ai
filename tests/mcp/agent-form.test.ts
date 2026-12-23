@@ -1,11 +1,6 @@
-import type {
-  AgentReviewVerdictResult,
-  LinkSessionsResult,
-  OutstandingCleanupRejectedResult,
-  SaveKnowledgePageResult,
-} from "@work-intelligence/core";
+import type { LinkSessionsResult, SaveKnowledgePageResult } from "@work-intelligence/core";
 import { describe, expect, it } from "vitest";
-import { agentForm, ID_RULE } from "../../apps/mcp/src/agent-form.js";
+import { agentForm, ID_RULE, isIdMiss } from "../../apps/mcp/src/agent-form.js";
 
 describe("agentForm ID rule", () => {
   it("adds the ID rule to every result that reports an ID that matched nothing", () => {
@@ -15,31 +10,20 @@ describe("agentForm ID rule", () => {
       reason: "Fictional miss.",
       sessionIds: ["s-2"],
     };
-    const invalidEvidence: OutstandingCleanupRejectedResult = {
-      outcome: "rejected",
-      reason: "invalid_evidence",
-      evidenceIssues: [{ itemId: "i-1", sessionId: "s-3", code: "not_found_or_other_project" }],
-    };
-    const notInRequest: AgentReviewVerdictResult = { itemKind: "decision", itemId: "d-1", outcome: "not_in_request" };
-    const verdicts = { outcome: "agent_review_verdicts_submitted", results: [notInRequest] };
 
-    for (const result of [{ outcome: "not_found" }, invalidLink, invalidSources, invalidEvidence, verdicts]) {
+    for (const result of [{ outcome: "not_found" }, invalidLink, invalidSources]) {
       expect(agentForm(result), JSON.stringify(result)).toMatchObject({ idRule: ID_RULE });
+    }
+    // One entry's code: the batch receipts ask by it (batch-receipt-bound.test.ts holds the rule in their answers).
+    for (const code of ["not_found_or_other_project", "not_in_request", "source_not_in_request"]) {
+      expect(isIdMiss(code), code).toBe(true);
     }
   });
 
   it("leaves results without an ID miss as they were", () => {
-    const otherEvidence: OutstandingCleanupRejectedResult = {
-      outcome: "rejected",
-      reason: "invalid_evidence",
-      evidenceIssues: [{ itemId: "i-1", sessionId: "s-3", code: "voided" }],
-    };
-    const accepted: AgentReviewVerdictResult = { itemKind: "decision", itemId: "d-1", outcome: "applied" };
-
+    for (const code of ["voided", "applied", "invalid_items"]) expect(isIdMiss(code), code).toBe(false);
     for (const result of [
-      otherEvidence,
       { outcome: "rejected", reason: "invalid_items", itemIds: ["i-2"] },
-      { outcome: "agent_review_verdicts_submitted", results: [accepted] },
       { outcome: "session_detail", results: "not a list" },
     ]) {
       expect(agentForm(result), JSON.stringify(result)).not.toHaveProperty("idRule");

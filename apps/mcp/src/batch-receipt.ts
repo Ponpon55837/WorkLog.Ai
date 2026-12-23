@@ -1,0 +1,598 @@
+import {
+  AGENT_REVIEW_KNOWLEDGE_OUTCOMES,
+  AGENT_REVIEW_PAGE_REASONS,
+  AGENT_REVIEW_REQUEST_STATUSES,
+  AGENT_REVIEW_RESULT_OUTCOMES,
+  KNOWLEDGE_CANDIDATE_REQUEST_STATUSES,
+  OUTSTANDING_CLEANUP_REQUEST_STATUSES,
+  type AgentReviewRejectedReason,
+  type AgentReviewVerdict,
+  type AgentReviewVerdictResult,
+  type KnowledgeCandidate,
+  type OutstandingCleanupEvidenceIssueCode,
+  type OutstandingCleanupRejectedResult,
+  type OutstandingItemRejectionCode,
+  type RedactionSummary,
+  type SubmitAgentReviewVerdictsInput,
+  type SubmitOutstandingCleanupProposalsInput,
+} from "@work-intelligence/core";
+import {
+  combineRedactionSummaries,
+  redactText,
+  redactValue,
+  type WorkIntelligenceStore,
+} from "@work-intelligence/storage";
+import { ID_RULE, isIdMiss } from "./agent-form.js";
+import {
+  NOT_FOUND,
+  REDACTIONS,
+  SERVER,
+  SKIPPED,
+  answerBounds,
+  notFoundReceipt,
+  putRedactions,
+  putServer,
+  skippedReceipt,
+  type ReceiptSurroundings,
+} from "./receipt-blocks.js";
+import {
+  BOOL,
+  COUNT,
+  ID,
+  Receipt,
+  UNKNOWN_CODE,
+  codeOf,
+  count,
+  groupBy,
+  groupsOf,
+  oneOf,
+  within,
+  type Leaf,
+  type Shape,
+} from "./receipt-shape.js";
+
+// The receipts of the writes that take a list. Each is counts and, for what needs a look, code → positions: a position
+// is the 0-based index in the list the request sent, so nothing the request holds is sent back. Only an id the server
+// made is answered as an id.
+
+type ResolveResult = ReturnType<WorkIntelligenceStore["resolveOutstandingItems"]>;
+type CleanupResult = ReturnType<WorkIntelligenceStore["submitOutstandingCleanupProposals"]>;
+type VerdictsResult = ReturnType<WorkIntelligenceStore["submitAgentReviewVerdicts"]>;
+type CandidatesResult = ReturnType<WorkIntelligenceStore["submitKnowledgeCandidates"]>;
+
+interface ResolveRequest {
+  resolvedOutstandingItemIds?: readonly string[] | undefined;
+  supersededOutstandingItemIds?: readonly string[] | undefined;
+}
+
+type Position = readonly [code: string, position: number];
+
+/**
+ * The most entries of each list: the first five are the input schemas' (a test compares them), the others the store's.
+ * @internal test-only
+ */
+export const BATCH_LIMITS = {
+  outstandingItemIds: 200,
+  examinedItems: 100,
+  evidencePerProposal: 10,
+  verdicts: 50,
+  candidates: 30,
+  overlapsPerCandidate: 3,
+  completionPages: 12,
+} as const;
+/** How many requests that hold items are named; a project has one open at a time. */
+const HOLDING_REQUESTS = 3;
+
+/** An index into a list of at most `max` entries. */
+const position = (max: number): Leaf => ({ width: String(max - 1).length });
+/** One shape under each index of a list of at most `max` entries. */
+const byPosition = <Entry extends Leaf | Shape>(max: number, entry: Entry): { readonly [index: string]: Entry } =>
+  Object.fromEntries(Array.from({ length: max }, (_, index) => [String(index), entry]));
+
+const TOO_WIDE = oneOf("too_wide");
+
+const REJECTION_CODES = [
+  "not_found",
+  "other_project",
+  "not_pending",
+  "source_voided",
+  "held_by_cleanup",
+  "not_earlier",
+  "no_next_steps",
+  "both_lists",
+] as const satisfies readonly OutstandingItemRejectionCode[];
+
+const UNCHANGED = groupsOf(
+  [...REJECTION_CODES, UNKNOWN_CODE],
+  position(BATCH_LIMITS.outstandingItemIds),
+  BATCH_LIMITS.outstandingItemIds,
+);
+
+const RESOLVE_SHAPES = {
+  outstanding_items_resolved: {
+    outcome: oneOf("outstanding_items_resolved"),
+    duplicate: BOOL,
+    resolved: COUNT,
+    superseded: COUNT,
+    alreadyApplied: COUNT,
+    unchanged: { resolvedOutstandingItemIds: UNCHANGED, supersededOutstandingItemIds: UNCHANGED },
+    cleanupRequestIds: { width: 2 + HOLDING_REQUESTS * ID.width + (HOLDING_REQUESTS - 1) } as Leaf,
+    cleanupRequestIdsOmitted: COUNT,
+    idRule: oneOf(ID_RULE),
+    server: SERVER,
+  },
+  not_found: NOT_FOUND,
+  skipped: { ...SKIPPED, code: oneOf("session_voided", "session_not_finalized") },
+} as const satisfies Record<ResolveResult["outcome"], Shape>;
+
+/** Every sent id is counted as moved or already applied, or is at its position under exactly one code. */
+export function toOutstandingItemsReceipt(
+  input: ResolveRequest,
+  result: ResolveResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") {
+    const refused = new Receipt(RESOLVE_SHAPES.skipped);
+    Object.assign(refused.value, skippedReceipt(result, around));
+    refused.put("code", result.code);
+    return refused.value;
+  }
+  const receipt = new Receipt(RESOLVE_SHAPES.outstanding_items_resolved);
+  const reasons = result.outstandingItemWarnings?.reasons ?? [];
+  const applied = result.alreadyAppliedIds ?? [];
+  const unchanged = (
+    sent: readonly string[] | undefined,
+    list: "resolved" | "superseded",
+    moved: readonly string[],
+  ) => {
+    const done = new Set([...moved, ...applied]);
+    const codes = new Map(reasons.filter((reason) => reason.list === list).map(({ id, code }) => [id, code]));
+    return (sent ?? []).flatMap((id, index): Position[] =>
+      done.has(id) ? [] : [[codes.get(id) ?? UNKNOWN_CODE, index]],
+    );
+  };
+  const { resolvedOutstandingItemIds: resolved, supersededOutstandingItemIds: superseded } = result;
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate === true);
+  receipt.put("resolved", count(resolved.length));
+  receipt.put("superseded", count(superseded.length));
+  receipt.put("alreadyApplied", count(applied.length));
+  receipt.put(
+    "unchanged.resolvedOutstandingItemIds",
+    groupBy(UNCHANGED, unchanged(input.resolvedOutstandingItemIds, "resolved", resolved)),
+  );
+  receipt.put(
+    "unchanged.supersededOutstandingItemIds",
+    groupBy(UNCHANGED, unchanged(input.supersededOutstandingItemIds, "superseded", superseded)),
+  );
+  const holding = [...new Set(reasons.flatMap(({ requestId }) => (requestId === undefined ? [] : [requestId])))];
+  const named = holding.filter((id) => within(id, ID) !== undefined).slice(0, HOLDING_REQUESTS);
+  if (named.length > 0) receipt.put("cleanupRequestIds", named);
+  if (holding.length > named.length) receipt.put("cleanupRequestIdsOmitted", count(holding.length - named.length));
+  if (reasons.some(({ code }) => isIdMiss(code))) receipt.put("idRule", ID_RULE);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const CLEANUP_REASONS = [
+  "invalid_items",
+  "invalid_proposals",
+  "invalid_evidence",
+  "stale_proposal",
+  "already_examined",
+  "idempotency_conflict",
+  "request_closed",
+] as const satisfies readonly OutstandingCleanupRejectedResult["reason"][];
+
+const EVIDENCE_CODES = [
+  "not_found_or_other_project",
+  "voided",
+  "not_finalized",
+  "not_completed",
+  "not_later_than_source",
+  "completed_in_future",
+] as const satisfies readonly OutstandingCleanupEvidenceIssueCode[];
+
+const CLEANUP_SHAPES = {
+  outstanding_cleanup_proposals_submitted: {
+    outcome: oneOf("outstanding_cleanup_proposals_submitted"),
+    duplicate: BOOL,
+    request: {
+      status: oneOf(...OUTSTANDING_CLEANUP_REQUEST_STATUSES),
+      itemCount: COUNT,
+      examinedCount: COUNT,
+      proposalCount: COUNT,
+    },
+    examined: COUNT,
+    proposals: COUNT,
+    server: SERVER,
+  },
+  rejected: {
+    outcome: oneOf("rejected"),
+    reason: oneOf(...CLEANUP_REASONS),
+    positions: groupsOf(
+      ["examinedItemIds", "proposals"],
+      position(BATCH_LIMITS.examinedItems),
+      BATCH_LIMITS.examinedItems,
+    ),
+    evidenceIssues: groupsOf(
+      [...EVIDENCE_CODES, UNKNOWN_CODE],
+      // "proposal.evidence", a string: both indexes, a dot and the quotes.
+      { width: position(BATCH_LIMITS.examinedItems).width + 1 + position(BATCH_LIMITS.evidencePerProposal).width + 2 },
+      BATCH_LIMITS.examinedItems * BATCH_LIMITS.evidencePerProposal,
+    ),
+    idRule: oneOf(ID_RULE),
+    server: SERVER,
+  },
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<CleanupResult["outcome"], Shape>;
+
+/** The items are read with work_get_outstanding_cleanup_context (what is left) and work_list_outstanding_items (their status). */
+export function toCleanupProposalsReceipt(
+  input: Pick<SubmitOutstandingCleanupProposalsInput, "examinedItemIds" | "proposals">,
+  result: CleanupResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "rejected") {
+    const refused = new Receipt(CLEANUP_SHAPES.rejected);
+    refused.put("outcome", result.outcome);
+    refused.put("reason", result.reason);
+    if (result.evidenceIssues) {
+      const codes = new Map<string, Map<string, string>>();
+      for (const { itemId, sessionId, code } of result.evidenceIssues) {
+        codes.set(itemId, (codes.get(itemId) ?? new Map<string, string>()).set(sessionId, code));
+      }
+      const issues = input.proposals.flatMap((proposal, index) =>
+        proposal.evidenceSessionIds.flatMap((sessionId, cited): Array<readonly [string, string]> => {
+          const code = codes.get(proposal.itemId)?.get(sessionId);
+          return code === undefined ? [] : [[code, `${index}.${cited}`]];
+        }),
+      );
+      refused.put("evidenceIssues", groupBy(CLEANUP_SHAPES.rejected.evidenceIssues, issues));
+      if (issues.some(([code]) => isIdMiss(code))) refused.put("idRule", ID_RULE);
+    } else {
+      const named = new Set(result.itemIds);
+      const [list, ids] =
+        result.reason === "stale_proposal"
+          ? (["proposals", input.proposals.map((proposal) => proposal.itemId)] as const)
+          : (["examinedItemIds", input.examinedItemIds] as const);
+      const positions = ids.flatMap((id, index): Position[] => (named.has(id) ? [[list, index]] : []));
+      refused.put("positions", groupBy(CLEANUP_SHAPES.rejected.positions, positions));
+    }
+    putServer(refused, around.server);
+    return refused.value;
+  }
+  const receipt = new Receipt(CLEANUP_SHAPES.outstanding_cleanup_proposals_submitted);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  receipt.put("request.status", result.request.status);
+  receipt.put("request.itemCount", count(result.request.itemCount));
+  receipt.put("request.examinedCount", count(result.request.examinedCount));
+  receipt.put("request.proposalCount", count(result.request.proposalCount));
+  receipt.put("examined", count(result.examinedItemIds.length));
+  receipt.put("proposals", count(result.proposalIds.length));
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+/** A page slug (at most 40 characters without escapes) in quotes. */
+const SLUG: Leaf = { width: 42 };
+
+const verdictGroups = (codes: readonly string[]): Leaf =>
+  groupsOf(codes, position(BATCH_LIMITS.verdicts), BATCH_LIMITS.verdicts);
+
+const VERDICT_SHAPES = {
+  agent_review_verdicts_submitted: {
+    outcome: oneOf("agent_review_verdicts_submitted"),
+    duplicate: BOOL,
+    request: {
+      status: oneOf(...AGENT_REVIEW_REQUEST_STATUSES),
+      itemCount: COUNT,
+      appliedCount: COUNT,
+      skippedCount: COUNT,
+      openCount: COUNT,
+      omittedCount: COUNT,
+    },
+    results: verdictGroups([...AGENT_REVIEW_RESULT_OUTCOMES, UNKNOWN_CODE]),
+    knowledgeIds: byPosition(BATCH_LIMITS.verdicts, ID),
+    knowledgeIdsOmitted: COUNT,
+    knowledgeOutcome: verdictGroups([...AGENT_REVIEW_KNOWLEDGE_OUTCOMES, UNKNOWN_CODE]),
+    knowledgeReason: verdictGroups(["superseded_by_active", UNKNOWN_CODE]),
+    warnings: verdictGroups(["convention_withdrawn"]),
+    completion: {
+      // A page is at most once under each code.
+      knowledgePages: groupsOf(
+        [...AGENT_REVIEW_PAGE_REASONS, UNKNOWN_CODE],
+        SLUG,
+        BATCH_LIMITS.completionPages * (AGENT_REVIEW_PAGE_REASONS.length + 1),
+      ),
+      knowledgePagesOmitted: COUNT,
+    },
+    redactions: REDACTIONS,
+    idRule: oneOf(ID_RULE),
+    server: SERVER,
+  },
+  rejected: {
+    outcome: oneOf("rejected"),
+    reason: oneOf(
+      ...(["idempotency_conflict", "request_not_open"] as const satisfies readonly AgentReviewRejectedReason[]),
+    ),
+    server: SERVER,
+  },
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<VerdictsResult["outcome"], Shape>;
+
+/** What the store keeps of an item id: masked as any text of the caller. */
+const verdictKey = (itemKind: string, storedId: string): string => `${itemKind}\n${storedId}`;
+
+/**
+ * The verdicts in the request's order, each with its stored result. The key and payload hash are blind to the order, so
+ * a replay may send another one than the results are stored in; ids masked to one text are taken in turn.
+ */
+function matchVerdicts(
+  verdicts: readonly AgentReviewVerdict[],
+  results: readonly AgentReviewVerdictResult[],
+): Array<{ verdict: AgentReviewVerdict; result: AgentReviewVerdictResult | undefined }> {
+  const stored = new Map<string, AgentReviewVerdictResult[]>();
+  for (const result of [...results].reverse()) {
+    const key = verdictKey(result.itemKind, result.itemId);
+    stored.set(key, [...(stored.get(key) ?? []), result]);
+  }
+  return verdicts.map((verdict) => ({
+    verdict,
+    result: stored.get(verdictKey(verdict.itemKind, redactText(verdict.itemId).value))?.pop(),
+  }));
+}
+
+/**
+ * What of the request was masked, as the store masks it: each item id, the reason of an item in the request and the
+ * draft of an applied verdict. The store keeps no count, so this is computed alike for the first answer and a replay.
+ */
+function verdictRedactions(matched: ReturnType<typeof matchVerdicts>): RedactionSummary {
+  return combineRedactionSummaries(
+    ...matched.flatMap(({ verdict, result }) => {
+      const found = [redactText(verdict.itemId).redactions];
+      if (!result || result.outcome === "not_in_request") return found;
+      found.push(redactText(verdict.reason.trim()).redactions);
+      const draft = verdict.itemKind === "candidate" ? verdict.edits : verdict.knowledge;
+      if (result.outcome !== "applied" || !draft) return found;
+      for (const text of [draft.title, draft.body]) if (text) found.push(redactText(text.trim()).redactions);
+      const appliesTo = draft.appliesTo?.map((path) => path.replace(/\\/g, "/"));
+      for (const list of [draft.tags, draft.references, appliesTo]) {
+        const cleaned = [...new Set((list ?? []).map((entry) => entry.trim()).filter(Boolean))];
+        if (cleaned.length > 0) found.push(redactValue(cleaned).redactions);
+      }
+      return found;
+    }),
+  );
+}
+
+/** Items are read with work_get_agent_review_context, Knowledge and pages with their own reads. */
+export function toAgentReviewVerdictsReceipt(
+  input: Pick<SubmitAgentReviewVerdictsInput, "verdicts">,
+  result: VerdictsResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "rejected") {
+    const refused = new Receipt(VERDICT_SHAPES.rejected);
+    refused.put("outcome", result.outcome);
+    refused.put("reason", result.reason);
+    putServer(refused, around.server);
+    return refused.value;
+  }
+  const shape = VERDICT_SHAPES.agent_review_verdicts_submitted;
+  const receipt = new Receipt(shape);
+  const matched = matchVerdicts(input.verdicts, result.results);
+  const positions = (codeAt: (result: AgentReviewVerdictResult | undefined) => string | undefined): Position[] =>
+    matched.flatMap((entry, index): Position[] => {
+      const code = codeAt(entry.result);
+      return code === undefined ? [] : [[code, index]];
+    });
+  const outcomes = positions((entry) => entry?.outcome ?? UNKNOWN_CODE);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  receipt.put("request.status", result.request.status);
+  receipt.put("request.itemCount", count(result.request.itemCount));
+  receipt.put("request.appliedCount", count(result.request.appliedCount));
+  receipt.put("request.skippedCount", count(result.request.skippedCount));
+  receipt.put("request.openCount", count(result.request.openCount));
+  receipt.put("request.omittedCount", count(result.request.omittedCount));
+  receipt.put("results", groupBy(shape.results, outcomes));
+  let idsOmitted = 0;
+  matched.forEach(({ result: entry }, index) => {
+    if (entry?.knowledgeId === undefined) return;
+    const id = within(entry.knowledgeId, ID);
+    if (id) receipt.put(`knowledgeIds.${index}`, id);
+    else idsOmitted += 1;
+  });
+  if (idsOmitted > 0) receipt.put("knowledgeIdsOmitted", idsOmitted);
+  receipt.put(
+    "knowledgeOutcome",
+    groupBy(
+      shape.knowledgeOutcome,
+      positions((entry) => entry?.knowledgeOutcome),
+    ),
+  );
+  receipt.put(
+    "knowledgeReason",
+    groupBy(
+      shape.knowledgeReason,
+      positions((entry) => entry?.knowledgeReason),
+    ),
+  );
+  receipt.put(
+    "warnings",
+    groupBy(
+      shape.warnings,
+      positions((entry) => (entry?.conventionWithdrawn ? "convention_withdrawn" : undefined)),
+    ),
+  );
+  if (result.completion) {
+    const leaf = shape.completion.knowledgePages;
+    const pages = result.completion.knowledgePages;
+    const listed = pages.filter(({ slug }) => within(slug, SLUG)).slice(0, BATCH_LIMITS.completionPages);
+    const byReason = listed.flatMap(({ slug, reasons }) =>
+      [...new Set(reasons.length > 0 ? reasons.map((reason) => codeOf(leaf, reason)) : [UNKNOWN_CODE])].map(
+        (reason) => [reason, slug] as const,
+      ),
+    );
+    receipt.put("completion.knowledgePages", groupBy(leaf, byReason) ?? {});
+    if (pages.length > listed.length) {
+      receipt.put("completion.knowledgePagesOmitted", count(pages.length - listed.length));
+    }
+  }
+  putRedactions(receipt, verdictRedactions(matched));
+  if (outcomes.some(([code]) => isIdMiss(code))) receipt.put("idRule", ID_RULE);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const OVERLAP = {
+  relation: oneOf("possible_duplicate", "overlaps_archived", "overlaps_rejected"),
+  type: oneOf("knowledge", "candidate"),
+  id: ID,
+  idOmitted: TOO_WIDE,
+  status: oneOf("active", "archived", "proposed", "rejected"),
+  // 0 to 1 in hundredths.
+  score: { width: 4 } as Leaf,
+} as const satisfies Shape;
+
+const CANDIDATE = {
+  id: ID,
+  idOmitted: TOO_WIDE,
+  status: oneOf("proposed", "accepted", "rejected"),
+  overlaps: byPosition(BATCH_LIMITS.overlapsPerCandidate, OVERLAP),
+} as const satisfies Shape;
+
+const CANDIDATE_SHAPES = {
+  knowledge_candidates_submitted: {
+    outcome: oneOf("knowledge_candidates_submitted"),
+    duplicate: BOOL,
+    request: { status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES), candidateCount: COUNT },
+    candidates: byPosition(BATCH_LIMITS.candidates, CANDIDATE),
+    overlapsOmitted: COUNT,
+    completeness: {
+      state: oneOf("partial", "pending"),
+      reason: oneOf("scan_window", "work_budget"),
+      unresumable: { window: oneOf("candidates.overlap"), examined: COUNT, limit: COUNT },
+    },
+    redactions: REDACTIONS,
+    next: {
+      requestId: ID,
+      requestIdOmitted: TOO_WIDE,
+      sourceSessions: COUNT,
+      remaining: { uncoveredSessions: COUNT, highValueSessions: COUNT },
+    },
+    server: SERVER,
+  },
+  invalid_candidates: {
+    outcome: oneOf("invalid_candidates"),
+    candidates: groupsOf(
+      ["source_not_in_request", UNKNOWN_CODE],
+      position(BATCH_LIMITS.candidates),
+      BATCH_LIMITS.candidates,
+    ),
+    idRule: oneOf(ID_RULE),
+    server: SERVER,
+  },
+  request_not_open: {
+    outcome: oneOf("request_not_open"),
+    request: { status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES) },
+    server: SERVER,
+  },
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<CandidatesResult["outcome"], Shape>;
+
+type SubmittedReceipt = Receipt<typeof CANDIDATE_SHAPES.knowledge_candidates_submitted>;
+
+/** One stored candidate at its position in the request; returns how many overlaps were not written. */
+function putCandidate(receipt: SubmittedReceipt, index: number, candidate: KnowledgeCandidate): number {
+  const id = within(candidate.id, ID);
+  receipt.put(`candidates.${index}.id`, id);
+  if (!id) receipt.put(`candidates.${index}.idOmitted`, "too_wide");
+  receipt.put(`candidates.${index}.status`, candidate.status);
+  const overlaps = candidate.overlaps ?? [];
+  overlaps.slice(0, BATCH_LIMITS.overlapsPerCandidate).forEach((overlap, place) => {
+    const at = `candidates.${index}.overlaps.${place}` as const;
+    const overlapped = within(overlap.id, ID);
+    receipt.put(`${at}.relation`, overlap.relation);
+    receipt.put(`${at}.type`, overlap.type);
+    receipt.put(`${at}.id`, overlapped);
+    if (!overlapped) receipt.put(`${at}.idOmitted`, "too_wide");
+    receipt.put(`${at}.status`, overlap.status);
+    receipt.put(`${at}.score`, Math.round(overlap.score * 100) / 100);
+  });
+  return Math.max(0, overlaps.length - BATCH_LIMITS.overlapsPerCandidate);
+}
+
+/** No title: overlapped Knowledge is read with work_get_knowledge_history, candidate titles are in the next context's existingKnowledge. */
+export function toKnowledgeCandidatesReceipt(
+  result: CandidatesResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "request_not_open") {
+    const refused = new Receipt(CANDIDATE_SHAPES.request_not_open);
+    refused.put("outcome", result.outcome);
+    refused.put("request.status", result.request.status);
+    putServer(refused, around.server);
+    return refused.value;
+  }
+  if (result.outcome === "invalid_candidates") {
+    const refused = new Receipt(CANDIDATE_SHAPES.invalid_candidates);
+    refused.put("outcome", result.outcome);
+    const positions = result.candidateIndexes.map((index): Position => [result.code, index]);
+    refused.put("candidates", groupBy(CANDIDATE_SHAPES.invalid_candidates.candidates, positions));
+    if (isIdMiss(result.code)) refused.put("idRule", ID_RULE);
+    putServer(refused, around.server);
+    return refused.value;
+  }
+  const receipt = new Receipt(CANDIDATE_SHAPES.knowledge_candidates_submitted);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate === true);
+  receipt.put("request.status", result.request.status);
+  receipt.put("request.candidateCount", count(result.request.candidateCount));
+  let overlapsOmitted = 0;
+  result.candidates.forEach((candidate, index) => (overlapsOmitted += putCandidate(receipt, index, candidate)));
+  if (overlapsOmitted > 0) receipt.put("overlapsOmitted", count(overlapsOmitted));
+  const { completeness, next } = result;
+  if (completeness.state !== "complete") {
+    receipt.put("completeness.state", completeness.state);
+    if (completeness.state === "partial") {
+      receipt.put("completeness.reason", completeness.reason);
+      if (completeness.unresumable) {
+        receipt.put("completeness.unresumable.window", completeness.unresumable.window);
+        receipt.put("completeness.unresumable.examined", count(completeness.unresumable.examined));
+        receipt.put("completeness.unresumable.limit", count(completeness.unresumable.limit));
+      }
+    }
+  }
+  putRedactions(receipt, result.redactions);
+  if (next) {
+    const requestId = within(next.requestId, ID);
+    receipt.put("next.requestId", requestId);
+    if (!requestId) receipt.put("next.requestIdOmitted", "too_wide");
+    receipt.put("next.sourceSessions", count(next.sourceSessions));
+    receipt.put("next.remaining.uncoveredSessions", count(next.remaining.uncoveredSessions));
+    receipt.put("next.remaining.highValueSessions", count(next.remaining.highValueSessions));
+  }
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+/** The static bound of each outcome of each operation here. @internal test-only */
+export const BATCH_RECEIPT_BOUNDS = {
+  work_resolve_outstanding_items: answerBounds(RESOLVE_SHAPES),
+  work_submit_outstanding_cleanup_proposals: answerBounds(CLEANUP_SHAPES),
+  work_submit_agent_review_verdicts: answerBounds(VERDICT_SHAPES),
+  work_submit_knowledge_candidates: answerBounds(CANDIDATE_SHAPES),
+};

@@ -35,10 +35,6 @@ const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {
     measured: 395_205,
     reason: "echoes every section redaction changed",
   },
-  work_resolve_outstanding_items: {
-    measured: 1_442_422,
-    reason: "repeats the sent ids and lists each unknown one again with its reason",
-  },
   work_void_evidence: {
     measured: 24_925,
     reason: "answers with the whole evidence record",
@@ -59,10 +55,6 @@ const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {
     measured: 3_658_357,
     reason: "ten Sessions with every text, no answer budget",
   },
-  work_submit_knowledge_candidates: {
-    measured: 1_405_923,
-    reason: "answers with every stored candidate",
-  },
   work_request_knowledge_page_update: {
     measured: 535_281,
     reason: "answers with the stored page",
@@ -70,14 +62,6 @@ const KNOWN_EXCEEDS: Readonly<Record<string, KnownExcess>> = {
   work_save_knowledge_page: {
     measured: 537_958,
     reason: "a whole-page save answers with the page; refusals repeat the unknown ids",
-  },
-  work_submit_outstanding_cleanup_proposals: {
-    measured: 700_112,
-    reason: "lists every item and evidence id pair it refuses",
-  },
-  work_submit_agent_review_verdicts: {
-    measured: 63_951,
-    reason: "repeats each item id that is not in the request",
   },
 };
 
