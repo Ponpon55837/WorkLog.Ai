@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { maskedRanges, redactText, redactValue } from "../../packages/storage/src/secret-redaction.js";
+import { maskedRanges, maskingWork, redactText, redactValue } from "../../packages/storage/src/secret-redaction.js";
 import { BASELINE_CASES_PER_SEED, BASELINE_SEEDS, valueEndCases } from "./fixtures/value-end-corpus.js";
 
 // Fictional values, built at run time.
@@ -10,7 +10,8 @@ const PRIVATE_KEY = `${BEGIN}\nabcdefgh\n${END}`;
 const VALUE = ["Zx9", "Kq7Lm2", "Pv4Rt"].join("");
 const JWT = ["eyJ" + "a1".repeat(6), "b2".repeat(6), "c3".repeat(6)].join(".");
 
-/** Per seed: the covered ranges of each case (`start-end`, space apart), the cases apart by `;`. */
+// Per seed: the covered ranges of each case (`start-end`, space apart), the cases apart by `;`. Written from the
+// masker of commit 46f57a64: build that commit and join `maskedRanges(text, undefined).ranges` of `valueEndCases`.
 const baseline: Record<string, string> = JSON.parse(
   readFileSync(new URL("./fixtures/value-end-baseline.json", import.meta.url), "utf8"),
 );
@@ -65,7 +66,37 @@ describe("a value of a fixed length", () => {
   });
 });
 
+describe("a value followed by a tag", () => {
+  const after = ["</b>", "</private>", "<!-- note -->"];
+
+  it.each(["password=", "password:\n", "token: "].flatMap((key) => after.map((tag) => [key, tag])))(
+    "is masked after %j and the tag %j stays",
+    (key, tag) => {
+      const result = redactText(`${key}${VALUE}${tag}`);
+      expect(result.value).not.toContain(VALUE);
+      expect(result.value.endsWith(tag)).toBe(true);
+    },
+  );
+
+  it("is masked when it is a fixed-length value", () => {
+    const forty = "Ab3/" + "Cd5+".repeat(9);
+    expect(redactText(`aws_secret_access_key=${forty}</b>`).value).not.toContain(forty);
+  });
+
+  it.each([
+    "token: Map<string>",
+    "token: ts.Token<ts.TokenSyntaxKind>",
+    "token: OAuth2Token<Scope>",
+    "secret: Uint8Array<ArrayBuffer>",
+    "password: string</code>",
+    "password=abcdEFGH12<",
+  ])("leaves the type or lone bracket in %j", (text) => {
+    expect(redactText(text).value).toBe(text);
+  });
+});
+
 describe("masking masked text again", () => {
+  // Shapes written from the description of a case that does not reproduce on 46f57a64.
   it.each([
     "?token=\n[REDACTED:jwt]",
     `https://h/?token=\n[REDACTED:environment_secret] ${VALUE}`,
@@ -78,6 +109,18 @@ describe("masking masked text again", () => {
 });
 
 describe("the boundary corpus", () => {
+  it.each(BASELINE_SEEDS)("seed %i reads the same in parts as whole", (seed) => {
+    const differing: number[] = [];
+    valueEndCases(seed, BASELINE_CASES_PER_SEED).forEach((text, index) => {
+      const parts = `${text}</b>\n${text}<!-- -->`;
+      maskingWork.everywhere = true;
+      const whole = redactText(parts).value;
+      maskingWork.everywhere = false;
+      if (redactText(parts).value !== whole) differing.push(index);
+    });
+    expect(differing).toEqual([]);
+  });
+
   it.each(BASELINE_SEEDS)("seed %i covers everything the baseline covered, and settles in one pass", (seed) => {
     const lost: string[] = [];
     const unsettled: string[] = [];

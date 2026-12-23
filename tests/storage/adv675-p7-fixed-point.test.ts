@@ -221,13 +221,19 @@ describe("D-U: where more than U is hidden, the cause is one of two", () => {
         overLimit: 0,
         notAtEnd: 0,
       });
-      // One case by hand: U hides the block alone; with it hidden, the key's rule reads `p4` and the marker as one value.
       const text =
         ".password=p4<private>ssw0rdXsid=abc\n?key=$(cmd)Authorization: Bearer PuTTY-User</private>-Key-File-2:accessKey</private>";
       const now = maskedRanges(text, [{ group: 1, start: 0, end: text.length }]);
-      expect(chars(unionOf(text, now.blocks, undefined))).toEqual([{ start: 12, end: 120 }]);
+      expect(chars(unionOf(text, now.blocks, undefined))).toEqual([{ start: 10, end: 120 }]);
       expect(chars(now.ranges)).toEqual([{ start: 10, end: 120 }]);
       expect(now.value).toBe(".password=[REDACTED:environment_secret]");
+      // One case by hand: U hides the block alone; with it hidden, the key's rule reads `p4` and the marker as one value.
+      const chained =
+        ".password=p4<private>ssw0rdXsid=abc\n?key=$(cmd)Authorization: Bearer PuTTY-User</private>-Key-File-2:accessKey<private>";
+      const then = maskedRanges(chained, [{ group: 1, start: 0, end: chained.length }]);
+      expect(chars(unionOf(chained, then.blocks, undefined))).toEqual([{ start: 12, end: 119 }]);
+      expect(chars(then.ranges)).toEqual([{ start: 10, end: 119 }]);
+      expect(then.value).toBe(".password=[REDACTED:environment_secret]");
     },
   );
 });

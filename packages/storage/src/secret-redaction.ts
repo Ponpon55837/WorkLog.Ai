@@ -194,6 +194,14 @@ function isValueEndCode(code: number): boolean {
   );
 }
 
+/** A closing tag or a comment opener: neither can follow a type name, unlike an opening tag (`Map<string>`). */
+const TAG_START = /<(?:\/[a-z]|!--)/iy;
+/** Reads at most four characters from `at`. */
+function isTagAt(text: string, at: number): boolean {
+  TAG_START.lastIndex = at;
+  return TAG_START.test(text);
+}
+
 function isQuoteCode(code: number): boolean {
   return code === 34 || code === 39 || code === 96;
 }
@@ -247,11 +255,13 @@ function looksLikeCredential(value: string): boolean {
 
 function isAssignedSecretValue(groups: ReadonlyArray<string | undefined>, text: string, end: number): boolean {
   const value = groups[1] ?? "";
-  // A marker ends a value only when it stands on a later line than its key: on the key's line, and when the value
-  // holds another key, the key-name scanner reads it and masks more than an early end would.
-  const endsAtMarker =
-    text.startsWith(REDACTED_MARKER_PREFIX, end) && /[\r\n]/.test(groups[0] ?? "") && !OTHER_ASSIGNMENT.test(value);
-  const next = endsAtMarker ? "" : text.charAt(end);
+  // A marker or a tag ends a value only when the value stands on a later line than its key: on the key's line, and
+  // when the value holds another key, the key-name scanner reads it and masks more than an early end would.
+  const endsEarly =
+    (text.startsWith(REDACTED_MARKER_PREFIX, end) || isTagAt(text, end)) &&
+    /[\r\n]/.test(groups[0] ?? "") &&
+    !OTHER_ASSIGNMENT.test(value);
+  const next = endsEarly ? "" : text.charAt(end);
   return (
     value.length >= 8 &&
     (next === "" || SECRET_VALUE_TERMINATOR.test(next)) &&
@@ -339,6 +349,7 @@ function readKeyedValue(
     const code = text.charCodeAt(end);
     if (code === 32 || code === 9 || code === 10 || code === 13 || code === 34 || code === 92) break;
     if (isValueEndCode(code)) break;
+    if (code === 60 && isTagAt(text, end)) break;
     if ((code === 38 && (keyLead === 63 || keyLead === 38)) || (code === 59 && keyLead === 59)) break;
     end += 1;
   }
@@ -348,7 +359,7 @@ function readKeyedValue(
   while (trimmed > start && ",;)}]'`".includes(text[trimmed - 1]!) && !(closesCall && text[trimmed - 1] === ")")) {
     trimmed -= 1;
   }
-  return { ...finishKeyed(text, rule, start, trimmed, false, end, bareJsonToken), seen: Math.max(seen, end + 1) };
+  return { ...finishKeyed(text, rule, start, trimmed, false, end, bareJsonToken), seen: Math.max(seen, end + 4) };
 }
 
 function finishKeyed(
