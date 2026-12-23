@@ -14,6 +14,7 @@ import {
   windowsSystemTool,
 } from "../../packages/shared/src/windows-system-tool.js";
 import { currentUserSid } from "../../scripts/desktop-runtime-spike/secure-directory.mjs";
+import { commands } from "../helpers/process-limit.js";
 
 const REAL_SID = /^S-1-5-21(?:-\d+)+$/;
 const WHOAMI_ARGUMENTS = ["/user", "/fo", "csv", "/nh"];
@@ -124,12 +125,20 @@ describe("powerShellSingleQuoted", () => {
     expect(powerShellSingleQuoted("")).toBe("''");
   });
 
-  it.runIf(process.platform === "win32")("round-trips through the real Windows PowerShell unchanged", () => {
-    const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; [Console]::Out.Write(${powerShellSingleQuoted(QUOTED_INPUT)})`;
-    const output = execFileSync(windowsPowerShell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
-      encoding: "utf8",
-      windowsHide: true,
-    });
-    expect(output).toBe(QUOTED_INPUT);
-  });
+  it.runIf(process.platform === "win32")(
+    "round-trips through the real Windows PowerShell unchanged",
+    commands(1),
+    () => {
+      const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; [Console]::Out.Write(${powerShellSingleQuoted(QUOTED_INPUT)})`;
+      const output = execFileSync(
+        windowsPowerShell(),
+        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        {
+          encoding: "utf8",
+          windowsHide: true,
+        },
+      );
+      expect(output).toBe(QUOTED_INPUT);
+    },
+  );
 });
