@@ -5199,6 +5199,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "rows": 906,
+        "bytes": 154379,
+        "result": "a105e26c21451d9e0673ce41bd540b84"
+      },
+      "issue": "#659",
+      "reason": "A Session excerpt of a review that has nothing to show says what the Session was"
     }
   ],
   "agentReview (200 possibly stale Knowledge: snapshot, first context page)": [

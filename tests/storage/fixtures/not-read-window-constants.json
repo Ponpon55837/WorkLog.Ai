@@ -13,6 +13,7 @@
       "KNOWLEDGE_REASON_LIMIT": "text",
       "RATIONALE_LIMIT": "text",
       "SESSION_OUTCOME_LIMIT": "text",
+      "SESSION_SUMMARY_LIMIT": "text",
       "SESSION_TITLE_LIMIT": "text",
       "SIBLING_DECISION_LIMIT": "text"
     },

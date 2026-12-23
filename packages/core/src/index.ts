@@ -4117,6 +4117,9 @@ export interface AgentReviewSessionContext {
   outcomesTruncated?: boolean;
   otherDecisions: string[];
   otherDecisionsTruncated?: boolean;
+  /** The start of the Session's summary, given when the Session stores no outcome and no decision. */
+  summary?: string;
+  summaryTruncated?: boolean;
 }
 
 export type KnowledgeChangeScope = "direct" | "area";
