@@ -739,10 +739,14 @@ export interface LinkSessionsInput {
   linked: boolean;
 }
 
+/** Why two Sessions cannot be linked, given with the sentence (`reason`) that says it. */
+export const INVALID_LINK_CODES = ["same_session", "related_not_found", "related_not_tracked"] as const;
+export type InvalidLinkCode = (typeof INVALID_LINK_CODES)[number];
+
 export type LinkSessionsResult =
   | { outcome: "session_link_updated"; duplicate: boolean; sessionId: string; links: Page<SessionLinkRecord> }
   | { outcome: "not_found"; sessionId: string }
-  | { outcome: "invalid_link"; sessionId: string; reason: string }
+  | { outcome: "invalid_link"; sessionId: string; code: InvalidLinkCode; reason: string }
   | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
 
 export type VerificationUpdateSource = "web" | "agent";
@@ -2035,8 +2039,17 @@ export interface GrantedProject {
   grant: ProjectGrant;
 }
 
-/** Why a folder that could name a tracked project does not (`cause` of a skipped answer). */
-export type RefusalCause = "ambiguous_checkout" | "worktree_not_followed" | "project_changed";
+/**
+ * The `cause` of a skipped answer: why a folder that could name a tracked project does not, or `session_voided`, a
+ * voided Session whose text takes no change until it is restored (its project is recorded).
+ */
+export const REFUSAL_CAUSES = [
+  "ambiguous_checkout",
+  "worktree_not_followed",
+  "project_changed",
+  "session_voided",
+] as const;
+export type RefusalCause = (typeof REFUSAL_CAUSES)[number];
 
 /** What every `skipped` answer is: the brand that only the storage package's `refusal` gives, and its cause. */
 export interface Refused {
@@ -2562,18 +2575,38 @@ export interface HandoffImportResult {
 export type HandoffImportPreviewResult = HandoffImportPreview | SkippedResult;
 export type HandoffImportBatchResult = HandoffImportResult | SkippedResult;
 
+/** What a metadata update warns of in a time: the first two were not applied, a long segment is stored as sent. */
+export const TIMESTAMP_WARNING_CODES = ["completed_before_started", "started_after_completed", "long_segment"] as const;
+export type TimestampWarningCode = (typeof TIMESTAMP_WARNING_CODES)[number];
+
+/** Why a Knowledge id was not recorded as sent; the code says which of the two lists holds it (`in_both_lists`: applied). */
+export const KNOWLEDGE_FEEDBACK_WARNING_CODES = [
+  "applied_not_found",
+  "contradicted_not_found",
+  "in_both_lists",
+] as const;
+export type KnowledgeFeedbackWarningCode = (typeof KNOWLEDGE_FEEDBACK_WARNING_CODES)[number];
+
 export interface UpdatedSessionMetadataResult {
   outcome: "updated";
   session: WorkSessionRecord;
   redactions?: RedactionSummary;
   privateTagWarnings?: PrivateTagWarnings;
   timestampWarnings?: string[];
+  /** The code of each sentence of `timestampWarnings`, in its order. */
+  timestampWarningCodes?: TimestampWarningCode[];
   changedFileChangesFollowUp?: ChangedFileChangesFollowUp;
   knowledgeWarnings?: string[];
+  /** The id and the code of each sentence of `knowledgeWarnings`, in its order. */
+  knowledgeWarningItems?: Array<{ id: string; code: KnowledgeFeedbackWarningCode }>;
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   /** Why completing a start record stored no commit or branch, the codes of a finalize receipt (`FinalizedSessionResult`). */
   gitOmitted?: FinalizedSessionResult["gitOmitted"];
 }
+
+/** Why a used idempotencyKey is refused: for another request, or for one an earlier version kept too little of to compare. */
+export const KEY_CONFLICT_CAUSES = ["content_differs", "unconfirmed"] as const;
+export type KeyConflictCause = (typeof KEY_CONFLICT_CAUSES)[number];
 
 export const SESSION_SUMMARY_UPDATE_MODES = ["replace", "append"] as const;
 export type SessionSummaryUpdateMode = (typeof SESSION_SUMMARY_UPDATE_MODES)[number];
@@ -2659,7 +2692,13 @@ export type SaveSessionEditsResult =
       redactions?: RedactionSummary;
       privateTagWarnings?: PrivateTagWarnings;
     }
-  | { outcome: "session_edits_idempotency_conflict"; sessionId: string; idempotencyKey: string; reason: string }
+  | {
+      outcome: "session_edits_idempotency_conflict";
+      sessionId: string;
+      idempotencyKey: string;
+      cause: KeyConflictCause;
+      reason: string;
+    }
   | SessionEditsStaleResult
   | PrivateSelectionRejectedResult
   | SessionVerificationNotFoundResult
@@ -2692,6 +2731,7 @@ export interface SessionSummaryUpdateIdempotencyConflictResult {
   outcome: "summary_update_idempotency_conflict";
   sessionId: string;
   idempotencyKey: string;
+  cause: KeyConflictCause;
   reason: string;
 }
 
@@ -2770,6 +2810,7 @@ export interface SessionWorkSummaryUpdateIdempotencyConflictResult {
   outcome: "work_summary_update_idempotency_conflict";
   sessionId: string;
   idempotencyKey: string;
+  cause: KeyConflictCause;
   reason: string;
 }
 

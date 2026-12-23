@@ -5,6 +5,7 @@ import {
   isPrivateBlock,
   listTextOf,
   privateSelectionFieldOf,
+  type KeyConflictCause,
   type PrivateSelection,
   type PrivateSelectionField,
   type PrivateSelectionRejectedResult,
@@ -178,8 +179,18 @@ export function replayVerdict(
   return "unconfirmed";
 }
 
-export const UNCONFIRMED_KEY_REASON =
+const UNCONFIRMED_KEY_REASON =
   "這個 idempotencyKey 是舊版留下的紀錄，無法確認這次請求與當時是同一筆，這次沒有寫入任何內容；請改用新的 idempotencyKey。";
+
+/** Why a used key is refused, as a code and as a sentence: `differs` is the operation's own for another request. */
+export function keyConflict(
+  verdict: Exclude<ReplayVerdict, "replay">,
+  differs: string,
+): { cause: KeyConflictCause; reason: string } {
+  return verdict === "unconfirmed"
+    ? { cause: "unconfirmed", reason: UNCONFIRMED_KEY_REASON }
+    : { cause: "content_differs", reason: differs };
+}
 
 /** A block a write hid: its field, its text there, and, when it runs across items of a list, its part in each. */
 export interface HiddenBlock {
