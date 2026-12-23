@@ -59,9 +59,10 @@ if ((verifyCold || valueOf("emit")) && !workMode) throw new Error("--verify-cold
 const clock = workClock(benchRoot);
 // Seeded before the store loads, so ids are the same on every run (their random order and B-tree shape are kept), and
 // the clock starts at the same instant, so reads relative to now see the same dates on any day.
+let logicalClock;
 if (workMode) {
   seedRandomUuids();
-  pinClock(undefined, { logical: true });
+  logicalClock = pinClock(undefined, { logical: true });
 }
 const backupWorkerOnly = args.includes("--backup-worker-only");
 const caseArgument = args.find((argument) => argument.startsWith("--case="));
@@ -149,8 +150,14 @@ if (cached) {
 const trackedStores = [];
 // A database draws its identity from `randomblob`, which no seed reaches; the work bench sets it from the file's name, so
 // the cursors and revisions the store hands out are the same on every run (lib/work-result.mjs, seedDatabaseId).
+// Creating a database reads the clock once per migration (`applied_at`), which would move every instant seeded after it
+// with each new migration. A creation therefore takes a constant number of reads, the count the ledger was recorded with.
+// Opening an existing file applies no migration.
+const CREATION_CLOCK_READS = 70;
 const createStore = (path) => {
-  const created = new WorkIntelligenceStore(path);
+  const open = () => new WorkIntelligenceStore(path);
+  const creates = path === ":memory:" || !existsSync(path);
+  const created = logicalClock && creates ? logicalClock.within(CREATION_CLOCK_READS, open) : open();
   if (workMode && path !== ":memory:") seedDatabaseId(path, relative(root, path));
   return created;
 };
@@ -1414,7 +1421,7 @@ try {
     connection.exec(`VACUUM INTO '${reindexPath.replaceAll("'", "''")}'`),
   );
   const reindexStore = openStore(reindexPath);
-  const weightedStore = new WorkIntelligenceStore(":memory:");
+  const weightedStore = createStore(":memory:");
   const weightedProjectId = "weighted-bench";
   const weightedNow = new Date().toISOString();
   weightedStore.db

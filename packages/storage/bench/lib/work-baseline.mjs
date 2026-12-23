@@ -95,10 +95,12 @@ export const FIXTURE_NOW = "2026-12-01T12:00:00.000Z";
  * order of events and their spacing close to a real run, but the milliseconds of every record it stamps differ between
  * two runs, and a hash of such a record (an Agent review's `sourceRevision` hashes `updated_at`) differs with them.
  * The second makes a timestamp a function of how many times the code read the clock, so the same code on the same seed
- * writes the same timestamps; the work bench's `result` and `(fixture)` hashes need that.
+ * writes the same timestamps; the work bench's `result` and `(fixture)` hashes need that. `within(slots, run)` charges
+ * `run` exactly `slots` reads of the logical clock, whatever it reads: its read i sees slot min(i, slots - 1), and the
+ * read after it sees slot `slots`. So what follows starts at the same instant, and later than anything `run` stamped.
  * @param {string} [startIso]
  * @param {{ logical?: boolean }} [options]
- * @returns {(ms: number) => void}
+ * @returns {((ms: number) => void) & { within: <T>(slots: number, run: () => T) => T }}
  */
 export function pinClock(startIso = FIXTURE_NOW, { logical = false } = {}) {
   const RealDate = Date;
@@ -106,7 +108,8 @@ export function pinClock(startIso = FIXTURE_NOW, { logical = false } = {}) {
   const origin = performance.now();
   let shiftMs = 0;
   let reads = 0;
-  const now = () => start + shiftMs + (logical ? reads++ : Math.floor(performance.now() - origin));
+  let lastSlot = Infinity;
+  const now = () => start + shiftMs + (logical ? Math.min(reads++, lastSlot) : Math.floor(performance.now() - origin));
   class PinnedDate extends RealDate {
     constructor(/** @type {[] | ConstructorParameters<DateConstructor>} */ ...args) {
       if (args.length === 0) super(now());
@@ -118,9 +121,21 @@ export function pinClock(startIso = FIXTURE_NOW, { logical = false } = {}) {
   }
   Object.defineProperty(globalThis, "Date", { value: PinnedDate, configurable: true, writable: true });
   /** Moves the pinned clock to `ms` after the instant it would read now; 0 moves it back. */
-  return (ms) => {
+  const shift = (/** @type {number} */ ms) => {
     shiftMs = ms;
   };
+  return Object.assign(shift, {
+    within: (/** @type {number} */ slots, /** @type {() => any} */ run) => {
+      const first = reads;
+      lastSlot = first + slots - 1;
+      try {
+        return run();
+      } finally {
+        lastSlot = Infinity;
+        reads = first + slots;
+      }
+    },
+  });
 }
 
 /** The length of the benches' fixture roots (read-paths, scale): /tmp's and macOS's temp directories fit under it. */
