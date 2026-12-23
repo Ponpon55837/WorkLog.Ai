@@ -1120,7 +1120,12 @@ export class KnowledgePageService {
     }
   }
 
-  public attentionPages(projectId?: string): { items: KnowledgePageRecord[]; total: number } {
+  /** `late` are the Sessions each page still waits to have listed before its position. */
+  public attentionPages(projectId?: string): {
+    items: KnowledgePageRecord[];
+    total: number;
+    late: ReadonlyMap<string, readonly string[]>;
+  } {
     // Each tracked project's pages through their (project, slug) index; cost the pages of the tracked projects, sorted.
     const from = `FROM ${perTrackedProject("idx_knowledge_pages_project_slug", "k", projectId !== undefined)}`;
     const args = projectId ? [projectId] : [];
@@ -1128,7 +1133,8 @@ export class KnowledgePageService {
     const rows = this.db
       .prepare(`SELECT k.* ${from} ORDER BY k.updated_at DESC, k.id DESC LIMIT 200`)
       .all(...args) as PageRow[];
-    return { items: this.toRecords(rows), total };
+    const late = new Map<string, string[]>();
+    return { items: this.toRecords(rows, undefined, late), total, late };
   }
 
   public listPages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
@@ -1725,7 +1731,11 @@ export class KnowledgePageService {
   }
 
   /** `read`: the context read of the one page in `rows`, whose basis and returned list are not worked out again. */
-  private toRecords(rows: readonly PageRow[], read?: ContextRead): KnowledgePageRecord[] {
+  private toRecords(
+    rows: readonly PageRow[],
+    read?: ContextRead,
+    lateByPage?: Map<string, string[]>,
+  ): KnowledgePageRecord[] {
     const readRevision = currentDataRevision(this.db);
     const coverageByPage = new Map(rows.map((row) => [row.id, sessionCoverage(row)]));
     const cutoffsByProject = new Map<string, string>();
@@ -1832,7 +1842,13 @@ export class KnowledgePageService {
         const came = this.returnedSessions(row, basis, sessionsByProject);
         if (read) read.returned = came;
         const late = this.lateSessions(row, sections, position, readRevision, { basis, evidence }, came);
-        lateSessionCount = late.returned.length + late.rows.length;
+        const listable = [...late.returned, ...late.rows];
+        lateSessionCount = listable.length;
+        if (listable.length > 0)
+          lateByPage?.set(
+            row.id,
+            listable.map((session) => session.id),
+          );
       }
       const newSessionCount = (position ? completions.length - start : 0) + lateSessionCount;
       const reviewSections: KnowledgePageReviewSection[] = [];
