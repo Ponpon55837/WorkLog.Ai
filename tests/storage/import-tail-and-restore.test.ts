@@ -8,6 +8,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { shareRequests } from "../helpers/shared-request.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -320,6 +321,7 @@ describe("completing a report request by an imported summary", () => {
     if (request.outcome !== "report_synthesis_request") throw new Error(request.outcome);
     const b = machine(a.projectId);
     load(b, a, path);
+    shareRequests(a.db, b.db, "report_synthesis_requests");
     tick();
     b.store.cancelReportSynthesisRequest(request.request.id);
     const cancelledAt = new Date().toISOString();

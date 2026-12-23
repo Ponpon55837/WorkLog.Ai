@@ -7,6 +7,7 @@ import type { ProjectDataExport, ProjectDataRow } from "../../packages/core/src/
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { shareRequests } from "../helpers/shared-request.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -128,44 +129,47 @@ describe.each(KINDS)("one open request of $table per scope across an import", (k
     const first = request(a, kind);
     const b = machine(a.projectId);
     load(b, a, path);
+    shareRequests(a.db, b.db, kind.table);
     tick();
     kind.cancel(a, first);
     const second = request(a, kind);
     const file = fileOf(a);
     const imported = load(b, a, path, file);
     expect(imported.conflicts[kind.table]).toBe(0);
-    expect(openOf(b, kind).map((row) => row.id)).toEqual([second]);
+    // The new request is still open where the file was written, so only the cancellation arrives.
+    expect(openOf(b, kind)).toEqual([]);
+    expect(rowsOf(b, kind).map((row) => row.id)).toEqual([first]);
+    expect(second).not.toBe(first);
     const after = rowsOf(b, kind);
     expect(load(b, a, path, file).changed).toBe(false);
     expect(rowsOf(b, kind)).toEqual(after);
   });
 
-  it.each(IMPORT_PATHS)("keeps the local open request and refuses the other one the file brings (%s)", (path) => {
+  it.each(IMPORT_PATHS)("keeps the local open request and leaves the other one of the file (%s)", (path) => {
     const a = machine();
     finalize(a);
     request(a, kind);
     const b = machine(a.projectId);
     load(b, a, path);
+    shareRequests(a.db, b.db, kind.table);
     const file = fileOf(a);
     const requests = file.tables[kind.table] as unknown as ProjectDataRow[];
     requests[0] = { ...requests[0]!, id: "other-request", idempotency_key: "other-request" };
     const result = load(b, a, path, file);
-    expect(result.conflictGroups.filter((group) => group.table === kind.table)).toMatchObject([
-      { reason: "唯一識別值已被另一筆資料使用。", count: 1 },
-    ]);
+    expect(result.conflictGroups.filter((group) => group.table === kind.table)).toEqual([]);
+    expect(result.openRequestsNotCarried?.[kind.table]).toBe(1);
     expect(openOf(b, kind)).toHaveLength(1);
   });
 
-  it.each(IMPORT_PATHS)("adds one of the two open requests of a file (%s)", (path) => {
+  it.each(IMPORT_PATHS)("carries neither of the two open requests of a file (%s)", (path) => {
     const a = machine();
     finalize(a);
     request(a, kind);
     const target = machine(a.projectId);
     const result = load(target, a, path, withExtraRequest(fileOf(a), kind));
-    expect(result.conflictGroups.filter((group) => group.table === kind.table)).toMatchObject([
-      { reason: "匯入檔內有重複的唯一識別值。", count: 1 },
-    ]);
-    expect(openOf(target, kind)).toHaveLength(1);
+    expect(result.conflictGroups.filter((group) => group.table === kind.table)).toEqual([]);
+    expect(result.openRequestsNotCarried?.[kind.table]).toBe(2);
+    expect(rowsOf(target, kind)).toEqual([]);
   });
 });
 
@@ -181,6 +185,7 @@ describe("open backfill requests across an import", () => {
       const first = request(a, kind);
       const b = machine(a.projectId);
       load(b, a, path);
+      shareRequests(a.db, b.db, kind.table);
       tick();
       b.store.cancelMetadataBackfillRequest(first);
       finalize(a);
@@ -199,6 +204,7 @@ describe("open backfill requests across an import", () => {
     const first = request(a, kind);
     const b = machine(a.projectId);
     load(b, a, path);
+    shareRequests(a.db, b.db, kind.table);
     const { walk_seq: _stamp, ...stored } = rowsOf(b, kind)[0]!;
     const second = { ...stored, id: "second-local", idempotency_key: "second-local", status: "processing" };
     const columns = Object.keys(second);
@@ -213,7 +219,7 @@ describe("open backfill requests across an import", () => {
     ).toEqual([first, "second-local"].sort());
   });
 
-  it.each(IMPORT_PATHS)("keeps a request for all projects beside a project's (%s)", (path) => {
+  it.each(IMPORT_PATHS)("carries no open request, for a project or for all (%s)", (path) => {
     const a = machine();
     finalize(a);
     request(a, kind);
@@ -223,10 +229,7 @@ describe("open backfill requests across an import", () => {
     const target = machine(a.projectId);
     const result = load(target, a, path, structuredClone(all));
     expect(result.conflicts.metadata_backfill_requests).toBe(0);
-    expect(
-      openOf(target, kind)
-        .map((row) => row.project_id)
-        .sort(),
-    ).toEqual([null, a.projectId].sort());
+    expect(result.openRequestsNotCarried?.metadata_backfill_requests).toBe(2);
+    expect(rowsOf(target, kind)).toEqual([]);
   });
 });

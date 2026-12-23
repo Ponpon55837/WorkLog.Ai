@@ -1012,7 +1012,7 @@ describe("portable project data transfer", () => {
         scope: [],
         decisions: [],
         verification: [],
-        nextSteps: ["Synthetic conflict-project obligation.", "Synthetic obligation nobody has examined."],
+        nextSteps: ["Synthetic conflict-project obligation."],
       },
       completedAt: "2026-09-22T10:00:00.000Z",
     });
@@ -1094,26 +1094,11 @@ describe("portable project data transfer", () => {
       throw new Error("Expected complete synthetic cleanup review records for both projects.");
     }
 
-    // Only a pending request is still active; an old file's awaiting_review one is closed on import. It needs an item
-    // nobody examined: one whose items all are examined is read as completed.
-    otherRequest.status = "pending";
-    const examined = bundle.tables.outstanding_cleanup_request_items.find(
-      (item) => item.request_id === otherRequest.id,
-    );
-    const waiting = bundle.tables.outstanding_items.find(
-      (item) => item.source_session_id === examined?.source_session_id && item.id !== examined?.item_id,
-    );
-    if (!examined || !waiting) throw new Error("Expected a second item of the other project's cleanup source.");
-    bundle.tables.outstanding_cleanup_request_items.push({
-      ...examined,
-      id: "cleanup-other-waiting-item",
-      item_id: waiting.id as string,
-      position: 1,
-      examined_submission_id: null,
-    });
-    const duplicateActive = {
+    // An open request is left where the file was written, however many the file holds for one project.
+    const openRequest = {
       ...otherRequest,
-      id: "zz-cleanup-duplicate-active-request",
+      status: "pending",
+      id: "zz-cleanup-open-request",
       idempotency_key: "cleanup-duplicate-active-key",
     };
     const mainRequestIdempotencyKey = mainRequest.idempotency_key;
@@ -1250,7 +1235,7 @@ describe("portable project data transfer", () => {
       category: "dependency",
     });
 
-    bundle.tables.outstanding_cleanup_requests.push(duplicateActive, duplicateRequestKey);
+    bundle.tables.outstanding_cleanup_requests.push(openRequest, duplicateRequestKey);
     bundle.tables.outstanding_cleanup_submissions.push(duplicateSubmission);
     bundle.tables.outstanding_cleanup_request_items.push(duplicateRequestItem);
     bundle.tables.outstanding_cleanup_proposals.push(duplicateProposal);
@@ -1260,13 +1245,9 @@ describe("portable project data transfer", () => {
       null;
 
     const preview = destination.previewProjectDataImport({ bundle });
+    expect(preview.openRequestsNotCarried).toEqual({ outstanding_cleanup_requests: 1 });
     expect(preview.conflictDetails).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({
-          table: "outstanding_cleanup_requests",
-          id: duplicateActive.id,
-          reason: "匯入檔內有重複的唯一識別值。",
-        }),
         expect.objectContaining({
           table: "outstanding_cleanup_requests",
           id: duplicateRequestKey.id,

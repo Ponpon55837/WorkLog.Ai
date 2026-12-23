@@ -476,5 +476,4 @@ for (const [name, { on, run }] of Object.entries(CASES)) {
     one.close();
   }
 }
-report.uncovered("the preview counts the requests left behind", "today's answer has no field for them");
 report.finish();

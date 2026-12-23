@@ -4934,6 +4934,11 @@ export interface ProjectDataImportPreview {
    * a Session in a column the rule emptied.
    */
   knowledgeSessionCleared?: number;
+  /**
+   * Rows of the file, per table, that belong to requests still open where the file was written (the requests and what
+   * would be deleted with them); an import never carries them. Counted from the file alone, so not part of `planDigest`.
+   */
+  openRequestsNotCarried?: ProjectDataCounts;
 }
 
 export interface ProjectDataImportStagedHeader {

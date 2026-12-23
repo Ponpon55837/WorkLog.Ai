@@ -51,23 +51,31 @@ const open = (db: DatabaseSync) =>
     .get() as { n: number };
 
 describe.each(["project", "all"] as const)("open backfill requests of one scope (%s) across an import", (scope) => {
-  it.each(IMPORT_PATHS)("adds one of two in the same file and reports the other (%s path)", (path) => {
+  it.each(IMPORT_PATHS)("carries neither of two open ones in a file and counts them (%s path)", (path) => {
     const { store } = setup(scope);
     const bundle = withSecondRequest(store.exportProjectData({ type: "all" }));
     const target = new WorkIntelligenceStore(":memory:");
     stores.push(target);
     const result = importThrough(path, target, bundle);
-    expect(result).toMatchObject({ outcome: "project_data_imported", conflicts: { metadata_backfill_requests: 1 } });
-    expect(open((target as unknown as { db: DatabaseSync }).db)).toEqual({ n: 1 });
+    expect(result).toMatchObject({
+      outcome: "project_data_imported",
+      conflicts: { metadata_backfill_requests: 0 },
+      openRequestsNotCarried: { metadata_backfill_requests: 2 },
+    });
+    expect(open((target as unknown as { db: DatabaseSync }).db)).toEqual({ n: 0 });
   });
 
-  it.each(IMPORT_PATHS)("keeps the local one and reports the file's (%s path)", (path) => {
+  it.each(IMPORT_PATHS)("keeps the local one and counts the file's (%s path)", (path) => {
     const { store, db } = setup(scope);
     const bundle = store.exportProjectData({ type: "all" });
     const requests = bundle.tables.metadata_backfill_requests as unknown as ProjectDataRow[];
     requests[0] = { ...requests[0]!, id: "other-request", idempotency_key: "other-request" };
     const result = importThrough(path, store, bundle);
-    expect(result).toMatchObject({ outcome: "project_data_imported", conflicts: { metadata_backfill_requests: 1 } });
+    expect(result).toMatchObject({
+      outcome: "project_data_imported",
+      conflicts: { metadata_backfill_requests: 0 },
+      openRequestsNotCarried: { metadata_backfill_requests: 1 },
+    });
     expect(open(db)).toEqual({ n: 1 });
   });
 });
