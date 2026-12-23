@@ -378,6 +378,7 @@ onBeforeUnmount(() => {
       <VirtualList
         v-else-if="sessions.length > 0"
         :items="sessions"
+        :item-key="(item) => item.id"
         :enabled="!narrow"
         :fit-viewport="!narrow"
         :fit-viewport-to-panel="!narrow"

@@ -271,6 +271,7 @@ function onRequest(projectId: string): void {
     </p>
     <VirtualList
       :items="shownCandidates"
+      :item-key="(item) => item.id"
       :enabled="shownCandidates.length > 0 && (!narrow || shownCandidates.length > 2)"
       :fit-viewport="!narrow"
       :fit-viewport-to-panel="!narrow"

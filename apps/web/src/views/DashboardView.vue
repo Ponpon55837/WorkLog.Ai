@@ -238,6 +238,7 @@ onBeforeUnmount(() => {
         <VirtualList
           v-else-if="recentSessions.length > 0"
           :items="recentSessions"
+          :item-key="(item) => item.id"
           :enabled="recentSessions.length > 5"
           :estimate-item-height="112"
           max-height="min(40vh, 360px)"
@@ -266,6 +267,7 @@ onBeforeUnmount(() => {
         <VirtualList
           v-else-if="projects.length > 0"
           :items="visibleProjects"
+          :item-key="(item) => item.id"
           :enabled="visibleProjects.length > 5"
           :estimate-item-height="96"
           max-height="min(48vh, 520px)"
