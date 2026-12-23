@@ -80,11 +80,8 @@ describe("reviewToken coverage through MCP", () => {
     );
 
     expect(viaMcp.isError).toBeFalsy();
-    expect(viaMcp.body).toEqual(direct);
-    expect(viaMcp.body).toMatchObject({
-      outcome: "invalid_review_token",
-      fix: expect.stringContaining("Read the page"),
-    });
+    expect(viaMcp.body).toEqual({ outcome: "invalid_review_token", code: "position_unknown" });
+    expect(direct).toMatchObject({ ...viaMcp.body, fix: expect.stringContaining("Read the page") });
     const pages = store.listKnowledgePages({ projectRoot: root });
     if (pages.outcome !== "knowledge_pages") throw new Error("Expected pages");
     expect(store.listKnowledgePageVersions(pages.items[0]!.id)).toMatchObject({
@@ -104,7 +101,7 @@ describe("reviewToken coverage through MCP", () => {
     expect(saved.isError).toBeFalsy();
     expect(saved.body).toMatchObject({
       outcome: "knowledge_page_saved",
-      warnings: [expect.stringContaining("Sessions finished after your read still count as new")],
+      warnings: ["missing_review_token"],
       page: { version: 2, newSessionCount: 1 },
     });
   });

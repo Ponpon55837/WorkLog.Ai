@@ -87,7 +87,7 @@ export const SESSION = {
 } as const satisfies Shape;
 
 /** A stored time as it is, or the unknown code for text an import put there: a time that is held is never silent. */
-const storedInstant = (value: unknown): string | undefined =>
+export const storedInstant = (value: unknown): string | undefined =>
   value === undefined || value === null ? undefined : (instant(value) ?? UNKNOWN_CODE);
 
 export function putSession(receipt: Holding<{ readonly session: typeof SESSION }>, session: WorkSessionRecord): void {

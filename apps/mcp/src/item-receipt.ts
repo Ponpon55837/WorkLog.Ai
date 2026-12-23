@@ -1,0 +1,260 @@
+import { KNOWLEDGE_STATUSES, KNOWLEDGE_WARNING_CODES } from "@work-intelligence/core";
+import type { WorkIntelligenceStore } from "@work-intelligence/storage";
+import {
+  NOT_FOUND,
+  REDACTIONS,
+  SERVER,
+  SKIPPED,
+  answerBounds,
+  notFoundReceipt,
+  putRedactions,
+  putServer,
+  skippedReceipt,
+  storedInstant,
+  type ReceiptSurroundings,
+} from "./receipt-blocks.js";
+import {
+  BOOL,
+  COUNT,
+  ID,
+  INSTANT,
+  Receipt,
+  UNKNOWN_CODE,
+  count,
+  oneOf,
+  subsetOf,
+  within,
+  type Leaf,
+  type Shape,
+} from "./receipt-shape.js";
+
+// The receipts of the operations that write one item of a Session or a project: evidence, a diagram, a Knowledge item.
+// Each says which item, its state and its times. Evidence and diagrams are read with work_get_session, Knowledge with
+// work_get_knowledge_history.
+
+type VoidEvidenceResult = ReturnType<WorkIntelligenceStore["setEvidenceVoid"]>;
+type AttachEvidenceResult = ReturnType<WorkIntelligenceStore["attachEvidence"]>;
+type AttachDiagramResult = ReturnType<WorkIntelligenceStore["attachDiagram"]>;
+type RecordKnowledgeResult = ReturnType<WorkIntelligenceStore["recordKnowledge"]>;
+type UpdateKnowledgeResult = ReturnType<WorkIntelligenceStore["updateKnowledge"]>;
+type WrittenKnowledge =
+  | Extract<RecordKnowledgeResult, { outcome: "knowledge_recorded" }>
+  | Extract<UpdateKnowledgeResult, { outcome: "knowledge_updated" }>;
+type EvidenceRecord = Extract<AttachEvidenceResult, { outcome: "evidence_attached" }>["evidence"];
+
+const TOO_WIDE = oneOf("too_wide");
+
+const EVIDENCE = { id: ID, idOmitted: TOO_WIDE, capturedAt: INSTANT, voidedAt: INSTANT } as const satisfies Shape;
+
+const evidenceShape = <Outcome extends string>(outcome: Outcome) => ({
+  outcome: oneOf(outcome),
+  duplicate: BOOL,
+  evidence: EVIDENCE,
+  redactions: REDACTIONS,
+  server: SERVER,
+});
+
+const VOID_EVIDENCE_SHAPES = {
+  evidence_void_updated: evidenceShape("evidence_void_updated"),
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<VoidEvidenceResult["outcome"], Shape>;
+
+const ATTACH_EVIDENCE_SHAPES = {
+  evidence_attached: evidenceShape("evidence_attached"),
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<AttachEvidenceResult["outcome"], Shape>;
+
+function putEvidence(
+  receipt: Pick<Receipt<{ readonly evidence: typeof EVIDENCE }>, "put">,
+  evidence: EvidenceRecord,
+): void {
+  const id = within(evidence.id, ID);
+  receipt.put("evidence.id", id);
+  if (!id) receipt.put("evidence.idOmitted", "too_wide");
+  receipt.put("evidence.capturedAt", storedInstant(evidence.capturedAt));
+  if (evidence.voided) receipt.put("evidence.voidedAt", storedInstant(evidence.voided.at) ?? UNKNOWN_CODE);
+}
+
+/** The evidence's void state now (`evidence.voidedAt`). */
+export function toEvidenceVoidReceipt(
+  result: VoidEvidenceResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  const receipt = new Receipt(VOID_EVIDENCE_SHAPES.evidence_void_updated);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  putEvidence(receipt, result.evidence);
+  putRedactions(receipt, result.redactions);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+export function toEvidenceReceipt(result: AttachEvidenceResult, around: ReceiptSurroundings): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  const receipt = new Receipt(ATTACH_EVIDENCE_SHAPES.evidence_attached);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  putEvidence(receipt, result.evidence);
+  putRedactions(receipt, result.redactions);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const DIAGRAM_SHAPES = {
+  diagram_attached: {
+    outcome: oneOf("diagram_attached"),
+    duplicate: BOOL,
+    diagram: { id: ID, idOmitted: TOO_WIDE, createdAt: INSTANT, voidedAt: INSTANT },
+    redactions: REDACTIONS,
+    server: SERVER,
+  },
+  idempotency_conflict: { outcome: oneOf("idempotency_conflict"), server: SERVER },
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<AttachDiagramResult["outcome"], Shape>;
+
+export function toDiagramReceipt(result: AttachDiagramResult, around: ReceiptSurroundings): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "idempotency_conflict") {
+    const receipt = new Receipt(DIAGRAM_SHAPES.idempotency_conflict);
+    receipt.put("outcome", result.outcome);
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  const { diagram } = result;
+  const receipt = new Receipt(DIAGRAM_SHAPES.diagram_attached);
+  const id = within(diagram.id, ID);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  receipt.put("diagram.id", id);
+  if (!id) receipt.put("diagram.idOmitted", "too_wide");
+  receipt.put("diagram.createdAt", storedInstant(diagram.createdAt));
+  if (diagram.voided) receipt.put("diagram.voidedAt", storedInstant(diagram.voided.at) ?? UNKNOWN_CODE);
+  putRedactions(receipt, result.redactions);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+/** A share is rounded to three decimals (`appliesToBreadthOf`), so its widest text is `0.123`. */
+const SHARE: Leaf = { width: 5 };
+
+/** What a written Knowledge item answers with, whichever operation wrote it. */
+const WRITTEN_KNOWLEDGE = {
+  knowledge: {
+    id: ID,
+    idOmitted: TOO_WIDE,
+    status: oneOf(...KNOWLEDGE_STATUSES),
+    createdAt: INSTANT,
+    updatedAt: INSTANT,
+    lastConfirmedAt: INSTANT,
+  },
+  warnings: subsetOf(...KNOWLEDGE_WARNING_CODES),
+  appliesToBreadth: { share: SHARE, sessions: COUNT, truncated: BOOL, broad: BOOL },
+  redactions: REDACTIONS,
+  server: SERVER,
+} as const satisfies Shape;
+
+const RECORD_KNOWLEDGE_SHAPES = {
+  knowledge_recorded: { outcome: oneOf("knowledge_recorded"), duplicate: BOOL, ...WRITTEN_KNOWLEDGE },
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<RecordKnowledgeResult["outcome"], Shape>;
+
+const UPDATE_KNOWLEDGE_SHAPES = {
+  knowledge_updated: { outcome: oneOf("knowledge_updated"), ...WRITTEN_KNOWLEDGE },
+  rejected: {
+    outcome: oneOf("rejected"),
+    reason: oneOf("superseded_by_active"),
+    successorId: ID,
+    successorIdOmitted: TOO_WIDE,
+    server: SERVER,
+  },
+  not_found: NOT_FOUND,
+  skipped: SKIPPED,
+} as const satisfies Record<UpdateKnowledgeResult["outcome"], Shape>;
+
+function putWrittenKnowledge(
+  receipt: Pick<Receipt<typeof WRITTEN_KNOWLEDGE>, "put">,
+  result: WrittenKnowledge,
+  unknownSupersedes: boolean,
+  around: ReceiptSurroundings,
+): void {
+  const { knowledge, appliesToBreadth: breadth } = result;
+  const id = within(knowledge.id, ID);
+  receipt.put("knowledge.id", id);
+  if (!id) receipt.put("knowledge.idOmitted", "too_wide");
+  receipt.put("knowledge.status", knowledge.status);
+  receipt.put("knowledge.createdAt", storedInstant(knowledge.createdAt));
+  receipt.put("knowledge.updatedAt", storedInstant(knowledge.updatedAt));
+  receipt.put("knowledge.lastConfirmedAt", storedInstant(knowledge.lastConfirmedAt));
+  const said = new Set(result.warningCodes);
+  const warnings = KNOWLEDGE_WARNING_CODES.filter((code) =>
+    code === "supersedes_not_found" ? unknownSupersedes : said.has(code),
+  );
+  if (warnings.length > 0) receipt.put("warnings", warnings);
+  if (breadth) {
+    receipt.put("appliesToBreadth.share", breadth.share);
+    receipt.put("appliesToBreadth.sessions", count(breadth.sessions));
+    receipt.put("appliesToBreadth.truncated", breadth.truncated);
+    receipt.put("appliesToBreadth.broad", breadth.broad);
+  }
+  putRedactions(receipt, result.redactions);
+  putServer(receipt, around.server);
+}
+
+export function toKnowledgeRecordReceipt(
+  input: { supersedesId?: string },
+  result: RecordKnowledgeResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  const receipt = new Receipt(RECORD_KNOWLEDGE_SHAPES.knowledge_recorded);
+  receipt.put("outcome", result.outcome);
+  receipt.put("duplicate", result.duplicate);
+  // Read off the stored item, not off the store's warning, so the request sent again says it too.
+  const unknownSupersedes = input.supersedesId !== undefined && result.knowledge.supersedesId === undefined;
+  putWrittenKnowledge(receipt, result, unknownSupersedes, around);
+  return receipt.value;
+}
+
+export function toKnowledgeUpdateReceipt(
+  result: UpdateKnowledgeResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  if (result.outcome === "not_found") return notFoundReceipt(around);
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "rejected") {
+    const receipt = new Receipt(UPDATE_KNOWLEDGE_SHAPES.rejected);
+    const successorId = within(result.successorId, ID);
+    receipt.put("outcome", result.outcome);
+    receipt.put("reason", result.reason);
+    receipt.put("successorId", successorId);
+    if (!successorId) receipt.put("successorIdOmitted", "too_wide");
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  const receipt = new Receipt(UPDATE_KNOWLEDGE_SHAPES.knowledge_updated);
+  receipt.put("outcome", result.outcome);
+  putWrittenKnowledge(receipt, result, false, around);
+  return receipt.value;
+}
+
+/**
+ * The widest answer of each outcome in either channel: the largest is within AGENT_ANSWER_CHARACTERS.
+ *
+ * @internal test-only
+ */
+export const ITEM_RECEIPT_BOUNDS = {
+  work_void_evidence: answerBounds(VOID_EVIDENCE_SHAPES),
+  work_attach_evidence: answerBounds(ATTACH_EVIDENCE_SHAPES),
+  work_attach_diagram: answerBounds(DIAGRAM_SHAPES),
+  work_record_knowledge: answerBounds(RECORD_KNOWLEDGE_SHAPES),
+  work_update_knowledge: answerBounds(UPDATE_KNOWLEDGE_SHAPES),
+};

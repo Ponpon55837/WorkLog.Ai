@@ -10,6 +10,9 @@ import {
   readInstant,
   type KnowledgePageAuthor,
   type KnowledgePageContext,
+  type KnowledgePageCursorRefusal,
+  type KnowledgePageTokenRefusal,
+  type KnowledgePageWarningCode,
   type KnowledgePageContextQuery,
   type KnowledgePageContextResult,
   type KnowledgePageContextSession,
@@ -50,6 +53,7 @@ import {
   type WorkSummarySections,
 } from "@work-intelligence/core";
 import { boundedEditDistance, nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
+import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { readPreviousVersionId, readVersionSummaries } from "./knowledge-page-versions.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
@@ -191,7 +195,8 @@ interface SectionUpdate {
   removeHeadings?: readonly string[];
 }
 
-type InvalidCursorResult = { outcome: "invalid_cursor"; reason: string };
+type InvalidCursorResult = KnowledgePageCursorRefusal;
+type PageWarning = CodedWarning<KnowledgePageWarningCode>;
 
 type DroppedSourceSessionIds = Array<{ heading: string; sessionIds: string[] }>;
 
@@ -358,10 +363,10 @@ const CURSOR_NOT_ADVANCED_WARNING =
   "The review progress was not advanced: what the page is reviewed against, or its progress, changed after that read. Read the page again and pass the new reviewToken.";
 const RETURNED_LEFT_WARNING =
   "The review progress was not advanced: some Sessions that became relevant again are not listed yet. Read the page again to list the rest.";
-const NOT_ADVANCED_WARNINGS: Record<NotAdvanced, string> = {
-  stale: CURSOR_NOT_ADVANCED_WARNING,
-  behind: CURSOR_NOT_ADVANCED_WARNING,
-  raised: RETURNED_LEFT_WARNING,
+const NOT_ADVANCED_WARNINGS: Record<NotAdvanced, PageWarning> = {
+  stale: ["progress_stale", CURSOR_NOT_ADVANCED_WARNING],
+  behind: ["progress_stale", CURSOR_NOT_ADVANCED_WARNING],
+  raised: ["returned_not_listed", RETURNED_LEFT_WARNING],
 };
 
 const heldBy = (progress: ProgressResult | undefined): NotAdvanced | undefined =>
@@ -543,7 +548,7 @@ type CheckedReviewToken = Pick<
 type ProgressResult = "advanced" | "behind" | "raised" | "stale";
 type NotAdvanced = Exclude<ProgressResult, "advanced">;
 
-type ReviewTokenRefusal = Extract<MarkKnowledgePageCheckedResult, { outcome: "invalid_review_token" }>;
+type ReviewTokenRefusal = KnowledgePageTokenRefusal;
 
 /** The page's stored position; a page never written has none. */
 function sessionCoverage(row: PageRow): CoveragePoint | undefined {
@@ -968,36 +973,42 @@ function versionConflict(
 
 const NOT_THE_READ_RESULT = {
   outcome: "invalid_review_token" as const,
+  code: "token_missing" as const,
   reason: "throughSessionId needs the reviewToken of the read that returned that Session, so nothing was written.",
   fix: "Read the page with work_get_knowledge_page_context and pass its reviewToken unchanged.",
 };
 
 const QUESTION_CHANGED_RESULT = {
   outcome: "invalid_review_token" as const,
+  code: "question_changed" as const,
   reason: "The page's question changed after this read, so nothing was written.",
   fix: "Read the page again and pass its reviewToken.",
 };
 
 const CONTENT_CHANGED_RESULT = {
   outcome: "invalid_review_token" as const,
+  code: "content_changed" as const,
   reason: "The page content changed after this read, so nothing was written.",
   fix: "Read the page again and pass its reviewToken. After your own section update, pass the reviewToken that update returned.",
 };
 
 const CURSOR_PAST_READ_RESULT = {
   outcome: "invalid_cursor" as const,
+  code: "past_read" as const,
   reason: "the cursor is later than the last Session this read accounts for, so nothing was written.",
   fix: 'Leave the cursor out: what the read left out stays new. To reach it on a requested page, save the whole page with that read\'s reviewToken, then read again: new Sessions now come oldest first, and the last one with reason "new" (or checkedThroughCandidate) is a valid cursor.',
 };
 
 const CURSOR_BEHIND_RESULT = {
   outcome: "invalid_cursor" as const,
+  code: "before_position" as const,
   reason: "throughSessionId is before the page's check position, so nothing was written.",
   fix: 'Omit throughSessionId to mark what this read listed, or pass the last Session with reason "new".',
 };
 
 const UNREAD_REVIEW_POINT_RESULT = {
   outcome: "invalid_review_token" as const,
+  code: "position_unknown" as const,
   reason: "reviewToken does not point at a Session position this page can have been read at, so nothing was written.",
   fix: "Read the page again with work_get_knowledge_page_context and save with the reviewToken it returns, unchanged.",
 };
@@ -1023,10 +1034,20 @@ function changedSectionHeadings(
   return [...changed, ...removed].map(([, section]) => section.heading);
 }
 
-function droppedSourceWarnings(dropped: DroppedSourceSessionIds): string[] {
+function droppedSourceWarnings(dropped: DroppedSourceSessionIds): PageWarning[] {
   if (dropped.length === 0) return [];
   return [
-    `Kept the newest ${KNOWLEDGE_PAGE_SECTION_SOURCE_LIMIT} sourceSessionIds in ${dropped.length} section(s); the others are in droppedSourceSessionIds. Cite fewer, or move sources into another section.`,
+    [
+      "sources_dropped",
+      `Kept the newest ${KNOWLEDGE_PAGE_SECTION_SOURCE_LIMIT} sourceSessionIds in ${dropped.length} section(s); the others are in droppedSourceSessionIds. Cite fewer, or move sources into another section.`,
+    ],
+  ];
+}
+
+function unreadHistoryWarnings(unread: number): PageWarning[] {
+  if (unread === 0) return [];
+  return [
+    ["unread_history", `${unread} older Sessions were not read for this first version. They stay unread history.`],
   ];
 }
 
@@ -1295,6 +1316,7 @@ export class KnowledgePageService {
       if ((input.reviewToken !== undefined || input.sections === undefined) && token?.pageRef !== tokenRef(row.id)) {
         return {
           outcome: "invalid_review_token",
+          code: "not_this_page",
           reason:
             "reviewToken must be passed unchanged from work_get_knowledge_page_context for this page. Read the page again and save with its reviewToken.",
         };
@@ -1316,10 +1338,11 @@ export class KnowledgePageService {
       });
       if ("refusal" in written) return written.refusal;
       const page = this.recordFor(this.findPageById(row.id)!);
-      const warnings = [
-        ...(token ? [] : [MISSING_REVIEW_TOKEN_WARNING]),
+      const unread = this.firstVersionUnread(row, written.readStart);
+      const warnings: PageWarning[] = [
+        ...(token ? [] : [["missing_review_token", MISSING_REVIEW_TOKEN_WARNING] as const]),
         ...(written.held ? [NOT_ADVANCED_WARNINGS[written.held]] : []),
-        ...this.unreadHistoryWarnings(row, written.readStart),
+        ...unreadHistoryWarnings(unread),
         ...droppedSourceWarnings(limited.dropped),
       ];
       return {
@@ -1327,7 +1350,8 @@ export class KnowledgePageService {
         duplicate: false,
         page,
         ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),
-        ...(warnings.length > 0 ? { warnings } : {}),
+        ...codedWarnings(warnings),
+        ...(unread > 0 ? { unreadHistory: unread } : {}),
         ...(limited.dropped.length > 0 ? { droppedSourceSessionIds: limited.dropped } : {}),
         ...nearLimitFields(knowledgePageLimits(page.sections)),
       };
@@ -1354,6 +1378,7 @@ export class KnowledgePageService {
       if (token?.pageRef !== tokenRef(initial.id)) {
         return {
           outcome: "invalid_review_token",
+          code: "not_this_page",
           reason:
             "reviewToken must be passed unchanged from work_get_knowledge_page_context for this page. Read the page again and pass its reviewToken.",
         };
@@ -1367,7 +1392,7 @@ export class KnowledgePageService {
       return {
         outcome: "knowledge_page_checked",
         page: this.recordFor(this.findPageById(initial.id)!),
-        ...(result ? { warnings: [NOT_ADVANCED_WARNINGS[result]] } : {}),
+        ...codedWarnings(result ? [NOT_ADVANCED_WARNINGS[result]] : []),
       };
     };
     return writeFor(this.db, decision, write);
@@ -1960,11 +1985,11 @@ export class KnowledgePageService {
         input.checkedThroughSessionId === undefined ||
         this.replayChecked(row.id, input.checkedThroughSessionId, replayedToken);
       const page = this.recordFor(this.findPageById(row.id)!);
-      const warnings = [
+      const warnings: PageWarning[] = [
         ...(sectionChanges && input.checkedThroughSessionId === undefined && page.newSessionCount > 0
-          ? [COVERAGE_NOT_ADVANCED_HINT]
+          ? [["coverage_not_advanced", COVERAGE_NOT_ADVANCED_HINT] as const]
           : []),
-        ...(cursorKept ? [] : [CURSOR_NOT_ADVANCED_WARNING]),
+        ...(cursorKept ? [] : [NOT_ADVANCED_WARNINGS.stale]),
         ...droppedSourceWarnings(dropped),
       ];
       return {
@@ -1972,7 +1997,7 @@ export class KnowledgePageService {
         duplicate: true,
         page,
         ...(sectionChanges ? { sectionChanges } : {}),
-        ...(warnings.length > 0 ? { warnings } : {}),
+        ...codedWarnings(warnings),
         ...(dropped.length > 0 ? { droppedSourceSessionIds: dropped } : {}),
         ...nearLimitFields(knowledgePageLimits(page.sections)),
       };
@@ -2109,10 +2134,13 @@ export class KnowledgePageService {
     });
     if ("outcome" in written) return written;
     const page = this.recordFor(this.findPageById(row.id)!);
-    const warnings = [
-      ...(update.checkedThroughSessionId === undefined && page.newSessionCount > 0 ? [COVERAGE_NOT_ADVANCED_HINT] : []),
+    const unread = this.firstVersionUnread(row, "readStart" in written ? written.readStart : undefined);
+    const warnings: PageWarning[] = [
+      ...(update.checkedThroughSessionId === undefined && page.newSessionCount > 0
+        ? [["coverage_not_advanced", COVERAGE_NOT_ADVANCED_HINT] as const]
+        : []),
       ...(written.held ? [NOT_ADVANCED_WARNINGS[written.held]] : []),
-      ...this.unreadHistoryWarnings(row, "readStart" in written ? written.readStart : undefined),
+      ...unreadHistoryWarnings(unread),
       ...droppedSourceWarnings(dropped),
     ];
     return {
@@ -2122,7 +2150,8 @@ export class KnowledgePageService {
       sectionChanges: written.changes,
       reviewToken: written.reviewToken,
       ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),
-      ...(warnings.length > 0 ? { warnings } : {}),
+      ...codedWarnings(warnings),
+      ...(unread > 0 ? { unreadHistory: unread } : {}),
       ...(dropped.length > 0 ? { droppedSourceSessionIds: dropped } : {}),
       ...nearLimitFields(knowledgePageLimits(page.sections)),
     };
@@ -2398,6 +2427,7 @@ export class KnowledgePageService {
     if (!cursor) {
       return {
         outcome: "invalid_cursor",
+        code: "not_a_finished_session",
         reason: "throughSessionId must identify a non-voided, finished Session in this project.",
       };
     }
@@ -3091,11 +3121,8 @@ export class KnowledgePageService {
   }
 
   /** The receipt of a first version says once what its read left out. */
-  private unreadHistoryWarnings(row: PageRow, start: CoveragePoint | undefined): string[] {
-    const unread = row.version === 0 && start ? this.unreadHistory(row.project_id, start) : 0;
-    return unread === 0
-      ? []
-      : [`${unread} older Sessions were not read for this first version. They stay unread history.`];
+  private firstVersionUnread(row: PageRow, start: CoveragePoint | undefined): number {
+    return row.version === 0 && start ? this.unreadHistory(row.project_id, start) : 0;
   }
 
   /** `point` with its id resolved, when it is one a read of this page can have given. */

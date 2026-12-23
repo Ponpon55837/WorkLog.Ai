@@ -82,7 +82,7 @@ describe("MCP Knowledge staleness signals", () => {
     });
     expect(recorded.outcome).toBe("knowledge_recorded");
     expect(recorded.appliesToBreadth).toEqual({ share: 1, sessions: 12, truncated: false, broad: true });
-    expect(recorded.warnings[0]).toContain("Narrow it");
+    expect(recorded.warnings).toEqual(["applies_to_broad"]);
 
     vi.setSystemTime(Date.now() + 60_000);
     const narrowed = await callJson<{ outcome: string; appliesToBreadth: { share: number }; warnings?: string[] }>(
@@ -163,7 +163,6 @@ describe("MCP Knowledge staleness signals", () => {
     expect(restored).toMatchObject({
       outcome: "rejected",
       reason: "superseded_by_active",
-      knowledgeId: older.knowledge.id,
       successorId: newer.knowledge.id,
     });
   });
