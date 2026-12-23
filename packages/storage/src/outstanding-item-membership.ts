@@ -177,7 +177,8 @@ export function membership<Row extends MemberRow>(
  * The only writer of an item's `position` and `retired_at` outside the migration. `current` are the Session's rows as
  * they are. Rows that leave the list are written first, rows that only change place then move out of the way, and the
  * rows of the list are written into places that are free by then. Answers the number of rows that changed. It leaves
- * `updated_at` alone: where a row stands follows its Session's version, which the same transaction advances.
+ * `updated_at` alone: a row of the list moves when its Session's list is written; a row behind the list can also
+ * move when an import places another row behind it, with its Session unchanged.
  */
 export function applyMembership(
   db: DatabaseSync,

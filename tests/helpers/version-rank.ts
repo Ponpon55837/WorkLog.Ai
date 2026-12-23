@@ -10,7 +10,8 @@ export const RANKED_TABLES = Object.keys(VERSION_TIME_FIELDS) as ProjectDataTabl
 export const ORDERED_ELSEWHERE: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // A decision's words and place follow its Session's version (project-data-decision-sets).
   session_decisions: ["position", "text", "origin", "retired_at"],
-  // An item's words and place are its Session's list: whoever changes them advances the Session (`compareRanks`).
+  // An item's words and place are its Session's list: a write that changes them advances the Session (`compareRanks`).
+  // An import can also move a row behind the list with its Session unchanged; no public write checked here does.
   outstanding_items: ["position", "text", "retired_at"],
   // The check position and its label move by what the file vouches for (knowledge-page-import), not by version time.
   knowledge_pages: ["checked_through_session_id", "covered_through_completed_at", "covered_through_session_id"],

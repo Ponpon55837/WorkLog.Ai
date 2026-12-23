@@ -379,9 +379,9 @@ describe("the rows of a list table are one list (the items of a block across the
     ["x <private>PART-A", "PART-MID", "PART-B</private> y", "PART-MID"].forEach((text, position) =>
       db
         .prepare(
-          "INSERT INTO outstanding_items (id, source_session_id, project_id, position, text, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'not_needed', ?, ?)",
+          "INSERT INTO outstanding_items (id, source_session_id, project_id, position, text, status, created_at, updated_at, retired_at) VALUES (?, ?, ?, ?, ?, 'not_needed', ?, ?, ?)",
         )
-        .run(`old-${position}`, s.id, project, 10 + position, text, at, at),
+        .run(`old-${position}`, s.id, project, 10 + position, text, at, at, at),
     );
     const parts = ["<private>PART-A", "PART-MID", "PART-B</private>"];
     hideSessionCopies(db, s.id, [{ field: "workSummary.nextSteps", literal: parts.join("\n"), parts }]);

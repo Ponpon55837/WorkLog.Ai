@@ -198,6 +198,8 @@ interface SessionCopyRead {
   fields: readonly string[];
   /** Under `LIST_ROW_SOURCES`: the section whose items the rows' `text` holds. */
   source?: PrivateSelectionField;
+  /** The rows say whether they are listed (`retired_at`): a listed one's `text` is its field's item, not a copy. */
+  recordsListing: boolean;
   select: StatementSync;
   update: Map<string, StatementSync>;
 }
@@ -216,12 +218,15 @@ function sessionCopyReads(database: DatabaseSync): SessionCopyRead[] {
     if (!condition || fields.length === 0) continue;
     const source = (LIST_ROW_SOURCES as { readonly [Table in DataTable]?: PrivateSelectionField })[table];
     const kind = table === "session_diagrams" && columns.has("kind") ? ", kind" : "";
+    const recordsListing = source !== undefined && columns.has("retired_at");
+    const listing = recordsListing ? ", retired_at" : "";
     reads.push({
       table,
       fields,
       ...(source ? { source } : {}),
+      recordsListing,
       select: database.prepare(
-        `SELECT rowid AS __rowid__${kind}, ${fields.join(", ")} FROM ${table} WHERE ${condition}`,
+        `SELECT rowid AS __rowid__${kind}${listing}, ${fields.join(", ")} FROM ${table} WHERE ${condition}`,
       ),
       update: new Map(),
     });
@@ -268,7 +273,8 @@ export function blockStretches(text: string, literals: readonly string[]): Array
  * (`blockStretches`), and each stretch is cut back into the items it covers by their offsets, so a block across items
  * leaves one marker in each item it touches, as the write left. Only the text of a list is read: a key or a name is in
  * no list (`redactJsonText`). A list whose text is one the Session's own fields hold now (`live`) is no copy: it is the
- * field's own text, which the writer saw and did not select.
+ * field's own text, which the writer saw and did not select. The `text` of a list table's row is judged by
+ * `hideSessionCopies` instead.
  */
 function copiedBlocksOf(literals: readonly string[], live: ReadonlySet<string>): CopiedBlocks {
   return (items) => {
@@ -341,11 +347,15 @@ function liveTexts(own: OwnFields | undefined): Set<string> {
  * of those blocks in C(s), by the same masking as the write. With `hidden` the blocks as the written fields held them
  * and live(s) the lists the Session's own four fields now hold, for every hidden block b:
  *
- *   ∀ (r, f) ∈ C(s), ∀ list x of r.f: x ∈ live(s) or no occurrence of text(b) is left in join(x)
+ *   ∀ (r, f) ∈ C(s), ∀ list x of r.f other than the `text` of a list table: x ∈ live(s) or no occurrence of text(b)
+ *   is left in join(x)
  *
- * and for every b across items with parts F_a … F_b, ∀ (r, "text") ∈ C(s) in a list table of b's section with
- * r.text ∉ live(s): r.text does not end with F_a, equal a middle F_j, or start with F_b, whatever the other rows
- * hold. In each text the occurrences are taken together (`unionOf`), one marker for each stretch they cover.
+ * and for every (r, "text") ∈ C(s) in a list table, with listed(r) = the table records listing ∧ r.retired_at IS NULL:
+ * listed(r) or no occurrence of text(b) is left in r.text, and for every b across items with parts F_a … F_b of r's
+ * section: listed(r) or r.text does not end with F_a, equal a middle F_j, or start with F_b, whatever the other rows
+ * hold. A listed row is its field's item, which the sync of the same transaction has already written; a row behind
+ * the list, and every snapshot row, is a copy whatever the list holds now. In each text the occurrences are taken
+ * together (`unionOf`), one marker for each stretch they cover.
  *
  * A copy authorises nothing new: the stretches are exactly the occurrences of the blocks the writer selected, or of
  * their parts in the rows of their own section. Reads the rows of s by σ in each table (prepared once per
@@ -397,8 +407,9 @@ export function hideSessionCopies(
         let blocks = copied;
         // The list is the field "text"; any other field of a list table's rows is read alone, as in every table.
         if (read.source && field === "text") {
-          // One rule for a block in one item or across items: an item the field holds now is that field's own text.
-          const found = live.has(value) ? [] : rowStretches(value, literals, across);
+          // One rule for a block in one item or across items: a listed row is that field's own text.
+          const listed = read.recordsListing && row.retired_at === null;
+          const found = listed ? [] : rowStretches(value, literals, across);
           if (found.length === 0) continue;
           blocks = () => [found];
         } else if (!holds(row, field)) continue;

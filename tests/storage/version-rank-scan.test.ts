@@ -30,7 +30,7 @@ const MASKING = exempt("redaction and stored-time repair rewrite values in place
 const DELETION = exempt("permanent deletion clearing references to what was deleted");
 const STALE = exempt("stale timeout: recovered alike on every machine, so it must not carry this machine's time");
 const LOCAL = exempt("only this machine's own columns, which no export compares");
-const ITEM_PLACE = exempt("an item's place and words follow its Session's version (ORDERED_ELSEWHERE)");
+const ITEM_PLACE = exempt("a listed item's place and words follow its Session's version (ORDERED_ELSEWHERE)");
 const DECISION_PLACE = exempt("a decision's words and place follow its Session's version (ORDERED_ELSEWHERE)");
 const CURSOR = exempt("review cursor: an import keeps the further Session, whatever the versions say");
 

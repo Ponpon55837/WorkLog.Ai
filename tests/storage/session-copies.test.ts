@@ -413,19 +413,19 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     w.store.close();
   });
 
-  it("ATK-1: the row of the field's item and the closed row of the same words keep their text (the field shows it), and a re-send keeps the item pending", () => {
+  it("ATK-1: the row of the field's item keeps its text, the closed row of the same words is a copy, and a re-send keeps the item pending", () => {
     const w = world();
     const X = `rotate ${P("OF")}`;
     const { s, open, closed } = closedBeforeOpen(w, "oa", X, `Sum ${P("OF")}.`);
     const hidden = hideSummaryBlock(w, s.id);
     const after = items(w);
     expect(after.find((row) => row.id === open.id)!.text).toBe(X);
-    expect(after.find((row) => row.id === closed.id)!.text).toBe(X);
+    expect(after.find((row) => row.id === closed.id)!.text).toBe(`rotate ${MARK}`);
     const again = resend(w, hidden, "oa-u2", "replace", { ...hidden.workSummary, decisions: [] });
     expect(again.outcome).toBe("work_summary_updated");
     expect(
       items(w)
-        .filter((row) => row.text === X)
+        .filter((row) => row.text.startsWith("rotate"))
         .map((row) => [row.id, row.status]),
     ).toEqual([
       [open.id, "pending"],
@@ -434,7 +434,7 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     w.store.close();
   });
 
-  it("a retired decision of the same words as a live one keeps its text, as the field shows it", () => {
+  it("a retired decision of the same words as a live one is a copy, and the live one keeps the field's text", () => {
     const w = world();
     const X = `use ${P("RD")}`;
     let s = w.complete("rd", {
@@ -469,7 +469,7 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     const after = decisions(w).filter((row) => row.id === before[0]!.id || row.id === before[1]!.id);
     expect(after.map((row) => [row.id, row.text])).toEqual([
       [before[0]!.id, X],
-      [before[1]!.id, X],
+      [before[1]!.id, `use ${MARK}`],
     ]);
     w.store.close();
   });
@@ -491,9 +491,9 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     w.store.close();
   });
 
-  // #675 round 5 (ruling-675-r5): a text of a projection table that the Session's own fields hold now is no copy,
-  // whatever the row's status or position; no row of the words is rewritten, so the identity of a row never depends on it.
-  it("A2: a completed row and a pending row of the same words both keep the text the field shows", () => {
+  // #718 (after #675 round 5): a row its list holds now is that field's own text, whatever its status; a row behind the
+  // list is a copy even when its words are the field's. Rows are rewritten in place, so their identity is unchanged.
+  it("A2: of a completed row and a pending row of the same words, the listed one keeps the field's text", () => {
     const w = world();
     const X = `rotate ${P("CP")}`;
     const s = w.complete("cp", { summary: `Sum ${P("CP")}.`, workSummary: { nextSteps: [X, "zeta", X] } });
@@ -520,12 +520,12 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
         .map((row) => [row.id, row.text, row.status]),
     ).toEqual([
       [first!.id, X, "pending"],
-      [third!.id, X, "completed"],
+      [third!.id, `rotate ${MARK}`, "completed"],
     ]);
     w.store.close();
   });
 
-  it("B1: an item the user marked not needed in the Web, listed by the field, keeps its text with its twin", () => {
+  it("B1: an item the user marked not needed in the Web, listed by the field, keeps its text; its closed twin does not", () => {
     const w = world();
     const X = `rotate ${P("WN")}`;
     const { s, open, closed } = closedBeforeOpen(w, "wn", X, `Sum ${P("WN")}.`);
@@ -537,12 +537,12 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
         .map((row) => [row.id, row.text, row.status]),
     ).toEqual([
       [open.id, X, "not_needed"],
-      [closed.id, X, "not_needed"],
+      [closed.id, `rotate ${MARK}`, "not_needed"],
     ]);
     w.store.close();
   });
 
-  it("X4: after an Agent verdict is overturned on the live one of two same-word decisions, hiding leaves both rows as they are", () => {
+  it("X4: after an Agent verdict is overturned on the live one of two same-word decisions, hiding rewrites only the retired row", () => {
     const w = world();
     const X = `use ${P("X4")}`;
     let s = w.complete("x4", {
@@ -577,12 +577,12 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     const before = decisions(w).map((row) => [row.id, row.review_status, row.retired_at === null]);
     hideSummaryBlock(w, s.id);
     expect(decisions(w).map((row) => [row.id, row.text, row.review_status, row.retired_at === null])).toEqual(
-      before.map(([id, status, live]) => [id, X, status, live]),
+      before.map(([id, status, live]) => [id, live ? X : `use ${MARK}`, status, live]),
     );
     w.store.close();
   });
 
-  it("two items of the same words in the field and one more of them in history: all three keep their text", () => {
+  it("two items of the same words in the field and one more of them in history: the two listed ones keep their text", () => {
     const w = world();
     const twin = `x ${P("TWIN")}`;
     let s = w.complete("tw", { summary: `Sum ${P("TWIN")}.`, workSummary: { nextSteps: [twin, twin, twin] } });
@@ -594,11 +594,11 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     expect(before.map((row) => row.status)).toEqual(["pending", "pending", "not_needed"]);
     s = hideSummaryBlock(w, s.id);
     const after = items(w);
-    // The field shows the text of the words, so no row of them is a copy: none is rewritten, whatever its status.
+    // The two rows the list holds are the field's own text; the closed one is a copy.
     expect(after.map((row) => [row.id, row.text, row.status])).toEqual([
       [before[0]!.id, twin, "pending"],
       [before[1]!.id, twin, "pending"],
-      [before[2]!.id, twin, "not_needed"],
+      [before[2]!.id, `x ${MARK}`, "not_needed"],
     ]);
     expect(resend(w, s, "tw-u2", "replace", { ...s.workSummary, decisions: [] }).outcome).toBe("work_summary_updated");
     expect(items(w).map((row) => [row.id, row.status])).toEqual([
@@ -606,6 +606,46 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
       [before[1]!.id, "pending"],
       [before[2]!.id, "not_needed"],
     ]);
+    w.store.close();
+  });
+
+  it("a snapshot row with the words of a listed item is a copy: a snapshot is never a list's own row", () => {
+    const w = world();
+    const X = `rotate ${P("SN")}`;
+    const s = w.complete("sn", { summary: `Sum ${P("SN")}.`, workSummary: { nextSteps: [X] } });
+    const db = new DatabaseSync(w.dbPath);
+    db.exec("PRAGMA foreign_keys = OFF");
+    const at = "2030-01-01T00:00:00.000Z";
+    db.prepare(
+      `INSERT INTO outstanding_cleanup_request_items (id, request_id, project_id, item_id, source_session_id, position,
+         text, item_updated_at, source_updated_at, source_fingerprint, source_completed_at)
+       SELECT 'snapshot', 'request', project_id, id, source_session_id, position, text, ?, ?, 'f', ?
+       FROM outstanding_items`,
+    ).run(at, at, at);
+    db.close();
+    hideSummaryBlock(w, s.id);
+    expect(items(w).map((row) => row.text)).toEqual([X]);
+    expect(rows(w.dbPath, "SELECT text FROM outstanding_cleanup_request_items")).toEqual([{ text: `rotate ${MARK}` }]);
+    w.store.close();
+  });
+
+  it("a copied list that holds a listed item beside another is judged as a whole list, not item by item", () => {
+    const w = world();
+    const X = `rotate ${P("WL")}`;
+    const s = w.complete("wl", { summary: `Sum ${P("WL")}.`, workSummary: { nextSteps: [X] } });
+    expect(resend(w, s, "wl-u1", "replace", { ...s.workSummary, decisions: [] }).outcome).toBe("work_summary_updated");
+    // A copy of an earlier list of two items, as a stored document holds one.
+    const db = new DatabaseSync(w.dbPath);
+    db.prepare("UPDATE session_work_summary_updates SET work_summary_json = ? WHERE idempotency_key = 'wl-u1'").run(
+      JSON.stringify({ nextSteps: [X, "old step"] }),
+    );
+    db.close();
+    hideSummaryBlock(w, s.id);
+    const copy = "SELECT work_summary_json AS copy FROM session_work_summary_updates WHERE idempotency_key = 'wl-u1'";
+    expect(JSON.parse(String(rows(w.dbPath, copy)[0]!.copy))).toEqual({
+      nextSteps: [`rotate ${MARK}`, "old step"],
+    });
+    expect(items(w).map((row) => row.text)).toEqual([X]);
     w.store.close();
   });
 });
