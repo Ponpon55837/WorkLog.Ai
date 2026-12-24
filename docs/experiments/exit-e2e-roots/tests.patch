@@ -1,0 +1,108 @@
+diff --git a/tests/e2e/work-intelligence.spec.ts b/tests/e2e/work-intelligence.spec.ts
+index eee63d67..14fb0f9b 100644
+--- a/tests/e2e/work-intelligence.spec.ts
++++ b/tests/e2e/work-intelligence.spec.ts
+@@ -837,16 +837,20 @@ test.describe("Work Intelligence browser regression", () => {
+       tt("outstanding.noItemsRightNow", { value: tt("common.completedStatus") }),
+     );
+ 
++    // The list stays unanswered until its loading state has been seen, however late the page draws it.
++    let loadingSeen = (): void => undefined;
++    const seen = new Promise<void>((resolve) => (loadingSeen = resolve));
+     await page.route("**/api/outstanding-items?*", async (route) => {
+-      await new Promise((resolve) => setTimeout(resolve, 250));
++      await seen;
+       await route.continue();
+     });
+     await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=pending`);
+     await expect(page.getByTestId("outstanding-items-loading")).toBeVisible();
++    loadingSeen();
+     await expect(
+       page.getByTestId("outstanding-item").filter({ hasText: "Keep the UI regression suite green." }),
+     ).toBeVisible();
+-    // A refetch can still be inside its 250 ms delay; wait for it so its continue() does not race the removal.
++    // A refetch can still be on its way to its continue(); wait for it so that does not race the removal.
+     await page.unrouteAll({ behavior: "wait" });
+ 
+     await page.route("**/api/outstanding-items*", async (route) => {
+@@ -2150,6 +2154,7 @@ test.describe("Work Intelligence browser regression", () => {
+ 
+   test("guides first-run setup only while a project or Session is missing and passes axe @accessibility", async ({
+     page,
++    request,
+   }) => {
+     let mode: "no-project" | "no-session" | "complete" = "no-project";
+     const mutatingRequests: string[] = [];
+@@ -2162,20 +2167,17 @@ test.describe("Work Intelligence browser regression", () => {
+         mutatingRequests.push(`${request.method()} ${request.url()}`);
+       }
+     });
+-    await page.route("**/api/dashboard", async (route) => {
+-      const response = await route.fetch();
+-      const summary = (await response.json()) as {
+-        trackedProjects: number;
+-        finalizedSessions: number;
+-        recentSessions: unknown[];
+-      };
+-      if (mode !== "complete") {
+-        summary.trackedProjects = mode === "no-session" ? 1 : 0;
+-        summary.finalizedSessions = 0;
+-        summary.recentSessions = [];
+-      }
+-      await route.fulfill({ response, json: summary });
+-    });
++    // Read once, before the page asks: a handler that reads the server itself can still be doing so when the test ends, and
++    // Playwright then fails the test that runs next.
++    const real = (await (await request.get("/api/dashboard")).json()) as { trackedProjects: number };
++    await page.route("**/api/dashboard", (route) =>
++      route.fulfill({
++        json:
++          mode === "complete"
++            ? real
++            : { ...real, trackedProjects: mode === "no-session" ? 1 : 0, finalizedSessions: 0, recentSessions: [] },
++      }),
++    );
+     await page.route("**/api/projects", async (route) => {
+       if (mode === "no-project") {
+         await route.fulfill({ json: [] });
+@@ -2221,11 +2223,15 @@ test.describe("Work Intelligence browser regression", () => {
+ 
+     mode = "complete";
+     await page.reload();
++    // The checklist is also absent before the answer; the count in the heading shows the answer has been drawn.
++    await expect(
++      page.getByText(ttPattern("dashboard.projectsTracked", { trackedProjects: real.trackedProjects })),
++    ).toBeVisible();
+     await expect(page.getByTestId("first-run-checklist")).toHaveCount(0);
+     expect(mutatingRequests).toEqual([]);
+   });
+ 
+-  test("shows stale MCP connections and refreshes them from the system status API", async ({ page }) => {
++  test("shows stale MCP connections and refreshes them from the system status API", async ({ page, request }) => {
+     let current = 0;
+     const mcpStatuses = [
+       {
+@@ -2270,17 +2276,12 @@ test.describe("Work Intelligence browser regression", () => {
+         message: "尚無可監測的 MCP 連線。",
+       },
+     ];
+-    await page.route("**/api/system/status", async (route) => {
+-      const response = await route.fetch();
+-      const status = (await response.json()) as { mcp: Record<string, unknown> };
+-      await route.fulfill({
+-        response,
+-        json: {
+-          ...status,
+-          mcp: mcpStatuses[current],
+-        },
+-      });
+-    });
++    // Read once, before the page asks: a refresh sends two requests and the page shows the first answer, so a handler that
++    // reads the server itself can still be doing so when the test ends.
++    const real = (await (await request.get("/api/system/status")).json()) as { mcp: Record<string, unknown> };
++    await page.route("**/api/system/status", (route) =>
++      route.fulfill({ json: { ...real, mcp: mcpStatuses[current] } }),
++    );
+ 
+     await page.goto("/system-status");
+     await expect(page.getByText(tt("systemStatus.mcpNeedsToReconnect"))).toBeVisible();
