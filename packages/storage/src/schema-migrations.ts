@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { canonicalTimeZone, TIME_COLUMN_LIST, TIME_JSON_FIELDS } from "@work-intelligence/core";
 import { localTimeZone, nowIso } from "@work-intelligence/shared";
+import type { ChangeEntry } from "./change-map.js";
 import {
   presentTimeColumns,
   presentTimeJsonFields,
@@ -145,6 +146,82 @@ function projectDataRevisionTriggersSql(tables: readonly string[]): string {
 const CURRENT_REVISION_SQL = "(SELECT data_revision FROM change_revisions WHERE singleton = 1)";
 
 /**
+ * Which entities a write of each project-data table changes, as migration 76 made its triggers (`record_changes`). The
+ * key is a table, `type` the entity queued and `id` the column of the table that holds its ID; an entry with `columns`
+ * is an input group, queued only by an UPDATE that changes one of them. Frozen: a change to the map is a new migration
+ * with a new constant, and `change-map.ts` then points at it.
+ */
+export const MIGRATION_76_CHANGES = {
+  projects: [
+    { type: "project_status", id: "id", columns: ["status"] },
+    { type: "project_path_inputs", id: "id", columns: ["name", "root_path"] },
+  ],
+  sessions: [
+    { type: "session", id: "id" },
+    { type: "session_link_inputs", id: "id", columns: ["voided_at", "completed_at", "started_at", "project_id"] },
+  ],
+  work_events: [{ type: "session", id: "session_id" }],
+  raw_snapshots: [{ type: "session", id: "session_id" }],
+  evidence: [],
+  void_audit: [],
+  session_verification_updates: [],
+  session_links: [{ type: "session_link", id: "id" }],
+  knowledge: [{ type: "knowledge", id: "id" }],
+  session_decisions: [],
+  knowledge_pages: [{ type: "knowledge_page", id: "id" }],
+  knowledge_page_versions: [],
+  session_diagrams: [],
+  knowledge_audit: [],
+  knowledge_feedback: [{ type: "feedback", id: "id" }],
+  knowledge_candidate_requests: [],
+  knowledge_candidates: [{ type: "candidate", id: "id" }],
+  report_synthesis_requests: [],
+  report_summaries: [{ type: "report", id: "id" }],
+  report_presentations: [],
+  attention_preferences: [],
+  metadata_backfill_requests: [],
+  session_summary_updates: [],
+  session_work_summary_updates: [],
+  outstanding_items: [{ type: "outstanding_item", id: "id" }],
+  outstanding_item_events: [{ type: "item_event", id: "id" }],
+  outstanding_cleanup_requests: [],
+  outstanding_cleanup_submissions: [],
+  outstanding_cleanup_request_items: [],
+  outstanding_cleanup_proposals: [],
+  outstanding_cleanup_proposal_evidence: [{ type: "cleanup_evidence", id: "id" }],
+  agent_review_requests: [],
+  agent_review_submissions: [],
+  agent_review_request_items: [],
+  report_summary_replacements: [],
+} as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
+
+/**
+ * The queue writes of one row event of `table`, after the counter has moved: one row per entity, keyed `(type, id)`, so
+ * a later write replaces its revision and op. An entry that names the table's own primary key owns the entity, and only
+ * its DELETE is a `delete`; every other entry says the entity changed. An UPDATE that moves a row from one entity to
+ * another queues both. Cost: at most two primary-key upserts per entry, O(log n) each.
+ */
+function queueSql(
+  entries: readonly ChangeEntry[],
+  primaryKey: string,
+  operation: "INSERT" | "UPDATE" | "DELETE",
+): string[] {
+  return entries.flatMap(({ type, id, columns }) => {
+    const upsert = (row: "NEW" | "OLD", op: "upsert" | "delete" | "input", condition = "") =>
+      `INSERT INTO record_changes (entity_type, entity_id, revision, op)
+      SELECT '${type}', ${row}.${id}, ${CURRENT_REVISION_SQL}, '${op}' WHERE ${row}.${id} IS NOT NULL${condition}
+      ON CONFLICT (entity_type, entity_id) DO UPDATE SET revision = excluded.revision, op = excluded.op;`;
+    if (columns) {
+      const changed = columns.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(" OR ");
+      return operation === "UPDATE" ? [upsert("NEW", "input", ` AND (${changed})`)] : [];
+    }
+    if (operation === "INSERT") return [upsert("NEW", "upsert")];
+    if (operation === "DELETE") return [upsert("OLD", id === primaryKey ? "delete" : "upsert")];
+    return [upsert("NEW", "upsert"), upsert("OLD", "upsert", ` AND OLD.${id} IS NOT NEW.${id}`)];
+  });
+}
+
+/**
  * The local stamps a table can carry, each with its column definition and the value an insert leaves in it before its
  * stamp is written (the column's default).
  * - `walk_seq`: the counter's value at the row's insert in this database (its arrival order here). Never changed,
@@ -223,6 +300,11 @@ interface StampedTable {
   readonly previous: readonly StampColumn[];
   /** The order existing rows are numbered in, when the table gains `walk_seq`. */
   readonly order?: string;
+  /**
+   * The table's change-map entries. With them, the triggers that move the counter are `trg_queue_*` and queue what the
+   * write changed; a table that has them keeps them, so every later run for it passes them.
+   */
+  readonly changes?: readonly ChangeEntry[];
 }
 
 /**
@@ -240,44 +322,62 @@ interface StampedTable {
  * 5. every other AFTER UPDATE trigger of the table, created again in the same order with the business-write condition;
  * 6. the unique index on a new `walk_seq`.
  *
+ * With `changes` (from migration 76) the triggers that move the counter, the delete one among them, are named
+ * `trg_queue_<table>_<operation>` and also write `record_changes`, whose revision is the counter's new value (on a
+ * stamped insert, the row's `walk_seq`). A table with no stamps takes only those three.
+ *
  * Nothing depends on `recursive_triggers`. A rolled-back insert rolls the counter back with it, so a value is held by one
- * row only. The text depends only on the table's other columns and triggers, so it is the same before and after it runs.
+ * row only. The text depends only on the table's other columns and triggers and on `changes`, so it is the same before
+ * and after it runs.
  */
 /** @internal test-only (the undo of a migration that stamps a table runs it with its two lists exchanged). */
-export function stampedTableSql(db: DatabaseSync, { table, stamps, previous, order }: StampedTable): string {
-  const columns = (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>)
-    .map(({ name }) => name)
-    .filter((name) => !(name in STAMP_COLUMNS));
-  const ownTriggers = previous.length
+export function stampedTableSql(db: DatabaseSync, { table, stamps, previous, order, changes }: StampedTable): string {
+  const info = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string; pk: number }>;
+  const columns = info.map(({ name }) => name).filter((name) => !(name in STAMP_COLUMNS));
+  const counting = previous.length ? "stamp" : "data_revision";
+  const guardNames = previous.length
     ? [
         `trg_stamp_${table}_given`,
         `trg_stamp_${table}_alone`,
         ...(previous.includes("change_seq") ? [`trg_change_seq_${table}_fixed`] : []),
-        `trg_stamp_${table}_insert`,
-        `trg_stamp_${table}_update`,
       ]
-    : [`trg_data_revision_${table}_insert`, `trg_data_revision_${table}_update`];
-  const businessTriggers = (
-    db
-      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? ORDER BY name")
-      .all(table) as Array<{ name: string; sql: string }>
-  ).filter(
-    ({ name, sql }) =>
-      !name.startsWith(`trg_stamp_${table}_`) &&
-      !name.startsWith(`trg_data_revision_${table}_`) &&
-      /^CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?\w+\s+AFTER\s+UPDATE\b/i.test(sql),
-  );
+    : [];
+  // With `changes`, the counting triggers go by whichever of their names the table has them under, so the text is the
+  // same before and after it runs.
+  const counters = changes
+    ? ["insert", "update", "delete"].flatMap((operation) =>
+        ["data_revision", "stamp", "queue"].map((kind) => `IF EXISTS trg_${kind}_${table}_${operation}`),
+      )
+    : [`trg_${counting}_${table}_insert`, `trg_${counting}_${table}_update`];
+  const businessTriggers = stamps.length
+    ? (
+        db
+          .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? ORDER BY name")
+          .all(table) as Array<{ name: string; sql: string }>
+      ).filter(
+        ({ name, sql }) =>
+          !["stamp", "data_revision", "queue"].some((kind) => name.startsWith(`trg_${kind}_${table}_`)) &&
+          /^CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?\w+\s+AFTER\s+UPDATE\b/i.test(sql),
+      )
+    : [];
   const changed = stamps.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR ");
   const written = stamps.map((column) => `${column} = ${CURRENT_REVISION_SQL}`).join(", ");
   const backfill = !previous.includes("walk_seq") && stamps.includes("walk_seq") ? order : undefined;
-  return `
-  ${stamps
-    .filter((column) => !previous.includes(column))
-    .map((column) => `ALTER TABLE ${table} ADD COLUMN ${column} ${STAMP_COLUMNS[column].definition};`)
-    .join("\n  ")}
-  ${[...ownTriggers, ...businessTriggers.map(({ name }) => name)].map((name) => `DROP TRIGGER ${name};`).join("\n  ")}
-  ${backfill ? walkSeqBackfillSql(table, backfill) : ""}
-  CREATE TRIGGER trg_stamp_${table}_given BEFORE INSERT ON ${table}
+  const counted = (operation: "INSERT" | "UPDATE" | "DELETE", stampWrite: string[]) => {
+    const name = `trg_${changes ? "queue" : "stamp"}_${table}_${operation.toLowerCase()}`;
+    const when = operation === "UPDATE" && stamps.length ? ` WHEN ${businessWriteSql(stamps)}` : "";
+    const primaryKey = info.find(({ pk }) => pk)!.name;
+    const body = [
+      "UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;",
+      ...stampWrite,
+      ...queueSql(changes ?? [], primaryKey, operation),
+    ];
+    return `CREATE TRIGGER ${name} AFTER ${operation} ON ${table}${when} BEGIN
+    ${body.join("\n    ")}
+  END;`;
+  };
+  const guards = stamps.length
+    ? `CREATE TRIGGER trg_stamp_${table}_given BEFORE INSERT ON ${table}
     WHEN ${stamps.map((column) => `NEW.${column} IS NOT ${STAMP_COLUMNS[column].unset}`).join(" OR ")} BEGIN
     SELECT RAISE(ABORT, '${stamps.join(" and ")} ${stamps.length > 1 ? "are" : "is"} assigned by the database');
   END;
@@ -292,20 +392,46 @@ export function stampedTableSql(db: DatabaseSync, { table, stamps, previous, ord
     SELECT RAISE(ABORT, 'change_seq is assigned by the database');
   END;`
       : ""
-  }
-  CREATE TRIGGER trg_stamp_${table}_insert AFTER INSERT ON ${table} BEGIN
-    UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;
-    UPDATE ${table} SET ${written} WHERE rowid = NEW.rowid;
-  END;
-  CREATE TRIGGER trg_stamp_${table}_update AFTER UPDATE ON ${table} WHEN ${businessWriteSql(stamps)} BEGIN
-    UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;${
-      stamps.includes("change_seq")
-        ? `\n    UPDATE ${table} SET change_seq = ${CURRENT_REVISION_SQL} WHERE rowid = NEW.rowid;`
-        : ""
-    }
-  END;
+  }`
+    : "";
+  return `
+  ${stamps
+    .filter((column) => !previous.includes(column))
+    .map((column) => `ALTER TABLE ${table} ADD COLUMN ${column} ${STAMP_COLUMNS[column].definition};`)
+    .join("\n  ")}
+  ${[...guardNames, ...counters, ...businessTriggers.map(({ name }) => name)]
+    .map((name) => `DROP TRIGGER ${name};`)
+    .join("\n  ")}
+  ${backfill ? walkSeqBackfillSql(table, backfill) : ""}
+  ${guards}
+  ${counted("INSERT", stamps.length ? [`UPDATE ${table} SET ${written} WHERE rowid = NEW.rowid;`] : [])}
+  ${counted(
+    "UPDATE",
+    stamps.includes("change_seq")
+      ? [`UPDATE ${table} SET change_seq = ${CURRENT_REVISION_SQL} WHERE rowid = NEW.rowid;`]
+      : [],
+  )}
+  ${changes ? counted("DELETE", []) : ""}
   ${businessTriggers.map(({ sql }) => businessTriggerSql(sql, stamps)).join("\n  ")}
   ${backfill ? `CREATE UNIQUE INDEX ux_${table}_walk_seq ON ${table}(walk_seq);` : ""}`;
+}
+
+/**
+ * The `trg_queue_*` triggers of every table the map gives an entry, over the stamps it has; a table with none keeps its
+ * triggers as they are.
+ * @internal test-only
+ */
+export function changeTriggersSql(db: DatabaseSync, map: Readonly<Record<string, readonly ChangeEntry[]>>): string {
+  return Object.entries(map)
+    .filter(([, changes]) => changes.length > 0)
+    .map(([table, changes]) => {
+      const present = new Set(
+        (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(({ name }) => name),
+      );
+      const stamps = (Object.keys(STAMP_COLUMNS) as StampColumn[]).filter((column) => present.has(column));
+      return stampedTableSql(db, { table, stamps, previous: stamps, changes });
+    })
+    .join("\n");
 }
 
 /**
@@ -2546,6 +2672,48 @@ const MIGRATIONS: SchemaMigration[] = [
             WHERE item_kind = 'candidate' AND overturned_at IS NOT NULL GROUP BY item_id) AS o
       WHERE knowledge_candidates.id = o.item_id AND decided_at IS NULL;`,
     after: archiveBehindSuperseding,
+  },
+  {
+    version: 76,
+    name: "record-changes",
+    // Which entity changed, written in the transaction that changed it, so a later projection can recompute only those
+    // rows. One row per entity (`record_changes`), written by the table's counting triggers, which become `trg_queue_*`.
+    // No row is filled in for what exists: a projection builds from the facts first. The other three tables are a
+    // projection's bookkeeping; nothing writes them yet. None of the four is project data, so none is exported, stamped
+    // or counted, and the base schema does not make them. Nothing reclaims queue rows yet.
+    sql: (db) => `CREATE TABLE record_changes (
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        op TEXT NOT NULL CHECK (op IN ('upsert', 'delete', 'input')),
+        PRIMARY KEY (entity_type, entity_id)
+      ) WITHOUT ROWID;
+      CREATE UNIQUE INDEX idx_record_changes_revision ON record_changes(revision, entity_type, entity_id);
+      CREATE INDEX idx_record_changes_reclaim ON record_changes(revision) WHERE op <> 'upsert';
+      CREATE TABLE projection_state (
+        name TEXT PRIMARY KEY,
+        version INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('building', 'ready', 'disabled')),
+        last_revision INTEGER NOT NULL,
+        build_cursor TEXT,
+        build_from INTEGER
+      ) WITHOUT ROWID;
+      CREATE TABLE projection_skips (
+        name TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        reason TEXT NOT NULL CHECK (reason IN ('invalid_json', 'json_null', 'oversized', 'invalid_instant', 'invalid_path')),
+        project_id TEXT,
+        PRIMARY KEY (name, entity_type, entity_id, reason)
+      ) WITHOUT ROWID;
+      CREATE TABLE projection_walks (
+        name TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        position TEXT,
+        PRIMARY KEY (name, entity_type, entity_id)
+      ) WITHOUT ROWID;
+      ${changeTriggersSql(db, MIGRATION_76_CHANGES)}`,
   },
 ];
 
