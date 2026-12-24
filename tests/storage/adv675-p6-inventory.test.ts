@@ -1,11 +1,13 @@
 // adv-675 part 6: every call of a masking entry in packages/storage/src, by the class of operation it is.
 // A call added, removed or moved to another entry fails here until it is classified.
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
 const SRC = fileURLToPath(new URL("../../packages/storage/src/", import.meta.url));
+// Every file of the package, subfolders included, by its path relative to SRC.
+const SOURCES = readdirSync(SRC, { recursive: true, encoding: "utf8" }).map((path) => path.split(sep).join("/"));
 // The entries, by class. new: the whole text is authorised. append/update: what the request selects (and, for an
 // append, the text it sends). stored: a re-read or a copy of what is stored, nothing authorised.
 const ENTRIES: Record<string, "new" | "append" | "update" | "stored"> = {
@@ -32,12 +34,7 @@ const ENTRIES: Record<string, "new" | "append" | "update" | "stored"> = {
   redactStoredChangedFilesProvenance: "stored",
   redactChangedFilesProvenanceJson: "stored",
 };
-const DEFINING = new Set([
-  "secret-redaction.ts",
-  "secret-redaction-base.ts",
-  "diagram-source-redaction.ts",
-  "stored-json-shapes.ts",
-]);
+const DEFINING = new Set(["secret-redaction.ts", "diagram-source-redaction.ts", "stored-json-shapes.ts"]);
 
 // file -> entry -> calls. "Wn" marks whole-field updates that still call a new-class entry: the card after this one.
 const EXPECTED: Record<string, Record<string, number>> = {
@@ -104,7 +101,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
 
 it("classifies every masking call of the storage package", () => {
   const found: Record<string, Record<string, number>> = {};
-  for (const file of readdirSync(SRC).filter((name) => name.endsWith(".ts") && !DEFINING.has(name))) {
+  for (const file of SOURCES.filter((name) => name.endsWith(".ts") && !DEFINING.has(name))) {
     const text = readFileSync(join(SRC, file), "utf8").replace(/^import [\s\S]*?;$/gm, "");
     for (const name of Object.keys(ENTRIES)) {
       const calls = text.match(new RegExp(`(?<![\\w.]|function )${name}\\(`, "g"))?.length ?? 0;
@@ -116,8 +113,10 @@ it("classifies every masking call of the storage package", () => {
 
 // An entry missing from ENTRIES would be invisible to the count above.
 it("lists every exported masking function as an entry", () => {
-  const exported = [...DEFINING, "project-data-export.ts"]
-    .filter((name) => readdirSync(SRC).includes(name))
+  const named = [...DEFINING, "project-data-export.ts"];
+  // A name that matches no file would silently drop that file from the check.
+  expect(named.filter((name) => !SOURCES.includes(name))).toEqual([]);
+  const exported = named
     .flatMap((name) => [...readFileSync(join(SRC, name), "utf8").matchAll(/^export function (redact\w+)/gm)])
     .map((match) => match[1]!);
   // redactRow masks a whole row and calls redactStoredColumn; redactableFields only lists columns.
