@@ -159,6 +159,7 @@ import {
   finalizeClosingContract,
   outstandingClosingContract,
   privateSelectionContract,
+  QUOTED_TEXT,
   implementationDetail,
   knowledgeCandidateContract,
   knowledgePageContract,
@@ -757,7 +758,7 @@ export function createWorkIntelligenceMcpServer(
   const failureInstructions = startupFailureInstructions(access ? access.startupFailure : startupFailure, !!access);
   const instructions = `${serverInstructions} Application version: ${version}; schema version: ${schemaVersion}.${failureInstructions}`;
   const server = new McpServer({ name: "work-intelligence", version }, { instructions });
-  registerAgentResources(server);
+  registerAgentResources(server, language);
   const registeredStoreTools = new Map<string, RegisteredStoreTool>();
   const segmentObserver = new SegmentObserver<SeenHead>();
   const connectionId = randomUUID();
@@ -1026,7 +1027,7 @@ export function createWorkIntelligenceMcpServer(
       " Report only Knowledge actually used (appliedKnowledgeIds, contradictedKnowledgeIds). Never estimate startedAt or completedAt. Sensitive values are masked before storage. The result is a receipt of at most 2,000 characters (codes, flags, counts, ids; no input echoed). finalized wrote the Session (duplicate: already stored); rejected, idempotency_conflict (cause content_differs: sessionId is done with other content, use an update tool; unconfirmed: sessionId keeps no request to compare, read it, add what it lacks with an update tool, same key; key_held_elsewhere: use a new key) and skipped (untracked project) wrote nothing. matchingProjects counts registered projects possibly meant: read them with work_get_project_status, ask the user, never switch yourself. session.idOmitted, sessionIdOmitted: an id over 64 characters; see work_list_sessions. changedFilesDiffer: read the stored files with work_get_session. unresolved, continued, related, knowledgeToReview, unreportedKnowledge and nextStepsFlags (indexes of transient-looking nextSteps) are lists (omitted: not shown, partial: incomplete). Read a pointer's source with work_get_session and its item with work_list_outstanding_items before work_resolve_outstanding_items; possiblyDone: verify first; possibleDuplicateOf: a nextSteps index; Knowledge that still holds: work_update_knowledge confirm: true; used Knowledge: work_update_session_metadata appliedKnowledgeIds/contradictedKnowledgeIds. " +
       FINALIZE_RECEIPT_GUIDE +
       " " +
-      workRecordContract +
+      workRecordContract(language) +
       " " +
       finalizeClosingContract,
     inputShape: mcpFinalizeSessionInputSchema.shape,
@@ -1098,7 +1099,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_outstanding_cleanup", {
     title: "Request outstanding cleanup",
     description:
-      "Only when the user asks to 整理未結項 / clean up outstanding items for this tracked project; never on your own initiative. Creates the Web UI's fixed-snapshot request, or returns the open one (outstanding_cleanup_request_active); idempotencyKey is optional; not_needed when nothing is pending. Request only: it changes no item; the verdicts you submit afterwards apply directly. " +
+      `Only when the user asks to ${QUOTED_TEXT.cleanupAsk[language]()} for this tracked project; never on your own initiative. Creates the Web UI's fixed-snapshot request, or returns the open one (outstanding_cleanup_request_active); idempotencyKey is optional; not_needed when nothing is pending. Request only: it changes no item; the verdicts you submit afterwards apply directly. ` +
       outstandingCleanupContract,
     inputShape: requestOutstandingCleanupInputSchema.shape,
     schema: requestOutstandingCleanupInputSchema,
@@ -1151,7 +1152,7 @@ export function createWorkIntelligenceMcpServer(
     title: "Request Agent review",
     description:
       "Only when the user explicitly asks you to review this tracked project's pending Agent decisions, Knowledge candidates and active Knowledge in doubt; never on your own initiative. Creates the Web UI's snapshot request, or returns the open one (duplicate: true); agent_review_not_needed when nothing is pending; agent_review_unchecked when nothing could be placed but some Knowledge was not checked for staleness (not nothing to review: tell the user unchecked.comparisonBudget and reason). remaining/request.omittedCount count only the 500-item cap's leftovers, for another request; unchecked (also on a created request) is never in them; follow unchecked.reason, never retry with the same arguments. It gives no verdict. " +
-      agentReviewContract,
+      agentReviewContract(language),
     inputShape: requestAgentReviewInputSchema.shape,
     schema: requestAgentReviewInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
@@ -1165,7 +1166,7 @@ export function createWorkIntelligenceMcpServer(
     title: "Get Agent review context",
     description:
       "Start processing an Agent review request (the newest open one of projectRoot, or requestId) and return one page of its snapshot items, filled up to the answer's size (about 24,000 characters), so its item count varies: decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state and overlaps. The first page (no cursor) also carries existingKnowledge (titles grouped by status and kind, at most 12,000 characters). When completeness.state is partial with nextCursor, pass it as cursor and read again until it is complete: every snapshot item comes exactly once. A completeness that names the candidates.overlap window means the overlaps compared only the newest 1,000 records. truncated fields need work_get_session. " +
-      agentReviewContract,
+      agentReviewContract(language),
     inputShape: agentReviewContextQuerySchemaBase.shape,
     schema: agentReviewContextQuerySchema,
     validationNotes: ["At least one of requestId or projectRoot is required; both may be supplied."],
@@ -1193,7 +1194,7 @@ export function createWorkIntelligenceMcpServer(
     title: "Submit Agent review verdicts",
     description:
       "Submit up to 50 evidence-based verdicts for a request's snapshot items; they apply directly, changing the review state of existing decisions, candidates and Knowledge (promote, accept and supersede create Knowledge; archive and supersede archive it), and the previous state stays in audit history. The receipt names a verdict by its 0-based position: results, knowledgeOutcome, knowledgeReason and warnings (convention_withdrawn: tell the user) are code → positions, knowledgeIds is position → created Knowledge. A replay (duplicate: true) returns the first result, without redactions. " +
-      agentReviewContract,
+      agentReviewContract(language),
     inputShape: submitAgentReviewVerdictsInputSchemaBase.shape,
     schema: submitAgentReviewVerdictsInputSchema,
     validationNotes: [
@@ -1529,7 +1530,7 @@ export function createWorkIntelligenceMcpServer(
       privateSelectionContract +
       " The receipt holds no content (see work_get_session): masked and nextStepsWarnings give 0-based places, by section or category. Non-tracked projects are skipped quietly. " +
       "Sensitive values are masked before storage; the result reports redaction counts by type only and never returns a token fragment. " +
-      workRecordContract,
+      workRecordContract(language),
     inputShape: updateSessionWorkSummaryInputSchemaBase.shape,
     schema: updateSessionWorkSummaryInputSchema,
     validationNotes: [
@@ -1755,7 +1756,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_knowledge_page_update", {
     title: "Request a Knowledge page update",
     description:
-      "Mark a tracked project's standing Knowledge page as needing an update, creating it if needed. Default pages are architecture (架構與慣例), in-progress (進行中的工作與未結項), and pitfalls (常見陷阱); a custom page needs a new slug plus title and question. Returns invalid_page for an unknown slug without a title and question. Then get its context and save it. " +
+      `Mark a tracked project's standing Knowledge page as needing an update, creating it if needed. Default pages are ${QUOTED_TEXT.defaultPages[language]()}; a custom page needs a new slug plus title and question. Returns invalid_page for an unknown slug without a title and question. Then get its context and save it. ` +
       implementationDetail,
     inputShape: requestKnowledgePageUpdateInputSchema.shape,
     schema: requestKnowledgePageUpdateInputSchema,
@@ -1798,8 +1799,7 @@ export function createWorkIntelligenceMcpServer(
 
   registerStoreTool("work_mark_knowledge_page_checked", {
     title: "Mark a Knowledge page checked",
-    description:
-      "Record that the Agent assessed Sessions through throughSessionId and found no page rewrite necessary. Needs the reviewToken of the read that returned that Session; throughSessionId is no later than its last new Session, and the cursor only moves forward. Omit throughSessionId when only late Sessions were reviewed; listed ones stop being new. After your own section update, pass the reviewToken it returned; after another save, read again. A warning (progress_stale, returned_not_listed) means nothing moved because the page, its progress or its sources changed since the read: read again, as for invalid_review_token. invalid_cursor codes: not_a_finished_session, past_read, before_position (omit throughSessionId). This does not create a page version, change page content, clear an explicit update request, or clear needsReview. The page's 有新資料 count then includes only Sessions after both its saved-through time and this review cursor.",
+    description: `Record that the Agent assessed Sessions through throughSessionId and found no page rewrite necessary. Needs the reviewToken of the read that returned that Session; throughSessionId is no later than its last new Session, and the cursor only moves forward. Omit throughSessionId when only late Sessions were reviewed; listed ones stop being new. After your own section update, pass the reviewToken it returned; after another save, read again. A warning (progress_stale, returned_not_listed) means nothing moved because the page, its progress or its sources changed since the read: read again, as for invalid_review_token. invalid_cursor codes: not_a_finished_session, past_read, before_position (omit throughSessionId). This does not create a page version, change page content, clear an explicit update request, or clear needsReview. The page's ${QUOTED_TEXT.newDataLabel[language]()} count then includes only Sessions after both its saved-through time and this review cursor.`,
     inputShape: markKnowledgePageCheckedInputSchemaBase.shape,
     schema: markKnowledgePageCheckedInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
