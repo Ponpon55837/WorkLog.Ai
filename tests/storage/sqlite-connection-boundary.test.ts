@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -158,10 +158,13 @@ function useViolation(reference: ts.Identifier, binding: Binding, role: Role): s
  * (file, argument), equal the declared rows of this scope. Whether a load computes its name is read by one detector, `moduleFacts` of the load graph,
  * on the syntax tree this function walks: a file is parsed once (RT13-L-b), and its facts are the ones the second test reads again.
  */
-export function boundaryViolations(file: string, text: string): string[] {
+export function boundaryViolations(
+  file: string,
+  text: string,
+  role: Role | null | undefined = ROLES.get(file),
+): string[] {
   const parsed = sourceFilesOf(file, text);
   const source = parsed[0]!;
-  const role = ROLES.get(file);
   const problems: string[] = [];
   const line = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const bindings: Binding[] = [];
@@ -229,6 +232,16 @@ describe("SQLite connection boundary", () => {
     expect(files.flatMap(({ file, text }) => boundaryViolations(file, text))).toEqual([]);
     const present = new Set(files.map(({ file }) => file));
     expect([...ROLES.keys()].filter((file) => !present.has(file))).toEqual([]);
+  });
+
+  // A listed module that no longer imports node:sqlite keeps a licence to open connections that nothing asks for.
+  it("lists only modules that would break the boundary without their role", () => {
+    expect(ROLES.size).toBeGreaterThan(0);
+    const unneeded = [...ROLES.keys()].filter((file) => {
+      const path = join(repositoryRoot, file);
+      return !existsSync(path) || boundaryViolations(file, readFileSync(path, "utf8"), null).length === 0;
+    });
+    expect(unneeded).toEqual([]);
   });
 
   it("computes a module load in exactly the product source files declared for it", () => {

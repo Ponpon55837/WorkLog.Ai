@@ -123,3 +123,13 @@ it("lists every exported masking function as an entry", () => {
   const callers = new Set(["redactRow", "redactableFields"]);
   expect(exported.filter((name) => !(name in ENTRIES) && !callers.has(name))).toEqual([]);
 });
+
+// A defining file is left out of the count: it must still hold a call the count would otherwise have to classify.
+it("leaves out of the count only files that exist and call an entry", () => {
+  const needless = [...DEFINING].filter((file) => {
+    if (!SOURCES.includes(file)) return true;
+    const text = readFileSync(join(SRC, file), "utf8").replace(/^import [\s\S]*?;$/gm, "");
+    return !Object.keys(ENTRIES).some((name) => new RegExp(`(?<![\\w.]|function )${name}\\(`).test(text));
+  });
+  expect(needless).toEqual([]);
+});

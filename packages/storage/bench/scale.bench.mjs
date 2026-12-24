@@ -725,6 +725,9 @@ async function measureTier(tier) {
     context.stats.timedPassMs = round(performance.now() - timedStarted, 0);
     const { callCases, ...finalize } = measureFinalize(context);
     cases.push(...callCases);
+    // Checked on what was measured: the call cases of finalize are measured whatever --case says.
+    if (caseFilter && !cases.some((entry) => entry.name.includes(caseFilter)))
+      throw new Error(`No scale case matched --case=${caseFilter}.`);
     const summary = {
       stats: context.stats,
       rssMb: round(process.memoryUsage().rss / 1048576, 0),

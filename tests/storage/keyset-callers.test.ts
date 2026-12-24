@@ -138,6 +138,21 @@ describe("keyset callers", () => {
     }
   });
 
+  // A name in these lists that matches no file, or an excuse nothing needs, leaves its check green over nothing.
+  it("names files that exist, and excuses only what still needs it", () => {
+    const files = new Set(storageFiles.map(({ path }) => path));
+    expect([...Object.keys(WALK_READERS), ...EXHAUSTIVE_READERS].filter((file) => !files.has(file))).toEqual([]);
+    const walks = specs.filter((candidate) => candidate.class === "walk");
+    expect(walks.length).toBeGreaterThan(0);
+    const walkReaders = new Set(walks.flatMap(readersOf));
+    expect(Object.keys(WALK_READERS).filter((file) => !walkReaders.has(file))).toEqual([]);
+    const needed = specs
+      .filter((candidate) => candidate.class === "display")
+      .filter((candidate) => readersOf(candidate).some((reader) => EXHAUSTIVE_READERS.includes(reader)))
+      .map((candidate) => candidate.name);
+    expect(Object.keys(DISPLAY_IN_EXHAUSTIVE_READERS).filter((name) => !needed.includes(name))).toEqual([]);
+  });
+
   it("shows no walk list on a screen", () => {
     const serverFiles = sources(join(repositoryRoot, "apps/server/src"), [".ts"]);
     const webFiles = sources(join(repositoryRoot, "apps/web/src"), [".ts", ".vue"]);

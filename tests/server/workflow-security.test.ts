@@ -87,20 +87,20 @@ describe("workflow supply-chain hardening", () => {
   });
 
   it("disables persisted credentials on every checkout unless explicitly allowed", () => {
-    const violations: string[] = [];
+    let checkouts = 0;
+    const persisting = new Set<string>();
     for (const { file, text } of workflows) {
       for (const job of splitJobs(text)) {
-        if (persistCredentialsAllowList.has(`${file}:${job.id}`)) {
-          continue;
-        }
         for (const step of checkoutSteps(job)) {
-          if (!/^\s*persist-credentials:\s*false\s*$/m.test(step)) {
-            violations.push(`${file}:${job.id}`);
-          }
+          checkouts += 1;
+          if (!/^\s*persist-credentials:\s*false\s*$/m.test(step)) persisting.add(`${file}:${job.id}`);
         }
       }
     }
-    expect(violations).toEqual([]);
+    expect(checkouts).toBeGreaterThan(0);
+    expect([...persisting].filter((job) => !persistCredentialsAllowList.has(job))).toEqual([]);
+    // An allowed job that no longer persists, or no longer exists, would excuse whatever takes its name.
+    expect([...persistCredentialsAllowList].filter((job) => !persisting.has(job))).toEqual([]);
   });
 
   it("keeps the publish job free of dependency caches", () => {

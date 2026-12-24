@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -46,6 +46,19 @@ describe("query contract inventory", () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  // An entry of a file that is gone, or that allows nothing, matches the scan of a file that holds nothing: green.
+  it("lists only files that exist and still hold what they are allowed", () => {
+    expect(scanQueryContract(repositoryRoot).size).toBeGreaterThan(0);
+    const stale: string[] = [];
+    for (const [file, entry] of Object.entries(allowlist)) {
+      if (!existsSync(join(repositoryRoot, file))) stale.push(`${file}: no such file`);
+      const held = [entry.offset?.count, entry.selectStar?.count, entry.orCursors?.count];
+      const parts = [...held, entry.windows?.constants.length].filter((count) => count !== undefined);
+      if (parts.length === 0 || parts.includes(0)) stale.push(`${file}: allows nothing`);
+    }
+    expect(stale).toEqual([]);
   });
 
   it("gives every allowance a reason", () => {
