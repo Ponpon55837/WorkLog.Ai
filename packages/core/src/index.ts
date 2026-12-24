@@ -235,7 +235,6 @@ export interface ProjectDeletionCounts {
   searchChunks: number;
   searchFts: number;
   searchPaths: number;
-  searchDirty: number;
 }
 
 export interface DeleteProjectResult {
@@ -4693,6 +4692,8 @@ export interface SearchQueryResult {
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   warnings?: string[];
+  /** As a recall's: `pending` with no hits while the search index cannot be read. */
+  completeness: Completeness;
 }
 
 export interface SkippedContextResult extends Refused {

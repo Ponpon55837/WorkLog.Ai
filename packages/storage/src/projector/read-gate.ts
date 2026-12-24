@@ -21,6 +21,14 @@ export interface ProjectionReadState {
   readonly completeness: Completeness;
 }
 
+/** Nothing was read from the stored rows: an empty answer says nothing about the records. */
+export function isIndexUnreadable(completeness: Completeness): boolean {
+  return (
+    completeness.state === "pending" &&
+    (completeness.reason === "rebuilding" || completeness.reason === "newer_version")
+  );
+}
+
 /**
  * Applies queued changes to the readable projections that are behind, for at most one sweep slice's budget in all (past
  * it by at most one revision). It never waits for the write lock and never begins a build. Inside a transaction, or

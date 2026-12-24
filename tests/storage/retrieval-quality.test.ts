@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -365,7 +366,7 @@ describe("synthetic retrieval quality regression", () => {
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), "work-intelligence-retrieval-eval-"));
     tempDirs.push(root);
-    store = new WorkIntelligenceStore(":memory:");
+    store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     const project = store.addProject("Fictional Grove", root);
     store.updateProject(project.id, { status: "tracked" });
 
@@ -657,7 +658,7 @@ describe("synthetic retrieval quality regression", () => {
   it("expands each fixed software-term group without counting its alias as an original term", () => {
     const synonymRoot = mkdtempSync(join(tmpdir(), "work-intelligence-fixed-synonyms-"));
     tempDirs.push(synonymRoot);
-    const synonymStore = new WorkIntelligenceStore(":memory:");
+    const synonymStore = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     try {
       const project = synonymStore.addProject("Fictional Lexicon Grove", synonymRoot);
       synonymStore.updateProject(project.id, { status: "tracked" });
@@ -694,7 +695,7 @@ describe("synthetic retrieval quality regression", () => {
   it("finds a Chinese route record for an English endpoint query in the top three", () => {
     const routeRoot = mkdtempSync(join(tmpdir(), "work-intelligence-route-synonym-"));
     tempDirs.push(routeRoot);
-    const routeStore = new WorkIntelligenceStore(":memory:");
+    const routeStore = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     try {
       const project = routeStore.addProject("Fictional Route Grove", routeRoot);
       routeStore.updateProject(project.id, { status: "tracked" });
@@ -731,7 +732,7 @@ describe("synthetic retrieval quality regression", () => {
   it("keeps original-term confidence and term hits unchanged by synonym-only matches", () => {
     const synonymRoot = mkdtempSync(join(tmpdir(), "work-intelligence-synonym-confidence-"));
     tempDirs.push(synonymRoot);
-    const synonymStore = new WorkIntelligenceStore(":memory:");
+    const synonymStore = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     try {
       const project = synonymStore.addProject("Fictional Synonym Grove", synonymRoot);
       synonymStore.updateProject(project.id, { status: "tracked" });
@@ -768,7 +769,7 @@ describe("synthetic retrieval quality regression", () => {
   it("does not add synonym-only scores across multiple chunks", () => {
     const synonymRoot = mkdtempSync(join(tmpdir(), "work-intelligence-synonym-score-cap-"));
     tempDirs.push(synonymRoot);
-    const synonymStore = new WorkIntelligenceStore(":memory:");
+    const synonymStore = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     try {
       const project = synonymStore.addProject("Fictional Score Grove", synonymRoot);
       synonymStore.updateProject(project.id, { status: "tracked" });
@@ -1207,7 +1208,7 @@ describe("synthetic retrieval quality regression", () => {
 describe("synthetic related outstanding-item retrieval quality", () => {
   it("keeps older item, path, and source-summary targets first ahead of newer unrelated work", () => {
     const fixtureRoot = mkdtempSync(join(tmpdir(), "wi-related-item-quality-"));
-    const fixtureStore = new WorkIntelligenceStore(":memory:");
+    const fixtureStore = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     try {
       const project = fixtureStore.addProject("Fictional Cedar", fixtureRoot);
       fixtureStore.updateProject(project.id, { status: "tracked" });
@@ -1318,7 +1319,7 @@ describe("synthetic appliesTo path retrieval quality", () => {
 
   beforeAll(() => {
     fixtureRoot = mkdtempSync(join(tmpdir(), "work-intelligence-applies-to-eval-"));
-    fixtureStore = new WorkIntelligenceStore(":memory:");
+    fixtureStore = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     const project = fixtureStore.addProject("Fictional Mill", fixtureRoot);
     fixtureStore.updateProject(project.id, { status: "tracked" });
     const record = (key: string, title: string, appliesTo: readonly string[]): string => {
@@ -1392,7 +1393,7 @@ describe("synthetic appliesTo path retrieval quality", () => {
 describe("synthetic appliesTo retrieval on a frequently changed file", () => {
   it("keeps appliesTo-linked Knowledge on the first page when many Sessions changed the same file", () => {
     const hotRoot = mkdtempSync(join(tmpdir(), "work-intelligence-hot-file-eval-"));
-    const hotStore = new WorkIntelligenceStore(":memory:");
+    const hotStore = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     try {
       const project = hotStore.addProject("Fictional Foundry", hotRoot);
       hotStore.updateProject(project.id, { status: "tracked" });

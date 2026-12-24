@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
@@ -47,7 +48,7 @@ afterEach(() => {
 function createTrackedProject(): TestProject {
   const root = mkdtempSync(join(tmpdir(), "worklog-d1-context-"));
   roots.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Synthetic D1 context", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -674,6 +675,7 @@ describe("task-aware context supplements", () => {
     db.exec("COMMIT");
     store.linkSessions({ sessionId: source.id, relatedSessionId: parent.id, relation: "continues", linked: true });
 
+    buildProjections(store);
     const probed = withReadProbe(db, contextOf);
     expect(parentSupplement(probed.value)?.includedBecause).toEqual({
       kind: "related_session",
@@ -717,6 +719,7 @@ describe("task-aware context supplements", () => {
         "Quartz relay alignment.",
       );
     }
+    buildProjections(store);
     const withKnowledge = withReadProbe(db, contextOf);
     const undecided = undecidedSessionIds(withKnowledge.value).size;
     expect(withKnowledge.value.relevant!.knowledge.length).toBeGreaterThan(0);
@@ -746,6 +749,7 @@ describe("supplements: one selector after the fit (review r6, R2 as restated in 
       ).run(linked, source);
       for (const id of older)
         store.linkSessions({ sessionId: source, relatedSessionId: id, relation: "related", linked: true });
+      buildProjections(store);
       const probed = withReadProbe(db, () => contextFor(store, root, "quartz relay alignment"));
       const context = probed.value;
       expect(context.recentSessions.map((session) => session.id)).not.toContain(linked);

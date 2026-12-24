@@ -19,6 +19,7 @@ import process from "node:process";
 import { setTimeout } from "node:timers";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
+import { projectionSettler } from "./lib/settle-projections.mjs";
 import { FIXTURE_EPOCH_MS, FIXTURE_ROOT, fileSha256, pinFixtureInputs } from "./lib/upgrade-fixture.mjs";
 
 /*
@@ -76,7 +77,7 @@ function indexDigest(db) {
   add(`SELECT doc_type, doc_id, project_id, field, heading, content, weight, doc_date, content_hash
        FROM search_chunks ORDER BY doc_type, doc_id, id`);
   add(`SELECT doc_type, doc_id, project_id, path, basename, weight, doc_date FROM search_paths
-       ORDER BY doc_type, doc_id, rowid`);
+       ORDER BY doc_type, doc_id, path`);
   db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.bench_vocab USING fts5vocab(main, 'search_fts', 'row')");
   add("SELECT term, doc, cnt FROM temp.bench_vocab ORDER BY term");
   db.exec("DROP TABLE temp.bench_vocab");
@@ -350,8 +351,11 @@ async function runChild() {
   const migrated = db
     .prepare("SELECT version, report FROM schema_migrations WHERE version = ?")
     .get(LATEST_SCHEMA_VERSION);
+  // `search` is 1 while the search projection is not built and current: the upgrade leaves it to the sweep.
+  const { isProjectionCurrent } = await storageModule(join("projector", "projector.js"));
+  const { SEARCH: searchProjection } = await storageModule(join("projector", "search.js"));
   const dirty = {
-    search: db.prepare("SELECT count(*) AS n FROM search_dirty").get().n,
+    search: isProjectionCurrent(db, searchProjection) ? 0 : 1,
     relatedWork: db.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n,
   };
   let firstSearchMs;
@@ -359,15 +363,16 @@ async function runChild() {
   let digest;
   if (mode === "digest") {
     // The acceptance (S-1, F-1): the index after the upgrade equals a full rebuild.
-    const { SearchRepository } = await storageModule("search-repository.js");
+    const { rebuildProjectionOn } = await storageModule(join("projector", "maintenance.js"));
+    const { SEARCH } = await storageModule(join("projector", "search.js"));
+    const settle = await projectionSettler(repositoryRoot);
     const writer = new DatabaseSync(databasePath);
     writer.exec("PRAGMA busy_timeout = 60000");
     const mismatchesAfterUpgrade = await copyMismatches(writer);
-    const repository = new SearchRepository(writer);
-    repository.syncIndex();
+    settle({ databaseHandle: writer });
     const dirtyRelated = writer.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n;
     const afterUpgrade = indexDigest(writer);
-    repository.rebuildIndex();
+    rebuildProjectionOn(writer, SEARCH);
     writer.exec(`INSERT OR IGNORE INTO related_work_dirty (session_id, project_id)
       SELECT id, project_id FROM sessions WHERE project_id IS NOT NULL`);
     for (const { id } of writer
@@ -400,13 +405,14 @@ async function runChild() {
     reader.exec("COMMIT");
     hashes = { currentAfterUpgrade: current, readMs: performance.now() - readStarted };
     reader.close();
+    const settle = await projectionSettler(repositoryRoot);
     const searchStarted = performance.now();
+    settle(store);
     store.search("zzqxnomatchterm");
     firstSearchMs = performance.now() - searchStarted;
-    // The first search rebuilds the marked documents: the first write after the upgrade, which truncates the WAL (#672).
+    // Building the search projection is the first write after the upgrade, which truncates the WAL (#672).
     walAfterFirstWrite = walBytes();
-    if (db.prepare("SELECT count(*) AS n FROM search_dirty").get().n !== 0)
-      throw new Error("The first search must leave no document to rebuild.");
+    if (!isProjectionCurrent(db, searchProjection)) throw new Error("The search projection must be current.");
   }
   db.close();
   store.close();
@@ -525,7 +531,7 @@ async function runBuild() {
     repositoryRoot: baseRoot,
     log: (message) => console.error(`tier ${tier}: ${message}`),
   });
-  listTheirOwnRows(generated);
+  await listTheirOwnRows({ ...generated, repositoryRoot: baseRoot });
   generated.store.close();
   const checkpoint = new DatabaseSync(generated.databasePath);
   checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)");
@@ -660,11 +666,11 @@ function searchTermOf(path) {
   }
 }
 
-function countDirty(path) {
+function countDirty(path, { isProjectionCurrent, SEARCH }) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     return {
-      search: db.prepare("SELECT count(*) AS n FROM search_dirty").get().n,
+      search: isProjectionCurrent(db, SEARCH) ? 0 : 1,
       relatedWork: db.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n,
       relatedSession: db.prepare("SELECT session_id AS id FROM related_work_dirty LIMIT 1").get()?.id,
     };
@@ -745,27 +751,36 @@ async function runDesktop(source, workspace, term) {
     });
     const opened = await next("database-opened");
     const ready = await next("ready");
-    const dirtyAtReady = countDirty(databasePath);
+    const projection = {
+      ...(await storageModule(join("projector", "projector.js"))),
+      ...(await storageModule(join("projector", "search.js"))),
+    };
+    const dirtyAtReady = countDirty(databasePath, projection);
+    // A search before the sweep has built the index answers nothing: the wait for it is part of the whole wait.
+    const buildBy = performance.now() + 600_000;
+    while (countDirty(databasePath, projection).search !== 0) {
+      if (performance.now() > buildBy) throw new Error("The sweep did not build the search index in ten minutes.");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
     const searchPath = `/api/search?q=${encodeURIComponent(term)}`;
     const first = await fetchText(searchPath);
-    const dirtyAfterSearch = countDirty(databasePath);
+    const dirtyAfterSearch = countDirty(databasePath, projection);
     const warm = await fetchText(searchPath);
     const related = dirtyAfterSearch.relatedSession
       ? await fetchText(`/api/sessions/${encodeURIComponent(dirtyAfterSearch.relatedSession)}/related`)
       : undefined;
-    const dirtyAfterRelated = countDirty(databasePath);
+    const dirtyAfterRelated = countDirty(databasePath, projection);
     child.send({ type: "shutdown" });
     await next("stopped");
     await exited;
 
     // The baseline: the same file with its whole search index rebuilt from the source rows, then the same search.
     const { WorkIntelligenceStore } = await storageModule();
-    const { SearchRepository } = await import(
-      pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "search-repository.js")).href
-    );
+    const { rebuildProjectionOn } = await storageModule(join("projector", "maintenance.js"));
+    const { SEARCH } = await storageModule(join("projector", "search.js"));
     const rebuildStarted = performance.now();
     const db = new DatabaseSync(databasePath);
-    new SearchRepository(db).rebuildIndex();
+    rebuildProjectionOn(db, SEARCH);
     db.close();
     const fullRebuildMs = performance.now() - rebuildStarted;
     const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
@@ -957,7 +972,6 @@ async function runParent() {
         dirtyAfterUpgrade: plain.dirtyAfterUpgrade,
         // The Sessions migration 57 rebuilt in its own transaction because their event order changed (F-1), as its
         // report records them; nothing is left marked for a read, so the dirty counts cannot show them (B32 S-d).
-        reindexedSessions: plain.report?.reindexedSessions,
         // S-g: the rows holding a hash over stored times (Attention preferences, cleanup snapshot rows, review items),
         // each current before the upgrade, how many are current after it, and one read of them on the upgraded file.
         hashHolders,

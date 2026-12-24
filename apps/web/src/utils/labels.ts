@@ -126,7 +126,6 @@ export const projectDeletionCountLabels: Record<keyof ProjectDeletionCounts, str
   searchChunks: "labels.searchIndexChunks",
   searchFts: "labels.fullTextSearchIndex",
   searchPaths: "labels.searchPaths",
-  searchDirty: "labels.pendingSearchIndexItems",
 });
 
 export const listPageSizeOptions = [
