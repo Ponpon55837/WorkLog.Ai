@@ -1,0 +1,238 @@
+// What `session_paths`, `path_stats` and the path projection's skips should hold, from the `sessions` rows alone (#659):
+// plain loops over whole lists with its own path functions, hash and JSON reading, sharing nothing with the projection.
+import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { parseInstant } from "../../packages/core/src/instant.js";
+import { all } from "./projector-toy.js";
+
+const PATH_LIMIT = 2_000;
+const MEBIBYTE = 1024 * 1024;
+
+type Row = Record<string, string | number | null>;
+
+/** Segment by segment instead of by replacement; undefined for what is no path. */
+function exactOf(raw: string): string | undefined {
+  const text = raw.replace(/\p{Surrogate}/gu, "\ufffd");
+  const parts = text.split(/[/\\]+/);
+  const absolute = parts.length > 1 && parts[0] === "";
+  if (absolute) parts.shift();
+  if (parts.at(-1) === "") parts.pop();
+  // A leading "." is a prefix only when a separator follows it: "./a" and "./", but not ".".
+  const separated = /[/\\]$/.test(text);
+  while (!absolute && parts[0] === "." && (parts.length > 1 || separated)) parts.shift();
+  const path = (absolute ? "/" : "") + parts.join("/");
+  return path === "" || path === "/" || path.includes("\u0000") ? undefined : path;
+}
+
+const keyOf = (exact: string): string => exact.normalize("NFC").toLowerCase().normalize("NFC");
+
+export function hashOf(projectId: string, text: string, bits: number): number {
+  const digest = createHash("sha256")
+    .update(Buffer.concat([Buffer.from(projectId), Buffer.from([0]), Buffer.from(text)]))
+    .digest();
+  let value = 0n;
+  for (let at = 0; at < 6; at += 1) value = value * 256n + BigInt(digest[at]!);
+  return Number(value % (1n << BigInt(bits)));
+}
+
+function listOf(text: unknown, note: (reason: string) => void): unknown[] {
+  let value: unknown;
+  try {
+    value = typeof text === "string" ? JSON.parse(text) : undefined;
+  } catch {
+    value = undefined;
+  }
+  if (Array.isArray(value)) return value;
+  note(value === null ? "json_null" : "invalid_json");
+  return [];
+}
+
+function statusOf(text: unknown, note: (reason: string) => void): string {
+  if (text === null) return "not_supplied";
+  let value: unknown;
+  try {
+    value = typeof text === "string" ? JSON.parse(text) : undefined;
+  } catch {
+    value = undefined;
+  }
+  const status = typeof value === "object" && value !== null && "status" in value ? value.status : undefined;
+  if (status === "passed" || status === "failed" || status === "in_progress" || status === "not_run") return status;
+  note("invalid_json");
+  return "not_supplied";
+}
+
+interface Session {
+  id: string;
+  project_id: string;
+  completed_at: string;
+  walk_seq: number;
+  voided_at: string | null;
+  changed_files_confirmed: number;
+  changed_files_json: string | Uint8Array;
+  changed_file_changes_json: string | Uint8Array;
+  verification_json: string | null;
+}
+
+function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: string[] } {
+  const skips: string[] = [];
+  const note = (reason: string): void => {
+    if (!skips.includes(reason)) skips.push(reason);
+  };
+  const only = (reason: string) => ({ rows: [], skips: [reason] });
+  if (session.voided_at !== null) return { rows: [], skips: [] };
+  if (parseInstant(String(session.completed_at)) !== session.completed_at) return only("invalid_instant");
+  const bytes = (value: string | Uint8Array | null) =>
+    value === null ? 0 : typeof value === "string" ? Buffer.byteLength(value) : value.length;
+  if (
+    bytes(session.changed_files_json) > PATH_LIMIT * 6_003 + 2 ||
+    bytes(session.changed_file_changes_json) > PATH_LIMIT * (2 * 6_003 + 64) + 2 ||
+    bytes(session.verification_json) > MEBIBYTE
+  ) {
+    return only("oversized");
+  }
+
+  const strings = listOf(session.changed_files_json, note).filter((item): item is string => {
+    if (typeof item === "string") return true;
+    note("invalid_path");
+    return false;
+  });
+  const changed: string[] = [];
+  for (const item of strings) {
+    const exact = exactOf(item);
+    if (exact === undefined) note("invalid_path");
+    else if (!changed.includes(exact)) changed.push(exact);
+  }
+  const items: Array<{ to: string; from: string | null; renamed: boolean }> = [];
+  for (const item of listOf(session.changed_file_changes_json, note)) {
+    const entry = item as { path?: unknown; previousPath?: unknown; status?: unknown } | null;
+    const shaped =
+      entry !== null &&
+      typeof entry === "object" &&
+      typeof entry.path === "string" &&
+      (!("previousPath" in entry) || typeof entry.previousPath === "string");
+    const to = shaped ? exactOf(entry.path as string) : undefined;
+    const from = shaped && "previousPath" in entry ? exactOf(entry.previousPath as string) : null;
+    if (to === undefined || from === undefined) note("invalid_path");
+    else items.push({ to, from, renamed: entry!.status === "renamed" && from !== null && from !== to });
+  }
+  const paths = [...changed];
+  for (const { to, from } of items) {
+    for (const end of [to, from]) if (end !== null && !paths.includes(end)) paths.push(end);
+  }
+  if (paths.length > PATH_LIMIT) return only("oversized");
+
+  const status = statusOf(session.verification_json, note);
+  const listed = new Set(changed);
+  const oldEnds = new Set(items.filter((item) => item.renamed).map((item) => item.from));
+  const found = paths.map((path) => ({
+    path,
+    key: keyOf(path),
+    changed: listed.has(path),
+    old: oldEnds.has(path),
+  }));
+  type Found = (typeof found)[number];
+  const beats = (a: Found, b: Found): boolean =>
+    a.changed !== b.changed
+      ? a.changed
+      : a.old !== b.old
+        ? b.old
+        : Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)) < 0;
+  const heads = new Map<string, Found>();
+  for (const each of found) {
+    const head = heads.get(each.key);
+    if (!head || beats(each, head)) heads.set(each.key, each);
+  }
+  return {
+    skips,
+    rows: found.map((each) => ({
+      session_id: session.id,
+      project_id: session.project_id,
+      path_exact: each.path,
+      path_key: each.key,
+      key_hash: hashOf(session.project_id, each.key, bits),
+      exact_hash: hashOf(session.project_id, each.path, bits),
+      key_head: heads.get(each.key) === each ? 1 : 0,
+      role: each.changed ? "changed" : "rename",
+      file_count: strings.length,
+      completed_at: new Date(session.completed_at).getTime(),
+      session_walk_seq: session.walk_seq,
+      verification_status: status,
+      confirmed: session.changed_files_confirmed,
+    })),
+  };
+}
+
+const compare = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
+const sorted = <T extends Row>(rows: T[], ...fields: string[]): T[] =>
+  rows.sort((a, b) => fields.reduce((order, field) => order || compare(String(a[field]), String(b[field])), 0));
+
+/** The three sets as the facts give them. */
+export function pathTruth(db: DatabaseSync, bits = 48) {
+  const rows: Row[] = [];
+  const skips: Row[] = [];
+  const stats = new Map<string, Row>();
+  const sessions = all<Session>(
+    db,
+    `SELECT id, project_id, completed_at, walk_seq, voided_at, changed_files_confirmed, changed_files_json,
+       changed_file_changes_json, verification_json FROM sessions`,
+  );
+  for (const session of sessions) {
+    const own = sessionTruth(session, bits);
+    for (const row of own.rows) rows.push(row);
+    for (const reason of own.skips) skips.push({ entity_id: session.id, reason, project_id: session.project_id });
+    // A Session counts for a key when it lists some spelling of it as changed and lists at most 20 names.
+    const listed = own.rows.filter((row) => row.role === "changed" && (row.file_count as number) <= 20);
+    for (const key of new Set(listed.map((row) => row.path_key as string))) {
+      const at = JSON.stringify([session.project_id, key]);
+      const { verification_status: status, completed_at: time } = listed[0]!;
+      const held = stats.get(at) ?? {
+        project_id: session.project_id,
+        path_key: key,
+        session_count: 0,
+        failed_count: 0,
+        not_run_count: 0,
+        last_changed_at: -Infinity,
+      };
+      stats.set(at, {
+        ...held,
+        session_count: (held.session_count as number) + 1,
+        failed_count: (held.failed_count as number) + (status === "failed" ? 1 : 0),
+        not_run_count: (held.not_run_count as number) + (status === "not_run" ? 1 : 0),
+        last_changed_at: Math.max(held.last_changed_at as number, time as number),
+      });
+    }
+  }
+  return {
+    rows: sorted(rows, "session_id", "path_exact"),
+    stats: sorted([...stats.values()], "project_id", "path_key"),
+    skips: sorted(skips, "entity_id", "reason"),
+  };
+}
+
+/** The same three sets as the projection stores them. */
+export function pathTables(db: DatabaseSync) {
+  return {
+    rows: sorted(all(db, "SELECT * FROM session_paths"), "session_id", "path_exact"),
+    stats: sorted(all(db, "SELECT * FROM path_stats"), "project_id", "path_key"),
+    skips: sorted(
+      all(db, "SELECT entity_id, reason, project_id FROM projection_skips WHERE name = 'session_paths'"),
+      "entity_id",
+      "reason",
+    ),
+  };
+}
+
+/** The equality the spec states between the two tables: grouped by project and key, never by a hash. */
+export const groupedStats = (db: DatabaseSync) =>
+  sorted(
+    all(
+      db,
+      `SELECT project_id, path_key, COUNT(*) AS session_count,
+         SUM(verification_status = 'failed') AS failed_count, SUM(verification_status = 'not_run') AS not_run_count,
+         MAX(completed_at) AS last_changed_at
+       FROM session_paths WHERE key_head = 1 AND role = 'changed' AND file_count <= 20
+       GROUP BY project_id, path_key`,
+    ),
+    "project_id",
+    "path_key",
+  );

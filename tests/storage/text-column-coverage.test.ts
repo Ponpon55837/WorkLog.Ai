@@ -118,7 +118,12 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
       "sessions.changed_files_json",
       "sessions.changed_file_changes_json",
     ],
-  "a projection's bookkeeping: ids and cursors the server writes (nothing writes it yet)": [
+  "a projection's rows, read from the Session row and forgotten whole when it is redacted or restored": [
+    "session_paths.path_key",
+    "session_paths.project_id",
+    "session_paths.verification_status",
+  ],
+  "a projection's bookkeeping: ids and cursors the server writes": [
     "projection_skips.project_id",
     "projection_walks.position",
   ],

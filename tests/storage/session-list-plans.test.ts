@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { isProjectionCurrent, runProjectionSlice } from "../../packages/storage/src/projector/projector.js";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import {
   NAMED_READ_INDEXES,
   indexDefinition,
@@ -418,6 +420,34 @@ describe("Sessions list query plans", () => {
         idx_session_diagrams_session: (opened) => opened.getSessionDetail(cited),
         idx_session_verification_updates_session: (opened) => opened.getSessionDetail(cited),
         idx_void_audit_session: (opened) => opened.getSessionDetail(cited),
+        // The path projection reads a key's newest time again when the Session that held it leaves.
+        idx_session_paths_narrow: (opened) => {
+          const path = `src/narrow-${Math.random()}.ts`;
+          const save = (day: number) => {
+            const saved = opened.finalizeSession({
+              projectRoot,
+              idempotencyKey: `named-indexes-path-${Math.random()}`,
+              title: "Path Session",
+              summary: "A Session that changed a file.",
+              completedAt: `2026-01-0${day}T00:00:00.000Z`,
+              changedFiles: [path],
+            });
+            if (saved.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+            return saved.session.id;
+          };
+          save(5);
+          const newest = save(6);
+          const catchUp = () => {
+            while (!isProjectionCurrent(opened.databaseHandle, SESSION_PATHS)) {
+              for (const work of ["changes", "walk"] as const) {
+                runProjectionSlice(opened.databaseHandle, SESSION_PATHS, work, { maxEntities: 500 });
+              }
+            }
+          };
+          catchUp();
+          opened.setSessionVoid({ sessionId: newest, voided: true, reason: "x" });
+          catchUp();
+        },
       };
       const names = Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[];
       const current = Object.fromEntries(names.map((name) => [name, namedIndexForm(name)]));

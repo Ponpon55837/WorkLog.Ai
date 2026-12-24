@@ -100,7 +100,7 @@ describe("pnpm doctor read-only checks", () => {
           ...projections,
         })
       ).filter((finding) => finding.title.startsWith("投影"));
-    expect(await titles()).toEqual([]);
+    expect(await titles({ projections: [] })).toEqual([]);
     seed(db, F);
     run(db, "INSERT INTO projection_skips VALUES ('f', 'toy_item', 'a', 'oversized', NULL)");
     expect(await titles({ projections: [F] })).toMatchObject([{ title: "投影 f", severity: "warning" }]);
@@ -110,7 +110,7 @@ describe("pnpm doctor read-only checks", () => {
     expect(walking).toContain("全量建立中");
     expect(walking).not.toContain("SECRETid");
     // A stored row no build here runs is named even when this build runs no projection.
-    expect((await titles())[0]!.detail).toContain("本版沒有這個投影");
+    expect((await titles({ projections: [] }))[0]!.detail).toContain("本版沒有這個投影");
     db.close();
   });
 
