@@ -12,6 +12,7 @@ import { isWriteCase, selectCases, settled, windowed } from "./cases.mjs";
 import { endedOpen, measureWindow, recordCalls } from "./endpoint.mjs";
 import { repositoryRoot } from "./prepare-base.mjs";
 import { ftsSegments, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
+import { projectionSettler } from "../lib/settle-projections.mjs";
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -282,6 +283,7 @@ async function endpointMeasure() {
   const { withProcessReadProbe } = await buildModule(repositoryRoot, join("query", "read-probe.js"));
   const store = new WorkIntelligenceStore(databasePath);
   const db = store.databaseHandle ?? store.db;
+  if (entry.needsProjections) (await projectionSettler(buildRoot))(store);
   const output = { role, case: entry.name, totals: totalsOf(db) };
   try {
     const input = entry.select(db);
@@ -527,6 +529,7 @@ async function main() {
     );
     store = new WorkIntelligenceStore(databasePath);
     db = store.databaseHandle ?? store.db;
+    if (selectCases(caseNames).some((entry) => entry.needsProjections)) (await projectionSettler(buildRoot))(store);
   }
   if (timeMode) {
     if (role === "truth") throw new Error("--time runs the base and branch roles only.");

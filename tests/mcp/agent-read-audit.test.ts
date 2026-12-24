@@ -6,6 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -16,6 +17,7 @@ afterEach(async () => {
 async function connect() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-read-audit-"));
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   const project = store.addProject("Read audit fixture", root);
   store.updateProject(project.id, { status: "tracked" });
   const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);

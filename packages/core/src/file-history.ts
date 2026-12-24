@@ -3,8 +3,13 @@ import type { Completeness, Page } from "./query-contract.js";
 
 export interface FileHistoryQuery {
   projectRoot: string;
-  /** 1–3 repository-relative paths, matched like recorded changed files (separators and letter case ignored). */
+  /** 1–3 repository-relative paths, matched like recorded changed files (separators ignored). */
   paths: string[];
+  /**
+   * `key` (the default) ignores letter case and Unicode composition, and falls back to the path without a `:line` or
+   * `#L` suffix or a leading project name when the path as written has no record; `exact` compares the spelling only.
+   */
+  match?: "key" | "exact";
   /** How many of the newest Sessions to return per path (default 5, at most 10). */
   limit?: number;
   /** `recent.completeness.nextCursor` of one path, with that one path: returns that path's next page alone. */
@@ -36,6 +41,8 @@ export interface FileHistoryTotals {
 
 export interface FileHistoryEntry {
   path: string;
+  /** The path the answer is about, when it is not `path` as written. */
+  resolved?: string;
   totals: FileHistoryTotals;
   /** The newest Sessions, newest first; `completeness.nextCursor` reads the older ones (keyset on completion, `walk_seq`). */
   recent: Page<FileHistorySessionDigest>;
@@ -53,7 +60,7 @@ export interface FileHistoryResult {
   files: FileHistoryEntry[];
   knowledge: Array<{ type: "knowledge"; id: string; title: string }>;
   knowledgeOmitted?: number;
-  /** Partial when the appliesTo scan left records unread. */
+  /** Partial when the appliesTo scan left records unread; pending when the path tables may not hold every change. */
   completeness: Completeness;
   budgetTrimmed?: true;
   readWith: "work_get_session";
@@ -64,6 +71,7 @@ export interface FileHistoryResult {
 export interface FileHistoryPageResult extends Page<FileHistorySessionDigest> {
   outcome: "file_history_page";
   path: string;
+  resolved?: string;
   budgetTrimmed?: true;
 }
 

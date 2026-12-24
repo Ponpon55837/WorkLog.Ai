@@ -13,6 +13,7 @@ import {
   type NamedReadIndex,
 } from "../../packages/storage/src/database-schema.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { capture, expectBoundedPlan, planFacts } from "../helpers/query-plan.js";
 import { copyRows, fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
@@ -365,7 +366,16 @@ describe("Sessions list query plans", () => {
           opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_knowledge_project_superseding: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_search_paths_doc: (opened) => opened.getHotspots({}),
-        idx_search_paths_basename: (opened) => opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] }),
+        idx_search_paths_basename: (opened) => opened.getContext(projectRoot, { paths: ["src/a.ts"] }),
+        // File history reads the path tables, by key or by spelling.
+        idx_session_paths_key: (opened) => {
+          buildProjections(opened);
+          return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] });
+        },
+        idx_session_paths_exact: (opened) => {
+          buildProjections(opened);
+          return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"], match: "exact" });
+        },
         // A write marks a document for the search index; the next search first removes its old rows.
         idx_search_chunks_doc: (opened) => {
           opened.recordKnowledge({
