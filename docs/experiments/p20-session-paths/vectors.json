@@ -1,0 +1,219 @@
+[
+  {
+    "input": "src\\app\\Main.ts",
+    "exact": "src/app/Main.ts",
+    "key": "src/app/main.ts",
+    "directory": "src/app",
+    "why": "backslashes are separators; the key folds case"
+  },
+  {
+    "input": "./src/a.ts",
+    "exact": "src/a.ts",
+    "key": "src/a.ts",
+    "directory": "src",
+    "why": "a leading ./ is removed"
+  },
+  {
+    "input": "././src/a.ts",
+    "exact": "src/a.ts",
+    "key": "src/a.ts",
+    "directory": "src",
+    "why": "every leading ./ is removed, so the function is idempotent"
+  },
+  {
+    "input": ".\\src\\a.ts",
+    "exact": "src/a.ts",
+    "key": "src/a.ts",
+    "directory": "src",
+    "why": "separators are unified before ./ is removed"
+  },
+  {
+    "input": "src//lib///a.ts",
+    "exact": "src/lib/a.ts",
+    "key": "src/lib/a.ts",
+    "directory": "src/lib",
+    "why": "runs of separators are one"
+  },
+  {
+    "input": "\\\\server\\share\\a.ts",
+    "exact": "//server/share/a.ts",
+    "key": "//server/share/a.ts",
+    "directory": "//server/share",
+    "why": "a leading // (UNC) is not the same place as /"
+  },
+  {
+    "input": "src/lib/",
+    "exact": "src/lib",
+    "key": "src/lib",
+    "directory": "src",
+    "why": "a trailing slash is removed"
+  },
+  {
+    "input": "/",
+    "exact": "/",
+    "key": "/",
+    "directory": "/",
+    "why": "the root itself is not emptied"
+  },
+  {
+    "input": "src/../a.ts",
+    "exact": "src/../a.ts",
+    "key": "src/../a.ts",
+    "directory": "src/..",
+    "why": ".. is not resolved"
+  },
+  {
+    "input": "src/./a.ts",
+    "exact": "src/./a.ts",
+    "key": "src/./a.ts",
+    "directory": "src/.",
+    "why": "only a leading ./ is removed"
+  },
+  {
+    "input": "README.md",
+    "exact": "README.md",
+    "key": "readme.md",
+    "directory": ".",
+    "why": "case is folded in the key only"
+  },
+  {
+    "input": "docs/caf\u00e9.md",
+    "exact": "docs/caf\u00e9.md",
+    "key": "docs/caf\u00e9.md",
+    "directory": "docs",
+    "why": "NFC spelling"
+  },
+  {
+    "input": "docs/cafe\u0301.md",
+    "exact": "docs/cafe\u0301.md",
+    "key": "docs/caf\u00e9.md",
+    "directory": "docs",
+    "why": "NFD spelling: same key, its own exact path"
+  },
+  {
+    "input": "src/\u0130.ts",
+    "exact": "src/\u0130.ts",
+    "key": "src/i\u0307.ts",
+    "directory": "src",
+    "why": "U+0130 has a key, two code points, not equal to i"
+  },
+  {
+    "input": "src/i.ts",
+    "exact": "src/i.ts",
+    "key": "src/i.ts",
+    "directory": "src",
+    "why": "the plain i that U+0130 must not equal"
+  },
+  {
+    "input": "logs/run:12",
+    "exact": "logs/run:12",
+    "key": "logs/run:12",
+    "directory": "logs",
+    "why": "a stored name ending in :12 is a name"
+  },
+  {
+    "input": "src/a.ts#L3",
+    "exact": "src/a.ts#L3",
+    "key": "src/a.ts#l3",
+    "directory": "src",
+    "why": "a stored name holding #L is a name"
+  },
+  {
+    "input": "SRC/PROGRA~1.TXT",
+    "exact": "SRC/PROGRA~1.TXT",
+    "key": "src/progra~1.txt",
+    "directory": "src",
+    "why": "an 8.3-looking name is left alone"
+  },
+  {
+    "input": "\u6587\u4ef6/\u8aaa\u660e.md",
+    "exact": "\u6587\u4ef6/\u8aaa\u660e.md",
+    "key": "\u6587\u4ef6/\u8aaa\u660e.md",
+    "directory": "\u6587\u4ef6",
+    "why": "non-ASCII is kept"
+  },
+  {
+    "input": "a/\ud800.ts",
+    "exact": "a/\ufffd.ts",
+    "key": "a/\ufffd.ts",
+    "directory": "a",
+    "why": "a lone surrogate becomes U+FFFD before anything else"
+  },
+  {
+    "input": "",
+    "exact": "",
+    "key": "",
+    "directory": ".",
+    "why": "the empty string is no path (no row)"
+  },
+  {
+    "input": "./",
+    "exact": "",
+    "key": "",
+    "directory": ".",
+    "why": "nothing left after cleaning: no row"
+  },
+  {
+    "input": " a .ts ",
+    "exact": " a .ts ",
+    "key": " a .ts ",
+    "directory": ".",
+    "why": "spaces belong to the name; trimming is the writer's step"
+  },
+  {
+    "input": "/work/Proj/src/a.ts",
+    "root": "/work/proj",
+    "exact": "src/a.ts",
+    "key": "src/a.ts",
+    "directory": "src",
+    "why": "the root prefix is matched by key"
+  },
+  {
+    "input": "C:\\Work\\Proj\\Src\\A.ts",
+    "root": "c:/work/proj/",
+    "exact": "Src/A.ts",
+    "key": "src/a.ts",
+    "directory": "src",
+    "why": "a Windows root with another case and a trailing slash"
+  },
+  {
+    "input": "/work/project/a.ts",
+    "root": "/work/proj",
+    "exact": "/work/project/a.ts",
+    "key": "/work/project/a.ts",
+    "directory": "/work/project",
+    "why": "a prefix is whole segments"
+  },
+  {
+    "input": "/work/proj",
+    "root": "/work/proj",
+    "exact": "",
+    "key": "",
+    "directory": ".",
+    "why": "the root is not a file of itself"
+  },
+  {
+    "input": "/x/\u0130/src/a.ts",
+    "root": "/x/i\u0307",
+    "exact": "src/a.ts",
+    "key": "src/a.ts",
+    "directory": "src",
+    "why": "root removal by segments: lowering changes the length, no offset is used"
+  },
+  {
+    "input": "proj/src/a.ts",
+    "root": "/work/proj",
+    "exact": "proj/src/a.ts",
+    "key": "proj/src/a.ts",
+    "directory": "proj/src",
+    "why": "the project's name is not a prefix: proj/ may be a real folder"
+  },
+  {
+    "input": "/a",
+    "root": "/",
+    "exact": "a",
+    "key": "a",
+    "directory": ".",
+    "why": "root /"
+  }
+]
