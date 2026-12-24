@@ -1,0 +1,23 @@
+[
+  {
+    "name": "larger-cache",
+    "steps": -13,
+    "ofSteps": 843147195,
+    "pagesWritten": [
+      1706105,
+      821029
+    ],
+    "pagesRead": [
+      7372662,
+      6001479
+    ],
+    "productMs": [
+      82352
+    ],
+    "patchedMs": [
+      80288
+    ],
+    "rows": 7416905,
+    "same": true
+  }
+]
