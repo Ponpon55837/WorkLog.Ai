@@ -13,6 +13,8 @@ k=$(gate_key "$c") || { echo "plan: no such commit $c" >&2; exit 2; }
 if ledger_pass "$k" '^(full|impact)$' >/dev/null; then printf 'mode\treuse\n'; exit 0; fi
 common() { printf 'build\tpnpm build\ntypecheck\tpnpm typecheck\nlint\tpnpm lint\nformat\tpnpm format:check\nunused\tpnpm check:unused-exports\nbaseline\tnode scripts/check-work-baseline.mjs\n'; }
 readers=$(fs_reader_tests "$c" | tr '\n' ' ')
+# The multi-process stress test is in no vitest config the steps below read; its 6 s form takes about 15 s.
+stress() { grep -qE '^(tests/stress/|packages/storage/src/(projector/|backup|change-map|schema-migrations|database-[a-z-]+\.ts|[a-z-]*deletion))' && printf 'stress\tWI_SQLITE_STRESS_SECONDS=6 TMPDIR=/tmp pnpm run test:sqlite-stress\n'; }
 vitest_steps() { # $1 = files whose importers must run (vitest related); fs-reader tests run by name.
   local cfg n t d pat
   for cfg in $(test_configs "$c"); do
@@ -38,11 +40,11 @@ printf 'mode\t%s\n' "$mode"; common
 if [ $mode = full ]; then
   printf 'work\tpnpm run test:work\ncold\tpnpm run test:work:cold\n'
   changed=$(git diff --name-only "$(parent_or_empty "$c")" "$c" | tr '\n' ' ')
-  vitest_steps "$changed"
+  vitest_steps "$changed"; tr ' ' '\n' <<<"$changed" | stress
   git diff --name-only "$(parent_or_empty "$c")" "$c" | grep -qE 'migration|database-schema' && printf 'scale\tpnpm run test:performance:scale -- --tier=S,M\n'
 else
   echo "$delta" | grep -qE '^(packages/storage/src|apps/mcp/src|apps/server/src)/' && printf 'work\tpnpm run test:work\ncold\tpnpm run test:work:cold\n'
-  vitest_steps "$(echo $delta)"
+  vitest_steps "$(echo $delta)"; echo "$delta" | stress
   echo "$delta" | grep -qE 'migration|database-schema' && printf 'scale\tpnpm run test:performance:scale -- --tier=S,M\n'
 fi
 exit 0
