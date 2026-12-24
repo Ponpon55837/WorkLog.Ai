@@ -8,6 +8,7 @@ import type {
   FileHistoryResult,
   FileHistorySessionDigest,
   FileHistoryTotals,
+  FileRenameHint,
   PolicyDecision,
   ReportVerificationStatus,
   ScanCompleteness,
@@ -39,7 +40,7 @@ import { skippedByRoot } from "./policy-helper.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
-import { pathCandidates, type PathCandidate, type PathMatch } from "./file-history-paths.js";
+import { pathCandidates, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
@@ -96,6 +97,10 @@ interface SessionTextRow {
   completed_at: string;
   title: string;
   work_summary_json: string | null;
+  /** The rename list is above `HINT_BYTES` and was not loaded. */
+  changes_over: number;
+  /** NULL when the list is above the bound or holds nothing ("[]"). */
+  changes: string | null;
 }
 
 interface KnowledgeAppliesToRow {
@@ -112,6 +117,8 @@ interface TextLevel {
   decisions: number;
   item: number;
   items: number;
+  /** The longest rename hint, as JSON, given whole; a longer one is told as omitted. */
+  hint: number;
 }
 
 interface PathHistory {
@@ -120,6 +127,9 @@ interface PathHistory {
   /** The keyset filter of this path's Sessions: the cursor binds to the project, the mode and the matched path. */
   filter: KeysetFilter;
   totals: FileHistoryTotals;
+  /** The spellings shown, the most used first, and whether there are more. */
+  spellings: NonNullable<FileHistoryEntry["spellings"]>;
+  moreSpellings: boolean;
   /** The rows read, whether or not the facts still hold them: the cursor follows the last one kept. */
   recent: PathRow[];
   attention: PathRow[];
@@ -136,9 +146,9 @@ const PENDING_TEXT_READ_CHARS = 200;
 const FIRST_PATH_BUDGET = 4_000;
 const EXTRA_PATH_BUDGET = 3_000;
 const TEXT_LEVELS: readonly TextLevel[] = [
-  { title: 100, decision: 120, decisions: 2, item: 80, items: 2 },
-  { title: 80, decision: 72, decisions: 1, item: 56, items: 1 },
-  { title: 56, decision: 0, decisions: 0, item: 0, items: 0 },
+  { title: 100, decision: 120, decisions: 2, item: 80, items: 2, hint: Infinity },
+  { title: 80, decision: 72, decisions: 1, item: 56, items: 1, hint: Infinity },
+  { title: 56, decision: 0, decisions: 0, item: 0, items: 0, hint: 160 },
 ];
 /** The most pending items any text level shows: a listed Session never needs more item rows than this. */
 const PENDING_ITEMS_SHOWN = Math.max(...TEXT_LEVELS.map((level) => level.items));
@@ -151,6 +161,9 @@ const PATH_ROW_ORDER_SQL = "ORDER BY completed_at DESC, session_walk_seq DESC";
 const PATH_ROW_COLUMNS = "session_id, completed_at, session_walk_seq, verification_status";
 /** A Session that lists more names than this counts as a broad change. */
 const BROAD_FILE_COUNT = 20;
+/** A longer stored rename list is not read for a hint. */
+const HINT_BYTES = 262_144;
+const SPELLINGS_SHOWN = 5;
 
 /** A path's Sessions, newest completion first: display order, completion time then `walk_seq` (see `KeysetClass`). */
 const FILE_HISTORY_SESSIONS: KeysetSpec<PathRow> = {
@@ -297,7 +310,12 @@ export class FileHistoryService {
       else if (largest.recent.length > 1) {
         largest.recent.pop();
         largest.olderThanWindow += 1;
-      } else return false;
+      } else {
+        const spelled = histories.find((history) => history.spellings.length > 0);
+        if (!spelled) return false;
+        spelled.spellings.pop();
+        spelled.moreSpellings = true;
+      }
       return true;
     });
   }
@@ -337,7 +355,7 @@ export class FileHistoryService {
       const pending = this.pendingItems(projectId, [...texts.keys()]);
       const render = (level: TextLevel): FileHistoryPageResult => ({
         ...answered,
-        items: this.digests(rows, level, texts, pending),
+        items: this.digests(rows, level, texts, pending, filter),
         completeness: pageCompleteness(state.completeness, rows, more, from, filter, scope),
       });
       return fitToBudget(budgetFor(1), render, () => {
@@ -431,6 +449,7 @@ export class FileHistoryService {
       recent.filter((row) => ATTENTION_STATUSES.has(row.verification_status)).length;
     const last = recent[recent.length - 1];
     // Only when the counts say there is one below the listed rows does the walk down the index for it run.
+    const spellings = chosen && mode === "key" ? this.spellingsOf(scope) : [];
     const attention =
       attentionCandidates > 0 && last
         ? this.pathRows(
@@ -445,6 +464,8 @@ export class FileHistoryService {
       resolved: chosen?.shown,
       filter: { projectId, mode, path: match },
       totals,
+      spellings: spellings.slice(0, SPELLINGS_SHOWN),
+      moreSpellings: spellings.length > SPELLINGS_SHOWN,
       recent,
       attention,
       olderThanWindow: totals.sessions - recent.length,
@@ -491,6 +512,21 @@ export class FileHistoryService {
     };
   }
 
+  /**
+   * The spellings of one key, over every row of it (a Session's second spelling is no member row): one index range,
+   * O(n_path log n_path). One spelling is nothing to tell, and the sixth only says there are more.
+   */
+  private spellingsOf(path: PathScope): NonNullable<FileHistoryEntry["spellings"]> {
+    const rows = this.db
+      .prepare(
+        `SELECT path_exact AS path, COUNT(*) AS sessions FROM ${throughIndex(path.index, "sp")}
+         WHERE key_hash = ? AND project_id = ? AND path_key = ?
+         GROUP BY path_exact ORDER BY COUNT(*) DESC, path_exact LIMIT ${SPELLINGS_SHOWN + 1}`,
+      )
+      .all(...path.parameters) as unknown as NonNullable<FileHistoryEntry["spellings"]>;
+    return rows.length > 1 ? rows : [];
+  }
+
   private entry(
     history: PathHistory,
     level: TextLevel,
@@ -503,8 +539,10 @@ export class FileHistoryService {
       path: history.path,
       ...resolvedField(history.path, history.resolved),
       totals: history.totals,
+      ...(history.spellings.length > 0 ? { spellings: history.spellings } : {}),
+      ...(history.moreSpellings ? { moreSpellings: true as const } : {}),
       recent: {
-        items: this.digests(history.recent, level, texts, pending),
+        items: this.digests(history.recent, level, texts, pending, history.filter),
         completeness: pageCompleteness(
           state,
           history.recent,
@@ -514,7 +552,7 @@ export class FileHistoryService {
           scope,
         ),
       },
-      attention: this.digests(history.attention, level, texts, pending),
+      attention: this.digests(history.attention, level, texts, pending, history.filter),
       omitted: {
         older: history.olderThanWindow,
         attention: history.attentionCandidates - history.attention.length,
@@ -528,10 +566,11 @@ export class FileHistoryService {
     level: TextLevel,
     texts: Map<string, SessionTextRow>,
     pending: Map<string, PendingItems>,
+    filter: KeysetFilter,
   ): FileHistorySessionDigest[] {
     return rows.flatMap((row) => {
       const text = texts.get(row.session_id);
-      return text ? [this.digest(row, text, level, pending)] : [];
+      return text ? [this.digest(row, text, level, pending, filter)] : [];
     });
   }
 
@@ -540,6 +579,7 @@ export class FileHistoryService {
     text: SessionTextRow,
     level: TextLevel,
     pending: Map<string, PendingItems>,
+    filter: KeysetFilter,
   ): FileHistorySessionDigest {
     const title = text.title;
     const decisions = (parseWorkSummarySections(text.work_summary_json)?.decisions ?? [])
@@ -552,6 +592,7 @@ export class FileHistoryService {
       title.length > level.title ||
       shownDecisions.some((value) => value.length > level.decision) ||
       shownItems.some((item) => item.text.length > level.item);
+    const renamedFrom = this.hintOf(text, level, filter);
     return {
       id: text.id,
       completedAt: text.completed_at,
@@ -567,8 +608,16 @@ export class FileHistoryService {
         ? { pendingItems: shownItems.map((item) => ({ id: item.id, text: truncateText(item.text, level.item) })) }
         : {}),
       ...(count > shownItems.length ? { pendingItemsOmitted: count - shownItems.length } : {}),
+      ...(renamedFrom ? { renamedFrom } : {}),
       ...(truncated ? { truncated: true as const } : {}),
     };
+  }
+
+  private hintOf(text: SessionTextRow, level: TextLevel, filter: KeysetFilter): FileRenameHint | undefined {
+    if (text.changes_over) return { omitted: true };
+    if (text.changes === null) return undefined;
+    const hint = renameHint(text.changes, filter.mode as PathMatch, filter.path as string);
+    return hint && JSON.stringify(hint).length > level.hint ? { omitted: true } : hint;
   }
 
   /**
@@ -613,7 +662,10 @@ export class FileHistoryService {
     if (rows.length === 0) return new Map();
     const texts = this.db
       .prepare(
-        `SELECT s.id, s.completed_at, s.title, s.work_summary_json
+        `SELECT s.id, s.completed_at, s.title, s.work_summary_json,
+           octet_length(s.changed_file_changes_json) > ${HINT_BYTES} AS changes_over,
+           CASE WHEN octet_length(s.changed_file_changes_json) BETWEEN 3 AND ${HINT_BYTES}
+             THEN s.changed_file_changes_json END AS changes
          FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
          WHERE s.project_id = ? AND s.voided_at IS NULL`,
       )

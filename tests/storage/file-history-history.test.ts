@@ -110,6 +110,12 @@ function history(seed: number, steps: number, bits: 3 | 48) {
       broadChanges: truth.broadChanges,
     });
     expect(file.recent.items.map((each) => each.id)).toEqual(listed.map((each) => each.id));
+    expect(file.spellings ?? []).toEqual(truth.spellings);
+    if (truth.spellings.length > 0) count("spellings");
+    if ([...file.recent.items, ...file.attention].some((item) => item.renamedFrom)) count("hints");
+    for (const item of [...file.recent.items, ...file.attention]) {
+      expect(item.renamedFrom, "rename hint").toEqual(truth.hints.get(item.id));
+    }
     expect(file.attention.map((each) => each.id)).toEqual(late.slice(0, 3).map((each) => each.id));
     expect(file.omitted).toEqual({
       older: truth.members.length - listed.length,
@@ -183,7 +189,7 @@ describe("file history over random histories", () => {
     (bits) => {
       const seen = history(SEED, STEPS / 2, bits);
       console.log(`file history reads by state: ${JSON.stringify(seen)}`);
-      for (const state of ["complete", "behind", "rebuilding", "newer", "skipped"])
+      for (const state of ["complete", "behind", "rebuilding", "newer", "skipped", "spellings", "hints"])
         expect(seen[state] ?? 0, state).toBeGreaterThan(0);
     },
   );

@@ -16,6 +16,12 @@ export interface FileHistoryQuery {
   cursor?: string;
 }
 
+/**
+ * What a listed Session renamed into the path asked about, from its own rename list: the paths it came from, with
+ * `uncertain` when more than one source is possible; `omitted` when the list is too long to read or to give.
+ */
+export type FileRenameHint = { previousPaths: string[]; uncertain: boolean } | { omitted: true };
+
 export interface FileHistorySessionDigest {
   id: string;
   completedAt: string;
@@ -25,6 +31,7 @@ export interface FileHistorySessionDigest {
   decisionsOmitted?: number;
   pendingItems?: Array<{ id: string; text: string }>;
   pendingItemsOmitted?: number;
+  renamedFrom?: FileRenameHint;
   truncated?: true;
 }
 
@@ -44,6 +51,10 @@ export interface FileHistoryEntry {
   /** The path the answer is about, when it is not `path` as written. */
   resolved?: string;
   totals: FileHistoryTotals;
+  /** `key` mode only, when the path's records spell it more than one way: the most used first, at most 5. */
+  spellings?: Array<{ path: string; sessions: number }>;
+  /** There are spellings the list does not show. */
+  moreSpellings?: true;
   /** The newest Sessions, newest first; `completeness.nextCursor` reads the older ones (keyset on completion, `walk_seq`). */
   recent: Page<FileHistorySessionDigest>;
   attention: FileHistorySessionDigest[];

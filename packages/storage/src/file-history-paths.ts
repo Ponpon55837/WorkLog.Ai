@@ -1,7 +1,9 @@
 /*
  * What an input path of a file history read may mean (#659): the spellings tried, in order, against the path tables.
  */
-import { pathExact, pathKey } from "@work-intelligence/core";
+import { pathExact, pathKey, type FileRenameHint } from "@work-intelligence/core";
+import { renameEnds } from "./projector/session-paths.js";
+import { compareSqlText } from "./sql-text-order.js";
 import type { PathContext } from "./search-text.js";
 
 export type PathMatch = "key" | "exact";
@@ -54,4 +56,32 @@ export function pathCandidates(raw: string, mode: PathMatch, contexts: readonly 
     if (!candidates.has(match)) candidates.set(match, { shown, match });
   }
   return [...candidates.values()];
+}
+
+/**
+ * The paths the list's renames brought into `match`, as `derive` reads the list (`renameEnds`). A rename within one
+ * match is none. Uncertain with more than one source, or when a rename into the path shares a file with another of the
+ * list (a -> b with x -> a), as the list records no order. O(r log r).
+ */
+export function renameHint(changesJson: string, mode: PathMatch, match: string): FileRenameHint | undefined {
+  let list: unknown;
+  try {
+    list = JSON.parse(changesJson);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(list)) return undefined;
+  const same = mode === "exact" ? (path: string) => path : pathKey;
+  const renames = list.flatMap((item) => {
+    const ends = renameEnds(item);
+    if (!ends?.renamed || same(ends.from!) === same(ends.to)) return [];
+    return [{ from: ends.from!, fromMatch: same(ends.from!), toMatch: same(ends.to) }];
+  });
+  const into = renames.filter((rename) => rename.toMatch === match);
+  if (into.length === 0) return undefined;
+  const previousPaths = [...new Set(into.map((rename) => rename.from))].sort(compareSqlText);
+  const sources = new Set(into.map((rename) => rename.fromMatch));
+  const chained =
+    renames.some((rename) => sources.has(rename.toMatch)) || renames.some((rename) => rename.fromMatch === match);
+  return { previousPaths, uncertain: previousPaths.length > 1 || chained };
 }
