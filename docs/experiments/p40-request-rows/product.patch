@@ -739,10 +739,18 @@ index d30d48f..9f26280 100644
      },
    ]),
 diff --git a/packages/storage/src/project-data-transfer.ts b/packages/storage/src/project-data-transfer.ts
-index 50a2030..2fd94a7 100644
+index 50a2030..9ef61ea 100644
 --- a/packages/storage/src/project-data-transfer.ts
 +++ b/packages/storage/src/project-data-transfer.ts
-@@ -23,6 +23,7 @@ import {
+@@ -4,6 +4,7 @@ import {
+   isSafeRepositoryUrl,
+   KNOWLEDGE_CONVENTION_LIMIT,
+   PROJECT_DATA_TABLES,
++  RETIRED_TIME_COLUMNS,
+   serializeReportCalendar,
+   type ProjectDataCounts,
+   type ProjectDataExport,
+@@ -23,6 +24,7 @@ import {
    type RedactionSummary,
  } from "@work-intelligence/core";
  import {
@@ -750,7 +758,7 @@ index 50a2030..2fd94a7 100644
    projectDataImportInputSchema,
    projectDataImportOptionsSchema,
    projectDataColumnValue,
-@@ -143,6 +144,7 @@ export const TABLE_ORDER: readonly ProjectDataTable[] = [
+@@ -143,6 +145,7 @@ export const TABLE_ORDER: readonly ProjectDataTable[] = [
    "agent_review_request_items",
    "knowledge_pages",
    "knowledge_page_versions",
@@ -758,7 +766,7 @@ index 50a2030..2fd94a7 100644
    "session_diagrams",
  ];
  
-@@ -245,6 +247,7 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
+@@ -245,6 +248,7 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
    outstanding_cleanup_submissions: ["created_at"],
    // The last two are read by `normalizePagePositions`.
    knowledge_pages: ["update_requested_at", "sourced_through", "covered_through_completed_at"],
@@ -766,7 +774,7 @@ index 50a2030..2fd94a7 100644
    sessions: ["completed_at"],
    knowledge_page_versions: ["created_at"],
    // `reviewed_by` and the two verdict times say whether two copies hold one verdict, and so keep its citation.
-@@ -380,7 +383,8 @@ export function plannerColumns(table: ProjectDataTable): ReadonlySet<string> {
+@@ -380,7 +384,8 @@ export function plannerColumns(table: ProjectDataTable): ReadonlySet<string> {
        ...(LOCAL_DERIVED_FIELDS[table] ?? []),
      ];
      columns = new Set(
@@ -776,7 +784,7 @@ index 50a2030..2fd94a7 100644
          (column) =>
            column === "id" || column.endsWith("_id") || PLANNER_VALUE_COLUMNS.has(column) || listed.includes(column),
        ),
-@@ -581,6 +585,7 @@ function getRows(db: DatabaseSync, table: ProjectDataTable): Set<string> {
+@@ -581,6 +586,7 @@ function getRows(db: DatabaseSync, table: ProjectDataTable): Set<string> {
  function knowledgePageIdOf(table: ProjectDataTable, row: ProjectDataRow): string | undefined {
    if (table === "knowledge_pages") return String(row.id);
    if (table === "attention_preferences" && row.kind === "knowledge_page") return String(row.source_id);
@@ -784,7 +792,7 @@ index 50a2030..2fd94a7 100644
    return undefined;
  }
  
-@@ -846,6 +851,7 @@ function bundleForScope(
+@@ -846,6 +852,7 @@ function bundleForScope(
      session_decisions: byProject("session_decisions"),
      knowledge_pages: byProject("knowledge_pages"),
      knowledge_page_versions: byProject("knowledge_page_versions"),
@@ -792,7 +800,7 @@ index 50a2030..2fd94a7 100644
      knowledge_audit: byProject("knowledge_audit"),
      knowledge_feedback: byProject("knowledge_feedback"),
      session_diagrams: byProject("session_diagrams"),
-@@ -1195,6 +1201,7 @@ const PARENT_REFERENCES: ReadonlyArray<{
+@@ -1195,6 +1202,7 @@ const PARENT_REFERENCES: ReadonlyArray<{
    { table: "knowledge_feedback", column: "knowledge_id", parent: "knowledge" },
    { table: "knowledge_candidates", column: "knowledge_id", parent: "knowledge" },
    { table: "knowledge_page_versions", column: "page_id", parent: "knowledge_pages" },
@@ -800,7 +808,7 @@ index 50a2030..2fd94a7 100644
    { table: "knowledge_candidates", column: "request_id", parent: "knowledge_candidate_requests" },
    { table: "session_decisions", column: "review_request_id", parent: "agent_review_requests" },
    { table: "knowledge_candidates", column: "review_request_id", parent: "agent_review_requests" },
-@@ -1675,6 +1682,13 @@ function dependencyIssue(
+@@ -1675,6 +1683,13 @@ function dependencyIssue(
      }
    }
  
@@ -814,7 +822,7 @@ index 50a2030..2fd94a7 100644
    if (table === "knowledge_pages") {
      const checkedThroughSessionId =
        typeof row.checked_through_session_id === "string" ? row.checked_through_session_id : undefined;
-@@ -1908,27 +1922,40 @@ function laterTimestamp(local: ProjectDataValue | undefined, imported: ProjectDa
+@@ -1908,27 +1923,40 @@ function laterTimestamp(local: ProjectDataValue | undefined, imported: ProjectDa
    return typeof imported === "string" && (typeof local !== "string" || versionTime(imported) > versionTime(local));
  }
  
@@ -871,7 +879,7 @@ index 50a2030..2fd94a7 100644
   */
  function planKnowledgePage(
    db: DatabaseSync,
-@@ -1947,11 +1974,10 @@ function planKnowledgePage(
+@@ -1947,11 +1975,10 @@ function planKnowledgePage(
    const identical = equalRows("knowledge_pages", current, row);
    const sameBody = equalRows("knowledge_pages", current, row, PAGE_NON_BODY_COLUMNS);
    let importedBody = false;
@@ -884,7 +892,7 @@ index 50a2030..2fd94a7 100644
        if (!newest) {
          addPlan("knowledge_pages", row, "conflict", PAGE_UNPROVABLE_ORDER_REASON, "content");
          return true;
-@@ -2005,8 +2031,6 @@ function planKnowledgePage(
+@@ -2005,8 +2032,6 @@ function planKnowledgePage(
            : local;
      } else if (column === "title" || column === "question" || column === "updated_at") {
        merged[column] = importedRowIsNewer ? (imported[column] ?? null) : local;
@@ -893,7 +901,22 @@ index 50a2030..2fd94a7 100644
      } else if (column === "checked_through_session_id") {
        // The label names a Session somebody listed: the file's, when it names the position. A position moved to a Session
        // that was only confirmed unrelated has none.
-@@ -2449,6 +2473,9 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+@@ -2128,7 +2153,13 @@ function* spelledAsBundled(plan: TransferPlan): Generator<SpelledValue> {
+       const written = hydrateRow(row);
+       for (const time of times) {
+         const value = spelledBack(time, written[time.column]);
+-        if (value !== undefined) yield { table, id: String(row.id), column: time.column, value };
++        if (value === undefined) continue;
++        // The one retired time: the cell is stored as the row it became.
++        const retired = RETIRED_TIME_COLUMNS[table]?.[time.column] !== undefined;
++        const [request] = retired ? legacyUpdateRequestRow(written) : [];
++        yield request
++          ? { table: "knowledge_page_update_requests", id: String(request.id), column: "requested_at", value }
++          : { table, id: String(row.id), column: time.column, value };
+       }
+     }
+   }
+@@ -2449,6 +2480,9 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
    // Before anything read from this database, so the count is the same for every machine that reads the file.
    const openRequestsNotCarried = dropOpenRequests(db, TABLE_ORDER, selectedBundle.tables);
    selectedBundle.tables.knowledge_pages = normalizePagePositions(selectedBundle.tables.knowledge_pages);
@@ -903,7 +926,7 @@ index 50a2030..2fd94a7 100644
    // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
    // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
    const citationsEmptied = new Map(
-@@ -2991,6 +3018,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+@@ -2991,6 +3025,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
          continue;
        }
        if (current && table === "knowledge_feedback" && planFeedbackReversal(current, row, addPlan)) continue;
@@ -924,7 +947,7 @@ index 592e57e..be2d66d 100644
          this.db.prepare("DELETE FROM knowledge_pages WHERE project_id = ?").run(projectId);
  
 diff --git a/packages/storage/src/schema-migrations.ts b/packages/storage/src/schema-migrations.ts
-index a37f19a..7f3b468 100644
+index a37f19a..65e3f24 100644
 --- a/packages/storage/src/schema-migrations.ts
 +++ b/packages/storage/src/schema-migrations.ts
 @@ -1,5 +1,10 @@
@@ -948,7 +971,22 @@ index a37f19a..7f3b468 100644
  const MIGRATION_57_TIME_JSON_FIELDS = TIME_JSON_FIELDS;
  const STORED_TIMES_MIGRATION_VERSION = 57;
  
-@@ -2547,6 +2552,40 @@ const MIGRATIONS: SchemaMigration[] = [
+@@ -631,6 +636,14 @@ function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationCont
+   );
+ }
+ 
++/**
++ * The request rows a page's one cell stands for, before "knowledge-page-update-request-rows" makes them rows: that
++ * migration writes them, and an earlier one that reads pages through the services reads them as this query.
++ */
++export const LEGACY_UPDATE_REQUEST_ROWS_SQL = `SELECT 'page:' || id || ':' || update_requested_at AS id, id AS page_id,
++        project_id, update_requested_at AS requested_at, NULL AS answered_by
++      FROM knowledge_pages WHERE update_requested_at IS NOT NULL`;
++
+ const MIGRATIONS: SchemaMigration[] = [
+   {
+     version: 1,
+@@ -2547,6 +2560,39 @@ const MIGRATIONS: SchemaMigration[] = [
        WHERE knowledge_candidates.id = o.item_id AND decided_at IS NULL;`,
      after: archiveBehindSuperseding,
    },
@@ -975,9 +1013,8 @@ index a37f19a..7f3b468 100644
 +        requested_at TEXT NOT NULL,
 +        answered_by TEXT CHECK (answered_by <> '')
 +      );
-+      INSERT INTO knowledge_page_update_requests (id, page_id, project_id, requested_at)
-+      SELECT 'page:' || id || ':' || update_requested_at, id, project_id, update_requested_at
-+      FROM knowledge_pages WHERE update_requested_at IS NOT NULL;
++      INSERT INTO knowledge_page_update_requests (id, page_id, project_id, requested_at, answered_by)
++      ${LEGACY_UPDATE_REQUEST_ROWS_SQL};
 +      CREATE INDEX idx_knowledge_page_update_requests_page
 +        ON knowledge_page_update_requests(page_id, answered_by, requested_at, id);
 +      ${present.map(({ name }) => `DROP TRIGGER ${name};`).join("\n      ")}
@@ -989,7 +1026,7 @@ index a37f19a..7f3b468 100644
  ];
  
  export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
-@@ -2608,10 +2647,7 @@ export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigration
+@@ -2608,10 +2654,7 @@ export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigration
  /** Whether the instant triggers are exactly the set generated from the stored-time list, by name and text. */
  function storedTimeTriggersCurrent(db: DatabaseSync): boolean {
    generatedStoredTimeTriggers ??= new Map(
@@ -1025,3 +1062,64 @@ index 0ff4b92..1945178 100644
    public updateKnowledgePage(input: UpdateKnowledgePageInput): UpdateKnowledgePageResult {
      return this.knowledgePages.updatePage(input);
    }
+diff --git a/packages/storage/src/stored-time-hashes.ts b/packages/storage/src/stored-time-hashes.ts
+index 612c85d..1349b38 100644
+--- a/packages/storage/src/stored-time-hashes.ts
++++ b/packages/storage/src/stored-time-hashes.ts
+@@ -7,7 +7,7 @@ import { KnowledgeService } from "./knowledge-service.js";
+ import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
+ import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
+ import { ProjectRepository } from "./project-repository.js";
+-import type { StoredTimeHashCarrier } from "./schema-migrations.js";
++import { LEGACY_UPDATE_REQUEST_ROWS_SQL, type StoredTimeHashCarrier } from "./schema-migrations.js";
+ import { quoteIdentifier } from "./stored-times.js";
+ 
+ /*
+@@ -69,6 +69,22 @@ function readers(db: DatabaseSync) {
+   return { attention, reviews };
+ }
+ 
++/**
++ * Migration 57 reads the pages before a later migration makes their requests rows; until then the rows are a view of
++ * the cell, so the hash of a hidden page is the one its old version stored.
++ */
++function withUpdateRequestRows<T>(db: DatabaseSync, read: () => T): T {
++  const name = "knowledge_page_update_requests";
++  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name)) return read();
++  db.exec(`CREATE TEMP VIEW ${name} AS ${LEGACY_UPDATE_REQUEST_ROWS_SQL}`);
++  try {
++    return read();
++  } finally {
++    // The view goes with a transaction the engine rolled back; dropping it then must not replace the reason.
++    db.exec(`DROP VIEW IF EXISTS temp.${name}`);
++  }
++}
++
+ // A visible preference's revision has no effect (`AttentionService` applies a preference only while hidden or snoozed).
+ const ATTENTION_PREFERENCES: HashHolder = {
+   table: "attention_preferences",
+@@ -96,14 +112,16 @@ const ATTENTION_PREFERENCES: HashHolder = {
+     if (preferences.length === 0) return hashes;
+     const { attention } = readers(db);
+     const revisions = new Map<string, Map<string, string>>();
+-    for (const preference of preferences) {
+-      const group = JSON.stringify([preference.kind, preference.project_id]);
+-      if (!revisions.has(group))
+-        revisions.set(group, attention.currentRevisions(preference.kind, preference.project_id));
+-      const current = revisions.get(group)!.get(preference.source_id);
+-      if (current !== undefined) hashes.set(preference.id, { stored: preference.source_revision, current });
+-    }
+-    return hashes;
++    return withUpdateRequestRows(db, () => {
++      for (const preference of preferences) {
++        const group = JSON.stringify([preference.kind, preference.project_id]);
++        if (!revisions.has(group))
++          revisions.set(group, attention.currentRevisions(preference.kind, preference.project_id));
++        const current = revisions.get(group)!.get(preference.source_id);
++        if (current !== undefined) hashes.set(preference.id, { stored: preference.source_revision, current });
++      }
++      return hashes;
++    });
+   },
+   write(db, key, value) {
+     db.prepare("UPDATE attention_preferences SET source_revision = ? WHERE id = ?").run(value, key);

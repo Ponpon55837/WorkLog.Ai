@@ -2,9 +2,12 @@
 // A. Every state the one cell can be in, made by today's product with its own operations, then read two ways by the copy
 // with rows: the database upgraded, and the file today's product exported imported into an empty database.
 // Truth: `asked` and `settled` are written down by the case as it calls, never read from the cell.
+import { copyFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { patchedProduct, TODAY } from "./setup.mjs";
 import { at, Report } from "../exit-open-requests/report.mjs";
-import { exchange, Machine, onDisk, product, resetClock, seedIds, tick } from "./world.mjs";
+import { exchange, folder, Machine, onDisk, product, resetClock, seedIds, tick } from "./world.mjs";
 
 const today = await product(TODAY);
 const next = await product(await patchedProduct());
@@ -175,7 +178,11 @@ at("answered before the upgrade on one machine only");
   upgradedA.save(upgradedA.read().reviewToken);
   exchange(upgradedA, upgradedB);
   const after = [upgradedA.pending().length, upgradedB.pending().length];
-  report.check("  and one more answer ends it on both", after.every((count) => count === 0), after);
+  report.check(
+    "  and one more answer ends it on both",
+    after.every((count) => count === 0),
+    after,
+  );
   table.push({ case: "answered on A before the upgrade, B's copy waits", waits: 0, cell: 1, rows: pending[0] });
   for (const machine of [a, b, upgradedA, upgradedB]) machine.close();
 }
@@ -200,6 +207,99 @@ at("an old file with another spelling of the time");
   }
   report.check("a cell that holds no time is refused, as today", refused.includes("update_requested_at"), refused);
   for (const machine of [a, b, upgraded, imported]) machine.close();
+}
+
+/** A copy of one of the databases released versions made (synthetic, kept for the upgrade tests), changed by `edit`. */
+function released(file, edit = () => {}) {
+  const path = join(folder("db"), "work.db");
+  copyFileSync(join(SAMPLES, file), path);
+  const db = new DatabaseSync(path);
+  edit(db);
+  db.close();
+  return path;
+}
+const SAMPLES = join(TODAY, "tests/fixtures/upgrade");
+
+at("databases of released versions");
+{
+  const files = readdirSync(SAMPLES).filter((name) => name.endsWith(".sqlite"));
+  const unlike = files.filter((file) => {
+    const [old, upgraded] = [new Machine(today, released(file)), new Machine(next, released(file))];
+    const alike = sameTimes(upgraded.stored(), old.pending()) && old.pending().length === 1;
+    for (const machine of [old, upgraded]) machine.close();
+    return !alike;
+  });
+  report.check(
+    `${files.length} databases of released versions: one waiting request each, one row`,
+    unlike.length === 0,
+    unlike,
+  );
+}
+
+/**
+ * A hidden reminder names its page's state by a hash that holds the request's time, and migration 57 carries that hash
+ * over the times it respells: it reads the pages before their requests are rows. Truth: what today's product shows.
+ */
+for (const spelling of ["Z", "+00:00"]) {
+  at(`a hidden reminder, times ending in ${spelling}`);
+  const respell = (db) =>
+    db.exec(`UPDATE knowledge_pages SET update_requested_at = replace(update_requested_at, 'Z', '${spelling}')`);
+  const reminders = (machine, view) =>
+    machine.store.getAttention({ view, page: 1, pageSize: 50 }).items.filter((item) => item.kind === "knowledge_page");
+  const shown = new Machine(today, released("schema-46.sqlite"));
+  for (const { name } of shown.db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_knowledge_pages_%'")
+    .all())
+    shown.db.exec(`DROP TRIGGER ${name}`);
+  respell(shown.db);
+  const [item] = reminders(shown, "active");
+  const hidden = released("schema-46.sqlite", (db) => {
+    respell(db);
+    db.prepare(
+      `INSERT INTO attention_preferences (id, project_id, kind, source_id, source_revision, state, revision, updated_at)
+       VALUES ('hidden', ?, ?, ?, ?, 'hidden', 1, '2026-12-05T00:00:00.000Z')`,
+    ).run(item.projectId, item.kind, item.sourceId, item.sourceRevision);
+  });
+  const copy = () => {
+    const path = join(folder("db"), "work.db");
+    copyFileSync(hidden, path);
+    return path;
+  };
+  const old = new Machine(today, copy());
+  const file = old.file();
+  const [page] = file.tables.knowledge_pages;
+  page.update_requested_at = page.update_requested_at.replace("Z", spelling);
+  file.tables.attention_preferences[0].source_revision = item.sourceRevision;
+  let upgraded = "";
+  try {
+    const machine = new Machine(next, copy());
+    upgraded = reminders(machine, "suppressed").length;
+    machine.close();
+  } catch (error) {
+    upgraded = String(error.cause ?? error);
+  }
+  report.check(
+    `a hidden reminder of a request stays hidden after the upgrade (${spelling})`,
+    upgraded === 1 && reminders(old, "suppressed").length === 1,
+    upgraded,
+  );
+  for (const entry of ["bundle", "stream"]) {
+    const imported = new Machine(next);
+    let rows = "";
+    try {
+      imported.import(file, { entry });
+      rows = imported.stored();
+    } catch (error) {
+      rows = String(error);
+    }
+    report.check(
+      `its file is imported, the request in its stored spelling (${spelling}, ${entry})`,
+      Array.isArray(rows) && sameTimes(rows, old.pending()),
+      rows,
+    );
+    imported.close();
+  }
+  for (const machine of [shown, old]) machine.close();
 }
 
 console.table(table);

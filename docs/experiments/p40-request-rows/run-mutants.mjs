@@ -41,6 +41,20 @@ const MUTANTS = [
     to: "]",
   },
   {
+    name: "A: an earlier migration reads the pages before the rows are there",
+    script: "run-migration",
+    file: "packages/storage/dist/stored-time-hashes.js",
+    from: "return withUpdateRequestRows(db, () => {",
+    to: "return ((_, read) => read())(db, () => {",
+  },
+  {
+    name: "A: the file's spelling is put back into the cell that is gone",
+    script: "run-migration",
+    file: TRANSFER,
+    from: "const [request] = retired ?",
+    to: "const [request] = false ?",
+  },
+  {
     name: "B: a save settles whatever waits",
     script: "run-flows",
     file: PAGES,
@@ -101,17 +115,18 @@ function run(script, root) {
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (part) => (text += part));
   return new Promise((done) =>
     child.on("close", (code) =>
-      done({ code, red: text.split("\n").flatMap((line) => (line.startsWith("RED") ? [line.slice(3).trim()] : [])), text }),
+      done({
+        code,
+        red: text.split("\n").flatMap((line) => (line.startsWith("RED") ? [line.slice(3).trim()] : [])),
+        text,
+      }),
     ),
   );
 }
 
 const report = new Report("run-mutants");
 const root = await patchedProduct();
-const jobs = [
-  { name: "nothing replaced", script: "run-exchange" },
-  ...MUTANTS,
-].map((mutant) => async () => {
+const jobs = [{ name: "nothing replaced", script: "run-exchange" }, ...MUTANTS].map((mutant) => async () => {
   if (!mutant.file) {
     const { code, text } = await run(mutant.script, root);
     report.check(`${mutant.script} at this size, ${mutant.name}: green`, code === 0, text.slice(0, 600));
