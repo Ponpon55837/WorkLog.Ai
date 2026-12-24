@@ -11,6 +11,7 @@ import { finalizeRuntimeBuild } from "./runtime-build-finalizer.mjs";
 import {
   AGENT_RESOURCES,
   DESKTOP_INTEGRATION_SCRIPT,
+  DISPLAY_LANGUAGE_SCRIPT,
   NODE_RANGE_SCRIPT,
   bundleOptions,
   filesUnder,
@@ -200,6 +201,7 @@ export async function buildStandalone(
     join(packageDirectory, "bin/work-intelligence.mjs"),
   );
   cpSync(NODE_RANGE_SCRIPT, join(packageDirectory, "bin/node-range.mjs"));
+  cpSync(DISPLAY_LANGUAGE_SCRIPT, join(packageDirectory, "bin/display-language.mjs"));
   cpSync(DESKTOP_INTEGRATION_SCRIPT, join(packageDirectory, "bin/desktop-integration.mjs"));
   writeFileSync(
     join(packageDirectory, "package.json"),

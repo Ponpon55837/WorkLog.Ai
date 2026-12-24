@@ -3,6 +3,8 @@ import { readFileSync, statSync } from "node:fs";
 import type { McpRestartStatus } from "@work-intelligence/shared/mcp-runtime";
 // Types only: importing launcher.ts at runtime would bundle its entry point into the server (pnpm build:plugin).
 import type { McpLauncherIdentity } from "./launcher.js";
+import { PROCESS_TEXT } from "./process-text.js";
+import { serverLanguage } from "./server-language.js";
 
 /**
  * Must equal MCP_LAUNCHER_ENVIRONMENT in launcher.ts; tests/mcp/launcher.test.ts checks that they match.
@@ -15,10 +17,6 @@ export const SUPERVISED_ENVIRONMENT = {
 } as const;
 
 const RACY_WINDOW_MS = 2_000;
-const LAUNCHER_RESTART_MESSAGE =
-  "Work Intelligence MCP launcher 已更新；請重新連線 MCP 一次，之後的建置更新會自動切換。";
-const AUTO_SWITCH_MESSAGE = "磁碟上的 MCP 建置已更新；launcher 會在下一個請求前自動切換，不必重新連線。";
-
 export function readLauncherIdentity(environment: NodeJS.ProcessEnv = process.env): McpLauncherIdentity | undefined {
   const path = environment[SUPERVISED_ENVIRONMENT.path]?.trim();
   const hash = environment[SUPERVISED_ENVIRONMENT.hash]?.trim();
@@ -66,7 +64,7 @@ export function supervisedRestartStatus(
       restartRequired: true,
       updateAvailable: false,
       monitoringAvailable: base.monitoringAvailable,
-      message: LAUNCHER_RESTART_MESSAGE,
+      message: PROCESS_TEXT.launcherUpdated[serverLanguage()](),
       launcher: { version: identity.version, restartRequired: true },
     };
   }
@@ -75,7 +73,7 @@ export function supervisedRestartStatus(
     restartRequired: false,
     updateAvailable: false,
     monitoringAvailable: base.monitoringAvailable,
-    ...(buildChanged ? { message: AUTO_SWITCH_MESSAGE } : {}),
+    ...(buildChanged ? { message: PROCESS_TEXT.buildSwitches[serverLanguage()]() } : {}),
     launcher: { version: identity.version, restartRequired: false },
   };
 }

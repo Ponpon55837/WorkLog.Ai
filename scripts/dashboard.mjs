@@ -64,8 +64,9 @@ async function unsupportedNodeRefusal(root) {
   try {
     const { readEnginesNode, unsupportedNodeMessage } =
       await import("../plugins/work-intelligence/scripts/node-range.mjs");
+    const { processLanguage } = await import("../plugins/work-intelligence/scripts/display-language.mjs");
     const range = readEnginesNode(join(root, "package.json"));
-    return unsupportedNodeMessage(range, process.versions.node);
+    return unsupportedNodeMessage(range, process.versions.node, processLanguage());
   } catch {
     return undefined;
   }
