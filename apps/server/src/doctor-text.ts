@@ -249,9 +249,17 @@ export const DOCTOR_TEXT = {
     "zh-TW": (active: number) => `${active} 個可監測 MCP 連線均使用目前建置。`,
     "en-US": (active: number) => `All ${active} monitored MCP connection(s) use the current build.`,
   },
-  mcpUnknown: {
-    "zh-TW": () => "無法確認 MCP runtime 狀態。",
-    "en-US": () => "The MCP runtime status cannot be confirmed.",
+  mcpBuildChanged: {
+    "zh-TW": () => "磁碟上的 Work Intelligence MCP 建置已更新，請重新連線 MCP。",
+    "en-US": () => "The Work Intelligence MCP build on disk has changed; reconnect MCP.",
+  },
+  mcpBuildUnverified: {
+    "zh-TW": () => "無法確認磁碟上的 MCP 建置；請重新連線 MCP 後再繼續。",
+    "en-US": () => "The MCP build on disk cannot be verified; reconnect MCP before continuing.",
+  },
+  mcpNoConnections: {
+    "zh-TW": () => "尚無可監測的 MCP 連線。",
+    "en-US": () => "No MCP connection is being monitored yet.",
   },
   mcpReconnect: {
     "zh-TW": () => "請在 Agent 用戶端重新連線 Work Intelligence MCP。",
