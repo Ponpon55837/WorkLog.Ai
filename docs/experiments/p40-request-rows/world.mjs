@@ -73,7 +73,7 @@ export class Machine {
     this.root = folder("project");
     this.projectId = this.store.addProject("Fictional", this.root).id;
     this.track();
-    this.source = this.session("source");
+    this.source = this.session(hex(12));
     return this;
   }
 
