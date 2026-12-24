@@ -86,9 +86,7 @@ export const READ_PATHS_COVERAGE = {
   "getContext (task only, no inference)": {
     gap: "getContext with the task-path inference off (a private flag only the baseline flips)",
   },
-  "getContext (task only, inferred-path Knowledge)": {
-    gap: "getContext with a task whose inferred paths match Knowledge",
-  },
+  "getContext (task only, inferred-path Knowledge)": { case: "getContext (task, inferred paths)" },
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": {
     gap: "the weighted appliesTo scan reached through a store call (the baseline calls none, so no case can be matched to it)",
   },

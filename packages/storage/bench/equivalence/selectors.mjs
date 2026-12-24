@@ -445,9 +445,19 @@ export function pathAndTextTarget(db) {
   return rarest ? { ...hot, word: rarest.word } : undefined;
 }
 
-/** The two paths getContext is asked about together: the most used one and the middle directory. */
+/**
+ * The two paths getContext is asked about together: the most used one, and the middle directory of the most used path
+ * that is in another directory. The directory does not hold the first path, so leaving it out changes the order.
+ */
 export function contextPathsTarget(db) {
+  const read = pathUseOfLargestProject(db);
   const hot = hotPathTarget(db);
-  const middle = middleDirectoryTarget(db);
-  return hot && middle ? { ...hot, directory: middle.path } : undefined;
+  if (!read || !hot) return undefined;
+  const held = `/${hot.path}/`;
+  const other = read.uses
+    .map((use) => use.path.split("/"))
+    .filter((segments) => segments.length >= 4)
+    .map((segments) => segments.slice(1, 3).join("/"))
+    .find((directory) => !held.includes(`/${directory}/`));
+  return other ? { ...hot, directory: other } : undefined;
 }
