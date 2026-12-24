@@ -279,7 +279,9 @@ describe("the upgrade to the change queue", () => {
     db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
-    expect(read()).toEqual(before);
+    // Migration 77 gives the rows that exist `content_seq` 0.
+    const sessions = before.sessions.map((row) => ({ ...row, content_seq: 0 }));
+    expect(read()).toEqual({ ...before, sessions });
     expect(queueOf(db)).toEqual([]);
 
     db.exec("UPDATE sessions SET title = 'After' WHERE id = 's2'");

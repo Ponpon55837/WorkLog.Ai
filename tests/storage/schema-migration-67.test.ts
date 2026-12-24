@@ -214,7 +214,7 @@ describe("undoing migration 67", () => {
     seedSessionStampWorld(undone);
     undone.exec("UPDATE sessions SET title = 'Edited' WHERE id = 's2'");
     const sessions = rowsOf(undone, "SELECT * FROM sessions ORDER BY id").map(
-      ({ change_seq, checkout: _checkout, request_fingerprint: _fingerprint, ...row }) => {
+      ({ change_seq, checkout: _checkout, request_fingerprint: _fingerprint, content_seq: _content, ...row }) => {
         // `checkout` and `request_fingerprint` are the columns of 68 and 71: the rewind to 66 takes it away too, so the rows are compared without it.
         expect(change_seq).toBeTypeOf("number");
         return row;

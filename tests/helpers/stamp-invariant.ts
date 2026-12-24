@@ -36,5 +36,5 @@ export function expectStampInvariant(db: DatabaseSync, when: string): void {
 
 /** A column the database assigns on insert and refuses when given: a copy of a row leaves it out. */
 export function isStampColumn(column: string): boolean {
-  return column === "walk_seq" || column === "change_seq";
+  return column === "walk_seq" || column === "change_seq" || column === "content_seq";
 }

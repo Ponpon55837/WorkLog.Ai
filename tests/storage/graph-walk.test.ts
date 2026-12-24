@@ -675,11 +675,13 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
     // an upgrade changes nothing but the citations, is kept, and it now also covers 68's defaults on old rows.
     // Migration 70 gives every existing project no granted checkout (NULL), the same kind of change.
     // Migration 71 gives every existing Session no request fingerprint (NULL), the same kind of change.
+    // Migration 77 gives every existing Session `content_seq` 0, the same kind of change.
     before.sessions = before.sessions!.map((row) => ({
       ...row,
       change_seq: 0,
       checkout: null,
       request_fingerprint: null,
+      content_seq: 0,
     }));
     before.projects = before.projects!.map((row) => ({ ...row, follow_worktrees: 0, git_checkout_root: null }));
     f.db.exec("BEGIN IMMEDIATE");

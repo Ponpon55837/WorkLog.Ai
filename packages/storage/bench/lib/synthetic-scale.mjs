@@ -163,9 +163,10 @@ export function copier(database, table, template, overrides = {}) {
   };
 }
 
-/** A row without its stamps (`walk_seq`, `change_seq`): the database assigns them to each copy and refuses them given. */
+/** A row without its stamps: the database assigns them to each copy and refuses them given. */
 function withoutStamps(row) {
-  return Object.fromEntries(Object.entries(row).filter(([column]) => column !== "walk_seq" && column !== "change_seq"));
+  const stamps = ["walk_seq", "change_seq", "content_seq"];
+  return Object.fromEntries(Object.entries(row).filter(([column]) => !stamps.includes(column)));
 }
 
 /** A row to copy, without its stamps. */

@@ -66,7 +66,9 @@ export function fixture({ onDisk = false } = {}): Fixture {
 /** Inserts copies of `template`; its stamps are left out, as the database assigns them to each copy and refuses them given. */
 export function copyRows(db: DatabaseSync, table: string, template: Record<string, unknown>) {
   // Inline (no import): the reproductions also run on the base ref, where this file is copied alone.
-  const columns = Object.keys(template).filter((column) => column !== "walk_seq" && column !== "change_seq");
+  const columns = Object.keys(template).filter(
+    (column) => column !== "walk_seq" && column !== "change_seq" && column !== "content_seq",
+  );
   const insert = db.prepare(
     `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
   );
