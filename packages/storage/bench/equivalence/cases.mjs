@@ -12,19 +12,25 @@ import {
   agentConfirmedKnowledge,
   appliesToTarget,
   cheapestSessionLink,
+  coldPathHotBasenameTarget,
+  contextPathsTarget,
   duplicateTarget,
   fileHistoryPaths,
   firstPendingItem,
   graphProject,
+  hotPathTarget,
   knowledgePageTarget,
   largestKnowledgeProject,
   largestSessionProject,
+  longerQueryTarget,
+  middleDirectoryTarget,
   mostAuditedKnowledge,
   mostRevisedReport,
   mostVersionedPage,
   newestPresentation,
   newestSessionRange,
   newestSessionText,
+  pathAndTextTarget,
   pathSearchInput,
   projectSessionRange,
   projectToFileInput,
@@ -68,6 +74,8 @@ const WALK_LIMIT = 2_500;
 const GRAPH_PAGE_SIZE = 180;
 const GRAPH_MAX_PAGES = 400;
 const FILE_HISTORY_PAGES = 3;
+// The longest answer recall gives (context-recall-service.ts, RECALL_MAX_LIMIT): it has no cursor.
+const RECALL_LIMIT = 30;
 const CONFIDENCE = { none: 0, low: 1, high: 2 };
 const MATCH = { none: 0, relaxed: 1, strict: 2 };
 
@@ -708,6 +716,55 @@ const appliesToCases = [
     return {
       ids: result.items.map((item) => item.id).filter((id) => id === input.knowledgeId),
       facts: { partial: partialOf(result), match: MATCH[result.match ?? "none"] ?? -1 },
+    };
+  }),
+];
+
+/**
+ * The ranking of a path query: every hit in the order answered, Sessions and Knowledge, with how complete the answer says
+ * it is. The path cases above keep only one Knowledge; these compare the order of everything.
+ */
+function pathRecallProjection(store, input) {
+  const result = rows(
+    store.recall({
+      ...(input.word ? { q: input.word } : {}),
+      projectRoot: input.root,
+      paths: [input.path],
+      limit: RECALL_LIMIT,
+    }),
+  );
+  return {
+    ids: result.hits.map((hit) => `${hit.type}:${hit.id}`),
+    facts: {
+      partial: partialOf(result),
+      confidence: CONFIDENCE[result.confidence] ?? -1,
+      knowledgeConfidence: CONFIDENCE[result.knowledgeConfidence] ?? -1,
+    },
+  };
+}
+
+const pathRankingCases = [
+  both("recall (paths, exact)", 2, "sequence", hotPathTarget, pathRecallProjection),
+  both("recall (paths, cold path hot basename)", 2, "sequence", coldPathHotBasenameTarget, pathRecallProjection),
+  both("recall (paths, middle directory)", 2, "sequence", middleDirectoryTarget, pathRecallProjection),
+  both("recall (paths, longer query)", 2, "sequence", longerQueryTarget, pathRecallProjection),
+  both("recall (paths + q)", 2, "sequence", pathAndTextTarget, pathRecallProjection),
+  both("getContext (paths)", 2, "sequence", contextPathsTarget, (store, input) => {
+    const result = rows(store.getContext(input.root, { paths: [input.path, input.directory] }));
+    const omitted = (result.omitted ?? [])
+      .filter((omission) => omission.section === "relevant.knowledge")
+      .flatMap((omission) => [...(omission.ids ?? []), ...(omission.entries ?? []).map((entry) => entry.id)]);
+    return {
+      ids: [
+        ...(result.relevant?.sessions ?? []).map((entry) => `s:${(entry.item ?? entry).id}`),
+        ...(result.relevant?.knowledge ?? []).map((entry) => `k:${(entry.item ?? entry).id}`),
+        ...omitted.map((id) => `omitted:${id}`),
+      ],
+      facts: {
+        partial: partialOf(result),
+        confidence: CONFIDENCE[result.relevant?.confidence] ?? -1,
+        knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
+      },
     };
   }),
 ];
@@ -1373,6 +1430,7 @@ const RAW_CASES = [
   ...hotspotCases,
   ...fileHistoryCases,
   ...appliesToCases,
+  ...pathRankingCases,
   ...laterPhaseCases,
   ...coverageCases,
   overlapCase,
