@@ -51,6 +51,7 @@ function createGoldenFixture(): GoldenFixture {
       repositoryRoot,
       now: new Date("2026-09-28T12:34:56.000Z"),
       platform: "linux",
+      language: "zh-TW",
       print: (message) => output.push(message),
       confirm: async () => true,
     },

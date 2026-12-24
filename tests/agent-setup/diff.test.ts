@@ -4,6 +4,7 @@ import { describeAgentSetupMutations, type AgentSetupPlan } from "@work-intellig
 function planOf(...changes: [before: string | null, after: string | null][]): AgentSetupPlan {
   return {
     mode: "install",
+    language: "zh-TW",
     actions: [],
     conflicts: [],
     findings: [],

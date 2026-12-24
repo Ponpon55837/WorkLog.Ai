@@ -3,6 +3,7 @@ import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { dialog } from "electron";
 import { findCheckoutRegistrations } from "@work-intelligence/agent-setup";
+import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
 import type { UpgradeStop } from "@work-intelligence/schema";
 import {
@@ -38,6 +39,7 @@ import {
 import type { BackendController, StartOverride } from "./backend.js";
 import type { CopyRunner } from "./local-copy.js";
 import type { LegacyGuard } from "./legacy.js";
+import { displayLanguageOf } from "./language.js";
 import type { Logger } from "./log.js";
 import type { StorageRiskService } from "./storage-risk.js";
 import type { RepairWindow } from "./repair-window.js";
@@ -126,9 +128,9 @@ function legacySources(detection: LegacyServiceDetection): EnvironmentSource[] {
   ];
 }
 
-function agentSources(log: Logger): EnvironmentSource[] {
+function agentSources(language: DisplayLanguage, log: Logger): EnvironmentSource[] {
   try {
-    return findCheckoutRegistrations({ homeDirectory: homedir(), repositoryRoot: homedir() })
+    return findCheckoutRegistrations({ homeDirectory: homedir(), repositoryRoot: homedir(), language })
       .filter((entry) => entry.kind === "mcp" && entry.effectiveDatabase)
       .map((entry) => ({
         label: entry.location,
@@ -182,7 +184,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
     // The three reads do not depend on each other; the runtime is needed only by the preview child.
     const [found, agents] = await Promise.all([
       legacy.refresh(),
-      Promise.resolve().then(() => agentSources(log)),
+      Promise.resolve().then(() => agentSources(displayLanguageOf(state.locale), log)),
       options.prepareRuntime(),
     ]);
     const candidates = collectDbCandidates({

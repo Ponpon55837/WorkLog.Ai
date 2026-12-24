@@ -1,8 +1,10 @@
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { join } from "node:path";
 import { JSON_OBJECT } from "./files.js";
 import { MANIFEST_FILENAME } from "./constants.js";
 import { codexOwnedValuesOf, codexServer, parseTomlDocument } from "./toml.js";
 import type { AgentSetupComponentId, CodexMcpRecord, HookComponentId, ManagedEntry, SetupManifest } from "./types.js";
+import { SETUP_TEXT } from "./setup-text.js";
 
 const HOOK_COMPONENT_IDS: ReadonlySet<AgentSetupComponentId> = new Set<HookComponentId>([
   "claudeStopHook",
@@ -48,7 +50,11 @@ export function manifestPath(homeDirectory: string): string {
   return join(homeDirectory, MANIFEST_FILENAME);
 }
 
-export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; conflict?: string } {
+/** `conflict` is turned into text where it is shown. */
+export function parseManifest(bytes: Buffer | null): {
+  manifest: SetupManifest;
+  conflict?: (language: DisplayLanguage) => string;
+} {
   if (!bytes) {
     return { manifest: { version: 2, components: [] } };
   }
@@ -63,7 +69,7 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
     ) {
       return {
         manifest: { version: 2, components: [] },
-        conflict: "Work Intelligence 安裝紀錄格式不受支援；保留且拒絕修改。",
+        conflict: (language) => SETUP_TEXT.manifestFormat[language](),
       };
     }
     const components: ManagedEntry[] = [];
@@ -71,14 +77,14 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
       if (!JSON_OBJECT(item) || typeof item.id !== "string" || typeof item.kind !== "string") {
         return {
           manifest: { version: 2, components: [] },
-          conflict: "Work Intelligence 安裝紀錄有未知項目；保留且拒絕修改。",
+          conflict: (language) => SETUP_TEXT.manifestUnknownItem[language](),
         };
       }
       const storedId = item.id as AgentSetupComponentId;
       if (parsed.version === 1 && storedId === "codexLegacySkill") {
         return {
           manifest: { version: 2, components: [] },
-          conflict: "Work Intelligence 安裝紀錄有未知項目；保留且拒絕修改。",
+          conflict: (language) => SETUP_TEXT.manifestUnknownItem[language](),
         };
       }
       const id = parsed.version === 1 && storedId === "codexSkill" ? "codexLegacySkill" : storedId;
@@ -93,7 +99,7 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
       if (!valid) {
         return {
           manifest: { version: 2, components: [] },
-          conflict: "Work Intelligence 安裝紀錄有未知項目；保留且拒絕修改。",
+          conflict: (language) => SETUP_TEXT.manifestUnknownItem[language](),
         };
       }
       if (id === "codexMcp") {
@@ -104,7 +110,7 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
         if (!expected) {
           return {
             manifest: { version: 2, components: [] },
-            conflict: "Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取；保留且拒絕修改。",
+            conflict: (language) => SETUP_TEXT.manifestCodexUnreadable[language](),
           };
         }
         components.push({ id, kind: "toml-keys", expected, ...(item.adopted === true ? { adopted: true } : {}) });
@@ -115,7 +121,7 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
     if (new Set(components.map((entry) => entry.id)).size !== components.length) {
       return {
         manifest: { version: 2, components: [] },
-        conflict: "Work Intelligence 安裝紀錄有重複項目；保留且拒絕修改。",
+        conflict: (language) => SETUP_TEXT.manifestDuplicate[language](),
       };
     }
     return {
@@ -131,7 +137,7 @@ export function parseManifest(bytes: Buffer | null): { manifest: SetupManifest; 
   } catch {
     return {
       manifest: { version: 2, components: [] },
-      conflict: "Work Intelligence 安裝紀錄不是有效 JSON；保留且拒絕修改。",
+      conflict: (language) => SETUP_TEXT.manifestNotJson[language](),
     };
   }
 }

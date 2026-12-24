@@ -50,7 +50,13 @@ export function createFixture(): SetupFixture {
   );
   return {
     temporaryRoot,
-    options: { homeDirectory, repositoryRoot, now: new Date("2026-09-28T12:34:56.000Z"), platform: "linux" },
+    options: {
+      homeDirectory,
+      repositoryRoot,
+      now: new Date("2026-09-28T12:34:56.000Z"),
+      platform: "linux",
+      language: "zh-TW",
+    },
     paths,
   };
 }

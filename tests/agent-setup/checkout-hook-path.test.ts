@@ -47,19 +47,19 @@ describe("checkout hook script paths on Windows", () => {
     ["\\\\?\\C:\\WorkLog.Ai\\apps\\mcp\\dist\\finalize-reminder.js", "hook-script-not-drive-path"],
     ["/home/someone/WorkLog.Ai/apps/mcp/dist/finalize-reminder.js", "hook-script-not-drive-path"],
   ])("refuses %j", (scriptPath, code) => {
-    expect(checkoutHookScriptConflict(scriptPath, "win32")).toContain(code);
+    expect(checkoutHookScriptConflict(scriptPath, "win32", "zh-TW")).toContain(code);
   });
 
   it.each([
     "C:\\Users\\Tom & Ann\\src\\WorkLog.Ai\\apps\\mcp\\dist\\finalize-reminder.js",
     "D:\\Program Files (x86)\\R&D ^x !y @z\\John's \u2019s 中文\\apps\\mcp\\dist\\finalize-reminder.js",
   ])("accepts %j, which a double-quoted node command keeps literal", (scriptPath) => {
-    expect(checkoutHookScriptConflict(scriptPath, "win32")).toBeUndefined();
+    expect(checkoutHookScriptConflict(scriptPath, "win32", "zh-TW")).toBeUndefined();
   });
 
   it("does not check POSIX paths, which the command single-quotes", () => {
-    expect(checkoutHookScriptConflict("/home/$x/%OS%/`id`/finalize-reminder.js", "linux")).toBeUndefined();
-    expect(checkoutHookScriptConflict("/home/$x/%OS%/`id`/finalize-reminder.js", "darwin")).toBeUndefined();
+    expect(checkoutHookScriptConflict("/home/$x/%OS%/`id`/finalize-reminder.js", "linux", "zh-TW")).toBeUndefined();
+    expect(checkoutHookScriptConflict("/home/$x/%OS%/`id`/finalize-reminder.js", "darwin", "zh-TW")).toBeUndefined();
   });
 });
 
