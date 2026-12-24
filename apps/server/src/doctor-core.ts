@@ -845,7 +845,8 @@ async function projectionFindings(
           : status.current
             ? DOCTOR_TEXT.projectionCurrent[language]()
             : DOCTOR_TEXT.projectionPending[language](status.pendingRevision);
-      const build = status.build ? DOCTOR_TEXT.projectionBuilding[language](status.build.position) : "";
+      // The position is the projection's own key and may quote stored text, so it is not printed.
+      const build = status.build ? DOCTOR_TEXT.projectionBuilding[language]() : "";
       addFinding(
         findings,
         status.skipped > 0 ? "warning" : "ok",

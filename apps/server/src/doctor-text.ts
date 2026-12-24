@@ -808,8 +808,8 @@ export const DOCTOR_TEXT = {
       revision === undefined ? "Pending; " : `Pending (lowest pending revision ${revision}); `,
   },
   projectionBuilding: {
-    "zh-TW": (position: string | null) => `全量建立中（位置 ${position ?? "起點"}，剩餘量未知）；`,
-    "en-US": (position: string | null) => `building all of it (position ${position ?? "start"}, remainder unknown); `,
+    "zh-TW": () => "全量建立中（剩餘量未知）；",
+    "en-US": () => "building all of it (remainder unknown); ",
   },
   projectionGap: {
     "zh-TW": (gap: number) => `落後修訂號距離 ${gap}（不是筆數或時間；等了多久未知）。`,
