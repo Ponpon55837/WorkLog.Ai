@@ -3,8 +3,9 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 import base from "../../playwright.config.ts";
 
-// Runs the open browser reproductions of tests/redesign, and the fixed ones that moved to tests/e2e, with the settings of
-// the repo's own e2e run (server, database, locale). WI_PLAYWRIGHT_CHROMIUM names a Chromium binary when the one Playwright expects is absent.
+// Runs any open browser reproductions of tests/redesign/open (none at present: what is open there are vitest tests of
+// phase 3), and the fixed ones that moved to tests/e2e, with the settings of the repo's own e2e run (server, database,
+// locale). WI_PLAYWRIGHT_CHROMIUM names a Chromium binary when the one Playwright expects is absent.
 // WI_REPRO_BUILD_ROOT points the server at another checkout's build (the base ref) while the test itself runs from here.
 const buildRoot = process.env.WI_REPRO_BUILD_ROOT;
 const serverRoot = buildRoot ?? fileURLToPath(new URL("../..", import.meta.url));
