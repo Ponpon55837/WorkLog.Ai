@@ -160,7 +160,7 @@ async function fencedRecovery(sandbox: BarrierSandbox, journal: OperationJournal
   const recovery = await runStartupRecovery({
     journal,
     probe: () => report,
-    settleCopy: async () => "absent",
+    copyState: async () => "absent",
     log: () => undefined,
   });
   return { child, seen, version, recovery, record: await journal.get("op-1") };
@@ -184,7 +184,7 @@ async function recoverAndRestart(sandbox: BarrierSandbox, journal: OperationJour
   const recovery = await runStartupRecovery({
     journal,
     probe: () => report,
-    settleCopy: async () => "absent",
+    copyState: async () => "absent",
     log: () => undefined,
   });
   return { child, seen, recovery, record: await journal.get("op-1") };

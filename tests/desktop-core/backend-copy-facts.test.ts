@@ -60,7 +60,8 @@ describe("copyDatabase", () => {
     const silent = makeHarness({ scripts: [{ copy: false }], timeouts: { copyMs: 50 } });
     const waiting = silent.supervisor.copyDatabase("/synthetic/a.sqlite", "/synthetic/b.sqlite");
     await vi.advanceTimersByTimeAsync(1000);
-    expect(await waiting).toMatchObject({ outcome: "failed" });
+    // Sent and never answered: the file may be there, which is not the same as a failed copy.
+    expect(await waiting).toMatchObject({ outcome: "unknown" });
 
     const queued = makeHarness();
     const first = queued.supervisor.copyDatabase("/synthetic/a.sqlite", "/synthetic/b.sqlite");
@@ -83,9 +84,12 @@ describe("removeDatabase", () => {
       { type: "remove-database", path: "/synthetic/copy.sqlite", identity: IDENTITY },
       { type: "shutdown" },
     ]);
-    // An orphan copy has no identity: none is sent.
-    expect(await harness.supervisor.removeDatabase("/synthetic/orphan.sqlite")).toBe("kept");
-    expect(harness.children[1]?.sent[0]).toEqual({ type: "remove-database", path: "/synthetic/orphan.sqlite" });
+    expect(await harness.supervisor.removeDatabase("/synthetic/other.sqlite", IDENTITY)).toBe("kept");
+    expect(harness.children[1]?.sent[0]).toEqual({
+      type: "remove-database",
+      path: "/synthetic/other.sqlite",
+      identity: IDENTITY,
+    });
     expect(harness.supervisor.running).toBeUndefined();
   });
 

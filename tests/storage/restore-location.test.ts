@@ -201,6 +201,14 @@ describe("a restore and the location it would upgrade at", () => {
     },
   );
 
+  it.skipIf(process.platform === "win32")("links that go round name no place: refused, not thrown", async () => {
+    const { here } = place();
+    const [first, second] = [join(here, "first.sqlite"), join(here, "second.sqlite")];
+    symlinkSync(second, first);
+    symlinkSync(first, second);
+    expect(await upgradeAllowedAt(first, createStorageRiskClassifier())).toBeNull();
+  });
+
   it.skipIf(process.platform === "win32")(
     "a link to nothing is judged where the file would be made, not where the link is",
     async () => {

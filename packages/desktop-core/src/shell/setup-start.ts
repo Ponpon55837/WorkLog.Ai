@@ -37,8 +37,7 @@ export interface SetupStartDeps {
   readonly removeEmptyDirectories: (directories: readonly string[]) => void;
   readonly stageSettings: (path: string) => void;
   readonly start: (override: unknown) => Promise<RestartOutcome>;
-  readonly stopBackend: () => Promise<void>;
-  readonly commit: () => Promise<void>;
+  readonly commit: () => void;
   readonly createdOverride: (path: string, identity: DatabaseIdentity) => unknown;
   readonly log: (line: string) => void;
 }
@@ -65,7 +64,6 @@ function codeOf(error: unknown): string {
  */
 export async function runSetupStart(input: SetupStartInput, deps: SetupStartDeps): Promise<SetupStartResult> {
   const { databasePath } = input;
-  let backendStarted = false;
   try {
     if (input.startAnyway) deps.allowLegacy(databasePath);
     deps.stageSettings(databasePath);
@@ -94,14 +92,12 @@ export async function runSetupStart(input: SetupStartInput, deps: SetupStartDeps
       deps.log(`[shell] first-run start failed: ${outcome.code}`);
       return { kind: "failed", errorCode: outcome.code, ...(outcome.upgrade ? { upgrade: outcome.upgrade } : {}) };
     }
-    backendStarted = true;
-    await deps.commit();
+    deps.commit();
     deps.log("[shell] first-run setup finished");
     return { kind: "started" };
   } catch (error) {
     const code = codeOf(error);
     deps.log(`[shell] first-run start threw: ${error instanceof Error ? error.name : "unknown"} (${code})`);
-    if (backendStarted) await deps.stopBackend().catch(() => undefined);
     return { kind: "failed", errorCode: code };
   }
 }

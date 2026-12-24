@@ -5,6 +5,7 @@ import { basename } from "node:path";
 import { probeLoopbackPort } from "@work-intelligence/shared/loopback-port";
 import { app, dialog } from "electron";
 import {
+  upgradeAllowedAt,
   BackendSupervisor,
   countActiveAgentLeases,
   createNodeBackendDependencies,
@@ -171,6 +172,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
   const paths: DesktopPaths = resolveDesktopPaths(configInputs);
   const log = createLogger(paths);
   const state = new ShellState();
+  state.log = log;
   const supervisor = new BackendSupervisor({
     dependencies: createNodeBackendDependencies({ runtimeRoot: paths.runtimeRoot }),
     log: (line) => log(`[backend] ${line}`),
@@ -360,6 +362,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
     legacyBlocks: (databasePath) => legacy.blocks(databasePath),
     sameDatabaseServerOn: (port, databasePath) => isSameDatabaseServer({ port, databasePath }),
     storageRefused: async (databasePath) => storagePolicy((await storage.classify(databasePath)).risk).refused,
+    upgradeAllowed: async (databasePath) => (await upgradeAllowedAt(databasePath, storage.classify)) !== null,
     desktopFacts: (databasePath) => currentFacts(databasePath),
     backendEnvironment: backendTestEnvironment(environmentInputs),
     reinstallOnRefusal: app.isPackaged,
@@ -479,7 +482,6 @@ function runShell(configInputs: DesktopConfigInputs): void {
   const copyRunner = createCopyRunner(copyOptions);
   const switchOptions = {
     state,
-    paths,
     info,
     backend,
     supervisor,
@@ -512,7 +514,6 @@ function runShell(configInputs: DesktopConfigInputs): void {
   const firstRun = createFirstRun({
     copyRunner,
     state,
-    paths,
     supervisor,
     backend,
     legacy,
@@ -773,7 +774,6 @@ function runShell(configInputs: DesktopConfigInputs): void {
     backend.useLaunchMode(state.launchMode);
     registerRepairIpc({
       state,
-      paths,
       window,
       info,
       backend,

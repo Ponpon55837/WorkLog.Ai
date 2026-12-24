@@ -56,6 +56,8 @@ export interface BackendController {
     operationId?: string,
   ): Promise<RestartOutcome>;
   startOnPort(change: PortStart, operationId?: string): Promise<RestartOutcome>;
+  /** Whether a start of this App run was verified on the database at `path`: it may hold writes, so it is not removed. */
+  served(path: string): boolean;
   presenter(): ErrorPresenter;
   useLaunchMode(mode: LaunchMode): void;
   attach(): void;
@@ -80,6 +82,8 @@ export interface BackendControllerOptions {
   readonly sameDatabaseServerOn?: (port: number, databasePath: string) => Promise<boolean>;
   /** Whether the database's storage, judged at this start, is one the App never serves from. */
   readonly storageRefused?: (databasePath: string) => Promise<boolean>;
+  /** Whether the database's storage, judged at this start, is one a database may be updated at (#666). */
+  readonly upgradeAllowed?: (databasePath: string) => Promise<boolean>;
   readonly desktopFacts?: (databasePath: string) => DesktopFacts | undefined;
   readonly backendEnvironment?: Readonly<Record<string, string>>;
 }
@@ -90,6 +94,7 @@ export function createBackendController(options: BackendControllerOptions): Back
   let runtimeSuspect = false;
   let reinstallAttempted = false;
   let portFallbackFailed: number | null = null;
+  const servedPaths = new Set<string>();
 
   function presenterActions() {
     return {
@@ -99,7 +104,8 @@ export function createBackendController(options: BackendControllerOptions): Back
     };
   }
 
-  async function persistActive(info: BackendInfo, commitPort?: number): Promise<boolean> {
+  /** Records the verified service; `switched` is what this start moves the settings to, written in the same file. */
+  async function persistActive(info: BackendInfo, switched: Partial<DesktopSettingsV1["desired"]>): Promise<boolean> {
     if (!state.settings) return true;
     const active: NonNullable<DesktopSettingsV1["active"]> = {
       databaseIdentity: info.databaseIdentity,
@@ -114,7 +120,7 @@ export function createBackendController(options: BackendControllerOptions): Back
     };
     try {
       await state.updateSettings(paths.settingsFile, (current) => {
-        const desired = commitPort === undefined ? current.desired : { ...current.desired, port: commitPort };
+        const desired = { ...current.desired, ...switched };
         // A steady-state start finds the same record: the fsync'd rewrite is skipped.
         if (
           isDeepStrictEqual(current.active, active) &&
@@ -261,6 +267,10 @@ export function createBackendController(options: BackendControllerOptions): Back
       }
       return { ok: false, code: error instanceof RuntimeProvisionError ? error.code : "RUNTIME_INSTALL_FAILED" };
     }
+    // The caller's yes is what the user consented to; whether the place takes an update is judged here, after the dialogs
+    // and the runtime preparation, so it is the place as this start finds it.
+    const allowSchemaMigration =
+      override?.allowSchemaMigration === true && (await (options.upgradeAllowed?.(databasePath) ?? true));
     const result = await managed.start({
       operationId,
       kind,
@@ -270,7 +280,7 @@ export function createBackendController(options: BackendControllerOptions): Back
         databasePath,
         backupDirectory: settings.desired.backupDirectory,
         ...(override ? { expectedIdentity: override.expectedIdentity } : {}),
-        ...(override?.allowSchemaMigration ? { allowSchemaMigration: true } : {}),
+        ...(allowSchemaMigration ? { allowSchemaMigration: true } : {}),
         // An upgrade's child migrates only while this journal records its run unrevoked (the upgrade fence, M-1).
         upgradeJournalPath: paths.journalFile,
         desktop,
@@ -290,6 +300,8 @@ export function createBackendController(options: BackendControllerOptions): Back
     }
     runtimeSuspect = outcome.kind === "failed" && isRuntimeReinstallable(outcome.code);
     if (outcome.kind === "started" && result.backend) {
+      // Noted before the settings are written: whatever follows, this file was in use.
+      servedPaths.add(databasePath);
       state.backend = "running";
       // A start on the port the settings name ends any earlier fallback note.
       if (fallbackPort === undefined) {
@@ -297,17 +309,25 @@ export function createBackendController(options: BackendControllerOptions): Back
         portFallbackFailed = null;
       }
       log(`[shell] backend started pid=${result.backend.pid} port=${result.backend.port}`);
-      if (override) {
-        state.settings = { ...settings, desired: { ...settings.desired, databasePath: override.databasePath } };
-      }
       lastBackup.bindDatabase(databaseKey(result.backend.databaseIdentity));
-      const recorded = await persistActive(result.backend, portChange?.port);
-      if (!recorded && portChange) {
-        // The new port could not be committed: it must not keep serving while the settings name the old one.
-        await supervisor.stop();
-        state.backend = "stopped";
+      const recorded = await persistActive(result.backend, {
+        ...(override ? { databasePath } : {}),
+        ...(portChange ? { port: portChange.port } : {}),
+      });
+      // A switch counts once the settings on disk name it. A write that failed changed neither file nor memory, so the
+      // disk holds what memory does, except before first-run setup has any file. A fallback port is never written.
+      const onDisk =
+        recorded ||
+        (!state.needsSetup &&
+          state.settings?.desired.databasePath === databasePath &&
+          state.settings.desired.port === (portChange?.port ?? settings.desired.port));
+      if (!onDisk) {
+        const stopped = await supervisor.stop();
         state.setOwner("NEEDS_REPAIR");
-        return { ok: false, code: "REPAIR_REQUIRED" };
+        // A child not seen to exit, or a port still held, may still be serving: it is not called stopped.
+        if (!stopped.exited || !stopped.portReleased) return { ok: false, code: "REPAIR_REQUIRED" };
+        state.backend = "stopped";
+        return { ok: false, code: portChange ? "REPAIR_REQUIRED" : "SETTINGS_NOT_WRITTEN" };
       }
       state.setOwner("MANAGED");
       return { ok: true };
@@ -342,6 +362,7 @@ export function createBackendController(options: BackendControllerOptions): Back
     maintainWhileStopped: (work, operationId = randomUUID()) =>
       startOnce("maintenance", undefined, operationId, undefined, work),
     startOnPort: (change, operationId = randomUUID()) => startOnce("change-port", undefined, operationId, change),
+    served: (path) => servedPaths.has(path),
     recovery,
     presenter: () => presenter,
     useLaunchMode: (mode) => {

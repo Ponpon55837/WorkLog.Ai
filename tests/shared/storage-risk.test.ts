@@ -522,4 +522,16 @@ describe("upgradeAllowedAt", () => {
     expect(await upgradeAllowedAt(database, judged("network"))).toBeNull();
     expect(asked).toEqual([database, database]);
   });
+
+  // Making symbolic links needs a right on Windows.
+  it.skipIf(process.platform === "win32")("allows nothing where links go round", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "wi-loop-"));
+    try {
+      symlinkSync("b.sqlite", path.join(folder, "a.sqlite"));
+      symlinkSync("a.sqlite", path.join(folder, "b.sqlite"));
+      expect(await upgradeAllowedAt(path.join(folder, "a.sqlite"), async () => ({ risk: "none" }))).toBeNull();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
 });

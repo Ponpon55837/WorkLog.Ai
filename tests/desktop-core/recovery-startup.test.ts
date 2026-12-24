@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { recoverAtStartup } from "../../apps/desktop/src/main/recovery-startup.js";
 import { ShellState } from "../../apps/desktop/src/main/state.js";
 import {
-  COPY_PATH_DETAIL,
+  COPY_FILE_DETAIL,
   InMemoryOperationJournalStore,
   OperationJournal,
   type DesktopSettingsV1,
@@ -32,7 +32,7 @@ async function copyToLocalJournal(): Promise<OperationJournal> {
     operationId: "op-copy",
     kind: "change-db",
     previousOwner: "MANAGED",
-    details: { [COPY_PATH_DETAIL]: DB_B.realPath },
+    details: { [COPY_FILE_DETAIL]: DB_B.realPath },
   });
   await journal.begin({
     operationId: "op-switch",

@@ -135,6 +135,8 @@ export interface SetupMessages {
   readonly copyDone: string;
   /** A copy with times this version cannot keep: it stays, not upgraded, to be repaired. `{copy}` is its path. */
   readonly copyKeptForRepair: string;
+  /** After a switch that did not happen: `{copy}` is a file the App did not delete. */
+  readonly copyLeftBehind: string;
   readonly copyErrors: Readonly<Record<CopyToLocalFailure, string>>;
 }
 
@@ -378,6 +380,7 @@ const zhTW: SetupMessages = {
   copyConfirmNo: "取消",
   copyWorking: "正在複製…",
   copyDone: "已改用本機磁碟上的副本。原本的檔案沒有被改動。已經開著的 Agent 仍會寫入原本的檔案，請關閉後重新開啟。",
+  copyLeftBehind: "{copy} 可能還留在本機。App 沒有刪除它，確認不需要後可以自行刪除。",
   copyKeptForRepair:
     "這份資料庫含有目前版本讀不懂的時間，要先修正才能更新。設定維持原樣，原本的檔案沒有被改動；App 已把它原樣複製到本機的「{copy}」，沒有更新。修正需要開發者工具：把環境變數 WORK_INTELLIGENCE_DB 設成這份副本，用 repair-instants 填入那些時間代表的正確時間，完成時會一併更新這份副本，再到 App 選擇它作為資料庫。步驟見說明文件「疑難排解」的「升級停在「The database upgrade stopped …」」一節。",
   copyErrors: {
@@ -644,6 +647,8 @@ const en: SetupMessages = {
   copyWorking: "Copying…",
   copyDone:
     "Now using the copy on the local disk. The original file was not changed. Agents that are already open keep writing to the original; close and reopen them.",
+  copyLeftBehind:
+    "{copy} may still be on the local disk. The App did not delete it; delete it yourself once you are sure you do not need it.",
   copyKeptForRepair:
     "This database holds times this version cannot read, and they have to be repaired before it can be updated. The settings stay as they were and the original file was not changed. The App copied it to the local disk as it is, “{copy}”, without updating it. The repair needs developer tools: set the environment variable WORK_INTELLIGENCE_DB to that copy and use repair-instants to give the correct time for each of those values; it updates the copy when it is done. Then choose the copy as the database in the App. The troubleshooting guide has the steps, in the section “升級停在「The database upgrade stopped …」”.",
   copyErrors: {
