@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { readConnectionDatabaseId } from "../../packages/storage/src/data-revision-cache.js";
@@ -14,6 +14,13 @@ import { cursorForRow } from "../../packages/storage/src/query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "../../packages/storage/src/query/keyset-specs.js";
 import { LINK_READS } from "../../packages/storage/src/query/link-candidates.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+
+// The empty page in the middle of a walk needs a spent meter: at 1 the meter is the page's own limit, so 140 links
+// reach it. tests/storage/link-candidate-limit.test.ts runs the real constant.
+vi.mock("../../packages/storage/src/query/link-candidates.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  LINK_CANDIDATE_METER: 1,
+}));
 
 interface Served {
   isError: boolean;

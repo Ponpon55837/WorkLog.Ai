@@ -2,6 +2,7 @@
 // The Session links Page exists only on the branch, so these entries are branch-only (no base run).
 import { describe, expect, it } from "vitest";
 import { vmStepsAvailable, withReadProbe } from "../../../packages/storage/src/query/read-probe.js";
+import { LINK_CANDIDATE_METER } from "../../../packages/storage/src/query/link-candidates.js";
 import { at, copyRows, fixture } from "../../helpers/repro-fixture.js";
 
 function sessionsWithLinks(count: number) {
@@ -43,8 +44,10 @@ describe("review MF1: the Session-link walk", () => {
       const { totals } = withReadProbe(f.db, () => f.store.listSessionLinks({ sessionId: hub, limit: 1 }));
       return { rows: totals.rows, vmSteps: totals.vmSteps };
     };
-    const small = candidatesChecked(10);
-    const large = candidatesChecked(3_000);
+    // Both past the page's candidate limit (`LINK_CANDIDATE_METER`): four times the links, no more candidates.
+    const small = candidatesChecked(3_000);
+    const large = candidatesChecked(12_000);
+    expect(small.rows).toBeLessThanOrEqual(LINK_CANDIDATE_METER + 10);
     expect(large.rows).toBeLessThanOrEqual(small.rows);
     if (vmStepsAvailable()) expect(large.vmSteps!).toBeLessThanOrEqual(2 * small.vmSteps!);
   });

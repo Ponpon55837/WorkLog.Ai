@@ -31,6 +31,7 @@ import {
 } from "./query/keyset.js";
 import { withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
 import {
+  LINK_CANDIDATE_METER,
   anchoredLinkCandidates,
   readBounded,
   type AnchoredLinkCandidate,
@@ -256,8 +257,8 @@ export class TimelineRepository {
    * two Sessions of the stream is a row directly after its older end, read from that Session's link ranges when the
    * merge emits it (`linkRows`). The links of all the page's Sessions come from one anchored read (four statements,
    * however many Sessions), pulled as the page consumes them. So a page reads its rows, one look-ahead row and one head
-   * row per source and project, and at most `limit` link candidates, one look-ahead candidate and one head per link
-   * range: it never reads the range or a degree.
+   * row per source and project, and at most `max(limit, LINK_CANDIDATE_METER)` link candidates,
+   * one look-ahead candidate and one head per link range: it never reads the range or a degree.
    */
   public timeline(options: TimelineOptions): TimelineRows | KeysetRefusal {
     return runReadTransaction(this.db, () => this.page(options));
@@ -279,8 +280,8 @@ export class TimelineRepository {
     }
     const limit = clampLimit(TIMELINE_STREAM, options.limit);
     const rows: PageRow[] = [];
-    // The link candidates this page may read: the page's own row limit (the meter rule's first form).
-    const meter: ReadMeter = { remaining: limit };
+    // The link candidates this page may decide (the meter rule's first form).
+    const meter: ReadMeter = { remaining: Math.max(limit, LINK_CANDIDATE_METER) };
     let last: Position | undefined;
     let cut: PartialReason | undefined;
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readConnectionDatabaseId } from "../../packages/storage/src/data-revision-cache.js";
 import { cursorForRow, resumeCursor } from "../../packages/storage/src/query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "../../packages/storage/src/query/keyset-specs.js";
@@ -12,6 +12,13 @@ import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/quer
 import { expectBoundedPlan } from "../helpers/query-plan.js";
 import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
+
+// These rules are about a spent meter, whatever the constant: at 1 the meter is the page's own limit, so small worlds
+// reach it. link-candidate-limit.test.ts runs the real constant.
+vi.mock("../../packages/storage/src/query/link-candidates.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  LINK_CANDIDATE_METER: 1,
+}));
 
 // 10 and 3,000 paused links ahead: the live links are the newest rows in both (useSequentialIds).
 useSequentialIds();

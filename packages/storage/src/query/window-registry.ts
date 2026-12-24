@@ -162,7 +162,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: "kept",
     reason:
-      "The one work budget of a recorded-relation path search: candidate relations read, valid or not, on one meter for both sides and every level (nodes follow, at most maxEdges + 2). A shortest-path proof costs the two explored balls, which no index makes proportional to the answer, so a single-shot search keeps a budget; resuming would carry both frontiers, larger than a cursor (R1). An answer not proven (no path, or a path not proven shortest) is `completeness` partial with `examined` = candidates read. The C4 gate records its baseline at L and its value is derived at the P2-6e acceptance; Phase 2's valid-adjacency projection makes every candidate a real relation, so the unit becomes relations but the budget stays. It is not a request input in Phase 1 (decided at C4 from how often L-tier queries end partial).",
+      "The one work budget of a recorded-relation path search: candidate relations read, valid or not, on one meter for both sides and every level (nodes follow, at most maxEdges + 2). A shortest-path proof costs the two explored balls, which no index makes proportional to the answer, so a single-shot search keeps a budget; resuming would carry both frontiers, larger than a cursor (R1). An answer not proven (no path, or a path not proven shortest) is `completeness` partial with `examined` = candidates read. The C4 gate records its baseline at L and its value is derived at the P2-6e acceptance; It is kept: whether a candidate relation is usable is known only once it is read, since no stored state says so of the other end. It is not a request input in Phase 1 (decided at C4 from how often L-tier queries end partial).",
   },
   {
     id: "graph.pathSearch.scan",
@@ -196,9 +196,9 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     limit: 2,
     signal: "completeness",
     resumable: false,
-    removedIn: 2,
+    removedIn: "kept",
     reason:
-      "The work_get_context supplements read, per source Session (at most three), its parents (one index range) with a limit of the slots of the source and its related Sessions (two merged ranges) with the slots left, each read's meter its limit plus one row per Session id already shown and range (decision 9; a Knowledge id is never a link endpoint, so it is not counted); a read cut short by links it may not use (voided, untracked, already shown) makes the context `completeness` partial (work_budget), with `examined` = links decided and `limit` = the sum of the read limits. A valid-adjacency projection (Phase 2, P2-7b) holds only usable neighbours, so the reads become plain ranges and this goes.",
+      "The work_get_context supplements read, per source Session (at most three), its parents (one index range) with a limit of the slots of the source and its related Sessions (two merged ranges) with the slots left, each read's meter its limit plus one row per Session id already shown and range (decision 9; a Knowledge id is never a link endpoint, so it is not counted); a read cut short by links it may not use (voided, untracked, already shown) makes the context `completeness` partial (work_budget), with `examined` = links decided and `limit` = the sum of the read limits. It is kept: an ineligible link (voided, untracked, already shown) is known only once it is read; the bound is (limit + known) x the number of ranges.",
   },
   {
     id: "candidates.existingTitles",
