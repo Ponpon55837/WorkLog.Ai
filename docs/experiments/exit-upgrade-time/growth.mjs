@@ -20,7 +20,7 @@ const rows = JSON.parse(readFileSync(`${results}data-rows.json`, "utf8"));
 const totals = ["S", "M", "L"].map((tier) => Object.values(rows[tier]).reduce((sum, count) => sum + count, 0));
 
 /**
- * The size a segment's work is held against. The tiers do not grow every table alike (page versions grow 15 times from M
+ * The size a segment's work is held against. The tiers do not grow every table alike (page versions grow 20 times from M
  * to L, Sessions 5 times), so it is the rows of the tables the segment's own statements name; for a step that reads the
  * file whatever is in it, its pages; and all rows where no recorded statement names a table.
  */

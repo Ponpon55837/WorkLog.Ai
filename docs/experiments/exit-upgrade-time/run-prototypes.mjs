@@ -99,6 +99,7 @@ async function spaceDecisionsOf(dist) {
 }
 
 const stepsOf = (run) => run.staged.segments.reduce((sum, segment) => sum + (segment.name === "backup: VACUUM INTO" ? segment.ticks : segment.vmSteps), 0);
+const sumOf = (run, counter) => run.staged.segments.reduce((sum, segment) => sum + segment[counter], 0);
 const middle = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 async function inThrees(items, work) {
   const done = [];
@@ -143,10 +144,17 @@ try {
         plain[side].push(Math.round(timed.totalMs));
         rmSync(timed.directory, { recursive: true, force: true });
       }
-    const saved = { steps: stepsOf(baseline) - stepsOf(run), ofSteps: stepsOf(baseline), productMs: plain.product, patchedMs: plain.patched };
+    const saved = {
+      steps: stepsOf(baseline) - stepsOf(run),
+      ofSteps: stepsOf(baseline),
+      pagesWritten: [sumOf(baseline, "pagesWritten"), sumOf(run, "pagesWritten")],
+      pagesRead: [sumOf(baseline, "pagesRead"), sumOf(run, "pagesRead")],
+      productMs: plain.product,
+      patchedMs: plain.patched,
+    };
     results.push({ name, ...saved, rows, same: differences.length === 0 });
     console.log(
-      `${name}: ${rows} rows ${differences.length === 0 ? "the same" : `DIFFER: ${differences.join("; ")}`}; ${saved.steps} of ${saved.ofSteps} steps saved (${((100 * saved.steps) / saved.ofSteps).toFixed(1)} %); plain ${plain.product.join("/")} -> ${plain.patched.join("/")} ms (median ${middle(plain.product)} -> ${middle(plain.patched)})`,
+      `${name}: ${rows} rows ${differences.length === 0 ? "the same" : `DIFFER: ${differences.join("; ")}`}; ${saved.steps} of ${saved.ofSteps} steps saved (${((100 * saved.steps) / saved.ofSteps).toFixed(1)} %); pages written ${saved.pagesWritten.join(" -> ")}, read ${saved.pagesRead.join(" -> ")}; plain ${plain.product.join("/")} -> ${plain.patched.join("/")} ms (median ${middle(plain.product)} -> ${middle(plain.patched)})`,
     );
     failed ||= differences.length > 0;
   }

@@ -1,0 +1,107 @@
+[
+  {
+    "name": "larger-cache",
+    "steps": -13,
+    "ofSteps": 121821916,
+    "productMs": [
+      9368,
+      10165
+    ],
+    "patchedMs": [
+      8307,
+      8399
+    ],
+    "rows": 1428691,
+    "same": true
+  },
+  {
+    "name": "hash-reads-once",
+    "steps": 114652,
+    "ofSteps": 121821916,
+    "productMs": [
+      9911,
+      12009
+    ],
+    "patchedMs": [
+      10170,
+      10485
+    ],
+    "rows": 1428691,
+    "same": true
+  },
+  {
+    "name": "preflight-one-scan",
+    "steps": 153658,
+    "ofSteps": 121821916,
+    "productMs": [
+      10064,
+      9937
+    ],
+    "patchedMs": [
+      10344,
+      9746
+    ],
+    "rows": 1428691,
+    "same": true
+  },
+  {
+    "name": "reorder-respelled-only",
+    "steps": 4121639,
+    "ofSteps": 121821916,
+    "productMs": [
+      10274,
+      10186
+    ],
+    "patchedMs": [
+      9047,
+      9549
+    ],
+    "rows": 1428691,
+    "same": true
+  },
+  {
+    "name": "no-index-built-twice",
+    "steps": 1248283,
+    "ofSteps": 121821916,
+    "productMs": [
+      8767,
+      10182
+    ],
+    "patchedMs": [
+      9245,
+      9328
+    ],
+    "rows": 1428691,
+    "same": true
+  },
+  {
+    "name": "file-size-before-dbstat",
+    "steps": 3967,
+    "ofSteps": 121821916,
+    "productMs": [
+      10116,
+      9877
+    ],
+    "patchedMs": [
+      11685,
+      9906
+    ],
+    "rows": 1428691,
+    "same": true
+  },
+  {
+    "name": "all",
+    "steps": 5642186,
+    "ofSteps": 121821916,
+    "productMs": [
+      9686,
+      10665
+    ],
+    "patchedMs": [
+      9816,
+      10124
+    ],
+    "rows": 1428691,
+    "same": true
+  }
+]
