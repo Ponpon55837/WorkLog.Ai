@@ -20,7 +20,7 @@ import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { refusal } from "./policy-helper.js";
 import { movedOn } from "./observation-stamp.js";
-import { readAsStored } from "./outstanding-item-membership.js";
+import { moveAside, readAsStored } from "./outstanding-item-membership.js";
 
 export interface SessionDecisionDraft {
   text: string;
@@ -46,8 +46,6 @@ export type SessionDecisionRow = {
   session_title?: string;
   session_completed_at?: string;
 };
-
-const REWRITE_POSITION_OFFSET = 1_000_000;
 
 /**
  * A decision carries a verdict when someone reviewed it, it became Knowledge, an Agent review applied to it, or it is
@@ -194,11 +192,14 @@ export function replaceSessionDecisions(
       JSON.stringify(dropped),
     );
   }
-  // (session_id, position) is unique: kept rows move above every real position before taking their final one.
-  db.prepare(
-    `UPDATE session_decisions SET position = position + ${REWRITE_POSITION_OFFSET}
-     WHERE session_id = ? AND id NOT IN (SELECT value FROM json_each(?))`,
-  ).run(sessionId, JSON.stringify(dropped));
+  // (session_id, position) is unique: kept rows move aside before taking their final place.
+  const kept = existing.filter((row) => row.verdict || used.has(row.id));
+  moveAside(
+    db,
+    "session_decisions",
+    kept.map((row) => row.id),
+    [...existing.map((row) => row.position), ...Array(decisions.length + retired.length).keys()],
+  );
   const keep = db.prepare(
     "UPDATE session_decisions SET position = ?, text = ?, origin = ?, retired_at = NULL WHERE id = ?",
   );

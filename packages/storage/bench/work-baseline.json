@@ -3098,6 +3098,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "executions": 30
+      },
+      "issue": "#659",
+      "reason": "With no placed row to move out of the way, the move's UPDATE no longer runs: one statement less per finalize."
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -3211,6 +3218,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "executions": 34
+      },
+      "issue": "#659",
+      "reason": "With no placed row to move out of the way, the move's UPDATE no longer runs: one statement less per finalize."
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -3349,6 +3363,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "executions": 30
+      },
+      "issue": "#659",
+      "reason": "With no placed row to move out of the way, the move's UPDATE no longer runs: one statement less per finalize."
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -3455,6 +3476,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "executions": 30
+      },
+      "issue": "#659",
+      "reason": "With no placed row to move out of the way, the move's UPDATE no longer runs: one statement less per finalize."
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [

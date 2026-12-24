@@ -1,11 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow } from "@work-intelligence/core";
+import { moveAside } from "./outstanding-item-membership.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { isLiveDecision } from "./query/validity.js";
 import { DECISION_VERDICT_SQL } from "./session-decision-service.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 
-const POSITION_OFFSET = 1_000_000;
 const REDACTION_MARKER = "[REDACTED:";
 
 /**
@@ -157,10 +157,17 @@ export function applyDecisionSets(db: DatabaseSync, plan: DecisionSetPlan, now: 
   }
   const moving = [...plan.movedIds.keys(), ...plan.retireIds.keys()];
   if (moving.length > 0) {
-    db.prepare(
-      `UPDATE session_decisions SET position = position + ${POSITION_OFFSET}
-       WHERE id IN (SELECT value FROM json_each(?))`,
-    ).run(JSON.stringify(moving));
+    const held = db
+      .prepare(
+        `SELECT position FROM session_decisions WHERE session_id IN
+           (SELECT session_id FROM session_decisions WHERE id IN (SELECT value FROM json_each(?)))`,
+      )
+      .all(JSON.stringify(moving)) as Array<{ position: number }>;
+    moveAside(db, "session_decisions", moving, [
+      ...held.map((row) => row.position),
+      ...plan.movedIds.values(),
+      ...plan.retireIds.values(),
+    ]);
     const statement = db.prepare("UPDATE session_decisions SET position = ? WHERE id = ?");
     for (const [id, position] of plan.movedIds) statement.run(position, id);
     const retire = db.prepare(

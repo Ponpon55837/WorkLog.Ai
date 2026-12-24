@@ -854,7 +854,7 @@ export class OutstandingItemService {
       if (closes) place.set(row.id, { ...next, retiredAt: at });
       turned.push({ id: row.id, from: row.status, to });
     }
-    applyMembership(this.db, existing, place);
+    applyMembership(this.db, "outstanding_items", existing, place);
     const insert = this.db.prepare(
       `INSERT INTO outstanding_items
          (id, source_session_id, project_id, position, text, status, created_at, updated_at)

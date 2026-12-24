@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkSummaryDecisionInput } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { applyMembership, membership, type PlacedRow } from "../../packages/storage/src/outstanding-item-membership.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "../../packages/storage/src/session-decision-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
@@ -524,4 +525,80 @@ describe("the decision verdict definition", () => {
       expect([row, rowCarriesVerdict(full)]).toEqual([row, verdict]);
     }
   });
+});
+
+describe("moving decision rows under the unique index on every row's place", () => {
+  const places = (m: Machine, sessionId: string) =>
+    rows(m, sessionId).map((row) => [row.text, row.position, row.retired_at !== null] as const);
+  const placed = (m: Machine, sessionId: string): PlacedRow[] =>
+    rows(m, sessionId).map((row) => ({
+      id: row.id,
+      position: row.position,
+      retiredAt: row.retired_at,
+      text: row.text,
+    }));
+
+  function write(m: Machine, sessionId: string, list: string[]): void {
+    const current = placed(m, sessionId);
+    const { place } = membership(list, current, (left, right) => left.position - right.position, {
+      retireAt: () => "2026-10-02T00:00:00.000Z",
+    });
+    applyMembership(m.db, "session_decisions", current, place);
+  }
+
+  it("lets a row that leaves the list take the place a listed row is still on", () => {
+    const m = machine();
+    const sessionId = finalize(m, "shrink", ["D1", "D2"]);
+    write(m, sessionId, ["D2"]);
+    expect(places(m, sessionId)).toEqual([
+      ["D2", 0, false],
+      ["D1", 1, true],
+    ]);
+  });
+
+  it("swaps two rows that both left the list", () => {
+    const m = machine();
+    const sessionId = finalize(m, "swap", ["K", "D1", "D2"]);
+    write(m, sessionId, ["K"]);
+    const current = placed(m, sessionId);
+    const [kept, first, second] = current;
+    applyMembership(
+      m.db,
+      "session_decisions",
+      current,
+      new Map([
+        [kept!.id, kept!],
+        [first!.id, { ...first!, position: second!.position }],
+        [second!.id, { ...second!, position: first!.position }],
+      ]),
+    );
+    expect(places(m, sessionId)).toEqual([
+      ["K", 0, false],
+      ["D2", 1, true],
+      ["D1", 2, true],
+    ]);
+  });
+
+  for (const far of [1_000_000, Number.MAX_SAFE_INTEGER]) {
+    it(`rewrites a list beside a retired row recorded at ${far}`, () => {
+      const m = machine();
+      const sessionId = finalize(m, "far", ["D1", "D2", "D3"]);
+      m.db.prepare("UPDATE session_decisions SET reviewed_at = '2026-10-01T00:00:00.000Z'").run();
+      rewrite(m, sessionId, "retire", ["D1", "D2"]);
+      m.db.prepare("UPDATE session_decisions SET position = ? WHERE text = 'D3'").run(far);
+      rewrite(m, sessionId, "again", ["D2"]);
+      expect(places(m, sessionId)).toEqual([
+        ["D2", 0, false],
+        ["D1", 1, true],
+        ["D3", 2, true],
+      ]);
+      m.db.prepare("UPDATE session_decisions SET position = ? WHERE text = 'D3'").run(far);
+      write(m, sessionId, ["N", "D2"]);
+      expect(places(m, sessionId).map(([text, , retired]) => [text, retired])).toEqual([
+        ["D2", false],
+        ["D1", true],
+        ["D3", true],
+      ]);
+    });
+  }
 });
