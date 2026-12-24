@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -284,6 +285,19 @@ describe("the database the way out makes", () => {
 });
 
 describe("a way out that does not finish", () => {
+  it("says no file may be left when the App's folder cannot be made", async () => {
+    // From the judgement right before the write on, a file is where the App's own folder would be made.
+    const at = world({
+      localRisk: (asked) => {
+        if (asked === 2) writeFileSync(dirname(place.data), "");
+        return "none";
+      },
+    });
+    const left = await at.leave();
+    expect(left).toEqual({ ok: false, message: setupMessages("en").copyErrors["copy-failed"] });
+    expect(at.events).toEqual([]);
+  });
+
   it.each([
     ["the restore brings no identity back", { noIdentity: true }],
     ["no answer came though the file was made", { answerLost: true }],

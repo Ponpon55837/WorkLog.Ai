@@ -50,9 +50,7 @@ export function createStorageRiskService(options: StorageRiskServiceOptions = {}
       return unknownResult("classifier-failed");
     }
   }
-  /** Classifications under way: a second ask of the same path, as a start makes beside the first detection, joins it. */
-  const running = new Map<string, Promise<StorageRiskResult>>();
-  async function judge(databasePath: string): Promise<StorageRiskResult> {
+  async function classify(databasePath: string): Promise<StorageRiskResult> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<StorageRiskResult>((resolve) => {
       timer = setTimeout(() => resolve(unknownResult("classifier-timeout")), timeoutMs);
@@ -60,14 +58,6 @@ export function createStorageRiskService(options: StorageRiskServiceOptions = {}
     const result = await Promise.race([detect(databasePath), timedOut]).finally(() => clearTimeout(timer));
     known.set(databasePath, result);
     return result;
-  }
-  function classify(databasePath: string): Promise<StorageRiskResult> {
-    let asked = running.get(databasePath);
-    if (!asked) {
-      asked = judge(databasePath).finally(() => running.delete(databasePath));
-      running.set(databasePath, asked);
-    }
-    return asked;
   }
   return {
     classify,

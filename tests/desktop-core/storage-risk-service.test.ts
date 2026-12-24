@@ -40,18 +40,26 @@ describe("the storage verdict service", () => {
     expect(service.last("/synthetic/never.sqlite")).toBeUndefined();
   });
 
-  it("asks the machine once for one path asked twice at a time, and again for the next ask", async () => {
+  // A verdict decides a start or an update, so one asked for after the place changed is never one judged before.
+  it("judges every ask, one made while another is under way too", async () => {
+    let risk: StorageRiskResult["risk"] = "none";
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((done) => (open = done));
     let asks = 0;
     const service = createStorageRiskService({
       classifier: async () => {
+        const seen = { ...NETWORK, risk };
         asks += 1;
-        return NETWORK;
+        if (asks === 1) await gate;
+        return seen;
       },
     });
-    const both = await Promise.all([service.classify("/synthetic/a.sqlite"), service.classify("/synthetic/a.sqlite")]);
-    expect(both).toEqual([NETWORK, NETWORK]);
-    expect(asks).toBe(1);
-    await service.classify("/synthetic/a.sqlite");
+    const early = service.classify("/synthetic/a.sqlite");
+    risk = "cloud-sync";
+    const later = service.classify("/synthetic/a.sqlite");
+    open();
+    expect((await early).risk).toBe("none");
+    expect((await later).risk).toBe("cloud-sync");
     expect(asks).toBe(2);
   });
 });

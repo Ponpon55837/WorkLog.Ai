@@ -66,7 +66,12 @@ export function createRestoreToLocal(
       const { target } = request;
       file = basename(target);
       // A restore makes no folder, and an App first set up on another database may never have made its own.
-      await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+      try {
+        await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+      } catch {
+        // Nothing was sent to a child, so this is an answered failure: no file can be at the target.
+        return { result: reply("failed") };
+      }
       restored = await supervisor.restoreDatabase({
         source: backup.path,
         databasePath: target,
