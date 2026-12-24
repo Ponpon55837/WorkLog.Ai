@@ -24,10 +24,11 @@ efd3c34fe1c4c689b7ce1fdedd0398bf661aa02e8e25753e346147ec73868f6b  tools/gate-clo
 - `7c4e18343a2652358b07e13c4765f145232a06c6`
 - `783b3aca2b112c315a36529bba8f37e062365785`
 - `71915844396d13e1d997f5e9e1f0c0f2a7788d20`
+- `866c807a524e7b160916b475cc43314d9e99c634`
 
-**先跑開跑前檢查**（約 8 分鐘）：`cd $HOME/w-gate && REPO=$PWD BR=71915844396d13e1d997f5e9e1f0c0f2a7788d20 NODE_DIR=$HOME/node-v26.15.1-linux-x64 N24=$HOME/node-v24.24.0-linux-x64 bash $HOME/gates/run.sh 71915844396d13e1d997f5e9e1f0c0f2a7788d20 --preflight`。紅了就停，不跑下面的驗收，直接回報；沒有通過紀錄，腳本也會拒絕開始。
+**先跑開跑前檢查**（約 8 分鐘）：`cd $HOME/w-gate && REPO=$PWD BR=866c807a524e7b160916b475cc43314d9e99c634 NODE_DIR=$HOME/node-v26.15.1-linux-x64 N24=$HOME/node-v24.24.0-linux-x64 bash $HOME/gates/run.sh 866c807a524e7b160916b475cc43314d9e99c634 --preflight`。紅了就停，不跑下面的驗收，直接回報；沒有通過紀錄，腳本也會拒絕開始。
 
-每個提交：同一行指令，把最後的 `71915844396d13e1d997f5e9e1f0c0f2a7788d20 --preflight` 換成 `<完整 SHA>`，一次一個，在背景跑並等它結束。一個紅了也繼續下一個。
+每個提交：同一行指令，把最後的 `866c807a524e7b160916b475cc43314d9e99c634 --preflight` 換成 `<完整 SHA>`，一次一個，在背景跑並等它結束。一個紅了也繼續下一個。
 
 ## 固定規則
 - 你在獨立的雲端機器，讀不到主會話的本機檔案；需要的都在本檔。
