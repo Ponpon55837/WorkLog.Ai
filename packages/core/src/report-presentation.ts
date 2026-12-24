@@ -19,6 +19,16 @@ export interface ReportPresentationState {
   hidden: ReportSectionKey[];
   overrides: Array<{ section: ReportSectionKey; ordinal: number; title: string; detail: string }>;
 }
+/**
+ * Why a cited source is not confirmed as unchanged since the report started to be read: its content or void state was
+ * written here since (`changed`), it is voided, it is not on this computer (`missing`), its project is not tracked
+ * (`untracked`), or this database cannot tell (`unknown`: the report was not read here, or before 1.8).
+ */
+export type ReportSourceReason = "changed" | "voided" | "missing" | "untracked" | "unknown";
+export interface ReportSourceNotice {
+  sessionId: string;
+  reason: ReportSourceReason;
+}
 export interface ReportPresentation {
   outcome: "report_presentation";
   summaryId: string;
@@ -27,6 +37,8 @@ export interface ReportPresentation {
   updatedAt?: string;
   /** The newest revisions; `history.completeness.nextCursor` reads older ones through the history read. */
   history: ReportPresentationHistoryPage;
+  /** One entry per source not confirmed unchanged, in the report's order; empty means none changed. */
+  sources: ReportSourceNotice[];
 }
 export interface ReportPresentationHistoryEntry {
   revision: number;

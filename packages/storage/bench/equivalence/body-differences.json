@@ -105,6 +105,84 @@
       "issue": "#659",
       "why": "The date line (the third) of the exported Markdown ends with the time zone note (時區未記錄 where none was recorded); the base build's has none. Only W has a report presentation.",
       "digests": { "W": "027c6a2292bf231677ae5ecc8f6f10eb69b16069d7b441fcd6caa73ae80fd528" }
+    },
+    "[].content#9": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "fcaacea09a8bc7947795851dd8a1bd2fbb1c57b9295f71b8b6d416c62861a445" }
+    },
+    "[].content#11": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "b75fd87318a82781d31e7de79680d793e88a079691e2cfaf9ff4e135028fdb97" }
+    },
+    "[].content#13": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "3abd322c76c8586b4bc29d9ae28810b2df8e3752cccc8a6b3519659164e2574e" }
+    },
+    "[].content#15": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "1b27ae13a59ecd406b7359b11acd2d6ac7e6a5bfba20ebaecf1ec49c651ac2e1" }
+    },
+    "[].content#17": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "3b417be9a1716e16a4504b78257d3de13a389ea5245eef78e063506d98c283f2" }
+    },
+    "[].content#19": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "defe84ac3fa69586a5b06ee7b376822018b0a767591dc2338844efa0dfd3aeff" }
+    },
+    "[].content#21": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "61a73b0f5ddc072deabbc57ce2beae1fb999d8b3d06808b865e56d68b4f75aae" }
+    },
+    "[].content#23": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "1f35ed0374364339a403f7f30bb51dc1e3d0a3fffcffd2e4ed1657dcd8a2505f" }
+    },
+    "[].content#25": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "202e19504ee0fcbf1eff04f8729d591f6a2dbcb86c3445ebfd4070072511ebca" }
+    },
+    "[].content#26": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "c609f834a651fdced6e76a3b33b10fbb2c50f4a51a440008670bbfdff4da15fb" }
+    },
+    "[].content#27": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "80783ff883a21a84eedbb1c1727351e0495a7f5c487378c650269b81db16bfb1" }
+    },
+    "[].content#28": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "441fbf73832a8a9fbf73a317d98e989f395b04affdf27aee3a56a3ac24c7a970" }
+    },
+    "[].content#29": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "A line of the exported Markdown after its sources: each cited Session not confirmed unchanged since the report was read says why, so this line and those after it differ or move down. The base build says nothing.",
+      "digests": { "W": "0d932caa067148cd12d8bd2cbec5de72c39b67d3616cbe554489050e660cb5a4" }
     }
   },
   "fileHistory (cold)": {
@@ -1203,8 +1281,8 @@
     "[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 20 presentation revisions of a report; older ones are read by cursor), so the calls do not line up and nothing below is compared.",
-      "digests": { "W": "1ad28e33a8773f93196c2f505e329e7efed79b39df35632a642d7c00cc211172" }
+      "why": "The two builds answer this case with a different number of calls here (The old read returned only the newest 20 presentation revisions of a report; older ones are read by cursor), so the calls do not line up and nothing below is compared. Each page also names the sources not confirmed unchanged.",
+      "digests": { "W": "f3183e7206af9e8c66b3272cc228a8bee7efb4754f5794fe2dee5077de21cb56" }
     }
   },
   "searchKnowledgeCompactForAgent": {

@@ -395,7 +395,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 報告段落呈現
 
-`GET /api/reports/summaries/:id/presentation` 回傳 summaryId、revision、state 與 Web 修改歷程分頁 `history`（`{ items, completeness }`，最近 20 筆 revision）；還有更早的 revision 時 `history.completeness` 為 `partial`，以 `GET /api/reports/summaries/:id/presentation/history?cursor=...`（`limit` 1–100，預設 20）讀下一頁，回應為 `{ outcome: "report_presentation_history", summaryId, items, completeness }`，無效的 cursor 回 200 `{ outcome: "invalid_cursor", reason }`，未知欄位回 400。state 包含 pinned（釘選順序）、hidden（隱藏群組）及 overrides（section、原始 ordinal、title、detail）；七種 section 為 themes、highlights、verification、comparison、risks、decisions、nextSteps。沒有修改時 revision 為 0。
+`GET /api/reports/summaries/:id/presentation` 回傳 summaryId、revision、state 與 Web 修改歷程分頁 `history`（`{ items, completeness }`，最近 20 筆 revision）；還有更早的 revision 時 `history.completeness` 為 `partial`，以 `GET /api/reports/summaries/:id/presentation/history?cursor=...`（`limit` 1–100，預設 20）讀下一頁，回應為 `{ outcome: "report_presentation_history", summaryId, items, completeness }`，無效的 cursor 回 200 `{ outcome: "invalid_cursor", reason }`，未知欄位回 400。state 包含 pinned（釘選順序）、hidden（隱藏群組）及 overrides（section、原始 ordinal、title、detail）；七種 section 為 themes、highlights、verification、comparison、risks、decisions、nextSteps。沒有修改時 revision 為 0。回應的 `sources` 逐筆列出「不能確認自報告開始讀取後沒有變動」的來源 `{ sessionId, reason }`（依報告的來源順序；空陣列代表都沒有變動）：`changed`（內容或作廢狀態之後在這個資料庫寫入過，改回原樣、還原、遮蔽也算）、`voided`（已作廢）、`missing`（不在這台電腦，例如永久刪除）、`untracked`（專案目前不在追蹤中）、`unknown`（無法確認：報告不是在這個資料庫讀取的，例如匯入而來，或 1.8 之前的報告）。判斷用資料庫自己的寫入順序，不用時鐘。
 
 `PATCH /api/reports/summaries/:id/presentation` 接受嚴格的 `{expectedRevision,state}` JSON。未知欄位、重複身份、不存在的段落或空群組操作回 400；每筆 title 最多 300、detail 最多 4000 字元，全部改稿合計最多 8000。相同狀態不建立新 revision。版本不符回 409 `conflict`，客戶端保留草稿並取得最新狀態供明確比較及套用。
 
@@ -404,7 +404,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 報告呈現 Markdown 預覽
 
-`GET /api/reports/summaries/:id/presentation/export?revision=0&locale=zh-TW` 回傳 `outcome`、`summaryId`、`revision`、`filename` 與純文字 `content`。revision 必填且為非負安全整數；locale 為 zh-TW 或 en-US（省略採 zh-TW）；未知欄位回 400。來源核對與呈現讀取使用同一 SQLite read snapshot，避免不同版本混合。來源不存在、作廢或不可見回 404；修訂與請求不同回 409，不偷偷匯出新版。
+`GET /api/reports/summaries/:id/presentation/export?revision=0&locale=zh-TW` 回傳 `outcome`、`summaryId`、`revision`、`filename` 與純文字 `content`。revision 必填且為非負安全整數；locale 為 zh-TW 或 en-US（省略採 zh-TW）；未知欄位回 400。來源核對與呈現讀取使用同一 SQLite read snapshot，避免不同版本混合。只有報告本身不存在、不可見或格式不符（例如來源屬於別的專案）回 404；來源作廢、不在這台、有變動或無法確認時照常匯出，清單中逐筆註明原因；修訂與請求不同回 409，不偷偷匯出新版。呈現的讀取與 PATCH 同樣只在報告本身不可用時回 404（1.8.0 起；之前任一來源作廢或不可見就回 404）。
 
 整理版沿用 UI 的投影，隱藏群組不含正文，改稿標示為使用者改稿；保留每段引用及包含隱藏群組的完整原報告來源。Markdown 語法與 HTML 特別字元以純文字逸出。基本版重用既有 `/api/reports/export`，沒有寫入 Session 或新 MCP 工具。前端先取得預覽，再於獨立點擊中立即呼叫剪貼簿；失敗提供可選取文字與下載。
 

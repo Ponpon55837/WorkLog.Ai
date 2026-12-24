@@ -8,6 +8,7 @@ import {
   type ReportPresentationState,
   type ReportPresentationExport,
   type ReportPresentationHistoryResult,
+  type ReportSourceNotice,
   type ReportSummary,
 } from "@work-intelligence/core";
 import {
@@ -24,7 +25,8 @@ import { reportPresentationMarkdown } from "./report-presentation-export.js";
 import { readPresentationHistoryPage } from "./report-presentation-history.js";
 import { runReadTransaction, runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
-import { byIdList, idListJson, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { readReportSourceRows, reportSourceNotices } from "./report-source-states.js";
 
 type Base = { id: string; project_id: string | null; source_session_ids_json: string; request_id: string };
 export class ReportPresentationError extends Error {
@@ -39,7 +41,8 @@ export class ReportPresentationService {
     private readonly summaries: (summaryId: string) => ReportSummary | undefined,
   ) {}
 
-  public base(summaryId: string): ReportSummary {
+  /** The report as stored and masked, and its sources as they are now: only a missing or malformed report is refused. */
+  public base(summaryId: string): { summary: ReportSummary; sources: ReportSourceNotice[] } {
     const row = this.db
       .prepare(
         `SELECT s.id,s.request_id,s.project_id,s.source_session_ids_json
@@ -56,13 +59,10 @@ export class ReportPresentationService {
     }
     if (!Array.isArray(ids) || ids.length > REPORT_SOURCE_SESSION_LIMIT || !ids.every((id) => typeof id === "string"))
       throw new ReportPresentationError("not_found");
-    const valid = this.db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
-         WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND (? IS NULL OR s.project_id=?)`,
-      )
-      .get(idListJson(ids), row.project_id, row.project_id) as { n: number };
-    if (valid.n !== new Set(ids).size) throw new ReportPresentationError("not_found");
+    const rows = readReportSourceRows(this.db, ids);
+    // A source of another project is no report of this one.
+    if (row.project_id !== null && rows.some((source) => source.here && source.project_id !== row.project_id))
+      throw new ReportPresentationError("not_found");
     const summary = this.summaries(summaryId);
     if (!summary) throw new ReportPresentationError("not_found");
     const checked = saveReportSummaryInputSchema.safeParse(summary);
@@ -74,14 +74,16 @@ export class ReportPresentationService {
       )
     )
       throw new ReportPresentationError("not_found");
-    // Each field was stored, and is masked, as its own document.
-    return redactFields(summary, reportBlockShapes()).value;
+    return {
+      // Each field was stored, and is masked, as its own document.
+      summary: redactFields(summary, reportBlockShapes()).value,
+      sources: reportSourceNotices(this.db, row.request_id, rows),
+    };
   }
 
   public get(summaryId: string): ReportPresentation {
     return runReadTransaction(this.db, () => {
-      this.base(summaryId);
-      return this.read(summaryId);
+      return this.read(summaryId, this.base(summaryId).sources);
     });
   }
 
@@ -101,8 +103,8 @@ export class ReportPresentationService {
     const parsed = reportPresentationExportQuerySchema.safeParse(input);
     if (!parsed.success) throw new ReportPresentationError("invalid_input");
     return runReadTransaction(this.db, () => {
-      const base = this.base(parsed.data.summaryId);
-      const presentation = this.read(base.id);
+      const { summary: base, sources } = this.base(parsed.data.summaryId);
+      const presentation = this.read(base.id, sources);
       if (presentation.revision !== parsed.data.revision) throw new ReportPresentationError("conflict");
       return {
         outcome: "report_presentation_export",
@@ -127,8 +129,8 @@ export class ReportPresentationService {
     if (!sanitized.success) throw new ReportPresentationError("invalid_input");
     const state = sanitized.data;
     return runImmediateTransaction(this.db, () => {
-      const base = this.base(input.summaryId);
-      const current = this.read(input.summaryId);
+      const { summary: base, sources } = this.base(input.summaryId);
+      const current = this.read(input.summaryId, sources);
       if (current.revision !== input.expectedRevision) throw new ReportPresentationError("conflict");
       if (
         state.overrides.some((item) => !base[item.section][item.ordinal]) ||
@@ -146,11 +148,11 @@ export class ReportPresentationService {
           `INSERT INTO report_presentations (id,summary_id,revision,state_json,actor,created_at) VALUES (?,?,?,?,?,?)`,
         )
         .run(randomUUID(), base.id, current.revision + 1, JSON.stringify(state), "web", nowIso());
-      return this.read(input.summaryId);
+      return this.read(input.summaryId, sources);
     });
   }
 
-  private read(summaryId: string): ReportPresentation {
+  private read(summaryId: string, sources: ReportSourceNotice[]): ReportPresentation {
     const latest = this.db
       .prepare(
         `SELECT revision,state_json,created_at FROM report_presentations WHERE summary_id=? ORDER BY revision DESC LIMIT 1`,
@@ -173,6 +175,7 @@ export class ReportPresentationService {
       state,
       updatedAt: latest?.created_at,
       history: { items: history.items, completeness: history.completeness },
+      sources,
     };
   }
 }

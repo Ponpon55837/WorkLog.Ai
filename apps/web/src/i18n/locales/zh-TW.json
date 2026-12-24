@@ -2303,7 +2303,13 @@
     "different": "目前顯示的報告已改變；此草稿仍屬於下列原始版本。",
     "loading": "載入報告呈現中",
     "loadOlderRevisions": "載入更早的版本",
-    "historyChanged": "這份報告已變動，請重新載入以查看其餘的版本紀錄。"
+    "historyChanged": "這份報告已變動，請重新載入以查看其餘的版本紀錄。",
+    "sourcesChanged": "{count} 個來源在報告開始後有過變動",
+    "sourcesVoided": "{count} 個來源已作廢",
+    "sourcesMissing": "{count} 個來源不在這台電腦",
+    "sourcesUntracked": "{count} 個來源的專案目前不在追蹤中",
+    "sourcesUnknown": "無法確認 {count} 個來源在報告開始後有沒有變動",
+    "openSources": "查看來源"
   },
   "insights": {
     "title": "本週洞察",

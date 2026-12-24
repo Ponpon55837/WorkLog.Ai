@@ -745,6 +745,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 8,
+        "rows": 7,
+        "bytes": 888
+      },
+      "issue": "#659",
+      "reason": "A report says which of its sources changed since it was read: one read of the cited Sessions by id"
     }
   ],
   "getReportPresentation (version and source gate)": [
@@ -769,6 +778,16 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 8,
+        "rows": 7,
+        "bytes": 888,
+        "result": "f5aa406e8462f1f2c180452cb8e79b03"
+      },
+      "issue": "#659",
+      "reason": "A report says which of its sources changed since it was read: one read of the cited Sessions by id"
     }
   ],
   "getRelatedWork (file overlap)": [

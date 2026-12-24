@@ -53,8 +53,10 @@ describe("report presentation REST boundary", () => {
     expect(exported.status).toBe(200);
     expect(await exported.json()).toMatchObject({ summaryId: summary.id, revision: 1 });
     store.setSessionVoid({ sessionId: last, voided: true, reason: "Fictional" });
-    expect((await fetch(url)).status).toBe(404);
-    expect((await fetch(url + "/export?revision=1")).status).toBe(404);
+    const after = await fetch(url);
+    expect(after.status).toBe(200);
+    expect(await after.json()).toMatchObject({ sources: [{ sessionId: last, reason: "voided" }] });
+    expect((await fetch(url + "/export?revision=1")).status).toBe(200);
   });
   it("serves older revisions by cursor, refuses a bad cursor with 200 and an unknown field with 400", async () => {
     const { url, store, summary } = await fixture();
@@ -79,7 +81,7 @@ describe("report presentation REST boundary", () => {
     expect(await (await fetch(`${url}/history?cursor=bad`)).json()).toMatchObject({ outcome: "invalid_cursor" });
     expect((await fetch(`${url}/history?extra=1`)).status).toBe(400);
   });
-  it("enforces strict JSON, Origins, CAS and unavailable-source masking", async () => {
+  it("enforces strict JSON, Origins and CAS, and answers 200 with the reason of a voided source", async () => {
     const { url, store, sourceId } = await fixture();
     const body = { expectedRevision: 0, state: { pinned: [], hidden: ["risks"], overrides: [] } };
     expect((await fetch(url + "?extra=bad")).status).toBe(400);
@@ -115,11 +117,11 @@ describe("report presentation REST boundary", () => {
       ).status,
     ).toBe(409);
     store.setSessionVoid({ sessionId: sourceId, voided: true, reason: "Fixture" });
-    const unavailable = await fetch(url);
-    expect(unavailable.status).toBe(404);
-    expect(JSON.stringify(await unavailable.json())).not.toContain("Fictional outcome");
+    const voided = await fetch(url);
+    expect(voided.status).toBe(200);
+    expect(await voided.json()).toMatchObject({ revision: 1, sources: [{ sessionId: sourceId, reason: "voided" }] });
   });
-  it("validates export snapshots and masks invalid sources or unexpected errors", async () => {
+  it("validates export snapshots, lists a voided source and masks unexpected errors", async () => {
     const { url, store, sourceId, summary } = await fixture();
     expect((await fetch(url + "/export")).status).toBe(400);
     expect((await fetch(url + "/export?revision=-1")).status).toBe(400);
@@ -139,9 +141,11 @@ describe("report presentation REST boundary", () => {
     });
     expect((await fetch(url + "/export?revision=0")).status).toBe(409);
     store.setSessionVoid({ sessionId: sourceId, voided: true, reason: "Fictional" });
-    const unavailable = await fetch(url + "/export?revision=1");
-    expect(unavailable.status).toBe(404);
-    expect(JSON.stringify(await unavailable.json())).not.toContain("Fictional outcome");
+    const voided = await fetch(url + "/export?revision=1&locale=en-US");
+    expect(voided.status).toBe(200);
+    expect(await voided.json()).toMatchObject({ content: expect.stringContaining(`- ${sourceId} — voided`) });
+    store.deleteReportSummary(summary.id);
+    expect((await fetch(url + "/export?revision=1")).status).toBe(404);
     vi.spyOn(store, "exportReportPresentation").mockImplementation(() => {
       throw new Error("Private fixture");
     });

@@ -61,6 +61,7 @@ export function seedLargeReportPresentation(store: WorkIntelligenceStore, root: 
   });
   const requested = store.createReportSynthesisRequest({ period: "week", date: "2026-09-10", projectId: project.id });
   if (requested.outcome !== "report_synthesis_request") throw new Error("Missing request");
+  store.getReportSynthesisContext({ requestId: requested.request.id });
   const sourceSessionIds = requested.request.sourceSessionIds;
   const last = sourceSessionIds[sourceSessionIds.length - 1]!;
   const block = { title: "Fictional outcome", detail: "Original verified detail.", sourceSessionIds: [last] };
