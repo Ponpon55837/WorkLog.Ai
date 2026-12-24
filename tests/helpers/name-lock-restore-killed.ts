@@ -33,10 +33,10 @@ fs.linkSync = ((from: string, to: string) => {
 }) as typeof fs.linkSync;
 syncBuiltinESMExports();
 
+const { databaseName, holdDatabaseName } = await import("../../packages/storage/src/database-open.js");
 if (point === "3-one-side-file-moved") {
   // A whole restore's in-use look leaves no WAL behind when nothing else has the database open, so this point is set
   // up by hand: the name held, the database file claimed, the WAL moved, "-shm" still at the name.
-  const { databaseName, holdDatabaseName } = await import("../../packages/storage/src/database-open.js");
   const kept = `${databasePath}.replaced-20261210T000000Z-0badc0de`;
   holdDatabaseName(databaseName(databasePath), 0, () => {
     renameSync(databasePath, `${kept}.leaving`);
@@ -48,6 +48,7 @@ const { initializeWorkIntelligenceDatabase, restoreDatabase } = await import("..
 const result = restoreDatabase({
   source,
   databasePath,
+  upgradeAllowedAt: databaseName(databasePath),
   backupDirectory,
   initializeStaging: (staging) => initializeWorkIntelligenceDatabase(staging, ":memory:"),
 });

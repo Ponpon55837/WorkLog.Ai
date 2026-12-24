@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { vi } from "vitest";
+import { DESKTOP_CHILD_PROTOCOL_VERSION } from "../../packages/schema/src/index.js";
 import {
   computeInstanceProof,
   INSTANCE_CHALLENGE_HEADER,
@@ -94,7 +95,7 @@ export class FakeChild extends EventEmitter {
   }
 
   helloMessage(): Record<string, unknown> {
-    return { type: "hello", protocolVersion: 1, pid: this.pid, execPath: EXECUTABLE };
+    return { type: "hello", protocolVersion: DESKTOP_CHILD_PROTOCOL_VERSION, pid: this.pid, execPath: EXECUTABLE };
   }
 
   private react(message: Record<string, unknown>): void {
@@ -113,7 +114,7 @@ export class FakeChild extends EventEmitter {
       if (this.script.ready !== false && this.script.opened !== false) {
         this.say({
           type: "ready",
-          protocolVersion: 1,
+          protocolVersion: DESKTOP_CHILD_PROTOCOL_VERSION,
           runId: message.runId,
           port: message.port,
           appVersion: "9.9.9",

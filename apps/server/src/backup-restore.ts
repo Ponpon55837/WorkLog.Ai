@@ -37,7 +37,7 @@ function fileBytes(path: string): number | undefined {
 function inspectFile(path: string, integrity: boolean): DesktopInspectedBackup {
   const bytes = fileBytes(path);
   const fileName = basename(path);
-  if (bytes === undefined) return { path, fileName, bytes: 0, status: "missing" };
+  if (bytes === undefined) return { path, fileName, bytes: 0, status: "missing", needsMigration: false };
   const found = inspectDatabaseBackup(path, { integrity });
   if (found.status === "ok") {
     return {
@@ -46,14 +46,22 @@ function inspectFile(path: string, integrity: boolean): DesktopInspectedBackup {
       bytes,
       status: "ok",
       schemaVersion: found.schemaVersion,
+      needsMigration: found.needsMigration,
       projects: found.projects,
       sessions: found.sessions,
     };
   }
   if (found.status === "newer-schema") {
-    return { path, fileName, bytes, status: "newer-schema", schemaVersion: found.schemaVersion };
+    return {
+      path,
+      fileName,
+      bytes,
+      status: "newer-schema",
+      schemaVersion: found.schemaVersion,
+      needsMigration: false,
+    };
   }
-  return { path, fileName, bytes, status: found.status };
+  return { path, fileName, bytes, status: found.status, needsMigration: false };
 }
 
 export function inspectBackups(request: {
@@ -122,6 +130,8 @@ function failureOf(error: unknown): RestoreFailure {
         return { status: "in-use" };
       case "RESTORE_SCHEMA_TOO_NEW":
         return { status: "newer-schema" };
+      case "RESTORE_UPGRADE_NOT_ALLOWED":
+        return { status: "upgrade-not-allowed" };
       case "RESTORE_NOT_DATABASE":
         return { status: "not-database" };
       case "RESTORE_SOURCE_CORRUPT":
@@ -157,6 +167,7 @@ export function classifyRestoreFailure(error: unknown): RestoreFailureStatus {
 export function restoreFromBackup(request: {
   readonly source: string;
   readonly databasePath: string;
+  readonly upgradeAllowedAt: string | null;
   readonly backupDirectory?: string;
   readonly remap?: readonly { readonly from: string; readonly to: string }[];
 }): WithoutType<DesktopRestoreResultMessage> {
@@ -164,6 +175,7 @@ export function restoreFromBackup(request: {
     const result = restoreDatabase({
       source: request.source,
       databasePath: request.databasePath,
+      upgradeAllowedAt: request.upgradeAllowedAt,
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
       ...(request.backupDirectory ? { backupDirectory: request.backupDirectory } : {}),
       ...(request.remap && request.remap.length > 0 ? { remap: request.remap } : {}),

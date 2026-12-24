@@ -20,6 +20,7 @@ import { BarrierSandbox, inspectDatabase, type Waiter } from "../helpers/old-wri
 import { listViolations } from "../helpers/list-invariant.js";
 import { copyDatabaseFile, createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { INTERRUPTED_UPGRADE_FROM } from "../helpers/schema-versions.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // Real child processes are killed with SIGKILL (TerminateProcess on Windows) at known points of the pre-migration
 // backup, the migration transaction and a restore, and at random moments of the unmodified production path. Every case
@@ -351,6 +352,7 @@ describe("restoring the pre-migration backup after an upgrade", () => {
     const result = restoreDatabase({
       source: location.backupPath,
       databasePath: location.databasePath,
+      upgradeAllowedAt: databaseName(location.databasePath),
       backupDirectory: location.backupDirectory,
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
     });
@@ -396,6 +398,7 @@ describe("restoring the pre-migration backup after an upgrade", () => {
     const result = restoreDatabase({
       source: location.backupPath,
       databasePath: location.databasePath,
+      upgradeAllowedAt: databaseName(location.databasePath),
       backupDirectory: location.backupDirectory,
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
     });

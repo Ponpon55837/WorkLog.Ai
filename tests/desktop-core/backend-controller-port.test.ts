@@ -103,7 +103,7 @@ function setup(
     notifyError: () => undefined,
     whenReady: async () => undefined,
     desktopFacts: () => ({ legacyService: { running: "stopped" } }),
-    storageRefused: () => options.refused === true,
+    storageRefused: async () => options.refused === true,
   } as unknown as BackendControllerOptions);
   const onDisk = (): DesktopSettingsV1 => JSON.parse(readFileSync(settingsFile, "utf8")) as DesktopSettingsV1;
   return { controller, state, requests, journal, onDisk, stops: () => stops, running: () => running };

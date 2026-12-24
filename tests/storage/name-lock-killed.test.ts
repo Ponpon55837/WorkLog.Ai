@@ -7,6 +7,7 @@ import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox } from "../helpers/old-writer-barrier.js";
 import { initializeStaging } from "../helpers/restore-world.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * #659 M-r2, advice-p1x5 Y5: the holder of the name is killed at each of seven points; then, in order, another process opens a store
@@ -112,6 +113,7 @@ describe("#659 M-r2: the holder is killed at each of seven points (advice-p1x5 Y
         const { projects, safetyBackup, previousKeptAs } = restoreDatabase({
           source: sources[1],
           databasePath: path,
+          upgradeAllowedAt: databaseName(path),
           backupDirectory,
           initializeStaging,
         });

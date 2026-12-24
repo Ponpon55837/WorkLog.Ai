@@ -9,6 +9,7 @@ import {
   isSettledRepairFailure,
   type BackendExitEvent,
 } from "../../packages/desktop-core/src/index.js";
+import { DESKTOP_CHILD_PROTOCOL_VERSION } from "../../packages/schema/src/index.js";
 import { INSTANCE_PROOF_HEADER } from "../../packages/shared/src/instance-proof.js";
 import {
   DB_PATH,
@@ -302,10 +303,10 @@ describe("the hello step", () => {
   });
 
   it("refuses a child that speaks another protocol version and stops it", async () => {
-    const { harness, result } = await failedStart({ hello: { protocolVersion: 2 } });
+    const { harness, result } = await failedStart({ hello: { protocolVersion: DESKTOP_CHILD_PROTOCOL_VERSION + 1 } });
 
     expect(result.code).toBe("REPAIR_REQUIRED");
-    expect(result.detail).toContain("protocol version 2");
+    expect(result.detail).toContain(`protocol version ${DESKTOP_CHILD_PROTOCOL_VERSION + 1}`);
     expect(harness.children[0]?.sent.map((message) => message.type)).toEqual(["shutdown"]);
     expect(result.stopped).toMatchObject({ graceful: true, exited: true });
   });
@@ -583,7 +584,7 @@ describe("the ready step", () => {
       child.say({ type: "database-opened" });
       child.say({
         type: "ready",
-        protocolVersion: 1,
+        protocolVersion: DESKTOP_CHILD_PROTOCOL_VERSION,
         runId: child.runId,
         port: PORT,
         appVersion: "9.9.9",

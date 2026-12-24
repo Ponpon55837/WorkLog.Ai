@@ -4,6 +4,7 @@ import type {
   RestoreListResult,
   RestorePickResult,
   RestoreRunResult,
+  RestoreToLocalResult,
 } from "@work-intelligence/desktop-core";
 import { formatMessage } from "@work-intelligence/desktop-core/shell/i18n";
 import {
@@ -25,6 +26,8 @@ type ListState =
 let listState: ListState = { kind: "idle" };
 let picked: RestoreBackupView | null = null;
 let answer: { readonly text: string; readonly ok: boolean } | null = null;
+/** The backup whose restore was refused for its location: its id still holds, and the answer offers the way out. */
+let blocked: RestoreBackupView | null = null;
 let working = false;
 
 export interface RestoreViewHost {
@@ -48,6 +51,7 @@ async function choose(host: RestoreViewHost): Promise<void> {
   if (working) return;
   working = true;
   answer = null;
+  blocked = null;
   host.rerender();
   const result = await host.api.restorePick().catch((): RestorePickResult => ({ ok: false, reason: "failed" }));
   working = false;
@@ -64,6 +68,7 @@ async function restore(host: RestoreViewHost, backup: RestoreBackupView): Promis
   if (working || backup.backupId === undefined) return;
   working = true;
   answer = null;
+  blocked = null;
   host.rerender();
   const result = await host.api
     .restoreRun(backup.backupId)
@@ -80,10 +85,36 @@ async function restore(host: RestoreViewHost, backup: RestoreBackupView): Promis
       ok: false,
     };
   }
-  // The one-time ids are spent or stale: list again.
+  if (!result.ok && result.reason === "migration-blocked-by-storage") {
+    // The id was given back, and listing again would end it: the list stays, for the way out to use the id.
+    blocked = backup;
+    host.refresh();
+    host.rerender();
+    return;
+  }
+  await listAgain(host);
+}
+
+/** The one-time ids are spent or stale. */
+async function listAgain(host: RestoreViewHost): Promise<void> {
   picked = null;
   host.refresh();
   await load(host);
+}
+
+/** 「複製到本機資料夾後更新」 for a backup: the same backup, restored to a new local database the App then uses. */
+async function restoreToLocal(host: RestoreViewHost, backup: RestoreBackupView): Promise<void> {
+  if (working || backup.backupId === undefined) return;
+  working = true;
+  answer = null;
+  blocked = null;
+  host.rerender();
+  const result = await host.api
+    .restoreToLocal(backup.backupId)
+    .catch((): RestoreToLocalResult => ({ ok: false, message: host.text.failed }));
+  working = false;
+  answer = { text: result.message ?? host.text.failed, ok: result.ok };
+  await listAgain(host);
 }
 
 function when(host: RestoreViewHost, backup: RestoreBackupView): string {
@@ -176,6 +207,13 @@ export function restoreSection(host: RestoreViewHost): HTMLElement {
     line.dataset.id = "restore-answer";
     line.setAttribute("role", "status");
     body.push(line);
+    const offered = blocked;
+    if (offered) {
+      const enabled = !working && !host.pageBusy;
+      body.push(
+        actions(button(text.toLocal, "restore-to-local", enabled, () => void restoreToLocal(host, offered), true)),
+      );
+    }
   }
   const card = section(text.heading, ...body);
   card.id = "restore-section";

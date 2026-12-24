@@ -1,7 +1,7 @@
 import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import type { OperationKind } from "../operations/journal-record.js";
-import { formatMessage, type ShellLocale } from "./i18n.js";
+import { formatMessage, shellMessages, type ShellLocale } from "./i18n.js";
 import type {
   BackupProblem,
   RestoreBackupLabel,
@@ -48,6 +48,8 @@ export interface RestoreMessages {
   readonly noSpace: string;
   readonly verifyFailed: string;
   readonly sameFile: string;
+  /** The backup would be upgraded, and the storage policy does not allow that where the database is (#666). */
+  readonly migrationBlocked: string;
   readonly noDatabaseToRestore: string;
   readonly failed: string;
   /** Why storage stopped on the backup's copy, by its code; the sentence about the database in use is added after. */
@@ -85,7 +87,17 @@ export interface RestoreMessages {
   readonly relocateNoMatch: string;
   readonly confirmRemapLine: string;
   readonly doneRemapped: string;
+  /** The way out of `migrationBlocked` (#666), named as the App names it for a database. */
+  readonly toLocal: string;
+  readonly toLocalConfirmMessage: string;
+  readonly toLocalConfirmDetail: string;
+  readonly toLocalDone: string;
+  /** The backup holds times this version cannot keep: `{copy}` is it as it was, copied to be repaired. */
+  readonly toLocalKept: string;
 }
+
+const TO_LOCAL_ZH = shellMessages("zh-TW").actionCopyAndMigrate;
+const TO_LOCAL_EN = shellMessages("en").actionCopyAndMigrate;
 
 const zhTW: RestoreMessages = {
   heading: "從備份還原",
@@ -150,6 +162,7 @@ const zhTW: RestoreMessages = {
   noSpace: "磁碟空間不足，無法還原。原本的資料庫沒有任何變更。請釋出空間後再試。",
   verifyFailed: "還原用的副本在升級後沒有通過檢查，所以沒有取代目前的資料庫。請改用其他備份。",
   sameFile: "這個檔案就是目前使用的資料庫，不需要還原。",
+  migrationBlocked: `這份備份是舊版資料庫，還原時會更新到目前版本；但目前資料庫的位置（例如同步資料夾、網路或外接磁碟，或檔案有其他硬連結）不能直接更新資料庫。可以按「${TO_LOCAL_ZH}」：App 會把這份備份還原成本機的新資料庫，再改用它。`,
   noDatabaseToRestore: "尚未設定資料庫，無法還原。",
   failed: "還原沒有成功。原本的資料庫沒有任何變更。",
   stopped: {
@@ -157,7 +170,8 @@ const zhTW: RestoreMessages = {
     DATABASE_SCHEMA_VERSION_INVALID: "這份備份的版本記錄無效，請改選另一份備份。",
     DATABASE_MIGRATION_BACKUP_FAILED: "沒有辦法把這份備份更新到目前版本，請改選另一份備份。",
     DATABASE_MIGRATION_FAILED: "沒有辦法把這份備份更新到目前版本，請改選另一份備份。",
-    DATABASE_UNREADABLE_TIMES: "這份備份含有目前版本讀不懂的時間，請改選另一份備份。",
+    DATABASE_UNREADABLE_TIMES:
+      "這份備份含有目前版本讀不懂的時間，要先修正才能還原。你可以改選另一份備份；要用這一份，請把備份檔複製到本機資料夾，把環境變數 WORK_INTELLIGENCE_DB 設成那份副本，用 repair-instants 填入那些時間代表的正確時間（需要開發者工具，完成時會一併更新副本），再回到這裡按「選擇備份檔…」還原那份副本。",
     DATABASE_TEXT_ENCODING_UNSUPPORTED: "這份備份的文字編碼不支援，請改選另一份備份。",
     DATABASE_BUSY: "其他程式正在使用檔案，請稍後再試。",
     DATABASE_READ_ONLY: "沒有辦法寫入還原用的暫存檔，請確認資料夾權限。",
@@ -208,6 +222,14 @@ const zhTW: RestoreMessages = {
   relocateNoMatch: "選的資料夾裡沒有名稱相符的專案。",
   confirmRemapLine: "{mapped} 個專案的路徑會改到你選的新位置。",
   doneRemapped: "{mapped} 個專案的路徑已改到新位置。",
+  toLocal: TO_LOCAL_ZH,
+  toLocalConfirmMessage: "要把這份備份還原成本機的新資料庫，並改用它嗎？",
+  toLocalConfirmDetail:
+    "使用的備份：{time}，{size}\n\nApp 會在預設的資料資料夾建立一個新的資料庫檔案，內容是這份備份，更新後改用它。目前的資料庫和這份備份都不會被改動或刪除；備份之後才寫入目前資料庫的資料，不會出現在新的資料庫裡。專案資料夾的路徑維持備份裡的記錄。",
+  toLocalDone:
+    "已還原成本機的新資料庫「{file}」並改用它：{projects} 個專案、{sessions} 筆 Session。先前的資料庫留在原來的位置，沒有變更。已經開著的 Agent 要重新開啟，才會改用新的資料庫。",
+  toLocalKept:
+    "這份備份含有目前版本讀不懂的時間，要先修正才能還原。目前的資料庫和這份備份都沒有變更；App 已把備份原樣複製到本機的「{copy}」，沒有更新。修正需要開發者工具：把環境變數 WORK_INTELLIGENCE_DB 設成這份副本，用 repair-instants 填入那些時間代表的正確時間，完成時會一併更新這份副本，再回到這裡按「選擇備份檔…」還原它。",
 };
 
 const en: RestoreMessages = {
@@ -280,6 +302,7 @@ const en: RestoreMessages = {
   verifyFailed:
     "The copy prepared for the restore failed its check after the upgrade, so the current database was not replaced. Use another backup.",
   sameFile: "This file is the database in use right now; there is nothing to restore.",
+  migrationBlocked: `This backup is an older database, and restoring it updates it to the current version. A database cannot be updated where the current one is stored (for example a synced folder, a network or external drive, or a file with other hard links). You can press “${TO_LOCAL_EN}”: the App restores this backup to a new database on the local disk and switches to it.`,
   noDatabaseToRestore: "No database is set up yet, so nothing can be restored.",
   failed: "The restore did not succeed. The original database was not changed.",
   stopped: {
@@ -288,7 +311,8 @@ const en: RestoreMessages = {
     DATABASE_SCHEMA_VERSION_INVALID: "The version record in this backup is invalid. Choose another backup.",
     DATABASE_MIGRATION_BACKUP_FAILED: "This backup could not be brought to the current version. Choose another backup.",
     DATABASE_MIGRATION_FAILED: "This backup could not be brought to the current version. Choose another backup.",
-    DATABASE_UNREADABLE_TIMES: "This backup holds times that this version cannot read. Choose another backup.",
+    DATABASE_UNREADABLE_TIMES:
+      "This backup holds times that this version cannot read, and they have to be repaired before it can be restored. You can choose another backup. To use this one, copy the backup file to a local folder, set the environment variable WORK_INTELLIGENCE_DB to that copy, and use repair-instants to give the correct time for each of those values (this needs developer tools, and it updates the copy when it is done). Then come back here, press “Choose a backup file…” and restore that copy.",
     DATABASE_TEXT_ENCODING_UNSUPPORTED: "The text encoding of this backup is not supported. Choose another backup.",
     DATABASE_BUSY: "Another program is using the file. Try again in a moment.",
     DATABASE_READ_ONLY:
@@ -341,6 +365,14 @@ const en: RestoreMessages = {
   relocateNoMatch: "The folder you chose has no project with a matching name.",
   confirmRemapLine: "{mapped} projects will point at the new place you chose.",
   doneRemapped: "{mapped} projects now point at the new place.",
+  toLocal: TO_LOCAL_EN,
+  toLocalConfirmMessage: "Restore this backup to a new local database and switch to it?",
+  toLocalConfirmDetail:
+    "Backup used: {time}, {size}\n\nThe App makes a new database file from this backup in its default data folder, updates it and switches to it. The current database and this backup are not changed or deleted; data written to the current database after this backup will not be in the new one. Project folders keep the paths the backup records.",
+  toLocalDone:
+    "Restored to the new local database “{file}”, which the App now uses: {projects} projects, {sessions} sessions. The previous database stays where it was, unchanged. Agents that are already open use the new database once they are reopened.",
+  toLocalKept:
+    "This backup holds times that this version cannot read, and they have to be repaired before it can be restored. The current database and this backup were not changed. The App copied the backup to the local disk as it is, “{copy}”, without updating it. The repair needs developer tools: set the environment variable WORK_INTELLIGENCE_DB to that copy and use repair-instants to give the correct time for each of those values; it updates the copy when it is done. Then come back here, press “Choose a backup file…” and restore it.",
 };
 
 export function restoreMessages(locale: ShellLocale): RestoreMessages {
@@ -424,6 +456,8 @@ export function runFailureText(messages: RestoreMessages, result: Extract<Restor
       return `${messages.verifyFailed}${tail}`;
     case "same-file":
       return messages.sameFile;
+    case "migration-blocked-by-storage":
+      return `${messages.migrationBlocked} ${messages.dataIntact}${tail}`;
     case "no-database":
       return messages.noDatabaseToRestore;
     case "newer-schema":

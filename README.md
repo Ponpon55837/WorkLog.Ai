@@ -194,7 +194,7 @@ Your Agent host may send tool results to a remote model under its own policy. Ba
 | When you want to… | Do this |
 | --- | --- |
 | Back up now | In the Dashboard, open **Projects → Data backup** and select **Back up now**. An automatic backup also runs once a day, and the latest 3 are kept by default. |
-| Restore a backup | In the App window, open the **Data** tab and select **Restore from backup**. The App backs up the current data first. |
+| Restore a backup | In the App window, open the **Data** tab and select **Restore from backup**. The App backs up the current data first. An older backup cannot be restored over a database in a synced folder, on a network or removable drive, or with other hard links; the App then offers **Copy to a local folder and update**, which restores it to a new local database. |
 | Move to a new computer | Restore the backup there. If project folders recorded in the backup are not on that computer, the App asks where they are now. |
 | Combine records from two computers | Use **Export project data (JSON)** on one and **Import project data (JSON)** on the other. The import shows a preview before anything is written. |
 | Keep backups in another folder | On the **Settings** tab, select **Change the backup location…**. Existing backups stay where they are. |

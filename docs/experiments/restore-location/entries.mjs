@@ -115,7 +115,7 @@ console.log("\nThe verdict of a symbolic link whose target is not there:");
   console.log(`  classify(databaseName(link)) = ${await verdict(databaseName(link))}  <- where the restore writes`);
 }
 
-console.log("\nA verdict is kept by the classifier for the life of the process:");
+console.log("\nWhether a classifier keeps its verdict (before the fix it did, for the life of the process):");
 {
   const at = world();
   const databasePath = oldDatabase(join(at.local, NAME));

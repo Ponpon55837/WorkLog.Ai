@@ -15,6 +15,7 @@ import {
   projectNames,
   restoreInAnotherProcess,
 } from "../helpers/restore-world.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * #659 M-r2, then p1x6 (advice-p1x6 §5, A6): a product connection over its whole usable life. A is a connection from the
@@ -66,7 +67,13 @@ function place(mode: "WAL" | "DELETE") {
   rmSync(b);
   store.exportTo(b);
   store.close();
-  restoreDatabase({ source: b, databasePath, backupDirectory: join(root, "backups"), initializeStaging });
+  restoreDatabase({
+    source: b,
+    databasePath,
+    upgradeAllowedAt: databaseName(databasePath),
+    backupDirectory: join(root, "backups"),
+    initializeStaging,
+  });
   const again = new WorkIntelligenceStore(databasePath);
   again.addProject("Live", join(root, "live"));
   again.close();

@@ -10,6 +10,7 @@ import { afterEach, expect, it } from "vitest";
 import { backupDatabase, restoreDatabase } from "../../packages/storage/src/backup.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { initializeStaging } from "../helpers/restore-world.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 type Any = Record<string, any>;
 const roots: string[] = [];
@@ -62,7 +63,13 @@ it("after backup, write and restore, a save or a selection against the version r
   expect(moved.outcome).toBe("summary_updated");
   expect(read().writeRevision).not.toBe(before);
   close(store);
-  restoreDatabase({ source: join(backupDirectory, backup.fileName), databasePath, backupDirectory, initializeStaging });
+  restoreDatabase({
+    source: join(backupDirectory, backup.fileName),
+    databasePath,
+    upgradeAllowedAt: databaseName(databasePath),
+    backupDirectory,
+    initializeStaging,
+  });
   store = open(databasePath);
   const after = read().writeRevision as string;
   expect(seqOf(after)).toBe(seqOf(before));

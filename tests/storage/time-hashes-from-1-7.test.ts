@@ -10,6 +10,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { IMPORT_PATHS, importInputThrough } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";
 import { copyOf17Database, export17, hashOutcomes, TIME_HASH_FACTS } from "../helpers/time-hash-fixture.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * B32 round 4, MF-B. The hashes 1.7.28 stored over times it spelled with an offset stay current on every path a 1.7
@@ -83,6 +84,7 @@ describe("hashes 1.7.28 stored over offset times (B32 MF-B)", () => {
     const result = restoreDatabase({
       source,
       databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
       // As the App's restore and `db:restore` call it.
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
       backupDirectory: backup.directory,

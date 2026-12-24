@@ -6,7 +6,6 @@ import {
   classifyStorageRisk,
   type StorageRiskDeps,
   type StorageRiskFileInfo,
-  type StorageRiskResult,
 } from "../../packages/desktop-core/src/db-source/storage-risk.js";
 import {
   createNodeStorageRiskDeps,
@@ -18,7 +17,6 @@ import { resolveDbSource } from "../../packages/desktop-core/src/db-source/resol
 interface Node {
   readonly link?: string;
   readonly file?: boolean;
-  readonly dev?: number;
   readonly nlink?: number;
 }
 
@@ -30,7 +28,6 @@ function info(node: Node): StorageRiskFileInfo {
   return {
     isSymbolicLink: () => node.link !== undefined,
     isFile: () => node.file === true,
-    dev: node.dev ?? 1,
     nlink: node.nlink ?? 1,
   };
 }
@@ -44,7 +41,6 @@ interface Setup {
   readonly home?: string;
   readonly macTimeoutMs?: number;
   readonly windowsTimeoutMs?: number;
-  readonly cache?: boolean;
 }
 
 function fake(setup: Setup) {
@@ -76,7 +72,6 @@ function fake(setup: Setup) {
     },
     ...(setup.macTimeoutMs === undefined ? {} : { macTimeoutMs: setup.macTimeoutMs }),
     ...(setup.windowsTimeoutMs === undefined ? {} : { windowsTimeoutMs: setup.windowsTimeoutMs }),
-    ...(setup.cache === false ? {} : { cache: new Map<string, Promise<StorageRiskResult>>() }),
   };
   return { deps, calls };
 }
@@ -179,7 +174,7 @@ describe("classifyStorageRisk on Linux", () => {
     expect(result.evidence).toContain("symlink-in-path");
   });
 
-  it("ranks network above a hard link and keeps the cache per real path", async () => {
+  it("ranks network above a hard link, and reads the mounts again at every call", async () => {
     let reads = 0;
     const { deps } = fake({
       platform: "linux",
@@ -191,8 +186,8 @@ describe("classifyStorageRisk on Linux", () => {
     const second = await classifyStorageRisk("/data/wi.db", counting);
     expect(first.risk).toBe("network");
     expect(first.evidence).toContain("hard-link-count");
-    expect(second).toBe(first);
-    expect(reads).toBe(1);
+    expect(second).toEqual(first);
+    expect(reads).toBe(2);
   });
 
   it("is unknown on a platform it has no adapter for, and survives an adapter that throws", async () => {
@@ -331,9 +326,14 @@ describe("classifyStorageRisk on macOS", () => {
   });
 });
 
-describe("the verdict cache", () => {
-  it("does not keep an unknown verdict that came from a failed probe", async () => {
-    const nodes = { "/": {}, "/Volumes": {}, "/Volumes/X": {}, "/Volumes/X/wi.db": { file: true } };
+describe("a verdict is not kept", () => {
+  it("neither an unknown one from a failed probe nor a known one", async () => {
+    const nodes: Record<string, Node> = {
+      "/": {},
+      "/Volumes": {},
+      "/Volumes/X": {},
+      "/Volumes/X/wi.db": { file: true },
+    };
     let failing = true;
     const { deps, calls } = fake({
       platform: "darwin",
@@ -346,9 +346,11 @@ describe("the verdict cache", () => {
     expect(await classifyStorageRisk("/Volumes/X/wi.db", deps)).toMatchObject({ risk: "unknown" });
     failing = false;
     expect(await classifyStorageRisk("/Volumes/X/wi.db", deps)).toMatchObject({ risk: "network" });
-    expect(calls.length).toBeGreaterThan(1);
-    expect(await classifyStorageRisk("/Volumes/X/wi.db", deps)).toMatchObject({ risk: "network" });
     expect(calls).toHaveLength(2);
+    nodes["/Volumes/X/wi.db"] = { file: true, nlink: 2 };
+    const linked = await classifyStorageRisk("/Volumes/X/wi.db", deps);
+    expect(linked.evidence).toContain("hard-link-count");
+    expect(calls).toHaveLength(3);
   });
 });
 

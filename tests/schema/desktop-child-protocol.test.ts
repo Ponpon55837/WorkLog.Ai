@@ -191,6 +191,28 @@ describe("desktop facts and open-agent-setup", () => {
   });
 });
 
+describe("restore request", () => {
+  const RESTORE = {
+    type: "restore-database",
+    source: "/synthetic/backup.sqlite",
+    databasePath: "/synthetic/work.sqlite",
+  };
+
+  it("carries the name an upgrade is allowed at, or null; without it the message is refused, never taken as a yes", () => {
+    expect(parseDesktopParentMessage({ ...RESTORE, upgradeAllowedAt: "/synthetic/work.sqlite" }).ok).toBe(true);
+    expect(parseDesktopParentMessage({ ...RESTORE, upgradeAllowedAt: null }).ok).toBe(true);
+    expect(parseDesktopParentMessage(RESTORE).ok).toBe(false);
+    expect(parseDesktopParentMessage({ ...RESTORE, upgradeAllowedAt: true }).ok).toBe(false);
+  });
+
+  it("an inspected backup always says whether a restore would upgrade it", () => {
+    const item = { path: "/synthetic/backup.sqlite", fileName: "backup.sqlite", bytes: 1, status: "ok" };
+    const reply = (entry: object) => ({ type: "inspect-result", items: [entry], directoryReadable: true });
+    expect(parseDesktopChildMessage(reply({ ...item, needsMigration: true })).ok).toBe(true);
+    expect(parseDesktopChildMessage(reply(item)).ok).toBe(false);
+  });
+});
+
 describe("activity reply", () => {
   const base = { type: "activity", requestId: "request-1", busy: ["import", "backup"] };
 

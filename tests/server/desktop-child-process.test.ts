@@ -59,7 +59,7 @@ describe("desktop child over IPC (real process)", () => {
     const child = spawnChild(sandbox);
 
     const hello = await child.waitFor<{ type: string } & Record<string, unknown>>("hello");
-    expect(hello).toEqual({ type: "hello", protocolVersion: 1, pid: child.child.pid, execPath: process.execPath });
+    expect(hello).toEqual({ type: "hello", protocolVersion: 2, pid: child.child.pid, execPath: process.execPath });
   });
 
   it("preflights read-only, starts, proves its identity over HTTP and stops cleanly on shutdown", async () => {
@@ -69,7 +69,7 @@ describe("desktop child over IPC (real process)", () => {
 
     expect(ready).toMatchObject({
       type: "ready",
-      protocolVersion: 1,
+      protocolVersion: 2,
       runId: RUN_ID,
       port,
       pid: child.child.pid,

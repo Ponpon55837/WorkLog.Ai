@@ -12,6 +12,7 @@ import {
   projectNames,
   stagingLeft,
 } from "../helpers/restore-world.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * External red team point 2 and advice-p1x2 point a (#659 M-r2): two restores of one database, interleaved. A restore
@@ -86,7 +87,13 @@ function world(): World {
 }
 
 function restore(source: string, place: World, backupDirectory = place.backupDirectory): RestoreDatabaseResult {
-  return restoreDatabase({ source, databasePath: place.databasePath, backupDirectory, initializeStaging });
+  return restoreDatabase({
+    source,
+    databasePath: place.databasePath,
+    upgradeAllowedAt: databaseName(place.databasePath),
+    backupDirectory,
+    initializeStaging,
+  });
 }
 
 interface Outcome {

@@ -245,7 +245,10 @@ export function registerRepairIpc(options: IpcOptions): void {
     parser(repairInputSchemas.confirmDatabase),
     ({ candidateId, allowMigration, acknowledgeStorageRisk }) =>
       withBusy("change-db", async () => {
-        // Refused storage, an update the storage forbids and a risky file without its ticked consent stop here, in main.
+        // Refused storage, an update the storage forbids and a risky file without its ticked consent stop here, in main,
+        // on the location as it is now: the row's verdict is as old as the row (#666).
+        const chosen = state.candidates.get(candidateId);
+        if (chosen) state.candidates.setStorageRisk(candidateId, (await storage.classify(chosen.path)).risk);
         const check = state.candidates.checkConfirm(
           candidateId,
           allowMigration === true,
@@ -565,6 +568,9 @@ export function registerRepairIpc(options: IpcOptions): void {
   );
   handle(REPAIR_CHANNELS.restoreRun, parser(repairInputSchemas.restoreRun), ({ backupId }, senderId) =>
     restore.run(senderId, backupId),
+  );
+  handle(REPAIR_CHANNELS.restoreToLocal, parser(repairInputSchemas.restoreToLocal), ({ backupId }, senderId) =>
+    restore.runToLocal(senderId, backupId),
   );
   handle(REPAIR_CHANNELS.legacyStartNow, parser(repairInputSchemas.legacyStartNow), () =>
     exclusive(

@@ -124,6 +124,7 @@ describe("runFailureText", () => {
     expect(runFailureText(m, failure("no-space"))).toBe(m.noSpace);
     expect(runFailureText(m, failure("verify-failed"))).toBe(m.verifyFailed);
     expect(runFailureText(m, failure("same-file"))).toBe(m.sameFile);
+    expect(runFailureText(m, failure("migration-blocked-by-storage"))).toBe(`${m.migrationBlocked} ${m.dataIntact}`);
     expect(runFailureText(m, failure("no-database"))).toBe(m.noDatabaseToRestore);
     for (const reason of ["newer-schema", "not-database", "corrupt", "missing"] as const) {
       expect(runFailureText(m, failure(reason))).toBe(`${m.problems[reason]} ${m.dataIntact}`);

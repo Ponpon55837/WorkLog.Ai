@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BarrierSandbox, REPOSITORY_ROOT } from "../helpers/old-writer-barrier.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { lockTestFolder, removeLockTestFolder, withoutWriteAccessTo } from "../helpers/without-write-access.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * #659 M-r1, rule G (card G): every retention group is either standalone (its backups prune as soon as they have their
@@ -298,6 +299,7 @@ describe("G: a standalone backup a write follows is made under a lock that keeps
       restoreDatabase({
         source: join(target.directory, source.created.fileName),
         databasePath: target.databasePath,
+        upgradeAllowedAt: databaseName(target.databasePath),
         backupDirectory: target.directory,
         initializeStaging: (db) => initializeWorkIntelligenceDatabase(db, ":memory:"),
       });

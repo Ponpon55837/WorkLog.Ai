@@ -10,6 +10,7 @@ import {
   restoreFailureOf,
   restoreMessages,
   RestoreBackupStore,
+  upgradeAllowedAt,
   viewOf,
   type BackendSupervisor,
   type DatabaseRestoreOutcome,
@@ -24,18 +25,24 @@ import {
   type RestorePickResult,
   type RestartOutcome,
   type RestoreRunResult,
+  type RestoreToLocalResult,
+  runFailureText,
 } from "@work-intelligence/desktop-core";
 import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
 import type { BackendController } from "./backend.js";
 import { databaseFingerprint } from "./database-fingerprint.js";
 import type { Logger } from "./log.js";
+import type { RestoreToLocal } from "./restore-to-local.js";
 import type { ShellState } from "./state.js";
+import type { StorageRiskService } from "./storage-risk.js";
 
 // Nothing is stopped before the user confirmed: checks and the native confirmation run first, then the operation.
 export interface RestoreController {
   list(senderId: number): Promise<RestoreListResult>;
   pick(senderId: number): Promise<RestorePickResult>;
   run(senderId: number, backupId: string): Promise<RestoreRunResult>;
+  /** The way out of `migration-blocked-by-storage`: the same backup, restored to a new local database (#666). */
+  runToLocal(senderId: number, backupId: string): Promise<RestoreToLocalResult>;
 }
 
 export interface RestoreConfirmDetails {
@@ -62,6 +69,7 @@ export interface RestoreOptions {
     BackendSupervisor,
     "running" | "queryActivity" | "inspectBackups" | "restoreDatabase" | "backupRoots"
   >;
+  readonly storage: Pick<StorageRiskService, "classify">;
   readonly backend: Pick<BackendController, "restoreWhileStopped" | "start" | "presenter" | "recovery">;
   readonly agentsRunning: () => Promise<boolean>;
   readonly chooseFile: () => Promise<string | null>;
@@ -70,6 +78,7 @@ export interface RestoreOptions {
   readonly directoryExists?: (folder: string) => Promise<boolean>;
   readonly confirm: (details: RestoreConfirmDetails) => Promise<boolean>;
   readonly fingerprint?: (databasePath: string) => string | null;
+  readonly toLocal: RestoreToLocal;
   readonly backupsChanged: () => void;
   readonly store?: RestoreBackupStore<RestoreEntry>;
   readonly clock?: () => number;
@@ -84,6 +93,7 @@ const MAY_TRY_AGAIN: ReadonlySet<RestoreFailureReason | DatabaseInitializationEr
   "agents-running",
   "no-space",
   "failed",
+  "migration-blocked-by-storage",
   "DATABASE_BUSY",
   "DATABASE_READ_ONLY",
   "DATABASE_UPGRADE_REVOKED",
@@ -119,7 +129,7 @@ function keptOf(child: DatabaseRestoreOutcome | undefined): { previousKeptAs?: s
 }
 
 export function createRestore(options: RestoreOptions): RestoreController {
-  const { state, coordinator, supervisor, backend, log } = options;
+  const { state, coordinator, supervisor, storage, backend, log } = options;
   const fingerprintOf = options.fingerprint ?? databaseFingerprint;
   const directoryExists =
     options.directoryExists ??
@@ -163,7 +173,11 @@ export function createRestore(options: RestoreOptions): RestoreController {
     });
     const items = inspectedItems(outcome);
     if (items === null) return { ok: false, reason: "failed" };
-    const entries = items.map((item): RestoreEntry => ({ path: item.path, view: viewOf(item) }));
+    const entries = items.map((item): RestoreEntry => ({
+      path: item.path,
+      needsMigration: item.needsMigration,
+      view: viewOf(item),
+    }));
     // Only a backup that can be restored from gets an id; a refused one is shown with its reason and cannot be chosen.
     const restorable = entries.filter((entry) => entry.view.problem === null);
     const ids = store.putListed(senderId, restorable);
@@ -196,7 +210,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
       };
     }
     const view = viewOf(item, { picked: true, modifiedAt: modifiedAt(file) });
-    const backupId = store.putPicked(senderId, { path: file, view });
+    const backupId = store.putPicked(senderId, { path: file, needsMigration: item.needsMigration, view });
     return { ok: true, backup: { ...view, backupId } };
   }
 
@@ -215,6 +229,8 @@ export function createRestore(options: RestoreOptions): RestoreController {
       const child = await supervisor.restoreDatabase({
         source: entry.path,
         databasePath,
+        // Judged here and not before: the location may have changed while the dialogs were open (#666).
+        upgradeAllowedAt: await upgradeAllowedAt(databasePath, storage.classify),
         ...(backupDirectory() ? { backupDirectory: backupDirectory() } : {}),
         ...(remap.length > 0 ? { remap } : {}),
       });
@@ -283,6 +299,11 @@ export function createRestore(options: RestoreOptions): RestoreController {
       claim.release();
       return failure("busy", { busy: early });
     }
+    // Said before anything is asked or stopped. The claim goes back first: the way out restores this same backup.
+    if (entry.needsMigration && (await upgradeAllowedAt(databasePath, storage.classify)) === null) {
+      claim.release();
+      return failure("migration-blocked-by-storage");
+    }
     // Agent processes may still hold the database: tell the user now, before any dialog, and stop nothing.
     if (await options.agentsRunning().catch(() => false)) {
       claim.release();
@@ -294,11 +315,9 @@ export function createRestore(options: RestoreOptions): RestoreController {
       return failure("cancelled");
     }
     const remap = remapList(mapped);
-    const messages = restoreMessages(state.locale);
     const confirmed = await options.confirm({
       database: existsSync(databasePath) ? databasePath : null,
-      time: describeTime(state.locale, entry.view.createdAt, messages.unknownTime),
-      size: formatBackupSize(entry.view.bytes),
+      ...described(entry),
       remapped: remap.length,
     });
     if (!confirmed) {
@@ -311,25 +330,58 @@ export function createRestore(options: RestoreOptions): RestoreController {
       claim.release();
       return failure("busy", { busy: late });
     }
-    // The window's other actions wait while the restore runs (the same single lock as every page action). Tested and set in
-    // one synchronous step: another action may have taken the lock during the awaits above, and it is never overwritten.
-    if (state.busy) {
-      claim.release();
-      return failure("busy", { busy: { source: "page-action" } });
-    }
+    const ran = await locked("restore", () => execute(claim, entry, databasePath, remap));
+    if (ran !== null) return ran;
+    claim.release();
+    return failure("busy", { busy: { source: "page-action" } });
+  }
+
+  function described(entry: RestoreEntry): { time: string; size: string } {
+    const { unknownTime } = restoreMessages(state.locale);
+    return {
+      time: describeTime(state.locale, entry.view.createdAt, unknownTime),
+      size: formatBackupSize(entry.view.bytes),
+    };
+  }
+
+  /**
+   * The window's other actions wait while `task` runs (the same single lock as every page action). Tested and set in one
+   * synchronous step: another action may have taken the lock during the caller's awaits, and it is never overwritten.
+   * `null`: it was taken.
+   */
+  async function locked<T>(action: "restore" | "copy-to-local", task: () => Promise<T>): Promise<T | null> {
+    if (state.busy) return null;
     state.busy = true;
-    state.busyAction = "restore";
+    state.busyAction = action;
     state.touch();
     try {
-      return await execute(claim, entry, databasePath, remap);
+      return await task();
     } finally {
       // Only what this run set is cleared.
-      if (state.busyAction === "restore") {
+      if (state.busyAction === action) {
         state.busy = false;
         state.busyAction = null;
         state.touch();
       }
     }
+  }
+
+  async function runToLocal(senderId: number, backupId: string): Promise<RestoreToLocalResult> {
+    const refused = (result: RestoreRunResult): RestoreToLocalResult => ({
+      ok: false,
+      message: result.ok ? "" : runFailureText(restoreMessages(state.locale), result),
+    });
+    const claim = store.claim(senderId, backupId);
+    if (!claim) return refused(failure("expired"));
+    // The switch ends the backend that serves now, so it waits for what the Dashboard writes, as a restore does.
+    const busy = await busyNow();
+    const result = busy
+      ? refused(failure("busy", { busy }))
+      : ((await locked("copy-to-local", () =>
+          options.toLocal({ path: claim.entry.path, ...described(claim.entry) }),
+        )) ?? refused(failure("busy", { busy: { source: "page-action" } })));
+    if (!result.ok) claim.release();
+    return result;
   }
 
   /** Stop, replace, start, verify; on a failure that left the data alone, bring the backend back on it. */
@@ -402,5 +454,5 @@ export function createRestore(options: RestoreOptions): RestoreController {
     return failure(reason, { backendRunning: running, ...kept, ...(kept.previousKeptAs ? { dataIntact: false } : {}) });
   }
 
-  return { list, pick, run };
+  return { list, pick, run, runToLocal };
 }
