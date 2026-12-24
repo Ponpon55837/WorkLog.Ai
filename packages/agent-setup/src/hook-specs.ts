@@ -9,6 +9,7 @@ import {
   mcpRegistrationKind,
   referencesScriptPath,
   upgradeDirectMcpRegistration,
+  type LauncherHook,
 } from "./commands.js";
 import {
   CLAUDE_HOOK_ACTION,
@@ -21,10 +22,11 @@ import {
   LEGACY_CODEX_POST_TOOL_USE_MATCHER,
   MCP_LAUNCHER_RELATIVE_PATH,
 } from "./constants.js";
+import type { HookAgent } from "./hook-command.js";
 import type { AgentSetupPlanOptions, JsonMutationSpec } from "./types.js";
 
 interface HookInvocation {
-  command: string;
+  hook: LauncherHook;
   references: (value: unknown) => boolean;
   invokes: (value: unknown) => boolean;
 }
@@ -34,11 +36,12 @@ function hookInvocation(
   platform: NodeJS.Platform,
   checkoutScript: string,
   launcherAction: string,
+  agent: HookAgent,
 ): HookInvocation {
   const scriptPath = resolve(options.repositoryRoot, "apps/mcp/dist", checkoutScript);
   if (options.target?.kind !== "launcher") {
     return {
-      command: commandForAgentHook(scriptPath, platform),
+      hook: { type: "command", command: commandForAgentHook(scriptPath, platform) },
       // A desktop-managed shim hook is the same job: a second hook beside it would run twice.
       references: (value) => referencesScriptPath(value, scriptPath) || invokesLauncherAction(value, launcherAction),
       invokes: (value) => invokesNodeScript(value, scriptPath),
@@ -46,10 +49,10 @@ function hookInvocation(
   }
   const shimPath = options.target.shimPath;
   return {
-    command: commandForLauncherHook(shimPath, launcherAction, platform),
+    hook: commandForLauncherHook(shimPath, launcherAction, agent, platform),
     // A hand-written checkout hook counts too: adding the shim beside it would run the hook twice.
     references: (value) => referencesScriptPath(value, shimPath) || referencesScriptPath(value, scriptPath),
-    invokes: (value) => invokesLauncherAction(value, launcherAction, shimPath),
+    invokes: (value) => invokesLauncherAction(value, launcherAction, shimPath, { agent, platform }),
   };
 }
 
@@ -88,7 +91,7 @@ export function compactSessionStartSpec(
     id,
     kind: "array-item",
     path: ["hooks", "SessionStart"],
-    expected: { matcher, hooks: [{ type: "command", command: invocation.command }] },
+    expected: { matcher, hooks: [invocation.hook] },
     label,
     similar: invocation.references,
     equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
@@ -105,7 +108,7 @@ export function preToolUseSpec(
     id,
     kind: "array-item",
     path: ["hooks", "PreToolUse"],
-    expected: { matcher, hooks: [{ type: "command", command: invocation.command }] },
+    expected: { matcher, hooks: [invocation.hook] },
     label,
     similar: invocation.references,
     equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
@@ -113,8 +116,8 @@ export function preToolUseSpec(
 }
 
 export function getClaudeHookSpecs(options: AgentSetupPlanOptions, platform: NodeJS.Platform): JsonMutationSpec[] {
-  const invocation = hookInvocation(options, platform, "finalize-reminder.js", CLAUDE_HOOK_ACTION);
-  const simpleHook = { hooks: [{ type: "command", command: invocation.command }] };
+  const invocation = hookInvocation(options, platform, "finalize-reminder.js", CLAUDE_HOOK_ACTION, "claude-code");
+  const simpleHook = { hooks: [invocation.hook] };
   return [
     {
       id: "claudeStopHook",
@@ -141,8 +144,8 @@ export function getClaudeHookSpecs(options: AgentSetupPlanOptions, platform: Nod
 }
 
 export function getCodexHookSpecs(options: AgentSetupPlanOptions, platform: NodeJS.Platform): JsonMutationSpec[] {
-  const invocation = hookInvocation(options, platform, "codex-finalize-reminder.js", CODEX_HOOK_ACTION);
-  const simpleHook = { hooks: [{ type: "command", command: invocation.command }] };
+  const invocation = hookInvocation(options, platform, "codex-finalize-reminder.js", CODEX_HOOK_ACTION, "codex");
+  const simpleHook = { hooks: [invocation.hook] };
   const matcher = CODEX_POST_TOOL_USE_MATCHER;
   const compatibleMatchers = new Set([matcher, LEGACY_CODEX_POST_TOOL_USE_MATCHER]);
   return [
@@ -150,7 +153,7 @@ export function getCodexHookSpecs(options: AgentSetupPlanOptions, platform: Node
       id: "codexPostToolUseHook",
       kind: "array-item",
       path: ["hooks", "PostToolUse"],
-      expected: { matcher, hooks: [{ type: "command", command: invocation.command }] },
+      expected: { matcher, hooks: [invocation.hook] },
       label: "Codex PostToolUse hook",
       similar: (value) =>
         JSON_OBJECT(value) &&

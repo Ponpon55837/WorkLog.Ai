@@ -362,6 +362,9 @@ function staleHookDetail(installation: HookInstallation): string {
   if (reason === "script-missing") {
     return "hook 指向的 dist 腳本已不存在；checkout 可能被移動或刪除，或尚未執行 pnpm build。";
   }
+  if (reason === "shell-outdated") {
+    return "hook 的指令格式已過期，在這台電腦上不會啟動；請到 App 的 Agent 分頁預覽並套用。";
+  }
   return "hook 的設定已過期，沒有符合目前的事件與 matcher。";
 }
 

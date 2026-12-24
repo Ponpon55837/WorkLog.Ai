@@ -451,7 +451,7 @@ describe("an old checkout hook beside the App's own hook", () => {
 
   function seedHooks(fixture: SetupFixture, oldHook: string): string {
     const root = fixture.options.repositoryRoot;
-    const launcherHook = { type: "command", command: commandForLauncherHook(hostShim(), ACTION, PLATFORM) };
+    const launcherHook = commandForLauncherHook(hostShim(), ACTION, "codex", PLATFORM);
     const old = { type: "command", command: oldHook };
     writeJson(fixture.paths.codexHooks, {
       hooks: {
@@ -566,7 +566,7 @@ describe("an old checkout hook beside the App's own hook", () => {
   it("reads Windows hooks with a node.exe path and backslashes", () => {
     const fixture = hostFixture();
     const windowsRoot = "C:\\Users\\someone\\src\\WorkLog.Ai";
-    const launcherHook = { type: "command", command: commandForLauncherHook(WINDOWS_SHIM, ACTION, "win32") };
+    const launcherHook = commandForLauncherHook(WINDOWS_SHIM, ACTION, "codex", "win32");
     writeJson(fixture.paths.codexHooks, {
       hooks: {
         Stop: [

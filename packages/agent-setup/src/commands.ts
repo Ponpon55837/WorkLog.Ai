@@ -6,6 +6,17 @@ import {
   MCP_LAUNCHER_RELATIVE_PATH,
   MCP_SERVER_RELATIVE_PATH,
 } from "./constants.js";
+import type { HookAgent } from "./hook-command.js";
+
+export interface LauncherHook {
+  type: "command";
+  shell?: "powershell";
+  command: string;
+}
+
+// `powershell -Command` turns every native failure into exit 1, so the launcher's own code is passed on; a launcher
+// that never started leaves no code and still fails.
+const POWERSHELL_EXIT_TAIL = "; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }";
 
 export function quoteShellArgument(value: string, platform: NodeJS.Platform): string {
   if (platform === "win32") return `"${value.replaceAll('"', '\\"')}"`;
@@ -145,12 +156,40 @@ export function upgradeDirectMcpRegistration(value: unknown, repositoryRoot: str
   return { ...value, args: [resolve(repositoryRoot, MCP_LAUNCHER_RELATIVE_PATH), ...value.args.slice(1)] };
 }
 
+/** Claude Code picks the Windows shell per computer (Git Bash or PowerShell) unless the hook names one. */
+function needsPowerShell(agent: HookAgent, platform: NodeJS.Platform): boolean {
+  return agent === "claude-code" && platform === "win32";
+}
+
 export function commandForLauncherHook(
   shimPath: string,
   action: string,
+  agent: HookAgent,
   platform: NodeJS.Platform = process.platform,
-): string {
-  return `${quoteShellArgument(shimPath, platform)} ${action}`;
+): LauncherHook {
+  const invocation = `${quoteShellArgument(shimPath, platform)} ${action}`;
+  if (!needsPowerShell(agent, platform)) return { type: "command", command: invocation };
+  return { type: "command", shell: "powershell", command: `& ${invocation}${POWERSHELL_EXIT_TAIL}` };
+}
+
+/** The words of a launcher hook command, with PowerShell's call operator and exit tail taken off. */
+export function launcherHookWords(
+  command: string,
+  platform?: NodeJS.Platform,
+): { words: string[]; called: boolean } | undefined {
+  const body = command.endsWith(POWERSHELL_EXIT_TAIL) ? command.slice(0, -POWERSHELL_EXIT_TAIL.length) : command;
+  const words = commandWords(body, platform);
+  if (!words) return undefined;
+  return words[0] === "&" ? { words: words.slice(1), called: true } : { words, called: false };
+}
+
+/** Whether the Agent's own way of running a hook can start a launcher command written like this. */
+export function launcherHookStarts(
+  hook: { called: boolean; shell: unknown },
+  agent: HookAgent,
+  platform: NodeJS.Platform,
+): boolean {
+  return needsPowerShell(agent, platform) ? hook.called && hook.shell === "powershell" : !hook.called;
 }
 
 export function isLauncherShimCommand(command: string, shimPath?: string): boolean {
@@ -165,16 +204,30 @@ export function isLauncherMcpRegistration(value: unknown, shimPath?: string): bo
   return Array.isArray(value.args) && value.args.length === 1 && value.args[0] === LAUNCHER_MCP_ARGUMENT;
 }
 
-export function invokesLauncherAction(value: unknown, action: string, shimPath?: string): boolean {
-  if (Array.isArray(value)) return value.some((item) => invokesLauncherAction(item, action, shimPath));
+/** Without `host`, any form counts; with it, only one that the host can start. */
+export function invokesLauncherAction(
+  value: unknown,
+  action: string,
+  shimPath?: string,
+  host?: { agent: HookAgent; platform: NodeJS.Platform },
+): boolean {
+  if (Array.isArray(value)) return value.some((item) => invokesLauncherAction(item, action, shimPath, host));
   if (!JSON_OBJECT(value)) return false;
   if (typeof value.command === "string") {
-    const words = commandWords(value.command);
-    if (words?.[0] && isLauncherShimCommand(words[0], shimPath) && words[1] === action && words.length === 2) {
+    const parsed = launcherHookWords(value.command);
+    const words = parsed?.words;
+    if (
+      parsed &&
+      words?.[0] &&
+      isLauncherShimCommand(words[0], shimPath) &&
+      words[1] === action &&
+      words.length === 2 &&
+      (!host || launcherHookStarts({ called: parsed.called, shell: value.shell }, host.agent, host.platform))
+    ) {
       return true;
     }
   }
-  return Object.values(value).some((item) => invokesLauncherAction(item, action, shimPath));
+  return Object.values(value).some((item) => invokesLauncherAction(item, action, shimPath, host));
 }
 
 export function unwrapCmd(command: string, args: readonly string[]): { command: string; args: string[] } {
