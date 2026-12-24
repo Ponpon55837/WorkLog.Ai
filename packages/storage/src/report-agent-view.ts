@@ -200,7 +200,7 @@ function contextProjection(maxCharacters: number, omittedFields: string[]): Repo
 
 /** The completeness the page can carry at its longest: the cursor's longest form and, if cut, the block's window. */
 function widestFor(window: Completeness | undefined): Completeness {
-  const cut = window?.state === "partial" && "unresumable" in window ? window.unresumable : undefined;
+  const cut = window && "unresumable" in window ? window.unresumable : undefined;
   return widestCompleteness(KEYSET_CURSOR_SHAPES.reportRequestSources, cut ? [cut.window] : []);
 }
 
