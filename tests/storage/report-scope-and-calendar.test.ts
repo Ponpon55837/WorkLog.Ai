@@ -382,10 +382,12 @@ describe("the upgrade is a function of the file (B25)", () => {
       vi.useFakeTimers({ toFake: ["Date"], now: T0 });
       const store = open(databasePath, join(directory, "backups"));
       const db = handle(store);
-      const text = JSON.stringify(dump(db, allTables(db)));
+      const text = Object.entries(dump(db, allTables(db)))
+        .flat(2)
+        .join("\n");
       close(store);
       vi.useRealTimers();
-      // The copies differ only in their temporary folders.
+      // The copies differ only in their temporary folders, spelled in a row's JSON as `JSON.stringify` spells them.
       return [...roots.values()].reduce(
         (all, root) => all.replaceAll(JSON.stringify(root).slice(1, -1), "<root>"),
         text,
