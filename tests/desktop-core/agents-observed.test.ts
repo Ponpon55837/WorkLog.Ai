@@ -182,7 +182,7 @@ describe("Agent cards and the Windows Claude Code hook", () => {
     const card = claudeCard((shim) => ({
       type: "command",
       shell: "powershell",
-      command: `\${PPID+exit}\n& "${shim}" claude-finalize-reminder; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`,
+      command: `\${PPID+exit 0}\n& "${shim}" claude-finalize-reminder; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`,
     }));
     expect(card).toMatchObject({ hookState: "installed", hookSource: "app" });
   });

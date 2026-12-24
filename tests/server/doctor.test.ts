@@ -1049,7 +1049,7 @@ describe("pnpm doctor read-only checks", () => {
       const claudeCommands = [
         String.raw`node C:\repo\apps\mcp\dist\finalize-reminder.js`,
         String.raw`C:\nodejs\node.exe "C:\repo\apps\mcp\dist\finalize-reminder.js"`,
-        "${PPID+exit}\n& " +
+        "${PPID+exit 0}\n& " +
           String.raw`C:\Users\me\bin\work-intelligence-launcher.cmd claude-finalize-reminder` +
           "; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }",
       ];

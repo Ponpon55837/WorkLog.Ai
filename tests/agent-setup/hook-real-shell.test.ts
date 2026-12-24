@@ -207,6 +207,9 @@ describe("the Windows Claude Code hook under a POSIX shell", () => {
   });
 
   it.each(shells)("passes silently and starts nothing under %s", (_name, shell, flags) => {
+    // A bare `exit` would pass on the code of the last command of a start-up file.
+    const startup = join(root, "startup.sh");
+    writeFileSync(startup, "(exit 2)\n");
     for (const folder of [SPACED, AWKWARD]) {
       const marker = join(root, "started");
       const shimPath = join(root, folder, "launcher");
@@ -220,7 +223,11 @@ describe("the Windows Claude Code hook under a POSIX shell", () => {
       for (const spec of getClaudeHookSpecs(options, "win32")) {
         const { command } = (spec.expected as { hooks: { command: string }[] }).hooks[0]!;
 
-        const result = spawnSync(shell, [...flags, "-c", command], { input: INPUT, timeout: 60_000 });
+        const result = spawnSync(shell, [...flags, "-c", command], {
+          input: INPUT,
+          timeout: 60_000,
+          env: { ...process.env, BASH_ENV: startup },
+        });
 
         const detail = `${result.status}\n${result.stderr}\n${command}`;
         expect(result.status, detail).toBe(0);

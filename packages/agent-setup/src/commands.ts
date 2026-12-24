@@ -15,11 +15,11 @@ export interface LauncherHook {
 }
 
 // The App's PowerShell hook is these two parts around the launcher call.
-// Head: Claude Code 2.1.80 and earlier ignore `shell` and hand the string to a POSIX shell, where `${PPID+exit}` is
-// `exit` and the next line is never parsed, so the hook passes. To PowerShell it is an unset variable and prints nothing.
+// Head: Claude Code 2.1.80 and earlier ignore `shell` and hand the string to a POSIX shell, where `${PPID+exit 0}` is
+// `exit 0` and the next line is never parsed, so the hook passes. To PowerShell it is an unset variable, no output.
 // Tail: `powershell -Command` turns every native failure into exit 1, so the launcher's own code is passed on; a
 // launcher that never started leaves no code and still fails.
-const POWERSHELL_HEAD = "${PPID+exit}\n& ";
+const POWERSHELL_HEAD = "${PPID+exit 0}\n& ";
 const POWERSHELL_EXIT_TAIL = "; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }";
 
 export function quoteShellArgument(value: string, platform: NodeJS.Platform): string {

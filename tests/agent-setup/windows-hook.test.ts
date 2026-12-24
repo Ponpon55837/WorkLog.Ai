@@ -16,7 +16,7 @@ import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture }
 const WINDOWS_SHIM = String.raw`C:\Users\John Smith (Contoso)\AppData\Local\WI 中文\bin\work-intelligence-launcher.cmd`;
 const POSIX_SHIM = "/opt/WI (x) @y 中文/bin/work-intelligence-launcher";
 const TAIL = "; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }";
-const HEAD = "${PPID+exit}\n& ";
+const HEAD = "${PPID+exit 0}\n& ";
 const CLAUDE_EVENTS = ["Stop", "PreCompact", "PreToolUse", "SessionStart"];
 
 const powerShellHook = {
