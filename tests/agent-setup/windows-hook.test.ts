@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyAgentSetupTransaction,
@@ -270,7 +271,10 @@ describe("hook commands outside Windows and from a checkout", () => {
 
     expect(hooks.Stop[0]!.hooks[0]).toEqual({
       type: "command",
-      command: commandForAgentHook(`${fixture.options.repositoryRoot}/apps/mcp/dist/finalize-reminder.js`, platform),
+      command: commandForAgentHook(
+        resolve(fixture.options.repositoryRoot, "apps/mcp/dist", "finalize-reminder.js"),
+        platform,
+      ),
     });
   });
 });
