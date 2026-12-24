@@ -161,13 +161,17 @@ describe("pnpm dashboard", () => {
     mkdirSync(join(checkout, "apps/server/dist"), { recursive: true });
     mkdirSync(join(checkout, "apps/web/dist"), { recursive: true });
     cpSync(dashboardScript, join(checkout, "scripts/dashboard.mjs"));
-    cpSync(
-      join(repositoryRoot, "plugins/work-intelligence/scripts/node-range.mjs"),
-      join(checkout, "plugins/work-intelligence/scripts/node-range.mjs"),
-    );
+    for (const module of ["node-range.mjs", "display-language.mjs", "desktop-integration.mjs"])
+      cpSync(
+        join(repositoryRoot, "plugins/work-intelligence/scripts", module),
+        join(checkout, "plugins/work-intelligence/scripts", module),
+      );
     writeFileSync(join(checkout, "package.json"), JSON.stringify({ type: "module", engines: { node: ">=999.0.0" } }));
     writeFileSync(join(checkout, "apps/server/dist/index.js"), "");
     writeFileSync(join(checkout, "apps/web/dist/index.html"), "");
+    // This run has its own HOME: record the language the assertion below reads, as the shared test setup does.
+    mkdirSync(join(home, ".work-intelligence"));
+    writeFileSync(join(home, ".work-intelligence/display-language.json"), '{"language":"zh-TW"}\n');
     const started = Date.now();
     const refused = await run(join(checkout, "scripts/dashboard.mjs"), [], {
       HOME: home,

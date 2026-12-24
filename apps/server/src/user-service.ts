@@ -13,6 +13,7 @@ import {
   windowsSystemTool,
 } from "@work-intelligence/shared/windows-system-tool";
 import type { UserServiceManager, UserServiceState, UserServiceStatus } from "@work-intelligence/core";
+import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import {
   unsupportedNodeMessage,
   UNSUPPORTED_NODE_EXIT_CODE,
@@ -555,7 +556,8 @@ export function readUserServiceNode(options: UserServiceOptions = {}): UserServi
   return {
     executable,
     version,
-    supported: version !== null && unsupportedNodeMessage(SUPPORTED_NODE_RANGE, version) === undefined,
+    supported:
+      version !== null && unsupportedNodeMessage(SUPPORTED_NODE_RANGE, version, processLanguage()) === undefined,
   };
 }
 
