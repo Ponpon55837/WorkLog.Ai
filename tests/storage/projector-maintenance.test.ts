@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   inspectProjections,
   readProjectionStatus,
@@ -176,6 +176,31 @@ describe("projection rebuild", () => {
     run(db, "INSERT INTO schema_migrations (version, name, applied_at) VALUES (999999, 'newer', 'now')");
     expect(() => rebuildProjections({ databasePath: path, projections: [F] })).toThrow();
     expect(stored(db)).toEqual(before);
+  });
+
+  it("rebuild: the reset waits for another writer as the slices do", () => {
+    const { path, db } = built();
+    const holder = new DatabaseSync(path);
+    connections.push(holder);
+    holder.exec("BEGIN IMMEDIATE");
+    let waits = 0;
+    const wait = vi.spyOn(Atomics, "wait").mockImplementation(() => {
+      if ((waits += 1) === 1) holder.exec("ROLLBACK");
+      return "timed-out";
+    });
+    try {
+      expect(rebuildProjections({ databasePath: path, projections: [F] })).toEqual([{ name: "f", rebuilt: true }]);
+    } finally {
+      wait.mockRestore();
+    }
+    expect(waits).toBe(1);
+    expect(stored(db).cites).toEqual(rebuilt(db).cites);
+  });
+
+  it("rebuild: a database older than this build is told to upgrade, not to restart", () => {
+    const { path, db } = built();
+    run(db, "DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)");
+    expect(() => rebuildProjections({ databasePath: path, projections: [F] })).toThrow("需要先更新");
   });
 
   it("rebuild: with no projection nothing is opened", () => {

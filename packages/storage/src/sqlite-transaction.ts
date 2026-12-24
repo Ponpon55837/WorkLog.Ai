@@ -137,6 +137,20 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
 }
 
 /**
+ * Runs `operation` with the connection not waiting for another writer's lock: a lock it cannot take fails at once with
+ * SQLITE_BUSY. The connection's own wait is put back.
+ */
+export function withoutBusyWait<T>(db: DatabaseSync, operation: () => T): T {
+  const row = db.prepare("PRAGMA busy_timeout").get() as { timeout?: number } | undefined;
+  db.prepare("PRAGMA busy_timeout = 0").run();
+  try {
+    return operation();
+  } finally {
+    db.prepare(`PRAGMA busy_timeout = ${Number(row?.timeout ?? 5000)}`).run();
+  }
+}
+
+/**
  * Runs `operation` in one read transaction, so every statement of it sees the database at one moment. Inside any
  * transaction already open on this connection it runs in that one.
  */

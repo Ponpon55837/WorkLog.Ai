@@ -5,9 +5,15 @@
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { openDatabaseConnection } from "../database-connection.js";
-import { LATEST_SCHEMA_VERSION } from "../schema-migrations.js";
+import { getAppliedSchemaVersions, LATEST_SCHEMA_VERSION } from "../schema-migrations.js";
 import { SchemaWriteGate } from "../schema-write-gate.js";
-import { runImmediateTransaction, runReadTransaction, setImmediateTransactionGate } from "../sqlite-transaction.js";
+import {
+  runImmediateTransaction,
+  runReadTransaction,
+  setImmediateTransactionGate,
+  withoutBusyWait,
+} from "../sqlite-transaction.js";
+import { hasSqliteBusyCode } from "../sqlite-errors.js";
 import { isProjectionCurrent, resetProjection, runProjectionSlice, type ProjectionDefinition } from "./projector.js";
 
 /** What the stored state of one projection proves. How long anything has waited is stored nowhere. */
@@ -132,6 +138,10 @@ export function rebuildProjections({
   if (!existsSync(databasePath)) throw new Error("找不到已建立的資料庫；沒有重建任何投影。");
   const db = openDatabaseConnection(databasePath, { backupDirectory });
   try {
+    // The gate's own message asks for a restart, which is wrong for a database older than this build.
+    if (Math.max(0, ...getAppliedSchemaVersions(db)) < LATEST_SCHEMA_VERSION) {
+      throw new Error("資料庫需要先更新到本版（啟動一次 Work Intelligence 即可）；沒有重建任何投影。");
+    }
     const gate = new SchemaWriteGate(db, LATEST_SCHEMA_VERSION);
     setImmediateTransactionGate(db, () => gate.assertCompatible());
     return selected.map((projection) => ({ name: projection.name, rebuilt: rebuild(db, projection) }));
@@ -146,15 +156,27 @@ function rebuild(db: DatabaseSync, projection: ProjectionDefinition): boolean {
       { version: number } | undefined;
     return (row?.version ?? 0) > projection.version;
   };
-  runImmediateTransaction(db, () => resetProjection(db, projection));
   let pauses = 0;
+  const pause = (): void => {
+    if (++pauses > BUSY_PAUSES) throw new Error("資料庫持續忙碌；重建沒有完成，請稍後再執行一次。");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, BUSY_PAUSE_MS);
+  };
+  for (;;) {
+    try {
+      withoutBusyWait(db, () => runImmediateTransaction(db, () => resetProjection(db, projection)));
+      break;
+    } catch (error) {
+      if (!hasSqliteBusyCode(error)) throw error;
+      pause();
+    }
+  }
+  pauses = 0;
   while (!isProjectionCurrent(db, projection)) {
     // A newer process took it over: it can never become current for this build.
     if (newer()) return false;
     for (const work of ["changes", "walk"] as const) {
       if (!runProjectionSlice(db, projection, work, { maxEntities: 500 }).busy) pauses = 0;
-      else if (++pauses > BUSY_PAUSES) throw new Error("資料庫持續忙碌；重建沒有完成，請稍後再執行一次。");
-      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, BUSY_PAUSE_MS);
+      else pause();
     }
   }
   return true;
