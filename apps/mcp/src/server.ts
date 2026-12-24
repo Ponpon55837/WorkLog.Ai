@@ -1330,7 +1330,8 @@ export function createWorkIntelligenceMcpServer(
         outcome,
         status,
         ...(projectAtTop && project ? { project } : {}),
-        sessions: Object.assign({}, ...entries.values()) as ReturnType<typeof parts>["dictionary"],
+        // Built from entries, not assigned: an imported Session may be named `__proto__`.
+        sessions: Object.fromEntries([...entries.values()].flatMap((entry) => Object.entries(entry))),
         items: shown,
         completeness,
         ...(total === undefined ? {} : { total }),

@@ -95,7 +95,8 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
     .prepare(
       `SELECT s.id, s.project_id, s.completed_at,
          COALESCE(
-           (SELECT SUM(d.review_status = 'confirmed') FROM ${throughIndex("idx_session_decisions_session_position", "d")}
+           (SELECT SUM(d.review_status = 'confirmed' OR (d.review_status = 'pending' AND d.origin <> 'agent_autonomous'))
+            FROM ${throughIndex("idx_session_decisions_session_position", "d")}
             WHERE d.session_id = s.id AND ${LIVE_DECISION_SQL("d")}),
            ${LEGACY_DECISION_COUNT}
          ) AS confirmed_decisions,
