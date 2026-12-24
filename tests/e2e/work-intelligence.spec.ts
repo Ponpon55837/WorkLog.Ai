@@ -837,16 +837,20 @@ test.describe("Work Intelligence browser regression", () => {
       tt("outstanding.noItemsRightNow", { value: tt("common.completedStatus") }),
     );
 
+    // The list stays unanswered until its loading state has been seen, however late the page draws it.
+    let loadingSeen = (): void => undefined;
+    const seen = new Promise<void>((resolve) => (loadingSeen = resolve));
     await page.route("**/api/outstanding-items?*", async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await seen;
       await route.continue();
     });
     await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=pending`);
     await expect(page.getByTestId("outstanding-items-loading")).toBeVisible();
+    loadingSeen();
     await expect(
       page.getByTestId("outstanding-item").filter({ hasText: "Keep the UI regression suite green." }),
     ).toBeVisible();
-    // A refetch can still be inside its 250 ms delay; wait for it so its continue() does not race the removal.
+    // A refetch can still be on its way to its continue(); wait for it so that does not race the removal.
     await page.unrouteAll({ behavior: "wait" });
 
     await page.route("**/api/outstanding-items*", async (route) => {
@@ -1319,8 +1323,10 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     await page.goto("/knowledge/pages");
-    await expect(page.getByTestId("knowledge-pages-handoff")).toHaveCount(0);
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E handoff page" });
+    // The notice is also absent before the answer; the row shows the answer has been drawn.
+    await expect(row).toBeVisible();
+    await expect(page.getByTestId("knowledge-pages-handoff")).toHaveCount(0);
     await row.getByRole("button", { name: tt("knowledge.requestUpdate"), exact: true }).click();
 
     await expect(page.getByText(tt("knowledge.pageUpdateRequested", { title: "E2E handoff page" }))).toBeVisible();
@@ -2150,6 +2156,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("guides first-run setup only while a project or Session is missing and passes axe @accessibility", async ({
     page,
+    request,
   }) => {
     let mode: "no-project" | "no-session" | "complete" = "no-project";
     const mutatingRequests: string[] = [];
@@ -2162,20 +2169,17 @@ test.describe("Work Intelligence browser regression", () => {
         mutatingRequests.push(`${request.method()} ${request.url()}`);
       }
     });
-    await page.route("**/api/dashboard", async (route) => {
-      const response = await route.fetch();
-      const summary = (await response.json()) as {
-        trackedProjects: number;
-        finalizedSessions: number;
-        recentSessions: unknown[];
-      };
-      if (mode !== "complete") {
-        summary.trackedProjects = mode === "no-session" ? 1 : 0;
-        summary.finalizedSessions = 0;
-        summary.recentSessions = [];
-      }
-      await route.fulfill({ response, json: summary });
-    });
+    // Read once, before the page asks: a handler that reads the server itself can still be doing so when the test ends, and
+    // Playwright then fails the test that runs next.
+    const real = (await (await request.get("/api/dashboard")).json()) as { trackedProjects: number };
+    await page.route("**/api/dashboard", (route) =>
+      route.fulfill({
+        json:
+          mode === "complete"
+            ? real
+            : { ...real, trackedProjects: mode === "no-session" ? 1 : 0, finalizedSessions: 0, recentSessions: [] },
+      }),
+    );
     await page.route("**/api/projects", async (route) => {
       if (mode === "no-project") {
         await route.fulfill({ json: [] });
@@ -2221,11 +2225,15 @@ test.describe("Work Intelligence browser regression", () => {
 
     mode = "complete";
     await page.reload();
+    // The checklist is also absent before the answer; the count in the heading shows the answer has been drawn.
+    await expect(
+      page.getByText(ttPattern("dashboard.projectsTracked", { trackedProjects: real.trackedProjects })),
+    ).toBeVisible();
     await expect(page.getByTestId("first-run-checklist")).toHaveCount(0);
     expect(mutatingRequests).toEqual([]);
   });
 
-  test("shows stale MCP connections and refreshes them from the system status API", async ({ page }) => {
+  test("shows stale MCP connections and refreshes them from the system status API", async ({ page, request }) => {
     let current = 0;
     const mcpStatuses = [
       {
@@ -2270,17 +2278,12 @@ test.describe("Work Intelligence browser regression", () => {
         message: "尚無可監測的 MCP 連線。",
       },
     ];
-    await page.route("**/api/system/status", async (route) => {
-      const response = await route.fetch();
-      const status = (await response.json()) as { mcp: Record<string, unknown> };
-      await route.fulfill({
-        response,
-        json: {
-          ...status,
-          mcp: mcpStatuses[current],
-        },
-      });
-    });
+    // Read once, before the page asks: a refresh sends two requests and the page shows the first answer, so a handler that
+    // reads the server itself can still be doing so when the test ends.
+    const real = (await (await request.get("/api/system/status")).json()) as { mcp: Record<string, unknown> };
+    await page.route("**/api/system/status", (route) =>
+      route.fulfill({ json: { ...real, mcp: mcpStatuses[current] } }),
+    );
 
     await page.goto("/system-status");
     await expect(page.getByText(tt("systemStatus.mcpNeedsToReconnect"))).toBeVisible();
@@ -2521,6 +2524,8 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/sessions?voided=only");
     await expect(page.getByTestId("session-row").filter({ hasText: "Voidable fixture session" })).toBeVisible();
     await page.goto("/sessions");
+    // Every row is also absent before the answer; the first one shows the answer has been drawn.
+    await expect(page.getByTestId("session-row").first()).toBeVisible();
     await expect(page.getByTestId("session-row").filter({ hasText: "Voidable fixture session" })).toHaveCount(0);
 
     await page.goto(`/sessions?session=${targetId}`);
@@ -2560,6 +2565,13 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(panel).toBeHidden();
     expect((await request.get(`/api/sessions/${targetId}`)).status()).toBe(404);
     await page.goto("/sessions?voided=only");
+    // Every row is also absent before the answer; a row, or the words for a list without one, shows it has been drawn.
+    await expect(
+      page
+        .getByTestId("session-row")
+        .first()
+        .or(page.getByText(tt("sessions.noSessionsMatchTheFilters"))),
+    ).toBeVisible();
     await expect(page.getByTestId("session-row").filter({ hasText: "Deletable fixture session" })).toHaveCount(0);
 
     // The deletion wrote a pre-deletion snapshot; remove it so later backup tests start from an empty list.
@@ -4432,6 +4444,7 @@ test.describe("Work Intelligence browser regression", () => {
 
       await page.goto("/knowledge/list");
       if (phone) {
+        await expect(page.getByTestId("knowledge-row").first()).toBeVisible();
         await expect(page.getByRole("list", { name: tt("knowledge.workKnowledgeList") })).toHaveCount(0);
       } else {
         const knowledgeList = await expectBoundedVirtualList(page, tt("knowledge.workKnowledgeList"));
