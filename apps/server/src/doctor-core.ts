@@ -839,7 +839,8 @@ async function projectionFindings(
             : status.pendingRevision === undefined
               ? "待處理"
               : `待處理（最低待處理修訂號 ${status.pendingRevision}）`;
-      const build = status.build ? `全量建立中（位置 ${status.build.position ?? "起點"}，剩餘量未知）；` : "";
+      // The position is the projection's own key and may quote stored text, so it is not printed.
+      const build = status.build ? "全量建立中（剩餘量未知）；" : "";
       addFinding(
         findings,
         status.skipped > 0 ? "warning" : "ok",

@@ -8,7 +8,7 @@ import {
   databaseUnavailableReason,
   isDatabaseBusyError,
 } from "../../packages/storage/src/index.js";
-import { isDatabaseEnvironmentError } from "../../packages/storage/src/sqlite-errors.js";
+import { hasSqliteBusyCode, isDatabaseEnvironmentError } from "../../packages/storage/src/sqlite-errors.js";
 
 // Constructed errors stand in for conditions a test cannot cause on every platform (a full disk above all).
 const SQLITE_IOERR_WRITE = 10 | (3 << 8);
@@ -117,5 +117,13 @@ describe("an error of the environment, not of a row", () => {
     expect(isDatabaseEnvironmentError(new Error("outer", { cause: sqliteError(13, "full") }))).toBe(true);
     expect(isDatabaseEnvironmentError(new Error("SQLITE_BUSY: database is locked"))).toBe(false);
     expect(isDatabaseEnvironmentError(undefined)).toBe(false);
+  });
+});
+
+describe("busy by the result code alone", () => {
+  it("counts the extended codes of BUSY and LOCKED, and no other code", () => {
+    // SQLITE_BUSY_SNAPSHOT, SQLITE_BUSY_RECOVERY and SQLITE_LOCKED_SHAREDCACHE.
+    for (const errcode of [517, 261, 262]) expect(hasSqliteBusyCode(sqliteError(errcode, "text"))).toBe(true);
+    expect(hasSqliteBusyCode(sqliteError(13, "database is locked"))).toBe(false);
   });
 });

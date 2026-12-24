@@ -14,7 +14,7 @@ import { createPageInfo } from "./pagination.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { redactCallerName, storedCallerNames } from "./secret-redaction.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 
 export type {
   AgentReadAuditItem,
@@ -407,13 +407,7 @@ export class AgentReadAuditService {
 
   private withoutLockWait(operation: () => void): void {
     if (this.db.isTransaction) return operation();
-    const row = this.db.prepare("PRAGMA busy_timeout").get() as { timeout?: number } | undefined;
-    this.db.prepare("PRAGMA busy_timeout = 0").run();
-    try {
-      operation();
-    } finally {
-      this.db.prepare(`PRAGMA busy_timeout = ${Number(row?.timeout ?? 5000)}`).run();
-    }
+    withoutBusyWait(this.db, operation);
   }
 
   /** Reads of untracked projects stay hidden in every listing. */
