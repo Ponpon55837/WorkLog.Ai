@@ -116,7 +116,11 @@
     "filteredCount": "{shown} / {total}",
     "handoffSayToAgent": "Say this to your Agent in Claude Code or Codex",
     "undo": "Undo",
-    "partiallyVerified": "Partially verified"
+    "partiallyVerified": "Partially verified",
+    "indexBehind": "Updating: the index is catching up, so the newest records may be missing from these results.",
+    "indexRebuilding": "Preparing: the index is being built. Results appear when it is done.",
+    "indexSkipped": "Partly skipped: some records could not be read and are not counted.",
+    "indexNewerVersion": "Newer version: a newer Work Intelligence built this index. Update this app to see it."
   },
   "dashboard": {
     "activityBusiest": "{count} Session on the busiest day, {date}|{count} Sessions on the busiest day, {date}",

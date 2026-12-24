@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
-import type { HotspotGroup, HotspotQuery, HotspotResult } from "@work-intelligence/core";
+import { computed, ref, watch } from "vue";
+import type { HotspotGroup, HotspotQuery, HotspotResult, PendingReason } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage, toDateInputValue } from "../utils/format";
@@ -8,6 +8,9 @@ import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
 export type HotspotPeriod = "30" | "90" | "365" | "all";
+
+/** How long until an answer the index was not ready for is asked again. */
+const RETRY_MS = 2_000;
 
 function periodStart(period: HotspotPeriod, today = new Date()): string | undefined {
   if (period === "all") return undefined;
@@ -21,6 +24,7 @@ export const useHotspotsStore = defineStore("hotspots", () => {
   const projectId = ref("");
   const groupBy = ref<HotspotGroup>("file");
   const period = ref<HotspotPeriod>("90");
+  let retry: ReturnType<typeof setTimeout> | undefined;
 
   function scope(): HotspotQuery {
     return {
@@ -38,7 +42,13 @@ export const useHotspotsStore = defineStore("hotspots", () => {
   });
 
   const hotspots = computed(() => (query.data.value?.outcome === "hotspots" ? query.data.value.items : []));
-  const hotspotsLoading = computed(() => query.isLoading.value);
+  const hotspotsPending = computed<PendingReason | undefined>(() => {
+    const result = query.data.value;
+    if (result?.outcome !== "hotspots" || result.completeness.state !== "pending") return undefined;
+    return result.completeness.reason;
+  });
+  // A repeat of the same question is not a first load: it must not cover the notice with a skeleton.
+  const hotspotsLoading = computed(() => query.isLoading.value && query.data.value === undefined);
   const hotspotsError = computed(() => {
     if (query.error.value) return errorMessage(query.error.value, t("graph.couldNotLoadHotspotFiles"));
     const result = query.data.value;
@@ -49,5 +59,12 @@ export const useHotspotsStore = defineStore("hotspots", () => {
     enabled.value = active;
   }
 
-  return { projectId, groupBy, period, hotspots, hotspotsLoading, hotspotsError, setActive };
+  // Behind and rebuilding pass by themselves; a skipped record or a newer index does not.
+  watch([enabled, () => query.data.value, () => query.asyncStatus.value], ([active, , status]) => {
+    clearTimeout(retry);
+    const passing = hotspotsPending.value === "behind" || hotspotsPending.value === "rebuilding";
+    if (active && passing && status === "idle") retry = setTimeout(() => void query.refetch(), RETRY_MS);
+  });
+
+  return { projectId, groupBy, period, hotspots, hotspotsPending, hotspotsLoading, hotspotsError, setActive };
 });
