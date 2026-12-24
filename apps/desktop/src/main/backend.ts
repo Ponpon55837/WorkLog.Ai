@@ -14,6 +14,7 @@ import {
   type BackendInfo,
   type BundledRuntimeStatus,
   type BackendStartRequest,
+  type BackendStopReport,
   type BackendSupervisor,
   type DesktopSettingsV1,
   type LastBackupTracker,
@@ -231,6 +232,17 @@ export function createBackendController(options: BackendControllerOptions): Back
     }
   }
 
+  /**
+   * After a start stopped the service it had: false when the stop was not proven, since a child not seen to exit, or a
+   * port still held, may still be serving and is not called stopped.
+   */
+  function settleStopped(report: BackendStopReport): boolean {
+    const proven = report.exited && report.portReleased;
+    state.backend = proven ? "stopped" : "running";
+    state.setOwner("NEEDS_REPAIR");
+    return proven;
+  }
+
   async function startOnce(
     kind: StartKind,
     override: StartOverride | undefined,
@@ -320,18 +332,18 @@ export function createBackendController(options: BackendControllerOptions): Back
           state.settings?.desired.databasePath === databasePath &&
           state.settings.desired.port === (portChange?.port ?? settings.desired.port));
       if (!onDisk) {
-        const stopped = await supervisor.stop();
-        state.setOwner("NEEDS_REPAIR");
-        // A child not seen to exit, or a port still held, may still be serving: it is not called stopped.
-        if (!stopped.exited || !stopped.portReleased) return { ok: false, code: "REPAIR_REQUIRED" };
-        state.backend = "stopped";
+        if (!settleStopped(await supervisor.stop())) return { ok: false, code: "REPAIR_REQUIRED" };
         return { ok: false, code: portChange ? "REPAIR_REQUIRED" : "SETTINGS_NOT_WRITTEN" };
       }
       state.setOwner("MANAGED");
       return { ok: true };
     }
-    // The operation may have failed before it reached the service, as when its journal record could not be written.
-    settleUntouched(previousState);
+    if (!result.stopped) {
+      // The operation failed before it had the service, as when its journal record could not be written.
+      settleUntouched(previousState);
+    } else if (!settleStopped(result.stopped)) {
+      return { ok: false, code: "REPAIR_REQUIRED" };
+    }
     if (outcome.kind !== "failed") return { ok: false, code: "REPAIR_REQUIRED" };
     return { ok: false, code: outcome.code, ...(outcome.upgrade ? { upgrade: outcome.upgrade } : {}) };
   }

@@ -1,8 +1,9 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 // The main-process modules read the built package, so these come from the same build (one class, one type).
@@ -181,6 +182,94 @@ async function world() {
     },
   };
 }
+
+const projectNames = (path: string) => {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return (db.prepare("SELECT name FROM projects").all() as Array<{ name: string }>).map((row) => row.name);
+  } finally {
+    db.close();
+  }
+};
+
+const diskFull = async (): Promise<never> => {
+  throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+};
+
+describe("a database copy that a start was asked on", () => {
+  it("is kept, with what was written to it, when its service dies before the operation is recorded (A)", async () => {
+    const at = await world();
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    at.journalHook.afterStart = {
+      kind: "change-db",
+      run: async () => {
+        expect(at.serving()).toBe(at.local);
+        await at.addProject("written after the start");
+        await at.killService();
+      },
+    };
+    expect(await at.copy()).toMatchObject({ ok: false, message: expect.stringContaining(at.local) });
+    expect(projectNames(at.local)).toContain("written after the start");
+    expect(at.serving()).toBe(at.oldPath);
+  }, 60_000);
+
+  it("is kept when it served and was written to but the App could not verify it (F)", async () => {
+    const at = await world();
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    at.health.refuse = () => at.addProject("written before the verification failed");
+    expect(await at.copy()).toMatchObject({ ok: false, message: expect.stringContaining(at.local) });
+    expect(projectNames(at.local)).toContain("written before the verification failed");
+    expect(at.serving()).toBe(at.oldPath);
+  }, 60_000);
+
+  it("is kept and named when its place stops taking an update after it was written (K)", async () => {
+    const at = await world();
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    // Judged before the confirmation (1), before the write (2) and before the start (3).
+    at.verdict.at = (asked) => (asked >= 3 ? "cloud-sync" : "none");
+    expect(await at.copy()).toMatchObject({ ok: false, message: expect.stringContaining(at.local) });
+    expect(existsSync(at.local)).toBe(true);
+    expect(at.serving()).toBe(at.oldPath);
+  }, 60_000);
+});
+
+describe("an operation that did not complete although it had the service", () => {
+  it("leaves no service on the database a failed switch moved to (B)", async () => {
+    const at = await world();
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    at.journalHook.afterStart = { kind: "change-db", run: diskFull };
+    expect(await at.copy()).toMatchObject({ ok: false, errorCode: "REPAIR_REQUIRED" });
+    expect(at.onDisk()).toBe(at.oldPath);
+    expect(at.serving()).toBe(at.oldPath);
+    expect(at.state.backend).toBe("running");
+  }, 60_000);
+
+  it("stops the restarted service when it cannot be recorded, and the next restart succeeds (H)", async () => {
+    const at = await world();
+    at.journalHook.afterStart = { kind: "restart", run: diskFull };
+    expect(await at.backend.start("restart")).toEqual({ ok: false, code: "REPAIR_REQUIRED" });
+    expect(at.serving()).toBeUndefined();
+    expect(at.state.backend).toBe("stopped");
+    expect(at.state.owner).toBe("NEEDS_REPAIR");
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    expect(at.state.backend).toBe("running");
+  }, 60_000);
+
+  it("does not call the service stopped when the stop is not proven (I)", async () => {
+    const at = await world();
+    const stop = at.supervisor.stop.bind(at.supervisor);
+    at.journalHook.afterStart = {
+      kind: "restart",
+      run: async () => {
+        at.supervisor.stop = async () => ({ ...(await stop()), portReleased: false });
+        await diskFull();
+      },
+    };
+    expect(await at.backend.start("restart")).toEqual({ ok: false, code: "REPAIR_REQUIRED" });
+    expect(at.state.backend).not.toBe("stopped");
+    expect(at.state.owner).toBe("NEEDS_REPAIR");
+  }, 60_000);
+});
 
 describe("an operation that failed before it reached the service", () => {
   it("does not stop it, or call it stopped, when its journal record cannot be written (G)", async () => {
