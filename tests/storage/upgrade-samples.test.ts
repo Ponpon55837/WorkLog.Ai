@@ -205,10 +205,10 @@ describe("migration 68 on a real sample", () => {
     const fixture = upgradable.at(-1)!;
     const location = copyFixture(fixture);
     const held = new DatabaseSync(location.databasePath);
-    // 70 replaces a trigger 68 makes, so it is held back with it.
+    // 70 replaces a trigger 68 makes, and 76 makes the Session triggers again with 68's column, so both wait with it.
     held
       .prepare(
-        "INSERT INTO schema_migrations (version, name, applied_at) VALUES (68, 'held back', ''), (70, 'held back', '')",
+        "INSERT INTO schema_migrations (version, name, applied_at) VALUES (68, 'held back', ''), (70, 'held back', ''), (76, 'held back', '')",
       )
       .run();
     held.close();
