@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { assessSqliteWalResetFix } from "@work-intelligence/shared/sqlite-version";
 import {
   initializeWorkIntelligenceDatabase,
+  rebuildProjections,
   restoreDatabase,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
@@ -20,6 +21,13 @@ import {
   WRITER_COUNT,
   type CheckpointMode,
 } from "./stress-support.js";
+import {
+  addStressTables,
+  checkInvariants,
+  dumpProjections,
+  readProgress,
+  STRESS_PROJECTIONS,
+} from "./stress-projection.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // Gate: writers may throw at most max(5, ceil(2% of their ops)) SQLITE_BUSY after the 5 s busy_timeout, everyone else none; the checkpoint `busy` flag is report-only.
@@ -37,8 +45,10 @@ const TEST_TIMEOUT_MS = (DURATION_SECONDS + 240) * 1000;
 const RESULT_FILE = join(REPOSITORY_ROOT, "perf-results", `sqlite-stress-${process.platform}.json`);
 const LOG_LINES = 25;
 const BUSY_GATE = { writerFraction: 0.02, writerFloor: 5 };
+/** How long the sweeper alone may take to apply what is left once every writer has ended. */
+const DRAIN_MS = 30_000;
 
-type Role = "writer" | "reader-long" | "reader-short" | "checkpointer" | "snapshotter";
+type Role = "writer" | "sweeper" | "reader-long" | "reader-short" | "checkpointer" | "snapshotter";
 type Message = { type: string; [key: string]: unknown };
 
 interface Stats {
@@ -83,7 +93,13 @@ interface BusyGate {
   writerOps: number;
   writerFraction: number;
   writerFloor: number;
-  otherRolesBusy: { readerLong: number; readerShort: number; checkpointer: number; snapshotter: number };
+  otherRolesBusy: {
+    sweeper: number;
+    readerLong: number;
+    readerShort: number;
+    checkpointer: number;
+    snapshotter: number;
+  };
   passed: boolean;
 }
 
@@ -203,6 +219,10 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
         CheckpointStat
       >;
       const kills: KillRecord[] = [];
+      let sweeperKills = 0;
+      let sweeperHandle: Handle | undefined;
+      let coveredTotal = 0;
+      let projection = { advancedDuringLoad: 0, pendingAtStop: 0 };
       const fatals: string[] = [];
       const killPending = new Set<number>();
       const writing = new Set<number>();
@@ -393,6 +413,63 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
         } else killPending.add(writer);
       }
 
+      function assertInvariants(db: DatabaseSync, label: string): void {
+        const { covered, ...violations } = checkInvariants(db);
+        coveredTotal += covered;
+        expect(violations, `${label}: projection invariants I1-I3, violating rows (seed ${SEED})`).toEqual({
+          prefix: 0,
+          ahead: 0,
+          aggregate: 0,
+        });
+      }
+
+      function withReadOnly<T>(path: string, operation: (db: DatabaseSync) => T): T {
+        const db = new DatabaseSync(path, { readOnly: true });
+        try {
+          db.exec("PRAGMA busy_timeout = 5000");
+          return operation(db);
+        } finally {
+          db.close();
+        }
+      }
+
+      async function killSweeper(): Promise<void> {
+        const handle = sweeperHandle;
+        if (stopping || !handle || handle.waiter.killed) return;
+        handle.waiter.markKilled();
+        handle.waiter.child.kill("SIGKILL");
+        await handle.closed;
+        withReadOnly(sandbox.databasePath, (db) => assertInvariants(db, "after killing the sweeper"));
+        sweeperKills += 1;
+        // Also when stopping: the drain needs a sweeper.
+        sweeperHandle = spawn("sweeper", `sweeper-incarnation-${sweeperKills}`, {});
+        await sweeperHandle.waiter.waitFor("ready");
+      }
+
+      async function stopHandles(selected: readonly Handle[]): Promise<void> {
+        for (const handle of selected) {
+          if (handle.waiter.child.exitCode === null && handle.waiter.child.signalCode === null) {
+            handle.waiter.send({ type: "stop" });
+          }
+        }
+        await Promise.all(selected.map((handle) => handle.closed));
+      }
+
+      /** Polls with a read-only connection, so that nothing but the sweeper touches the database. */
+      async function drain(): Promise<void> {
+        const deadline = Date.now() + DRAIN_MS;
+        for (;;) {
+          const { pending } = withReadOnly(sandbox.databasePath, readProgress);
+          if (pending === 0) return;
+          if (Date.now() > deadline) break;
+          await sleep(100);
+        }
+        expect(
+          withReadOnly(sandbox.databasePath, readProgress).pending,
+          `queue rows and walks left ${DRAIN_MS / 1000}s after the writers ended (seed ${SEED})`,
+        ).toBe(0);
+      }
+
       async function killAndRespawn(writer: number, handle: Handle, delayMs: number): Promise<void> {
         await sleep(delayMs);
         if (handle.waiter.killed) return;
@@ -425,6 +502,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           db.close();
         }
         kills.push({ writer, lastAckedSeq: lastAcked, inFlight });
+        withReadOnly(sandbox.databasePath, (check) => assertInvariants(check, `after killing writer ${writer}`));
         if (stopping && inFlight === "absent") return;
         const next = spawn(
           "writer",
@@ -462,11 +540,21 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             } finally {
               store.close();
             }
+            // Built while there is no Session, so no walk runs under load and I2 is exact.
+            const setup = new DatabaseSync(sandbox.databasePath);
+            try {
+              addStressTables(setup);
+            } finally {
+              setup.close();
+            }
+            rebuildProjections({ databasePath: sandbox.databasePath, projections: STRESS_PROJECTIONS });
+            const checkpointAtStart = withReadOnly(sandbox.databasePath, readProgress).checkpoint;
 
             for (let writer = 0; writer < WRITER_COUNT; writer += 1) {
               const handle = spawn("writer", `writer-${writer}`, { writer, startSeq: 1 }, writer);
               writerHandle.set(writer, handle);
             }
+            sweeperHandle = spawn("sweeper", "sweeper", {});
             spawn("reader-long", "reader-long", {});
             spawn("reader-short", "reader-short", {});
             spawn("checkpointer", "checkpointer", {});
@@ -479,8 +567,20 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
               at: (0.1 + sharedRandom() * (index === 0 ? 0.4 : 0.8)) * DURATION_SECONDS * 1000,
               writer: Math.floor(sharedRandom() * WRITER_COUNT),
             }));
+            // The sweeper has kills of its own, beside the writers', one for every four of theirs.
+            const sweeperKillPlan = Array.from(
+              { length: Math.ceil(killCount / 4) },
+              () => (0.1 + sharedRandom() * 0.4) * DURATION_SECONDS * 1000,
+            );
             loadStartedAt = Date.now();
             for (const planned of killPlan) setTimeout(() => planKill(planned.writer), planned.at);
+            let sweeperKilling = Promise.resolve();
+            for (const at of sweeperKillPlan.sort((a, b) => a - b)) {
+              setTimeout(() => {
+                sweeperKilling = sweeperKilling.then(killSweeper);
+                killTasks.push(sweeperKilling);
+              }, at);
+            }
             for (let writer = 0; writer < WRITER_COUNT; writer += 1) dispatch(writer);
 
             await new Promise<void>((resolve) => {
@@ -494,12 +594,14 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             stopping = true;
             loadSeconds = (Date.now() - loadStartedAt) / 1000;
             await Promise.all(killTasks);
-            for (const handle of handles) {
-              if (handle.waiter.child.exitCode === null && handle.waiter.child.signalCode === null) {
-                handle.waiter.send({ type: "stop" });
-              }
-            }
-            await Promise.all(handles.map((handle) => handle.closed));
+            await stopHandles(handles.filter((handle) => handle.role !== "sweeper"));
+            const atStop = withReadOnly(sandbox.databasePath, readProgress);
+            projection = {
+              advancedDuringLoad: atStop.checkpoint - checkpointAtStart,
+              pendingAtStop: atStop.pending,
+            };
+            await drain();
+            await stopHandles(handles.filter((handle) => handle.role === "sweeper"));
             for (const handle of handles) {
               const state = handle.waiter.child.signalCode ? "killed" : "exited";
               if (state === "exited") expect(handle.finalReceived, `${handle.name} sent its final report`).toBe(true);
@@ -520,6 +622,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           live.exec("PRAGMA busy_timeout = 5000");
           assertConsistent(live, "final database", { fts: true });
           assertPrefixes(live, "final database", acked, acked);
+          assertInvariants(live, "final database");
           const checkpoint = live.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number };
           expect(checkpoint.busy, "final TRUNCATE checkpoint was not blocked").toBe(0);
         } finally {
@@ -536,10 +639,15 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           try {
             assertConsistent(db, `snapshot ${snapshot.index}`, { fts: false });
             assertPrefixes(db, `snapshot ${snapshot.index}`, snapshot.before, snapshot.after ?? []);
+            assertInvariants(db, `snapshot ${snapshot.index}`);
           } finally {
             db.close();
           }
         }
+        expect(
+          coveredTotal,
+          `Sessions at or below the checkpoint over all invariant checks (seed ${SEED})`,
+        ).toBeGreaterThan(0);
 
         const toRestore = [
           ...new Set([complete[0], complete[Math.floor(complete.length / 2)], complete[complete.length - 1]]),
@@ -574,6 +682,10 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             expect(revisions(copy).database_id).not.toBe(revisions(source).database_id);
             expect(revisions(copy).data_revision).toBeGreaterThan(revisions(source).data_revision);
             assertConsistent(copy, `restored snapshot ${snapshot.index}`, { fts: true });
+            expect(
+              copy.prepare("SELECT COUNT(*) AS n FROM projection_state").get(),
+              `restored snapshot ${snapshot.index}: projections are to be built again`,
+            ).toEqual({ n: 0 });
             expect(result.sessions).toBe(
               Object.values(readStressRows(source).bySeq).reduce((sum, seqs) => sum + seqs.size, 0),
             );
@@ -588,6 +700,14 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           }
         }
 
+        // A4: what the slices built under load equals what a rebuild from the facts gives.
+        const underLoad = withReadOnly(sandbox.databasePath, dumpProjections);
+        rebuildProjections({ databasePath: sandbox.databasePath, projections: STRESS_PROJECTIONS });
+        expect(
+          withReadOnly(sandbox.databasePath, dumpProjections),
+          `projection tables after a rebuild (seed ${SEED})`,
+        ).toEqual(underLoad);
+
         const sum = (role: Role, pick: (stats: Stats) => number): number =>
           handles.filter((handle) => handle.role === role).reduce((total, handle) => total + pick(handle.stats), 0);
         const writes = acked.reduce((total, seq) => total + seq, 0);
@@ -600,6 +720,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
         });
         const writerBusy = sum("writer", (stats) => stats.busy);
         const otherRolesBusy = {
+          sweeper: sum("sweeper", (stats) => stats.busy),
           readerLong: sum("reader-long", (stats) => stats.busy),
           readerShort: sum("reader-short", (stats) => stats.busy),
           checkpointer: sum("checkpointer", (stats) => stats.busy),
@@ -628,6 +749,12 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           loadSeconds: Number(loadSeconds.toFixed(2)),
           roles: {
             writer: { ...roleReport("writer", writes), ackedPerWriter: acked },
+            // A sweeper has no operations to count; what its sweep did is under `projection`.
+            sweeper: {
+              processes: handles.filter((handle) => handle.role === "sweeper").length,
+              busy: sum("sweeper", (stats) => stats.busy),
+              otherErrors: sum("sweeper", (stats) => stats.otherErrors),
+            },
             readerLong: {
               ...roleReport(
                 "reader-long",
@@ -648,11 +775,13 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
               sum("snapshotter", (stats) => stats.ops),
             ),
           },
+          projection,
           checkpoints,
           snapshots: { count: complete.length, verified: complete.length, restoredAndCompared: restored },
           restoreFingerprintExcludedTables: [...RESTORE_EXCLUDED_TABLES],
           kills: {
             count: kills.length,
+            sweeper: sweeperKills,
             inFlightCommitted: kills.filter((kill) => kill.inFlight === "committed").length,
             inFlightAbsent: kills.filter((kill) => kill.inFlight === "absent").length,
           },
@@ -669,7 +798,11 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           writerBusy,
           `thrown SQLITE_BUSY in writers: ${writerBusy} of ${writes} ops, limit ${writerLimit} (max(${BUSY_GATE.writerFloor}, ceil(${BUSY_GATE.writerFraction * 100}%)))`,
         ).toBeLessThanOrEqual(writerLimit);
-        expect(otherRolesBusy, "thrown SQLITE_BUSY in readers, checkpointer and snapshotter (none allowed)").toEqual({
+        expect(
+          otherRolesBusy,
+          "thrown SQLITE_BUSY in the sweeper, readers, checkpointer and snapshotter (none allowed)",
+        ).toEqual({
+          sweeper: 0,
           readerLong: 0,
           readerShort: 0,
           checkpointer: 0,
