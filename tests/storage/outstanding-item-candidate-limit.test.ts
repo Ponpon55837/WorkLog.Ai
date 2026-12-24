@@ -93,7 +93,8 @@ describe("related pending candidate limit", () => {
     const result = outstandingItems.relatedPending({ projectId, task: "lease renewal" });
     expect(result).toMatchObject({ total: CANDIDATE_LIMIT, completeness: CUT });
     expect(result).not.toHaveProperty("truncated");
-    expect(result.items.map((item) => item.position)).toEqual([0, 1, 2, 3, 4]);
+    // The window is the newest 2,000 by arrival: the first item inserted (position 0) is the one left out.
+    expect(result.items.map((item) => item.position)).toEqual([1, 2, 3, 4, 5]);
     const finalized = store.finalizeSession({
       projectRoot: root,
       idempotencyKey: "pending-limit-closing",

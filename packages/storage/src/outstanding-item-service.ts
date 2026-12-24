@@ -35,6 +35,7 @@ import {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import {
+  compareBinary,
   identifiersIn,
   issueSpansIn,
   rankRelatedPendingWithin,
@@ -59,7 +60,7 @@ import { normalizePath, parseQueryWords } from "./search-text.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
-import { runKeysetMerged } from "./query/keyset.js";
+import { mergeInKeyOrder, runKeysetMerged } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
 import {
@@ -250,14 +251,27 @@ const ITEM_COLUMNS = itemColumns("tracked_project.name", (column) => `s.${column
 /** The display order of items: their Sessions newest first, then position. */
 const ITEM_ORDER_SQL = "ORDER BY s.completed_at DESC, s.walk_seq DESC, i.position ASC, i.id ASC";
 
+/** The display order of `relatedPending`'s candidates: newest Session first (time, then ID), then position, then ID. */
+function compareForDisplay(
+  a: Pick<RelatedPendingRow, "source_session_completed_at" | "source_session_id" | "position" | "id">,
+  b: Pick<RelatedPendingRow, "source_session_completed_at" | "source_session_id" | "position" | "id">,
+): number {
+  return (
+    compareBinary(b.source_session_completed_at, a.source_session_completed_at) ||
+    compareBinary(b.source_session_id, a.source_session_id) ||
+    a.position - b.position ||
+    compareBinary(a.id, b.id)
+  );
+}
+
 /** An index of one project's items of one status: by Session for a count, by walk order for the ID walk. */
 type ItemWalkIndex = "idx_outstanding_items_project_status" | "idx_outstanding_items_project_status_walk";
 
 /**
  * Which index the read walks. `key` reads the items of an id list (bound to `idListJson`) through the primary key,
  * each checked against the tracked projects. `tracked` walks the items of one status across the tracked projects: the
- * tracked project ids drive one seek of the status index each (`perTrackedProjectRow`; `given` is the one bound
- * project, its id the first parameter), cost the matching items, plus a sort for a list. Both read the item's project row by its key
+ * tracked project ids drive one seek of the status index each (`perTrackedProjectRow`), cost the matching items, plus
+ * a sort for a list. Both read the item's project row by its key
  * (alias `tracked_project`: per item for `key`, which checks its status, once per project for `tracked`) for the
  * project's name, and join each item's Session by its full key: the bound list is the outer loop, which has no statistics, and SQLite builds a Bloom filter on a later loop only
  * when every loop before it has statistics. The Session's project key is the item's as an expression
@@ -281,7 +295,7 @@ type ItemWalkIndex = "idx_outstanding_items_project_status" | "idx_outstanding_i
 function baseSelect(
   where: string,
   columns = ITEM_COLUMNS,
-  walk: "key" | "tracked" | "given" | "sessions" | ItemWalkIndex = "key",
+  walk: "key" | "tracked" | "sessions" | ItemWalkIndex = "key",
   sessionWhere = "",
 ): string {
   if (walk === "sessions") {
@@ -294,14 +308,14 @@ function baseSelect(
           CROSS JOIN ${throughIndex("idx_outstanding_items_project_status", "i")} ON i.source_session_id = s.id
           WHERE 1 ${where}`;
   }
-  if (walk === "key" || walk === "tracked" || walk === "given") {
+  if (walk === "key" || walk === "tracked") {
     return `SELECT ${columns}
           FROM ${
             walk === "key"
               ? `${byIdList("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = ids.value
                  CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")}
                    ON tracked_project.id = i.project_id`
-              : perTrackedProjectRow("idx_outstanding_items_project_status", "i", walk === "given")
+              : perTrackedProjectRow("idx_outstanding_items_project_status", "i")
           }
           CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")}
             ON s.id = i.source_session_id AND s.project_id = +i.project_id
@@ -595,29 +609,8 @@ export class OutstandingItemService {
       !nextStepSpans.some((spans) => spans.length)
     )
       return { items: [], total: 0, completeness: COMPLETE };
-    const candidates = this.db
-      .prepare(
-        `${baseSelect(
-          `AND i.status = 'pending' AND i.source_session_id <> ?
-           ${excludedIds.length ? "AND i.id NOT IN (SELECT value FROM json_each(?))" : ""}`,
-          `${itemRowColumns()}, tracked_project.name AS project_name, s.title AS source_session_title,
-           s.completed_at AS source_session_completed_at,
-           ${terms.length ? "lower(i.text)" : "''"} AS text_key,
-           ${terms.length ? "lower(s.title)" : "''"} AS title_key,
-           ${terms.length ? "lower(substr(s.summary, 1, 2000))" : "''"} AS summary_key`,
-          input.projectId ? "given" : "tracked",
-        )}
-         ORDER BY s.completed_at DESC, i.source_session_id DESC, i.position, i.id
-         LIMIT ?`,
-      )
-      .all(
-        ...(input.projectId ? [input.projectId] : []),
-        input.excludeSourceSessionId ?? "",
-        ...(excludedIds.length ? [JSON.stringify(excludedIds)] : []),
-        RELATED_PENDING_CANDIDATE_LIMIT + 1,
-      ) as Array<Omit<RelatedPendingRow, "changed_files_json">>;
-    const overLimit = candidates.length > RELATED_PENDING_CANDIDATE_LIMIT;
-    const read = overLimit ? candidates.slice(0, -1) : candidates;
+    const window = this.newestPending(input, excludedIds, terms.length > 0);
+    const read = window.slice(0, RELATED_PENDING_CANDIDATE_LIMIT).sort(compareForDisplay);
     // Read once per source Session: copied into every item row, 2,000 rows of a 200 KB list were 400 MB.
     const filesBySession = new Map<string, string | null>();
     if (paths.length > 0 && read.length > 0) {
@@ -646,7 +639,7 @@ export class OutstandingItemService {
     const completeness =
       exhausted || overBound
         ? windowHit(RELATED_PENDING_WINDOW_ID, read.length, RELATED_PENDING_CANDIDATE_LIMIT, "work_budget")
-        : windowScan(RELATED_PENDING_WINDOW_ID, candidates.length, RELATED_PENDING_CANDIDATE_LIMIT);
+        : windowScan(RELATED_PENDING_WINDOW_ID, window.length, RELATED_PENDING_CANDIDATE_LIMIT);
     const rankedIds = new Set(ranked.map((row) => row.id));
     const possiblyDone = new Set(read.filter((row) => sharesIdentifier(row.text, identifiers)).map((row) => row.id));
     const possibleDuplicateOf = new Map<string, number>();
@@ -678,6 +671,48 @@ export class OutstandingItemService {
       total: ordered.length,
       completeness,
     };
+  }
+
+  /**
+   * The newest pending items `relatedPending` may score, in `walk_seq` order (when they arrived here), one more than the
+   * limit when more qualify. Each project in scope is walked newest first through `(project_id, status, walk_seq)` to
+   * its own limit, and the walks are merged lazily, so the cost is the limit plus one head per project, plus the pending
+   * items passed over (voided source, the excluded Session or IDs), never every match. A row carries what scoring and
+   * display read, so no second read by ID follows; the text keys are read only when there are terms to match.
+   */
+  private newestPending(
+    input: OutstandingItemFocus,
+    excludedIds: readonly string[],
+    withTextKeys: boolean,
+  ): Array<Omit<RelatedPendingRow, "changed_files_json">> {
+    const projects = input.projectId
+      ? [input.projectId]
+      : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id);
+    const sql = `SELECT ${itemRowColumns()}, i.walk_seq AS walk_seq, tracked_project.name AS project_name,
+             s.title AS source_session_title, s.completed_at AS source_session_completed_at,
+             ${withTextKeys ? "lower(i.text)" : "''"} AS text_key,
+             ${withTextKeys ? "lower(s.title)" : "''"} AS title_key,
+             ${withTextKeys ? "lower(substr(s.summary, 1, 2000))" : "''"} AS summary_key
+      FROM ${throughIndex("idx_outstanding_items_project_status_walk", "i")}
+      CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")}
+        ON s.id = i.source_session_id AND s.project_id = +i.project_id
+      CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")} ON tracked_project.id = i.project_id
+      WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id <> ? AND s.voided_at IS NULL
+        ${excludedIds.length ? "AND i.id NOT IN (SELECT value FROM json_each(?))" : ""}
+      ORDER BY i.walk_seq DESC LIMIT ?`;
+    const take = RELATED_PENDING_CANDIDATE_LIMIT + 1;
+    const walks = projects.map(
+      (projectId) =>
+        this.db
+          .prepare(sql)
+          .iterate(
+            projectId,
+            input.excludeSourceSessionId ?? "",
+            ...(excludedIds.length ? [JSON.stringify(excludedIds)] : []),
+            take,
+          ) as Iterator<WalkKeyRow & Omit<RelatedPendingRow, "changed_files_json">>,
+    );
+    return mergeInKeyOrder(walks, (a, b) => b.walk_seq - a.walk_seq, take);
   }
 
   public batchUpdateStatus(input: BatchUpdateOutstandingItemStatusInput): BatchUpdateOutstandingItemStatusResult {
