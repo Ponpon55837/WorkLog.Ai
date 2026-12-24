@@ -11,8 +11,6 @@ export const COMPLETENESS_RESOURCE_URI = "work-intelligence://agent/completeness
 export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "knowledge.appliesTo.scan":
     "scan_window: only the newest 2,000 Knowledge with appliesTo were compared; other paths read the same rows, so find older Knowledge by title with work_search_knowledge. work_budget: the match budget ran out; fewer, more specific paths help unless stored appliesTo lists are very large, in which case nothing in this request helps; find the Knowledge by title with work_search_knowledge.",
-  "candidates.overlap":
-    "The overlap check compared only the newest 1,000 Knowledge or candidates. Search the title with work_search_knowledge before proposing.",
   "graph.pathSearch":
     "The relation search ran out of budget: found: false is not evidence, and a path found is real but not proven shortest. Try endpoints closer together.",
   "graph.pathSearch.scan": "A file's Sessions passed 20,000 scanned Sessions: as graph.pathSearch.",

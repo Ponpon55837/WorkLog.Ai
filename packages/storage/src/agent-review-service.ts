@@ -8,11 +8,9 @@ import {
   addedLength,
   answerFrameLength,
   clipToJsonWidth,
-  combineCompleteness,
   itemWeight,
   serializedLength,
   widestCompleteness,
-  type ScanCompleteness,
 } from "@work-intelligence/core";
 import { REVIEW_CONTEXT_PAGE_LIMIT } from "@work-intelligence/schema";
 import type {
@@ -68,9 +66,7 @@ import {
   type CandidateRow,
 } from "./knowledge-candidates.js";
 import {
-  OVERLAP_WINDOW_ID,
   findKnowledgeCandidateOverlaps,
-  overlapScansOf,
   parseStoredOverlaps,
   resolveStoredOverlaps,
 } from "./knowledge-candidate-overlap.js";
@@ -209,11 +205,10 @@ type KnowledgeWriteFailure =
   | Exclude<UpdateKnowledgeResult, { outcome: "knowledge_updated" }>;
 
 type ContextResult = Extract<AgentReviewContextResult, { outcome: "agent_review_context" }>;
-/** One snapshot row's context: its item, the Sessions it cites and the overlap scans behind it. */
+/** One snapshot row's context: its item and the Sessions it cites. */
 interface BuiltItem {
   item: AgentReviewContextItem;
   sessionIds: string[];
-  scans: ScanCompleteness[];
   /** The item is not whole: it was cut to fit a page (`fit`). */
   cut?: true;
 }
@@ -1004,7 +999,7 @@ export class AgentReviewService {
         ...existingKnowledge,
         truncated: false,
         hint: CONTEXT_HINT,
-        completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.reviewContext, [OVERLAP_WINDOW_ID]),
+        completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.reviewContext, []),
       }) satisfies ContextResult;
     const built = new Map<number, BuiltItem>();
     const sessions = new Map<string, AgentReviewSessionContext>();
@@ -1092,10 +1087,7 @@ export class AgentReviewService {
             session.otherDecisionsTruncated ||
             session.summaryTruncated,
         ),
-      completeness: combineCompleteness(
-        page.completeness,
-        taken.flatMap((entry) => entry.scans),
-      ),
+      completeness: page.completeness,
     };
   }
 
@@ -1134,7 +1126,7 @@ export class AgentReviewService {
     }
 
     const openDecisions = openIndexes.filter((index) => itemRows[index]!.item_kind === "decision");
-    const { overlaps: decisionHints, scan: decisionScan } = findKnowledgeCandidateOverlaps(
+    const decisionHints = findKnowledgeCandidateOverlaps(
       this.db,
       { projectId: request.projectId, requestId: request.id, createdAtOrBefore: nowIso() },
       openDecisions.map((index) => ({ title: rows.decisions.get(itemRows[index]!.item_id)!.text, body: "" })),
@@ -1147,30 +1139,15 @@ export class AgentReviewService {
         overlaps: parseStoredOverlaps(rows.candidates.get(itemRows[index]!.item_id)!.overlaps_json) ?? [],
       })),
     );
-    // Stored overlaps are not recomputed; the probe counts today's records in the submission's scope, so records that
-    // left the counted statuses since then can turn a cut comparison into a complete one (Phase 1, #551).
-    const candidateScopes = openCandidates.map((index) => {
-      const candidate = rows.candidates.get(itemRows[index]!.item_id)!;
-      return { projectId: request.projectId, requestId: candidate.request_id, createdAtOrBefore: candidate.created_at };
-    });
-    const scopeKeys = candidateScopes.map((scope) => JSON.stringify([scope.requestId, scope.createdAtOrBefore]));
-    const scopeScans = new Map(
-      overlapScansOf(this.db, candidateScopes).map((scan, index) => [[...new Set(scopeKeys)][index]!, scan]),
-    );
     const decisionHintByIndex = new Map(openDecisions.map((index, position) => [index, decisionHints[position] ?? []]));
-    const candidateByIndex = new Map(
-      openCandidates.map((index, position) => [
-        index,
-        { hints: candidateHints[position]!, scan: scopeScans.get(scopeKeys[position]!)! },
-      ]),
-    );
+    const candidateByIndex = new Map(openCandidates.map((index, position) => [index, candidateHints[position]!]));
 
     itemRows.forEach((item, index) => {
       const state = states[index]!;
       const base = { itemKind: item.item_kind, id: item.item_id, state, overlaps: [] };
-      const entry = (built: AgentReviewContextItem, scans: ScanCompleteness[] = []): BuiltItem => {
+      const entry = (built: AgentReviewContextItem): BuiltItem => {
         const sourceSessionId = built.sourceSessionId;
-        return { item: built, sessionIds: sourceSessionId ? [sourceSessionId] : [], scans };
+        return { item: built, sessionIds: sourceSessionId ? [sourceSessionId] : [] };
       };
       let result: BuiltItem;
       if (state !== "open") {
@@ -1183,40 +1160,34 @@ export class AgentReviewService {
           item.source_session_id && sessionContexts.has(item.source_session_id) ? item.source_session_id : undefined;
         if (item.item_kind === "decision") {
           const text = bounded(rows.decisions.get(item.item_id)!.text, BODY_LIMIT);
-          result = entry(
-            {
-              ...base,
-              ...(sourceSessionId ? { sourceSessionId } : {}),
-              text: text.text,
-              ...(text.truncated ? { textTruncated: true } : {}),
-              overlaps: decisionHintByIndex.get(index) ?? [],
-            },
-            [decisionScan],
-          );
+          result = entry({
+            ...base,
+            ...(sourceSessionId ? { sourceSessionId } : {}),
+            text: text.text,
+            ...(text.truncated ? { textTruncated: true } : {}),
+            overlaps: decisionHintByIndex.get(index) ?? [],
+          });
         } else {
           const candidate = rows.candidates.get(item.item_id)!;
           const title = bounded(candidate.title, SESSION_TITLE_LIMIT * 2);
           const body = bounded(candidate.body, BODY_LIMIT);
           const rationale = bounded(candidate.rationale, RATIONALE_LIMIT);
-          const { hints, scan } = candidateByIndex.get(index)!;
-          result = entry(
-            {
-              ...base,
-              ...(sourceSessionId ? { sourceSessionId } : {}),
-              kind: candidate.kind,
-              title: title.text,
-              ...(title.truncated ? { titleTruncated: true } : {}),
-              body: body.text,
-              ...(body.truncated ? { bodyTruncated: true } : {}),
-              rationale: rationale.text,
-              ...(rationale.truncated ? { rationaleTruncated: true } : {}),
-              tags: parseList(candidate.tags_json),
-              references: parseList(candidate.references_json),
-              appliesTo: parseList(candidate.applies_to_json),
-              overlaps: hints,
-            },
-            [scan],
-          );
+          const hints = candidateByIndex.get(index)!;
+          result = entry({
+            ...base,
+            ...(sourceSessionId ? { sourceSessionId } : {}),
+            kind: candidate.kind,
+            title: title.text,
+            ...(title.truncated ? { titleTruncated: true } : {}),
+            body: body.text,
+            ...(body.truncated ? { bodyTruncated: true } : {}),
+            rationale: rationale.text,
+            ...(rationale.truncated ? { rationaleTruncated: true } : {}),
+            tags: parseList(candidate.tags_json),
+            references: parseList(candidate.references_json),
+            appliesTo: parseList(candidate.applies_to_json),
+            overlaps: hints,
+          });
         }
       }
       built.set(item.position, result);

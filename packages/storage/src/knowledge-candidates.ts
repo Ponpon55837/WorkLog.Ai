@@ -37,7 +37,6 @@ import {
   answerLabel,
   clipToJsonWidth,
   COMPLETE,
-  combineCompleteness,
   countedSources,
   fitRow,
   itemWeight,
@@ -60,7 +59,6 @@ import {
 } from "./knowledge-candidate-backlog.js";
 import {
   findKnowledgeCandidateOverlaps,
-  overlapScanOf,
   parseStoredOverlaps,
   resolveStoredOverlaps,
   storedOverlapsJson,
@@ -676,7 +674,7 @@ export class KnowledgeCandidateService {
     const redactions = combineRedactionSummaries(...sanitizedCandidates.map((candidate) => candidate.redactions));
     const createdAt = nowIso();
     // Read-only, so computed before the write lock; records created after createdAt never compare, so a replay matches.
-    const { overlaps, scan: overlapScan } = findKnowledgeCandidateOverlaps(
+    const overlaps = findKnowledgeCandidateOverlaps(
       this.db,
       { projectId: request.projectId, requestId: request.id, createdAtOrBefore: createdAt },
       sanitizedCandidates.map((candidate) => candidate.value),
@@ -726,7 +724,7 @@ export class KnowledgeCandidateService {
       outcome: "knowledge_candidates_submitted",
       request: this.getRequest(request.id)!,
       candidates: stored.ids.map((id, index) => withOverlapList(this.getCandidate(id)!, overlaps[index])),
-      completeness: combineCompleteness(COMPLETE, [overlapScan]),
+      completeness: COMPLETE,
       redactions,
       ...nextField(stored.next),
     };
@@ -920,7 +918,7 @@ export class KnowledgeCandidateService {
       requestId: request.id,
       createdAtOrBefore: stored[0]?.createdAt ?? request.completedAt ?? nowIso(),
     };
-    const recomputed = findKnowledgeCandidateOverlaps(this.db, scope, legacy).overlaps;
+    const recomputed = findKnowledgeCandidateOverlaps(this.db, scope, legacy);
     const legacyOverlaps = new Map(legacy.map((candidate, index) => [candidate.id, recomputed[index]]));
     const storedOverlaps = new Map(this.withStoredOverlaps(rows).map((candidate) => [candidate.id, candidate]));
     return {
@@ -932,9 +930,7 @@ export class KnowledgeCandidateService {
           ? withOverlapList(candidate, legacyOverlaps.get(candidate.id))
           : storedOverlaps.get(candidate.id)!,
       ),
-      // The same scope as the first answer, counted against today's records: once records leave the counted statuses,
-      // a replay can say complete where the first answer said partial (Phase 1, #551).
-      completeness: combineCompleteness(COMPLETE, [overlapScanOf(this.db, scope)]),
+      completeness: COMPLETE,
       redactions: combineRedactionSummaries(...sanitized.map((candidate) => candidate.redactions)),
       ...nextField(this.existingNextRequest(request.projectId)),
     };

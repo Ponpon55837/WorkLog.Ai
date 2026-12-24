@@ -70,18 +70,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: 3,
   },
   {
-    id: "candidates.overlap",
-    file: "packages/storage/src/knowledge-candidate-overlap.ts",
-    constant: "OVERLAP_SCAN_LIMIT",
-    limit: 1000,
-    signal: "completeness",
-    resumable: false,
-    removedIn: 3,
-    markerIn: 1,
-    reason:
-      "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `completeness` partial on the submit result, its replay and the Agent review context (#551).",
-  },
-  {
     id: "relatedWork.postings",
     file: "packages/storage/src/related-work-service.ts",
     constant: "POSTING_LIMIT",

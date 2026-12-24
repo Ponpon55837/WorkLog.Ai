@@ -2093,7 +2093,7 @@ try {
         compileAppliesTo(`${entry}-*${"a".repeat(985)}*`, budget)("src/a.ts", budget);
     },
     "knowledgeCandidateOverlaps (30 candidates, 500 Knowledge)": () => {
-      const { overlaps: result } = findKnowledgeCandidateOverlaps(
+      const result = findKnowledgeCandidateOverlaps(
         overlapDatabase,
         { projectId: overlapProject.id, requestId: "bench-request", createdAtOrBefore: "9999-12-31T00:00:00.000Z" },
         overlapCandidates,

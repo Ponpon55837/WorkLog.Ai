@@ -1,11 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { COMPLETE, type KnowledgeCandidateOverlap, type ScanCompleteness } from "@work-intelligence/core";
+import type { KnowledgeCandidateOverlap } from "@work-intelligence/core";
 import {
   storedKnowledgeCandidateOverlapsSchema,
   type StoredKnowledgeCandidateOverlap,
 } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
-import { windowHit } from "./query/scan-window.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { tokenize } from "./search-text.js";
 
@@ -31,12 +30,6 @@ type ExistingRow = {
 
 type Tokens = { title: Set<string>; text: Set<string> };
 
-export interface CandidateOverlaps {
-  overlaps: KnowledgeCandidateOverlap[][];
-  /** Partial when either newest-1,000 read had more rows: an older record was never compared (#551). */
-  scan: ScanCompleteness;
-}
-
 export interface StoredOverlapEntry {
   projectId: string;
   overlaps: readonly StoredKnowledgeCandidateOverlap[];
@@ -47,11 +40,10 @@ export const KNOWLEDGE_OVERLAP_THRESHOLD = 0.3;
 const OVERLAPS_PER_CANDIDATE = 3;
 const OVERLAP_TITLE_CHARS = 120;
 const OVERLAP_BODY_CHARS = 4_000;
-const OVERLAP_SCAN_LIMIT = 1_000;
-export const OVERLAP_WINDOW_ID = "candidates.overlap";
+/* The request's own Knowledge is listed once; a subquery per record scanned every candidate for each of them. */
 const KNOWLEDGE_SCOPE_SQL = `FROM knowledge k
   WHERE k.project_id = ? AND k.status IN ('active', 'archived') AND k.created_at <= ?
-    AND NOT EXISTS (SELECT 1 FROM knowledge_candidates c WHERE c.request_id = ? AND c.knowledge_id = k.id)`;
+    AND k.id NOT IN (SELECT c.knowledge_id FROM knowledge_candidates c WHERE c.request_id = ? AND c.knowledge_id IS NOT NULL)`;
 const CANDIDATE_SCOPE_SQL = `FROM knowledge_candidates
   WHERE project_id = ? AND status IN ('proposed', 'rejected') AND request_id <> ? AND created_at <= ?`;
 /** The primary-key index each overlapped record's title is read through. */
@@ -81,80 +73,65 @@ function relationFor(status: ExistingRow["status"]): KnowledgeCandidateOverlap["
   return "possible_duplicate";
 }
 
-function scanOf(cut: boolean): ScanCompleteness {
-  return cut ? windowHit(OVERLAP_WINDOW_ID, OVERLAP_SCAN_LIMIT, OVERLAP_SCAN_LIMIT) : COMPLETE;
+type Match = { row: Omit<ExistingRow, "body">; score: number };
+
+/** The higher score first, then the smaller id. */
+function byRank(left: Match, right: Match): number {
+  return right.score - left.score || left.row.id.localeCompare(right.row.id);
 }
 
-/** Whether a comparison in this scope would leave today's records unread, without reading them; for overlaps stored earlier. */
-export function overlapScanOf(db: DatabaseSync, scope: OverlapScope): ScanCompleteness {
-  const beyond = (sql: string, ...parameters: string[]) =>
-    (
-      db
-        .prepare(`SELECT COUNT(*) AS count FROM (SELECT 1 ${sql} LIMIT ?)`)
-        .get(...parameters, OVERLAP_SCAN_LIMIT + 1) as {
-        count: number;
-      }
-    ).count > OVERLAP_SCAN_LIMIT;
-  return scanOf(
-    beyond(KNOWLEDGE_SCOPE_SQL, scope.projectId, scope.createdAtOrBefore, scope.requestId) ||
-      beyond(CANDIDATE_SCOPE_SQL, scope.projectId, scope.requestId, scope.createdAtOrBefore),
-  );
+/** `best` stays in rank order and at most OVERLAPS_PER_CANDIDATE long. */
+function keepBest(best: Match[], match: Match): void {
+  if (best.length === OVERLAPS_PER_CANDIDATE && byRank(match, best[best.length - 1]!) >= 0) return;
+  best.push(match);
+  best.sort(byRank);
+  if (best.length > OVERLAPS_PER_CANDIDATE) best.pop();
 }
 
-/** The scan of several stored comparisons, one per distinct scope. */
-export function overlapScansOf(db: DatabaseSync, scopes: readonly OverlapScope[]): ScanCompleteness[] {
-  const seen = new Set<string>();
-  return scopes.flatMap((scope) => {
-    const key = JSON.stringify([scope.projectId, scope.requestId, scope.createdAtOrBefore]);
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [overlapScanOf(db, scope)];
-  });
-}
-
+/**
+ * Compares each candidate with every record in scope, one row at a time: O(records) time for one candidate, and only
+ * the best matches held.
+ */
 export function findKnowledgeCandidateOverlaps(
   db: DatabaseSync,
   scope: OverlapScope,
   candidates: readonly OverlapCandidate[],
-): CandidateOverlaps {
-  if (candidates.length === 0) return { overlaps: [], scan: COMPLETE };
-  // Each read binds LIMIT + 1: the extra row is never compared, it only shows that the window cut.
-  const knowledgeRows = db
-    .prepare(
-      `SELECT 'knowledge' AS type, k.id, k.title, k.body, k.status ${KNOWLEDGE_SCOPE_SQL}
-              ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
-    )
-    .all(scope.projectId, scope.createdAtOrBefore, scope.requestId, OVERLAP_SCAN_LIMIT + 1) as ExistingRow[];
-  const candidateRows = db
-    .prepare(
-      `SELECT 'candidate' AS type, id, title, body, status ${CANDIDATE_SCOPE_SQL}
-              ORDER BY created_at DESC, id ASC LIMIT ?`,
-    )
-    .all(scope.projectId, scope.requestId, scope.createdAtOrBefore, OVERLAP_SCAN_LIMIT + 1) as ExistingRow[];
-  const cut = knowledgeRows.length > OVERLAP_SCAN_LIMIT || candidateRows.length > OVERLAP_SCAN_LIMIT;
-  const rows = [...knowledgeRows.slice(0, OVERLAP_SCAN_LIMIT), ...candidateRows.slice(0, OVERLAP_SCAN_LIMIT)];
-  const existing = rows.map((row) => ({ row, tokens: tokensOf(row.title, row.body) }));
-  const overlaps = candidates.map((candidate) => {
-    const tokens = tokensOf(candidate.title, candidate.body);
-    return existing
-      .flatMap(({ row, tokens: other }) => {
+): KnowledgeCandidateOverlap[][] {
+  if (candidates.length === 0) return [];
+  const probes = candidates.map((candidate) => ({
+    tokens: tokensOf(candidate.title, candidate.body),
+    best: [] as Match[],
+  }));
+  const reads = [
+    db
+      .prepare(`SELECT 'knowledge' AS type, k.id, k.title, k.body, k.status ${KNOWLEDGE_SCOPE_SQL}`)
+      .iterate(scope.projectId, scope.createdAtOrBefore, scope.requestId),
+    db
+      .prepare(`SELECT 'candidate' AS type, id, title, body, status ${CANDIDATE_SCOPE_SQL}`)
+      .iterate(scope.projectId, scope.requestId, scope.createdAtOrBefore),
+  ];
+  for (const read of reads) {
+    for (const value of read) {
+      const { body, ...row } = value as unknown as ExistingRow;
+      const other = tokensOf(row.title, body);
+      for (const { tokens, best } of probes) {
         // Titles and bodies weigh the same: titles alone tie unrelated items that share a module name.
         const score =
           0.5 * overlapCoefficient(tokens.title, other.title) + 0.5 * overlapCoefficient(tokens.text, other.text);
-        return score >= KNOWLEDGE_OVERLAP_THRESHOLD ? [{ row, score }] : [];
-      })
-      .sort((left, right) => right.score - left.score || left.row.id.localeCompare(right.row.id))
-      .slice(0, OVERLAPS_PER_CANDIDATE)
-      .map(({ row, score }) => ({
-        relation: relationFor(row.status),
-        type: row.type,
-        id: row.id,
-        title: truncateText(row.title, OVERLAP_TITLE_CHARS),
-        status: row.status,
-        score: Math.round(score * 100) / 100,
-      }));
-  });
-  return { overlaps, scan: scanOf(cut) };
+        if (score >= KNOWLEDGE_OVERLAP_THRESHOLD) keepBest(best, { row, score });
+      }
+    }
+  }
+  return probes.map(({ best }) =>
+    best.map(({ row, score }) => ({
+      relation: relationFor(row.status),
+      type: row.type,
+      id: row.id,
+      title: truncateText(row.title, OVERLAP_TITLE_CHARS),
+      status: row.status,
+      score: Math.round(score * 100) / 100,
+    })),
+  );
 }
 
 /** Ids, statuses and scores only, never a title or other text. */
