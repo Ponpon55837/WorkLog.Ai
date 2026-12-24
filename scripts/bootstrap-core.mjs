@@ -118,9 +118,9 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
     return 0;
   }
 
-  const nodeRefusal = unsupportedNodeMessage(dependencies.requiredNode, dependencies.nodeVersion, processLanguage());
-  if (nodeRefusal) {
-    error(`Node.js 版本不支援。${nodeRefusal}`);
+  const refusal = unsupportedNodeMessage(dependencies.requiredNode, dependencies.nodeVersion, processLanguage());
+  if (refusal) {
+    error(`Node.js 版本不支援。${refusal}`);
     error("升級 Node.js 後，再重新執行 pnpm bootstrap。");
     return 1;
   }
