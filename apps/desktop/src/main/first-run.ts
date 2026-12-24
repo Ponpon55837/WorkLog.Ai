@@ -13,7 +13,6 @@ import {
   collectDbCandidates,
   needsStorageConsent,
   storageBlocksUse,
-  storagePolicy,
   missingParentDirectories,
   previewToCandidate,
   removeEmptyDirectories,
@@ -33,6 +32,7 @@ import {
   type SetupPhase,
   type SetupSourceInput,
   type SetupState,
+  formatMessage,
   setupMessages,
 } from "@work-intelligence/desktop-core";
 import type { BackendController, StartOverride } from "./backend.js";
@@ -260,6 +260,19 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
     });
   }
 
+  /**
+   * A found database with its location judged now (#666): the detection runs once per session, so its verdict may be
+   * old. The new verdict replaces the old one in the source, so the page's note and its 「複製到本機」 button say what this
+   * decision said.
+   */
+  async function judgedNow(source: SourceEntry): Promise<SourceEntry> {
+    const storageRisk = await options.storage.classify(source.path);
+    const judged = { ...source, input: { ...source.input, group: { ...source.input.group, storageRisk } } };
+    sources = sources.map((entry) => (entry === source ? judged : entry));
+    state.touch();
+    return judged;
+  }
+
   /** Back to UNCONFIGURED with nothing committed; the page shows `reason`. */
   function failSetup(): void {
     state.settings = null;
@@ -354,23 +367,26 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
       return startWith(defaults.desired.databasePath, undefined, launchAtLogin, startAnyway, true);
     },
     useSource: async ({ sourceId, launchAtLogin, allowMigration, acknowledgeStorageRisk, startAnyway }) => {
-      const entry = sources.find((source) => source.input.id === sourceId);
-      if (!entry?.input.canUse || !entry.preview.identity) return { ok: false, reason: "invalid" };
+      const source = sources.find((found) => found.input.id === sourceId);
+      if (!source?.input.canUse || !source.preview.identity) return { ok: false, reason: "invalid" };
+      const { identity } = source.preview;
+      const entry = await judgedNow(source);
       if (entry.input.needsMigration && allowMigration !== true) return { ok: false, reason: "invalid" };
       // DT-08, enforced here and not only by the page: refused storage, an update the storage forbids, and a risky
       // source without the ticked consent never start.
       const risk = entry.input.group.storageRisk?.risk;
       const chosenByUser = entry.input.group.kinds.includes("explicit-selection");
-      if (storagePolicy(risk).refused) return { ok: false, reason: "invalid" };
-      if (entry.input.needsMigration && storagePolicy(risk).migrationBlocked) return { ok: false, reason: "invalid" };
+      if (storageBlocksUse(risk, entry.input.needsMigration)) {
+        return { ok: false, reason: "invalid", state: snapshot() };
+      }
       if (needsStorageConsent(risk, chosenByUser) && acknowledgeStorageRisk !== true) {
-        return { ok: false, reason: "invalid" };
+        return { ok: false, reason: "invalid", state: snapshot() };
       }
       return startWith(
         entry.path,
         {
           databasePath: entry.path,
-          expectedIdentity: entry.preview.identity,
+          expectedIdentity: identity,
           allowSchemaMigration: allowMigrationFor(entry.input.needsMigration, risk),
         },
         launchAtLogin,
@@ -378,11 +394,12 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
       );
     },
     copyToLocal: async (sourceId, launchAtLogin) => {
-      const entry = sources.find((source) => source.input.id === sourceId);
-      if (!entry?.input.canUse || !entry.preview.identity) return { ok: false, reason: "invalid" };
+      const source = sources.find((found) => found.input.id === sourceId);
+      if (!source?.input.canUse || !source.preview.identity) return { ok: false, reason: "invalid" };
+      const entry = await judgedNow(source);
       // Offered only where the page offers it: refused storage, or an update the storage forbids.
       if (!storageBlocksUse(entry.input.group.storageRisk?.risk, entry.input.needsMigration)) {
-        return { ok: false, reason: "invalid" };
+        return { ok: false, reason: "invalid", state: snapshot() };
       }
       if (busy || !state.needsSetup) return { ok: false, reason: "busy" };
       busy = true;
@@ -390,11 +407,11 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
       try {
         // A single failed step is shown by the page: the start's own code, or the copy's message.
         let started: SetupActionResult | undefined;
-        const copied = await options.copyRunner(entry.path, async (target, identity) => {
+        const copied = await options.copyRunner(entry.path, async (target, identity, allowSchemaMigration) => {
           started = await startLocked(
             target,
-            // The copy is local, and the click was the consent to update it.
-            { databasePath: target, expectedIdentity: identity, allowSchemaMigration: true },
+            // The click was the consent to update the copy; where it is was judged right before this call.
+            { databasePath: target, expectedIdentity: identity, allowSchemaMigration },
             launchAtLogin,
             false,
           );
@@ -419,6 +436,9 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
             reason: "failed",
             errorCode: copied.backend.code,
             ...(copied.backend.upgrade ? { upgrade: copied.backend.upgrade } : {}),
+            ...(copied.keptCopy === undefined
+              ? {}
+              : { message: formatMessage(setupMessages(state.locale).copyKeptForRepair, { copy: copied.keptCopy }) }),
             state: snapshot(),
           };
         }

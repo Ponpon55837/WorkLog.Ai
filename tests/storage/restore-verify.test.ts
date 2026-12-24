@@ -8,6 +8,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fingerprintDatabase } from "../helpers/database-fingerprint.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // Fictional fixtures only. The post-migration check of restoreDatabase is driven through its existing injectable
 // `initializeStaging` callback (the production CLI passes the real initializer): the test callback runs the real
@@ -69,6 +70,7 @@ describe("restoreDatabase verification of the migrated staging copy", () => {
     const result = restoreDatabase({
       source: snapshot,
       databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
       initializeStaging: initializeThen(),
       backupDirectory,
     });
@@ -91,7 +93,12 @@ describe("restoreDatabase verification of the migrated staging copy", () => {
       mkdirSync(linkDirectory);
       const link = join(linkDirectory, "work-intelligence.sqlite");
       symlinkSync(databasePath, link);
-      const result = restoreDatabase({ source: snapshot, databasePath: link, initializeStaging: initializeThen() });
+      const result = restoreDatabase({
+        source: snapshot,
+        databasePath: link,
+        upgradeAllowedAt: databaseName(link),
+        initializeStaging: initializeThen(),
+      });
       expect(lstatSync(link).isSymbolicLink()).toBe(true);
       const restored = new WorkIntelligenceStore(databasePath);
       try {
@@ -129,7 +136,13 @@ describe("restoreDatabase verification of the migrated staging copy", () => {
 
     let caught: unknown;
     try {
-      restoreDatabase({ source: snapshot, databasePath, initializeStaging: initializeThen(damage), backupDirectory });
+      restoreDatabase({
+        source: snapshot,
+        databasePath,
+        upgradeAllowedAt: databaseName(databasePath),
+        initializeStaging: initializeThen(damage),
+        backupDirectory,
+      });
     } catch (error) {
       caught = error;
     }

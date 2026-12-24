@@ -73,6 +73,7 @@ const restore = (path: string, backup: string) =>
   restoreDatabase({
     source: backup,
     databasePath: path,
+    upgradeAllowedAt: databaseName(path),
     initializeStaging: (db) => initializeWorkIntelligenceDatabase(db, ":memory:"),
   });
 

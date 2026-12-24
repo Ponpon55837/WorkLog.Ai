@@ -38,7 +38,7 @@ function backupFiles(directory: string): string[] {
   }
 }
 
-function harness(options: { risk?: StorageRisk; known?: boolean; operation?: boolean } = {}) {
+function harness(options: { risk?: StorageRisk; operation?: boolean } = {}) {
   const box = sandbox();
   const events: string[] = [];
   const starts: Array<{ kind: string; override: unknown }> = [];
@@ -65,7 +65,6 @@ function harness(options: { risk?: StorageRisk; known?: boolean; operation?: boo
       queryActivity: async () => ({ status: "ok", busy: [], pendingImport: false }),
     } as never,
     storage: {
-      last: () => (options.known === false ? undefined : risk),
       classify: async () => {
         events.push("classify");
         return risk;
@@ -107,14 +106,14 @@ describe(`one press updates a schema-${FIXTURE_SCHEMA_VERSION} database to the A
         override: { databasePath: box.databasePath, expectedIdentity: IDENTITY, allowSchemaMigration: true },
       },
     ]);
-    expect(events).toEqual(["preview", "cancel-retry", "finish:true"]);
+    expect(events).toEqual(["classify", "preview", "cancel-retry", "finish:true"]);
     expect(schemaVersion(box.databasePath)).toBe(LATEST_SCHEMA_VERSION);
     expect(backupFiles(box.backups)).toHaveLength(1);
     expect(backupFiles(box.backups)[0]).toContain(`pre-migration-v${FIXTURE_SCHEMA_VERSION + 1}-`);
   });
 
-  it("classifies the storage first when the start-up verdict is not known yet", async () => {
-    const { events, approve } = harness({ known: false });
+  it("classifies the storage first, at every press", async () => {
+    const { events, approve } = harness();
     expect((await approve()).ok).toBe(true);
     expect(events.slice(0, 2)).toEqual(["classify", "preview"]);
   });

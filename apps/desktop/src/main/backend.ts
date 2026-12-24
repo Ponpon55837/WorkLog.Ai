@@ -78,7 +78,8 @@ export interface BackendControllerOptions {
   readonly whenReady: () => Promise<void>;
   readonly legacyBlocks?: (databasePath: string) => Promise<boolean>;
   readonly sameDatabaseServerOn?: (port: number, databasePath: string) => Promise<boolean>;
-  readonly storageRefused?: (databasePath: string) => boolean;
+  /** Whether the database's storage, judged at this start, is one the App never serves from. */
+  readonly storageRefused?: (databasePath: string) => Promise<boolean>;
   readonly desktopFacts?: (databasePath: string) => DesktopFacts | undefined;
   readonly backendEnvironment?: Readonly<Record<string, string>>;
 }
@@ -236,7 +237,7 @@ export function createBackendController(options: BackendControllerOptions): Back
       return { ok: false, code: "LEGACY_SERVICE_ACTIVE" };
     }
     // DB_ is a deterministic code: the restart policy schedules no automatic retry for it, so this cannot loop.
-    if (options.storageRefused?.(databasePath)) {
+    if (await options.storageRefused?.(databasePath)) {
       log("[shell] start refused: the database is on a network share");
       if (supervisor.running === undefined) state.backend = "stopped";
       state.setOwner(supervisor.running === undefined ? "NEEDS_REPAIR" : state.owner);

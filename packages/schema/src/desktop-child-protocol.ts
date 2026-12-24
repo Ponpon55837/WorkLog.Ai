@@ -4,7 +4,7 @@ import { upgradeRunIdSchema } from "./upgrade-fence.js";
 import { upgradeStopSchema } from "./upgrade-stop.js";
 
 /** Version of the private parent/child control protocol; a different version is a repair case, never a fallback. */
-export const DESKTOP_CHILD_PROTOCOL_VERSION = 1;
+export const DESKTOP_CHILD_PROTOCOL_VERSION = 2;
 
 /** Every code storage stops an open or an upgrade with; storage's own type is derived from this list. */
 export const DATABASE_INITIALIZATION_ERROR_CODES = [
@@ -200,6 +200,8 @@ const restoreDatabaseRequestSchema = z.strictObject({
   type: z.literal("restore-database"),
   source: pathSchema,
   databasePath: pathSchema,
+  /** The name the parent just found an upgrade allowed at, or null; required, so a message without it is dropped. */
+  upgradeAllowedAt: pathSchema.nullable(),
   backupDirectory: pathSchema.optional(),
   remap: z
     .array(z.strictObject({ from: pathSchema, to: pathSchema }))
@@ -357,6 +359,8 @@ const inspectedBackupSchema = z.strictObject({
   createdAt: z.string().max(64).optional(),
   bytes: z.number().int().nonnegative(),
   status: z.enum(["ok", "newer-schema", "not-database", "corrupt", "unreadable", "missing"]),
+  /** Restoring the file would upgrade it; false for one that cannot be restored. */
+  needsMigration: z.boolean(),
   schemaVersion: z.number().int().nonnegative().optional(),
   projects: z.number().int().nonnegative().optional(),
   sessions: z.number().int().nonnegative().optional(),
@@ -401,6 +405,7 @@ const restoreResultSchema = z.discriminatedUnion("status", [
       "verify-failed",
       "missing",
       "same-file",
+      "upgrade-not-allowed",
       "no-space",
       "failed",
     ]),

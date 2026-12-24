@@ -9,8 +9,11 @@ import {
 import type { DesktopFacts } from "@work-intelligence/schema";
 
 export interface StorageRiskService {
+  /** The location judged now. Whatever decides (an upgrade, a switch, a start, an undo) awaits this (#666). */
   classify(databasePath: string): Promise<StorageRiskResult>;
+  /** The last verdict, for a page to show; never an input of a decision: the location may have changed since. */
   last(databasePath: string): StorageRiskResult | undefined;
+  /** `last` as the fact the backend's status page shows. */
   fact(databasePath: string): DesktopFacts["storageRisk"];
 }
 

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseMaintenanceErrorCode } from "@work-intelligence/storage";
 import { restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { maintainForApp } from "../../apps/server/src/database-maintenance-app.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const stop = vi.hoisted(() => ({ code: "", maintenance: "" }));
 
@@ -68,7 +69,7 @@ describe("a maintenance refusal keeps its cause on the way to the App", () => {
 describe("a storage stop keeps its code on the way to the App", () => {
   it.each(DATABASE_INITIALIZATION_ERROR_CODES)("restore answers %s", (code) => {
     stop.code = code;
-    const answer = restoreFromBackup({ source: absent, databasePath: absent });
+    const answer = restoreFromBackup({ source: absent, databasePath: absent, upgradeAllowedAt: databaseName(absent) });
     expect(answer).toMatchObject(RESTORE[code] ? { status: RESTORE[code] } : { status: "stopped", code });
     expect(parseDesktopChildMessage({ type: "restore-result", ...answer }).ok).toBe(true);
   });

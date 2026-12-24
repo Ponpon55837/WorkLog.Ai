@@ -1,5 +1,5 @@
-import { lstatSync, readdirSync } from "node:fs";
-import { basename, dirname, posix, win32 } from "node:path";
+import { lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
+import { basename, dirname, posix, resolve, win32 } from "node:path";
 import { parseBackupName } from "./backup-name.js";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "./sqlite-side-files.js";
 
@@ -63,6 +63,53 @@ export const NAME_LOCK_MARK = ".name-lock";
  * builds a file there under a name nobody else knows, and only that process, or a later one once it is gone, removes it.
  */
 const STAGING_DIRECTORY = /^\.wi-(\d+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
+
+declare const databaseNameBrand: unique symbol;
+
+/**
+ * A path that has been through T (`databaseName`), the one place that makes one. Storage's name lock (`lockName`), X's
+ * scope (`heldNames`, E3) and every open inside X take this type, so a path that skipped T, or was turned into a name
+ * twice, does not compile; inside X, files are opened by the name `holdDatabaseName` hands to `run`, the same string
+ * `heldNames` keys on, so no other spelling of that path (a linked folder) waits on the X it is under.
+ */
+export type DatabaseName = string & { readonly [databaseNameBrand]: true };
+
+/** The folder a relative link inside it is read from: `..` leaves the real folder, not the link that leads to it. */
+function realFolder(folder: string): string {
+  try {
+    return realpathSync(folder);
+  } catch {
+    return folder;
+  }
+}
+
+/**
+ * T(p), the name a database path stands for: T(p) = p when p is not a symbolic link or nothing is there, else
+ * T(resolve(realpath(dirname(p)), readlink(p))); p is resolved first. A closed form of the last component's link chain
+ * that does not need the file to exist, so it answers the same while the database file is away from its name, which is
+ * when the lock matters (`realpath` of the file would not). A link seen twice is ELOOP. The operating system reads a
+ * relative link from the real folder that holds it, so the folder is made real before the link's `..` is taken: by text
+ * alone, `linked/work.sqlite -> ../data.sqlite` would name a file beside `linked`, not the one that is opened (#666
+ * M-C). Aliases in the folder part of a path whose last component is not a link need nothing here, and cost nothing: the
+ * operating system resolves them to the same lock file. A hard link to the database file is not an alias SQLite supports
+ * (each name has its own side files). Cost: one lstat for such a path; one lstat, readlink and realpath per link.
+ */
+export function databaseName(path: string): DatabaseName {
+  const seen = new Set<string>();
+  let name = resolve(path);
+  for (;;) {
+    let link: string;
+    try {
+      if (!lstatSync(name).isSymbolicLink()) return name as DatabaseName;
+      link = readlinkSync(name);
+    } catch {
+      return name as DatabaseName;
+    }
+    if (seen.has(name)) throw Object.assign(new Error(`Too many symbolic links at ${path}`), { code: "ELOOP" });
+    seen.add(name);
+    name = resolve(realFolder(dirname(name)), link);
+  }
+}
 
 /** The process id a staging directory's name records, or `undefined` when the name is not a staging directory's. */
 export function stagingDirectoryOwner(name: string): number | undefined {

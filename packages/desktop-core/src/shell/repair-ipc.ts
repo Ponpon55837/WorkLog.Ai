@@ -18,7 +18,7 @@ import {
 } from "../update-check/result.js";
 import type { BackupDirectoryChooseResult } from "./backup-directory.js";
 import { MAINTENANCE_MODES, type MaintenanceMode, type MaintenanceRunResult } from "./maintenance-types.js";
-import type { RestoreListResult, RestorePickResult, RestoreRunResult } from "./restore-types.js";
+import type { RestoreListResult, RestorePickResult, RestoreRunResult, RestoreToLocalResult } from "./restore-types.js";
 
 export const REPAIR_CHANNELS = {
   getState: "repair:get-state",
@@ -66,6 +66,7 @@ export const REPAIR_CHANNELS = {
   restoreList: "restore:list",
   restorePick: "restore:pick",
   restoreRun: "restore:run",
+  restoreToLocal: "restore:to-local",
   selectTab: "app:select-tab",
   updateChanged: "update:changed",
 } as const;
@@ -132,6 +133,7 @@ export const repairInputSchemas = {
   restoreList: z.strictObject({}),
   restorePick: z.strictObject({}),
   restoreRun: z.strictObject({ backupId: z.uuid() }),
+  restoreToLocal: z.strictObject({ backupId: z.uuid() }),
 } as const;
 
 export interface LegacyDisablePreview {
@@ -305,6 +307,7 @@ export interface RepairApi {
   restoreList(): Promise<RestoreListResult>;
   restorePick(): Promise<RestorePickResult>;
   restoreRun(backupId: string): Promise<RestoreRunResult>;
+  restoreToLocal(backupId: string): Promise<RestoreToLocalResult>;
   onUpdateChanged(listener: () => void): void;
 }
 

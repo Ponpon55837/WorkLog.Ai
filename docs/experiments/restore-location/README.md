@@ -2,6 +2,8 @@
 
 #666 還原位置驗收第 1 輪。這一輪沒有改產品，基準是 `f3fe4fbabd3a1d7563a08158cec729c968f82461`。
 
+> **第 2 輪（修正後）**：產品已經修正。33 個案例全綠；同一份腳本對修正前的版本（`8f4dd2ff`）是 12 綠 21 紅，和 `--baseline` 的紀錄完全相同。規則、入口與限制見 [`docs/architecture.md`](../../architecture.md) 的「更新的位置（#666）」。下文是第 1 輪的盤點與設計，保留當時的數字；補的案例與錯版結果見文末〈第 2 輪〉。
+
 結論：
 
 - 問題成立。App 不准在同步資料夾、硬連結等位置直接更新資料庫，但把舊版備份還原到同一位置會成功，資料庫從 schema 46 變成 70（App 兩種位置、CLI 一種，三次都是）。
@@ -15,10 +17,10 @@
 
 | 指令 | 證明什麼 | 實測時間 |
 | --- | --- | --- |
-| `node docs/experiments/restore-location/reproduce.mjs` | 還原到受限位置會換成新版，並列出前後的檔案與雜湊 | 約 3 秒 |
+| `node docs/experiments/restore-location/reproduce.mjs` | 還原到受限位置的結果（修正前 3 個都換成新版，修正後 0 個），並列出前後的檔案與雜湊 | 約 3 秒 |
 | `node docs/experiments/restore-location/entries.mjs` | 各入口在硬連結位置會不會升級，以及位置判定的兩個性質 | 約 4 秒 |
-| `node docs/experiments/restore-location/acceptance.mjs --baseline` | 紅綠與「修正前」的紀錄完全相同時 exit 0 | 約 10 秒 |
-| `node docs/experiments/restore-location/acceptance.mjs` | 28 個案例全綠時才 exit 0，修好後用這個驗收 | 約 10 秒 |
+| `WI_PRODUCT_ROOT=<修正前的 checkout> node docs/experiments/restore-location/acceptance.mjs --baseline` | 紅綠與「修正前」的紀錄完全相同時 exit 0 | 約 22 秒 |
+| `node docs/experiments/restore-location/acceptance.mjs` | 33 個案例全綠時才 exit 0，用這個驗收 | 約 18 秒 |
 
 - `world.mjs` 是共用部分：合成資料庫、快照、呼叫產品的方式。
 - `--only=<id>,<id>` 只跑指定案例。`WI_PRODUCT_ROOT=<另一份已建置的 checkout>` 可以驗收別的工作目錄。
@@ -272,3 +274,29 @@ App 有兩個時間點會問同一個函式：
 5. 確認前被拒時先釋放備份的認領，出路按鈕才不會得到 `expired`。
 6. 已知限制：檢查後約 0.2 秒內備份檔被換成同名舊檔；同一路徑執行中才變成同步資料夾；上次還原在清理前被終止而殘留的硬連結（出路仍可用）。
 7. 驗收腳本要修：CLI 的「本機」檢查在任何錯誤都會通過，改查錯誤第一段並含 `WORK_INTELLIGENCE_DB`；`way-out-works` 改走真入口。要補的案例：同一分類器先判安全再出現硬連結、出路產生的 `database_id` 與備份不同、被拒後同一備份仍可走出路、資料夾連結加相對連結、送出後連結改指、CLI 照訊息步驟還原成功。
+
+## 第 2 輪：修正後的驗收
+
+Node v26.15.1、SQLite 3.54.1、linux-x64。基準是 `8f4dd2ff`，schema 75。
+
+| 腳本 | 修正前 | 修正後 |
+| --- | --- | --- |
+| `reproduce.mjs`：受限位置被換成新版 | 3／3 | 0／3 |
+| `acceptance.mjs` | 12 綠 21 紅 | 33 綠 |
+| `entries.mjs`：硬連結位置會升級的入口 | 9 個 | 8 個，少了 `restore`；其餘 8 個尚未守住 |
+
+腳本的修正：
+
+- CLI 的訊息只看錯誤的第一段（後面印的說明本來就有「本機」），而且要同時有「本機資料夾」與 `WORK_INTELLIGENCE_DB`。把訊息換成無關的錯誤時，`cli-old-hard-link` 與 `cli-way-out` 變紅。
+- `way-out-works` 改走 App 的真入口：真的還原控制器、複製流程、`BackendSupervisor` 與子程序。Electron 的對話框由替身回答第一個按鈕，服務的啟動只記錄。
+
+| 補的案例 | 情況 |
+| --- | --- |
+| `verdict-not-kept` | 同一個位置服務先判為安全，建立硬連結後拒絕，移除後恢復允許 |
+| `way-out-identity` | 出路產生的 `database_id` 與備份不同 |
+| `way-out-works` | 被拒之後，同一份備份仍可走出路；App 的資料資料夾原本不存在 |
+| `folder-link-relative-link` | 連結的資料夾裡是含 `..` 的相對連結：還原寫的就是 App 開的那個檔案 |
+| `link-moved-after-sent` | 送出之後連結改指：獲准的名稱不符，拒絕且檔案不變 |
+| `cli-way-out` | 照 CLI 訊息的步驟，在新的本機資料夾還原成功 |
+
+第 1 輪的八種錯版對真正的修正重跑，每一種都至少有一個案例或測試變紅。「檢查後約 0.2 秒內備份檔被換掉」依裁定只寫限制，沒有案例。

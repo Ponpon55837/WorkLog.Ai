@@ -14,6 +14,7 @@ import {
   restoreWorld,
   revisionsOf,
 } from "../helpers/restore-world.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * #659 M-r2, rule V (advice-p1x2 cases 1-4, advice-p1x3 cases 27-32): a write the replaced database took while the copy
@@ -58,6 +59,7 @@ function restore(world: RestoreWorld, meanwhile: () => void = () => {}): Restore
   return restoreDatabase({
     source: world.source,
     databasePath: world.databasePath,
+    upgradeAllowedAt: databaseName(world.databasePath),
     backupDirectory: world.backupDirectory,
     initializeStaging: (db) => {
       initializeStaging(db);

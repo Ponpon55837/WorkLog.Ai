@@ -46,9 +46,9 @@ async function copyToLocalJournal(): Promise<OperationJournal> {
   return journal;
 }
 
-/** A storage service that has already classified every file as `risk`. */
+/** A storage service that classifies every file as `risk`. */
 function storageOf(risk: StorageRisk = "none") {
-  return { last: () => ({ risk }), classify: async () => ({ risk }) } as never;
+  return { classify: async () => ({ risk }) } as never;
 }
 
 function harness(

@@ -118,7 +118,7 @@ describe("DesktopChild", () => {
     await child.handle(START);
 
     expect(sent.map((message) => message.type)).toEqual(["hello", "preflight-result", "ready"]);
-    expect(sent[0]).toEqual({ type: "hello", protocolVersion: 1, pid: 777, execPath: "/synthetic/node" });
+    expect(sent[0]).toEqual({ type: "hello", protocolVersion: 2, pid: 777, execPath: "/synthetic/node" });
     expect(sent[1]).toMatchObject({ status: "ok", identity: IDENTITY, schemaVersion: 33 });
     expect(sent[2]).toMatchObject({
       runId: RUN_ID,

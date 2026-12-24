@@ -14,6 +14,7 @@ import {
   projectNames,
   restoreInAnotherProcess,
 } from "../helpers/restore-world.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * #659 M-r2, advice-p1x4 section 3.5, cases X1 to X4: the hooks key on "the database file left its name", not on a kept
@@ -95,6 +96,7 @@ const restore = (world: Place, source: string) =>
   restoreDatabase({
     source,
     databasePath: world.databasePath,
+    upgradeAllowedAt: databaseName(world.databasePath),
     backupDirectory: world.backupDirectory,
     initializeStaging,
   });

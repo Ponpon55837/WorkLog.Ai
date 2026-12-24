@@ -19,7 +19,7 @@ import type { ShellState } from "./state.js";
 interface ApproveMigrationOptions {
   readonly state: Pick<ShellState, "databasePath" | "locale">;
   readonly supervisor: Pick<BackendSupervisor, "preview" | "queryActivity" | "running">;
-  readonly storage: Pick<StorageRiskService, "classify" | "last">;
+  readonly storage: Pick<StorageRiskService, "classify">;
   readonly backend: Pick<BackendController, "start" | "recovery" | "presenter">;
   readonly success: Pick<RepairSuccess, "opens" | "finish">;
   readonly info: Pick<RepairInfo, "snapshot">;
@@ -43,7 +43,7 @@ export function createApproveMigration(options: ApproveMigrationOptions): () => 
   return async () => {
     const databasePath = state.databasePath();
     if (databasePath === null || supervisor.running !== undefined) return { ok: false, reason: "invalid" };
-    const risk = (storage.last(databasePath) ?? (await storage.classify(databasePath))).risk;
+    const { risk } = await storage.classify(databasePath);
     if (storagePolicy(risk).migrationBlocked) {
       log("[shell] schema update refused: the database's storage does not allow it");
       return { ok: false, reason: "invalid", message: shellMessages(state.locale).repairOwnMigrationCopyNote };

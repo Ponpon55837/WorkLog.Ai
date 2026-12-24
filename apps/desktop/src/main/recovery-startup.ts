@@ -23,7 +23,7 @@ export interface StartupRecoveryOptions {
   readonly journal: OperationJournal;
   readonly state: ShellState;
   readonly supervisor: Pick<BackendSupervisor, "running" | "preview" | "removeDatabase">;
-  readonly storage: Pick<StorageRiskService, "classify" | "last">;
+  readonly storage: Pick<StorageRiskService, "classify">;
   readonly detectLegacy: () => Promise<LegacyServiceDetection>;
   readonly prepareRuntime: () => Promise<unknown>;
   readonly platform: NodeJS.Platform;

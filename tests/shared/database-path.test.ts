@@ -1,7 +1,10 @@
-import { posix, win32 } from "node:path";
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix, win32 } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   assertNotDriveRelativePath,
+  databaseName,
   isBackupFileName,
   isDriveRelativePath,
   isReservedName,
@@ -102,5 +105,43 @@ describe("names beside a database", () => {
     expect(isBackupFileName("work-automatic-20260101T000000Z.db")).toBe(false);
     expect(isBackupFileName("work-notes.sqlite")).toBe(false);
     expect(isBackupFileName("work-automatic-yesterday.sqlite")).toBe(false);
+  });
+});
+
+// Making symbolic links needs a right on Windows. How the name decides a lock and a restore is in
+// tests/storage/database-name-links.test.ts.
+describe.skipIf(process.platform === "win32")("databaseName", () => {
+  let root = "";
+
+  afterEach(() => {
+    if (root) rmSync(root, { recursive: true, force: true });
+    root = "";
+  });
+
+  function sandbox(): string {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-name-")));
+    return root;
+  }
+
+  it("returns a path that is not a link, or where nothing is, as it is", () => {
+    const at = sandbox();
+    expect(databaseName(at)).toBe(at);
+    expect(databaseName(join(at, "none", "work.sqlite"))).toBe(join(at, "none", "work.sqlite"));
+  });
+
+  it("follows a chain of links to a file that does not exist, `..` leaving the real folder", () => {
+    const at = sandbox();
+    mkdirSync(join(at, "deep", "folder"), { recursive: true });
+    symlinkSync(join(at, "deep", "folder"), join(at, "shortcut"));
+    symlinkSync(join("..", "data.sqlite"), join(at, "deep", "folder", "work.sqlite"));
+    symlinkSync(join("shortcut", "work.sqlite"), join(at, "alias.sqlite"));
+    expect(databaseName(join(at, "alias.sqlite"))).toBe(join(at, "deep", "data.sqlite"));
+  });
+
+  it("refuses a loop of links", () => {
+    const at = sandbox();
+    symlinkSync("b.sqlite", join(at, "a.sqlite"));
+    symlinkSync("a.sqlite", join(at, "b.sqlite"));
+    expect(() => databaseName(join(at, "a.sqlite"))).toThrow(expect.objectContaining({ code: "ELOOP" }));
   });
 });

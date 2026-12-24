@@ -16,6 +16,7 @@ import {
   projectNames,
   restoreInAnotherProcess,
 } from "../helpers/restore-world.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * #659 M-r2, advice-p1x4 X5-X7: the name lock X held over a restore's swap and over a creation's check and publish,
@@ -101,6 +102,7 @@ const restore = (world: Place, source: string) =>
   restoreDatabase({
     source,
     databasePath: world.databasePath,
+    upgradeAllowedAt: databaseName(world.databasePath),
     backupDirectory: world.backupDirectory,
     initializeStaging,
   });

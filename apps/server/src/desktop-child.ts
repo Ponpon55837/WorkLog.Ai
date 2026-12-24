@@ -409,11 +409,7 @@ export class DesktopChild {
     );
   }
 
-  private restoreDatabase(request: {
-    readonly source: string;
-    readonly databasePath: string;
-    readonly backupDirectory?: string;
-  }): void {
+  private restoreDatabase(request: Parameters<typeof restoreFromBackup>[0]): void {
     if (this.phase !== "idle" || !this.dependencies.restoreFromBackup) {
       this.host.log("[desktop-child] dropped a restore request: not a preview child");
       this.host.send(

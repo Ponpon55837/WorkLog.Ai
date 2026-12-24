@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { listBackupProjectRoots, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { maintainForApp, readMaintenanceHint } from "../../apps/server/src/database-maintenance-app.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -54,6 +55,7 @@ describe("restoreFromBackup with a remap", () => {
     const result = restoreFromBackup({
       source: snapshot,
       databasePath: target,
+      upgradeAllowedAt: databaseName(target),
       remap: [{ from: oldRoot, to: newRoot }],
     });
     expect(result).toMatchObject({ status: "ok", projects: 1, remappedProjects: 1 });
