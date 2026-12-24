@@ -344,12 +344,14 @@ describe("the sources of a Git fact are the declared files (#706 A3 r4: the thir
   });
 
   it("S2: a `git` process starts in two places of git-witness.ts (one asynchronous, one synchronous), and in the installer", () => {
-    expect(placesWith(spawnsGit)).toEqual([
-      // The installer reads the repository it was installed from, not the project it observes (L-7, a card of its own).
-      "packages/agent-setup/src/plan.ts#publishedSkillHashes",
-      `${WITNESS_FILE}#startGit`,
-      `${WITNESS_FILE}#startGitSync`,
-    ]);
+    expect(placesWith(spawnsGit)).toEqual(
+      [
+        // The installer reads the repository it was installed from, not the project it observes (L-7, a card of its own).
+        "packages/agent-setup/src/plan.ts#publishedSkillHashes",
+        `${WITNESS_FILE}#startGit`,
+        `${WITNESS_FILE}#startGitSync`,
+      ].sort(),
+    );
     // Neither place is exported: a caller starts a process only by the functions that make its argv.
     expect(exportsOf(WITNESS_FILE)).not.toContain("startGit");
     expect(exportsOf(WITNESS_FILE)).not.toContain("startGitSync");
@@ -391,16 +393,18 @@ describe("the sources of a Git fact are the declared files (#706 A3 r4: the thir
   });
 
   it("S5: the functions that start a process are used by the three readers, each by its own pair, and by the check of a grant", () => {
-    expect(processCallers()).toEqual([
-      "packages/storage/src/baseline-fingerprint.ts#pinnedGit",
-      "packages/storage/src/baseline-fingerprint.ts#witnessGit",
-      "packages/storage/src/git-change-observation.ts#pinnedGit",
-      "packages/storage/src/git-change-observation.ts#witnessGit",
-      "packages/storage/src/git-facts.ts#pinnedGitSync",
-      "packages/storage/src/git-facts.ts#witnessGitSync",
-      // The user's grant of a checkout is checked by the witness alone; it reads no fact.
-      "packages/storage/src/project-git-source-service.ts#witnessGit",
-    ]);
+    expect(processCallers()).toEqual(
+      [
+        "packages/storage/src/baseline-fingerprint.ts#pinnedGit",
+        "packages/storage/src/baseline-fingerprint.ts#witnessGit",
+        "packages/storage/src/git-change-observation.ts#pinnedGit",
+        "packages/storage/src/git-change-observation.ts#witnessGit",
+        "packages/storage/src/git-facts.ts#pinnedGitSync",
+        "packages/storage/src/git-facts.ts#witnessGitSync",
+        // The user's grant of a checkout is checked by the witness alone; it reads no fact.
+        "packages/storage/src/project-git-source-service.ts#witnessGit",
+      ].sort(),
+    );
   });
 
   it("S7: `--git-dir`, `--work-tree`, GIT_DIR and GIT_WORK_TREE are written in `pin` and nowhere else", () => {

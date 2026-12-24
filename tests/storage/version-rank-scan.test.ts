@@ -1,8 +1,9 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { RANKED_TABLES } from "../helpers/version-rank.js";
+import { pathsUnder } from "../helpers/listed-files.js";
 
 /**
  * Every statement in storage that can change a stored row of an exported table is accounted for here, in source
@@ -180,8 +181,8 @@ const STATEMENT =
 
 function statements(): Record<string, number> {
   const found: Record<string, number> = {};
-  const files = readdirSync(STORAGE, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"));
-  for (const file of files.sort()) {
+  const files = pathsUnder(STORAGE).filter((file) => file.endsWith(".ts"));
+  for (const file of files) {
     for (const match of readFileSync(join(STORAGE, file), "utf8").matchAll(STATEMENT)) {
       const table = match[1] ?? match[3]!;
       if (!table.startsWith("$") && !(RANKED_TABLES as string[]).includes(table)) continue;

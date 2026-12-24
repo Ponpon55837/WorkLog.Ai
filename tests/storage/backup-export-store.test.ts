@@ -9,6 +9,7 @@ import type { ProjectDataExport, ProjectDataTable } from "../../packages/core/sr
 import { BackupExportStore } from "../../packages/storage/src/backup-export-store.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { notIn, pathsUnder } from "../helpers/listed-files.js";
 
 const roots: string[] = [];
 const storageSource = resolve(dirname(fileURLToPath(import.meta.url)), "../../packages/storage/src");
@@ -342,6 +343,10 @@ describe("BackupExportStore", () => {
   it("keeps the schema package and zod out of its static import graph", () => {
     const { files, packages } = runtimeGraph(join(storageSource, "backup-export.ts"));
     expect([...packages].filter((name) => name === "zod" || name.startsWith("@work-intelligence/schema"))).toEqual([]);
-    expect([...files].map((file) => file.slice(storageSource.length + 1))).not.toContain("diagram-source-redaction.ts");
+    const excluded = "diagram-source-redaction.ts";
+    expect(notIn([excluded], pathsUnder(storageSource))).toEqual([]);
+    expect([...files].map((file) => file.slice(storageSource.length + 1).replaceAll("\\", "/"))).not.toContain(
+      excluded,
+    );
   });
 });
