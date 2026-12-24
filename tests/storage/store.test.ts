@@ -1794,7 +1794,9 @@ Result: PASSED
     }
 
     const retry = store.attachEvidence({ ...input, summary: "A retry must preserve the original evidence." });
-    expect(retry).toMatchObject({
+    expect(retry).toMatchObject({ outcome: "idempotency_conflict" });
+    expect(store.getSessionDetail(finalized.session.id)?.evidence).toEqual([first.evidence]);
+    expect(store.attachEvidence(input)).toMatchObject({
       outcome: "evidence_attached",
       duplicate: true,
       evidence: { id: first.evidence.id, summary: input.summary },
@@ -1876,11 +1878,8 @@ Result: PASSED
     }
 
     const retry = store.recordKnowledge({ ...input, body: "A retry must preserve the first confirmed body." });
-    expect(retry).toMatchObject({
-      outcome: "knowledge_recorded",
-      duplicate: true,
-      knowledge: { id: first.knowledge.id, body: input.body },
-    });
+    expect(retry).toMatchObject({ outcome: "idempotency_conflict" });
+    expect(store.recordKnowledge(input)).toEqual({ ...first, duplicate: true });
 
     const search = store.searchKnowledge({ projectRoot: root, query: "central SQLite" });
     expect(search).toMatchObject({ outcome: "knowledge", project: { id: project.id } });

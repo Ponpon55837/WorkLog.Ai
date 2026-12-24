@@ -35,7 +35,7 @@ MCP 寫入會在同一個 SQLite write transaction 核對 schema。報告儲存�
 
 各操作的識別參數與 `idempotencyKey` 由各自的 schema 定義，沒有別名。下列差異是刻意的；索引每一行與各操作契約都由 registry 產生，`tests/mcp` 的規則測試列舉所有已註冊 operation，核對本文件的 Operation｜Dispatcher 表與 `idempotencyKey` 規則。
 
-- `idempotencyKey`：請求類 operation（名稱以 request 開頭者）一律可選，省略時伺服器產生一個，因為這些請求在專案已有進行中的請求時直接回傳它，本來就冪等；提交類 operation（submit、save，以及 `work_finalize_session` 等會寫入內容者）一律必填，重送時靠同一個 key 回放原結果。`work_request_outstanding_cleanup`、`work_request_agent_review` 帶 key 時行為不變。`work_request_knowledge_candidates` 也接受可選的 `idempotencyKey`，但不儲存：它只回傳進行中的請求。`work_request_knowledge_page_update` 以 `slug` 為鍵，沒有 key；`work_submit_knowledge_candidates` 與 `work_save_report_summary` 以 `requestId` 為鍵，同一個已完成請求重送會回放原結果，所以不收 key。
+- `idempotencyKey`：請求類 operation（名稱以 request 開頭者）一律可選，省略時伺服器產生一個，因為這些請求在專案已有進行中的請求時直接回傳它，本來就冪等；提交類 operation（submit、save，以及 `work_finalize_session` 等會寫入內容者）一律必填，重送時靠同一個 key 回放原結果；`work_record_knowledge` 與 `work_attach_evidence`（以 Session、`kind`、`reference` 為鍵）收到內容不同的重送時回 `idempotency_conflict`，不寫入。`work_request_outstanding_cleanup`、`work_request_agent_review` 帶 key 時行為不變。`work_request_knowledge_candidates` 也接受可選的 `idempotencyKey`，但不儲存：它只回傳進行中的請求。`work_request_knowledge_page_update` 以 `slug` 為鍵，沒有 key；`work_submit_knowledge_candidates` 與 `work_save_report_summary` 以 `requestId` 為鍵，同一個已完成請求重送會回放原結果，所以不收 key。
 - `projectRoot`，不是 `projectId`：Agent 可以給的專案識別是 `projectRoot`，因為它要先通過專案政策閘門（未追蹤、暫停或忽略的專案會安靜略過），`projectId` 不會經過這道檢查，所以不能當作別名。少數查詢 operation 為了相容仍接受 `projectId` 篩選；同時給 `projectRoot` 與 `projectId` 會被拒絕。`work_update_knowledge` 這類以 Knowledge 為對象的 operation 也用 `projectRoot`，不收 `sessionId`。
 - Agent 審查的 `itemKind` 加 `itemId`：一個請求同時混有決策、Knowledge 候選與有疑慮的 Knowledge 三種項目，id 不保證跨種類唯一，所以 verdict 用以 `itemKind` 區分的 discriminated union（`decision`／`candidate`／`knowledge`），每項以 `itemKind:itemId` 識別。整理未結項只有一種項目，只需要 `itemId`。
 - 判定欄位：整理未結項的判定欄位是 `status`（`completed`／`not_needed`／`acknowledged`），不是 `verdict`；Agent 審查的 verdict 物件才用 `verdict`（`confirm`、`reject`、`promote` 等）。名稱相近但欄位不同，傳錯時錯誤會指出該用的鍵。
@@ -583,7 +583,7 @@ Web 在 Session 面板渲染原生架構圖。歷史 Mermaid 與未知格式直�
 
 ## `work_attach_evidence`
 
-將 Agent 已確認的測試結果、命令輸出、文件或 review 參考掛到既有 Session。這個工具只保存呼叫端提供的 `kind`、`reference` 與可選 `summary`，不會自行讀取或推測參考內容；Session 所屬專案仍必須是 `tracked`。相同 Session、kind 與 reference 重試時會回傳 `duplicate: true`，不會建立重複證據。回條只有 `evidence`（`id`、`capturedAt`，已標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；內容用 `work_get_session` 讀。
+將 Agent 已確認的測試結果、命令輸出、文件或 review 參考掛到既有 Session。這個工具只保存呼叫端提供的 `kind`、`reference` 與可選 `summary`，不會自行讀取或推測參考內容；Session 所屬專案仍必須是 `tracked`。相同 Session、kind 與 reference 重試時會回傳 `duplicate: true`，不會建立重複證據；`summary` 不同（包含一次有帶、一次沒帶）時回 `outcome: "idempotency_conflict"`，什麼都不寫入，若是新的觀察請用不同的 `reference`。比較的是去掉前後空白、遮蔽後的文字。已標示錯誤的證據照舊回 `duplicate: true`。回條只有 `evidence`（`id`、`capturedAt`，已標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；內容用 `work_get_session` 讀。
 
 ```json
 {
@@ -613,7 +613,7 @@ Knowledge 必須由 Agent 明確提交，不會因為 finalize、handoff 或 sou
 }
 ```
 
-同一專案重試相同 `idempotencyKey` 會回傳原本的 Knowledge，`duplicate: true`；不會覆蓋原文。`work_search_knowledge` 預設只搜尋 `active` Knowledge，並支援 `projectRoot`、`projectId`、`q`、`kind` 與 `status` 篩選。限定專案時回傳 `{ outcome, project: { id, name, rootPath }, items, completeness? }`：不再附重複的 `projects`，每筆 Knowledge 也不再重複 `projectId`／`projectName`；不限定時頂層的 `projectCount` 是這次搜尋涵蓋的 tracked 專案數，每筆仍帶 `projectId`／`projectName`（1.8.0 起；之前頂層放所有 tracked 專案的完整記錄 `projects`，專案多時會擠掉 Knowledge 內文）。REST `GET /api/knowledge` 的回應不變。所有結果只來自 tracked projects；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
+同一專案以相同 `idempotencyKey` 重送相同內容會回傳原本的 Knowledge，`duplicate: true`；內容不同時回 `outcome: "idempotency_conflict"`，什麼都不寫入，要另外記錄請換一個 `idempotencyKey`。比較的內容是 `sessionId`、`kind`、`title`、`body`、`tags`、`references`、`appliesTo`、`supersedesId`（指不到本專案 Knowledge 的 `supersedesId` 視為沒送），比的是當初建立時的記錄，所以之後編輯過仍算同一個請求；沒有建立紀錄的舊資料不比較。`work_search_knowledge` 預設只搜尋 `active` Knowledge，並支援 `projectRoot`、`projectId`、`q`、`kind` 與 `status` 篩選。限定專案時回傳 `{ outcome, project: { id, name, rootPath }, items, completeness? }`：不再附重複的 `projects`，每筆 Knowledge 也不再重複 `projectId`／`projectName`；不限定時頂層的 `projectCount` 是這次搜尋涵蓋的 tracked 專案數，每筆仍帶 `projectId`／`projectName`（1.8.0 起；之前頂層放所有 tracked 專案的完整記錄 `projects`，專案多時會擠掉 Knowledge 內文）。REST `GET /api/knowledge` 的回應不變。所有結果只來自 tracked projects；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
 
 分頁只用游標，依更新時間新到舊（同一時間再依記錄的建立順序）：`completeness.state` 是 `partial` 時，把 `nextCursor` 原樣當作 `cursor` 再讀，讀完的一頁不帶 `completeness`。每一頁裝到回應的上限為止（約 24,000 個 JavaScript 字元；完整檢視連同每筆的可信度訊號一起計算），此時 `completeness.reason` 是 `response_budget`；`limit` 可以把一頁限制得更少（`page_limit`），上限由一筆最短項目能放幾筆算出（255）。沒有 `total`，也不再回傳 `pageInfo`。`cursor` 綁定 `q`、`status`、`kind`、範圍與資料庫，換了任何一個的 cursor 回傳 `invalid_cursor`（只差空白的同一組詞視為同一個查詢）。帶 `q` 時，一頁讀到裝滿（加上判斷下一頁是否存在的一筆）就停，不先收集全部符合記錄的 id，所以一頁的讀取量不隨符合筆數成長。不再接受 `page`、`pageSize`，帶了會被拒絕，錯誤訊息指出改用 `cursor`／`limit`。這是顯示順序：讀取途中被編輯的 Knowledge 會換位置，可能重複或漏掉。
 
@@ -672,7 +672,7 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 
 每筆 verdict 都需要 1–2,000 字、以證據為依據的 `reason`。決策可 `confirm`、`reject` 或 `promote`（建立 Knowledge，必須附 `knowledge` 草稿，其他 verdict 不得附）；候選可 `accept`（可附 `edits`）或 `reject`；Knowledge 可 `confirm`（仍成立，記錄一次確認）、`archive`（已不成立）或 `supersede`（改寫：必須附 `knowledge` 草稿，`title` 與 `body` 必填，省略的 `kind`、`tags`、`references`、`appliesTo` 沿用舊值，舊 Knowledge 經 `supersedesId` 封存）。Agent 要實際讀過目前的程式碼或項目的 `laterSessions` 才下判斷，證據不足就不提交，不可只因相關檔案有變動就 `archive`。沒有證據支持的項目不提交 verdict，留給使用者處理，不可猜測；`state` 為 `stale` 或 `reviewed` 的項目不給 verdict。每個項目在同一次提交只能出現一次，沒有 verdict 時必須設 `complete: true`。
 
-回條最長 6,957 字元，不重複項目 id，用判定在請求裡的位置（0 起算）指出是哪一筆：`results`、`knowledgeOutcome`、`knowledgeReason`、`warnings` 都是代碼對位置，`knowledgeIds` 是位置對新建的 Knowledge id。例如 `{ "results": { "applied": [0, 2], "skipped_stale": [1] }, "knowledgeIds": { "2": "…" } }`。`warnings` 的 `convention_withdrawn` 表示那筆 Knowledge 原本是使用者確認的專案慣例，這次變更撤回了它：要告訴使用者，使用者可在 Web 重新確認。
+回條最長 6,983 字元，不重複項目 id，用判定在請求裡的位置（0 起算）指出是哪一筆：`results`、`knowledgeOutcome`、`knowledgeReason`、`warnings` 都是代碼對位置，`knowledgeIds` 是位置對新建的 Knowledge id。例如 `{ "results": { "applied": [0, 2], "skipped_stale": [1] }, "knowledgeIds": { "2": "…" } }`。`warnings` 的 `convention_withdrawn` 表示那筆 Knowledge 原本是使用者確認的專案慣例，這次變更撤回了它：要告訴使用者，使用者可在 Web 重新確認。
 
 結果逐項回報 `applied`（`promote`／`accept`／`supersede` 建立的 Knowledge 在 `knowledgeIds`）、`skipped_stale`、`skipped_reviewed`、`not_in_request` 或 `knowledge_rejected`；skipped 的項目在快照之後被他人更動或審查過，不會被覆寫。`knowledge_rejected`（`knowledgeOutcome` 是 `not_found`、`rejected` 或 `skipped`，有原因時帶 `knowledgeReason`：`superseded_by_active`，其他為 `other`）表示 Knowledge 寫入被拒絕：沒有套用任何變更，項目不是 stale 也不是已完成，維持 open；Agent 要回報拒絕與原因，修正草稿或留待使用者處理，需要重送時使用新的 key。同 key 與相同內容重送回傳原結果（`duplicate: true`），但沒有 `redactions`：遮罩筆數只在寫入時計算，沒有保存；不同內容重用同一個 key 回傳 `idempotency_conflict`。`work_submit_agent_review_verdicts` 歸類為 `work_write_overwrite`，因為它會改變既有決策、候選與 Knowledge 的審查狀態（前一個狀態保留在稽核紀錄）。
 

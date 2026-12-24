@@ -103,6 +103,21 @@ function submitOverlappingCandidate(fixture: ReturnType<typeof setup>) {
 }
 
 describe("Knowledge candidates", () => {
+  it("leaves a candidate open when its internal key already holds Knowledge of other content", () => {
+    const { store, root, finalize, candidate } = setup();
+    const session = finalize("held");
+    const [held] = submitted(store, openRequest(store, root), [candidate(session, "Valve order")]);
+    recorded(store, root, `knowledge-candidate-${held!.id}`, "Something else");
+
+    expect(store.decideKnowledgeCandidate({ candidateId: held!.id, decision: "accept" })).toMatchObject({
+      outcome: "idempotency_conflict",
+    });
+    expect(store.listKnowledgeCandidates({ projectRoot: root, status: "proposed" })).toMatchObject({
+      items: [{ id: held!.id, status: "proposed" }],
+    });
+    expect(store.searchKnowledge({ projectRoot: root })).toMatchObject({ items: [{ title: "Something else" }] });
+  });
+
   it("proposes candidates from uncovered Sessions and records only accepted ones as Knowledge", () => {
     const { store, root, finalize, candidate } = setup();
     const first = finalize("first", "# Handoff\n## Gotcha\nThe sprinkler lease expired silently.");

@@ -223,3 +223,13 @@ export function notFoundReceipt(around: ReceiptSurroundings): Record<string, unk
   putServer(receipt, around.server);
   return receipt.value;
 }
+
+/** An answer that is only a code: the description says what each means and what to do. */
+export const codeOnly = (outcome: string) => ({ outcome: oneOf(outcome), server: SERVER });
+
+export function codeReceipt(outcome: string, around: ReceiptSurroundings): Record<string, unknown> {
+  const receipt = new Receipt(codeOnly(outcome));
+  receipt.put("outcome", outcome);
+  putServer(receipt, around.server);
+  return receipt.value;
+}

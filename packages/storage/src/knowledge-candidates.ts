@@ -862,6 +862,13 @@ export class KnowledgeCandidateService {
       references: edits.references ?? candidate.references,
       appliesTo: edits.appliesTo ?? candidate.appliesTo,
     });
+    // Anyone can record under this key, so Knowledge of other content may already hold it: the candidate stays open.
+    if (recorded.outcome === "idempotency_conflict") {
+      return {
+        outcome: "idempotency_conflict",
+        reason: "已有內容不同的 Knowledge 使用了這個候選的內部識別鍵；這次沒有寫入，候選仍待審。",
+      };
+    }
     if (recorded.outcome !== "knowledge_recorded") {
       return recorded.outcome === "skipped"
         ? refusal(recorded, { projectRoot: recorded.projectRoot })

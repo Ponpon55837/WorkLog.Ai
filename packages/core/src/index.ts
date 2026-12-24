@@ -856,7 +856,13 @@ export interface EvidenceSkippedResult extends Refused {
   reason: string;
 }
 
-export type AttachEvidenceResult = AttachedEvidenceResult | EvidenceNotFoundResult | EvidenceSkippedResult;
+export interface ReplayConflictResult {
+  outcome: "idempotency_conflict";
+  reason: string;
+}
+
+export type AttachEvidenceResult =
+  AttachedEvidenceResult | EvidenceNotFoundResult | ReplayConflictResult | EvidenceSkippedResult;
 
 export interface KnowledgeRecord {
   id: string;
@@ -1067,7 +1073,8 @@ export interface KnowledgeSkippedResult extends Refused {
   reason: string;
 }
 
-export type RecordKnowledgeResult = RecordedKnowledgeResult | KnowledgeSessionNotFoundResult | KnowledgeSkippedResult;
+export type RecordKnowledgeResult =
+  RecordedKnowledgeResult | KnowledgeSessionNotFoundResult | ReplayConflictResult | KnowledgeSkippedResult;
 
 export interface KnowledgeQuery {
   projectRoot?: string;
@@ -3605,6 +3612,7 @@ export type DecideKnowledgeCandidateResult =
   | { outcome: "knowledge_candidate_decided"; candidate: KnowledgeCandidate; knowledge?: KnowledgeRecord }
   | { outcome: "not_found"; candidateId: string }
   | { outcome: "already_decided"; candidate: KnowledgeCandidate }
+  | ReplayConflictResult
   | KnowledgeCandidateSkippedResult;
 
 export type ProjectScopedItem<T extends { projectId: string }> = Omit<T, "projectId" | "projectName"> & {
@@ -4275,7 +4283,7 @@ export const AGENT_REVIEW_RESULT_OUTCOMES = [
   "not_in_request",
   "knowledge_rejected",
 ] as const;
-export const AGENT_REVIEW_KNOWLEDGE_OUTCOMES = ["not_found", "rejected", "skipped"] as const;
+export const AGENT_REVIEW_KNOWLEDGE_OUTCOMES = ["not_found", "rejected", "skipped", "idempotency_conflict"] as const;
 
 export interface AgentReviewVerdictResult {
   itemKind: AgentReviewItemKind;

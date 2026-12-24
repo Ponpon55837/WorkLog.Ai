@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { KnowledgeCandidateRequest } from "@work-intelligence/core";
+import type { KnowledgeCandidate, KnowledgeCandidateRequest } from "@work-intelligence/core";
 
 const showToast = vi.fn();
 let resolveCancel: (value: unknown) => void = () => undefined;
 const store = {
   candidateRequesting: false,
   cancelKnowledgeCandidateRequest: vi.fn(() => new Promise((resolve) => (resolveCancel = resolve))),
+  decideKnowledgeCandidate: vi.fn(),
 };
 
 vi.mock("../../../apps/web/src/stores/knowledge", () => ({ useKnowledgeStore: () => store }));
@@ -45,5 +46,15 @@ describe("useKnowledgeCandidates stop", () => {
     await pending;
     expect(wasStoppedByUser("req-2")).toBe(false);
     expect(showToast).toHaveBeenCalledWith(expect.any(String), "danger");
+  });
+});
+
+describe("useKnowledgeCandidates accept", () => {
+  it("shows why the store refused the candidate", async () => {
+    showToast.mockReset();
+    store.decideKnowledgeCandidate.mockResolvedValue({ outcome: "idempotency_conflict", reason: "Key already held." });
+    const accepted = await useKnowledgeCandidates().acceptCandidate({ id: "c-1" } as KnowledgeCandidate);
+    expect(accepted).toBe(false);
+    expect(showToast).toHaveBeenCalledWith("Key already held.", "danger");
   });
 });

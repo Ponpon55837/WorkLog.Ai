@@ -66,9 +66,9 @@ describe("static bounds", () => {
     console.info(`Item receipt bounds (characters): ${JSON.stringify(ITEM_RECEIPT_BOUNDS)}`);
     expect(ITEM_RECEIPT_BOUNDS).toEqual({
       work_void_evidence: { evidence_void_updated: 718, not_found: 233, skipped: 253 },
-      work_attach_evidence: { evidence_attached: 714, not_found: 233, skipped: 253 },
+      work_attach_evidence: { evidence_attached: 714, idempotency_conflict: 176, not_found: 233, skipped: 253 },
       work_attach_diagram: { diagram_attached: 711, idempotency_conflict: 176, not_found: 233, skipped: 253 },
-      work_record_knowledge: { knowledge_recorded: 965, not_found: 233, skipped: 253 },
+      work_record_knowledge: { knowledge_recorded: 965, idempotency_conflict: 176, not_found: 233, skipped: 253 },
       work_update_knowledge: { knowledge_updated: 946, rejected: 309, not_found: 233, skipped: 253 },
     });
     for (const outcomes of Object.values(ITEM_RECEIPT_BOUNDS)) {
@@ -289,6 +289,13 @@ describe("Knowledge", () => {
       lastConfirmedAt: "other",
     });
     expect(receipt).not.toHaveProperty("warnings");
+  });
+
+  it("says only the code for a key that holds other content", () => {
+    const conflict = { outcome: "idempotency_conflict" as const, reason: IMPORTED };
+    const said = { outcome: "idempotency_conflict", server: SERVER };
+    expect(made("work_record_knowledge", toKnowledgeRecordReceipt({}, conflict, AROUND))).toEqual(said);
+    expect(made("work_attach_evidence", toEvidenceReceipt(conflict, AROUND))).toEqual(said);
   });
 
   it("each refusal has its own shape", () => {
