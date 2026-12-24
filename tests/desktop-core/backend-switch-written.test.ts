@@ -57,6 +57,8 @@ interface Setup {
   readonly portTaken?: boolean;
   /** What a stop reports. */
   readonly stopReport?: { exited: boolean; portReleased: boolean };
+  /** The judgement a start makes of the database's place. */
+  readonly upgradeAllowed?: boolean;
   /** Stands for what is written to the database between the start and the settings write. */
   readonly onStart?: (databasePath: string) => void;
 }
@@ -95,6 +97,7 @@ function setup(options: Setup = {}) {
   });
   let running: BackendInfo | undefined;
   const started: Array<{ databasePath: string; port: number }> = [];
+  const migrations: unknown[] = [];
   const stopped: string[] = [];
   const supervisor = {
     get running() {
@@ -108,7 +111,8 @@ function setup(options: Setup = {}) {
     },
   };
   const managed = {
-    start: async ({ backend }: { backend: { databasePath: string; port: number } }) => {
+    start: async ({ backend }: { backend: { databasePath: string; port: number; allowSchemaMigration?: boolean } }) => {
+      migrations.push(backend.allowSchemaMigration);
       if (options.portTaken && backend.port === PORT) {
         return {
           operation: { status: "failed", error: "PORT_OCCUPIED_BY_OTHER" },
@@ -142,11 +146,15 @@ function setup(options: Setup = {}) {
     reinstallOnRefusal: false,
     notifyError: () => undefined,
     whenReady: async () => undefined,
+    upgradeAllowed: async () => options.upgradeAllowed ?? true,
   } as never);
   const to = (databasePath: string) =>
     ({ databasePath, expectedIdentity: identity(databasePath), allowSchemaMigration: false }) as never;
   const onDisk = (): DesktopSettingsV1 => JSON.parse(readFileSync(settingsFile, "utf8")) as DesktopSettingsV1;
-  return { root, oldPath, newPath, settingsFile, state, controller, supervisor, started, stopped, writes, to, onDisk };
+  return {
+    ...{ root, oldPath, newPath, settingsFile, state, controller, supervisor },
+    ...{ started, stopped, writes, migrations, to, onDisk },
+  };
 }
 
 describe("a switch counts once the settings on disk name it", () => {
@@ -212,6 +220,18 @@ describe("a switch counts once the settings on disk name it", () => {
       expect(at.state.backend).not.toBe("stopped");
       expect(at.state.owner).toBe("NEEDS_REPAIR");
     }
+  });
+});
+
+describe("a start's own judgement of where an update may happen", () => {
+  it.each([
+    [true, true],
+    [false, undefined],
+  ])("passes the user's yes on only where the place takes an update now: %s", async (upgradeAllowed, sent) => {
+    const at = setup({ upgradeAllowed });
+    const yes = { ...(at.to(at.newPath) as object), allowSchemaMigration: true } as never;
+    expect(await at.controller.start("change-db", yes)).toEqual({ ok: true });
+    expect(at.migrations).toEqual([sent]);
   });
 });
 

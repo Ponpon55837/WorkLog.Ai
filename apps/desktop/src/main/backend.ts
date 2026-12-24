@@ -82,6 +82,8 @@ export interface BackendControllerOptions {
   readonly sameDatabaseServerOn?: (port: number, databasePath: string) => Promise<boolean>;
   /** Whether the database's storage, judged at this start, is one the App never serves from. */
   readonly storageRefused?: (databasePath: string) => Promise<boolean>;
+  /** Whether the database's storage, judged at this start, is one a database may be updated at (#666). */
+  readonly upgradeAllowed?: (databasePath: string) => Promise<boolean>;
   readonly desktopFacts?: (databasePath: string) => DesktopFacts | undefined;
   readonly backendEnvironment?: Readonly<Record<string, string>>;
 }
@@ -265,6 +267,10 @@ export function createBackendController(options: BackendControllerOptions): Back
       }
       return { ok: false, code: error instanceof RuntimeProvisionError ? error.code : "RUNTIME_INSTALL_FAILED" };
     }
+    // The caller's yes is what the user consented to; whether the place takes an update is judged here, after the dialogs
+    // and the runtime preparation, so it is the place as this start finds it.
+    const allowSchemaMigration =
+      override?.allowSchemaMigration === true && (await (options.upgradeAllowed?.(databasePath) ?? true));
     const result = await managed.start({
       operationId,
       kind,
@@ -274,7 +280,7 @@ export function createBackendController(options: BackendControllerOptions): Back
         databasePath,
         backupDirectory: settings.desired.backupDirectory,
         ...(override ? { expectedIdentity: override.expectedIdentity } : {}),
-        ...(override?.allowSchemaMigration ? { allowSchemaMigration: true } : {}),
+        ...(allowSchemaMigration ? { allowSchemaMigration: true } : {}),
         // An upgrade's child migrates only while this journal records its run unrevoked (the upgrade fence, M-1).
         upgradeJournalPath: paths.journalFile,
         desktop,
