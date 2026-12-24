@@ -159,7 +159,11 @@ describe.runIf(IS_WINDOWS)("collectOldRuntimes with a locked file (Windows)", ()
     children.push(child);
     expect(await firstLine(child)).toBe("locked");
 
-    const ensured = await ensureBundledRuntime(root, bundleRoot, { expectedManifestSha256: bundleSha, verify: ACL });
+    const ensured = await ensureBundledRuntime(root, bundleRoot, {
+      language: "zh-TW",
+      expectedManifestSha256: bundleSha,
+      verify: ACL,
+    });
     expect(ensured).toMatchObject({ status: "installed", runtimeId: "bundle-1", previousRuntimeId: "old-1" });
     expect(await readCurrentRuntimeId(root)).toBe("bundle-1");
 

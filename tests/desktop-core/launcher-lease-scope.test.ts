@@ -21,6 +21,7 @@ async function scopeSeenBy(action: string, environment: Record<string, string | 
   const env = { ...environment };
   const seen: (string | undefined)[] = [];
   const host: LauncherHost = {
+    language: "zh-TW",
     execPath: path.join(runtimeDirectory, "node/bin/node"),
     versions: { node: "24.0.0" },
     platform: "linux",

@@ -4,6 +4,7 @@ import path from "node:path";
 import { isMissingError } from "../internal/error-code.js";
 import { RuntimeError } from "./errors.js";
 import { isRuntimeId } from "./manifest.js";
+import { RUNTIME_TEXT, localized } from "./runtime-text.js";
 
 export const CURRENT_FILE_NAME = RUNTIME_CURRENT_FILE_NAME;
 export const BIN_DIRECTORY_NAME = "bin";
@@ -64,7 +65,7 @@ export function runtimeLayout(root: string): RuntimeLayout {
 
 export function runtimeDirectoryFor(root: string, runtimeId: string): string {
   if (!isRuntimeId(runtimeId)) {
-    throw new RuntimeError("RUNTIME_POINTER_INVALID", "runtime id 含有不允許的字元或長度不正確", { actual: runtimeId });
+    throw new RuntimeError("RUNTIME_POINTER_INVALID", localized("runtimeIdCharacters"), { actual: runtimeId });
   }
   return path.join(root, RUNTIMES_DIRECTORY_NAME, runtimeId);
 }
@@ -86,28 +87,28 @@ export async function readCurrentRuntimeId(root: string): Promise<string> {
   try {
     const stat = await fs.lstat(pointer);
     if (!stat.isFile() || stat.size > MAX_POINTER_BYTES) {
-      throw new RuntimeError("RUNTIME_POINTER_INVALID", "current 不是單行的一般檔案", { file: pointer });
+      throw new RuntimeError("RUNTIME_POINTER_INVALID", localized("pointerNotFile"), { file: pointer });
     }
     text = await fs.readFile(pointer, "utf8");
   } catch (error) {
     if (error instanceof RuntimeError) throw error;
     if (isMissingError(error)) {
-      throw new RuntimeError("RUNTIME_POINTER_MISSING", "找不到 current，尚未安裝或啟用任何 runtime", {
+      throw new RuntimeError("RUNTIME_POINTER_MISSING", localized("pointerMissing"), {
         file: pointer,
       });
     }
     throw new RuntimeError(
       "RUNTIME_POINTER_INVALID",
-      "無法讀取 current",
+      (language) => RUNTIME_TEXT.fileUnreadable[language](CURRENT_FILE_NAME),
       { file: pointer, actual: String(error) },
       { cause: error },
     );
   }
   const id = /^([^\r\n]*)\r?\n?$/.exec(text)?.[1] ?? "";
   if (!isRuntimeId(id)) {
-    throw new RuntimeError("RUNTIME_POINTER_INVALID", "current 的內容不是合法的 runtime id", {
+    throw new RuntimeError("RUNTIME_POINTER_INVALID", localized("pointerContent"), {
       file: pointer,
-      expected: "單行，符合 [A-Za-z0-9][A-Za-z0-9._-]{0,127}",
+      expected: localized("pointerExpected"),
       actual: JSON.stringify(text.slice(0, 80)),
     });
   }

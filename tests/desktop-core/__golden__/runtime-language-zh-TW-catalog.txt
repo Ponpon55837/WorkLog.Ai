@@ -1,0 +1,98 @@
+errorFile: 檔案：A,B
+errorExpected: 預期：A,B
+errorActual: 實際：A,B
+repairHint: 請從 App 重新安裝 runtime。
+errorSeparator: ；
+bundleHashFormat: App 內建的 runtime manifest 雜湊格式不正確
+bundlePointerUnreadable: 找不到或無法讀取隨 App 附的 runtime 指標
+bundleManifestUnreadable: 找不到或無法讀取隨 App 附的 runtime manifest
+bundleManifestDiffers: 隨 App 附的 runtime manifest 與建置時記錄的不同
+bundleManifestFormat: 隨 App 附的 runtime manifest 格式不正確
+bundleManifestId: 隨 App 附的 manifest 的 runtimeId 與指標不同
+bundleKind: 隨 App 附的 runtime 種類不允許
+runtimeInUse: runtime 目錄正被執行中的程序使用
+quarantineFailed: 無法移開損壞的 runtime 目錄
+bundleSpecialFile: 隨 App 附的 runtime 內有特殊檔案
+bundleUnexpectedFile: 隨 App 附的 runtime 內有 manifest 未列出或大小不符的檔案
+bundleMissingFile: 隨 App 附的 runtime 缺少 manifest 列出的檔案
+copyFailed: 無法把 runtime 複製到安裝目錄
+installIncomplete: 無法完成 runtime 安裝
+shimWriteFailed: 無法寫入 launcher shim
+installSpecialFile: 要安裝的目錄內有特殊檔案
+alreadyInstalled: 這個 runtime id 已安裝；runtime 不可覆寫，請使用新的 id
+launchFileLines: A,B 必須恰好一行 executable 路徑
+pointerContent: current 的內容不是合法的 runtime id
+pointerExpected: 單行，符合 [A-Za-z0-9][A-Za-z0-9._-]{0,127}
+fileNotFound: 找不到 A,B
+fileUnreadable: 無法讀取 A,B
+runtimeIdCharacters: runtime id 含有不允許的字元或長度不正確
+launchExecutableDiffers: A,B 與 manifest 的 executable 不同
+wrongExecutable: shim 啟動的不是 manifest 指定的 executable
+unresolved: (無法解析)
+pointerMovedWarning: 警告：current 指向 A,B，這個 launcher 屬於 B（可能正在更新切換），仍照此 runtime 執行。
+
+actionNotAllowed: 不允許的 action
+allowedActions: mcp、serve 或 *-finalize-reminder
+actionNotProvided: 這個 runtime 沒有提供該 action
+actionList: A、B
+kindCannotLaunch: 這個 runtime 的類型不能啟動此程序
+launcherOutsideRoot: launcher 不在 <root>/runtimes/<id>/ 之內
+desktopSettingsUnusable: 桌面 App 的設定無法使用（A,B），為避免寫入另一個資料庫，Agent 未啟動。請在 App 修復設定。
+
+leaseFailed: 無法記錄這個程序正在使用 runtime（A,B），不影響這次執行。
+
+launcherUsage: 用法：launcher <action> [參數…]，或 launcher A,B
+
+hookReleased: hook 已放行，不會阻擋 Agent。
+
+pointerNotFile: current 不是單行的一般檔案
+pointerMissing: 找不到 current，尚未安裝或啟用任何 runtime
+manifestFormat: runtime manifest 格式不正確
+manifestNotFile: manifest 不是大小合理的一般檔案
+manifestMissing: 找不到 runtime manifest
+manifestUnreadable: 無法讀取 runtime manifest
+manifestNotJson: runtime manifest 不是合法的 JSON
+manifestDirectoryId: manifest 的 runtimeId 與所在目錄不同
+launcherSymlink: launcher 的 bin、leases、gc-state.json、runtimes 或 current 是符號連結
+launcherPermissions: launcher 目錄的權限不安全
+runtimeDirectoryMissing: 找不到 runtime 目錄
+runtimeDirectoryLink: runtime 目錄是符號連結
+runtimeSpecialFile: runtime 內有特殊檔案（socket、FIFO 或裝置）
+runtimeDirectoryPermissions: runtime 目錄的權限不安全
+unlistedSymlink: runtime 內有 manifest 未列出的符號連結
+symlinkTargetDiffers: 符號連結的目標與 manifest 不符
+unlistedFile: runtime 內有 manifest 未列出的檔案
+filePermissions: runtime 檔案的權限不安全
+listedSymlinkMissing: manifest 列出的符號連結不存在
+listedFileMissing: manifest 列出的檔案不存在
+fileSizeDiffers: 檔案大小與 manifest 不符
+manifestPermissions: manifest 的權限不安全
+fileHashDiffers: 檔案內容與 manifest 的 SHA-256 不符
+symlinkUnresolvable: 符號連結無法解析到 runtime 內的檔案（懸空或循環）
+symlinkEscapes: 符號連結（含連鎖）解析後離開了 runtime 目錄
+worldWritable: 可被任何使用者寫入（mode A,B）
+otherOwner: 擁有者是 uid A,B，不是目前使用者 uid B
+aclMissing: 沒有存取控制清單（DACL 為空），任何人都能寫入
+aclOwner: 擁有者是 A,B，不是目前使用者、SYSTEM、Administrators 或 TrustedInstaller
+aclWriter: A,B 擁有寫入權限（0xB）
+aclUnreadable: 無法讀取 Windows 存取控制清單（ACL），無法確認 runtime 安全；PowerShell 可能被原則封鎖
+aclUnsafe: launcher 或 runtime 的 Windows 存取權限不安全
+fileIsSymlink: 是符號連結
+fileNotRegular: 不是一般檔案
+fileOtherUser: 屬於其他使用者
+fileWorldWritable: 所有人都可寫入
+fileTooLarge: 過大
+pointerFileProblem: 指標檔A,B
+settingsFileProblem: 設定檔A,B
+settingsNotJson: 設定檔不是 JSON
+settingsNotObject: 設定檔不是物件
+settingsVersion: 不支援的設定版本
+settingsDatabasePath: 設定檔沒有支援的絕對資料庫路徑（不支援網路共用與裝置路徑）
+pointerFileUnreadable: 指標檔無法讀取
+pointerFileContent: 指標檔的內容不是支援的絕對路徑
+settingsFileUnreadable: 設定檔無法讀取
+shimReinstall: 請從 App 重新安裝 runtime。
+shimHookReleased: hook 已放行，不會阻擋 Agent。
+shimNoRoot: 找不到 launcher 根目錄
+shimEmpty: 找不到、讀不到或是空的 A,B
+shimNoFiles: 找不到 A,B 或 B

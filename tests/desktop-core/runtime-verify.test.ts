@@ -291,7 +291,7 @@ describe("verifyRuntime: symlinks the manifest lists", () => {
     await fs.writeFile(path.join(directory, "Frameworks/Versions/A/Lib"), "lib");
     await fs.symlink("A", path.join(directory, "Frameworks/Versions/Current"));
     await fs.symlink("Versions/Current/Lib", path.join(directory, "Frameworks/Lib"));
-    const installed = await installRuntime(root, fixtureDefinition("rt-links"));
+    const installed = await installRuntime(root, fixtureDefinition("rt-links"), { language: "zh-TW" });
     expect(installed.manifest.symlinks).toEqual([
       { path: "Frameworks/Lib", target: "Versions/Current/Lib" },
       { path: "Frameworks/Versions/Current", target: "A" },
@@ -401,7 +401,7 @@ describe("verifyRuntime: symlink chains cannot leave the runtime", () => {
     const directory = await stageFixture(root, "rt-chain");
     await fs.symlink("../app", path.join(directory, "app/b"));
     await fs.symlink("app/b/b/../..", path.join(directory, "x"));
-    await expect(installRuntime(root, fixtureDefinition("rt-chain"))).rejects.toMatchObject({
+    await expect(installRuntime(root, fixtureDefinition("rt-chain"), { language: "zh-TW" })).rejects.toMatchObject({
       code: "RUNTIME_SYMLINK_REJECTED",
     });
     await expect(fs.access(path.join(directory, "runtime-manifest.json"))).rejects.toThrow();
@@ -672,7 +672,7 @@ describe("permissionProblem", () => {
     // What Node reports for every entry on Windows: mode 666 and uid 0. the ACL check (windows-acl.ts) replaces the mode bits.
     ["a Windows entry", { mode: 0o100666, uid: 0 }, { platform: "win32" as const, uid: undefined }, undefined],
   ])("%s", (_name, entry, policy, problem) => {
-    const found = permissionProblem(entry, policy);
+    const found = permissionProblem(entry, policy)?.("zh-TW");
     if (problem === undefined) expect(found).toBeUndefined();
     else expect(found).toContain(problem);
   });

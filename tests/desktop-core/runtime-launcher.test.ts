@@ -59,6 +59,7 @@ function recordingHost(options: { importFails?: Error; execPath?: string } = {})
   const imported: string[] = [];
   const unset: string[] = [];
   const host: LauncherHost = {
+    language: "zh-TW",
     execPath: options.execPath ?? path.join(runtimeDirectory, "node/bin/node"),
     versions: { node: "24.0.0" },
     platform: "linux",
@@ -301,6 +302,7 @@ describe("checkLaunchConsistency", () => {
 
   function check(overrides: Partial<LaunchConsistencyInput> = {}): Promise<void> {
     return checkLaunchConsistency({
+      language: "zh-TW",
       root,
       runtimeId: "rt-1",
       runtimeDirectory,
