@@ -17,6 +17,7 @@ export * from "./instant.js";
 export * from "./keyset-cursor.js";
 export * from "./knowledge-page-limits.js";
 export * from "./list-search-terms.js";
+export * from "./path-key.js";
 export * from "./private-selection.js";
 export * from "./project-data-columns.js";
 export * from "./query-contract.js";
