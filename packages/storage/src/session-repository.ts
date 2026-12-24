@@ -971,7 +971,7 @@ export class SessionRepository {
     ];
     if (options.updatedIn) {
       // Matches the Web's "更新於" rule: a change more than a minute after finalize.
-      clauses.push("(julianday(s.updated_at) - julianday(s.created_at)) * 86400 > 60");
+      clauses.push("s.updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at, '+60 seconds')");
     }
     for (const bound of bounds) {
       clauses.push(...bound.clauses);

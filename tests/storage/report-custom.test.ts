@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -276,5 +277,28 @@ describe("work that crosses the report period", () => {
     expect(report.spanning.startedEarlier.map((session) => session.title)).toEqual(["started-earlier"]);
     expect(report.spanning.continuedLater.map((session) => session.title)).toEqual(["continued-later"]);
     expect(report.spanning.updatedInPeriod.map((session) => session.title)).toEqual(["corrected"]);
+  });
+
+  it("lists a record as updated from the first millisecond past a minute", () => {
+    const { store, finalize } = setup();
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    // The first instant is one whose day fraction rounds a gap of exactly 60 s up.
+    for (const created of ["2029-12-01T09:00:23.757Z", "2029-12-01T09:00:11.000Z"]) {
+      for (const gap of [59_999, 60_000, 60_001]) {
+        const session = finalize(`${created} +${gap}`, "2029-11-01T09:00:00.000Z");
+        if (session.outcome !== "finalized") throw new Error("Expected a finalized Session");
+        db.prepare("UPDATE sessions SET created_at = ?, updated_at = ? WHERE id = ?").run(
+          created,
+          new Date(Date.parse(created) + gap).toISOString(),
+          session.session.id,
+        );
+      }
+    }
+    const report = store.getReport({ language: "zh-TW", period: "day", date: "2029-12-01" });
+    if (report.outcome !== "report") throw new Error("Expected a report");
+    expect(report.spanning.updatedInPeriod.map((session) => session.title).sort()).toEqual([
+      "2029-12-01T09:00:11.000Z +60001",
+      "2029-12-01T09:00:23.757Z +60001",
+    ]);
   });
 });
