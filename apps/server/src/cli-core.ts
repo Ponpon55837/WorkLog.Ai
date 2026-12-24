@@ -142,7 +142,9 @@ export function databaseUsage(standalone?: boolean, subcommand?: string): string
   const lines = `用法：
 ${commands.map(([command, summary]) => `  ${command.padEnd(width)}  ${summary}`).join("\n")}`;
   const restoreNote = `還原前請先停止 API server（${(standalone ?? STANDALONE) ? commandName("start", true) : "pnpm dev／pnpm start:server"}），並關閉會啟動 MCP 的 Codex／Claude 對話。
-還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。`;
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.`;
   if (subcommand) {
     return [lines, OPTIONS_HELP[subcommand], subcommand === "restore" ? restoreNote : undefined, CLI_DASH_HELP]
       .filter(Boolean)

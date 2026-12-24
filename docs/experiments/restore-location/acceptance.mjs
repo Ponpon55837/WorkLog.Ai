@@ -12,8 +12,9 @@ import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import {
   LATEST,
-  copyDatabaseConsistently,
+  OLD,
   currentDatabase,
+  databaseIdOf,
   databaseName,
   desktopCore,
   difference,
@@ -26,7 +27,6 @@ import {
   restoreInApp,
   runCli,
   snapshot,
-  storage,
   versionOf,
   world,
 } from "./world.mjs";
@@ -85,10 +85,13 @@ async function cli(at, databasePath, source, expected) {
       Boolean,
     );
   }
+  // Only what the error itself says: the help printed after it names the local disk whatever went wrong.
+  const said = output.split("\n\n")[0];
   return [
     code === 0 && "the command succeeded",
     changed.length > 0 && `files changed: ${changed.length} lines`,
-    !/本機/.test(output) && "the message does not name the way out (a local folder)",
+    !(/本機資料夾/.test(said) && /WORK_INTELLIGENCE_DB/.test(said)) &&
+      `the message does not name the way out (a local folder, WORK_INTELLIGENCE_DB): ${said.slice(0, 120)}`,
   ].filter(Boolean);
 }
 
@@ -348,26 +351,134 @@ const CASES = [
   },
   {
     id: "way-out-works",
-    title: "the way out: the App's own copy of the old backup into a local folder is updated there",
-    rule: "1",
-    now: "green",
+    title: "the way out, by the App's own button: the same backup, refused, goes to a new local database (case 3)",
+    rule: "1,3",
+    now: "red",
     run: async (at) => {
       const databasePath = oldDatabase(join(at.cloud, NAME));
       const source = oldBackup(at);
-      const copy = join(at.local, "work-intelligence-local.sqlite");
       const before = snapshot(at.root);
-      const copied = await copyDatabaseConsistently(source, copy);
-      const atCopy = versionOf(copy);
-      // What the App's start on the copy does with `allowSchemaMigration`: opens it, and opening updates it.
-      new storage.WorkIntelligenceStore(copy, { backup: { directory: at.backups } }).close();
-      const changed = difference(before, snapshot(at.root)).filter((line) => !/^\+ (local|backups)\//.test(line));
+      const outcome = await restoreInApp({
+        world: at,
+        databasePath,
+        source,
+        storage: macStorage(at.home),
+        then: "way-out",
+      });
+      if (!outcome.left?.ok) return [`no way out: ${outcome.left?.message ?? "the App has no such button"}`];
+      const { localPath } = outcome;
+      const changed = difference(before, snapshot(at.root)).filter((line) => !/^\+ config\//.test(line));
       return [
-        copied.status !== "ok" && `the copy failed: ${copied.status}`,
-        atCopy === LATEST && "the copy was not of the old format",
-        versionOf(copy) !== LATEST && "the copy was not updated",
-        versionOf(databasePath) === LATEST && "the blocked database was updated",
+        outcome.reason !== LOCATION_REASON && `the restore itself was not refused first: ${outcome.reason}`,
+        !localPath?.startsWith(join(at.config, "data")) && `started on ${localPath}`,
+        versionOf(localPath) !== LATEST && "the new database was not updated",
+        projectNames(localPath).join() !== projectNames(source).join() && "the new database holds other data",
         changed.length > 0 && `the original or the backup changed: ${changed.join("; ")}`,
       ].filter(Boolean);
+    },
+  },
+  {
+    id: "way-out-identity",
+    title: "the way out gives the new database an id of its own, so a page read before cannot save over it (case 2)",
+    rule: "1",
+    now: "red",
+    run: async (at) => {
+      const source = oldBackup(at);
+      const outcome = await restoreInApp({
+        world: at,
+        databasePath: hardLinked(at),
+        source,
+        storage: nativeStorage(),
+        then: "way-out",
+      });
+      if (!outcome.left?.ok) return [`no way out: ${outcome.left?.message ?? "the App has no such button"}`];
+      return [databaseIdOf(outcome.localPath) === databaseIdOf(source) && "the new database has the backup's id"].filter(
+        Boolean,
+      );
+    },
+  },
+  {
+    id: "verdict-not-kept",
+    title: "one storage service: a hard link made after its first verdict is refused, and allowed once it is gone (case 1)",
+    rule: "1,3",
+    now: "red",
+    run: async (at) => {
+      const databasePath = oldDatabase(join(at.local, NAME));
+      const other = join(at.local, "second-name.sqlite");
+      const risk = nativeStorage();
+      const source = oldBackup(at);
+      await risk.classify(databasePath);
+      linkSync(databasePath, other);
+      const refused = await app(at, { databasePath, source, storage: risk }, LOCATION_REASON);
+      rmSync(other);
+      return [...refused, ...(await app(at, { databasePath, source, storage: risk }, "restored"))];
+    },
+  },
+  {
+    id: "folder-link-relative-link",
+    title: "a linked folder holding a relative link: the restore writes the file the App then opens (case 4)",
+    rule: "1",
+    now: "red",
+    run: async (at) => {
+      // local/shortcut -> elsewhere/data, and elsewhere/data/<name> -> ../store/real.sqlite.
+      const data = join(at.root, "elsewhere", "data");
+      const store = join(at.root, "elsewhere", "store");
+      for (const folder of [data, store]) mkdirSync(folder, { recursive: true });
+      currentDatabase(join(store, "real.sqlite"), "Live");
+      symlinkSync(join("..", "store", "real.sqlite"), join(data, NAME));
+      symlinkSync(data, join(at.local, "shortcut"));
+      const databasePath = join(at.local, "shortcut", NAME);
+      const source = oldBackup(at);
+      const outcome = await restoreInApp({ world: at, databasePath, source, storage: nativeStorage() });
+      return [
+        !outcome.ok && `refused with ${outcome.reason}`,
+        projectNames(databasePath).join() !== projectNames(source).join() && "the App opens another file",
+      ].filter(Boolean);
+    },
+  },
+  {
+    id: "link-moved-after-sent",
+    title: "the link points elsewhere once the request is sent: the approved name is not that place (case 5)",
+    rule: "1,3",
+    now: "red",
+    run: async (at) => {
+      const databasePath = join(at.local, NAME);
+      const first = oldDatabase(join(at.local, "first.sqlite"));
+      const second = oldDatabase(join(at.local, "second.sqlite"));
+      symlinkSync(first, databasePath);
+      const source = oldBackup(at);
+      const before = snapshot(at.root).filter((line) => !line.includes(" -> "));
+      const outcome = await restoreInApp({
+        world: at,
+        databasePath,
+        source,
+        storage: nativeStorage(),
+        whileSent: () => {
+          rmSync(databasePath);
+          symlinkSync(second, databasePath);
+        },
+      });
+      const after = snapshot(at.root).filter((line) => !line.includes(" -> "));
+      const changed = difference(before, after);
+      return [
+        outcome.reason !== LOCATION_REASON && `expected ${LOCATION_REASON}: ${outcome.ok ? "succeeded" : outcome.reason}`,
+        changed.length > 0 && `files changed: ${changed.length} lines`,
+      ].filter(Boolean);
+    },
+  },
+  {
+    id: "cli-way-out",
+    title: "CLI: the steps of the refusal work: a new local folder, WORK_INTELLIGENCE_DB in it, the same command (case 7)",
+    rule: "1,3",
+    now: "red",
+    run: async (at) => {
+      const databasePath = hardLinked(at);
+      const source = oldBackup(at);
+      const refused = await cli(at, databasePath, source, LOCATION_REASON);
+      const folder = join(at.root, "new-local-folder");
+      mkdirSync(folder);
+      const moved = await cli(at, join(folder, NAME), source, "restored");
+      return [...refused, ...moved, versionOf(databasePath) !== OLD && "the refused database was updated"].filter(Boolean);
     },
   },
   {

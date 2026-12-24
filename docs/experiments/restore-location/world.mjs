@@ -3,12 +3,12 @@
 //
 // Imports the built product (`pnpm build` first). Taken from a dist subfile because the package does not export it:
 //   packages/storage/dist/database-open.js (databaseName; exported as "./database-open")
-//   apps/server/dist/database-copy.js (copyDatabaseConsistently, what the App's copy runs in its child)
 //   apps/server/dist/desktop-child.js, apps/server/dist/cli.js (run as processes)
-//   apps/desktop/src/main/{restore,storage-risk}.ts (bundled to the temp folder by the repository's esbuild; no Electron)
+//   apps/desktop/src/main/{restore,storage-risk,local-copy,restore-to-local}.ts (bundled to the temp folder by the
+//   repository's esbuild; Electron is a stub whose message box answers with the first button)
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -28,15 +28,20 @@ const load = (path) => import(pathToFileURL(product(path)).href);
 export const storage = await load("packages/storage/dist/index.js");
 export const { databaseName } = await load("packages/storage/dist/database-open.js");
 export const desktopCore = await load("packages/desktop-core/dist/index.js");
-export const { copyDatabaseConsistently } = await load("apps/server/dist/database-copy.js");
 export const LATEST = storage.LATEST_SCHEMA_VERSION;
 export const OLD = 46;
 
 export const scratch = mkdtempSync(join(tmpdir(), "wi-restore-location-"));
 process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
 
-/** The App's modules, run as they are: TypeScript bundled to a temporary file, the workspace packages left external. */
+const ELECTRON_STUB = "export const app = {}; export const dialog = { showMessageBox: async () => ({ response: 0 }) };";
+
+/**
+ * The App's modules, run as they are: TypeScript bundled to a temporary file, the workspace packages left external.
+ * A module this checkout does not have (a product from before it) loads as an empty one.
+ */
 async function loadMain(name) {
+  if (!existsSync(product(`apps/desktop/src/main/${name}.ts`))) return {};
   const esbuild = createRequire(product("package.json"))("esbuild");
   const outfile = join(scratch, `${name}.mjs`);
   await esbuild.build({
@@ -55,6 +60,8 @@ async function loadMain(name) {
             const file = product(`packages/${folder}/dist/${rest.length ? rest.join("/") : "index"}.js`);
             return { path: pathToFileURL(file).href, external: true };
           });
+          build.onResolve({ filter: /^electron$/ }, () => ({ path: "electron", namespace: "stub" }));
+          build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: ELECTRON_STUB }));
         },
       },
     ],
@@ -64,6 +71,8 @@ async function loadMain(name) {
 
 export const { createRestore } = await loadMain("restore");
 export const { createStorageRiskService } = await loadMain("storage-risk");
+const { createCopyAndSwitch } = await loadMain("local-copy");
+const { createRestoreToLocal } = await loadMain("restore-to-local");
 
 // ---- databases (synthetic only) ----
 
@@ -77,7 +86,8 @@ export function world() {
   const local = join(root, "local");
   const backups = join(root, "backups");
   for (const folder of [cloud, local, backups]) mkdirSync(folder, { recursive: true });
-  return { root, home, cloud, local, backups };
+  // Not made: an App first set up on another database never made its own folder.
+  return { root, home, cloud, local, backups, config: join(root, "config") };
 }
 
 /** A backup as the product writes one (`VACUUM INTO`) of the repository's schema-46 upgrade sample. */
@@ -115,6 +125,16 @@ export function newerDatabase(path) {
     db.close();
   }
   return path;
+}
+
+/** The id a database gives itself: pages compare it, so a save against another database is never taken for current. */
+export function databaseIdOf(path) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return db.prepare("SELECT database_id AS id FROM change_revisions").get().id;
+  } finally {
+    db.close();
+  }
 }
 
 /** The version a file holds, read past the product; null when there is no file. */
@@ -212,29 +232,82 @@ function realSupervisor(root) {
   });
 }
 
+/** The App's own way out: its real copy runner, writer and switch; only the start of the service is a record. */
+function wayOutOf({ at, state, supervisor, risk, events }) {
+  let started;
+  const backend = {
+    start: async (kind, override) => {
+      events.push(`start ${kind}`);
+      started = override?.databasePath;
+      return { ok: true };
+    },
+    presenter: () => ({ clear: () => undefined, present: () => undefined }),
+    recovery: { cancel: () => undefined, handleFailure: () => undefined },
+  };
+  const shared = { state, backend, supervisor, log: () => undefined };
+  const toLocal = createRestoreToLocal({
+    ...shared,
+    window: { window: () => null },
+    storage: risk,
+    prepareRuntime: async () => undefined,
+    autoConfirm: false,
+    journal: new desktopCore.OperationJournal(new desktopCore.InMemoryOperationJournalStore()),
+    copyAndSwitch: createCopyAndSwitch({
+      ...shared,
+      paths: { settingsFile: "" },
+      info: { snapshot: async () => ({}) },
+      success: { opens: () => 0, finish: () => undefined },
+      stopForCopy: async () => true,
+    }),
+  });
+  return {
+    started: () => started,
+    toLocal: (backup) => {
+      // The App's own data folder, read once and before the first await: other cases run in this process too.
+      const kept = process.env.WORK_INTELLIGENCE_CONFIG_DIR;
+      process.env.WORK_INTELLIGENCE_CONFIG_DIR = at.config;
+      try {
+        return toLocal(backup);
+      } finally {
+        if (kept === undefined) delete process.env.WORK_INTELLIGENCE_CONFIG_DIR;
+        else process.env.WORK_INTELLIGENCE_CONFIG_DIR = kept;
+      }
+    },
+  };
+}
+
 /**
  * Restores `source` over `databasePath` as the App does: the real controller, supervisor and child. Only what needs
  * Electron or a serving backend is stood in for: the dialogs answer yes, and stop/start only record that they ran.
  *
  * `storage` is the one name a fix has to accept: the App's `StorageRiskService`, as `createApproveMigration` and
- * `createCopyRunner` already take it. The product of today ignores it.
+ * `createCopyRunner` already take it. The product before the fix ignores it.
+ *
+ * `then` presses the button that a refusal offers, for the same backup: `left` is what that answered, `localPath` the
+ * database the App was started on.
  */
-export async function restoreInApp({ world: at, databasePath, source, storage: risk, whileConfirming, whileStopped }) {
+export async function restoreInApp(request) {
+  const { world: at, databasePath, source, storage: risk, whileConfirming, whileStopped, whileSent } = request;
   const events = [];
   const supervisor = realSupervisor(at.root);
   let serving = true;
   const store = new desktopCore.RestoreBackupStore({ clock: Date.now });
+  const state = {
+    busy: false,
+    busyAction: null,
+    locale: "zh-TW",
+    owner: "EXTERNAL",
+    databasePath: () => databasePath,
+    backupDirectory: () => at.backups,
+    updateSettings: async () => undefined,
+    touch: () => undefined,
+  };
+  const wayOut = createRestoreToLocal ? wayOutOf({ at, state, supervisor, risk, events }) : undefined;
   const controller = createRestore({
     storage: risk,
     store,
-    state: {
-      busy: false,
-      busyAction: null,
-      locale: "zh-TW",
-      databasePath: () => databasePath,
-      backupDirectory: () => at.backups,
-      touch: () => undefined,
-    },
+    state,
+    toLocal: wayOut?.toLocal,
     coordinator: { current: () => null },
     supervisor: {
       get running() {
@@ -245,6 +318,7 @@ export async function restoreInApp({ world: at, databasePath, source, storage: r
       backupRoots: (...request) => supervisor.backupRoots(...request),
       restoreDatabase: (request) => {
         events.push("child");
+        whileSent?.();
         return supervisor.restoreDatabase(request);
       },
     },
@@ -295,7 +369,8 @@ export async function restoreInApp({ world: at, databasePath, source, storage: r
         },
       });
   const result = await controller.run(1, backupId);
-  return { ok: result.ok, reason: result.ok ? null : result.reason, result, events };
+  const left = request.then === "way-out" ? await controller.runToLocal?.(1, backupId) : undefined;
+  return { ok: result.ok, reason: result.ok ? null : result.reason, result, events, left, localPath: wayOut?.started() };
 }
 
 // ---- processes ----
@@ -335,7 +410,7 @@ export const processEnvironment = (at, databasePath) => ({
   HOME: at.home,
   WORK_INTELLIGENCE_DB: databasePath,
   WORK_INTELLIGENCE_BACKUP_DIR: at.backups,
-  WORK_INTELLIGENCE_CONFIG_DIR: join(at.root, "config"),
+  WORK_INTELLIGENCE_CONFIG_DIR: at.config,
 });
 
 export function runCli(at, databasePath, args) {
