@@ -1,0 +1,82 @@
+// #637: from a file hotspot, every Session it counts can be opened.
+import { startCase } from "../harness.mjs";
+import { sessionsOfPath } from "../truth.mjs";
+
+const FILE = "src/rollover/window.ts";
+const NINETY_DAYS = { from: "2026-07-01", to: "2026-09-28" };
+const session = (name, day, extra = {}) => ({ op: "session", name, project: "alpha", day, files: [FILE], ...extra });
+const seven = Array.from({ length: 7 }, (_, index) => session(`r${index + 1}`, `2026-09-0${index + 1}`));
+const broad = [FILE, ...Array.from({ length: 20 }, (_, index) => `src/batch-${index}.ts`)];
+const projects = ["alpha", "beta"].map((project) => ({ op: "project", project }));
+const steps = [
+  ...projects,
+  ...seven,
+  session("old", "2026-05-10"),
+  session("elsewhere", "2026-09-08", { project: "beta" }),
+  session("batch", "2026-09-08", { files: broad }),
+  session("mistake", "2026-09-08"),
+  { op: "void", session: "mistake" },
+];
+
+export const case637 = {
+  issue: 637,
+  contract: "從一個檔案熱點能讀到它計入的每一筆 Session：同一專案、同一檔案、同一期間，總數等於成員數，沿用熱點的排除規則。",
+  /** Today a hotspot gives at most 5 Sessions and no way on; the reader of the rest goes here when there is one. */
+  read(world, { path, from, to }) {
+    const { items } = world.store.getHotspots({
+      projectId: world.idOf("project", "alpha"),
+      from,
+      to,
+      timeZone: "UTC",
+      limit: 100,
+    });
+    const hotspot = items.find((item) => item.path === path);
+    if (!hotspot) return { total: 0, sessions: [] };
+    return { total: hotspot.sessionCount, sessions: hotspot.recentSessions.map((item) => world.nameOf(item.id)) };
+  },
+  truth(world, ask, facts, without) {
+    const projectId = world.idOf("project", "alpha");
+    const found = sessionsOfPath(facts, { ...ask, projectId, broad: false }, without);
+    return { total: found.length, sessions: found.map((row) => world.nameOf(row.id)) };
+  },
+  wrong: [
+    ["只改數字：總數對，成員仍是 5 筆", ({ right }) => ({ ...right, sessions: right.sessions.slice(0, 5) })],
+    ["把 5 筆說成全部", ({ right }) => ({ total: Math.min(right.total, 5), sessions: right.sessions.slice(0, 5) })],
+    ["改列檔案歷史：收進廣泛變更", ({ truth }) => truth("broad")],
+    ["忘了期間", ({ truth }) => truth("range")],
+    ["收進另一專案的同路徑", ({ truth }) => truth("project")],
+    ["收進已作廢的", ({ truth }) => truth("voided")],
+  ],
+  scenarios: [
+    {
+      kind: "repro",
+      name: "近 90 天計入 7 筆",
+      steps,
+      ask: { path: FILE, ...NINETY_DAYS },
+      expected: { total: 7, sessions: ["r7", "r6", "r5", "r4", "r3", "r2", "r1"] },
+    },
+    {
+      kind: "repro",
+      name: "全部期間計入 8 筆",
+      steps,
+      ask: { path: FILE },
+      expected: { total: 8, sessions: ["r7", "r6", "r5", "r4", "r3", "r2", "r1", "old"] },
+    },
+    {
+      kind: "control",
+      name: "只有 5 筆時全部可開啟",
+      steps: [...projects, ...seven.slice(0, 5), ...steps.slice(-4)],
+      ask: { path: FILE },
+      expected: { total: 5, sessions: ["r5", "r4", "r3", "r2", "r1"] },
+    },
+    {
+      kind: "control",
+      name: "沒有人改過的檔案",
+      steps,
+      ask: { path: "src/none.ts" },
+      expected: { total: 0, sessions: [] },
+    },
+  ],
+};
+
+startCase(import.meta, case637);
