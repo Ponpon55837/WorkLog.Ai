@@ -1,5 +1,5 @@
 // The enumerations of this round.  node run-answers.mjs siblings|replacing|wrong|cost|reports|tail
-//   node run-answers.mjs six 1/6 ... 6/6     two computers, six steps, chains of two and of three generations
+//   node run-answers.mjs six 1/9 ... 9/9     two computers, six steps, chains of two and of three generations
 import { check, finish } from "../p40-version-trigger/lib.mjs";
 import { line, total } from "../p40-import-rule/print.mjs";
 import { runAll } from "./pool.mjs";
@@ -45,7 +45,8 @@ if (part === "six") {
     else check(`COUNTEREXAMPLE: two replacements of one row are in no common question: ${left(own).length} histories end with no version, unlisted; without the design ${left(answers.filter((each) => each.rule === "none")).length}`, left(own).length > 0);
   }
 } else if (part === "wrong") {
-  const wrongs = [undefined, "no other row", "only the freed row", "asked after the write", "the tail gives versions", "chains read status"];
+  const wrongs = [undefined, "no other row", "only the freed row", "asked after the write", "the tail gives versions"];
+  // "chains read status" is red in no enumeration: the rows agree with the formula, only the wrong one is held. `run-scenes.mjs` catches it.
   const histories = [["answered", [".", ".", "BA", "AB", ".", "."]], ["answered", [".", ".", "BA", ".", "AB", "."]], ["replacing", [".", ".", "BA", "."]]];
   const answers = await runAll(wrongs.flatMap((wrongFlag) => histories.flatMap(([alphabet, pattern]) => chains(alphabet, "answer", [pattern], { wrongFlag }))));
   for (const wrong of wrongs) {
