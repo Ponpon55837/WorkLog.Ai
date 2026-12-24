@@ -398,7 +398,7 @@ export function arrivalFilter(
   readRevision: number,
   basis: ReviewBasis,
 ) {
-  const range = `s.project_id = ? AND s.receipt_revision > 0 AND s.receipt_revision > ? AND s.receipt_revision <= ?
+  const range = `s.project_id = ? AND s.receipt_revision > ? AND s.receipt_revision > 0 AND s.receipt_revision <= ?
          AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}
          AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?)
          AND s.id NOT IN (SELECT value FROM json_each(?))`;
