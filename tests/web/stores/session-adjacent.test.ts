@@ -62,6 +62,19 @@ const shown = (store: ReturnType<typeof useSessionsStore>) => store.selectedDeta
 const adjacentCalls = () => harness.calls.filter(({ url }) => url.pathname.endsWith("/adjacent"));
 
 describe("previous and next of a listed Session", () => {
+  it("opens the Session when its neighbors cannot be read, and asks for them again", async () => {
+    let failed = false;
+    harness.setResponder((request) => {
+      if (failed || !request.url.pathname.endsWith("/adjacent")) return respond(request);
+      failed = true;
+      return jsonResponse({ error: "unavailable" }, 500);
+    });
+    const store = await openFromList("s10");
+    expect(shown(store)).toBe("s10");
+    await vi.waitFor(() => expect(store.position).toEqual({ index: 9, total: 12 }));
+    expect(failed).toBe(true);
+  });
+
   it("crosses the page boundary under the list's filters, without its page", async () => {
     const store = await openFromList("s10");
     expect(store.position).toEqual({ index: 9, total: 12 });
