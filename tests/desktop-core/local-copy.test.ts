@@ -53,26 +53,19 @@ interface RunnerSetup {
   readonly riskyFrom?: number;
   /** The child's reply to the copy; without it, a verified copy. */
   readonly reply?: Record<string, unknown>;
-  readonly removal?: "removed" | "kept" | "failed" | "absent";
-  /** A start on the target was verified in this run. */
-  readonly served?: boolean;
 }
 
 function runnerHarness(options: RunnerSetup = {}) {
   const events: string[] = [];
   const classified: string[] = [];
   const copyRequests: Array<[string, string]> = [];
-  const removed: Array<{ target: string; identity: unknown }> = [];
   const openRecords: OperationRecord[] = [];
   const journal = new OperationJournal(new InMemoryOperationJournalStore());
   const runner = createCopyRunner({
     journal,
     state: { locale: "en", owner: "EXTERNAL" } as never,
     window: { window: () => null } as never,
-    backend: {
-      recovery: { cancel: () => events.push("cancel-retry") },
-      served: () => options.served ?? false,
-    } as never,
+    backend: { recovery: { cancel: () => events.push("cancel-retry") } } as never,
     supervisor: {
       copyDatabase: async (source: string, target: string) => {
         copyRequests.push([source, target]);
@@ -84,10 +77,6 @@ function runnerHarness(options: RunnerSetup = {}) {
         return (
           options.reply ?? { outcome: "checked", result: { type: "copy-result", status: "ok", identity: IDENTITY } }
         );
-      },
-      removeDatabase: async (target: string, identity: unknown) => {
-        removed.push({ target, identity });
-        return options.removal ?? "removed";
       },
     } as never,
     storage: {
@@ -101,7 +90,7 @@ function runnerHarness(options: RunnerSetup = {}) {
     autoConfirm: true,
     log: () => undefined,
   });
-  return { runner, events, classified, copyRequests, removed, journal, openRecords };
+  return { runner, events, classified, copyRequests, journal, openRecords };
 }
 
 describe("the target folder of the copy", () => {
@@ -159,67 +148,53 @@ describe("a copy the App does not switch to", () => {
     ["the child gave no answer", { outcome: "unknown", code: "CHILD_EXITED" }, true],
     ["the copy failed", { outcome: "checked", result: { type: "copy-result", status: "failed" } }, false],
     ["the copy has no identity", { outcome: "checked", result: { type: "copy-result", status: "ok" } }, true],
-  ])("is not removed when %s, and is told of if a file may be there", async (_why, reply, told) => {
-    const { runner, removed, copyRequests, journal } = runnerHarness({ reply });
+  ])("is closed when %s, and is told of if a file may be there", async (_why, reply, told) => {
+    const { runner, copyRequests, journal } = runnerHarness({ reply });
     const switched = vi.fn();
     const result = await runner("/synthetic/source.sqlite", switched);
     expect(result).toMatchObject({ ok: false });
     expect((result as { leftCopy?: string }).leftCopy).toBe(told ? copyRequests[0]![1] : undefined);
     expect(switched).not.toHaveBeenCalled();
-    expect(removed).toEqual([]);
     expect(await journal.findInProgress()).toBeNull();
   });
 
-  it("is removed by its identity when the start on it fails", async () => {
-    const { runner, removed, copyRequests } = runnerHarness();
+  it("stays and is told of when the start on it fails", async () => {
+    const { runner, copyRequests, journal } = runnerHarness();
     const result = await runner("/synthetic/source.sqlite", async () => refusal);
-    expect(removed).toEqual([{ target: copyRequests[0]![1], identity: IDENTITY }]);
+    expect(result).toMatchObject({ ok: false, leftCopy: copyRequests[0]![1] });
+    expect(await journal.findInProgress()).toBeNull();
+  });
+
+  it("is not told of when another program took the name first", async () => {
+    const reply = { outcome: "checked", result: { type: "copy-result", status: "target-exists" } };
+    const { runner } = runnerHarness({ reply });
+    const result = await runner("/synthetic/source.sqlite", vi.fn());
+    expect(result).toMatchObject({ failure: "target-exists" });
     expect(result).not.toHaveProperty("leftCopy");
   });
 
-  it("stays once a start on it was verified, whatever failed afterwards", async () => {
-    const { runner, removed, copyRequests, journal } = runnerHarness({ served: true });
-    const result = await runner("/synthetic/source.sqlite", async () => refusal);
-    expect(result).toMatchObject({ ok: false, leftCopy: copyRequests[0]![1] });
-    expect(removed).toEqual([]);
-    expect(await journal.findInProgress()).toBeNull();
-  });
-
-  it("is never removed when another program took the name first", async () => {
-    const reply = { outcome: "checked", result: { type: "copy-result", status: "target-exists" } };
-    const { runner, removed } = runnerHarness({ reply });
-    expect(await runner("/synthetic/source.sqlite", vi.fn())).toMatchObject({ failure: "target-exists" });
-    expect(removed).toEqual([]);
-  });
-
-  it.each(["kept", "failed"] as const)("is told of when the removal answers %s", async (removal) => {
-    const { runner, removed, journal, copyRequests } = runnerHarness({ removal });
-    const result = await runner("/synthetic/source.sqlite", async () => refusal);
-    expect(removed).toEqual([{ target: copyRequests[0]![1], identity: IDENTITY }]);
-    expect(result).toMatchObject({ leftCopy: copyRequests[0]![1] });
-    expect(await journal.findInProgress()).toBeNull();
-  });
-
   it("stays when its times have to be repaired, and the result names it", async () => {
-    const { runner, removed, journal, copyRequests } = runnerHarness();
+    const { runner, journal, copyRequests } = runnerHarness();
     const result = await runner("/synthetic/source.sqlite", async () => ({
       ok: false,
       code: "SCHEMA_TIMES_UNREADABLE",
     }));
     expect(result).toMatchObject({ ok: false, keptCopy: copyRequests[0]![1] });
-    expect(removed).toEqual([]);
+    expect(result).not.toHaveProperty("leftCopy");
     expect(await journal.findInProgress()).toBeNull();
   });
 
   it.each([
-    ["before the write", 2, 0, 0],
-    ["between the write and the start", 3, 1, 1],
-  ])("is not updated in a folder that became a synced one %s", async (_when, riskyFrom, writes, removals) => {
-    const { runner, removed, copyRequests } = runnerHarness({ riskyFrom });
+    ["before the write", 2, 0],
+    ["between the write and the start", 3, 1],
+  ])("is not updated in a folder that became a synced one %s", async (_when, riskyFrom, writes) => {
+    const { runner, copyRequests } = runnerHarness({ riskyFrom });
     const switched = vi.fn();
-    expect(await runner("/synthetic/source.sqlite", switched)).toMatchObject({ ok: false, failure: "target-risky" });
+    const result = await runner("/synthetic/source.sqlite", switched);
+    expect(result).toMatchObject({ ok: false, failure: "target-risky" });
     expect(copyRequests).toHaveLength(writes);
-    expect(removed.length).toBeGreaterThanOrEqual(removals);
+    // A file that was written stays and is named.
+    expect((result as { leftCopy?: string }).leftCopy).toBe(copyRequests[0]?.[1]);
     expect(switched).not.toHaveBeenCalled();
   });
 
@@ -297,6 +272,7 @@ describe("a switch to the copy that fails", () => {
     const result = await copy(undefined);
     expect(result).toEqual({ ok: false, reason: "failed", errorCode: "SCHEMA_TOO_NEW", message: expect.any(String) });
     expect(result.ok ? "" : result.message).toContain("The original file was not changed.");
+    expect(result.ok ? "" : result.message).not.toContain("removed");
     expect(recorded).toEqual(["SCHEMA_TOO_NEW"]);
     expect(events).toEqual(["start-change-db", "start-restart", "clear"]);
   });

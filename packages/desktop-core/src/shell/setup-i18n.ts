@@ -392,7 +392,7 @@ const zhTW: SetupMessages = {
     "needs-recovery":
       "原本的檔案旁有一筆沒有完成的變更（-journal 檔），撤銷之前讀不到它的內容，所以沒有複製。App 沒有撤銷它，原本的檔案沒有被改動。",
     "copy-failed": "複製沒有完成。原本的檔案沒有被改動。",
-    "start-failed": "已複製，但改用後無法啟動，設定已維持原樣，副本也已移除。原本的檔案沒有被改動。",
+    "start-failed": "已複製，但改用後無法啟動，設定已維持原樣。原本的檔案沒有被改動。",
   },
 };
 
@@ -661,7 +661,7 @@ const en: SetupMessages = {
       "An unfinished change (a -journal file) is beside the original file, and its contents cannot be read until that is undone, so nothing was copied. The App did not undo it, and the original file was not changed.",
     "copy-failed": "The copy did not finish. The original file was not changed.",
     "start-failed":
-      "The copy was made but could not be started, so the settings stay as they were and the copy was removed. The original file was not changed.",
+      "The copy was made but could not be started, so the settings stay as they were. The original file was not changed.",
   },
 };
 

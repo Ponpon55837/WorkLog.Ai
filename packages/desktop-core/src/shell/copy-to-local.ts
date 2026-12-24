@@ -42,7 +42,8 @@ export interface CopyToLocalDeps {
   readonly prepareRuntime: () => Promise<unknown>;
   readonly copyDatabase: (target: string) => Promise<DesktopCopyResultMessage>;
   readonly switchTo: (target: string, identity: DesktopDatabaseIdentity) => Promise<RestartOutcome>;
-  readonly removeCopy: (target: string, identity: DesktopDatabaseIdentity) => Promise<void>;
+  /** The copy was written and is not switched to: it may have been opened, so it stays and the user is told of it. */
+  readonly leaveCopy: (target: string) => void;
   readonly log: (line: string) => void;
 }
 
@@ -73,7 +74,7 @@ function failed(deps: CopyToLocalDeps, failure: CopyToLocalFailure, backend?: Sh
 }
 
 /**
- * The start on the copy failed, and the copy is removed: the database the App goes on to speak of is the original,
+ * The start on the copy failed: the database the App goes on to speak of is the original,
  * which this flow never opened for writing, so an upgrade stop's facts say `unchanged` (#677 L1). A pre-update backup
  * the copy's update kept stays in the backups folder, so the backup fact is the copy's.
  */
@@ -104,11 +105,11 @@ export async function runCopyToLocal(deps: CopyToLocalDeps): Promise<CopyToLocal
     try {
       outcome = await deps.switchTo(target, identity);
     } catch {
-      await deps.removeCopy(target, identity);
+      deps.leaveCopy(target);
       return failed(deps, "start-failed");
     }
     if (!outcome.ok) {
-      await deps.removeCopy(target, identity);
+      deps.leaveCopy(target);
       if (outcome.busy) return { ok: false, reason: "busy" };
       return failed(deps, "start-failed", copyStartFailure(outcome));
     }

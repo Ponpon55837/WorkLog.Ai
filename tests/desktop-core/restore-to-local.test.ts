@@ -107,14 +107,11 @@ function world(options: Setup = {}) {
     },
     removeDatabase: async (path: string, identity: never) => options.removal ?? removeMadeDatabase(path, identity),
   };
-  const served: string[] = [];
   const backend = {
-    served: (path: string) => served.includes(path),
     start: async (kind: string, override?: Record<string, unknown>) => {
       events.push(`start ${kind}`);
       if (override) starts.push(override);
       serving = kind === "restart" || !options.startFails;
-      if (serving && override) served.push(String(override.databasePath));
       return serving ? { ok: true } : { ok: false, code: "DB_PERMISSION" };
     },
     presenter: () => ({ clear: () => undefined, present: () => undefined }),
@@ -236,10 +233,13 @@ describe("a restore refused for its location", () => {
     const at = world({ startFails: true });
     const id = await at.pick();
     const failed = await at.restore.runToLocal(WINDOW, id);
-    expect(failed).toMatchObject({ ok: false, message: expect.stringContaining("the copy was removed") });
-    expect(at.made()).toEqual([]);
+    expect(failed).toMatchObject({ ok: false, message: expect.stringContaining(at.local) });
+    expect(at.made()).toEqual(["work-intelligence-local.sqlite"]);
     expect(at.events).toEqual(["restore", "start change-db", "start restart"]);
-    expect((await at.restore.runToLocal(WINDOW, id)).message).toBe(failed.message);
+    // The choice is still there: a second try makes a file of its own and names it.
+    const again = await at.restore.runToLocal(WINDOW, id);
+    expect(again.message).toContain("work-intelligence-local-2.sqlite");
+    expect(at.made()).toHaveLength(2);
   });
 });
 
@@ -302,9 +302,14 @@ describe("a way out that does not finish", () => {
     [3, ["restore"]],
   ] as const)("the App's folder becomes a place no database is updated in, at judgement %i", async (from, events) => {
     const at = world({ localRisk: (asked) => (asked >= from ? "cloud-sync" : "none") });
-    expect(await at.leave()).toEqual({ ok: false, message: setupMessages("en").copyErrors["target-risky"] });
+    const refused = setupMessages("en").copyErrors["target-risky"];
+    const written = events.length > 0;
+    const message = written
+      ? `${refused} ${setupMessages("en").copyLeftBehind.replace("{copy}", () => at.local)}`
+      : refused;
+    expect(await at.leave()).toEqual({ ok: false, message });
     expect(at.events).toEqual(events);
-    expect(at.made()).toEqual([]);
+    expect(at.made()).toEqual(written ? ["work-intelligence-local.sqlite"] : []);
     expect(await at.journal.findInProgress()).toBeNull();
   });
 });

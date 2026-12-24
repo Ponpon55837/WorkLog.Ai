@@ -178,7 +178,6 @@ describe("a switch counts once the settings on disk name it", () => {
     expect(at.state.backend).toBe("stopped");
     expect(at.state.owner).toBe("NEEDS_REPAIR");
     expect(at.state.databasePath()).toBe(at.oldPath);
-    expect(at.controller.served(at.newPath)).toBe(true);
   });
 
   it("keeps serving when the same database is started again and the write fails (T3)", async () => {
@@ -205,7 +204,6 @@ describe("a switch counts once the settings on disk name it", () => {
       code: "PORT_OCCUPIED_BY_OTHER",
     });
     expect(at.stopped).toHaveLength(1);
-    expect(at.controller.served(at.newPath)).toBe(true);
   });
 
   it.each([

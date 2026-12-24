@@ -56,8 +56,6 @@ export interface BackendController {
     operationId?: string,
   ): Promise<RestartOutcome>;
   startOnPort(change: PortStart, operationId?: string): Promise<RestartOutcome>;
-  /** Whether a start of this App run was verified on the database at `path`: it may hold writes, so it is not removed. */
-  served(path: string): boolean;
   presenter(): ErrorPresenter;
   useLaunchMode(mode: LaunchMode): void;
   attach(): void;
@@ -94,7 +92,6 @@ export function createBackendController(options: BackendControllerOptions): Back
   let runtimeSuspect = false;
   let reinstallAttempted = false;
   let portFallbackFailed: number | null = null;
-  const servedPaths = new Set<string>();
 
   function presenterActions() {
     return {
@@ -300,8 +297,6 @@ export function createBackendController(options: BackendControllerOptions): Back
     }
     runtimeSuspect = outcome.kind === "failed" && isRuntimeReinstallable(outcome.code);
     if (outcome.kind === "started" && result.backend) {
-      // Noted before the settings are written: whatever follows, this file was in use.
-      servedPaths.add(databasePath);
       state.backend = "running";
       // A start on the port the settings name ends any earlier fallback note.
       if (fallbackPort === undefined) {
@@ -362,7 +357,6 @@ export function createBackendController(options: BackendControllerOptions): Back
     maintainWhileStopped: (work, operationId = randomUUID()) =>
       startOnce("maintenance", undefined, operationId, undefined, work),
     startOnPort: (change, operationId = randomUUID()) => startOnce("change-port", undefined, operationId, change),
-    served: (path) => servedPaths.has(path),
     recovery,
     presenter: () => presenter,
     useLaunchMode: (mode) => {
