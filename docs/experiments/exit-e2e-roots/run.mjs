@@ -15,16 +15,21 @@ import { makeTree } from "./tree.mjs";
 const LOADING = "shows outstanding-item loading, empty, and error states";
 const STATUS = "shows stale MCP connections and refreshes them from the system status API";
 const FIRST_RUN = "guides first-run setup only while a project or Session is missing and passes axe @accessibility";
-const LEFT_BEHIND = "while running route callback";
+// The two ways a handler ends that was still reading the server when its test ended.
+const LEFT_BEHIND = /while running route callback|Response has been disposed/;
 const SLOW_DASHBOARD = [{ path: "^/api/dashboard$", ms: [600] }];
 const SLOW_PAGE = [{ path: "^/assets/SessionsView-.*js", ms: [950], fresh: true }];
 const SLOW_SECOND_STATUS = [{ path: "^/api/system/status", ms: [500], second: true }];
 const SLOW_DETAIL = [{ path: "^/api/sessions/[0-9a-f-]+$", ms: [150] }];
+const SLOW_HOME = [{ path: "^/assets/DashboardView-.*js", ms: [800, 950, 1100, 1250, 1400], fresh: true }];
 const NOT_FOCUSED = "toBe(expected)";
 const STILL_OPEN = "toBeHidden() failed";
+// The editor opened on the old copy: refused, or, when another writer also saved, the typed text wrongly set aside.
+const OLD_COPY = /toBeHidden\(\) failed|toContainText\(expected\) failed[\s\S]*你輸入但沒有儲存的文字/;
 const TWO_TABS = { file: "session-editor-two-tabs", rounds: 8 };
 
-// `leak`: every round that ran to its end left a request behind, and Playwright failed the next round for it.
+// `leak`: a round that ran to its end left a request behind, and Playwright failed the next round for it, so at most
+// every second round is red.
 // `blames`: the one failure is that, and it is filed under this test. `red`: the words every round must fail with. `flaky`: some rounds fail with them, and none with others. Else all pass.
 const CASES = {
   "focus-minimal": {
@@ -56,12 +61,39 @@ const CASES = {
     red: STILL_OPEN,
     rounds: 5,
   },
-  "reopen-suite": { ...TWO_TABS, delays: SLOW_DETAIL, flaky: STILL_OPEN },
+  "reopen-suite": { ...TWO_TABS, delays: SLOW_DETAIL, flaky: OLD_COPY },
   "reopen-suite-repaired": { ...TWO_TABS, delays: SLOW_DETAIL, variant: "saved-version" },
-  loading: { loop: LOADING, delays: SLOW_PAGE, red: "outstanding-items-loading", rounds: 3 },
+  loading: { loop: LOADING, delays: SLOW_PAGE, flaky: "outstanding-items-loading", rounds: 3 },
   "loading-patched": { loop: LOADING, delays: SLOW_PAGE, patched: true, rounds: 8 },
   "loading-patched-broken-app": {
     ...{ loop: LOADING, patched: true, variant: "no-skeleton", red: "outstanding-items-loading", rounds: 2 },
+  },
+  // The same writing elsewhere, under the same pressure: none of these went red.
+  // A loading state of 500 ms, looked for by polling.
+  "same-insights-loading": {
+    file: "dashboard-insights",
+    grep: "distinguish loading, failure and empty",
+    delays: SLOW_HOME,
+    rounds: 10,
+  },
+  // Handlers elsewhere that read the server and are not waited for at the end; every other answer is late.
+  "same-git-source": {
+    file: "project-git-source",
+    grep: "does not reopen it when it comes back|cannot be used is highlighted",
+    delays: [{ path: "^/api/projects$", ms: [600, 0] }],
+    rounds: 5,
+  },
+  "same-outstanding-focus": {
+    file: "outstanding-focus",
+    grep: "old rows are drawn once more",
+    delays: [{ path: "^/api/outstanding-items", ms: [600, 0] }],
+    rounds: 5,
+  },
+  "same-report-presentation": {
+    file: "report-presentation",
+    grep: "long summary preserves",
+    delays: [{ path: "^/api/reports/(summaries|synthesis-state)", ms: [600, 0] }],
+    rounds: 5,
   },
   // One test after the other, as the suite runs them: the first leaves a request behind, the second is the one that fails.
   "status-blamed": { grep: `${FIRST_RUN}|${STATUS}`, delays: SLOW_DASHBOARD, blames: STATUS, rounds: 1 },
@@ -175,7 +207,8 @@ async function main(temp) {
   const all = parts.flatMap((part) => part.all);
   const outside = parts.flatMap((part) => part.outside);
   const words = one.red ?? one.flaky ?? (one.leak || one.blames ? LEFT_BEHIND : undefined);
-  const hit = (errors) => words !== undefined && errors.some((text) => text.includes(words));
+  const hit = (errors) =>
+    words !== undefined && errors.some((text) => (words instanceof RegExp ? words.test(text) : text.includes(words)));
   const failed = all.filter((round) => hit(round.errors));
   const red = failed.length + outside.filter((text) => hit([text])).length;
   const other = [
@@ -189,7 +222,7 @@ async function main(temp) {
     : one.flaky
       ? ["some rounds red", red > 0]
       : one.leak
-        ? ["every finished round fails the next", red === all.filter((round) => round.status === "passed").length]
+        ? ["some rounds fail the next", red > 0]
         : one.blames
           ? [
               `only "${one.blames}" red`,

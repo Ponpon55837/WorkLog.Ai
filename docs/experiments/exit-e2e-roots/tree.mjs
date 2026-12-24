@@ -16,16 +16,16 @@ function replaceOnce(file, from, to) {
   );
 }
 
-/** GET requests matching `path` wait `ms[n % ms.length]` before the real handler answers (`second`: only one that
- * comes while another is being answered; `fresh`: the browser keeps no copy, so every page load waits): the pressure of a busy machine, repeatable. */
+/**
+ * The pressure of a busy machine, repeatable: GET requests matching `path` wait `ms[n % ms.length]` before the real
+ * handler answers. `second`: only one that comes within 150 ms of another. `fresh`: the browser keeps no copy, so every
+ * page load waits.
+ */
 const DELAYS = `const rules = JSON.parse(process.env.EXIT_ROOTS_DELAYS ?? "[]").map((rule) => ({ ...rule, seen: 0 }));
 const server = createServer((request, response) => {
   const rule = rules.find((one) => request.method === "GET" && new RegExp(one.path).test(request.url));
-  const alone = rule?.second && !rule.busy;
-  if (alone) {
-    rule.busy = true;
-    response.once("close", () => (rule.busy = false));
-  }
+  const alone = rule?.second && Date.now() - (rule.first ?? 0) > 150;
+  if (alone) rule.first = Date.now();
   const wait = rule && !alone ? rule.ms[rule.seen++ % rule.ms.length] : 0;
   if (rule?.fresh) {
     const { writeHead } = response;
