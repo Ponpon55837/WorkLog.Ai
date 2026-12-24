@@ -81,13 +81,15 @@ export function createRestoreToLocal(
         kept = copied.result.status === "ok";
         return kept ? { result: reply("failed"), kept } : copied;
       }
+      // Sent and never answered: the new file may be there.
+      if (restored.outcome === "unknown") return { result: reply("failed"), unanswered: true };
       const status = copyStatusOfRestore(restored);
       if (status !== "ok") return { result: reply(status) };
       // The restore's reply has no identity; without one the switch could not tell the file is still the one made here.
       const read = await supervisor.preview(target);
       const identity =
         read.outcome === "checked" && read.preflight.status === "ok" ? read.preflight.identity : undefined;
-      return { result: identity ? { ...reply("ok"), identity } : reply("integrity-failed") };
+      return { result: identity ? { ...reply("ok"), identity } : reply("ok") };
     };
 
     const result = await copyAndSwitch({
@@ -111,7 +113,9 @@ export function createRestoreToLocal(
       return { ok: true, message: formatMessage(text.toLocalDone, values) };
     }
     if (result.reason === "cancelled") return { ok: false, message: text.cancelled };
-    if (result.reason === "busy") return { ok: false, message: busyText(text, undefined) };
+    if (result.reason === "busy") {
+      return { ok: false, message: [busyText(text, undefined), result.message].filter(Boolean).join(" ") };
+    }
     const reason = restored === undefined || kept ? null : restoreFailureOf(restored);
     if (reason !== null && !NOT_OF_THE_BACKUP.has(reason)) {
       const backendRunning = supervisor.running !== undefined;

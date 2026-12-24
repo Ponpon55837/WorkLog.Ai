@@ -31,10 +31,14 @@ import { defaultSettings } from "./settings.js";
 import type { ShellState } from "./state.js";
 import type { DesktopPaths } from "./config.js";
 
-/** What a writer did: the copy's reply. `kept`: the file it wrote stays, though the App does not switch to it. */
+/**
+ * What a writer did: the copy's reply. `kept`: the file it wrote stays, though the App does not switch to it.
+ * `unanswered`: no verdict came, so a file may be at the target and nothing says which one.
+ */
 interface WrittenCopy {
   readonly result: DesktopCopyResultMessage;
   readonly kept?: boolean;
+  readonly unanswered?: boolean;
 }
 
 /** Writes the new database `target` from `source`. `upgradeAllowedAt` was judged for `target` right before the call. */
@@ -97,8 +101,11 @@ export type CopySwitch = (
   allowSchemaMigration: boolean,
 ) => Promise<RestartOutcome>;
 
-/** `keptCopy`: the copy holds times this version cannot keep, so it stays, not upgraded, to be repaired (#666 M-4). */
-type CopyRunnerResult = CopyToLocalResult & { readonly keptCopy?: string };
+/**
+ * `keptCopy`: the copy holds times this version cannot keep, so it stays, not upgraded, to be repaired (#666 M-4).
+ * `leftCopy`: a file that may still be there although the App did not switch to it; the user is told of it.
+ */
+type CopyRunnerResult = CopyToLocalResult & { readonly keptCopy?: string; readonly leftCopy?: string };
 
 export type CopyRunner = (
   source: string,
@@ -126,9 +133,6 @@ async function sizeOf(path: string): Promise<number> {
   }
 }
 
-/** How often a failed close of the copy's journal record is tried. */
-const FINISH_ATTEMPTS = 3;
-
 const FAILED: DesktopCopyResultMessage = { type: "copy-result", status: "failed" };
 /** The backend's code for an upgrade that stopped, before any change, at times it cannot keep. */
 const TIMES_UNREADABLE = "SCHEMA_TIMES_UNREADABLE";
@@ -138,7 +142,8 @@ export function copyWriter(supervisor: BackendSupervisor): CopyWriter {
   return async ({ source, target }) => {
     const copied = await supervisor.copyDatabase(source, target);
     // A preview child that could not run is a failed copy; its detail stays out of the page.
-    return { result: copied.outcome === "checked" ? copied.result : FAILED };
+    if (copied.outcome === "checked") return { result: copied.result };
+    return { result: FAILED, unanswered: copied.outcome === "unknown" };
   };
 }
 
@@ -152,15 +157,17 @@ export function createCopyRunner(options: CopyRunnerOptions): CopyRunner {
     /** The target stopped being a place to upgrade at after the first judgement (#666 M-2). */
     let refused = false;
     let keptCopy: string | undefined;
-    /** A file this run made may still be there: its record stays open, and the next start removes it (#666 M-3). */
-    let leftBehind = false;
+    let leftCopy: string | undefined;
 
-    // In a preview child, under the database name's lock (#659 M-r2): this process never loads SQLite.
-    async function removeMade(target: string, identity?: DesktopDatabaseIdentity): Promise<void> {
-      const removal = await supervisor.removeDatabase(target, identity).catch(() => "failed" as const);
-      if (removal === "removed" || removal === "absent") return;
-      leftBehind = true;
-      log(`[shell] copy to local disk: the new file was not removed (${removal}); the next start tries again`);
+    // Only the file whose identity came back, and only one no start was verified on. In a preview child, under the
+    // database name's lock (#659 M-r2): this process never loads SQLite.
+    async function removeMade(target: string, identity: DesktopDatabaseIdentity): Promise<void> {
+      if (!backend.served(target)) {
+        const removal = await supervisor.removeDatabase(target, identity).catch(() => "failed" as const);
+        if (removal === "removed" || removal === "absent") return;
+        log(`[shell] copy to local disk: the new file was not removed (${removal})`);
+      }
+      leftCopy = target;
     }
 
     async function allowedAt(target: string): Promise<string | null> {
@@ -212,12 +219,15 @@ export function createCopyRunner(options: CopyRunnerOptions): CopyRunner {
         // The dialog and the stop took time: judged again for the write, and once more for the start.
         const name = await allowedAt(target);
         if (name === null) return FAILED;
-        const { result: copy, kept } = await write({ source, target, upgradeAllowedAt: name }).catch(
-          (): WrittenCopy => ({ result: FAILED }),
-        );
+        const written = await write({ source, target, upgradeAllowedAt: name }).catch((): WrittenCopy => ({
+          result: FAILED,
+          unanswered: true,
+        }));
+        const { result: copy, kept, unanswered } = written;
         if (kept) keptCopy = target;
-        // Failed, or no answer came: the file may be there all the same. Only a name another program took is not ours.
-        else if (copy.status !== "target-exists" && !(copy.status === "ok" && copy.identity)) await removeMade(target);
+        // No verdict, or a file with no identity: nothing says the file there is ours, so it stays and is told of. A
+        // failure the writer did answer left nothing of this run's at the target.
+        else if (unanswered || (copy.status === "ok" && !copy.identity)) leftCopy = target;
         return copy;
       },
       switchTo: async (target, identity) => {
@@ -233,29 +243,23 @@ export function createCopyRunner(options: CopyRunnerOptions): CopyRunner {
       log,
     });
     const closing: string | null = copyOperationId;
-    if (closing !== null && !leftBehind) {
-      // The copy is the database now (the settings were written by `switchTo`), kept to be repaired, or already removed.
-      // A record left open would later be read as an orphan copy, so a failed close is tried again before it is given up.
-      let closedRecord = false;
-      for (let attempt = 1; attempt <= FINISH_ATTEMPTS && !closedRecord; attempt += 1) {
-        try {
-          await journal.finish(
-            closing,
-            result.ok ? "completed" : "failed",
-            result.ok ? {} : { error: "the copy was not switched to" },
-          );
-          closedRecord = true;
-        } catch (error) {
+    if (closing !== null) {
+      // Closed whatever happened to the file: a later start deletes nothing, so a record left open would only repeat
+      // what this run says.
+      await journal
+        .finish(closing, result.ok ? "completed" : "failed", result.ok ? {} : { error: "the copy was not switched to" })
+        .catch((error: unknown) =>
           log(
-            `[shell] copy to local disk: the journal record was not closed, attempt ${attempt} (${error instanceof Error ? error.name : "unknown error"})`,
-          );
-        }
-      }
+            `[shell] copy to local disk: the journal record was not closed (${error instanceof Error ? error.name : "unknown error"})`,
+          ),
+        );
     }
+    const left = leftCopy === undefined ? {} : { leftCopy };
     if (refused) {
-      return { ok: false, reason: "failed", failure: "target-risky", errorCode: copyFailureCode("target-risky") };
+      const errorCode = copyFailureCode("target-risky");
+      return { ok: false, reason: "failed", failure: "target-risky", errorCode, ...left };
     }
-    return keptCopy === undefined ? result : { ...result, keptCopy };
+    return { ...result, ...(keptCopy === undefined ? {} : { keptCopy }), ...left };
   };
 }
 
@@ -319,9 +323,12 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
       success.finish({ ok: true }, opensAtStart);
       return { ok: true, state: await info.snapshot() };
     }
+    const left =
+      result.leftCopy === undefined ? undefined : formatMessage(text.copyLeftBehind, { copy: result.leftCopy });
+    const told = (message: string): string => (left === undefined ? message : `${message} ${left}`);
     if (result.reason !== "failed") {
       await restorePrevious();
-      return { ok: false, reason: result.reason };
+      return { ok: false, reason: result.reason, ...(left === undefined ? {} : { message: left }) };
     }
     const kept = result.keptCopy === undefined ? undefined : formatMessage(keptText, { copy: result.keptCopy });
     if (result.backend === undefined) {
@@ -330,14 +337,14 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
         ok: false,
         reason: "failed",
         errorCode: result.errorCode,
-        message: kept ?? text.copyErrors[result.failure],
+        message: told(kept ?? text.copyErrors[result.failure]),
       };
     }
     // The start on the copy failed: its real code is recorded and shown, as for a failed 「改用這個資料庫」, together with
     // the reassurance that the settings and the original are unchanged.
     success.finish({ ok: false, ...result.backend }, opensAtStart);
     const title = errorMessageFor(shellMessages(state.locale), result.backend).title;
-    const message = kept ?? `${title} ${text.copyErrors["start-failed"]}`;
+    const message = told(kept ?? `${title} ${text.copyErrors["start-failed"]}`);
     // The failed switch stopped a backend that was serving: it serves its own database again, if it can.
     if (await restorePrevious()) {
       log("[shell] copy to local disk: the previous database is serving again");

@@ -109,13 +109,16 @@ function world(options: Setup = {}) {
       options.previewFails
         ? { outcome: "failed", code: "CHILD_EXITED" }
         : { outcome: "checked", preflight: await preflightDatabase(path) },
-    removeDatabase: async (path: string, identity?: never) => options.removal ?? removeMadeDatabase(path, identity),
+    removeDatabase: async (path: string, identity: never) => options.removal ?? removeMadeDatabase(path, identity),
   };
+  const served: string[] = [];
   const backend = {
+    served: (path: string) => served.includes(path),
     start: async (kind: string, override?: Record<string, unknown>) => {
       events.push(`start ${kind}`);
       if (override) starts.push(override);
       serving = kind === "restart" || !options.startFails;
+      if (serving && override) served.push(String(override.databasePath));
       return serving ? { ok: true } : { ok: false, code: "DB_PERMISSION" };
     },
     presenter: () => ({ clear: () => undefined, present: () => undefined }),
@@ -284,15 +287,15 @@ describe("the database the way out makes", () => {
   });
 });
 
-describe("a way out that does not finish leaves no database behind", () => {
+describe("a way out that does not finish", () => {
   it.each([
     ["the new file cannot be read back", { previewFails: true }],
     ["no answer came though the file was made", { answerLost: true }],
-  ] as const)("%s", async (_name, options) => {
+  ] as const)("keeps the file and names it when %s", async (_name, options) => {
     const at = world(options);
-    expect(await at.leave()).toMatchObject({ ok: false });
+    expect(await at.leave()).toMatchObject({ ok: false, message: expect.stringContaining(at.local) });
     expect(at.events).toEqual(["restore"]);
-    expect(at.made()).toEqual([]);
+    expect(at.made()).toEqual(["work-intelligence-local.sqlite"]);
     expect(at.untouched()).toBe(true);
     expect(await at.journal.findInProgress()).toBeNull();
   });

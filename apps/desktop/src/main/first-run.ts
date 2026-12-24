@@ -425,7 +425,13 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
           };
         });
         if (copied.ok) return started ?? { ok: true, state: snapshot() };
-        if (copied.reason !== "failed") return { ok: false, reason: copied.reason, state: snapshot() };
+        const left =
+          copied.leftCopy === undefined
+            ? undefined
+            : formatMessage(setupMessages(state.locale).copyLeftBehind, { copy: copied.leftCopy });
+        if (copied.reason !== "failed") {
+          return { ok: false, reason: copied.reason, ...(left ? { message: left } : {}), state: snapshot() };
+        }
         // The start's code is the page's error, with what it says of the original file (the copy is removed); any other
         // failure carries the copy's message.
         if (copied.backend !== undefined) {
@@ -437,7 +443,9 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
             errorCode: copied.backend.code,
             ...(copied.backend.upgrade ? { upgrade: copied.backend.upgrade } : {}),
             ...(copied.keptCopy === undefined
-              ? {}
+              ? left
+                ? { message: left }
+                : {}
               : { message: formatMessage(setupMessages(state.locale).copyKeptForRepair, { copy: copied.keptCopy }) }),
             state: snapshot(),
           };
@@ -446,7 +454,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
           ok: false,
           reason: "failed",
           errorCode: copied.errorCode,
-          message: setupMessages(state.locale).copyErrors[copied.failure],
+          message: [setupMessages(state.locale).copyErrors[copied.failure], left].filter(Boolean).join(" "),
           state: snapshot(),
         };
       } finally {

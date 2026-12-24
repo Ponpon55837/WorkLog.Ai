@@ -171,13 +171,12 @@ const copyDatabaseRequestSchema = z.strictObject({
   target: pathSchema,
 });
 
-// Preview child only (#659 M-r2): removes a database the App made (a copy that did not take, an orphan copy) under the
-// database name's lock, so the main process never loads SQLite. With `identity`, only that very file; without it, a
-// regular file or nothing (then whatever side files are left there).
+// Preview child only (#659 M-r2): removes a database the App made (a copy that did not take) under the database name's
+// lock, so the main process never loads SQLite; only the very file `identity` names.
 const removeDatabaseRequestSchema = z.strictObject({
   type: z.literal("remove-database"),
   path: pathSchema,
-  identity: desktopDatabaseIdentitySchema.optional(),
+  identity: desktopDatabaseIdentitySchema,
 });
 
 export const DESKTOP_MAX_INSPECTED_BACKUPS = 50;

@@ -110,9 +110,11 @@ export type DatabasePreviewResult =
     }
   | { readonly outcome: "failed"; readonly code: BackendErrorCode; readonly detail: string };
 
+/** `failed`: the request never reached the child. `unknown`: sent but no verdict came, so the file may be there. */
 export type DatabaseCopyOutcome =
   | { readonly outcome: "checked"; readonly result: DesktopCopyResultMessage }
-  | { readonly outcome: "failed"; readonly code: BackendErrorCode; readonly detail: string };
+  | { readonly outcome: "failed"; readonly code: BackendErrorCode; readonly detail: string }
+  | { readonly outcome: "unknown"; readonly code: BackendErrorCode; readonly detail: string };
 
 export type BackupInspectOutcome =
   | { readonly outcome: "checked"; readonly result: DesktopInspectResultMessage }
@@ -402,10 +404,10 @@ export class BackendSupervisor {
   }
 
   /**
-   * Removes a database the App made (`identity`: only that file) or an orphan copy (no identity) in a preview child, under
-   * the database name's lock (#659 M-r2), so this process never loads SQLite. `failed` when no child could run it.
+   * Removes a database the App made, only the file `identity` names, in a preview child, under the database name's lock
+   * (#659 M-r2), so this process never loads SQLite. `failed` when no child could run it.
    */
-  removeDatabase(path: string, identity?: DesktopDatabaseIdentity): Promise<DesktopRemoveResultMessage["status"]> {
+  removeDatabase(path: string, identity: DesktopDatabaseIdentity): Promise<DesktopRemoveResultMessage["status"]> {
     const generation = this.previewGeneration;
     return this.enqueuePreview(() => this.runRemove(path, identity, generation));
   }
@@ -715,6 +717,7 @@ export class BackendSupervisor {
 
   private async runCopy(source: string, target: string, generation: number): Promise<DatabaseCopyOutcome> {
     let child: ActiveChild | undefined;
+    let sent = false;
     try {
       if (generation !== this.previewGeneration) {
         throw new BackendFailure("REPAIR_REQUIRED", "the copy was cancelled because the backend was stopped");
@@ -727,11 +730,12 @@ export class BackendSupervisor {
       );
       this.verifyHello(await child.channel.expect("hello", this.timeouts.helloMs), child);
       await child.channel.send({ type: "copy-database", source, target });
+      sent = true;
       const result = await child.channel.expect("copy-result", this.timeouts.copyMs);
       return { outcome: "checked", result };
     } catch (error) {
       const failure = describeUnexpected(error);
-      return { outcome: "failed", code: failure.code, detail: failure.detail };
+      return { outcome: sent ? "unknown" : "failed", code: failure.code, detail: failure.detail };
     } finally {
       if (child) {
         const ended = await this.terminate(child);
@@ -743,7 +747,7 @@ export class BackendSupervisor {
 
   private async runRemove(
     path: string,
-    identity: DesktopDatabaseIdentity | undefined,
+    identity: DesktopDatabaseIdentity,
     generation: number,
   ): Promise<DesktopRemoveResultMessage["status"]> {
     let child: ActiveChild | undefined;
@@ -756,7 +760,7 @@ export class BackendSupervisor {
         "preview",
       );
       this.verifyHello(await child.channel.expect("hello", this.timeouts.helloMs), child);
-      await child.channel.send({ type: "remove-database", path, ...(identity ? { identity } : {}) });
+      await child.channel.send({ type: "remove-database", path, identity });
       return (await child.channel.expect("remove-result", this.timeouts.copyMs)).status;
     } catch {
       return "failed";

@@ -42,6 +42,8 @@ interface RunnerSetup {
   /** The child's reply to the copy; without it, a verified copy. */
   readonly reply?: Record<string, unknown>;
   readonly removal?: "removed" | "kept" | "failed" | "absent";
+  /** A start on the target was verified in this run. */
+  readonly served?: boolean;
 }
 
 function runnerHarness(options: RunnerSetup = {}) {
@@ -55,7 +57,10 @@ function runnerHarness(options: RunnerSetup = {}) {
     journal,
     state: { locale: "en", owner: "EXTERNAL" } as never,
     window: { window: () => null } as never,
-    backend: { recovery: { cancel: () => events.push("cancel-retry") } } as never,
+    backend: {
+      recovery: { cancel: () => events.push("cancel-retry") },
+      served: () => options.served ?? false,
+    } as never,
     supervisor: {
       copyDatabase: async (source: string, target: string) => {
         copyRequests.push([source, target]);
@@ -125,15 +130,6 @@ describe("the target folder of the copy", () => {
     expect(await failed.journal.get(failed.openRecords[0]!.operationId)).toMatchObject({ status: "failed" });
   });
 
-  it("tries again to close the record when the first close fails, so a live copy is never left as an orphan", async () => {
-    const harness = runnerHarness();
-    const finish = vi.spyOn(harness.journal, "finish");
-    finish.mockRejectedValueOnce(new Error("EIO")).mockRejectedValueOnce(new Error("EIO"));
-    await harness.runner("/synthetic/source.sqlite", async () => ({ ok: true }));
-    expect(finish).toHaveBeenCalledTimes(3);
-    expect(await harness.journal.findInProgress()).toBeNull();
-  });
-
   it("cancels a pending automatic retry only once the user confirmed the copy", async () => {
     const confirmed = runnerHarness();
     await confirmed.runner("/synthetic/source.sqlite", async () => ({ ok: true }));
@@ -146,15 +142,32 @@ describe("a copy the App does not switch to", () => {
   const refusal = { ok: false, code: "DB_PERMISSION" } as const;
 
   it.each([
-    ["the child gave no answer", { outcome: "unknown", code: "CHILD_EXITED" }],
-    ["the copy failed", { outcome: "checked", result: { type: "copy-result", status: "failed" } }],
-    ["the copy has no identity", { outcome: "checked", result: { type: "copy-result", status: "ok" } }],
-  ])("is removed when %s", async (_why, reply) => {
+    ["the child gave no answer", { outcome: "unknown", code: "CHILD_EXITED" }, true],
+    ["the copy failed", { outcome: "checked", result: { type: "copy-result", status: "failed" } }, false],
+    ["the copy has no identity", { outcome: "checked", result: { type: "copy-result", status: "ok" } }, true],
+  ])("is not removed when %s, and is told of if a file may be there", async (_why, reply, told) => {
     const { runner, removed, copyRequests, journal } = runnerHarness({ reply });
     const switched = vi.fn();
-    expect(await runner("/synthetic/source.sqlite", switched)).toMatchObject({ ok: false });
+    const result = await runner("/synthetic/source.sqlite", switched);
+    expect(result).toMatchObject({ ok: false });
+    expect((result as { leftCopy?: string }).leftCopy).toBe(told ? copyRequests[0]![1] : undefined);
     expect(switched).not.toHaveBeenCalled();
-    expect(removed).toEqual([{ target: copyRequests[0]![1], identity: undefined }]);
+    expect(removed).toEqual([]);
+    expect(await journal.findInProgress()).toBeNull();
+  });
+
+  it("is removed by its identity when the start on it fails", async () => {
+    const { runner, removed, copyRequests } = runnerHarness();
+    const result = await runner("/synthetic/source.sqlite", async () => refusal);
+    expect(removed).toEqual([{ target: copyRequests[0]![1], identity: IDENTITY }]);
+    expect(result).not.toHaveProperty("leftCopy");
+  });
+
+  it("stays once a start on it was verified, whatever failed afterwards", async () => {
+    const { runner, removed, copyRequests, journal } = runnerHarness({ served: true });
+    const result = await runner("/synthetic/source.sqlite", async () => refusal);
+    expect(result).toMatchObject({ ok: false, leftCopy: copyRequests[0]![1] });
+    expect(removed).toEqual([]);
     expect(await journal.findInProgress()).toBeNull();
   });
 
@@ -165,15 +178,13 @@ describe("a copy the App does not switch to", () => {
     expect(removed).toEqual([]);
   });
 
-  it.each(["kept", "failed"] as const)(
-    "keeps its record for the next start when the removal answers %s",
-    async (removal) => {
-      const { runner, removed, journal, copyRequests } = runnerHarness({ removal });
-      await runner("/synthetic/source.sqlite", async () => refusal);
-      expect(removed).toEqual([{ target: copyRequests[0]![1], identity: IDENTITY }]);
-      expect((await journal.findInProgress())?.details?.[COPY_FILE_DETAIL]).toBe(copyRequests[0]![1]);
-    },
-  );
+  it.each(["kept", "failed"] as const)("is told of when the removal answers %s", async (removal) => {
+    const { runner, removed, journal, copyRequests } = runnerHarness({ removal });
+    const result = await runner("/synthetic/source.sqlite", async () => refusal);
+    expect(removed).toEqual([{ target: copyRequests[0]![1], identity: IDENTITY }]);
+    expect(result).toMatchObject({ leftCopy: copyRequests[0]![1] });
+    expect(await journal.findInProgress()).toBeNull();
+  });
 
   it("stays when its times have to be repaired, and the result names it", async () => {
     const { runner, removed, journal, copyRequests } = runnerHarness();
