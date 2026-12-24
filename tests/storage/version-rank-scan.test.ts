@@ -88,9 +88,9 @@ const LEDGER: Record<string, Classification[]> = {
   ],
   "outstanding-cleanup-service.ts outstanding_items status": [advances("submit cleanup")],
   "outstanding-cleanup-service.ts outstanding_cleanup_requests status": [now("cancel cleanup"), now("submit cleanup")],
-  // A row leaving its list; then the places that stay: moved out of the way first, then to where they belong.
-  "outstanding-item-membership.ts outstanding_items retired_at": [ITEM_PLACE],
+  // The rows that change move out of the way first, then take their place; the statements are listed per table.
   "outstanding-item-membership.ts outstanding_items position": times(2, ITEM_PLACE),
+  "outstanding-item-membership.ts session_decisions position": [DECISION_PLACE, IMPORT],
   // In order: one item, a batch, an item a handoff dropped, and items a later Session resolved.
   "outstanding-item-service.ts outstanding_items status": [
     advances("status"),
@@ -99,7 +99,7 @@ const LEDGER: Record<string, Classification[]> = {
     advances("resolve"),
   ],
   "project-data-decision-sets.ts attention_preferences source_id": [IMPORT],
-  "project-data-decision-sets.ts session_decisions position": times(3, IMPORT),
+  "project-data-decision-sets.ts session_decisions position": times(2, IMPORT),
   "project-data-transfer.ts knowledge_pages version": [IMPORT],
   "project-data-transfer.ts ${table} $": [IMPORT],
   "request-merge.ts ${table} status": [IMPORT],
@@ -136,7 +136,7 @@ const LEDGER: Record<string, Classification[]> = {
   "schema-migrations.ts knowledge session_id": [UPGRADE],
   "schema-migrations.ts knowledge_pages checked_through_session_id": [UPGRADE],
   "schema-migrations.ts knowledge_pages covered_through_completed_at": times(2, UPGRADE),
-  "session-decision-service.ts session_decisions position": times(3, DECISION_PLACE),
+  "session-decision-service.ts session_decisions position": times(2, DECISION_PLACE),
   "session-decision-service.ts session_decisions text": [DECISION_PLACE],
   "session-decision-service.ts session_decisions review_status": [now("review decision")],
   "session-deletion-service.ts knowledge last_confirmed_session_id": [DELETION],

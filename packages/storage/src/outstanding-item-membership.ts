@@ -4,12 +4,16 @@ import { projectListRow, type OutstandingItemStatus } from "@work-intelligence/c
 import { redactJsonText } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";
 
-export interface MemberRow {
+/** A row that stands at a place of a list, or left it: an outstanding item or a Session decision. */
+export interface PlacedRow {
   id: string;
   position: number;
   /** NULL while the row is an item of the list; the time it left the list otherwise. */
   retiredAt: string | null;
   text: string;
+}
+
+export interface MemberRow extends PlacedRow {
   status: OutstandingItemStatus;
 }
 
@@ -19,7 +23,7 @@ export interface Placement {
   text: string;
 }
 
-export interface MembershipOptions<Row extends MemberRow> {
+export interface MembershipOptions<Row extends PlacedRow> {
   /** The words the rows take, place by place; the words that identify them when absent. */
   stored?: readonly string[];
   /** Pairs rows left over with places left over, after the pairing by words. */
@@ -53,8 +57,6 @@ export function closedByLeaving(row: { status: string; retiredAt: string | null;
   );
 }
 
-/** Above every position a list holds, so a row moved out of the way meets no other row. */
-const SHIFT = 1_000_000;
 /** A recorded position past this is not one a list gave: it counts as the end of the list, so none leaves the safe integers. */
 export const MAX_RECORDED_POSITION = 1_000_000;
 
@@ -85,7 +87,7 @@ function byWords<T extends { text: string }>(entries: readonly T[]): Map<string,
   return groups;
 }
 
-const byPlace = (left: MemberRow, right: MemberRow) =>
+const byPlace = (left: PlacedRow, right: PlacedRow) =>
   left.position - right.position || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 
 /**
@@ -182,7 +184,7 @@ export function rankListed(left: MemberRow, right: MemberRow): number {
  * `pos_j = max(n, position_j, pos_(j-1) + 1)` over those rows in that order, a `position_j` past
  * `MAX_RECORDED_POSITION` counting as `n`, so the retired rows keep their order and no two share a place. O(m log m) for m rows and items.
  */
-export function membership<Row extends MemberRow>(
+export function membership<Row extends PlacedRow>(
   list: readonly string[],
   rows: readonly Row[],
   rank: (left: Row, right: Row) => number,
@@ -237,16 +239,47 @@ export function membership<Row extends MemberRow>(
   return { place, create, adopted };
 }
 
+/** The tables whose rows hold a place in a list, under a unique index on (Session, `position`). */
+type PlacedTable = "outstanding_items" | "session_decisions";
+
+/** Each statement is written out per table, so the ledger of statements that change exported rows sees the table. */
+const MOVE_SQL: Record<PlacedTable, string> = {
+  outstanding_items: "UPDATE outstanding_items SET position = ? WHERE id = ?",
+  session_decisions: "UPDATE session_decisions SET position = ? WHERE id = ?",
+};
+const PLACE_SQL: Record<PlacedTable, string> = {
+  outstanding_items: "UPDATE outstanding_items SET position = ?, retired_at = ?, text = ? WHERE id = ?",
+  session_decisions: "UPDATE session_decisions SET position = ?, retired_at = ?, text = ? WHERE id = ?",
+};
+
 /**
- * The only writer of an item's `position` and `retired_at` outside the migration. `current` are the Session's rows as
- * they are. Rows that leave the list are written first, rows that only change place then move out of the way, and the
- * rows of the list are written into places that are free by then. Answers the number of rows that changed. It leaves
- * `updated_at` alone: a row of the list moves when its Session's list is written; a row behind the list can also
- * move when an import places another row behind it, with its Session unchanged.
+ * Moves the rows `ids` out of the way, each to the next place nothing holds now or will hold: `taken` is every place a
+ * row of the Session stands on and every place a row is about to take. A fixed offset met a row already that far out,
+ * or left the safe integers; a free place cannot do either. O(m) for m taken places and rows.
+ */
+export function moveAside(db: DatabaseSync, table: PlacedTable, ids: readonly string[], taken: Iterable<number>): void {
+  const busy = new Set(taken);
+  const move = db.prepare(MOVE_SQL[table]);
+  let free = 0;
+  for (const id of ids) {
+    while (busy.has(free)) free += 1;
+    move.run(free, id);
+    free += 1;
+  }
+}
+
+/**
+ * The only writer of an imported or listed row's `position` and `retired_at` outside the migration. `current` are the
+ * Session's rows as they are. Every row that changes first moves aside, then takes its place: the places of `place` are
+ * distinct and a row that does not change already stands on its own, so no write meets another row, under an index of
+ * the listed rows only or of all rows. Answers the number of rows that changed. It leaves `updated_at` alone: a row of
+ * the list moves when its Session's list is written; a row behind the list can also move when an import places another
+ * row behind it, with its Session unchanged.
  */
 export function applyMembership(
   db: DatabaseSync,
-  current: readonly MemberRow[],
+  table: PlacedTable,
+  current: readonly PlacedRow[],
   place: ReadonlyMap<string, Placement>,
 ): number {
   const changed = current.flatMap((row) => {
@@ -255,19 +288,14 @@ export function applyMembership(
     return same ? [] : [{ row, next }];
   });
   if (changed.length === 0) return 0;
-  const retire = db.prepare("UPDATE outstanding_items SET retired_at = ?, position = ?, text = ? WHERE id = ?");
-  for (const { row, next } of changed) {
-    if (next.retiredAt !== null) retire.run(next.retiredAt, next.position, next.text, row.id);
-  }
-  const listed = changed.filter(({ next }) => next.retiredAt === null);
-  const moving = listed.filter(({ row, next }) => row.retiredAt === null && row.position !== next.position);
-  if (moving.length > 0) {
-    db.prepare(
-      `UPDATE outstanding_items SET position = position + ${SHIFT} WHERE id IN (SELECT value FROM json_each(?))`,
-    ).run(JSON.stringify(moving.map(({ row }) => row.id)));
-  }
-  const put = db.prepare("UPDATE outstanding_items SET position = ?, retired_at = NULL, text = ? WHERE id = ?");
-  for (const { row, next } of listed) put.run(next.position, next.text, row.id);
+  moveAside(
+    db,
+    table,
+    changed.map(({ row }) => row.id),
+    [...current.map((row) => row.position), ...changed.map(({ next }) => next.position)],
+  );
+  const put = db.prepare(PLACE_SQL[table]);
+  for (const { row, next } of changed) put.run(next.position, next.retiredAt, next.text, row.id);
   return changed.length;
 }
 

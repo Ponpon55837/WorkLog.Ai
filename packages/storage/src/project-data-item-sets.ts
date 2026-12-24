@@ -334,5 +334,5 @@ export function itemSetsDigest(plan: ItemSetPlan): Array<[string, number, string
 
 /** Places the local rows before the imported ones are written, so every place an imported row takes is free. */
 export function applyItemSets(db: DatabaseSync, plan: ItemSetPlan): void {
-  for (const local of plan.local) applyMembership(db, local, plan.place);
+  for (const local of plan.local) applyMembership(db, "outstanding_items", local, plan.place);
 }
