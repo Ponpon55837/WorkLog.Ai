@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { SearchRepository } from "../../packages/storage/src/search-repository.js";
+import { buildProjections, rebuildSearch } from "../helpers/build-projections.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 /*
@@ -12,7 +12,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
  * rowid by its position in its document, which is all that may differ between two runs. The clock is fixed, so dates
  * are part of what is pinned. A change here is a change of the index: it needs a new projection version.
  */
-const PINNED = "bcdb1ef5db25fac443206f7361a9dee934bc6a15a454caddf3944bb372ead0b7";
+const PINNED = "c7471c8e30fe772b20306296c3d5ec6bd92d88adbee3eac1364a658d3cf9c9d5";
 
 const base = mkdtempSync(join(tmpdir(), "wi-index-identity-"));
 
@@ -145,9 +145,9 @@ function history(): { store: WorkIntelligenceStore; labels: Map<string, string> 
       store.databaseHandle.prepare("UPDATE knowledge SET references_json = ? WHERE id = ?").run(bad, pick(knowledge));
     }
     // Some documents are indexed one write at a time, others many at once.
-    if (next(4) === 0) store.syncSearchIndex();
+    if (next(4) === 0) buildProjections(store);
   }
-  store.syncSearchIndex();
+  buildProjections(store);
   return { store, labels };
 }
 
@@ -171,7 +171,9 @@ function dump(store: WorkIntelligenceStore, labels: Map<string, string>): unknow
       return { at: `${document}#${String(ordinal).padStart(4, "0")}`, projects: project_id ? 1 : 0, ...row };
     })
     .sort((left, right) => left.at.localeCompare(right.at, "en"));
-  const paths = (db.prepare("SELECT * FROM search_paths ORDER BY rowid").all() as Array<Record<string, unknown>>)
+  const paths = (
+    db.prepare("SELECT * FROM search_paths ORDER BY doc_type, doc_id, path").all() as Array<Record<string, unknown>>
+  )
     .map(({ doc_id, project_id, ...row }) => ({ document: label(doc_id), projects: project_id ? 1 : 0, ...row }))
     .sort((left, right) => left.document.localeCompare(right.document, "en"));
   const tokens = (
@@ -210,7 +212,7 @@ describe("what the search index holds", () => {
       );
       expect(written.paths.length).toBeGreaterThan(50);
       expect(createHash("sha256").update(JSON.stringify(written)).digest("hex")).toBe(PINNED);
-      new SearchRepository(store.databaseHandle).rebuildIndex();
+      rebuildSearch(store.databaseHandle);
       expect(dump(store, labels)).toEqual(written);
     } finally {
       store.close();

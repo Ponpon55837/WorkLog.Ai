@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { indexSearch } from "../helpers/build-projections.js";
 import type { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +17,6 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import type { ScanCompleteness } from "../../packages/core/src/index.js";
 
 interface SearchInternals {
-  syncIndex: () => void;
   knowledgeForWeightedPaths: (
     weights: ReadonlyMap<string, number>,
     projectId: string,
@@ -58,11 +58,11 @@ function setup() {
   const search = (store as unknown as { contextRecallService: { searchIndex: SearchInternals } }).contextRecallService
     .searchIndex;
   const rank = (weights: Array<[string, number]>, count = 5, projectId = project.id, matched?: Set<string>) => {
-    search.syncIndex();
+    indexSearch(store.databaseHandle);
     return search.knowledgeForWeightedPaths(new Map(weights), projectId, count, matched);
   };
   const scans = (weights: Array<[string, number]>, count = 5) => {
-    search.syncIndex();
+    indexSearch(store.databaseHandle);
     const scanned: ScanCompleteness[] = [];
     search.knowledgeForWeightedPaths(new Map(weights), project.id, count, undefined, scanned);
     return scanned;
@@ -133,7 +133,7 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
       db.prepare(
         `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?)
        INSERT INTO search_paths (doc_type, doc_id, project_id, path, basename, weight, doc_date)
-       SELECT doc_type, doc_id, project_id, path, basename, weight, '2010-01-01T00:00:00.000Z'
+       SELECT doc_type, doc_id, project_id, 'd' || n.x || '/' || path, basename, weight, '2010-01-01T00:00:00.000Z'
        FROM search_paths CROSS JOIN n WHERE doc_id = ?`,
       ).run(rows - 2, newest.id);
 

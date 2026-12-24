@@ -1,6 +1,6 @@
 /*
  * The rows one Search document should have, read from the facts: nothing here writes or touches an index table.
- * `SearchRepository` writes what these return.
+ * The search projection (`projector/search.ts`) keeps the tables equal to what these return.
  */
 import { createHash } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
@@ -18,14 +18,13 @@ import {
 export type DocType = "session" | "knowledge";
 type ChunkField = Exclude<RecallField, "path">;
 
+/** A chunk without a token has no row. */
 interface SearchChunkRow {
   field: ChunkField;
   heading: string | null;
   content: string;
   weight: number;
   contentHash: string | null;
-  /** What the full-text table holds for this row; a chunk without a token has no row. */
-  tokens: string[];
 }
 
 interface SearchPathRow {
@@ -37,6 +36,8 @@ interface SearchPathRow {
 /** One document's rows, in the order they are written, and what every row of it shares. */
 export interface SearchDocument {
   projectId: string;
+  /** Its row's `walk_seq`, which numbers its chunks. */
+  walkSeq: number | null;
   date: string;
   chunks: SearchChunkRow[];
   paths: SearchPathRow[];
@@ -284,37 +285,50 @@ function documentChunks(type: DocType, valuesOf: (entry: IndexedColumn) => Array
   );
 }
 
+/** The text as SQLite stores it (a lone surrogate becomes U+FFFD), so that a row read back equals the one derived. */
+function wellFormed(text: string): string {
+  return text.replace(/\p{Surrogate}/gu, "\ufffd");
+}
+
 function chunkRows(chunks: ChunkInput[]): SearchChunkRow[] {
   return chunks.flatMap((chunk) => {
-    const tokens = tokenize(chunk.content);
-    if (tokens.length === 0) return [];
+    const content = wellFormed(chunk.content);
+    if (tokenize(content).length === 0) return [];
     return [
       {
         field: chunk.field,
-        heading: chunk.heading ?? null,
-        content: chunk.content,
+        heading: chunk.heading === undefined ? null : wellFormed(chunk.heading),
+        content,
         weight: chunk.weight,
-        contentHash: chunk.field === "raw" ? hashRawContent(chunk.content) : null,
-        tokens,
+        contentHash: chunk.field === "raw" ? hashRawContent(content) : null,
       },
     ];
   });
 }
 
+/**
+ * One row per path: the key is the text as stored, so it is made well-formed before repeats are merged. Every path of a
+ * document has the same weight.
+ */
 function pathRows(paths: string[], weight: number): SearchPathRow[] {
-  return paths.map((path) => ({ path, basename: pathBasename(path), weight }));
+  return [...new Set(paths.map(wellFormed))].map((path) => ({
+    path,
+    basename: pathBasename(path),
+    weight,
+  }));
 }
 
 export function prepareSearchFactReads(db: DatabaseSync): SearchFactReads {
   return {
     session: db.prepare(
-      `SELECT project_id, completed_at, ${columnsOf("session", "sessions").join(", ")}
+      `SELECT project_id, walk_seq, completed_at, ${columnsOf("session", "sessions").join(", ")}
        FROM sessions WHERE id = ? AND voided_at IS NULL`,
     ),
     events: db.prepare(orderedRowsSql(EVENT_ORDER, columnsOf("session", "work_events").join(", "))),
     snapshots: db.prepare(orderedRowsSql(SNAPSHOT_ORDER, columnsOf("session", "raw_snapshots").join(", "))),
     knowledge: db.prepare(
-      `SELECT project_id, updated_at, ${columnsOf("knowledge", "knowledge").join(", ")} FROM knowledge WHERE id = ?`,
+      `SELECT project_id, walk_seq, updated_at, ${columnsOf("knowledge", "knowledge").join(", ")}
+       FROM knowledge WHERE id = ?`,
     ),
     project: db.prepare("SELECT name, root_path FROM projects WHERE id = ?"),
     contexts: new Map(),
@@ -333,7 +347,7 @@ function projectContext(reads: SearchFactReads, projectId: string): PathContext[
 
 function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocument | undefined {
   const row = reads.session.get(sessionId) as
-    (Record<string, string | null> & { project_id: string; completed_at: string }) | undefined;
+    (Record<string, string | null> & { project_id: string; walk_seq: number | null; completed_at: string }) | undefined;
   if (!row) {
     return undefined;
   }
@@ -350,6 +364,7 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
   const contexts = projectContext(reads, row.project_id);
   return {
     projectId: row.project_id,
+    walkSeq: row.walk_seq,
     date: row.completed_at,
     chunks: chunkRows(chunks),
     paths: pathRows(
@@ -361,7 +376,7 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
 
 function knowledgeDocument(reads: SearchFactReads, knowledgeId: string): SearchDocument | undefined {
   const row = reads.knowledge.get(knowledgeId) as
-    (Record<string, string | null> & { project_id: string; updated_at: string }) | undefined;
+    (Record<string, string | null> & { project_id: string; walk_seq: number | null; updated_at: string }) | undefined;
   if (!row) {
     return undefined;
   }
@@ -371,7 +386,13 @@ function knowledgeDocument(reads: SearchFactReads, knowledgeId: string): SearchD
     .flatMap((reference) => normalizeReference(reference, contexts))
     .filter((reference) => reference.kind === "path")
     .map((reference) => reference.value);
-  return { projectId: row.project_id, date: row.updated_at, chunks: chunkRows(chunks), paths: pathRows(paths, 1) };
+  return {
+    projectId: row.project_id,
+    walkSeq: row.walk_seq,
+    date: row.updated_at,
+    chunks: chunkRows(chunks),
+    paths: pathRows(paths, 1),
+  };
 }
 
 /** `undefined` for a document that should have no rows: gone, or a voided Session. */

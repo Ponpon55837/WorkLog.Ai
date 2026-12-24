@@ -354,6 +354,10 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     sql: "CREATE UNIQUE INDEX ux_sessions_walk_seq ON sessions(walk_seq)",
   },
+  ux_knowledge_walk_seq: {
+    table: "knowledge",
+    sql: "CREATE UNIQUE INDEX ux_knowledge_walk_seq ON knowledge(walk_seq)",
+  },
   idx_projects_status_updated: {
     table: "projects",
     sql: "CREATE INDEX idx_projects_status_updated ON projects(status, updated_at DESC, name)",
@@ -467,10 +471,6 @@ export const NAMED_READ_INDEXES = {
     table: "knowledge",
     sql: "CREATE INDEX idx_knowledge_project_superseding ON knowledge(project_id, created_at DESC, walk_seq DESC) WHERE supersedes_id IS NOT NULL",
   },
-  idx_search_paths_doc: {
-    table: "search_paths",
-    sql: "CREATE INDEX idx_search_paths_doc ON search_paths(doc_type, doc_id)",
-  },
   idx_search_paths_basename: {
     table: "search_paths",
     sql: "CREATE INDEX idx_search_paths_basename ON search_paths(basename, doc_type)",
@@ -576,11 +576,11 @@ export function throughIndex(index: NamedReadIndex, alias: string): string {
 }
 
 /**
- * A FROM-clause table read by its rowid: `<table> <alias> NOT INDEXED`. Without an index to use, a rowid equality is
- * the planner's only seek, and it takes it over a scan in every statistics state; a table whose key is its rowid has no
- * index `throughIndex` could name.
+ * A FROM-clause table read by its rowid, or a WITHOUT ROWID table by its primary key: `<table> <alias> NOT INDEXED`.
+ * Without an index to use, that key is the planner's only seek, and it takes it over a scan in every statistics state;
+ * such a key has no index `throughIndex` could name.
  */
-export function byRowid(table: "search_chunks", alias: string): string {
+export function byRowid(table: "search_chunks" | "search_paths", alias: string): string {
   return `${table} ${alias} NOT INDEXED`;
 }
 

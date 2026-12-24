@@ -9,6 +9,13 @@ export function runFtsWrite(statement: StatementSync, ...parameters: SQLInputVal
   statement.all(...parameters);
 }
 
+/**
+ * The statement that empties a derived table. `DELETE` keeps the averages an FTS5 table already holds, right or wrong;
+ * `delete-all` forgets those with the rows.
+ */
+export const emptyDerivedTableSql = (table: string): string =>
+  table === "search_fts" ? "INSERT INTO search_fts(search_fts) VALUES ('delete-all')" : `DELETE FROM ${table}`;
+
 /** Call after FTS writes and again after their transaction commits, because merges at commit can write tombstones. */
 /*
  * Prepared rather than exec'd so a read probe counts the work; `all()` because `run()` itself reports the out-of-range

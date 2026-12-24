@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { buildProjections } from "../helpers/build-projections.js";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -196,11 +197,11 @@ describe("schema 31 to 33 upgrade", () => {
       "report_synthesis_requests.status",
       "report_synthesis_requests.failure_reason",
     ];
+    // The search tables are derived: migration 77 makes them again, empty, and the search projection builds them.
     const kept = new Map(
-      [...before.columns].map(([table, columns]) => [
-        table,
-        columns.filter((column) => !converted.includes(`${table}.${column}`)),
-      ]),
+      [...before.columns]
+        .filter(([table]) => !table.startsWith("search_"))
+        .map(([table, columns]) => [table, columns.filter((column) => !converted.includes(`${table}.${column}`))]),
     );
     const keptBeforeTables = fingerprint(
       join(
@@ -226,10 +227,13 @@ describe("schema 31 to 33 upgrade", () => {
     ]);
     expect(created.map((name) => afterTables[name]!.rows)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
+    const derivedSearch = (name: string) => name.startsWith("search_");
     const { change_revisions: counterAfter, ...keptAfter } = Object.fromEntries(
-      Object.entries(afterTables).filter(([name]) => name in before.tables),
+      Object.entries(afterTables).filter(([name]) => name in before.tables && !derivedSearch(name)),
     );
-    const { change_revisions: counterBefore, ...keptBefore } = keptBeforeTables;
+    const { change_revisions: counterBefore, ...keptBefore } = Object.fromEntries(
+      Object.entries(keptBeforeTables).filter(([name]) => !derivedSearch(name)),
+    );
     expect(keptAfter).toEqual(keptBefore);
     expect(counterAfter?.rows).toBe(counterBefore?.rows);
     const reading = new DatabaseSync(location.databasePath, { readOnly: true });
@@ -280,6 +284,7 @@ describe("schema 31 to 33 upgrade", () => {
       backup: { directory: location.backupDirectory },
     });
     try {
+      buildProjections(reader);
       const hits = reader.search("valve lease");
       expect(Array.isArray(hits) && hits.length).toBeGreaterThan(0);
       expect(reader.getDashboardSummary()).toMatchObject({ finalizedSessions: 4 });

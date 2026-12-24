@@ -9,11 +9,9 @@ import {
   timeJsonFieldColumn,
   type StoredTimeFinding,
   TIME_COLUMN_COPIES,
-  TIME_ORDERED_INDEX_SOURCES,
   type TimeColumn,
   type TimeColumnCopy,
   type TimeJsonField,
-  type TimeOrderedIndexSource,
 } from "@work-intelligence/core";
 import { commandName } from "@work-intelligence/shared";
 
@@ -154,70 +152,6 @@ export function timeColumnCopyFollowSql(copy: TimeColumnCopy): string {
     : "";
   return `UPDATE ${target} SET ${quoteIdentifier(copy.column)} = (SELECT s.${quoteIdentifier(column)} ${from})
     WHERE ${docType}EXISTS (SELECT 1 ${from} AND s.${quoteIdentifier(column)} IS NOT ${target}.${quoteIdentifier(copy.column)});`;
-}
-
-/**
- * F-1 (B32): respelling a time in `TIME_ORDERED_INDEX_SOURCES` can change the order in which the indexer joins a
- * Session's rows (text, then rowid), and so the document a full rebuild writes. Run before the respelling, this lists
- * the Sessions whose order it will change; the caller rebuilds their documents with the indexer in the same transaction
- * (`reindexReorderedSessions`), so no read is left a rebuild to catch up on. A Session whose order is unchanged is not
- * listed: its document already equals a rebuild.
- *
- * A Session's rows sorted by (old text, rowid) keep their order exactly when each row's (new text, rowid) is greater
- * than the row's before it, so one read in the old order decides it, with the new text from the same reading the
- * respelling uses (B32 round 5, MF-C): nothing is stored per row, so no temporary table is written. The read follows the
- * source's index on (session, time) where there is one.
- */
-export function reorderedSessions(
-  db: DatabaseSync,
-  columns: readonly TimeColumn[],
-  readings: ReadonlyMap<string, string> | undefined,
-  sources: readonly TimeOrderedIndexSource[] = TIME_ORDERED_INDEX_SOURCES,
-): string[] {
-  const reordered = new Set<string>();
-  for (const source of sources) {
-    const entry = columns.find((column) => column.table === source.table && column.column === source.column);
-    if (!entry) continue;
-    const table = quoteIdentifier(source.table);
-    const column = quoteIdentifier(source.column);
-    const session = quoteIdentifier(source.sessionKey);
-    const stored = storedTimeSql(column, entry);
-    if (!db.prepare(`SELECT 1 FROM ${table} WHERE NOT ${stored} LIMIT 1`).get()) continue;
-    const rows = db.prepare(
-      `SELECT ${session} AS order_session, rowid AS row_, ${column} AS value, ${stored} AS stored
-       FROM ${table} ORDER BY ${session}, ${column}, rowid`,
-    );
-    rows.setReadBigInts(true);
-    let previous: { session: unknown; value: unknown; row: bigint } | undefined;
-    for (const row of rows.iterate() as Iterable<{
-      order_session: unknown;
-      row_: bigint;
-      value: unknown;
-      stored: bigint;
-    }>) {
-      const value = row.stored ? row.value : storedValueOf(entry, row.value, readings);
-      if (
-        previous !== undefined &&
-        previous.session === row.order_session &&
-        !reordered.has(String(row.order_session)) &&
-        !keyBefore(previous.value, previous.row, value, row.row_)
-      )
-        reordered.add(String(row.order_session));
-      previous = { session: row.order_session, value, row: row.row_ };
-    }
-  }
-  return [...reordered];
-}
-
-/**
- * Whether (left text, left rowid) sorts before (right text, rowid) as SQLite orders them: NULL first, then text by
- * bytes. Stored values are NULL or ASCII text, where UTF-16 code units and UTF-8 bytes order alike.
- */
-function keyBefore(left: unknown, leftRow: bigint, right: unknown, rightRow: bigint): boolean {
-  if (left === right) return leftRow < rightRow;
-  if (left === null) return true;
-  if (right === null) return false;
-  return String(left) < String(right);
 }
 
 function jsonFieldKey(field: TimeJsonField): string {
