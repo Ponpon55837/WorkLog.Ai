@@ -1,6 +1,7 @@
 ## cli  -> 0
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -38,6 +39,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 ## cli --help -> 0
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -161,6 +163,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 ## standalone help
 用法：
   work-intelligence db maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  work-intelligence db projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   work-intelligence db repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   work-intelligence db redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   work-intelligence db redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -207,6 +210,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -281,6 +285,7 @@ export 選項：
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -324,6 +329,7 @@ doctor 已記錄最近一次維護結果。
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -363,6 +369,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -403,6 +410,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -443,6 +451,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -483,6 +492,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -523,6 +533,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -570,6 +581,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -609,6 +621,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -648,6 +661,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -687,6 +701,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -748,6 +763,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -797,6 +813,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -836,6 +853,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -877,6 +895,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -921,6 +940,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -960,6 +980,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -999,6 +1020,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1038,6 +1060,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1077,6 +1100,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1116,6 +1140,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1159,6 +1184,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1198,6 +1224,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1237,6 +1264,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1276,6 +1304,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1315,6 +1344,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1354,6 +1384,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1407,6 +1438,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1510,6 +1542,7 @@ Knowledge 的 Session 引用：1 筆引用其他專案或不存在的 Session，
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -1549,6 +1582,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:projections rebuild [名稱]                            清空衍生資料（投影）並從事實重建；省略名稱時重建全部
   pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
   pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
   pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
@@ -2061,7 +2095,7 @@ Work Intelligence 唯讀診斷
   建議：如需在登入時自動啟動，請先執行 pnpm build，再執行 pnpm service:install。
 ⚠ repo 根目錄的資料庫檔： repo 根目錄有 1 個 SQLite 檔案：stray.sqlite。
   建議：這可能是路徑設定錯誤產生的資料庫；確認內容後自行搬移或刪除（診斷程序不會讀取或刪除它們）。
-✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema v75；最近自動備份：尚無自動備份。
+✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema v76；最近自動備份：尚無自動備份。
 ⚠ 資料庫維護： 尚無維護紀錄。
   建議：執行 pnpm db:maintain 建立備份、整理資料庫並重建搜尋索引。
 ⚠ API： port 65533 可用，但 /api/health 無法連線。
@@ -2089,7 +2123,7 @@ Work Intelligence 唯讀診斷
 ⚠ 套件版本： 執行中的程式 <V>，套件 package.json 無法讀取，libexec 無法讀取；版本不一致。
   建議：重新下載對應版本的 Work Intelligence 套件並覆蓋安裝。
 ✓ 登入自動啟動服務： 獨立套件目前不管理登入自動啟動服務，診斷也不會查詢系統服務管理器。
-✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema v75；最近自動備份：尚無自動備份。
+✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema v76；最近自動備份：尚無自動備份。
 ⚠ 資料庫維護： 尚無維護紀錄。
   建議：執行 work-intelligence db maintain 建立備份、整理資料庫並重建搜尋索引。
 ⚠ API： port 65533 可用，但 /api/health 無法連線。

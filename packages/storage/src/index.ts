@@ -29,6 +29,14 @@ export {
 export { isCommitSha, type ObservedStart } from "./session-record-codecs.js";
 export { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 export {
+  inspectProjections,
+  rebuildProjections,
+  type ProjectionRebuildResult,
+  type ProjectionStatus,
+} from "./projector/maintenance.js";
+export { PROJECTIONS } from "./projector/projections.js";
+export type { ProjectionDefinition } from "./projector/projector.js";
+export {
   DatabaseRedactionError,
   redactDatabase,
   type DatabaseRedactionErrorCode,

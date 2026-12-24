@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
 import { commandName, SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
+import type { ProjectionDefinition, ProjectionStatus } from "@work-intelligence/storage";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { configDirectory, databasePathFor, STANDALONE } from "@work-intelligence/shared/database-location";
 import { isDriveRelativePath } from "@work-intelligence/shared/database-path";
@@ -792,6 +793,73 @@ function addStandalonePackageFindings(
   );
 }
 
+/**
+ * One finding per projection, only for what the stored state proves; nothing at all with no projection and no state row.
+ * A distance in revisions is printed as that: neither a number of records nor a time, and compared with nothing.
+ */
+async function projectionFindings(
+  databasePath: string,
+  cmd: (script: string) => string,
+  given: readonly ProjectionDefinition[] | undefined,
+  language: DisplayLanguage,
+): Promise<DoctorFinding[]> {
+  const findings: DoctorFinding[] = [];
+  let statuses: ProjectionStatus[];
+  try {
+    const { inspectProjections, PROJECTIONS } = await import("@work-intelligence/storage");
+    statuses = inspectProjections(databasePath, given ?? PROJECTIONS);
+  } catch {
+    addFinding(
+      findings,
+      "warning",
+      DOCTOR_TEXT.projectionsTitle[language](),
+      DOCTOR_TEXT.projectionsUnreadable[language](),
+    );
+    return findings;
+  }
+  for (const status of statuses) {
+    const title = DOCTOR_TEXT.projectionTitle[language](status.name);
+    const rest = DOCTOR_TEXT.projectionRest[language](status.groupWalks, status.skipped, status.holdsReclaim);
+    if (status.codeVersion === undefined) {
+      addFinding(
+        findings,
+        "warning",
+        title,
+        DOCTOR_TEXT.projectionUnknown[language](status.state?.version) + rest,
+        DOCTOR_TEXT.projectionUnknownFix[language](),
+      );
+    } else if (!status.state) {
+      addFinding(findings, "ok", title, DOCTOR_TEXT.projectionNotBuilt[language]() + rest);
+    } else if (status.state.version > status.codeVersion) {
+      addFinding(
+        findings,
+        "warning",
+        title,
+        DOCTOR_TEXT.projectionNewer[language](status.state.version, status.codeVersion) + rest,
+        DOCTOR_TEXT.projectionNewerFix[language](),
+      );
+    } else {
+      const state =
+        status.state.version < status.codeVersion
+          ? DOCTOR_TEXT.projectionOutdated[language](status.state.version, status.codeVersion)
+          : status.current
+            ? DOCTOR_TEXT.projectionCurrent[language]()
+            : DOCTOR_TEXT.projectionPending[language](status.pendingRevision);
+      const build = status.build ? DOCTOR_TEXT.projectionBuilding[language](status.build.position) : "";
+      addFinding(
+        findings,
+        status.skipped > 0 ? "warning" : "ok",
+        title,
+        state + build + DOCTOR_TEXT.projectionGap[language](status.state.revisionGap) + rest,
+        status.skipped > 0
+          ? DOCTOR_TEXT.projectionSkippedFix[language](`${cmd("db:projections")} rebuild ${status.name}`)
+          : undefined,
+      );
+    }
+  }
+  return findings;
+}
+
 export async function collectDoctorFindings(
   options: {
     homeDirectory?: string;
@@ -805,6 +873,8 @@ export async function collectDoctorFindings(
     appVersion?: string;
     /** Defaults to the language the process decided. */
     language?: DisplayLanguage;
+    /** The projections reported; those of this build when absent. */
+    projections?: readonly ProjectionDefinition[];
   } = {},
 ): Promise<DoctorFinding[]> {
   const language = options.language ?? processLanguage();
@@ -1079,6 +1149,8 @@ export async function collectDoctorFindings(
       );
     }
   }
+
+  if (database.state === "ok") findings.push(...(await projectionFindings(dbPath, cmd, options.projections, language)));
 
   const port = parsedEnvironment.data.WORK_INTELLIGENCE_PORT ?? DEFAULT_SERVER_PORT;
   const apiState = await checkApi(port);

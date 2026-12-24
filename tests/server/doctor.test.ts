@@ -28,6 +28,7 @@ import {
 import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { getSqliteRuntimeStatus } from "../../apps/server/src/sqlite-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
+import { F, openToy, run, seed } from "../helpers/projector-toy.js";
 
 /** The lowest supported release, read from the range. */
 const MINIMUM_NODE_VERSION = /^>=(\d+\.\d+\.\d+)/.exec(SUPPORTED_NODE_RANGE)![1]!;
@@ -86,6 +87,29 @@ afterEach(() => {
 });
 
 describe("pnpm doctor read-only checks", () => {
+  it("reports a projection only when one is run or has a state row", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "toy.sqlite");
+    const db = openToy(path);
+    const titles = async (projections?: Parameters<typeof collectDoctorFindingsFromHost>[0]) =>
+      (
+        await collectDoctorFindings({
+          repositoryRoot: join(directory, "repository"),
+          homeDirectory: join(directory, "home"),
+          environment: { HOME: join(directory, "home"), WORK_INTELLIGENCE_DB: path },
+          ...projections,
+        })
+      ).filter((finding) => finding.title.startsWith("投影"));
+    expect(await titles()).toEqual([]);
+    seed(db, F);
+    run(db, "INSERT INTO projection_skips VALUES ('f', 'toy_item', 'a', 'oversized', NULL)");
+    expect(await titles({ projections: [F] })).toMatchObject([{ title: "投影 f", severity: "warning" }]);
+    expect((await titles({ projections: [F] }))[0]!.detail).toContain("略過 1 筆");
+    // A stored row no build here runs is named even when this build runs no projection.
+    expect((await titles())[0]!.detail).toContain("本版沒有這個投影");
+    db.close();
+  });
+
   it("reports the running Node.js and its bundled SQLite in one finding", async () => {
     const directory = temporaryDirectory();
     const findings = await collectDoctorFindings({

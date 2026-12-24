@@ -752,6 +752,74 @@ export const DOCTOR_TEXT = {
     "zh-TW": () => "先執行 pnpm build，再依 docs/agent-setup.md 設定全域 Codex hook。",
     "en-US": () => "Run pnpm build first, then configure the global Codex hook as described in docs/agent-setup.md.",
   },
+  projectionsTitle: {
+    "zh-TW": () => "投影",
+    "en-US": () => "Projections",
+  },
+  projectionsUnreadable: {
+    "zh-TW": () => "無法讀取投影狀態。",
+    "en-US": () => "The state of the projections could not be read.",
+  },
+  projectionTitle: {
+    "zh-TW": (name: string) => `投影 ${name}`,
+    "en-US": (name: string) => `Projection ${name}`,
+  },
+  projectionRest: {
+    "zh-TW": (walks: number, skipped: number, holds: boolean) =>
+      `未完成的群組走訪 ${walks} 個；略過 ${skipped} 筆。${holds ? "回收界線由它決定。" : ""}`,
+    "en-US": (walks: number, skipped: number, holds: boolean) =>
+      `Unfinished group walks: ${walks}; skipped records: ${skipped}.${holds ? " It sets the reclaim bound." : ""}`,
+  },
+  projectionUnknown: {
+    "zh-TW": (version: number | undefined) =>
+      `本版沒有這個投影（存的版本 ${version ?? "無"}）；它的狀態列擋住佇列回收。`,
+    "en-US": (version: number | undefined) =>
+      `This version has no such projection (stored version ${version ?? "none"}); its state row holds back the queue's reclaim. `,
+  },
+  projectionUnknownFix: {
+    "zh-TW": () => "使用建立它的版本，或等移除它的資料庫升級。",
+    "en-US": () => "Use the version that built it, or wait for the database upgrade that removes it.",
+  },
+  projectionNotBuilt: {
+    "zh-TW": () => "尚未建立，之後的第一片會全量建立。",
+    "en-US": () => "Not built yet; the next slice starts building all of it. ",
+  },
+  projectionNewer: {
+    "zh-TW": (stored: number, own: number) => `由較新版本建立（版本 ${stored}，本版 ${own}）；本版不執行它。`,
+    "en-US": (stored: number, own: number) =>
+      `Built by a newer version (version ${stored}, this one ${own}); this version does not run it. `,
+  },
+  projectionNewerFix: {
+    "zh-TW": () => "改用較新的版本。",
+    "en-US": () => "Use the newer version.",
+  },
+  projectionOutdated: {
+    "zh-TW": (stored: number, own: number) => `待重建（版本 ${stored}，本版 ${own}）；`,
+    "en-US": (stored: number, own: number) => `To be rebuilt (version ${stored}, this one ${own}); `,
+  },
+  projectionCurrent: {
+    "zh-TW": () => "目前；",
+    "en-US": () => "Current; ",
+  },
+  projectionPending: {
+    "zh-TW": (revision: number | undefined) =>
+      revision === undefined ? "待處理；" : `待處理（最低待處理修訂號 ${revision}）；`,
+    "en-US": (revision: number | undefined) =>
+      revision === undefined ? "Pending; " : `Pending (lowest pending revision ${revision}); `,
+  },
+  projectionBuilding: {
+    "zh-TW": (position: string | null) => `全量建立中（位置 ${position ?? "起點"}，剩餘量未知）；`,
+    "en-US": (position: string | null) => `building all of it (position ${position ?? "start"}, remainder unknown); `,
+  },
+  projectionGap: {
+    "zh-TW": (gap: number) => `落後修訂號距離 ${gap}（不是筆數或時間；等了多久未知）。`,
+    "en-US": (gap: number) =>
+      `${gap} revisions behind (neither a number of records nor a time; how long it has waited is unknown). `,
+  },
+  projectionSkippedFix: {
+    "zh-TW": (command: string) => `修正資料後會自動重算；也可以執行 ${command}。`,
+    "en-US": (command: string) => `It is derived again once the data is corrected; you can also run ${command}.`,
+  },
   reportTitle: {
     "zh-TW": () => "Work Intelligence 唯讀診斷",
     "en-US": () => "Work Intelligence read-only diagnosis",
