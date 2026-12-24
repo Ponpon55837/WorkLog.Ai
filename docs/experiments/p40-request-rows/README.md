@@ -150,11 +150,11 @@ T              = 那次讀取顯示的待處理請求；和頁面在同一個 SE
 
 **把資料庫倒回舊版的測試工具**
 
-- `tests/helpers/schema-migration-fixture.ts` 的 `undoSchemaMigration` 只會倒回「新增」；新遷移移除一欄，要在這裡加上還原。只在暫存複本補上這一段（和 `schema-migrations.test.ts` 的一列樁），storage 的失敗由 155 項降為 46 項，剩下的都在這一節的清單裡。
+- `tests/helpers/schema-migration-fixture.ts` 的 `undoSchemaMigration` 只會倒回「新增」；新遷移移除一欄，要在這裡加上還原。只在暫存複本補上這一段（和 `schema-migrations.test.ts` 的一列樁），storage 的失敗由 153 項降為 44 項，剩下的都在這一節的清單裡。
 - 各檔自己列出「之後的遷移」的樁要加一個版本：`git-checkout-root.test.ts:82`、`schema-migration-67.test.ts:223`、`checkout-migration.test.ts:258`。
 - `stored-times.test.ts:461`、`project-data-cross-project.test.ts` 的 5 項：拿現行的表清單去讀倒回的舊資料庫，要略過還不存在的表。
 
-**只和複本的環境有關**：`tests/storage/sqlite-timing.test.ts` 的 2 項，複本的 `node_modules` 找不到 `tsx/esm`。
+`tests/storage/sqlite-timing.test.ts` 有 2 項一度失敗，原因是直接叫 vitest 沒經過 pnpm，找不到 `tsx/esm`；補上模組路徑後在複本上全過，和這次改動無關，不計入上面的數字。
 
 網頁單元測試 816 項全過。端對端（Playwright）沒有跑；讀碼看到 `tests/e2e/work-intelligence.spec.ts` 會按「要求更新」。
 
