@@ -466,6 +466,38 @@ function sliceTransaction(db: DatabaseSync, operation: () => number): SliceResul
 }
 
 /**
+ * Applies to every projection the queue rows that a permanent deletion adds, in the deletion's own transaction: call
+ * before its first change, and the returned function before it commits. Deleted facts derive no rows, so the rule takes
+ * the entity's rows, skips and aggregate shares away at once rather than at some later slice. No checkpoint moves; a
+ * slice meets the same rows again and finds nothing to change. A projection with no state row holds nothing; one stored
+ * at a lower version is reset; one stored higher cannot be corrected by this build, so the deletion fails whole.
+ */
+export function deletionProjector(db: DatabaseSync, projections: readonly ProjectionDefinition[]): () => void {
+  if (projections.length === 0) return () => undefined;
+  const { revision: since } = db
+    .prepare("SELECT data_revision AS revision FROM change_revisions WHERE singleton = 1")
+    .get() as { revision: number };
+  return () => {
+    const rows = db
+      .prepare(
+        `SELECT entity_type AS type, entity_id AS id, revision, op FROM record_changes
+         WHERE revision > ? ORDER BY revision, entity_type, entity_id`,
+      )
+      .all(since) as unknown as QueueRow[];
+    const slice = sliceOf(db);
+    for (const projection of projections) {
+      const state = stateOf(db, projection.name);
+      if (!state) continue;
+      if (state.version > projection.version) {
+        throw new Error(`Projection ${projection.name} is stored at a newer version; nothing was deleted.`);
+      }
+      if (state.version < projection.version) resetProjection(db, projection);
+      else for (const row of rows) cover(slice, projection, row);
+    }
+  };
+}
+
+/**
  * Whether the projection's rows are those of the facts, as far as the caller's snapshot shows: a state row at this
  * version, no unfinished walk, and no queue row of its types above its checkpoint. No state row or another version is
  * not current. One statement: O(log n + the queue rows above the checkpoint before the first of its types).

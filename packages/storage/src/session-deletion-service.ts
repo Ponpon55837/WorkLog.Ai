@@ -5,6 +5,8 @@ import { shrinkReviewBases } from "./knowledge-page-progress.js";
 import { nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
+import { PROJECTIONS } from "./projector/projections.js";
+import { deletionProjector, type ProjectionDefinition } from "./projector/projector.js";
 import { throughIndex } from "./database-schema.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
@@ -83,6 +85,7 @@ export class SessionDeletionService {
     private readonly backupOptions: BackupRetentionOptions,
     private readonly searchIndex: SearchRepository,
     private readonly settleRequest: Record<ItemRequestKind, SettleRequest>,
+    private readonly projections: readonly ProjectionDefinition[] = PROJECTIONS,
   ) {}
 
   public deleteSession(sessionId: string): DeleteSessionResult {
@@ -101,6 +104,7 @@ export class SessionDeletionService {
       result = runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
         const session = this.assertDeletable(sessionId);
         const backupFileName = backUp();
+        const applyToProjections = deletionProjector(this.db, this.projections);
         const counts = makeDeletionCounts(this.db, sessionId);
         // Read before the items go: these are the requests this Session's items are leaving.
         const shrunk = ITEM_REQUEST_KINDS.map((kind) => ({
@@ -145,6 +149,7 @@ export class SessionDeletionService {
              VALUES (?, ?, ?, ?, ?)`,
           )
           .run(randomUUID(), deletedAt, sessionId, session.project_id, JSON.stringify(counts));
+        applyToProjections();
 
         return {
           outcome: "session_deleted" as const,

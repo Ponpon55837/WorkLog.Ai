@@ -7,6 +7,8 @@ import {
   type PolicyDecision,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { PROJECTIONS } from "./projector/projections.js";
+import { deletionProjector, type ProjectionDefinition } from "./projector/projector.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { refusal } from "./policy-helper.js";
 
@@ -30,6 +32,7 @@ export class KnowledgePageDeletionService {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly checkProjectById: (projectId: string) => PolicyDecision,
+    private readonly projections: readonly ProjectionDefinition[] = PROJECTIONS,
   ) {}
 
   /**
@@ -55,6 +58,7 @@ export class KnowledgePageDeletionService {
       if (expected.versionCount !== undefined && expected.versionCount !== deletedCounts.knowledgePageVersions) {
         throw new KnowledgePageDeletionError("knowledge_page_changed");
       }
+      const applyToProjections = deletionProjector(this.db, this.projections);
       this.db.prepare("DELETE FROM knowledge_page_versions WHERE page_id = ?").run(page.id);
       this.db.prepare("DELETE FROM knowledge_pages WHERE id = ?").run(page.id);
       const deletedAt = nowIso();
@@ -64,6 +68,7 @@ export class KnowledgePageDeletionService {
            VALUES (?, ?, ?, ?, ?)`,
         )
         .run(randomUUID(), deletedAt, page.id, page.project_id, JSON.stringify(deletedCounts));
+      applyToProjections();
       return {
         outcome: "knowledge_page_deleted" as const,
         pageId: page.id,

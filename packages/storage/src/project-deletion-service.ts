@@ -4,6 +4,8 @@ import type { DeleteProjectResult, ProjectDeletionAuditRecord, ProjectDeletionCo
 import { nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
+import { PROJECTIONS } from "./projector/projections.js";
+import { deletionProjector, type ProjectionDefinition } from "./projector/projector.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { SearchRepository } from "./search-repository.js";
@@ -399,6 +401,7 @@ export class ProjectDeletionService {
     private readonly databasePath: string,
     private readonly backupOptions: BackupRetentionOptions,
     private readonly searchIndex: SearchRepository,
+    private readonly projections: readonly ProjectionDefinition[] = PROJECTIONS,
   ) {}
 
   public listProjectDeletionAudits(): ProjectDeletionAuditRecord[] {
@@ -443,6 +446,7 @@ export class ProjectDeletionService {
           throw new ProjectDeletionError("project_name_mismatch");
         }
         const backupFileName = backUp();
+        const applyToProjections = deletionProjector(this.db, this.projections);
 
         const sessionIds = ids(this.db, "SELECT id FROM sessions WHERE project_id = ?", projectId);
         const knowledgeIds = ids(this.db, "SELECT id FROM knowledge WHERE project_id = ?", projectId);
@@ -567,6 +571,7 @@ export class ProjectDeletionService {
              VALUES (?, ?, ?, ?)`,
           )
           .run(randomUUID(), deletedAt, projectId, JSON.stringify(counts));
+        applyToProjections();
 
         return {
           outcome: "project_deleted",
