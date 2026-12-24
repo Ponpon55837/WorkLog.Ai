@@ -1,0 +1,14 @@
+ok   before the deletion both reports are stored
+ok   permanent deletion takes the Session's report with it
+ok   source 1, deletion: the review stays without a report
+ok     no row can stand for it (its Session is gone)
+ok     so the rule drops the review
+ok   source 2, import of a Session deleted here: review without a report
+ok   source 3, a file without reports: columns alone, both computers
+ok   two computers backfill, then import each other: same ids, no second row
+ok   wrong version turns red: random ids  (8: applied: ids differ; applied and contradicted: ids differ; manual: 2 rows, not 1)
+ok   wrong version turns red: the machine is part of the id  (8: applied: ids differ; applied and contradicted: ids differ; manual: 2 rows, not 1)
+ok   backfilled here, the real report imported later (applied): 1 row(s)  the unique index makes it one
+ok   backfilled here, the real report imported later (manual): 2 row(s)  LIMIT: no natural key for a person's report, so the count doubles
+ok   the same, taking the audit row's id when there is one: 1 row  1
+PASS

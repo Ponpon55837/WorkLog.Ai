@@ -1,0 +1,25 @@
+     report at 200 {"sessions":200,"failedInTotals":1,"failedInRisks":1,"decisions":1,"evidenceOfOldest":3,"listed":200,"projectSources":200,"marked":false,"flag":false}
+     report at 201 {"sessions":201,"failedInTotals":1,"failedInRisks":0,"decisions":0,"evidenceOfOldest":0,"listed":200,"projectSources":200,"marked":true,"flag":true}
+ok   report, 200 Sessions: the oldest is in risks, decisions and evidence, and nothing is marked
+ok   report, 201 Sessions: the totals still say 1 failed
+ok   report, 201 Sessions: risks say none failed; the decision and the evidence are gone
+ok   report, 201 Sessions: it is marked as partial
+ok   report: the risk as an aggregate over the period is right on both sides
+ok   wrong version turns red: the risk counted over the newest 200  (1: 201 Sessions: 0 failed)
+     overlap at 1,000 {"submitFindsTwin":true,"submitMarked":false,"listShowsTwin":true,"listMarked":false}
+     overlap at 1,001 {"submitFindsTwin":false,"submitMarked":true,"listShowsTwin":false,"listMarked":false}
+ok   overlap, 1,000 items: the exact duplicate is found, not marked
+ok   overlap, 1,001 items: the exact duplicate is not found
+ok   overlap, 1,001 items: the submitting Agent is told the scan was partial
+ok   overlap, 1,001 items: the person's list says nothing (complete, no note)
+ok   overlap: the whole read finds it on both sides
+ok   wrong version turns red: the newest 1,000 only  (1: 1001 items: not found)
+ok   overlap: the product's mark is exact at the boundary
+ok   wrong version turns red: partial when the count reaches the limit (>= for >)  (1: 1000 items)
+     whole overlap read of 1000 items: 82 ms (median of 3)
+     whole overlap read of 5000 items: 330 ms (median of 3)
+     whole overlap read of 20000 items: 1258 ms (median of 3)
+ok   every literal LIMIT is classified
+     41 lines: one row 39, cuts 1, not a query 1
+ok   wrong version turns red: the 200 pages called one row  (1: knowledge-page-service.ts: LIMIT 200)
+PASS

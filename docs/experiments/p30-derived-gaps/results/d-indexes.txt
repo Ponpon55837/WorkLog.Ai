@@ -1,0 +1,37 @@
+ok   length index: a covering read  SEARCH sessions USING COVERING INDEX idx_sessions_project_voided_length (project_id=? AND voided_at=?)
+ok   wide completion index: a covering read  SEARCH sessions USING COVERING INDEX idx_sessions_project_voided_completed (project_id=? AND voided_at=? AND completed_at>? AND completed_at<?)
+ok   wrong version turns red: a query with the status written another way still covers  (1: SEARCH sessions USING INDEX idx_sessions_project_voided_completed (project_id=? AND voided_at=? AND completed_at>? AND completed_at<?))
+ok   wrong version turns red: the index of today covers  (1: SEARCH sessions USING INDEX idx_sessions_project_voided_completed (project_id=? AND voided_at=? AND completed_at>? AND completed_at<?))
+ok   the longest is 9 h  32400000 ms
+ok   voided: the longest is at once the next, 2 h and 123 ms  7200123 ms
+ok   restored: 9 h again
+ok   wrong version turns red: the longest over every Session, voided ones too  (1: 32400000 ms, not 7200123)
+ok   11 pairs of times and 4 statuses: no error, the expected value
+ok   wrong version turns red: no shape test before the difference  (5: start is text: 0, not 9007199254740991; start is 'now': 0, not 9007199254740991; start has month 13: 0, not 9007199254740991)
+ok   wrong version turns red: the status without json_valid  (2: status {broken: malformed JSON; status null: null, not not_supplied)
+ok   100,000 differences equal JavaScript's milliseconds  0 differ
+     L: 100050 Sessions, 20001 in the project written to
+     base             whole call with the pages, one sample: 106982297 steps, 12800 ms, transaction 11210 steps, 84 rows
+     wide completion  whole call with the pages, one sample: 106960204 steps, 13106 ms, transaction 11235 steps, 84 rows
+     length           whole call with the pages, one sample: 106976237 steps, 13086 ms, transaction 11241 steps, 84 rows
+     both             whole call with the pages, one sample: 107059604 steps, 14641 ms, transaction 11266 steps, 84 rows
+     medians of 16 finalizes per variant, page 4096 bytes
+     base             transaction steps 11135 (+0), call steps 1844065 (+0), rows 84 (+0), log frames 140 (+0), transaction 18.15 (+0.00) ms, call 729.91 (+0.00) ms, size 7.6 MB, build 228 ms
+     wide completion  transaction steps 11160 (+25), call steps 1820552 (-23513), rows 84 (+0), log frames 136 (-4), transaction 15.94 (-2.22) ms, call 653.30 (-76.60) ms, size 10.9 MB, build 382 ms
+     length           transaction steps 11166 (+31), call steps 1821764 (-22301), rows 84 (+0), log frames 144 (+4), transaction 16.54 (-1.62) ms, call 692.38 (-37.52) ms, size 12.8 MB, build 570 ms
+     both             transaction steps 11191 (+56), call steps 1850442 (+6377), rows 84 (+0), log frames 142 (+2), transaction 16.25 (-1.90) ms, call 673.22 (-56.68) ms, size 16.0 MB, build 612 ms
+ok   the transaction's steps are the same in every sample of a variant
+     base             transaction ms, middle half 16.32–21.84
+     wide completion  transaction ms, middle half 15.22–16.77
+     length           transaction ms, middle half 15.45–20.26
+     both             transaction ms, middle half 15.36–17.82
+ok   no variant writes another table row
+     period columns, wide index: 19853 rows, 138989 steps, 16.55 ms
+     longest, length index: 1 rows, 17 steps, 0.05 ms
+     period columns, today's index: 19853 rows, 238255 steps, 58.28 ms
+     longest, today's index: 1 rows, 593088 steps, 49.40 ms
+ok   both ways give the same rows and the same longest
+     B: today's report of one year of that project: 997 ms
+     B: risk counts by status over all its years, today's index: 1 rows, 397106 steps, 49.15 ms
+     B: the same, wide index: 1 rows, 297840 steps, 45.70 ms
+PASS
