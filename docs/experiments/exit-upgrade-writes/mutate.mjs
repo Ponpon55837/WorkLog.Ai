@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 import process from "node:process";
 import { URL } from "node:url";
 
-const VERDICT = 'return this.sameSummaryText(input, text, stored.summary) ? "replay" : "differs";';
+const VERDICT = 'return "rewrite";\n        return "differs";';
 const PRINT_COLUMN = 'db.exec("ALTER TABLE sessions ADD COLUMN request_fingerprint TEXT;");';
 const RECORDED = "record.run(migration.version, migration.name, nowIso());";
 const OUTER =
@@ -24,7 +24,13 @@ const REPLACED =
 
 /** name -> [file of packages/storage/dist, the text, what takes its place] */
 const PATCHES = {
-  "empty-print-conflicts": [["store.js", VERDICT, 'return "differs";']],
+  "finished-without-print-replays": [
+    [
+      "store.js",
+      VERDICT,
+      'return "rewrite";\n        return (stored.fingerprint ?? null) === null ? "replay" : "differs";',
+    ],
+  ],
   "empty-print-replays": [
     [
       "store.js",

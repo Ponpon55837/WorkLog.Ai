@@ -7,10 +7,14 @@ const CONFLICT = /conflict|rejected|refused|not_found|skipped|unavailable|error/
 export function saysRefused({ ok, value }) {
   if (!ok) return true;
   if (CONFLICT.test(value?.outcome ?? "")) return true;
-  if (value?.outcome === "imported") return value.imported.length === 0 && value.failures.length > 0;
+  if (value?.outcome === "imported") return (value.imported.length ?? value.imported) === 0 && Object.keys(value.failures ?? {}).length > 0;
   if (value?.outcome === "outstanding_items_resolved")
+    // REST lists the ids; the MCP receipt counts them.
     return (
-      !value.duplicate && value.resolvedOutstandingItemIds.length + value.supersededOutstandingItemIds.length === 0
+      !value.duplicate &&
+      (value.resolved ?? value.resolvedOutstandingItemIds.length) +
+        (value.superseded ?? value.supersededOutstandingItemIds.length) ===
+        0
     );
   return false;
 }
@@ -48,13 +52,11 @@ export function kindBreaches({ expected, answer, changes, committed }) {
 
 /**
  * The verdict of a finalize under the key of a stored record, from the record alone (docs/mcp-tools.md):
- *   print equal → replay;  in progress → rewrite;  print stored → differs;  no print → replay iff the summary is equal
+ *   print equal → replay;  in progress → rewrite;  otherwise → differs (no print proves no replay)
  */
-export function verdictOf({ print, inProgress, samePrint, sameSummary }) {
+export function verdictOf({ print, inProgress, samePrint }) {
   if (print && samePrint) return "replay";
-  if (inProgress) return "rewrite";
-  if (print) return "differs";
-  return sameSummary ? "replay" : "differs";
+  return inProgress ? "rewrite" : "differs";
 }
 export const KIND_OF_VERDICT = { replay: "replay", rewrite: "write", differs: "refuse" };
 

@@ -250,7 +250,7 @@ export const policyCases = [
       assert.equal(context.mode, "review");
       assert.equal(context.truncated, true, "the fixture page must be truncated for this case");
       const pending = order.slice(order.indexOf("s.waitlist-notify") + 1).map((key) => ids[key]);
-      const shown = context.sessions.filter((session) => session.reason === "new").map((session) => session.id);
+      const shown = context.sessions.filter((session) => session.reasons.includes("new")).map((session) => session.id);
       const omitted = pending.filter((id) => !shown.includes(id));
       assert(shown.length > 0 && omitted.length > 0, "some Sessions must be shown and some omitted");
       const saved = store.saveKnowledgePage({
@@ -264,7 +264,7 @@ export const policyCases = [
       assert.equal(saved.warnings, undefined, "a save with reviewToken must not carry the unchecked-coverage warning");
       const next = store.getKnowledgePageContext({ projectRoot: root, slug: "architecture" });
       assert.equal(next.mode, "review");
-      const nextIds = next.sessions.filter((session) => session.reason === "new").map((session) => session.id);
+      const nextIds = next.sessions.filter((session) => session.reasons.includes("new")).map((session) => session.id);
       assert.equal(nextIds[0], omitted[0], "the first omitted Session must be the first new one");
       assert(nextIds.every((id) => omitted.includes(id)), "no already-shown Session may come back");
       assert(shown.every((id) => !nextIds.includes(id)));
@@ -285,7 +285,7 @@ export const policyCases = [
       store.getKnowledgePageContext({ projectRoot: root, slug: "architecture" });
       assert.equal(flagged(), "contradicted", "reads must not clear the flag");
       // Page maintenance.
-      const checked = store.markKnowledgePageChecked({ projectRoot: root, slug: "architecture", throughSessionId: ids["s.pay-poll"] });
+      const checked = store.markKnowledgePageChecked({ projectRoot: root, slug: "architecture", throughSessionId: ids["s.pay-poll"], reviewToken: store.getKnowledgePageContext({ projectRoot: root, slug: "architecture" }).reviewToken });
       assert.equal(checked.outcome, "knowledge_page_checked");
       store.requestKnowledgePageUpdate({ projectRoot: root, slug: "pitfalls" });
       assert.equal(flagged(), "contradicted", "page maintenance must not clear the flag");
@@ -342,7 +342,7 @@ export const policyCases = [
     title: "markKnowledgePageChecked 只接受本專案未作廢的 Session，游標不得倒退，也不得隱藏更晚的 Session",
     run(ctx) {
       const { store, root, ids, clock } = ctx;
-      const mark = (sessionId) => store.markKnowledgePageChecked({ projectRoot: root, slug: "in-progress", throughSessionId: sessionId });
+      const mark = (sessionId) => store.markKnowledgePageChecked({ projectRoot: root, slug: "in-progress", throughSessionId: sessionId, reviewToken: store.getKnowledgePageContext({ projectRoot: root, slug: "in-progress" }).reviewToken });
       assert.equal(mark(fakeId).outcome, "invalid_cursor");
       assert.equal(mark(ids["s.wrong-fare"]).outcome, "invalid_cursor", "a voided Session is not a valid cursor");
       const other = seedOtherProject(ctx, "Elsewhere");

@@ -235,7 +235,7 @@ function mcpOperations(world, roles) {
     ],
     [
       "void: finalize of the voided record",
-      "replay",
+      KIND_OF_VERDICT[verdictOf({ print: false, inProgress: false, samePrint: false })],
       mcp("work_finalize_session", { projectRoot, ...seededRequest("alpha", 1, world.version) }),
     ],
     ["void: the Session is restored", "write", mcp("work_void_session", { sessionId: second, voided: false })],
@@ -281,7 +281,7 @@ function mcpOperations(world, roles) {
     ],
     [
       "knowledge: an old key, another body (the stored text stays)",
-      "replay",
+      "refuse",
       mcp("work_record_knowledge", { projectRoot, ...oldRule(first), body: "The lease may last an hour." }),
     ],
     [
@@ -490,7 +490,7 @@ function restOperations(world, roles) {
     ],
     [
       "knowledge: an old key, another body (the stored text stays)",
-      "replay",
+      "refuse",
       rest("POST", "/api/knowledge", { projectRoot, ...oldRule(first), body: "The lease may last an hour." }),
     ],
     [

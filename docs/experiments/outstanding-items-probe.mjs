@@ -1050,7 +1050,9 @@ async function buildFixture(dir) {
     [FIXTURE_TEXTS.j2, FIXTURE_TEXTS.j2b, 1],
   ]) {
     const oldId = itemIdOf(oldText);
-    writer.prepare("UPDATE outstanding_items SET status = 'not_needed', updated_at = ? WHERE id = ?").run(burstAt, oldId);
+    writer
+      .prepare("UPDATE outstanding_items SET status = 'not_needed', updated_at = ?, retired_at = ?, position = position + 100 WHERE id = ?")
+      .run(burstAt, burstAt, oldId);
     insertEvent.run(nextId("ev"), oldId, project.id, "pending", "not_needed", "agent", ids.J, burstAt);
     const newId = nextId("item");
     insertItem.run(newId, ids.J, project.id, position, newText, "pending", burstAt, burstAt);
@@ -1092,6 +1094,7 @@ async function perfCheck(dir) {
     `INSERT INTO outstanding_items (id, source_session_id, project_id, position, text, status, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
+  const retireItem = writer.prepare("UPDATE outstanding_items SET retired_at = ?, position = position + 100 WHERE id = ?");
   const insertEvent = writer.prepare(
     `INSERT INTO outstanding_item_events (id, item_id, project_id, from_status, to_status, source, actor_session_id, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1123,6 +1126,7 @@ async function perfCheck(dir) {
         insertEvent.run(`perf-ev-${total}-x`, id, project.id, "pending", status, web ? "web" : "agent", actor, later);
         if (status === "not_needed" && random() < 0.5) {
           const replacement = `perf-item-r-${total}`;
+          retireItem.run(later, id);
           insertItem.run(replacement, session.id, project.id, position, `${text} again`, "pending", later, later);
           insertEvent.run(`perf-ev-${total}-r`, replacement, project.id, null, "pending", "agent", session.id, later);
         }

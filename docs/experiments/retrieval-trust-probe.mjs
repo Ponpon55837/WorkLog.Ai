@@ -2475,6 +2475,7 @@ function seedSynthetic(databasePath, base) {
   const afterManual = store.searchKnowledge({ projectId: projectA.id, status: "active", pageSize: 200 }).items.find((item) => item.id === rollback);
   session(rootA, "Apply the ferry fact backdated", ["src/ferry/note.ts"], {
     appliedKnowledgeIds: [rollback],
+    startedAt: new Date(Date.now() - 120_000).toISOString(),
     completedAt: new Date(Date.now() - 60_000).toISOString(),
   });
   const afterBackdated = store.searchKnowledge({ projectId: projectA.id, status: "active", pageSize: 200 }).items.find((item) => item.id === rollback);

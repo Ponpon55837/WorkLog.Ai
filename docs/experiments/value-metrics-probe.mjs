@@ -637,14 +637,14 @@ async function seedSynthetic(path) {
   ).run(at(6, 3), at(5, 3));
   // Outstanding: o1 closed by the Agent without a Session, reopened, then closed with an actor Session; o2 closed
   // through an accepted cleanup proposal with evidence, then reopened in the Web and closed there by hand.
-  for (const [id, day] of [
-    ["o1", 5],
-    ["o2", 5],
+  for (const [id, day, position] of [
+    ["o1", 5, 0],
+    ["o2", 5, 1],
   ]) {
     db.prepare(
       `INSERT INTO outstanding_items (id, source_session_id, project_id, position, text, status, created_at, updated_at)
-       VALUES (?, 's2', 'p', 0, 'fictional', 'pending', ?, ?)`,
-    ).run(id, at(day, 3), at(day, 3));
+       VALUES (?, 's2', 'p', ?, 'fictional', 'pending', ?, ?)`,
+    ).run(id, position, at(day, 3), at(day, 3));
   }
   const event = (id, item, from, to, source, actor, proposal, day) =>
     db

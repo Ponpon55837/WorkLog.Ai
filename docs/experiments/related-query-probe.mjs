@@ -28,7 +28,7 @@ for (const size of [5000,50000]) {
     for(const p of projects){const projectRoot=join(root,p.name);mkdirSync(projectRoot);db.prepare("UPDATE projects SET root_path=? WHERE id=?").run(projectRoot,p.id);}
     store=new WorkIntelligenceStore(path);
     if(size===50000){
-      const columns=db.prepare("PRAGMA table_info(sessions)").all().map(row=>row.name);
+      const columns=db.prepare("PRAGMA table_info(sessions)").all().map(row=>row.name).filter(name=>!['walk_seq','change_seq'].includes(name));
       db.exec("BEGIN");
       for(let i=1;i<10;i++){
         db.exec(`INSERT INTO sessions (${columns.join(',')}) SELECT ${columns.map(column=>column==='id'||column==='idempotency_key'?`'bench-scale-${i}-' || ${column}`:column).join(',')} FROM sessions WHERE idempotency_key GLOB 'bench-[0-9]*'`);
