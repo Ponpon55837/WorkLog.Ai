@@ -397,7 +397,8 @@ describe("synthetic MCP response-size baseline", () => {
       omitted?: Array<{ section: string; readWith: string }>;
     };
     const outstandingPage = outstandingItemsPage.value as {
-      items: Array<{ sourceSessionId: string; text: string; status: string }>;
+      status: string;
+      items: Array<{ sourceSessionId: string; text: string }>;
       total: number;
     };
     const sourceSessionIds = new Set(store.listSessions().map((session) => session.id));
@@ -445,7 +446,8 @@ describe("synthetic MCP response-size baseline", () => {
     expect(defaultContext.pendingOutstandingItems.every((item) => !item.textTruncated)).toBe(true);
     expect(outstandingPage.total).toBe(4);
     expect(outstandingPage.items).toHaveLength(4);
-    expect(outstandingPage.items.every((item) => item.status === "pending" && item.text === longOpenItem)).toBe(true);
+    expect(outstandingPage.status).toBe("pending");
+    expect(outstandingPage.items.every((item) => item.text === longOpenItem)).toBe(true);
     expect(outstandingItemsPage.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingItemsPage);
     expect(recallDefault.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.recallDefault);
     expect(recallFive.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.recallFive);
@@ -572,7 +574,8 @@ describe("synthetic MCP response-size baseline", () => {
       limit: 5,
     });
     const fullList = fullListPage.value as {
-      items: Array<{ id: string; sourceSessionId: string; text: string; status: string }>;
+      status: string;
+      items: Array<{ id: string; sourceSessionId: string; text: string }>;
       total: number;
     };
     const defaultListPage = await serializedMcpPayload(client, "work_list_outstanding_items", { projectRoot });
@@ -586,7 +589,8 @@ describe("synthetic MCP response-size baseline", () => {
       status: "completed",
     });
     const completedList = completedListPage.value as {
-      items: Array<{ id: string; text: string; status: string }>;
+      status: string;
+      items: Array<{ id: string; text: string }>;
       total: number;
     };
 
@@ -612,7 +616,8 @@ describe("synthetic MCP response-size baseline", () => {
     expect(fullText.length).toBeGreaterThanOrEqual(3_900);
     expect(fullList.total).toBe(8);
     expect(fullList.items).toHaveLength(5);
-    expect(fullList.items.every((item) => item.status === "pending" && item.text === fullText)).toBe(true);
+    expect(fullList.status).toBe("pending");
+    expect(fullList.items.every((item) => item.text === fullText)).toBe(true);
     expect(fullList.items.every((item) => item.sourceSessionId.length > 0)).toBe(true);
     console.info(`Max MCP outstanding-item page size: ${fullListPage.length} UTF-16 code units`);
     expect(fullListPage.length).toBeGreaterThan(20_000);
@@ -623,8 +628,9 @@ describe("synthetic MCP response-size baseline", () => {
     expect(defaultList.completeness).toMatchObject({ state: "partial", reason: "response_budget" });
     expect(defaultListPage.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingItemsPage);
     expect(completedList).toMatchObject({
+      status: "completed",
       total: 1,
-      items: [expect.objectContaining({ id: completedItemId, text: fullText, status: "completed" })],
+      items: [expect.objectContaining({ id: completedItemId, text: fullText })],
     });
   });
 
@@ -1733,14 +1739,15 @@ describe("synthetic MCP response-size baseline", () => {
       });
       const payload = page.value as {
         project: { id: string; name: string };
-        items: Array<Record<string, unknown> & { id: string; sourceSessionTitle: string; text: string }>;
+        sessions: Record<string, { title: string }>;
+        items: Array<Record<string, unknown> & { id: string; sourceSessionId: string; text: string }>;
         completeness?: { state: string; nextCursor?: string };
       };
       expect(JSON.stringify(payload).length).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
       expect(payload).toMatchObject({ project: { id: project.id }, textTruncated: true });
       expect(payload.items).toHaveLength(1);
       expect(payload.items[0]).toMatchObject({ text: fullText, textTruncated: true });
-      for (const shown of [payload.project.name, payload.items[0]!.sourceSessionTitle]) {
+      for (const shown of [payload.project.name, payload.sessions[payload.items[0]!.sourceSessionId]!.title]) {
         expect(shown.length).toBeGreaterThan(1_000);
         expect(shown.endsWith("…") && oversizedMetadata.startsWith(shown.slice(0, -1))).toBe(true);
       }

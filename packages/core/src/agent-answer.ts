@@ -313,33 +313,45 @@ export function countedSources<Request extends { sourceSessionIds: string[] }>(
   return { ...rest, sourceSessionCount: sourceSessionIds.length };
 }
 
-/** An outstanding item as an Agent reads it: with a read's project once at the top, its items drop the project fields. */
-export type AgentOutstandingItem = (OutstandingItem | Omit<OutstandingItem, "projectId" | "projectName">) & {
+/**
+ * An item of the Agent's list: its Session's title and time and its project are said once a page or an answer, and its
+ * status once an answer.
+ */
+export type AgentOutstandingItem = Omit<
+  OutstandingItem,
+  "status" | "sourceSessionTitle" | "sourceSessionCompletedAt" | "projectId" | "projectName"
+> & {
   textTruncated?: true;
 };
 
 /**
- * The lightest item: every free string empty, times at their one stored width, the shortest status, position 0 and no
- * optional field, with the project read once at the top. @internal test-only: exported for the test that holds the
- * MCP's item form to it.
+ * The lightest item of the Agent's list: every free string empty, times at their one stored width, position 0 and no
+ * optional field. Its Session's title and time and its project are said once a page, its status once an answer.
+ * @internal test-only: exported for the test that holds the MCP's item form to it.
  */
-export const LIGHTEST_OUTSTANDING_ITEM: Omit<OutstandingItem, "projectId" | "projectName"> = {
+export const LIGHTEST_OUTSTANDING_ITEM: AgentOutstandingItem = {
   id: "",
   sourceSessionId: "",
-  sourceSessionTitle: "",
-  sourceSessionCompletedAt: INSTANT_LAYOUT,
   position: 0,
   text: "",
-  status: "pending",
   createdAt: INSTANT_LAYOUT,
   updatedAt: INSTANT_LAYOUT,
 };
 
 /**
+ * The lightest page dictionary, of the one Session a page with items names at least, its project read once at the top.
+ * @internal test-only: exported for the same test.
+ */
+export const LIGHTEST_OUTSTANDING_SESSIONS = { "": { title: "", completedAt: INSTANT_LAYOUT } };
+
+/**
  * L = floor((B - F) / w_min): more items than this cannot fit one answer, so it is the only bound `limit` needs. F is
- * the smallest frame (no project, no total), w_min the lightest item.
+ * the smallest frame (no project, no total; the shortest status and the lightest dictionary), w_min the lightest item.
  */
 export const OUTSTANDING_ITEMS_PAGE_LIMIT = Math.floor(
-  (AGENT_ANSWER_CHARACTERS - listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds)) /
+  (AGENT_ANSWER_CHARACTERS -
+    listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds) -
+    addedLength({ status: "pending" }) -
+    addedLength({ sessions: LIGHTEST_OUTSTANDING_SESSIONS })) /
     itemWeight(LIGHTEST_OUTSTANDING_ITEM),
 );

@@ -3,6 +3,8 @@ import {
   AGENT_ANSWER_CHARACTERS,
   KEYSET_CURSOR_SHAPES,
   LIGHTEST_OUTSTANDING_ITEM,
+  LIGHTEST_OUTSTANDING_SESSIONS,
+  addedLength,
   OUTSTANDING_ITEMS_PAGE_LIMIT,
   answerId,
   answerLabel,
@@ -45,7 +47,11 @@ describe("an Agent answer's size (F + w1 + ... + wk)", () => {
   });
 
   it("bounds limit by the lightest item: L items fit one answer, L + 1 do not", () => {
-    const frame = listFrameLength("outstanding_items", shape);
+    // The smallest frame of the list: the status said once and the dictionary of the one Session a page names at least.
+    const frame =
+      listFrameLength("outstanding_items", shape) +
+      addedLength({ status: "pending" }) +
+      addedLength({ sessions: LIGHTEST_OUTSTANDING_SESSIONS });
     const lightest = itemWeight(LIGHTEST_OUTSTANDING_ITEM);
     expect(frame + OUTSTANDING_ITEMS_PAGE_LIMIT * lightest).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
     expect(frame + (OUTSTANDING_ITEMS_PAGE_LIMIT + 1) * lightest).toBeGreaterThan(AGENT_ANSWER_CHARACTERS);

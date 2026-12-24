@@ -1254,6 +1254,25 @@ describe("Work Intelligence REST API", () => {
       pageInfo: { total: 2 },
     });
 
+    // #635: REST reads one source Session's items, and an id that names none is not an empty list.
+    const sourced = await requestJson<{ items: unknown[]; pageInfo: { total: number } }>(
+      baseUrl,
+      `/api/outstanding-items?sourceSessionId=${finalized.session.id}`,
+    );
+    expect(sourced.body).toMatchObject({
+      items: [{ text: "First API item." }, { text: "Second API item." }],
+      pageInfo: { total: 2 },
+    });
+    const sourcedIds = await requestJson<{ itemIds: string[] }>(
+      baseUrl,
+      `/api/outstanding-items/ids?sourceSessionId=${finalized.session.id}`,
+    );
+    expect(sourcedIds.body.itemIds).toHaveLength(2);
+    for (const path of ["/api/outstanding-items", "/api/outstanding-items/ids"]) {
+      const missing = await requestJson(baseUrl, `${path}?sourceSessionId=missing`);
+      expect(missing.body).toMatchObject({ outcome: "not_found", argument: "sourceSessionId" });
+    }
+
     const completed = await requestJson<{
       outcome: string;
       duplicate: boolean;

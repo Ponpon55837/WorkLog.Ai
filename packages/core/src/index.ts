@@ -371,6 +371,7 @@ export interface ListOutstandingItemsInput {
   projectRoot?: string;
   projectId?: string;
   status?: OutstandingItemStatus;
+  sourceSessionId?: string;
   closedBy?: readonly OutstandingItemClosedBy[];
   page?: number;
   pageSize?: number;
@@ -402,6 +403,8 @@ export type OutstandingItemListQueryResult =
       projectStatus: PolicyStatus;
       reason?: string;
     })
+  /** `sourceSessionId` names no Session, or a Session of another project than the one the read names. */
+  | { outcome: "not_found"; argument: "sourceSessionId"; sourceSessionId: string; hint?: string }
   | CalendarRangeIssue;
 
 /** The list's filters without paging; `cursor` continues a walk and `limit` caps one page (default and maximum 5,000). */
