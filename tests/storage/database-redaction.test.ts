@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
+import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tables.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const tempDirs: string[] = [];
@@ -352,12 +353,11 @@ describe("database redaction", () => {
             )
             .all() as Array<{ name: string }>
         ).map((row) => row.name);
+        // A redaction forgets what is derived for projections (#659); this is about the rows it must not remove.
+        const kept = tables.filter((table) => !(DERIVED_TABLES as readonly string[]).includes(table));
         return {
           rows: Object.fromEntries(
-            tables.map((table) => [
-              table,
-              (db.prepare(`SELECT count(*) AS n FROM "${table}"`).get() as { n: number }).n,
-            ]),
+            kept.map((table) => [table, (db.prepare(`SELECT count(*) AS n FROM "${table}"`).get() as { n: number }).n]),
           ),
           broken: db.prepare("PRAGMA foreign_key_check").all().length,
         };
