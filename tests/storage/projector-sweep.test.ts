@@ -231,6 +231,23 @@ describe("sweep over a database", () => {
     expect(all(mine, "PRAGMA busy_timeout")).toEqual([{ timeout: 4321 }]);
   });
 
+  it("opened while another holds the write lock: it does not wait for the lock and tries again", async () => {
+    const { db, path } = file();
+    backlog(db, 3);
+    const holder = open(path);
+    holder.exec("BEGIN IMMEDIATE");
+    const mine = open(path);
+    // A tick that waited would hold the event loop, so the release below would come this much later.
+    mine.exec("PRAGMA busy_timeout = 10000");
+    const started = performance.now();
+    sweep(mine);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(isProjectionCurrent(db, F)).toBe(false);
+    holder.exec("ROLLBACK");
+    await vi.waitFor(() => expect(done(db)).toBe(true), { timeout: 5_000, interval: 50 });
+  });
+
   it("a commit of another connection that leaves is applied within T of an idle sweep", () => {
     const { db, path } = file();
     clock();
