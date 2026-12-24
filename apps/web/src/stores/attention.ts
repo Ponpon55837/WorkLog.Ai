@@ -11,6 +11,7 @@ import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import type { ListPageSize } from "../utils/labels";
+import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -87,7 +88,22 @@ export const useAttentionStore = defineStore("attention", () => {
       if (result.outcome === "skipped") throw new Error(t("attention.scopeSkipped"));
       return result;
     },
-    onSuccess: async () => {
+    onSuccess: async ({ preference }, input) => {
+      placeAnswer<AttentionResult>(cache, { key: queryKeys.attention.list }, (shown) =>
+        shown.outcome === "attention"
+          ? {
+              ...shown,
+              items: shown.items.map((item) =>
+                item.projectId === input.projectId &&
+                item.kind === input.kind &&
+                item.sourceId === input.sourceId &&
+                item.sourceRevision === input.sourceRevision
+                  ? { ...item, preference: newest(item.preference, preference, ({ revision }) => revision) }
+                  : item,
+              ),
+            }
+          : shown,
+      );
       await Promise.allSettled([cache.invalidateQueries({ key: queryKeys.attention.list })]);
     },
   });

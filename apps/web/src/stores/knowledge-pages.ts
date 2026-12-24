@@ -17,6 +17,7 @@ import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -135,7 +136,22 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   });
   const updateMutation = useMutation({
     mutation: (input: UpdateKnowledgePageInput) => useApi().client.updateKnowledgePage(input),
-    onSuccess: invalidatePages,
+    onSuccess: async (result) => {
+      if (result.outcome === "knowledge_page_updated") {
+        const saved = result.page;
+        placeAnswer<KnowledgePageListResult>(queryCache, { key: queryKeys.knowledge.pages }, (shown) =>
+          shown.outcome === "knowledge_pages"
+            ? {
+                ...shown,
+                items: shown.items.map((page) =>
+                  page.id === saved.id ? newest(page, saved, ({ version }) => version) : page,
+                ),
+              }
+            : shown,
+        );
+      }
+      await invalidatePages();
+    },
   });
   const deleteMutation = useMutation({
     mutation: (input: { pageId: string; expectedVersionCount: number }) =>
