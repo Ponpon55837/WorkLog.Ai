@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, posix, win32 } from "node:path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import {
   commandForLauncherHook,
   commandWords,
@@ -22,6 +23,7 @@ import { JSON_OBJECT, displayPath, readRegularFile } from "./files.js";
 import { equalValue, stableJson } from "./json-config.js";
 import { entryIndex, manifestPath, parseManifest, setEntry } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
+import { SETUP_TEXT, type DatabaseNote } from "./setup-text.js";
 import {
   applyTomlEdits,
   codexOwnedValuesOf,
@@ -69,6 +71,7 @@ export interface AdoptContext {
   homeDirectory: string;
   shimPath: string;
   platform: NodeJS.Platform;
+  language: DisplayLanguage;
   roots: ReadonlySet<string>;
   labelOf: (id: AgentSetupComponentId) => string;
   appDatabase?: string;
@@ -82,6 +85,7 @@ export interface AdoptContext {
 interface ScanContext {
   components: readonly ManagedEntry[];
   platform: NodeJS.Platform;
+  language: DisplayLanguage;
 }
 
 function checkoutDefaultDatabase(root: string, platform: NodeJS.Platform): string {
@@ -207,19 +211,21 @@ function rootOfScript(
   scriptPath: string,
   relativePaths: readonly string[],
   platform: NodeJS.Platform,
+  language: DisplayLanguage,
 ): { root: string } | { reason: string } {
   const normalized = scriptPath.replaceAll("\\", "/");
   const haystack = platform === "win32" ? normalized.toLowerCase() : normalized;
   for (const relativePath of relativePaths) {
     const suffix = `/${relativePath}`;
-    if (haystack === relativePath) return { reason: "script 路徑不是絕對路徑，無法判斷 checkout 位置" };
+    if (haystack === relativePath) return { reason: SETUP_TEXT.scriptNotAbsolute[language]() };
     if (!haystack.endsWith(suffix)) continue;
     const root = scriptPath.slice(0, scriptPath.length - suffix.length);
     return root !== "" && flavorOf(platform).isAbsolute(root)
       ? { root }
-      : { reason: "script 路徑不是絕對路徑，無法判斷 checkout 位置" };
+      : { reason: SETUP_TEXT.scriptNotAbsolute[language]() };
   }
-  return { reason: `script 路徑不是 ${relativePaths.map((path) => `<checkout>/${path}`).join(" 或 ")}` };
+  const candidates = relativePaths.map((path) => `<checkout>/${path}`);
+  return { reason: SETUP_TEXT.scriptMismatch[language]({ candidates }) };
 }
 
 // Any argument beyond the documented form is refused: a flag such as `--filter` changes what runs.
@@ -227,18 +233,19 @@ function rootOfPnpm(
   args: readonly unknown[],
   cwd: unknown,
   platform: NodeJS.Platform,
+  language: DisplayLanguage,
 ): { root: string; cwdIsRoot: boolean } | { reason: string } {
   const flavor = flavorOf(platform);
   let directory: string | undefined;
   let script = false;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
-    if (typeof argument !== "string") return { reason: "pnpm 的參數不是文字" };
+    if (typeof argument !== "string") return { reason: SETUP_TEXT.pnpmArgumentNotText[language]() };
     // pnpm hands everything after the script name to the script: a later `--dir` is not pnpm's.
     if (!script && (argument === "--dir" || argument === "-C")) {
       const value = args[index + 1];
       if (directory !== undefined || typeof value !== "string" || value === "")
-        return { reason: "pnpm 的目錄參數不完整" };
+        return { reason: SETUP_TEXT.pnpmDirectoryIncomplete[language]() };
       directory = value;
       index += 1;
     } else if (
@@ -250,11 +257,11 @@ function rootOfPnpm(
       directory = argument.slice("--dir=".length);
     } else if (argument === "start:mcp" && !script) script = true;
     else if (argument === "run" && index === args.length - 2 && args[index + 1] === "start:mcp") continue;
-    else return { reason: "pnpm 的參數不是單純的 start:mcp 啟動形式" };
+    else return { reason: SETUP_TEXT.pnpmNotPlainStart[language]() };
   }
-  if (!script) return { reason: "pnpm 沒有執行 start:mcp" };
+  if (!script) return { reason: SETUP_TEXT.pnpmNoStartScript[language]() };
   const base = typeof cwd === "string" && cwd !== "" ? cwd : undefined;
-  if (cwd !== undefined && base === undefined) return { reason: "cwd 不是文字路徑" };
+  if (cwd !== undefined && base === undefined) return { reason: SETUP_TEXT.cwdNotText[language]() };
   const resolved =
     directory === undefined
       ? base
@@ -264,7 +271,7 @@ function rootOfPnpm(
           ? flavor.resolve(base, directory)
           : undefined;
   if (resolved === undefined || !flavor.isAbsolute(resolved)) {
-    return { reason: "pnpm 的目錄不是絕對路徑，無法判斷 checkout 位置" };
+    return { reason: SETUP_TEXT.pnpmDirectoryNotAbsolute[language]() };
   }
   const stripped = resolved.replace(/[\\/]+$/, "");
   // A bare drive or filesystem root keeps its separator (`C:\`, `/`).
@@ -276,10 +283,14 @@ function rootOfPnpm(
   return { root, cwdIsRoot };
 }
 
-function analyseMcpServer(server: unknown, platform: NodeJS.Platform): McpAnalysis | undefined {
+function analyseMcpServer(
+  server: unknown,
+  platform: NodeJS.Platform,
+  language: DisplayLanguage,
+): McpAnalysis | undefined {
   if (isLauncherMcpRegistration(server)) return undefined;
   if (!JSON_OBJECT(server) || typeof server.command !== "string") {
-    return { recognised: false, reason: "不是 command 形式的 MCP 註冊" };
+    return { recognised: false, reason: SETUP_TEXT.notCommandForm[language]() };
   }
   // `cmd /c pnpm.cmd …` is how Windows starts a `.cmd` shim; the program after `/c` is what the entry runs.
   const wrapped =
@@ -289,12 +300,12 @@ function analyseMcpServer(server: unknown, platform: NodeJS.Platform): McpAnalys
   const args: unknown[] | undefined = wrapped.args;
   const scripts = [MCP_LAUNCHER_RELATIVE_PATH, MCP_SERVER_RELATIVE_PATH];
   const pnpm = isPnpmExecutable(wrapped.command);
-  const pnpmRoot = pnpm ? rootOfPnpm(args ?? [], server.cwd, platform) : undefined;
+  const pnpmRoot = pnpm ? rootOfPnpm(args ?? [], server.cwd, platform, language) : undefined;
   let root: string | undefined = pnpmRoot && "root" in pnpmRoot ? pnpmRoot.root : undefined;
   if (!pnpm) {
     for (const argument of args ?? []) {
       if (typeof argument !== "string") continue;
-      const located = rootOfScript(argument, scripts, platform);
+      const located = rootOfScript(argument, scripts, platform, language);
       if ("root" in located) {
         root = located.root;
         break;
@@ -307,18 +318,19 @@ function analyseMcpServer(server: unknown, platform: NodeJS.Platform): McpAnalys
     if (!("root" in pnpmRoot)) return fail(pnpmRoot.reason);
     found = pnpmRoot;
   } else {
-    if (!isNodeExecutable(wrapped.command)) return fail("command 不是 node 或 pnpm");
-    if (!args || args.length !== 1 || typeof args[0] !== "string") return fail("args 不是單一 script 路徑");
-    const located = rootOfScript(args[0], scripts, platform);
+    if (!isNodeExecutable(wrapped.command)) return fail(SETUP_TEXT.commandNotNodeOrPnpm[language]());
+    if (!args || args.length !== 1 || typeof args[0] !== "string")
+      return fail(SETUP_TEXT.argsNotSingleScript[language]());
+    const located = rootOfScript(args[0], scripts, platform, language);
     if (!("root" in located)) return fail(located.reason);
     found = located;
   }
   const flavor = flavorOf(platform);
   const env = server.env;
-  if (env !== undefined && !JSON_OBJECT(env)) return fail("env 結構不受支援");
+  if (env !== undefined && !JSON_OBJECT(env)) return fail(SETUP_TEXT.envUnsupported[language]());
   // Adopted, these would keep the launcher off the App's database, so the next setup would refuse what adoption wrote.
   const location = databaseSelectorsIn(server).filter((name) => name !== DATABASE_ENV);
-  if (location.length) return fail(`env 設定了 ${location.join("、")}，資料庫位置不由 App 決定`);
+  if (location.length) return fail(SETUP_TEXT.envSelectsLocation[language]({ names: location }));
   const traits = {
     ...(pnpm ? { pnpm: true as const } : {}),
     ...(pnpmRoot && "cwdIsRoot" in pnpmRoot && pnpmRoot.cwdIsRoot ? { cwdIsRoot: true as const } : {}),
@@ -334,7 +346,8 @@ function analyseMcpServer(server: unknown, platform: NodeJS.Platform): McpAnalys
     };
   }
   if (typeof database !== "string" || database === "" || database === ":memory:" || database.startsWith("file:")) {
-    return { recognised: false, reason: `${DATABASE_ENV} 不是一般檔案路徑`, root: found.root };
+    const reason = SETUP_TEXT.databaseNotRegularPath[language]({ variable: DATABASE_ENV });
+    return { recognised: false, reason, root: found.root };
   }
   return flavor.isAbsolute(database)
     ? { recognised: true, root: found.root, effectiveDatabase: database, ...traits }
@@ -352,7 +365,11 @@ function isPlainNodeFlag(word: string): boolean {
   return /^--?[A-Za-z][\w-]*(=\S*)?$/.test(word) && !/^--?(?:r|require|import|loader|eval|e|p|print)(?:=|$)/.test(word);
 }
 
-function hookRunner(words: readonly string[], platform: NodeJS.Platform): { script: string } | { reason: string } {
+function hookRunner(
+  words: readonly string[],
+  platform: NodeJS.Platform,
+  language: DisplayLanguage,
+): { script: string } | { reason: string } {
   const flavor = flavorOf(platform);
   let rest = [...words];
   let directory: string | undefined;
@@ -367,15 +384,15 @@ function hookRunner(words: readonly string[], platform: NodeJS.Platform): { scri
     }
     if (rest[0] === "exec") rest = rest.slice(1);
     if (directory === undefined || !flavor.isAbsolute(directory)) {
-      return { reason: "pnpm 的目錄不是絕對路徑，無法判斷 checkout 位置" };
+      return { reason: SETUP_TEXT.pnpmDirectoryNotAbsolute[language]() };
     }
   }
   const [executable, ...tail] = rest;
   const script = tail.at(-1);
   if (executable === undefined || !isNodeExecutable(executable) || script === undefined) {
-    return { reason: "指令不是以 node 執行 hook script" };
+    return { reason: SETUP_TEXT.hookNotNodeRun[language]() };
   }
-  if (!tail.slice(0, -1).every(isPlainNodeFlag)) return { reason: "指令不是單純的 node [選項] <script> 形式" };
+  if (!tail.slice(0, -1).every(isPlainNodeFlag)) return { reason: SETUP_TEXT.hookNotPlainNode[language]() };
   return { script: directory === undefined || flavor.isAbsolute(script) ? script : flavor.resolve(directory, script) };
 }
 
@@ -383,19 +400,22 @@ function analyseHookCommand(
   command: string,
   agent: CheckoutAgent,
   platform: NodeJS.Platform,
+  language: DisplayLanguage,
 ): { recognised: boolean; reason?: string; root?: string } | undefined {
   const shim = launcherHookWords(command, platform)?.words;
   if (shim?.[0] && isLauncherShimCommand(shim[0]) && shim[1] === HOOK_ACTIONS[agent] && shim.length === 2) {
     return undefined;
   }
   const words = commandWords(command, platform);
-  const runner = words ? hookRunner(words, platform) : { reason: "指令無法解析" };
+  const runner = words ? hookRunner(words, platform, language) : { reason: SETUP_TEXT.hookUnparsable[language]() };
   const located =
-    "script" in runner ? rootOfScript(runner.script, [`apps/mcp/dist/${HOOK_SCRIPTS[agent]}`], platform) : undefined;
+    "script" in runner
+      ? rootOfScript(runner.script, [`apps/mcp/dist/${HOOK_SCRIPTS[agent]}`], platform, language)
+      : undefined;
   const root = located && "root" in located ? located.root : undefined;
   if (!("script" in runner)) return { recognised: false, reason: runner.reason };
   if (!located || !("root" in located)) {
-    return { recognised: false, reason: located?.reason ?? "指令不是 node <script> 形式" };
+    return { recognised: false, reason: located?.reason ?? SETUP_TEXT.hookNotNodeScriptForm[language]() };
   }
   return { recognised: true, root };
 }
@@ -409,7 +429,7 @@ function scanClaudeMcp(root: Record<string, unknown>, context: ScanContext, loca
   const servers = root.mcpServers;
   const entry = JSON_OBJECT(servers) ? servers[SERVER_NAME] : undefined;
   if (entry === undefined) return undefined;
-  const analysis = analyseMcpServer(entry, context.platform);
+  const analysis = analyseMcpServer(entry, context.platform, context.language);
   if (!analysis || !JSON_OBJECT(entry)) return undefined;
   return {
     analysis,
@@ -448,12 +468,12 @@ function scanHooks(
       for (const hook of candidates) {
         if (!JSON_OBJECT(hook) || typeof hook.command !== "string") continue;
         if (!hook.command.includes(FINALIZE_REMINDER_MARKER)) continue;
-        const analysis = analyseHookCommand(hook.command, agent, context.platform);
+        const analysis = analyseHookCommand(hook.command, agent, context.platform, context.language);
         if (!analysis) {
           launcherEvents.add(event);
           continue;
         }
-        const reason = componentId ? analysis.reason : `事件 ${event} 不在 setup 管理的 hook 範圍`;
+        const reason = componentId ? analysis.reason : SETUP_TEXT.eventNotManaged[context.language]({ event });
         hits.push({
           item,
           hook,
@@ -494,7 +514,7 @@ function scanHooks(
   for (const { info } of hits) {
     if (info.componentId && !info.duplicateOfLauncher && (counts.get(info.componentId) ?? 0) > 1 && info.recognised) {
       info.recognised = false;
-      info.reason = "同一個事件有多個 finalize hook，無法判斷要改寫哪一個";
+      info.reason = SETUP_TEXT.multipleFinalizeHooks[context.language]();
     }
   }
   return hits;
@@ -640,7 +660,7 @@ function scanCodexToml(text: string, context: ScanContext, location: string): To
   const parsed = parseTomlDocument(text);
   const server = parsed ? codexServer(parsed) : undefined;
   if (!parsed || server === undefined) return undefined;
-  const analysis = analyseMcpServer(server, context.platform);
+  const analysis = analyseMcpServer(server, context.platform, context.language);
   if (!analysis) return undefined;
 
   const statements = scanTomlStatements(text);
@@ -648,7 +668,7 @@ function scanCodexToml(text: string, context: ScanContext, location: string): To
   let reason = analysis.reason;
   if (analysis.recognised) {
     if (!layout) {
-      reason = "config.toml 不是單純的 [mcp_servers.work-intelligence] 表格形式";
+      reason = SETUP_TEXT.tomlNotPlainTable[context.language]();
     } else {
       const command = findBodyPair(layout, "command");
       const args = findBodyPair(layout, "args");
@@ -659,13 +679,13 @@ function scanCodexToml(text: string, context: ScanContext, location: string): To
         !/^(?:"[^"\n]*"|'[^'\n]*')$/.test(commandValue) ||
         !pairValue(text, args).startsWith("[")
       ) {
-        reason = "command 或 args 不是可安全改寫的單純寫法";
+        reason = SETUP_TEXT.tomlCommandArgsUnsafe[context.language]();
       } else if (analysis.cwdIsRoot && !findBodyPair(layout, "cwd")) {
-        reason = "cwd 不是可安全改寫的單純寫法";
+        reason = SETUP_TEXT.tomlCwdUnsafe[context.language]();
       } else if (analysis.relativeDatabase !== undefined && !findDatabaseToken(text, layout)) {
-        reason = `${DATABASE_ENV} 不是可安全改寫的單純寫法`;
+        reason = SETUP_TEXT.tomlDatabaseUnsafe[context.language]({ variable: DATABASE_ENV });
       } else if (analysis.missingDatabase && !databaseInsertion(text, layout, analysis.effectiveDatabase ?? "")) {
-        reason = `env 不是可安全補上 ${DATABASE_ENV} 的單純寫法`;
+        reason = SETUP_TEXT.tomlEnvUnsafe[context.language]({ variable: DATABASE_ENV });
       }
     }
   }
@@ -710,36 +730,31 @@ function conflictOnce(plan: AgentSetupPlan, message: string): void {
 function shouldAdopt(info: CheckoutRegistration, context: AdoptContext): boolean {
   // Setup's own checkout entries are migrated by the ordinary launcher plan.
   if (info.owned) return false;
-  const label = `${info.componentId ? context.labelOf(info.componentId) : "hook"}（${displayPath(info.location, context.homeDirectory)}）`;
+  const { language } = context;
+  const label = SETUP_TEXT.adoptLabel[language]({
+    label: info.componentId ? context.labelOf(info.componentId) : "hook",
+    location: displayPath(info.location, context.homeDirectory),
+  });
   if (!info.recognised || !info.repositoryRoot) {
-    conflictOnce(
-      context.plan,
-      `${label}：無法安全改寫既有的 checkout 註冊（${info.reason ?? "未知形式"}）；保留且拒絕修改。`,
-    );
+    const reason = info.reason ? { reason: info.reason } : {};
+    conflictOnce(context.plan, SETUP_TEXT.adoptUnsafeRewrite[language]({ label, ...reason }));
     return false;
   }
   if (!context.roots.has(comparableRoot(info.repositoryRoot, context.platform))) {
-    conflictOnce(
-      context.plan,
-      `${label}：指向的 checkout ${info.repositoryRoot} 不在改由桌面 App 管理的清單內；保留且拒絕修改。`,
-    );
+    conflictOnce(context.plan, SETUP_TEXT.adoptOutsideList[language]({ label, root: info.repositoryRoot }));
     return false;
   }
   if (info.duplicateOfLauncher) return true;
   if (context.appDatabase !== undefined && !compareWithApp(info, context.appDatabase).sameAsAppDatabase) {
     // MCP keeps its own database after adoption while hooks follow the App's: one Agent would write to two databases.
-    const database = info.effectiveDatabase ? displayPath(info.effectiveDatabase, context.homeDirectory) : "未知";
-    conflictOnce(
-      context.plan,
-      `${label}：使用的資料庫（${database}）不是 App 目前的資料庫；改由 App 管理會讓這個 Agent 寫入兩份資料庫，保留且拒絕修改。`,
-    );
+    const database = info.effectiveDatabase
+      ? { database: displayPath(info.effectiveDatabase, context.homeDirectory) }
+      : {};
+    conflictOnce(context.plan, SETUP_TEXT.adoptOtherDatabase[language]({ label, ...database }));
     return false;
   }
   if (context.refusedAgents?.has(info.agent)) {
-    conflictOnce(
-      context.plan,
-      `${label}：這個 Agent 的另一個 checkout 項目使用的不是 App 目前的資料庫；整個 Agent 都不改由 App 管理，保留且拒絕修改。`,
-    );
+    conflictOnce(context.plan, SETUP_TEXT.adoptAgentOtherDatabase[language]({ label }));
     return false;
   }
   return true;
@@ -756,17 +771,20 @@ function recordAdoption(context: AdoptContext, info: CheckoutRegistration, root:
   };
   (context.plan.adopted ??= []).push(adopted);
   const database = info.effectiveDatabase ? displayPath(info.effectiveDatabase, context.homeDirectory) : undefined;
-  const databaseNote =
+  const note: DatabaseNote | undefined =
     database === undefined
-      ? ""
-      : context.appDatabase !== undefined
-        ? `；資料庫 ${database} 與 App 相同，之後跟隨 App`
-        : info.kind === "mcp"
-          ? `；資料庫維持 ${database}`
-          : `；之後使用 App 的資料庫（原為 ${database}，除非 Agent 的環境另有設定）`;
+      ? undefined
+      : {
+          kind: context.appDatabase !== undefined ? "same-as-app" : info.kind === "mcp" ? "kept" : "app-later",
+          database,
+        };
   context.plan.actions.push(
-    `改由桌面 App 管理 ${context.labelOf(adopted.componentId)}：${displayPath(info.location, context.homeDirectory)}` +
-      `（原指向 checkout：${root}）${databaseNote}。`,
+    SETUP_TEXT.adoptedRegistration[context.language]({
+      label: context.labelOf(adopted.componentId),
+      location: displayPath(info.location, context.homeDirectory),
+      root,
+      ...(note ? { note } : {}),
+    }),
   );
 }
 
@@ -777,23 +795,26 @@ function followsApp(context: AdoptContext): boolean {
 }
 
 function announceDatabase(context: AdoptContext, analysis: McpAnalysis, label: string): void {
+  const { language } = context;
+  const variable = DATABASE_ENV;
   if (followsApp(context)) {
-    context.plan.actions.push(
-      analysis.missingDatabase
-        ? `${label} 原未設定 ${DATABASE_ENV}，使用的就是 App 的資料庫，之後跟隨 App 的資料庫。`
-        : `${label} 的 ${DATABASE_ENV} 原指向 App 的資料庫，已移除，之後跟隨 App 的資料庫。`,
-    );
+    const key = analysis.missingDatabase ? "databaseUnsetFollowsApp" : "databaseRemovedFollowsApp";
+    context.plan.actions.push(SETUP_TEXT[key][language]({ label, variable }));
     return;
   }
   if (analysis.missingDatabase) {
-    context.plan.actions.push(
-      `${label} 原未設定 ${DATABASE_ENV}（使用 checkout 內的資料庫），已寫入絕對路徑「${analysis.effectiveDatabase}」，實際使用的資料庫不變。`,
-    );
+    const path = String(analysis.effectiveDatabase);
+    context.plan.actions.push(SETUP_TEXT.databaseUnsetWritten[language]({ label, variable, path }));
     return;
   }
   if (analysis.relativeDatabase === undefined) return;
   context.plan.actions.push(
-    `${label} 的 ${DATABASE_ENV} 原為相對路徑「${analysis.relativeDatabase}」，已依 checkout 改寫為絕對路徑「${analysis.effectiveDatabase}」，實際使用的資料庫不變。`,
+    SETUP_TEXT.databaseRelativeRewritten[language]({
+      label,
+      variable,
+      from: analysis.relativeDatabase,
+      to: String(analysis.effectiveDatabase),
+    }),
   );
 }
 
@@ -814,6 +835,7 @@ export function createAdoptContext(input: {
     homeDirectory: input.options.homeDirectory,
     shimPath: input.shimPath,
     platform: input.platform,
+    language: input.options.language,
     roots: comparableRoots,
     labelOf: (id) => input.labels.get(id) ?? id,
     ...(appDatabase
@@ -850,13 +872,13 @@ function refusedAgentsOf(
 }
 
 export function findCheckoutRegistrations(
-  options: AgentInspectOptions,
+  options: AgentInspectOptions & { language: DisplayLanguage },
   compare: { appDatabase?: string } = {},
 ): CheckoutRegistration[] {
   const normalized = normalizePlanOptions(options);
   const platform = options.platform ?? process.platform;
   const components = parseManifest(readRegularFile(manifestPath(normalized.homeDirectory)).bytes).manifest.components;
-  const context: ScanContext = { components, platform };
+  const context: ScanContext = { components, platform, language: options.language };
   const found: CheckoutRegistration[] = [];
 
   const codexConfigPath = targetPath("codexMcp", normalized);
@@ -938,8 +960,11 @@ export function adoptHooks(
     if (info.duplicateOfLauncher) {
       removeHook(root, event, item, hook);
       context.plan.actions.push(
-        `移除重複的舊 ${context.labelOf(info.componentId)}：${displayPath(location, context.homeDirectory)}` +
-          `（指向 checkout：${info.repositoryRoot}；App 的 hook 已在同一個事件，保留）。`,
+        SETUP_TEXT.removedDuplicateHook[context.language]({
+          label: context.labelOf(info.componentId),
+          location: displayPath(location, context.homeDirectory),
+          root: String(info.repositoryRoot),
+        }),
       );
       changed = true;
       continue;
@@ -981,7 +1006,11 @@ export function adoptCodexToml(text: string, context: AdoptContext, location: st
       if (!removal) {
         conflictOnce(
           context.plan,
-          `${context.labelOf("codexMcp")}（${displayPath(location, context.homeDirectory)}）：${DATABASE_ENV} 不是可安全移除的單純寫法；保留且拒絕修改。`,
+          SETUP_TEXT.tomlDatabaseRemoveUnsafe[context.language]({
+            label: context.labelOf("codexMcp"),
+            location: displayPath(location, context.homeDirectory),
+            variable: DATABASE_ENV,
+          }),
         );
         return undefined;
       }
@@ -1022,7 +1051,10 @@ export function adoptCodexToml(text: string, context: AdoptContext, location: st
   if (!reparsed || stableJson(reparsed) !== stableJson(expected)) {
     conflictOnce(
       context.plan,
-      `${context.labelOf("codexMcp")}（${displayPath(location, context.homeDirectory)}）：改寫後的內容與預期不符；保留且拒絕修改。`,
+      SETUP_TEXT.tomlRewriteMismatch[context.language]({
+        label: context.labelOf("codexMcp"),
+        location: displayPath(location, context.homeDirectory),
+      }),
     );
     return undefined;
   }

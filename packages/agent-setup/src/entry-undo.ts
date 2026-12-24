@@ -1,5 +1,5 @@
 import { basename, dirname, resolve } from "node:path";
-import { planCodexMcpRemoval } from "./codex-mcp.js";
+import { codexMcpRemovalOf } from "./codex-mcp.js";
 import { MANIFEST_FILENAME } from "./constants.js";
 import { JSON_OBJECT, fingerprintOf, readCurrent, removeAtomically, sha256, writeAtomically } from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
@@ -28,6 +28,8 @@ export interface EntryUndoManifestItem {
 
 export type EntryUndoOutcome = "restored" | "unsafe";
 
+type AgentSetupLocation = Omit<AgentSetupPlanOptions, "language">;
+
 function comparable(path: string): string {
   const absolute = resolve(path);
   return process.platform === "win32" ? absolute.toLowerCase() : absolute;
@@ -36,7 +38,7 @@ function comparable(path: string): string {
 function ownedEntriesFor(
   item: EntryUndoItem,
   manifestItem: EntryUndoManifestItem,
-): { entries: ManagedEntry[]; options: AgentSetupPlanOptions } | undefined {
+): { entries: ManagedEntry[]; options: AgentSetupLocation } | undefined {
   const current = parseManifest(readCurrent(manifestItem.path));
   const before = parseManifest(manifestItem.loadBefore());
   if (current.conflict || before.conflict) return undefined;
@@ -81,7 +83,7 @@ function pruneEmpty(root: Record<string, unknown>, path: readonly string[]): voi
   }
 }
 
-function jsonSpecFor(entry: ManagedEntry, options: AgentSetupPlanOptions) {
+function jsonSpecFor(entry: ManagedEntry, options: AgentSetupLocation) {
   if (entry.id === "claudeMcp") return getClaudeMcpSpec(options);
   const platform = options.platform ?? process.platform;
   return [...getClaudeHookSpecs(options, platform), ...getCodexHookSpecs(options, platform)].find(
@@ -89,7 +91,7 @@ function jsonSpecFor(entry: ManagedEntry, options: AgentSetupPlanOptions) {
   );
 }
 
-function undoJson(item: EntryUndoItem, entries: ManagedEntry[], options: AgentSetupPlanOptions): EntryUndoOutcome {
+function undoJson(item: EntryUndoItem, entries: ManagedEntry[], options: AgentSetupLocation): EntryUndoOutcome {
   const bytes = readCurrent(item.path);
   if (bytes === null) return "unsafe";
   let root: Record<string, unknown>;
@@ -105,9 +107,12 @@ function undoJson(item: EntryUndoItem, entries: ManagedEntry[], options: AgentSe
   for (const entry of entries) {
     const spec = jsonSpecFor(entry, options);
     if (!spec) return "unsafe";
-    const conflicts: string[] = [];
-    changed = removeJsonSpec(root, [...entries], entry, spec.path, spec.similar, conflicts, spec.label) || changed;
-    if (conflicts.length > 0) return "unsafe";
+    let conflicted = false;
+    changed =
+      removeJsonSpec(root, [...entries], entry, spec.path, spec.similar, () => {
+        conflicted = true;
+      }) || changed;
+    if (conflicted) return "unsafe";
     paths.push(spec.path);
   }
   if (!changed) return "unsafe";
@@ -155,7 +160,7 @@ function undoToml(
     if (!config || tomlValueAt(config, CODEX_SERVER_PATH) !== undefined) return "unsafe";
   }
   // The same rule as uninstall; anything but a proven removal is left for a manual fix.
-  const step = planCodexMcpRemoval(bytes.toString("utf8"), entry.expected);
+  const step = codexMcpRemovalOf(bytes.toString("utf8"), entry.expected);
   if (step.kind !== "remove") return "unsafe";
   const next = step.next;
   const createdByUs = item.beforeFingerprint === "absent" && next.trim() === "";

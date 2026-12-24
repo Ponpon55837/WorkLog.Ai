@@ -6,7 +6,10 @@ import {
   type RepairLanguageSection,
 } from "@work-intelligence/desktop-core";
 import type { DesktopFacts, ShellLanguagePreference } from "@work-intelligence/schema";
-import { writeDisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
+import {
+  writeDisplayLanguage,
+  type DisplayLanguage,
+} from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import type { DesktopPaths } from "./config.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";
@@ -28,6 +31,11 @@ interface ShellLanguageOptions {
   readonly log: Logger;
 }
 
+/** The App's language under the name every text table uses. */
+export function displayLanguageOf(locale: ShellState["locale"]): DisplayLanguage {
+  return locale === "en" ? "en-US" : "zh-TW";
+}
+
 export function createShellLanguage(options: ShellLanguageOptions): ShellLanguage {
   const { state, paths, log } = options;
 
@@ -37,7 +45,7 @@ export function createShellLanguage(options: ShellLanguageOptions): ShellLanguag
 
   /** For the outputs that have no window; written at every decision, so an unchanged language is recorded too. */
   function record(): void {
-    if (!writeDisplayLanguage(state.locale === "en" ? "en-US" : "zh-TW")) {
+    if (!writeDisplayLanguage(displayLanguageOf(state.locale))) {
       log("[shell] the display language could not be recorded");
     }
   }

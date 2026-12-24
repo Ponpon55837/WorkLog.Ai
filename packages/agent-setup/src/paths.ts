@@ -52,7 +52,7 @@ export function targetPath(id: AgentSetupComponentId, options: AgentSetupLocatio
   }
 }
 
-export function normalizePlanOptions(options: AgentSetupPlanOptions): AgentSetupPlanOptions {
+export function normalizePlanOptions<T extends Omit<AgentSetupPlanOptions, "language">>(options: T): T {
   const homeDirectory = resolve(options.homeDirectory);
   return {
     ...options,

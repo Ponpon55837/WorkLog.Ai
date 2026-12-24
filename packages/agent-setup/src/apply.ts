@@ -5,9 +5,11 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, rmdirSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import {
   ABSENT_FINGERPRINT,
   FingerprintMismatchError,
+  UnsafeReadError,
   ensureDirectory,
   fingerprintOf,
   readCurrent,
@@ -26,6 +28,7 @@ import { MANIFEST_FILENAME } from "./constants.js";
 import { undoOwnedEntries } from "./entry-undo.js";
 import { parseManifest } from "./manifest.js";
 import { knownTargetPaths, targetPath, type AgentSetupLocation } from "./paths.js";
+import { SETUP_TEXT } from "./setup-text.js";
 import type { AgentSetupFileMutation, AgentSetupPlan } from "./types.js";
 
 export type AgentSetupItemStatus = "written" | "skipped" | "externally-modified" | "failed";
@@ -117,8 +120,8 @@ interface TransactionRunOptions {
 
 interface TransactionRun {
   result: AgentSetupTransactionResult;
-  failure?: string;
-  rollbackErrors: string[];
+  failure?: unknown;
+  rollbackErrors: unknown[];
 }
 
 interface CompensationEntry {
@@ -128,11 +131,12 @@ interface CompensationEntry {
 
 interface CompensationReport {
   statuses: AgentSetupCompensationStatus[];
-  errors: string[];
+  errors: unknown[];
   complete: boolean;
 }
 
-function messageOf(error: unknown): string {
+function messageOf(error: unknown, language: DisplayLanguage): string {
+  if (error instanceof UnsafeReadError) return SETUP_TEXT.unsafeRead[language]({ path: error.path });
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -154,7 +158,7 @@ function compensate(
   afterRestore?: AgentSetupUndoOptions["afterRestore"],
 ): CompensationReport {
   const statuses = entries.map((): AgentSetupCompensationStatus => "none");
-  const errors: string[] = [];
+  const errors: unknown[] = [];
   let stopped = false;
   const isManifest = (entry: CompensationEntry | undefined): boolean =>
     entry !== undefined && basename(entry.item.path) === MANIFEST_FILENAME;
@@ -176,7 +180,7 @@ function compensate(
         statuses[index] = restoreManifest(entry, entries, statuses, configsDone);
       } catch (error) {
         statuses[index] = error instanceof FingerprintMismatchError ? "manual-repair" : "failed";
-        if (!(error instanceof FingerprintMismatchError)) errors.push(messageOf(error));
+        if (!(error instanceof FingerprintMismatchError)) errors.push(error);
       }
       if (statuses[index] === "restored") afterRestore?.(entry.item, index);
       continue;
@@ -219,7 +223,7 @@ function compensate(
         stopped = true;
       } else {
         statuses[index] = "failed";
-        errors.push(messageOf(error));
+        errors.push(error);
       }
     }
     if (statuses[index] === "restored") afterRestore?.(entry.item, index);
@@ -288,14 +292,14 @@ function restoreManifest(
 function cleanUp(
   items: readonly AgentSetupJournalItem[],
   createdDirectories: Iterable<string>,
-  errors: string[],
+  errors: unknown[],
 ): void {
   for (const item of items) {
     if (!item.backupPath || !item.backupCreated) continue;
     try {
       rmSync(item.backupPath, { force: true });
     } catch (error) {
-      errors.push(messageOf(error));
+      errors.push(error);
     }
   }
   for (const directory of [...createdDirectories].sort((left, right) => right.length - left.length)) {
@@ -403,11 +407,11 @@ function runTransaction(plan: AgentSetupPlan, options: TransactionRunOptions): T
   }
 
   let stopCode: AgentSetupErrorCode | undefined;
-  let failure: string | undefined;
+  let failure: unknown;
   let code: AgentSetupErrorCode = "write-failed";
   const fail = (error: unknown): void => {
     stopCode = code;
-    failure = messageOf(error);
+    failure = error;
   };
 
   try {
@@ -493,7 +497,7 @@ function runTransaction(plan: AgentSetupPlan, options: TransactionRunOptions): T
     } catch (error) {
       // Without the commit mark a later recovery would undo a finished operation, so undo it now.
       stopCode = "journal-write-failed";
-      failure = messageOf(error);
+      failure = error;
       journal.state = "pending";
     }
   }
@@ -676,6 +680,7 @@ export function undoAgentSetupOperation(
 }
 
 export function applyAgentSetupPlan(plan: AgentSetupPlan, options: AgentSetupApplyOptions = {}): AgentSetupApplyResult {
+  const { language } = plan;
   if (plan.conflicts.length) return { applied: false, actions: [], conflicts: plan.conflicts };
   try {
     for (const mutation of plan.mutations) {
@@ -683,27 +688,34 @@ export function applyAgentSetupPlan(plan: AgentSetupPlan, options: AgentSetupApp
         return {
           applied: false,
           actions: [],
-          conflicts: [`${mutation.path} 在預覽後已變更；沒有寫入，請重新預覽。`],
+          conflicts: [SETUP_TEXT.changedSincePreview[language]({ path: mutation.path })],
         };
       }
       if (mutation.backupPath && existsSync(mutation.backupPath)) {
-        return { applied: false, actions: [], conflicts: [`備份目標已存在：${mutation.backupPath}。`] };
+        const message = SETUP_TEXT.backupExists[language]({ path: mutation.backupPath });
+        return { applied: false, actions: [], conflicts: [message] };
       }
     }
   } catch (error) {
-    return { applied: false, actions: [], conflicts: [], error: messageOf(error) };
+    return { applied: false, actions: [], conflicts: [], error: messageOf(error, language) };
   }
 
   const run = runTransaction(plan, { beforeWrite: options.beforeWrite, verify: false });
   if (run.result.outcome === "committed") return { applied: true, actions: plan.actions, conflicts: [] };
   const modified = run.result.items.find((item) => item.status === "externally-modified");
   if (modified) {
-    return { applied: false, actions: [], conflicts: [`${modified.path} 在預覽後已變更；沒有寫入，請重新預覽。`] };
+    const message = SETUP_TEXT.changedSincePreview[language]({ path: modified.path });
+    return { applied: false, actions: [], conflicts: [message] };
   }
   return {
     applied: false,
     actions: [],
     conflicts: [],
-    error: [run.failure ?? "無法完成 Agent 設定。", ...run.rollbackErrors].join("；rollback 失敗："),
+    error: SETUP_TEXT.rollbackFailed[language]({
+      parts: [
+        run.failure === undefined ? SETUP_TEXT.applyFailed[language]() : messageOf(run.failure, language),
+        ...run.rollbackErrors.map((error) => messageOf(error, language)),
+      ],
+    }),
   };
 }

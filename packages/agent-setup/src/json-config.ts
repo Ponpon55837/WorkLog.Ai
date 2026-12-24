@@ -1,6 +1,8 @@
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { JSON_OBJECT, displayPath, readRegularFile } from "./files.js";
 import type { JsonMutationSpec, ManagedEntry } from "./types.js";
 import { entryIndex, removeEntry, setEntry } from "./manifest.js";
+import { SETUP_TEXT } from "./setup-text.js";
 
 export function equalValue(left: unknown, right: unknown): boolean {
   return stableJson(left) === stableJson(right);
@@ -111,16 +113,17 @@ export function parseJsonFile(
   path: string,
   homeDirectory: string,
   conflicts: string[],
+  language: DisplayLanguage,
 ): { root: Record<string, unknown>; before: Buffer | null; mode: number } {
   const read = readRegularFile(path);
-  if (read.conflict) conflicts.push(read.conflict);
+  if (read.conflict) conflicts.push(read.conflict(language));
   if (!read.bytes) return { root: {}, before: null, mode: read.mode };
   try {
     const value: unknown = JSON.parse(read.bytes.toString("utf8"));
     if (!JSON_OBJECT(value)) throw new Error("expected object");
     return { root: value, before: read.bytes, mode: read.mode };
   } catch {
-    conflicts.push(`${displayPath(path, homeDirectory)} 不是受支援的 JSON object，保留且拒絕修改。`);
+    conflicts.push(SETUP_TEXT.fileNotJsonObject[language]({ path: displayPath(path, homeDirectory) }));
     return { root: {}, before: read.bytes, mode: read.mode };
   }
 }
@@ -145,7 +148,9 @@ export function addJsonSpec(
   spec: JsonMutationSpec,
   conflicts: string[],
   actions: string[],
+  language: DisplayLanguage,
 ): boolean {
+  const label = spec.label(language);
   const previousIndex = entryIndex(entries, spec.id);
   const previous = previousIndex >= 0 ? entries[previousIndex] : undefined;
   let changed = false;
@@ -153,7 +158,7 @@ export function addJsonSpec(
     const current = getPathValue(root, spec.path);
     if (current === undefined) {
       if (!setPathValue(root, spec.path, spec.expected)) {
-        conflicts.push(`${spec.label} 的設定結構不受支援，保留且拒絕修改。`);
+        conflicts.push(SETUP_TEXT.settingUnsupported[language]({ label }));
         return false;
       }
       setEntry(entries, { id: spec.id as "claudeMcp", kind: "json-property", expected: spec.expected });
@@ -173,29 +178,29 @@ export function addJsonSpec(
       return true;
     }
     if (spec.equivalent?.(current)) {
-      actions.push(`保留既有 ${spec.label}：已指向這個 Work Intelligence，不修改。`);
+      actions.push(SETUP_TEXT.keptExisting[language]({ label }));
       return false;
     }
     const upgraded = spec.upgrade?.(current);
     if (upgraded !== undefined) {
       setPathValue(root, spec.path, upgraded);
-      actions.push(`更新既有 ${spec.label}：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。`);
+      actions.push(SETUP_TEXT.upgradedExisting[language]({ label }));
       return true;
     }
-    conflicts.push(`${spec.label} 已有不同設定，保留且拒絕覆寫。`);
+    conflicts.push(SETUP_TEXT.settingDiffers[language]({ label }));
     return changed;
   }
 
   const arrayKey = spec.path.at(-1);
   if (getPathValue(root, spec.path) === undefined) {
     if (!setPathValue(root, spec.path, [])) {
-      conflicts.push(`${spec.label} 的設定結構不受支援，保留且拒絕修改。`);
+      conflicts.push(SETUP_TEXT.settingUnsupported[language]({ label }));
       return false;
     }
   }
   const array = getPathValue(root, spec.path);
   if (!Array.isArray(array)) {
-    conflicts.push(`${spec.label} 不是陣列，保留且拒絕修改。`);
+    conflicts.push(SETUP_TEXT.notArray[language]({ label }));
     return false;
   }
   const exact = array.findIndex((item) => equalValue(item, spec.expected));
@@ -222,26 +227,26 @@ export function addJsonSpec(
       return true;
     }
     if (array.some((item) => sameManagedHookShape(item, previous.expected))) {
-      conflicts.push(`${spec.label} 已在安裝後修改；保留現有 hook 並拒絕新增重複項目。`);
+      conflicts.push(SETUP_TEXT.hookModifiedNoDuplicate[language]({ label }));
       return false;
     }
   }
   if (spec.equivalent && array.some(spec.equivalent)) {
-    actions.push(`保留既有 ${spec.label}：已指向這個 Work Intelligence，不修改。`);
+    actions.push(SETUP_TEXT.keptExisting[language]({ label }));
     return false;
   }
   const upgradeIndex = spec.upgrade ? array.findIndex((item) => spec.upgrade?.(item) !== undefined) : -1;
   if (spec.upgrade && upgradeIndex >= 0) {
     array[upgradeIndex] = spec.upgrade(array[upgradeIndex]);
-    actions.push(`更新既有 ${spec.label} 的 matcher，其餘自訂設定保留。`);
+    actions.push(SETUP_TEXT.upgradedMatcher[language]({ label }));
     return true;
   }
   if (arrayKey && spec.similar && array.some(spec.similar)) {
-    conflicts.push(`${spec.label} 有已自訂的相似設定，保留且拒絕新增重複項目。`);
+    conflicts.push(SETUP_TEXT.similarCustom[language]({ label }));
     return false;
   }
   array.push(spec.expected);
-  actions.push(`加入 ${spec.label}。`);
+  actions.push(SETUP_TEXT.added[language]({ label }));
   setEntry(entries, {
     id: spec.id as ManagedEntry["id"],
     kind: "json-array-item",
@@ -251,14 +256,16 @@ export function addJsonSpec(
   return changed;
 }
 
+/** Names the text to show. */
+export type RemovalConflict = "removeChanged" | "removeArrayChanged" | "removeHookModified";
+
 export function removeJsonSpec(
   root: Record<string, unknown>,
   entries: ManagedEntry[],
   entry: ManagedEntry,
   path: readonly string[],
   similar?: (value: unknown) => boolean,
-  conflicts: string[] = [],
-  label: string = entry.id,
+  onConflict: (conflict: RemovalConflict) => void = () => {},
 ): boolean {
   if (entry.kind === "json-property") {
     const current = getPathValue(root, path);
@@ -271,7 +278,7 @@ export function removeJsonSpec(
       removeEntry(entries, entry.id);
       return true;
     }
-    conflicts.push(`${label} 已在安裝後變更；保留現有設定與安裝紀錄。`);
+    onConflict("removeChanged");
     return false;
   }
   if (entry.kind !== "json-array-item") return false;
@@ -281,7 +288,7 @@ export function removeJsonSpec(
       removeEntry(entries, entry.id);
       return false;
     }
-    conflicts.push(`${label} 的陣列結構已變更；保留現有設定與安裝紀錄。`);
+    onConflict("removeArrayChanged");
     return false;
   }
   const index = value.findIndex((item) => equalValue(item, entry.expected));
@@ -297,11 +304,11 @@ export function removeJsonSpec(
     return true;
   }
   if (value.some((item) => sameManagedHookShape(item, entry.expected))) {
-    conflicts.push(`${label} 已在安裝後修改；保留該 hook 與安裝紀錄。`);
+    onConflict("removeHookModified");
     return false;
   }
   if (similar && value.some(similar)) {
-    conflicts.push(`${label} 已在安裝後修改；保留該 hook 與安裝紀錄。`);
+    onConflict("removeHookModified");
     return false;
   }
   removeEntry(entries, entry.id);
