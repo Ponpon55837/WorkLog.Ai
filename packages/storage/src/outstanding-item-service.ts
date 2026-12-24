@@ -190,6 +190,19 @@ function joinHints(...parts: Array<{ hint?: string }>): { hint?: string } {
   return hints.length > 0 ? { hint: hints.join(" ") } : {};
 }
 
+function notFoundSourceSession(
+  sourceSessionId: string,
+): Extract<OutstandingItemListQueryResult, { outcome: "not_found" }> {
+  return {
+    outcome: "not_found",
+    argument: "sourceSessionId",
+    sourceSessionId,
+    ...(FULL_ID_PATTERN.test(sourceSessionId)
+      ? {}
+      : { hint: "sourceSessionId was not found. Pass the full session id (UUID); short prefixes are not resolved." }),
+  };
+}
+
 function notFoundSession(sessionId: string): ResolveOutstandingItemsResult {
   return {
     outcome: "not_found",
@@ -250,8 +263,17 @@ const ITEM_COLUMNS = itemColumns("tracked_project.name", (column) => `s.${column
 /** The display order of items: their Sessions newest first, then position. */
 const ITEM_ORDER_SQL = "ORDER BY s.completed_at DESC, s.walk_seq DESC, i.position ASC, i.id ASC";
 
-/** An index of one project's items of one status: by Session for a count, by walk order for the ID walk. */
-type ItemWalkIndex = "idx_outstanding_items_project_status" | "idx_outstanding_items_project_status_walk";
+/** The display order of one source Session's items. */
+const SESSION_ITEM_ORDER_SQL = "ORDER BY i.position ASC, i.id ASC";
+
+/**
+ * An item index read by itself: one project's items of one status, by Session for a count or by walk order for the walk,
+ * or one source Session's items (`idx_outstanding_items_session`), whose cost is that Session's items.
+ */
+type ItemWalkIndex =
+  | "idx_outstanding_items_project_status"
+  | "idx_outstanding_items_project_status_walk"
+  | "idx_outstanding_items_session";
 
 /**
  * Which index the read walks. `key` reads the items of an id list (bound to `idListJson`) through the primary key,
@@ -356,6 +378,7 @@ export class OutstandingItemService {
         sessionWhere: string;
         params: Array<string | number>;
         itemParams: Array<string | number>;
+        sourceSessionId?: string;
         statusParams: Array<string | number>;
         sessionParams: Array<string | number>;
         projectId?: string;
@@ -390,14 +413,32 @@ export class OutstandingItemService {
       }
       project = { id: policy.project.id, name: policy.project.name };
     }
+    const sourceSessionId = input.sourceSessionId;
+    if (sourceSessionId !== undefined) {
+      const source = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sourceSessionId) as
+        { project_id: string } | undefined;
+      if (!source || (projectId !== undefined && source.project_id !== projectId))
+        return notFoundSourceSession(sourceSessionId);
+      if (projectId === undefined) {
+        // The Session names the project, which passes the same gate as a given one.
+        const policy = this.dependencies.checkProjectById(source.project_id);
+        if (!policy.allowed || !policy.project) return refusal(policy, { projectId: source.project_id });
+        projectId = source.project_id;
+        project = { id: policy.project.id, name: policy.project.name };
+      }
+    }
     const status = input.status ?? "pending";
     const closedBy = [...new Set(input.closedBy ?? [])];
     const completed = rangeClauses("s.completed_at", range);
-    const statusWhere = `AND i.status = ?
+    const statusWhere = `${sourceSessionId === undefined ? "" : "AND i.source_session_id = ?"} AND i.status = ?
       ${closedBy.length ? `AND (${CLOSED_BY_SQL}) IN (SELECT value FROM json_each(?))` : ""}`;
     const itemWhere = `${projectId ? "AND i.project_id = ?" : ""} ${statusWhere}`;
     const sessionWhere = completed.clauses.map((clause) => `AND ${clause}`).join(" ");
-    const statusParams = [status, ...(closedBy.length ? [JSON.stringify(closedBy)] : [])];
+    const statusParams = [
+      ...(sourceSessionId === undefined ? [] : [sourceSessionId]),
+      status,
+      ...(closedBy.length ? [JSON.stringify(closedBy)] : []),
+    ];
     const itemParams = [...(projectId ? [projectId] : []), ...statusParams];
     return {
       where: `${itemWhere} ${sessionWhere}`,
@@ -410,6 +451,7 @@ export class OutstandingItemService {
       sessionParams: completed.parameters,
       ...(projectId ? { projectId } : {}),
       ...(project ? { project } : {}),
+      ...(sourceSessionId === undefined ? {} : { sourceSessionId }),
       ...(range ? { range } : {}),
     };
   }
@@ -417,12 +459,18 @@ export class OutstandingItemService {
   /**
    * The exact number of items the scope matches: one project's count walks what its filter bounds, the Sessions of a
    * completion range or else the project's items of the status (one index range each); across projects it walks the
-   * items of the status of each tracked project. O(matching items).
+   * items of the status of each tracked project; with a source Session, that Session's items. O(matching items).
    */
   private countMatching(
     scope: Exclude<ReturnType<OutstandingItemService["resolveScope"]>, { outcome: string }>,
   ): number {
-    const countWalk = !scope.projectId ? "tracked" : scope.range ? "sessions" : "idx_outstanding_items_project_status";
+    const countWalk = scope.sourceSessionId
+      ? "idx_outstanding_items_session"
+      : !scope.projectId
+        ? "tracked"
+        : scope.range
+          ? "sessions"
+          : "idx_outstanding_items_project_status";
     return (
       this.db
         .prepare(baseSelect(scope.itemWhere, "COUNT(*) AS count", countWalk, scope.sessionWhere))
@@ -440,19 +488,29 @@ export class OutstandingItemService {
     // One project's list walks its Sessions in display order. Across projects that walk would pass every Session of
     // every project before a rare status filled a page, so that list sorts the items of the status (Phase 3 moves the
     // order key onto the item).
+    // A source Session's items are read from its index, in their position: they share one Session's order.
+    const read = scope.sourceSessionId
+      ? {
+          sql: `${baseSelect(
+            scope.itemWhere,
+            itemColumns("?", (column) => SESSION_COLUMN_SQL("i", column, "source_session_id")),
+            "idx_outstanding_items_session",
+            scope.sessionWhere,
+          )} ${SESSION_ITEM_ORDER_SQL}`,
+          parameters: [scope.project!.name, ...params],
+        }
+      : scope.project
+        ? {
+            sql: `${baseSelect(scope.itemWhere, itemColumns("?", WALKED_SESSION_SQL), "sessions", scope.sessionWhere)} ${ITEM_ORDER_SQL}`,
+            parameters: [scope.project.name, ...sessionsParams],
+          }
+        : {
+            sql: `${baseSelect(scope.itemWhere, ITEM_COLUMNS, "tracked", scope.sessionWhere)} ${ITEM_ORDER_SQL}`,
+            parameters: params,
+          };
     const rows = this.db
-      .prepare(
-        `${
-          scope.project
-            ? baseSelect(scope.itemWhere, itemColumns("?", WALKED_SESSION_SQL), "sessions", scope.sessionWhere)
-            : baseSelect(scope.itemWhere, ITEM_COLUMNS, "tracked", scope.sessionWhere)
-        } ${ITEM_ORDER_SQL} LIMIT ? OFFSET ?`,
-      )
-      .all(
-        ...(scope.project ? [scope.project.name, ...sessionsParams] : params),
-        pageInfo.pageSize,
-        (pageInfo.page - 1) * pageInfo.pageSize,
-      ) as OutstandingItemRow[];
+      .prepare(`${read.sql} LIMIT ? OFFSET ?`)
+      .all(...read.parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as OutstandingItemRow[];
     return {
       outcome: "outstanding_items",
       items: rows.map(toOutstandingItem),
@@ -484,6 +542,7 @@ export class OutstandingItemService {
       status: input.status ?? "pending",
       closedBy: [...new Set(input.closedBy ?? [])],
       range: rangeFilterValue(scope.range) ?? null,
+      sourceSessionId: scope.sourceSessionId ?? null,
     };
     const items = projection === "items";
     // A cursor call continues the list alone; the total belongs to the first page.
@@ -493,6 +552,9 @@ export class OutstandingItemService {
     const budget = answer && {
       capacity: answer.capacity - answer.frame(frame),
       weigh: (row: WalkedItemRow) => answer.weigh(toOutstandingItem(row)),
+      ...(answer.exact
+        ? { exact: (rows: readonly WalkedItemRow[]) => answer.exact!(rows.map(toOutstandingItem)) }
+        : {}),
     };
     // One project's name is a constant of the statement, a parameter that binds before the others.
     const name = scope.project
@@ -513,7 +575,7 @@ export class OutstandingItemService {
         sql: `${baseSelect(
           `AND i.project_id = ? ${scope.statusWhere}`,
           columns,
-          "idx_outstanding_items_project_status_walk",
+          scope.sourceSessionId ? "idx_outstanding_items_session" : "idx_outstanding_items_project_status_walk",
           scope.sessionWhere,
         )} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
         parameters: [

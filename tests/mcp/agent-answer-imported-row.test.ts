@@ -117,7 +117,13 @@ async function walk(
     expect(Math.max(text.length, structured)).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
     const page = JSON.parse(text) as Json;
     expect(page.items, text.slice(0, 300)).toBeInstanceOf(Array);
-    rows.push(...(page.items as Json[]));
+    // The outstanding list says a source Session's fields once a page: each row is read with its entry.
+    const sessions = page.outcome === "outstanding_items" ? (page.sessions as Record<string, Json>) : undefined;
+    rows.push(
+      ...(page.items as Json[]).map((row) =>
+        sessions ? { ...row, session: sessions[row.sourceSessionId as string]! } : row,
+      ),
+    );
     seen(page);
     cursor = (page.completeness as { nextCursor?: string } | undefined)?.nextCursor;
   } while (cursor);

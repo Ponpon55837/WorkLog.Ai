@@ -9,6 +9,8 @@ import {
   AGENT_ANSWER_CHARACTERS,
   KEYSET_CURSOR_SHAPES,
   LIGHTEST_OUTSTANDING_ITEM,
+  LIGHTEST_OUTSTANDING_SESSIONS,
+  addedLength,
   OUTSTANDING_ITEMS_PAGE_LIMIT,
   itemWeight,
   listFrameLength,
@@ -86,9 +88,20 @@ async function read(client: Client, args: Record<string, unknown>) {
 
 describe("work_list_outstanding_items (keyset walk, pages cut by the answer budget)", () => {
   it("derives limit's bound from the lightest item the answer can carry", () => {
-    const lightest = { ...LIGHTEST_OUTSTANDING_ITEM, projectId: "", projectName: "" };
-    expect(itemWeight(agentOutstandingItem(lightest, true))).toBe(itemWeight(LIGHTEST_OUTSTANDING_ITEM));
-    const frame = listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds);
+    const session = LIGHTEST_OUTSTANDING_SESSIONS[""];
+    const lightest = {
+      ...LIGHTEST_OUTSTANDING_ITEM,
+      projectId: "",
+      projectName: "",
+      sourceSessionTitle: session.title,
+      sourceSessionCompletedAt: session.completedAt,
+      status: "pending" as const,
+    };
+    expect(itemWeight(agentOutstandingItem(lightest))).toBe(itemWeight(LIGHTEST_OUTSTANDING_ITEM));
+    const frame =
+      listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds) +
+      addedLength({ status: "pending" }) +
+      addedLength({ sessions: LIGHTEST_OUTSTANDING_SESSIONS });
     expect(OUTSTANDING_ITEMS_PAGE_LIMIT).toBe(
       Math.floor((AGENT_ANSWER_CHARACTERS - frame) / itemWeight(LIGHTEST_OUTSTANDING_ITEM)),
     );

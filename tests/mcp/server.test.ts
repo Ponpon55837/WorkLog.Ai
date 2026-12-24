@@ -1887,17 +1887,10 @@ describe("Work Intelligence MCP server", () => {
     const beforeProjectRoots = store.listProjects().map(({ id, rootPath }) => ({ id, rootPath }));
     const listed = await callJson<{
       outcome: string;
+      status: string;
       project?: { id: string; name?: string };
-      items: Array<{
-        id: string;
-        projectId?: string;
-        projectName?: string;
-        sourceSessionId: string;
-        sourceSessionTitle: string;
-        sourceSessionCompletedAt: string;
-        text: string;
-        status: string;
-      }>;
+      sessions: Record<string, { title: string; completedAt: string }>;
+      items: Array<{ id: string; projectId?: string; projectName?: string; sourceSessionId: string; text: string }>;
       total: number;
     }>(client, "work_list_outstanding_items", { projectRoot: root });
     expect(await operationAnnotations(client, "work_list_outstanding_items")).toMatchObject({
@@ -1909,15 +1902,11 @@ describe("Work Intelligence MCP server", () => {
     expect(listed.project).toEqual({ id: project.id, name: "Outstanding item project" });
     expect(listed.items[0]).not.toHaveProperty("projectId");
     expect(listed.items[0]).not.toHaveProperty("projectName");
-    expect(listed.items).toEqual([
-      expect.objectContaining({
-        sourceSessionId: ownSource.session.id,
-        sourceSessionTitle: "Outstanding item source",
-        text: ownText,
-        status: "pending",
-      }),
-    ]);
-    expect(listed.items[0]?.sourceSessionCompletedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(listed.status).toBe("pending");
+    expect(listed.items).toEqual([expect.objectContaining({ sourceSessionId: ownSource.session.id, text: ownText })]);
+    expect(Object.keys(listed.sessions)).toEqual([ownSource.session.id]);
+    expect(listed.sessions[ownSource.session.id]?.title).toBe("Outstanding item source");
+    expect(listed.sessions[ownSource.session.id]?.completedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
     expect(JSON.stringify(listed)).not.toContain(privateText);
     expect(JSON.stringify(listed)).not.toContain("Private source title");
     expect(store.listOutstandingItems({ projectRoot: root })).toEqual(beforeItems);
@@ -1979,12 +1968,12 @@ describe("Work Intelligence MCP server", () => {
       await callJson(client, "work_list_outstanding_items", { projectRoot: root, status: "pending" }),
     ).toMatchObject({ outcome: "outstanding_items", items: [], total: 0 });
     expect(
-      await callJson<{ items: Array<{ id: string; text: string; status: string }> }>(
+      await callJson<{ status: string; items: Array<{ id: string; text: string }> }>(
         client,
         "work_list_outstanding_items",
         { projectRoot: root, status: "completed" },
       ),
-    ).toMatchObject({ items: [expect.objectContaining({ id: ownItemId, text: ownText, status: "completed" })] });
+    ).toMatchObject({ status: "completed", items: [expect.objectContaining({ id: ownItemId, text: ownText })] });
 
     const nonPending = await callJson<{
       unresolved: { items: Array<Record<string, unknown>> };
