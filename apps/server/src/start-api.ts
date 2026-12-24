@@ -186,6 +186,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
     return failedStart(new StartApiError("file-replaced", "the database file was replaced while opening"));
   }
 
+  store.startProjectionSweep();
   options.onDatabaseOpened?.();
 
   // The store may have just migrated the file: report the identity as it is now, not as it was before opening.
