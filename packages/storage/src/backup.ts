@@ -84,7 +84,8 @@ export const MIGRATION_BACKUP_KEEP = 2;
  * set back and no two run at once, and otherwise the new rule only keeps more.
  * The rule is about one database. A folder and file-name prefix shared by two databases hold two sets of each group:
  * a prune ranks and removes only its own database's (`holdStale`), so neither touches the other's (#700). A copy of a
- * database made outside the product (`cp`) has the same lineage, so with the same name and folder the two share a set.
+ * database made outside the product (`cp`), or one made by restoring its backup elsewhere, has the same lineage, so with
+ * the same name and folder the two share a set.
  */
 type StandaloneBucket = "automatic" | "manual";
 type PendingBucket = "project_deletion" | "session_deletion" | "import" | "migration";

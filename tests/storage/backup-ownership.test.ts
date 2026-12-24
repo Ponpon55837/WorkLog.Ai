@@ -1,4 +1,13 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -191,6 +200,19 @@ describe("a restore rotates by the settings it is given and keeps its source", (
     // The next backup ranks the set again: the two newest of the others stay, the source no longer spared.
     const next = backUp(databasePath, directory, 30);
     expect(present(directory)).toEqual([made[1], made[2], next].sort());
+  });
+
+  it.skipIf(process.platform === "win32")("a source named through a link is spared like the file itself", () => {
+    const folder = root();
+    const directory = join(folder, "backups");
+    const databasePath = createDatabase(folder);
+    for (const second of [1, 2, 3]) backUp(databasePath, directory, second);
+    const source = oldest(databasePath, directory);
+    const link = join(folder, "link.sqlite");
+    symlinkSync(join(directory, source), link);
+
+    restore(databasePath, link, directory, 3);
+    expect(present(directory)).toContain(source);
   });
 
   it("restoring another database here keeps the replaced one's backups and its safety backup", () => {
