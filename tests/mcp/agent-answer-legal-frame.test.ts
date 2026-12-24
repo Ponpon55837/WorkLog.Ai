@@ -24,8 +24,10 @@ afterEach(async () => {
 /** A tracked project at the write limits: a name of 120 characters and a folder of 1,000, all `filler`. */
 async function widestWorld(filler: string) {
   const fill = (units: number) => filler.repeat(units);
-  // Windows takes no control character in a folder's name.
-  const letter = process.platform === "win32" && filler < " " ? "x" : filler;
+  // Windows takes no control character in a folder's name, and macOS no path over 1,024 bytes. One letter is as wide.
+  const refused =
+    (process.platform === "win32" && filler < " ") || (process.platform === "darwin" && Buffer.byteLength(filler) > 1);
+  const letter = refused ? "x" : filler;
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-frame-")));
   let root = base;
   // A folder's name takes at most 255 bytes.

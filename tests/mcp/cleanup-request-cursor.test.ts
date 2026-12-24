@@ -18,6 +18,7 @@ import {
 } from "../../packages/schema/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { agentCleanupRequest, createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { sentFrame } from "../helpers/sent-frame.js";
 
 const OPERATION = "work_list_outstanding_cleanup_requests";
 const cleanups: Array<() => unknown> = [];
@@ -157,7 +158,7 @@ describe("work_list_outstanding_cleanup_requests reads by cursor only", () => {
       const next = answers[index + 1];
       if (!next) continue;
       expect(answer.value.completeness).toMatchObject({ state: "partial", reason: "response_budget" });
-      const used = frame + answer.value.items.reduce((sum, item) => sum + itemWeight(item), 0);
+      const used = sentFrame(frame, answer.value) + answer.value.items.reduce((sum, item) => sum + itemWeight(item), 0);
       expect(used).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
       expect(used + itemWeight(next.value.items[0]!)).toBeGreaterThan(AGENT_ANSWER_CHARACTERS);
     }

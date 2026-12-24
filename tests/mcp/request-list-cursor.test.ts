@@ -28,6 +28,7 @@ import {
 } from "../../packages/schema/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { sentFrame } from "../helpers/sent-frame.js";
 
 const cleanups: Array<() => unknown> = [];
 
@@ -232,7 +233,7 @@ describe("the request lists, the backfill preview and the backfill context read 
       const next = answers[index + 1];
       if (!next) continue;
       expect(answer.value.completeness).toMatchObject({ state: "partial", reason: "response_budget" });
-      const used = frame + answer.value.items.reduce((sum, item) => sum + itemWeight(item), 0);
+      const used = sentFrame(frame, answer.value) + answer.value.items.reduce((sum, item) => sum + itemWeight(item), 0);
       expect(used).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
       expect(used + itemWeight(next.value.items[0]!)).toBeGreaterThan(AGENT_ANSWER_CHARACTERS);
     }
@@ -284,7 +285,7 @@ describe("the request lists, the backfill preview and the backfill context read 
         items: [],
         completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),
       });
-      const used = frame + answer.value.items.reduce((sum, item) => sum + itemWeight(item), 0);
+      const used = sentFrame(frame, answer.value) + answer.value.items.reduce((sum, item) => sum + itemWeight(item), 0);
       expect(used).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
       expect(used + itemWeight(next.value.items[0]!)).toBeGreaterThan(AGENT_ANSWER_CHARACTERS);
     }
