@@ -17,7 +17,7 @@ import {
  * @typedef {import("./ledger.mjs").LedgerEvent} LedgerEvent
  * @typedef {import("./ledger.mjs").Sequences} Sequences
  * @typedef {import("./ledger.mjs").Valid} Valid
- * @typedef {{ executions?: number, rows?: number, bytes?: number, vmSteps?: number, changes?: number, appliesToUnits?: number, ftsSegments?: number, aggregatedRows?: number, result?: string }} WorkValues
+ * @typedef {{ executions?: number, rows?: number, bytes?: number, vmSteps?: number, changes?: number, appliesToUnits?: number, ftsSegments?: number, lockTransactions?: number, lockExecutions?: number, lockVmSteps?: number, aggregatedRows?: number, result?: string }} WorkValues
  * @typedef {keyof WorkValues} CaseMeasure a measure of a case: its counts and `result`
  * @typedef {Exclude<CaseMeasure, "result">} WorkMeasure a measure that is a count (`result` is a hash)
  * @typedef {(measure: string, value: unknown) => string | undefined} ValueProblem
@@ -102,10 +102,27 @@ export const BASELINE_MEASURES = /** @type {WorkMeasure[]} */ ([
   "changes",
   "appliesToUnits",
   "ftsSegments",
+  "lockTransactions",
+  "lockExecutions",
+  "lockVmSteps",
 ]);
 
-/** Every count with a band: the baseline's and `aggregatedRows` (the rows an exact COUNT(*) aggregated; only the scale bench's ceilings bound it). */
-export const WORK_MEASURES = /** @type {WorkMeasure[]} */ ([...BASELINE_MEASURES, "aggregatedRows"]);
+/**
+ * The measures of the work done under the write lock (#680) and the count whose band each takes, so the `(tolerance)`
+ * sequence holds none of its own: the two counts exactly, as `executions`, and `lockVmSteps` as `vmSteps`.
+ * @type {ReadonlyMap<string, string>}
+ */
+const LOCK_BAND = new Map([
+  ["lockTransactions", "executions"],
+  ["lockExecutions", "executions"],
+  ["lockVmSteps", "vmSteps"],
+]);
+
+/** Every count with a band of its own: the baseline's, the lock measures apart, and `aggregatedRows` (the rows an exact COUNT(*) aggregated; only the scale bench's ceilings bound it). */
+export const WORK_MEASURES = /** @type {WorkMeasure[]} */ ([
+  ...BASELINE_MEASURES.filter((measure) => !LOCK_BAND.has(measure)),
+  "aggregatedRows",
+]);
 
 /** The measures of a case's events: its counts, and `result` (the hash of what the read returned), compared exactly. */
 const CASE_MEASURES = /** @type {CaseMeasure[]} */ ([...BASELINE_MEASURES, "result"]);
@@ -263,11 +280,12 @@ export function toleranceOf(file) {
  */
 export function toleranceBand(measure, baseline, tolerance) {
   if (!isCount(baseline)) throw new TypeError(`${measure}: ${shown(baseline)} is not a count (a non-negative integer)`);
-  const band = tolerance?.[measure];
+  const banded = LOCK_BAND.get(measure) ?? measure;
+  const band = tolerance?.[banded];
   if (band === undefined) throw new TypeError(`${measure}: the (tolerance) sequence has no band for it`);
   // The width w = min(ceil(baseline x factor), cap) + slack is in [0, infinity) exactly when the band is a valid one:
   // the one predicate (bandProblem) that R3 and B ask of the (tolerance) sequence; a table of another shape is a throw.
-  const problem = bandProblem(measure, band);
+  const problem = bandProblem(banded, band);
   if (problem !== undefined) throw new TypeError(`${measure}: the band ${JSON.stringify(band)} ${problem}`);
   const width = Math.min(Math.ceil(baseline * band.factor), band.cap) + band.slack;
   return { low: baseline - width, high: baseline + width };
@@ -474,7 +492,7 @@ function movedTo(recorded, values, measures, tolerance, conflicted = () => false
 const explained = (reason, issue) => Boolean(reason?.trim()) && ISSUE.test(issue ?? "");
 
 /** The measures that follow the engine (the SQLite bundled with Node): a run on another engine may record only these. */
-const ENGINE_MEASURES = ["vmSteps", "ftsSegments"];
+const ENGINE_MEASURES = ["vmSteps", "ftsSegments", "lockVmSteps"];
 
 /**
  * The conflicts R2b found (`conflictKey`s) a write tool still owes an event, as it writes: `settle(sequence, measures)`
