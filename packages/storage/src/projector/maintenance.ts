@@ -21,6 +21,7 @@ import {
   runProjectionSlice,
   type ProjectionDefinition,
 } from "./projector.js";
+import { gapAfter } from "./sweep.js";
 
 /** What the stored state of one projection proves. How long anything has waited is stored nowhere. */
 export interface ProjectionStatus {
@@ -164,10 +165,11 @@ function rebuild(db: DatabaseSync, projection: ProjectionDefinition): boolean {
       { version: number } | undefined;
     return (row?.version ?? 0) > projection.version;
   };
+  const wait = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   let pauses = 0;
   const pause = (): void => {
     if (++pauses > BUSY_PAUSES) throw new Error("資料庫持續忙碌；重建沒有完成，請稍後再執行一次。");
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, BUSY_PAUSE_MS);
+    wait(BUSY_PAUSE_MS);
   };
   for (;;) {
     try {
@@ -183,8 +185,14 @@ function rebuild(db: DatabaseSync, projection: ProjectionDefinition): boolean {
     // A newer process took it over: it can never become current for this build.
     if (newer()) return false;
     for (const work of ["changes", "walk"] as const) {
-      if (!runProjectionSlice(db, projection, work, { maxEntities: 500, budgetMs: REBUILD_SLICE_MS }).busy) pauses = 0;
-      else pause();
+      const started = performance.now();
+      if (runProjectionSlice(db, projection, work, { maxEntities: 500, budgetMs: REBUILD_SLICE_MS }).busy) {
+        pause();
+        continue;
+      }
+      pauses = 0;
+      // As after a slice of the sweep: a rebuild that takes the lock again at once leaves the other processes none.
+      wait(gapAfter(performance.now() - started));
     }
   }
   return true;

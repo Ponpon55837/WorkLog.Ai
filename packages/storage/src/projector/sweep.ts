@@ -59,7 +59,7 @@ export interface SweepWorld {
 }
 
 /** At least as long as the lock was held, so others find it free half the time; at most T, whatever the clock does. */
-function gapAfter(hold: number): number {
+export function gapAfter(hold: number): number {
   return Math.min(SWEEP_IDLE_MS, Math.max(SWEEP_MIN_GAP_MS, hold));
 }
 

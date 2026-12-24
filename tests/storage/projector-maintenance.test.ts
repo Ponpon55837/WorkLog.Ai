@@ -183,9 +183,9 @@ describe("projection rebuild", () => {
     const holder = new DatabaseSync(path);
     connections.push(holder);
     holder.exec("BEGIN IMMEDIATE");
-    let waits = 0;
-    const wait = vi.spyOn(Atomics, "wait").mockImplementation(() => {
-      if ((waits += 1) === 1) holder.exec("ROLLBACK");
+    const waits: number[] = [];
+    const wait = vi.spyOn(Atomics, "wait").mockImplementation((_array, _index, _value, ms) => {
+      if (waits.push(ms!) === 1) holder.exec("ROLLBACK");
       return "timed-out";
     });
     try {
@@ -193,7 +193,10 @@ describe("projection rebuild", () => {
     } finally {
       wait.mockRestore();
     }
-    expect(waits).toBe(1);
+    // The busy pause, then after each slice at least the sweep's gap, so another writer finds the lock free.
+    expect(waits[0]).toBe(50);
+    expect(waits.length).toBeGreaterThan(1);
+    expect(Math.min(...waits.slice(1))).toBeGreaterThanOrEqual(20);
     expect(stored(db).cites).toEqual(rebuilt(db).cites);
   });
 
