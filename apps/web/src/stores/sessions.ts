@@ -28,6 +28,7 @@ import { useApi } from "../composables/useApi";
 import { useCursorPages } from "../composables/useCursorPages";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
+import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -183,7 +184,8 @@ export const useSessionsStore = defineStore("sessions", () => {
       }
       return result;
     },
-    onSuccess: async (_result, input) => {
+    onSuccess: async (result, input) => {
+      placeSession(result.session);
       const invalidations = [
         queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
@@ -241,6 +243,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     mutation: (input: SetSessionVoidInput) => useApi().client.setSessionVoid(input),
     onSuccess: async (result, input) => {
       if (result.outcome !== "session_void_updated") return;
+      placeSession(result.session);
       await Promise.allSettled([
         queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
@@ -438,11 +441,29 @@ export const useSessionsStore = defineStore("sessions", () => {
     return await saveSessionEditsMutation.mutateAsync(input);
   }
 
+  function placeSession(session: WorkSessionRecord): void {
+    placeAnswer<SessionDetail>(
+      queryCache,
+      { key: [...queryKeys.sessions.detail, session.id], exact: true },
+      (shown) => ({ ...shown, session: newest(shown.session, session, (record) => record.writeRevision) }),
+    );
+  }
+
+  /** Shows a reading made outside the detail query; one that began before a save can arrive after it. */
+  function showReading(detail: SessionDetail): SessionDetail {
+    const key = [...queryKeys.sessions.detail, detail.session.id];
+    const shown = newest(
+      queryCache.getQueryData<SessionDetail>(key),
+      detail,
+      (reading) => reading.session.writeRevision,
+    );
+    queryCache.setQueryData(key, shown);
+    return shown;
+  }
+
   /** Reads a Session again and shows that reading wherever its detail is shown. */
   async function reloadSession(sessionId: string): Promise<WorkSessionRecord> {
-    const detail = await useApi().client.getSessionDetail(sessionId);
-    queryCache.setQueryData([...queryKeys.sessions.detail, sessionId], detail);
-    return detail.session;
+    return showReading(await useApi().client.getSessionDetail(sessionId)).session;
   }
 
   async function linkSessions(input: SessionLinkInput): Promise<LinkSessionsResult> {
@@ -511,7 +532,7 @@ export const useSessionsStore = defineStore("sessions", () => {
           : undefined,
       ]);
       if (request !== latestShow) return "superseded";
-      queryCache.setQueryData([...queryKeys.sessions.detail, sessionId], detail);
+      showReading(detail);
       if (adjacent) queryCache.setQueryData(adjacentKey(filter, sessionId), adjacent);
       origin.value = from;
       selectedSessionId.value = sessionId;

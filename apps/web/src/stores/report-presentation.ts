@@ -12,6 +12,7 @@ import { useApi } from "../composables/useApi";
 import { nextCursorOf } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -41,10 +42,10 @@ export const useReportPresentationStore = defineStore("report-presentation", () 
   const mutation = useMutation({
     mutation: (input: { summaryId: string; expectedRevision: number; state: ReportPresentationState }) =>
       useApi().client.updateReportPresentation(input),
-    onSuccess: async (_result, input) => {
-      await Promise.allSettled([
-        cache.invalidateQueries({ key: [...queryKeys.reportPresentation, input.summaryId], exact: true }),
-      ]);
+    onSuccess: async (saved, input) => {
+      const filters = { key: [...queryKeys.reportPresentation, input.summaryId], exact: true };
+      placeAnswer<ReportPresentation>(cache, filters, (shown) => newest(shown, saved, ({ revision }) => revision));
+      await Promise.allSettled([cache.invalidateQueries(filters)]);
     },
   });
   const data = computed(() =>
