@@ -61,6 +61,10 @@
     "10b the same with only a report later on the other": [
       "live"
     ],
+    "20 a page's source changed here, then only linked on the other computer: page and reminder": [
+      "page: changed, reminder: there",
+      "page: changed, reminder: none"
+    ],
     "11 a convention is withdrawn by a contradiction on one computer; the other imports it": [
       "none",
       "convention",
@@ -162,6 +166,10 @@
     ],
     "10b the same with only a report later on the other": [
       "live"
+    ],
+    "20 a page's source changed here, then only linked on the other computer: page and reminder": [
+      "page: changed, reminder: there",
+      "page: changed, reminder: none"
     ],
     "11 a convention is withdrawn by a contradiction on one computer; the other imports it": [
       "none",

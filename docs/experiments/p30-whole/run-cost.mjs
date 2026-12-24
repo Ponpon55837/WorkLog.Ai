@@ -1,4 +1,4 @@
-// node run-cost.mjs [count=1000]: VM steps of reads and writes on the same database, opened by the start and by the wired
+// node run-cost.mjs [count=1000] [mutant]: VM steps of reads and writes on the same database, opened by the start and by the wired
 // product, through the product's own calls where there is one.
 import process from "node:process";
 import { performance } from "node:perf_hooks";
@@ -8,6 +8,7 @@ import { pagesByFile, PROJECTIONS } from "./history.mjs";
 import { must, tick } from "./machine.mjs";
 
 const count = Number(process.argv[2] ?? 1000);
+if (process.argv[3]) globalThis.p30Mutant = process.argv[3];
 const probes = { start: await base("query/read-probe.js"), wired: await wired("query/read-probe.js") };
 const parts = await wired("p30-whole.js");
 const { derivedColumn, inDoubtSql } = await wired("p30-feedback.js");
@@ -22,6 +23,21 @@ const settle = () => {
       for (const work of ["changes", "walk"]) projector.runProjectionSlice(at.wired.db, projection, work, { maxEntities: 500 });
 };
 settle();
+// The pages of five files, by plain objects: the answer both queries must give.
+{
+  const { db } = at.wired;
+  const all = (sql) => db.prepare(sql).all();
+  const five = new Set(m.files.slice(0, 5));
+  const near = all("SELECT id, changed_files_json AS files FROM sessions").filter(({ files }) => JSON.parse(files).some((file) => five.has(file)));
+  const wide = new Set(near.map(({ id }) => id));
+  const truth = all("SELECT id, sections_json AS text FROM knowledge_pages")
+    .filter(({ text }) => JSON.parse(text).some(({ sourceSessionIds }) => sourceSessionIds.some((id) => wide.has(id))))
+    .map(({ id }) => id)
+    .sort();
+  for (const { complete, ids } of pagesByFile(db, m.projectId, [...five]))
+    if (!complete || JSON.stringify(ids) !== JSON.stringify(truth)) throw new Error(`RED: ${ids.length} pages, not ${truth.length}`);
+  console.log(`pages of five files: ${truth.length}, the same three ways`);
+}
 /** Median time of seven runs; steps of one more, all after the first. */
 const read = (side, run) => {
   const { db } = at[side];
@@ -143,6 +159,8 @@ for (const projection of PROJECTIONS) {
       for (const work of ["changes", "walk"]) projector.runProjectionSlice(db, projection, work, { maxEntities: 500 });
   }).totals.vmSteps;
 }
+const heavy = probes.wired.withReadProbe(at.wired.db, () => at.wired.store.getAttention({ projectId: P, pageSize: 50 })).totals.bySql;
+const light = probes.start.withReadProbe(at.start.db, () => at.start.store.getAttention({ projectId: P, pageSize: 50 })).totals.bySql;
 const line = (name, { start: s, wired: w }) =>
   console.log(`${name.padEnd(48)} start ${s ? `${s.steps} (${s.ms} ms)` : "-"}  wired ${w.steps} (${w.ms} ms)`);
 console.log(`${count} Sessions, ${m.rules.length} items, ${count / 100} pages; VM steps (median ms)`);
@@ -151,6 +169,10 @@ console.log("--- writes, with their triggers");
 for (const [name, one] of Object.entries(written)) line(name, one);
 console.log("--- projections");
 for (const [name, steps] of Object.entries(behind)) console.log(`${name.padEnd(60)} ${steps}`);
+console.log("--- the dearest statements of the reminders, wired and start");
+for (const by of [heavy, light])
+  for (const [sql, { vmSteps, executions }] of [...by].sort((a, b) => b[1].vmSteps - a[1].vmSteps).slice(0, 4))
+    console.log(`${String(vmSteps).padStart(9)} in ${executions}: ${sql.slice(0, 150)}`);
 for (const x of Object.values(at)) x.close();
 m.close();
 process.exit(0);

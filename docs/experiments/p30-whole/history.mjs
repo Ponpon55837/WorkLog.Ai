@@ -117,7 +117,7 @@ export class World {
     const id = m.writePage([this.source]);
     const read = [...model.sessions.values()].filter(({ live, completed }) => live && completed <= iso(now()));
     const position = read.map(({ completed }) => completed).sort().at(-1);
-    model.page = { id, source: this.source, review: new Set(), position };
+    model.page = { id, source: this.source, review: new Set(), position, saved: iso(now()) };
     for (const [other, session] of model.sessions) session.passed = session.live && model.mayMatter(this.source, other);
   }
 

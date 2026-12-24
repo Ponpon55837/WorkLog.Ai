@@ -25,11 +25,14 @@ const PAIRS = [
   "silent third report",
   "fingerprint reads the empty column",
 ];
+const COST = ["a page keeps its first source"];
 const [part] = process.argv.slice(2);
-const chosen = [...HISTORY, ...PAIRS].filter((_, n) => part === undefined || n % 3 === Number(part));
+const chosen = [...HISTORY, ...PAIRS, ...COST].filter((_, n) => part === undefined || n % 3 === Number(part));
 let green = 0;
 for (const name of chosen) {
-  const { stdout, status } = spawnSync(process.execPath, ["--no-warnings", ...(PAIRS.includes(name) ? [here("run-pairs.mjs"), name] : [here("run-history.mjs"), "960", "1", name])], { encoding: "utf8", timeout: 60_000 });
+  const steps = name === "a second id is skipped" ? ["4800", "2001"] : ["960", "1"];
+  const args = PAIRS.includes(name) ? [here("run-pairs.mjs"), name] : COST.includes(name) ? [here("run-cost.mjs"), "1000", name] : [here("run-history.mjs"), ...steps, name];
+  const { stdout, status } = spawnSync(process.execPath, ["--no-warnings", ...args], { encoding: "utf8", timeout: 60_000 });
   const last = stdout.trim().split("\n").at(-1);
   if (status === 0) green += 1;
   console.log(`${name}: ${last}`);

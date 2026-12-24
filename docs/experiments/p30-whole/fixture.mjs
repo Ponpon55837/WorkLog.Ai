@@ -44,7 +44,7 @@ export function build(count) {
   };
   const began = performance.now();
   while (state.done < count) {
-    fill(m, state, files, state.done + CHUNK);
+    fill(m, state, files, state.done + CHUNK, count);
     save();
     if (state.done < count && performance.now() - began > SECONDS * 900) {
       console.log(`${state.done} of ${count} Sessions written; run the same command again`);
@@ -54,7 +54,7 @@ export function build(count) {
   return Object.assign(m, { ...state, files });
 }
 
-function fill(m, state, files, end) {
+function fill(m, state, files, end, count) {
   const { rules, sessions, live, why } = state;
   const random = generator(state.done + 1);
   const pick = (list) => list[Math.floor(random() * list.length)];
@@ -94,7 +94,9 @@ function fill(m, state, files, end) {
       tick();
       must(m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: pick(rules), confirm: true }), "knowledge_updated");
     }
-    if (n % 100 === 99) m.writePage([...new Set([live.at(-1), pick(live)])], `page-${n}`);
+    // Every save compares all pages with what arrived: the pages come near the end, with a twentieth arriving after them.
+    if (n + 1 === Math.floor(count * 0.95))
+      for (let page = 99; page < count; page += 100) m.writePage([...new Set([pick(live), pick(live)])], `page-${page}`);
   }
 }
 
@@ -106,3 +108,6 @@ export function fork(m, storage) {
   const other = new Machine({ storage, path });
   return Object.assign(other, { root: m.root, projectId: m.projectId, rules: m.rules, sessions: m.sessions, files: m.files });
 }
+
+// node fixture.mjs <count>: only the database; repeated until it exits 0.
+if (import.meta.main) build(Number(process.argv[2]));

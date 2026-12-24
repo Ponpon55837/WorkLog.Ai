@@ -169,6 +169,22 @@ const PAIRS = {
     other.close();
     return [is];
   },
+  "20 a page's source changed here, then only linked on the other computer: page and reminder": (m) => {
+    const [s, to] = [m.session({ files: ["src/hive/frame.ts"] }), m.session()];
+    const page = m.writePage([s]);
+    const other = m.copy();
+    m.confirmFiles(s, ["src/hive/frame.ts", "docs/other.md"]);
+    const says = () => {
+      const { reviewSections } = m.readPage().page;
+      return `page: ${reviewSections?.length ? "changed" : "as saved"}, reminder: ${m.item("knowledge_page", page) ? "there" : "none"}`;
+    };
+    const seen = [says()];
+    tick();
+    must(other.store.linkSessions({ sessionId: to, relatedSessionId: s, relation: "related", linked: true }), "session_link_updated");
+    m.import(other.file());
+    other.close();
+    return [...seen, says()];
+  },
   "11 a convention is withdrawn by a contradiction on one computer; the other imports it": (m) => {
     const rule = m.rule();
     tick();

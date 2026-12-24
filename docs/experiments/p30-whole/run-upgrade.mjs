@@ -2,6 +2,7 @@
 import process from "node:process";
 import { performance } from "node:perf_hooks";
 import { build, fork, start, whole } from "./fixture.mjs";
+import { wired } from "./copy.mjs";
 import { tick } from "./machine.mjs";
 
 const count = Number(process.argv[2] ?? 1000);
@@ -58,6 +59,18 @@ const emptied = fork(m, start);
 emptied.db.exec("UPDATE knowledge SET last_confirmed_at = NULL, last_confirmed_session_id = NULL, review_json = NULL");
 const ids = new Set(old.hidden.map(({ sourceId }) => sourceId));
 const stillThere = new Set([...now.shown, ...now.hidden].map(({ sourceId }) => sourceId));
+// The stored text of a doubt is part of what an open review request compares (`knowledgeFingerprint`).
+const { derivedColumn } = await wired("p30-feedback.js");
+const doubt = upgraded.db.prepare(`SELECT ${derivedColumn("k", "review_json")} AS text FROM knowledge k WHERE id = ?`);
+let sameText = 0;
+let sameDoubt = 0;
+for (const { id, text } of m.db.prepare("SELECT id, review_json AS text FROM knowledge WHERE review_json IS NOT NULL").all()) {
+  const now = doubt.get(id).text;
+  if (now && JSON.parse(now).sessionId === JSON.parse(text).sessionId) {
+    sameDoubt += 1;
+    if (now === text) sameText += 1;
+  }
+}
 console.log(
   JSON.stringify(
     {
@@ -66,6 +79,8 @@ console.log(
       "ms to upgrade": Math.round(migrated),
       changed,
       "changed without a corrected or voided report": unexplained.length,
+      "same doubt after": sameDoubt,
+      "and the same stored text": sameText,
       "knowledge reminders before": old.shown.length + old.hidden.length,
       "after": now.shown.length + now.hidden.length,
       "hidden before": ids.size,

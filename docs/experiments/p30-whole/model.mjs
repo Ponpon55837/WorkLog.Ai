@@ -28,11 +28,13 @@ export class Model {
   }
 
   addSession(id, fields, at) {
-    this.sessions.set(id, { live: true, passed: false, modified: at, ...fields });
+    this.sessions.set(id, { live: true, passed: false, modified: at, content: at, ...fields });
   }
   /** `content: false` is a write beside the content (a report, a link). */
   touch(id, at, { content = true } = {}) {
-    if (content || !CONTENT_TIME) this.sessions.get(id).modified = at;
+    const session = this.sessions.get(id);
+    if (content || !CONTENT_TIME) session.modified = at;
+    if (content) session.content = at;
   }
 
   /* --- reports --- */
@@ -199,9 +201,10 @@ export class Model {
           const changed = said(theirs) !== said(mine);
           this.sessions.set(id, { ...theirs, items, passed: this.staysPassed(mine, theirs) });
           if (changed && id === this.page?.source) {
-            this.page.review.add("updated");
-            // An older void is lost to a later write of the other computer, whatever that wrote (`run-pairs`, 10).
+            // A later write of the other computer takes its older content along, whatever that wrote (`run-pairs`, 10
+            // and 20): a void is lost, and the reminder no longer says that the source changed.
             if (!mine.live && theirs.live) this.page.review.delete("void");
+            this.page.review[theirs.content > this.page.saved ? "add" : "delete"]("updated");
           }
         }
       }
