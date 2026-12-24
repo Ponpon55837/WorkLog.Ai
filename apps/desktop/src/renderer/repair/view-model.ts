@@ -26,6 +26,7 @@ export function recoveryBannerText(notice: RepairRecoveryNotice, messages: Shell
     port: String(notice.port ?? ""),
     attempted: String(notice.attemptedPort ?? ""),
     operation: messages.recoveryOperationNames[notice.operation],
+    file: notice.file ?? "",
   };
   const tab: AppTab = notice.kind === "needs-repair" || notice.kind === "journal-unreadable" ? "status" : notice.tab;
   return {

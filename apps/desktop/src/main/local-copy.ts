@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { dialog } from "electron";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
 import {
-  COPY_PATH_DETAIL,
+  COPY_FILE_DETAIL,
   copyFailureCode,
   errorMessageFor,
   formatMessage,
@@ -202,7 +202,7 @@ export function createCopyRunner(options: CopyRunnerOptions): CopyRunner {
           operationId: copyOperationId,
           kind: "change-db",
           previousOwner: state.owner,
-          details: { [COPY_PATH_DETAIL]: target },
+          details: { [COPY_FILE_DETAIL]: target },
         });
         try {
           await beforeCopy?.();

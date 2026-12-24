@@ -34,6 +34,7 @@ export const RECOVERY_NOTICE_KINDS = [
   "db-kept",
   "db-applied",
   "copy-removed",
+  "copy-kept",
   "legacy-present",
   "legacy-disabled",
   "agent-interrupted",

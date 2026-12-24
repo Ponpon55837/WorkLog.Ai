@@ -221,6 +221,7 @@ const zhTW: ShellMessages = {
     "db-kept": "上次切換資料庫時 App 被中斷，切換沒有生效，仍使用原本的資料庫，資料沒有被改動。",
     "db-applied": "上次切換資料庫時 App 被中斷，但切換已經完成，現在使用的是你選的資料庫。",
     "copy-removed": "上次複製資料庫到本機磁碟時 App 被中斷，已清除未完成的副本，原本的資料庫沒有被改動。",
+    "copy-kept": "上次複製資料庫到本機磁碟時 App 被中斷，本機留下了 {file}。App 沒有刪除它，原本的資料庫沒有被改動。",
     "legacy-present": "上次停用舊的登入服務時 App 被中斷，舊的登入服務仍在，App 沒有動它。",
     "legacy-disabled": "上次停用舊的登入服務時 App 被中斷，但舊的登入服務已經停用。",
     "agent-interrupted": "上次設定 Agent 時 App 被中斷，未完成的變更已經還原或補完。",
@@ -240,6 +241,7 @@ const zhTW: ShellMessages = {
     "db-kept": "想改用另一個資料庫，可以到「資料」分頁再選一次。",
     "db-applied": "可以到「資料」分頁確認目前使用的資料庫。",
     "copy-removed": "想再複製一次，可以到「資料」分頁按「複製到本機磁碟並改用」。",
+    "copy-kept": "確認不需要後，可以自行刪除這個檔案。想再複製一次，可以到「資料」分頁按「複製到本機磁碟並改用」。",
     "legacy-present": "想再試一次，可以在「狀態」分頁按「停用舊的登入服務…」。",
     "legacy-disabled": "不需要再做任何事。",
     "agent-interrupted": "請到「Agent」分頁確認各 Agent 的狀態，需要時再設定一次。",
@@ -608,6 +610,8 @@ const en: ShellMessages = {
       "The App was interrupted while switching the database last time, but the switch had finished: the database you chose is now in use.",
     "copy-removed":
       "The App was interrupted while copying the database to the local disk last time. The unfinished copy was removed and the original database was not changed.",
+    "copy-kept":
+      "The App was interrupted while copying the database to the local disk last time, and {file} was left on the local disk. The App did not delete it, and the original database was not changed.",
     "legacy-present":
       "The App was interrupted while turning off the old login service last time. The old login service is still there and the App did not touch it.",
     "legacy-disabled":
@@ -631,6 +635,8 @@ const en: ShellMessages = {
     "db-kept": "To use another database, choose it again on the Data tab.",
     "db-applied": "You can check the database in use on the Data tab.",
     "copy-removed": 'To copy again, choose "Copy to local disk and switch" on the Data tab.',
+    "copy-kept":
+      'Delete the file yourself once you are sure you do not need it. To copy again, choose "Copy to local disk and switch" on the Data tab.',
     "legacy-present": 'To try again, choose "Turn off the old login service…" on the Status tab.',
     "legacy-disabled": "There is nothing more to do.",
     "agent-interrupted": "Check each Agent's state on the Agent tab and set it up again if needed.",

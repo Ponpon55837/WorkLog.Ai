@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { StorageRisk } from "../../packages/desktop-core/src/index.js";
 // The main-process module reads the built package, so the journal comes from the same build (one class, one type).
 import {
-  COPY_PATH_DETAIL,
+  COPY_FILE_DETAIL,
   InMemoryOperationJournalStore,
   OperationJournal,
   type OperationRecord,
@@ -116,7 +116,7 @@ describe("the target folder of the copy", () => {
     await done.runner("/synthetic/source.sqlite", async () => ({ ok: true }));
     expect(done.events).toContain("journaled");
     const open = done.openRecords[0]!;
-    expect(open.details?.[COPY_PATH_DETAIL]).toBe(done.copyRequests[0]?.[1]);
+    expect(open.details?.[COPY_FILE_DETAIL]).toBe(done.copyRequests[0]?.[1]);
     expect(await done.journal.get(open.operationId)).toMatchObject({ kind: "change-db", status: "completed" });
     expect(await done.journal.findInProgress()).toBeNull();
 
@@ -171,7 +171,7 @@ describe("a copy the App does not switch to", () => {
       const { runner, removed, journal, copyRequests } = runnerHarness({ removal });
       await runner("/synthetic/source.sqlite", async () => refusal);
       expect(removed).toEqual([{ target: copyRequests[0]![1], identity: IDENTITY }]);
-      expect((await journal.findInProgress())?.details?.[COPY_PATH_DETAIL]).toBe(copyRequests[0]![1]);
+      expect((await journal.findInProgress())?.details?.[COPY_FILE_DETAIL]).toBe(copyRequests[0]![1]);
     },
   );
 

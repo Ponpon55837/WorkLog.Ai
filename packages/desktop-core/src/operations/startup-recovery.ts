@@ -4,20 +4,15 @@ import type { OperationJournal } from "./operation-journal.js";
 import { describeRecovery } from "./recovery-notice.js";
 import { recover, repairDecision, type ProbeReport, type RecoveryDecision } from "./recovery.js";
 
-export type CopySettlement =
-  | "removed"
-  /** The settings name the copy: it is the database now and stays. */
-  | "in-use"
-  /** There was nothing to clean up. */
-  | "absent"
-  /** The path is not one the App may delete (outside its copy folder, not a plain file): nothing was touched. */
-  | "refused";
+/** A copy's file as start-up finds it: `left` is there and no setting names it. */
+export type CopyState = "left" | "in-use" | "absent";
 
 export interface StartupRecoveryDeps {
   readonly journal: OperationJournal;
   readonly probe: (record: OperationRecord) => Promise<ProbeReport> | ProbeReport;
-  readonly settleCopy: (copyPath: string, record: OperationRecord) => Promise<CopySettlement>;
-  /** The settings exist but could not be read: state is unknown, so no record is closed and no orphan copy deleted. */
+  /** Looks only: a start never deletes a copy, since nothing shows that the file at the path is the one the record made. */
+  readonly copyState: (copyPath: string) => Promise<CopyState>;
+  /** The settings exist but could not be read: state is unknown, so no record is closed. */
   readonly settingsUnreadable?: boolean;
   readonly log: (line: string) => void;
 }
@@ -29,7 +24,10 @@ export interface StartupRecoveryResult {
   readonly journalProblem?: "newer-version" | "unreadable";
 }
 
-export const COPY_PATH_DETAIL = "copyPath";
+/** The record's name for the file a copy makes. A new name: 1.7.36 deletes, by path, the file an open record names `copyPath`. */
+export const COPY_FILE_DETAIL = "copyFile";
+/** What 1.7.36 and earlier named it: still read, to tell and to close. */
+export const OLD_COPY_PATH_DETAIL = "copyPath";
 
 function closable(record: OperationRecord, decision: RecoveryDecision): RecoveryDecision {
   const restore = decision.restore;
@@ -43,40 +41,32 @@ function closable(record: OperationRecord, decision: RecoveryDecision): Recovery
   return decision;
 }
 
-function copyPathOf(record: OperationRecord): string | null {
-  const value = record.details?.[COPY_PATH_DETAIL];
+export function copyFileOf(record: OperationRecord): string | null {
+  const value = record.details?.[COPY_FILE_DETAIL] ?? record.details?.[OLD_COPY_PATH_DETAIL];
   return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-async function recoverCopy(
-  deps: StartupRecoveryDeps,
-  record: OperationRecord,
-  copyPath: string,
-): Promise<{ decision: RecoveryDecision; removed: boolean }> {
-  const settlement = await deps.settleCopy(copyPath, record).catch((): CopySettlement => "refused");
-  deps.log(`[shell] recovery: interrupted copy to the local disk, ${settlement}`);
-  const decision: RecoveryDecision = {
-    nextState: record.phase,
-    action: "none",
-    recoveryPolicy: record.recoveryPolicy,
-    migrationStarted: false,
-    restore: null,
-    reason: `the copy was left behind by an interruption (${settlement})`,
-  };
-  return { decision, removed: settlement === "removed" };
 }
 
 async function recoverOne(
   deps: StartupRecoveryDeps,
   record: OperationRecord,
 ): Promise<{ decision: RecoveryDecision; closed: boolean }> {
-  const copyPath = copyPathOf(record);
+  const copyPath = copyFileOf(record);
   if (copyPath !== null) {
-    const { decision, removed } = await recoverCopy(deps, record, copyPath);
+    // A look that fails cannot rule the file out, so it is told of as left.
+    const found = await deps.copyState(copyPath).catch((): CopyState => "left");
+    deps.log(`[shell] recovery: interrupted copy to the local disk, the file is ${found}`);
+    const decision: RecoveryDecision = {
+      nextState: record.phase,
+      action: "none",
+      recoveryPolicy: record.recoveryPolicy,
+      migrationStarted: false,
+      restore: null,
+      reason: `the copy was left behind by an interruption (${found})`,
+    };
     await deps.journal.applyRecovery(
       record.operationId,
       decision,
-      removed ? { kind: "copy-removed", operation: record.kind, port: null, attemptedPort: null } : undefined,
+      found === "left" ? { kind: "copy-kept", operation: record.kind, port: null, attemptedPort: null } : undefined,
     );
     return { decision, closed: true };
   }

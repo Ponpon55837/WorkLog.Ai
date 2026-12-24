@@ -55,6 +55,8 @@ export interface RepairRecoveryNotice {
   readonly operation: OperationKind;
   readonly port: number | null;
   readonly attemptedPort: number | null;
+  /** `copy-kept`: the name of the file that stayed. */
+  readonly file?: string;
   readonly tab: AppTab;
 }
 
@@ -129,7 +131,11 @@ export interface RepairStateInputs {
   readonly lastBackup: LastBackupInfo;
   readonly retryOperationId: string;
   readonly recovered?: RepairRecovered | null;
-  readonly recoveryNotices?: readonly { readonly id: string; readonly notice: RecoveryNotice }[];
+  readonly recoveryNotices?: readonly {
+    readonly id: string;
+    readonly notice: RecoveryNotice;
+    readonly file?: string;
+  }[];
   readonly port?: RepairPortSection | null;
   readonly update?: RepairUpdateSection;
   readonly loginItem?: RepairLoginItemSection;
@@ -218,12 +224,13 @@ export function buildRepairState(inputs: RepairStateInputs): RepairState {
     lastBackup: inputs.lastBackup,
     retryOperationId: inputs.retryOperationId,
     recovered: inputs.recovered ?? null,
-    recoveryNotices: (inputs.recoveryNotices ?? []).map(({ id, notice }) => ({
+    recoveryNotices: (inputs.recoveryNotices ?? []).map(({ id, notice, file }) => ({
       id,
       kind: notice.kind,
       operation: notice.operation,
       port: notice.port,
       attemptedPort: notice.attemptedPort,
+      ...(file === undefined ? {} : { file }),
       tab: tabForOperation(notice.operation, false),
     })),
     port: inputs.port ?? null,

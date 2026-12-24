@@ -16,11 +16,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StorageRisk } from "../../packages/desktop-core/src/index.js";
 // The main-process modules read the built package, so the journal comes from the same build (one class, one type).
 import {
-  COPY_PATH_DETAIL,
   InMemoryOperationJournalStore,
   OperationJournal,
   restoreMessages,
-  settleOrphanCopy,
   setupMessages,
   shellMessages,
 } from "../../packages/desktop-core/dist/index.js";
@@ -298,28 +296,6 @@ describe("a way out that does not finish leaves no database behind", () => {
     expect(at.untouched()).toBe(true);
     expect(await at.journal.findInProgress()).toBeNull();
   });
-
-  it.each(["kept", "failed"] as const)(
-    "a removal that answers %s leaves the record open, and the next start removes the file by it",
-    async (removal) => {
-      const at = world({ answerLost: true, removal });
-      expect(await at.leave()).toMatchObject({ ok: false });
-      expect(at.made()).toHaveLength(1);
-      const open = await at.journal.findInProgress();
-      const copyPath = open?.details?.[COPY_PATH_DETAIL] as string;
-      expect(copyPath).toBe(at.local);
-      const settled = await settleOrphanCopy({
-        copyPath,
-        copyDirectory: place.data,
-        settingsDatabasePaths: [at.databasePath],
-        platform: process.platform,
-        recordUpdatedAt: open!.updatedAt,
-        removeFiles: async (path) => removeMadeDatabase(path),
-      });
-      expect(settled).toBe("removed");
-      expect(at.made()).toEqual([]);
-    },
-  );
 
   // Asked before the confirmation (1), before the write (2) and before the start (3).
   it.each([
