@@ -70,6 +70,15 @@ describe("widestCompleteness", () => {
     const real = { window: "a.window", examined: 9_007_199_254_740_991, limit: 1 };
     expect(serializedLength({ ...one, unresumable: real })).toBeLessThanOrEqual(serializedLength(one));
   });
+
+  it("takes the pending form when the read is pending, at the same widest cursor and windows", () => {
+    const partial = widestCompleteness(shape, ["a.window"]);
+    const pending = widestCompleteness(shape, ["a.window"], { projection: "session_paths", reason: "newer_version" });
+    expect(pending).toMatchObject({ state: "pending", projection: "session_paths", reason: "newer_version" });
+    expect(serializedLength(pending)).toBeGreaterThan(serializedLength(partial));
+    const real = { ...pending, unresumable: { window: "a.window", examined: 1, limit: 1 } };
+    expect(serializedLength(real)).toBeLessThanOrEqual(serializedLength(pending));
+  });
 });
 
 describe("countedSources", () => {

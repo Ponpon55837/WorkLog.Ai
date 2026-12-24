@@ -198,10 +198,17 @@ function contextProjection(maxCharacters: number, omittedFields: string[]): Repo
   return { ...rest, readWith: { source: "work_get_session" } };
 }
 
-/** The completeness the page can carry at its longest: the cursor's longest form and, if cut, the block's window. */
+/**
+ * The completeness the page can carry at its longest: the cursor's longest form and, if cut, the block's window; the
+ * pending form when the block is pending, which the page's completeness then is.
+ */
 function widestFor(window: Completeness | undefined): Completeness {
   const cut = window && "unresumable" in window ? window.unresumable : undefined;
-  return widestCompleteness(KEYSET_CURSOR_SHAPES.reportRequestSources, cut ? [cut.window] : []);
+  return widestCompleteness(
+    KEYSET_CURSOR_SHAPES.reportRequestSources,
+    cut ? [cut.window] : [],
+    window?.state === "pending" ? window : undefined,
+  );
 }
 
 /** The block's lists that are not sources: the entries the block may drop, last first, to fit its answer. */

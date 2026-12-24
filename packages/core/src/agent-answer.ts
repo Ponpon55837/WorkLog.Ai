@@ -2,7 +2,7 @@ import type { OutstandingItem } from "./index.js";
 import { INSTANT_LAYOUT } from "./instant.js";
 import { KEYSET_CURSOR_SHAPES, cursorLength, type KeysetCursorShape } from "./keyset-cursor.js";
 import { clipToJsonWidth } from "./json-width.js";
-import type { Completeness } from "./query-contract.js";
+import type { Completeness, PendingCompleteness } from "./query-contract.js";
 
 /**
  * B: the size of one Agent answer, in JavaScript characters of its serialized JSON. It comes from outside the repository
@@ -69,13 +69,19 @@ export const WIDEST_INTEGER = Number.MIN_SAFE_INTEGER;
 
 /**
  * The longest completeness a page of a list can carry: the longer partial reason, the longest cursor of its list and,
- * for each window the read may hit (a search's per-record size, for example), that window at its widest counts.
+ * for each window the read may hit (a search's per-record size, for example), that window at its widest counts. A read
+ * that knows its answer is `pending` passes that state: the form then carries its projection and reason instead.
  */
-export function widestCompleteness(shape: KeysetCursorShape, windows: readonly string[] = []): Completeness {
+export function widestCompleteness(
+  shape: KeysetCursorShape,
+  windows: readonly string[] = [],
+  pending?: Pick<PendingCompleteness, "projection" | "reason">,
+): Completeness {
   const [first, ...rest] = windows.map((window) => ({ window, examined: WIDEST_INTEGER, limit: WIDEST_INTEGER }));
   return {
-    state: "partial",
-    reason: "response_budget",
+    ...(pending
+      ? { state: "pending" as const, projection: pending.projection, reason: pending.reason }
+      : { state: "partial" as const, reason: "response_budget" as const }),
     nextCursor: "x".repeat(cursorLength(shape)),
     ...(first ? { unresumable: first } : {}),
     ...(rest.length > 0 ? { alsoUnresumable: rest } : {}),
