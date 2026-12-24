@@ -4,7 +4,11 @@
 // share an id), a row in two tables that both ends own. Their queue triggers come from the same generator as the
 // product's.
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import type { ProjectionDefinition, ProjectionRow } from "../../packages/storage/src/projector/projector.js";
+import type {
+  OwnerBatch,
+  ProjectionDefinition,
+  ProjectionRow,
+} from "../../packages/storage/src/projector/projector.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { stampedTableSql } from "../../packages/storage/src/schema-migrations.js";
 
@@ -104,15 +108,25 @@ function addCited(db: DatabaseSync, rows: readonly ProjectionRow[], sign: 1 | -1
   }
 }
 
+/** A batch of the ids `sql` lists after a position, ascending: all of one type. */
+function batch(db: DatabaseSync, type: string, sql: string, after: string | null, limit: number): OwnerBatch {
+  const ids = all<{ id: string }>(db, sql, after ?? "", limit);
+  return { owners: ids.map(({ id }) => ({ type, id })), next: ids.length === limit ? ids.at(-1)!.id : null };
+}
+const itemsAfter = (db: DatabaseSync, after: string | null, limit: number): OwnerBatch =>
+  batch(db, "toy_item", "SELECT id FROM toy_items WHERE id > ? ORDER BY id LIMIT ?", after, limit);
+
 export const F: ProjectionDefinition = {
   name: "f",
   version: 1,
   entityTypes: ["toy_item"],
   tables: ["toy_cites"],
+  aggregates: ["toy_cited"],
   sourceKeys: { toy_item: ["src"] },
   derive: (db, { id }) => ({
-    toy_cites: all(db, "SELECT src, dst, SUM(weight) AS weight FROM toy_refs WHERE src = ? GROUP BY dst", id),
+    rows: { toy_cites: all(db, "SELECT src, dst, SUM(weight) AS weight FROM toy_refs WHERE src = ? GROUP BY dst", id) },
   }),
+  enumerate: itemsAfter,
   onDifference: (db, _table, removed, added) => {
     addCited(db, removed, -1);
     addCited(db, added, 1);
@@ -124,14 +138,18 @@ export const S: ProjectionDefinition = {
   version: 1,
   entityTypes: ["toy_item", "toy_group_label"],
   tables: ["toy_labels"],
+  aggregates: [],
   sourceKeys: { toy_item: ["item"] },
   derive: (db, { id }) => ({
-    toy_labels: all(
-      db,
-      "SELECT i.id AS item, g.label FROM toy_items i JOIN toy_groups g ON g.id = i.group_id WHERE i.id = ?",
-      id,
-    ),
+    rows: {
+      toy_labels: all(
+        db,
+        "SELECT i.id AS item, g.label FROM toy_items i JOIN toy_groups g ON g.id = i.group_id WHERE i.id = ?",
+        id,
+      ),
+    },
   }),
+  enumerate: itemsAfter,
   expand: (db, { id }, after, limit) => {
     const ids = all<{ id: string }>(
       db,
@@ -160,21 +178,41 @@ export const P: ProjectionDefinition = {
   version: 1,
   entityTypes: ["toy_item", "toy_other"],
   tables: ["toy_ends", "toy_tallies"],
+  aggregates: [],
   sourceKeys: { toy_item: SIDES, toy_other: SIDES },
   // Newest id first: the rule sorts what `derive` gives, so the order here is not the key order.
   derive: (db, { type, id }) => ({
-    toy_ends: all(
-      db,
-      `SELECT ${ENDS}, CAST(id AS BLOB) AS link, label FROM toy_links WHERE ${linksOf(type)} = ? ORDER BY id DESC`,
-      id,
-    ),
-    toy_tallies: all(
-      db,
-      `SELECT ${ENDS}, weight, COUNT(*) AS links FROM toy_links WHERE ${linksOf(type)} = ?
-       GROUP BY item, other, weight ORDER BY other DESC, weight DESC`,
-      id,
-    ),
+    rows: {
+      toy_ends: all(
+        db,
+        `SELECT ${ENDS}, CAST(id AS BLOB) AS link, label FROM toy_links WHERE ${linksOf(type)} = ? ORDER BY id DESC`,
+        id,
+      ),
+      toy_tallies: all(
+        db,
+        `SELECT ${ENDS}, weight, COUNT(*) AS links FROM toy_links WHERE ${linksOf(type)} = ?
+         GROUP BY item, other, weight ORDER BY other DESC, weight DESC`,
+        id,
+      ),
+    },
   }),
+  // Two types with ids of their own, so a position is the type and the id: items (0) before others (1).
+  enumerate: (db, after, limit) => {
+    const at = after ?? "0:";
+    const ids = all<{ side: number; id: string }>(
+      db,
+      `SELECT side, id FROM (SELECT 0 AS side, item AS id FROM toy_links UNION SELECT 1, other FROM toy_links)
+       WHERE (side, id) > (?, ?) ORDER BY side, id LIMIT ?`,
+      Number(at[0]),
+      at.slice(2),
+      limit,
+    );
+    const last = ids.at(-1);
+    return {
+      owners: ids.map(({ side, id }) => ({ type: side === 0 ? "toy_item" : "toy_other", id })),
+      next: ids.length === limit ? `${last!.side}:${last!.id}` : null,
+    };
+  },
 };
 
 /** What P's tables hold and what a rebuild from the links gives, in one order. */
@@ -201,8 +239,11 @@ function mirror(name: string, type: string, table: string, source: string): Proj
     version: 1,
     entityTypes: [type],
     tables: [table],
+    aggregates: [],
     sourceKeys: { [type]: ["id"] },
-    derive: (db, { id }) => ({ [table]: all(db, `SELECT id, note FROM ${source} WHERE id = ?`, id) }),
+    derive: (db, { id }) => ({ rows: { [table]: all(db, `SELECT id, note FROM ${source} WHERE id = ?`, id) } }),
+    enumerate: (db, after, limit) =>
+      batch(db, type, `SELECT id FROM ${source} WHERE id > ? ORDER BY id LIMIT ?`, after, limit),
   };
 }
 
