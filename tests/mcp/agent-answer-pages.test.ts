@@ -28,11 +28,28 @@ async function call(client: Client, tool: string, operation: string, args: Json)
 }
 
 /** Every row of a read from its first page, or from `cursor`, to its end. */
+/** A row of the outstanding list with what its page says once: its Session's entry and the answer's status. */
+function wholeRows(page: Json): Json[] {
+  const items = page.items as Json[];
+  if (page.outcome !== "outstanding_items") return items;
+  const sessions = page.sessions as Record<string, Json>;
+  return items.map((item) => {
+    const { title, completedAt, ...project } = sessions[item.sourceSessionId as string]!;
+    return {
+      ...item,
+      ...project,
+      status: page.status,
+      sourceSessionTitle: title,
+      sourceSessionCompletedAt: completedAt,
+    };
+  });
+}
+
 async function walk(client: Client, tool: string, operation: string, args: Json, cursor?: string): Promise<Json[]> {
   const rows: Json[] = [];
   do {
     const page = await call(client, tool, operation, { ...args, ...(cursor && { cursor }) });
-    rows.push(...(page.items as Json[]));
+    rows.push(...wholeRows(page));
     cursor = (page.completeness as { nextCursor?: string } | undefined)?.nextCursor;
   } while (cursor);
   return rows;

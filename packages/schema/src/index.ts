@@ -613,6 +613,8 @@ export const outstandingItemListQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
   projectId: z.string().trim().min(1).max(200).optional(),
   status: z.enum(OUTSTANDING_ITEM_STATUSES).default("pending"),
+  /** Only the items of this source Session, by its full id. */
+  sourceSessionId: z.string().trim().min(1).max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(0).max(100).default(20),
 });

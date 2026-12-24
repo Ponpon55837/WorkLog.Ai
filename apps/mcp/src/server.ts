@@ -362,18 +362,31 @@ const TOOL_DISPATCHERS: readonly ToolDispatcherDefinition[] = [
 ];
 
 /**
- * An outstanding item as the Agent reads it: its text up to 4,000 characters (`textTruncated` when cut; storage keeps
- * the whole text), and without the project fields when the read names its project once at the top.
+ * An outstanding item as the Agent's list shows it: its text up to 4,000 characters (`textTruncated` when cut; storage
+ * keeps the whole text), without the status the answer says once, the Session fields its page's dictionary says once
+ * (`agentOutstandingSession`) and the project fields, which are the answer's or the Session's.
  * @internal test-only: exported for the test that holds it to the lightest item `limit` is derived from.
  */
-export function agentOutstandingItem(item: OutstandingItem, projectAtTop: boolean): AgentOutstandingItem {
-  const boundedText = truncateAtCodeUnitLimit(item.text, OUTSTANDING_ITEM_TEXT_LENGTH);
-  const bounded = {
-    ...item,
-    text: boundedText.text,
-    ...(boundedText.truncated ? { textTruncated: true as const } : {}),
+export function agentOutstandingItem(item: OutstandingItem): AgentOutstandingItem {
+  const {
+    status: _status,
+    sourceSessionTitle: _title,
+    sourceSessionCompletedAt: _completedAt,
+    projectId: _projectId,
+    projectName: _projectName,
+    ...rest
+  } = item;
+  const boundedText = truncateAtCodeUnitLimit(rest.text, OUTSTANDING_ITEM_TEXT_LENGTH);
+  return { ...rest, text: boundedText.text, ...(boundedText.truncated ? { textTruncated: true as const } : {}) };
+}
+
+/** What every item of one source Session shares, said once a page under the Session's id. */
+function agentOutstandingSession(item: OutstandingItem, projectAtTop: boolean) {
+  return {
+    title: item.sourceSessionTitle,
+    completedAt: item.sourceSessionCompletedAt,
+    ...(projectAtTop ? {} : { projectId: item.projectId, projectName: item.projectName }),
   };
-  return projectAtTop ? withoutProjectFields(bounded) : bounded;
 }
 
 /** A digest's `updatedAt` is left out when it is its `completedAt`: the one time is said once (the Session was not edited after it). */
@@ -1257,30 +1270,71 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding item query.",
     run: (input) => {
       const projectAtTop = input.projectRoot !== undefined;
+      const { status } = input;
       const frame = ({ project, total }: ListFrame) =>
         listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds, {
           ...(projectAtTop && project ? { project } : {}),
           ...(total === undefined ? {} : { total }),
-        });
+        }) +
+        addedLength({ status }) +
+        // The dictionary's braces: each entry counts the separator before it, which the first one does not take.
+        addedLength({ sessions: {} }) -
+        1;
+      // A row is fitted as the item with its own Session's entry, which is never narrower than the two apart: so the
+      // first row of a page fits with its dictionary, however wide the Session's title is. The entry's id is a text of
+      // the row too: an imported id too wide to show is cut as the item's `sourceSessionId` is, and so is its key.
       const { budget, row } = fittedBudget({
         capacity: AGENT_ANSWER_CHARACTERS,
         frame,
         // Only the first page has a total; its widest is counted on every page, so a row has the same room on each.
         rowFrame: ({ project }) => frame({ project, total: WIDEST_INTEGER }),
-        row: (item: OutstandingItem) => agentOutstandingItem(item, projectAtTop),
+        row: (item: OutstandingItem) => ({
+          ...agentOutstandingItem(item),
+          session: { id: item.sourceSessionId, ...agentOutstandingSession(item, projectAtTop) },
+        }),
         form: TEXT_ROW,
       });
-      const result = store.walkOutstandingItems({ ...input, budget });
+      const parts = (stored: OutstandingItem) => {
+        const { session, ...item } = row(stored);
+        const { id, ...entry } = session;
+        return { item, dictionary: { [id]: entry } };
+      };
+      const result = store.walkOutstandingItems({
+        ...input,
+        budget: {
+          ...budget,
+          // A lower bound of a row: without the dictionary entry, which only a Session's first item of a page brings.
+          weigh: (stored) => itemWeight(parts(stored).item),
+          exact: (items) => {
+            const seen = new Set<string>();
+            return items.map((stored) => {
+              const { item, dictionary } = parts(stored);
+              const entry = seen.has(stored.sourceSessionId) ? 0 : addedLength(dictionary);
+              seen.add(stored.sourceSessionId);
+              return itemWeight(item) + entry;
+            });
+          },
+        },
+      });
       if (result.outcome !== "outstanding_items") return result;
       const { outcome, project, items, completeness, total } = result;
+      // The first item of each Session gives the page's entry, as `exact` counted it.
+      const entries = new Map<string, ReturnType<typeof parts>["dictionary"]>();
+      const shown = items.map((stored) => {
+        const { item, dictionary } = parts(stored);
+        if (!entries.has(stored.sourceSessionId)) entries.set(stored.sourceSessionId, dictionary);
+        return item;
+      });
       const answer = {
         outcome,
+        status,
         ...(projectAtTop && project ? { project } : {}),
-        items: items.map(row),
+        sessions: Object.assign({}, ...entries.values()) as ReturnType<typeof parts>["dictionary"],
+        items: shown,
         completeness,
         ...(total === undefined ? {} : { total }),
       };
-      return fitAnswer(answer, ["items"]);
+      return fitAnswer(answer, ["sessions", "items"]);
     },
   });
 

@@ -315,12 +315,20 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 
 唯讀取得來源 Session 的未結項清單，依項目進入清單的順序列出（舊到新）。可用 `projectRoot` 限定一個 tracked 專案，並以 `status` 篩選 `pending`（預設）、`completed` 或 `not_needed`。
 
-分頁只用游標：`completeness.state` 是 `partial` 時，把 `nextCursor` 當作 `cursor` 再讀，直到 `complete`（完整的一頁不帶 `completeness`）。整條走訪中一直符合篩選的項目恰好列出一次；讀者邊讀邊結案也不會漏項，走訪途中新增的項目會出現在後面的頁。每一頁裝到回應的上限為止（序列化後的 JSON 約 24,000 個 JavaScript 字元），所以一頁的筆數依項目長短而變，此時 `completeness.reason` 是 `response_budget`；`limit` 可以把一頁限制得更少（`page_limit`），上限由一筆最短項目能放幾筆算出。單筆項目本身就放不進一則回應時，由最長的文字開始縮短到放得下，並帶 `textTruncated: true`；同一筆在哪一頁讀到都一樣。`total`（符合篩選的精確筆數）只在第一頁回傳。`cursor` 綁定篩選與資料庫，換了 `status`、`projectRoot` 或資料庫的 cursor 回傳 `invalid_cursor`。不再接受 `page`、`pageSize`，帶了會被拒絕，錯誤訊息指出改用 `cursor`。
+分頁只用游標：`completeness.state` 是 `partial` 時，把 `nextCursor` 當作 `cursor` 再讀，直到 `complete`（完整的一頁不帶 `completeness`）。整條走訪中一直符合篩選的項目恰好列出一次；讀者邊讀邊結案也不會漏項，走訪途中新增的項目會出現在後面的頁。每一頁裝到回應的上限為止（序列化後的 JSON 約 24,000 個 JavaScript 字元），所以一頁的筆數依項目長短而變，此時 `completeness.reason` 是 `response_budget`；`limit` 可以把一頁限制得更少（`page_limit`），上限由一筆最短項目能放幾筆算出。單筆項目本身就放不進一則回應時，由最長的文字開始縮短到放得下，並帶 `textTruncated: true`；同一筆在哪一頁讀到都一樣。`total`（符合篩選的精確筆數）只在第一頁回傳。`cursor` 綁定篩選與資料庫，換了 `status`、`projectRoot`、`sourceSessionId` 或資料庫的 cursor 回傳 `invalid_cursor`。不再接受 `page`、`pageSize`，帶了會被拒絕，錯誤訊息指出改用 `cursor`。
 
-每筆含 project id／名稱、來源 Session id／標題／完成時間、文字、狀態與時間戳；傳入 `projectRoot` 時專案改在頂層 `project: { id, name }` 列一次，項目不再重複。每筆 `text` 最多回傳 4,000 字元；縮短時另加上 `textTruncated: true`，完整文字仍保存在 storage，並可透過 REST 匯出／匯入保留。傳入 `projectRoot` 時先通過專案追蹤政策；未追蹤範圍會安靜回傳 `skipped`，不讀取其他專案資料。這個操作不建立、刪除或更新項目；Web UI 負責狀態管理。只有經本次工作確認完成的 pending 項目，才可在 `work_finalize_session` 傳入其 id。
+每筆只有 id、`sourceSessionId`、位置、文字與時間戳（已結案的另有 `closedBy`）。同一來源 Session 共用的欄位在每一頁只出現一次：頂層 `sessions` 以 Session id 為鍵，值為 `{ title, completedAt }`，只列本頁項目引用到的 Session。一次讀取只有一種狀態，寫在頂層 `status`。傳入 `projectRoot` 時專案在頂層 `project: { id, name }` 列一次；不傳時 `projectId`、`projectName` 寫在 `sessions` 的各筆裡。每筆 `text` 最多回傳 4,000 字元；縮短時另加上 `textTruncated: true`，完整文字仍保存在 storage，並可透過 REST 匯出／匯入保留。傳入 `projectRoot` 時先通過專案追蹤政策；未追蹤範圍會安靜回傳 `skipped`，不讀取其他專案資料。
+
+`sourceSessionId`（完整 id）只列某一筆 Session 的項目，依 `position` 排序；可以不帶 `projectRoot`，Session 所屬專案仍經過政策閘門。id 不存在，或 Session 不屬於 `projectRoot` 指定的專案時回 `{ outcome: "not_found", argument: "sourceSessionId" }`（短前綴另帶提示），不回空清單；未追蹤專案的 Session 回 `skipped`；已作廢的 Session 不列出項目。
+
+這個操作不建立、刪除或更新項目；Web UI 負責狀態管理。只有經本次工作確認完成的 pending 項目，才可在 `work_finalize_session` 傳入其 id。
 
 ```json
 { "projectRoot": "C:\\work\\assistant", "status": "pending" }
+```
+
+```json
+{ "sourceSessionId": "<Session 的完整 id>" }
 ```
 
 ```json
