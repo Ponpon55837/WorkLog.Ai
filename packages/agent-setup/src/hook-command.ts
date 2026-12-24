@@ -6,6 +6,8 @@ import {
   isLauncherShimCommand,
   isNodeExecutable,
   isPnpmExecutable,
+  launcherHookStarts,
+  launcherHookWords,
   normalizeConfigPath,
   unwrapCmd,
 } from "./commands.js";
@@ -30,6 +32,8 @@ export interface HookCommandClassification {
   action?: string;
   scriptPath?: string;
   current?: boolean;
+  /** Launcher only: written behind PowerShell's `&`. */
+  called?: boolean;
 }
 
 export interface HookCommandOptions {
@@ -44,7 +48,7 @@ export type HookInstallState = "installed" | "stale" | "missing" | "disabled" | 
 
 export type HookInstallSource = "app" | "checkout" | "plugin";
 
-export type HookStaleReason = "script-missing" | "shim-differs" | "matcher-outdated";
+export type HookStaleReason = "script-missing" | "shim-differs" | "matcher-outdated" | "shell-outdated";
 
 export interface HookEventInspection {
   event: string;
@@ -85,6 +89,12 @@ interface HookRequirement {
   matcher: string | null;
   required: boolean;
   judge: (matcher: unknown) => "current" | "outdated" | undefined;
+}
+
+interface HookEntry {
+  command: string;
+  args: string[];
+  shell: unknown;
 }
 
 interface HookCandidate {
@@ -191,9 +201,9 @@ function stringList(value: unknown): string[] {
 }
 
 // Bounded so a hostile config cannot make this expensive.
-function collectHookCommands(value: unknown): Array<{ command: string; args: string[] }> {
+function collectHookCommands(value: unknown): HookEntry[] {
   const stack: unknown[] = [value];
-  const commands: Array<{ command: string; args: string[] }> = [];
+  const commands: HookEntry[] = [];
   let inspected = 0;
   while (stack.length > 0 && inspected < MAX_INSPECTED_NODES) {
     const current = stack.pop();
@@ -201,7 +211,7 @@ function collectHookCommands(value: unknown): Array<{ command: string; args: str
     if (Array.isArray(current)) stack.push(...current);
     else if (JSON_OBJECT(current)) {
       if (typeof current.command === "string")
-        commands.push({ command: current.command, args: stringList(current.args) });
+        commands.push({ command: current.command, args: stringList(current.args), shell: current.shell });
       stack.push(...Object.values(current));
     }
   }
@@ -209,18 +219,26 @@ function collectHookCommands(value: unknown): Array<{ command: string; args: str
 }
 
 export function classifyHookCommand(command: string, options: HookCommandOptions = {}): HookCommandClassification {
-  const words = commandWords(command, options.platform ?? process.platform);
+  const platform = options.platform ?? process.platform;
+  const launcher = launcherHookWords(command, platform);
+  const words = commandWords(command, platform);
   if (!words) return { kind: "other" };
   const all = [...words, ...(options.args ?? [])];
-  const [first, second] = all;
-  if (first === undefined) return { kind: "other" };
-
-  if (all.length === 2 && second !== undefined && KNOWN_HOOK_ACTIONS.has(second) && isLauncherShimCommand(first)) {
+  const shimCall = [...(launcher?.words ?? []), ...(options.args ?? [])];
+  const [shim, action] = shimCall;
+  if (
+    shimCall.length === 2 &&
+    shim !== undefined &&
+    action !== undefined &&
+    KNOWN_HOOK_ACTIONS.has(action) &&
+    isLauncherShimCommand(shim)
+  ) {
     return {
       kind: "launcher",
-      action: second,
-      scriptPath: first,
-      current: options.shimPath === undefined || isLauncherShimCommand(first, options.shimPath),
+      action,
+      scriptPath: shim,
+      current: options.shimPath === undefined || isLauncherShimCommand(shim, options.shimPath),
+      ...(launcher?.called ? { called: true } : {}),
     };
   }
   const scriptIndex = all.findIndex((word) => checkoutScriptName(word) !== undefined);
@@ -241,7 +259,7 @@ function checkoutScriptName(word: string): string | undefined {
 }
 
 function candidateFor(
-  entry: { command: string; args: string[] },
+  entry: HookEntry,
   agent: HookAgent,
   context: HookInspectionContext,
   isFile: (path: string) => boolean,
@@ -253,6 +271,10 @@ function candidateFor(
   });
   if (classified.action !== AGENT_ACTIONS[agent] || classified.scriptPath === undefined) return undefined;
   if (classified.kind === "launcher") {
+    const called = classified.called === true;
+    if (!launcherHookStarts({ called, shell: entry.shell }, agent, context.platform ?? process.platform)) {
+      return { state: "stale", source: null, reason: "shell-outdated" };
+    }
     const usable = classified.current === true && (context.shimPath !== undefined || isFile(classified.scriptPath));
     return usable ? { state: "installed", source: "app" } : { state: "stale", source: null, reason: "shim-differs" };
   }

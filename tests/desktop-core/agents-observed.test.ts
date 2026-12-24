@@ -8,6 +8,7 @@ import {
   OperationJournal,
   launcherShimPath,
 } from "../../packages/desktop-core/dist/index.js";
+import { setupMessages } from "../../packages/desktop-core/src/shell/setup-i18n.js";
 // The readers themselves come from source so their coverage is counted; the page above uses the built package.
 import {
   readCurrentContractFingerprint,
@@ -142,6 +143,48 @@ describe("Agent cards and recorded host observations", () => {
     mkdirSync(configDirectory, { recursive: true });
     writeFileSync(join(configDirectory, "agent-observations.json"), "{ not json");
     expect(cards()).toEqual({ codex: "configured-unverified", "claude-code": "configured-unverified" });
+  });
+});
+
+describe("Agent cards and the Windows Claude Code hook", () => {
+  const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+
+  afterEach(() => {
+    Object.defineProperty(process, "platform", original);
+  });
+
+  function claudeCard(hook: (shim: string) => Record<string, string>) {
+    Object.defineProperty(process, "platform", { ...original, value: "win32" });
+    const shim = launcherShimPath(runtimeRoot, "win32");
+    writeFileSync(
+      join(home, ".claude", "settings.json"),
+      JSON.stringify({ hooks: { Stop: [{ hooks: [hook(shim)] }] } }),
+    );
+    const page = createAgentsPage({
+      state: { databasePath: () => null } as never,
+      coordinator: new OperationCoordinator(new OperationJournal(new InMemoryOperationJournalStore())),
+      paths: { runtimeRoot },
+      skillSourcePath: join(root, "SKILL.md"),
+      log: () => undefined,
+      offerDatabase: async () => undefined,
+    });
+    return page.snapshot().cards.find((card) => card.id === "claude-code");
+  }
+
+  it("shows the old form as needing an update, not as installed", () => {
+    const card = claudeCard((shim) => ({ type: "command", command: `"${shim}" claude-finalize-reminder` }));
+    expect(card?.hookState).toBe("stale");
+    expect(card?.hookSource).toBeNull();
+    expect(setupMessages("zh-TW").agentHookNotInstalled.stale).toBe("需要更新");
+  });
+
+  it("shows the PowerShell form as installed by the App", () => {
+    const card = claudeCard((shim) => ({
+      type: "command",
+      shell: "powershell",
+      command: `\${PPID+true}\n\${PPID+exit}\n& "${shim}" claude-finalize-reminder; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`,
+    }));
+    expect(card).toMatchObject({ hookState: "installed", hookSource: "app" });
   });
 });
 

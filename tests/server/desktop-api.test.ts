@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { commandForLauncherHook } from "@work-intelligence/agent-setup";
 import type { DesktopFacts } from "../../packages/schema/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { configDirectory } from "../../packages/shared/src/database-location.js";
@@ -238,7 +239,7 @@ describe("system status agents in desktop mode", () => {
       mkdirSync(join(home, ".claude"), { recursive: true });
       mkdirSync(join(home, ".codex"), { recursive: true });
       const hook = (shim: string) => ({
-        hooks: { Stop: [{ hooks: [{ type: "command", command: `'${shim}' claude-finalize-reminder` }] }] },
+        hooks: { Stop: [{ hooks: [commandForLauncherHook(shim, "claude-finalize-reminder", "claude-code")] }] },
       });
       writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify(hook(otherShim)));
       vi.stubEnv("HOME", home);

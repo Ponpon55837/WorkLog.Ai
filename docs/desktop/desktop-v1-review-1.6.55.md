@@ -7,6 +7,8 @@
 
 
 > **1.6.57 處理狀態**：中嚴重度 M-01–M-05、M-07–M-10、M-13、M-14、M-17、M-18 與低嚴重度 L-01–L-04、L-06、L-07、L-09、L-11–L-28（L-05、L-29 除外）已在 1.6.57 處理，詳見 `docs/releases/1.6.57.md`。未做：L-05（無可驗證的 action SHA）、M-08 的內容雜湊 runtime id、M-13 的 Git Bash 涵蓋、L-29（擁有者的遠端分支）。實機驗收仍待進行。
+>
+> **M-13 後續（#695）**：Windows 上 Claude Code 的 hook 改為指定由 PowerShell 執行，App 不再依賴 Git Bash；自動測試用 `cmd /c`、Windows PowerShell 與 `pwsh` 實際啟動寫入的指令，2026-12-24 的 Windows CI（`110cbc5b`）通過。真實 Claude Code 的實機驗收仍待進行。
 
 ## 0. 結論
 

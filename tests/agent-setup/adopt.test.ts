@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   applyAgentSetupPlan,
   commandForAgentHook,
+  commandForLauncherHook,
   createAgentSetupPlan,
   findCheckoutRegistrations,
   inspectAgentRegistrations,
@@ -302,7 +303,12 @@ describe("adopt option", () => {
     expect(object(readJson(fixture.paths.claudeJson).mcpServers).existing).toBeDefined();
     const stop = hookItems(fixture.paths.claudeSettings, "Stop");
     expect(stop).toEqual([
-      { matcher: "*", hooks: [{ type: "command", command: shimHook("claude-finalize-reminder"), timeout: 5 }] },
+      {
+        matcher: "*",
+        hooks: [
+          { ...commandForLauncherHook(HOST_SHIM, "claude-finalize-reminder", "claude-code", PLATFORM), timeout: 5 },
+        ],
+      },
     ]);
     expect(hookItems(fixture.paths.claudeSettings, "Other")).toEqual([
       { hooks: [{ type: "command", command: "echo hi" }] },
@@ -515,7 +521,7 @@ describe("adopt option", () => {
       env: { WORK_INTELLIGENCE_DB: `${WINDOWS_ROOT}\\data\\mine.sqlite` },
     });
     expect(hookItems(fixture.paths.claudeSettings, "Stop")[0]).toEqual({
-      hooks: [{ type: "command", command: `"${WINDOWS_SHIM}" claude-finalize-reminder` }],
+      hooks: [commandForLauncherHook(WINDOWS_SHIM, "claude-finalize-reminder", "claude-code", "win32")],
     });
     expect(hookItems(fixture.paths.codexHooks, "Stop")[0]).toEqual({
       hooks: [{ type: "command", command: `"${WINDOWS_SHIM}" codex-finalize-reminder` }],
@@ -662,7 +668,7 @@ describe("adopt option", () => {
     adoptAndApply(options);
     expect(hookItems(fixture.paths.claudeSettings, "Stop")[0]).toEqual({
       matcher: "",
-      hooks: [{ type: "command", command: shimHook("claude-finalize-reminder") }, sibling],
+      hooks: [commandForLauncherHook(HOST_SHIM, "claude-finalize-reminder", "claude-code", PLATFORM), sibling],
     });
     expectSettled(options);
 

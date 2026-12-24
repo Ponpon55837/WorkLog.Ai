@@ -1009,17 +1009,54 @@ describe("pnpm doctor read-only checks", () => {
       }
     }
 
+    it("tells the user to apply again for a Windows Claude Code hook in the old form", async () => {
+      const home = agentHome();
+      writeFileSync(
+        join(home.claudeConfigDirectory, "settings.json"),
+        JSON.stringify({
+          hooks: {
+            Stop: [
+              {
+                hooks: [
+                  {
+                    type: "command",
+                    command: String.raw`"C:\bin\work-intelligence-launcher.cmd" claude-finalize-reminder`,
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+
+      const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+      Object.defineProperty(process, "platform", { ...original, value: "win32" });
+      try {
+        const findings = await collectDoctorFindings(home);
+        const claude = findings.find((finding) => finding.title === "Claude 全域 hook");
+        expect(claude?.detail).toContain("指令格式已過期");
+        // One way out, in the App: neither alternative the other reasons offer rewrites this form.
+        expect(claude?.recommendation).toContain("預覽並套用");
+        expect(claude?.recommendation).not.toContain("setup:agents");
+        expect(claude?.recommendation).not.toContain("改由桌面 App 管理");
+      } finally {
+        Object.defineProperty(process, "platform", original);
+      }
+    });
+
     it("reads unquoted Windows hook commands on win32 instead of dropping their backslashes", () => {
       const home = agentHome();
       const claudeCommands = [
         String.raw`node C:\repo\apps\mcp\dist\finalize-reminder.js`,
         String.raw`C:\nodejs\node.exe "C:\repo\apps\mcp\dist\finalize-reminder.js"`,
-        String.raw`C:\Users\me\bin\work-intelligence-launcher.cmd claude-finalize-reminder`,
+        "${PPID+true}\n${PPID+exit}\n& " +
+          String.raw`C:\Users\me\bin\work-intelligence-launcher.cmd claude-finalize-reminder` +
+          "; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }",
       ];
       for (const command of claudeCommands) {
         writeFileSync(
           join(home.claudeConfigDirectory, "settings.json"),
-          JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command }] }] } }),
+          JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", shell: "powershell", command }] }] } }),
         );
         const stop = onWindows(() => inspectAgentConnections(home).claudeCode.hookEvents?.[0]);
         expect(stop, command).toMatchObject({ event: "Stop", state: "stale" });
@@ -1104,7 +1141,7 @@ describe("pnpm doctor read-only checks", () => {
         return findings.find((finding) => finding.title === "Codex plugin")?.recommendation;
       };
       const launcher = await recommendationFor(
-        commandForLauncherHook(shim, "codex-finalize-reminder", process.platform),
+        commandForLauncherHook(shim, "codex-finalize-reminder", "codex", process.platform).command,
       );
       expect(launcher).toContain("指向桌面 App 啟動器");
       expect(launcher).not.toContain("codex-finalize-reminder.js");
@@ -1306,7 +1343,7 @@ describe("pnpm doctor read-only checks", () => {
     }
 
     function launcherHooks(shim: string, action: string, codex: boolean) {
-      const handler = [{ type: "command", command: commandForLauncherHook(shim, action, process.platform) }];
+      const handler = [commandForLauncherHook(shim, action, codex ? "codex" : "claude-code", process.platform)];
       return codex
         ? {
             hooks: {

@@ -599,9 +599,9 @@ test("hooks installed in launcher form read as installed on the Agent page and i
 
   sandbox = await createSandbox({ withDatabase: true });
   const shim = launcherShimPath(sandbox.runtimeRoot, process.platform);
-  const claudeCommand = commandForLauncherHook(shim, "claude-finalize-reminder", process.platform);
-  const codexCommand = commandForLauncherHook(shim, "codex-finalize-reminder", process.platform);
-  const handler = (command: string) => [{ type: "command", command }];
+  const claudeCommand = commandForLauncherHook(shim, "claude-finalize-reminder", "claude-code", process.platform);
+  const codexCommand = commandForLauncherHook(shim, "codex-finalize-reminder", "codex", process.platform);
+  const handler = (hook: typeof claudeCommand) => [hook];
   mkdirSync(join(sandbox.home, ".claude"), { recursive: true });
   mkdirSync(join(sandbox.home, ".codex"), { recursive: true });
   writeFileSync(

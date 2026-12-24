@@ -4904,7 +4904,7 @@ export type AgentMcpRegistrationState = "registered" | "direct" | "other" | "mis
 
 export type AgentRegistrationSource = "app" | "checkout" | "plugin";
 
-export type AgentHookStaleReason = "script-missing" | "shim-differs" | "matcher-outdated";
+export type AgentHookStaleReason = "script-missing" | "shim-differs" | "matcher-outdated" | "shell-outdated";
 
 export interface AgentHookEventStatus {
   event: string;

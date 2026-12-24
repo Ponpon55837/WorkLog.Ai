@@ -4,7 +4,7 @@
 
 > 回到 [README](../README.zh-TW.md)（[English](../README.md)）
 
-- 最後更新：2026-12-23
+- 最後更新：2026-12-24
 
 ## 1.7.36（遮蔽範圍與 HTTP 請求目標）
 
@@ -752,6 +752,11 @@ Agent 讀取更精簡：`work_get_context` 的 `omitted` 改為每區只有數�
 ## 知識品質 Roadmap（已完成）
 
 2026-10-22 至 10-30 依實測逐階段執行：Phase 0 建立私有題庫與規模基線；Phase 2 與 P0（PR #261～#263、#268～#271）改善 recall 排序並補上答案性規則，confidence 計算維持不變；Phase 1、Phase 3 C1–C4 與 Phase 4 D2 經量測沒有實際失敗而不做，D3 經使用者決定不做；Phase 4 D1 以 PR #275 加入有界的 `relevant.supplements`，parent／related 觸及率 28.3% → 37.6%、active applied Knowledge 7.4% → 18.5%，私有題庫指標不變。計畫文件已刪除，逐輪數字見各 PR 與 CHANGELOG；長期規模問題只在實測出現瓶頸時再處理。
+
+## Windows 的 Agent hook（#695，尚未發行）
+
+- Windows 上 Claude Code 的 launcher hook 改為指定由 PowerShell 執行，需要 Claude Code 2.1.84 以上；舊格式的項目顯示「需要更新」，套用後換成新格式。
+- 尚未確認：真實 Claude Code 工作階段的實機行為；以「改由桌面 App 管理…」接手的舊格式項目，需要先移除 Agent 設定再套用。
 
 ## 使用者待辦
 
