@@ -206,7 +206,8 @@ function leftovers(context, file, text) {
   const lines = text.split("\n");
   const found = [];
   lines.forEach((line, index) => {
-    const bare = line.replace(new RegExp(current, "g"), "");
+    // A relative path is a load, and `verify` compares those; only the other mentions need a reader.
+    const bare = line.replace(/(["'`])\.\.?\/[^"'`]*\1/g, "").replace(new RegExp(current, "g"), "");
     if (mention.test(bare)) found.push(`${file}:${index + 1}\t${line.trim().slice(0, 140)}`);
   });
   return found;
