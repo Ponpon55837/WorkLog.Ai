@@ -310,7 +310,7 @@ const VERDICT_SHAPES = {
     knowledgeIds: byPosition(BATCH_LIMITS.verdicts, ID),
     knowledgeIdsOmitted: COUNT,
     knowledgeOutcome: verdictGroups([...AGENT_REVIEW_KNOWLEDGE_OUTCOMES, UNKNOWN_CODE]),
-    knowledgeReason: verdictGroups(["superseded_by_active", UNKNOWN_CODE]),
+    knowledgeReason: verdictGroups(["superseded_by_active", "source_voided", UNKNOWN_CODE]),
     warnings: verdictGroups(["convention_withdrawn"]),
     completion: {
       // A page is at most once under each code.
@@ -464,6 +464,7 @@ const CANDIDATE_SHAPES = {
     duplicate: BOOL,
     request: { status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES), candidateCount: COUNT },
     candidates: byPosition(BATCH_LIMITS.candidates, CANDIDATE),
+    skippedCandidates: groupsOf(["skipped_source_voided"], position(BATCH_LIMITS.candidates), BATCH_LIMITS.candidates),
     overlapsOmitted: COUNT,
     completeness: {
       state: oneOf("partial", "pending"),
@@ -549,7 +550,22 @@ export function toKnowledgeCandidatesReceipt(
   receipt.put("request.status", result.request.status);
   receipt.put("request.candidateCount", count(result.request.candidateCount));
   let overlapsOmitted = 0;
-  result.candidates.forEach((candidate, index) => (overlapsOmitted += putCandidate(receipt, index, candidate)));
+  const skipped = result.skippedCandidates ?? [];
+  const skippedAt = new Set(skipped.map(({ candidateIndex }) => candidateIndex));
+  // The stored candidates are the sent ones without the skipped ones, in order.
+  let sent = 0;
+  for (const candidate of result.candidates) {
+    while (skippedAt.has(sent)) sent += 1;
+    overlapsOmitted += putCandidate(receipt, sent, candidate);
+    sent += 1;
+  }
+  receipt.put(
+    "skippedCandidates",
+    groupBy(
+      CANDIDATE_SHAPES.knowledge_candidates_submitted.skippedCandidates,
+      skipped.map(({ outcome, candidateIndex }): Position => [outcome, candidateIndex]),
+    ),
+  );
   if (overlapsOmitted > 0) receipt.put("overlapsOmitted", count(overlapsOmitted));
   const { completeness, next } = result;
   if (completeness.state !== "complete") {

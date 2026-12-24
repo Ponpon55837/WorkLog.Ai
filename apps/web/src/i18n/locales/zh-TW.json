@@ -589,6 +589,7 @@
     "theseSourceSessionsDoNot": "這些來源 Session 不存在、已作廢或屬於其他專案：{value}",
     "theseSourcesChangedAfterThe": "這些來源在頁面儲存後有變動",
     "thisCandidateHasAlreadyBeen": "這筆候選已經處理過了。",
+    "candidateSourceVoided": "來源 Session 已作廢，這筆候選沒有寫入，仍待審核。取消作廢後可以再接受。",
     "thisKnowledgeMayPredateAudit": "這筆 Knowledge 可能在 audit history 功能加入前建立，會從下一次變更開始追蹤。",
     "thisKnowledgeNoLongerExists": "Knowledge 已不存在。",
     "thisKnowledgeWasReplaced": "已有新版取代這則 Knowledge，無法還原；請改為編輯新版。",

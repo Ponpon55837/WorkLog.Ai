@@ -3080,12 +3080,21 @@ export type KnowledgeCandidateContextResult =
   | { outcome: "request_not_open"; request: KnowledgeCandidateContextRequest; reason: string }
   | (KnowledgeCandidateSkippedResult & { projectRootTruncated?: true });
 
+export interface SkippedKnowledgeCandidate {
+  /** 0-based position in the candidates the request sent. */
+  candidateIndex: number;
+  sourceSessionId: string;
+  outcome: "skipped_source_voided";
+}
+
 export type SubmitKnowledgeCandidatesResult =
   | {
       outcome: "knowledge_candidates_submitted";
       duplicate?: true;
       request: KnowledgeCandidateRequest;
       candidates: KnowledgeCandidate[];
+      /** Sent candidates not stored because their source Session was void, or no longer in the project, at the write. */
+      skippedCandidates?: SkippedKnowledgeCandidate[];
       /** Partial when the overlap check left Knowledge or candidates beyond the newest 1,000 unread (#551, window `candidates.overlap`); `overlaps` is then not exhaustive. */
       completeness: Completeness;
       redactions?: RedactionSummary;
@@ -3615,6 +3624,8 @@ export type DecideKnowledgeCandidateResult =
   | { outcome: "knowledge_candidate_decided"; candidate: KnowledgeCandidate; knowledge?: KnowledgeRecord }
   | { outcome: "not_found"; candidateId: string }
   | { outcome: "already_decided"; candidate: KnowledgeCandidate }
+  /** Not accepted: the source Session is void or in another project, so nothing was written and the candidate stays proposed. */
+  | { outcome: "skipped_source_voided"; candidate: KnowledgeCandidate; reason: string }
   | ReplayConflictResult
   | KnowledgeCandidateSkippedResult;
 

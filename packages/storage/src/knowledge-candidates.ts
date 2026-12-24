@@ -19,6 +19,7 @@ import type {
   KnowledgeCandidateRequestStatus,
   KnowledgeCandidateSection,
   KnowledgeCandidateSkippedResult,
+  SkippedKnowledgeCandidate,
   KnowledgeCandidateSourceSession,
   KnowledgeCandidateStatus,
   KnowledgeKind,
@@ -270,6 +271,17 @@ function sanitizeCandidate(candidate: KnowledgeCandidateInput) {
   });
 }
 
+/** |stored| + |skipped| = |sent|. */
+function skippedCandidates(
+  sent: readonly KnowledgeCandidateInput[],
+  storedAt: ReadonlySet<number>,
+): { skippedCandidates?: SkippedKnowledgeCandidate[] } {
+  const skipped = sent.flatMap(({ sourceSessionId }, candidateIndex): SkippedKnowledgeCandidate[] =>
+    storedAt.has(candidateIndex) ? [] : [{ candidateIndex, sourceSessionId, outcome: "skipped_source_voided" }],
+  );
+  return skipped.length > 0 ? { skippedCandidates: skipped } : {};
+}
+
 function skipped(decision: PolicyDecision): KnowledgeCandidateSkippedResult {
   return refusal(decision, { projectRoot: decision.canonicalRoot });
 }
@@ -519,6 +531,32 @@ export const CANDIDATE_SELECT = `SELECT c.*, p.name AS project_name, s.title AS 
   JOIN projects p ON p.id = c.project_id
   LEFT JOIN sessions s ON s.id = c.session_id`;
 
+/**
+ * The Sessions among `ids` a candidate may be stored or accepted from: stored, not void, and of the project. Read it in
+ * the transaction that writes. One primary-key seek per distinct id.
+ */
+function liveSourceIds(db: DatabaseSync, projectId: string, ids: readonly (string | undefined)[]): Set<string> {
+  const live = db.prepare(
+    `SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
+     WHERE s.id = ? AND s.project_id = ? AND s.voided_at IS NULL`,
+  );
+  return new Set([...new Set(ids)].filter((id): id is string => id !== undefined && !!live.get(id, projectId)));
+}
+
+/**
+ * Whether a candidate's source stops it being accepted: it names a Session that is not live. One whose source was
+ * permanently deleted names none and is still accepted. Both accept paths, by hand and by Agent review, ask this.
+ */
+export function sourceBlocksAcceptance(
+  db: DatabaseSync,
+  projectId: string,
+  sessionId: string | null | undefined,
+): boolean {
+  return !!sessionId && !liveSourceIds(db, projectId, [sessionId]).size;
+}
+
+const SOURCE_VOIDED_REASON = "來源 Session 已作廢或不在這個專案；這次沒有寫入，候選仍待審。";
+
 export class KnowledgeCandidateService {
   private readonly backlogSnapshots: DataRevisionCache<BacklogCounts>;
   private readonly requestInfos: DataRevisionCache<RequestInfo>;
@@ -682,6 +720,10 @@ export class KnowledgeCandidateService {
       sanitizedCandidates.map((candidate) => candidate.value),
     );
     const stored = runImmediateTransaction(this.db, () => {
+      const live = liveSourceIds(this.db, request.projectId, [...sources]);
+      const kept = sanitizedCandidates.flatMap((candidate, index) =>
+        live.has(candidate.value.sourceSessionId) ? [{ ...candidate, index }] : [],
+      );
       // A request takes one submission: this state change decides it, in the transaction that writes the candidates.
       const completed = this.db
         .prepare(
@@ -689,7 +731,7 @@ export class KnowledgeCandidateService {
            SET status = 'completed', completed_at = ?, candidate_count = ?, failure_reason = NULL
            WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
         )
-        .run(createdAt, sanitizedCandidates.length, request.id);
+        .run(createdAt, kept.length, request.id);
       if (Number(completed.changes) === 0) return undefined;
       const insert = this.db.prepare(
         `INSERT INTO knowledge_candidates (
@@ -697,7 +739,7 @@ export class KnowledgeCandidateService {
            applies_to_json, rationale, status, created_at, overlaps_json
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?)`,
       );
-      const storedIds = sanitizedCandidates.map(({ value: candidate }, index) => {
+      const storedRows = kept.map(({ value: candidate, index }) => {
         const id = randomUUID();
         insert.run(
           id,
@@ -714,9 +756,13 @@ export class KnowledgeCandidateService {
           createdAt,
           storedOverlapsJson(overlaps[index] ?? []),
         );
-        return id;
+        return { id, index };
       });
-      return { ids: storedIds, next: this.openNextRequest(request.projectId) };
+      return {
+        rows: storedRows,
+        skipped: skippedCandidates(input.candidates, new Set(kept.map(({ index }) => index))),
+        next: this.openNextRequest(request.projectId),
+      };
     });
     if (!stored) {
       const current = this.getRequest(request.id);
@@ -725,7 +771,8 @@ export class KnowledgeCandidateService {
     return {
       outcome: "knowledge_candidates_submitted",
       request: this.getRequest(request.id)!,
-      candidates: stored.ids.map((id, index) => withOverlapList(this.getCandidate(id)!, overlaps[index])),
+      candidates: stored.rows.map(({ id, index }) => withOverlapList(this.getCandidate(id)!, overlaps[index])),
+      ...stored.skipped,
       completeness: combineCompleteness(COMPLETE, [overlapScan]),
       redactions,
       ...nextField(stored.next),
@@ -850,6 +897,9 @@ export class KnowledgeCandidateService {
         .run(decidedAt, candidate.id);
       return { outcome: "knowledge_candidate_decided", candidate: this.getCandidate(candidate.id)! };
     }
+    if (sourceBlocksAcceptance(this.db, candidate.projectId, candidate.sessionId)) {
+      return { outcome: "skipped_source_voided", candidate, reason: SOURCE_VOIDED_REASON };
+    }
     const edits = input.edits ?? {};
     const recorded = this.dependencies.recordKnowledge({
       projectRoot: decision.project.rootPath,
@@ -907,13 +957,21 @@ export class KnowledgeCandidateService {
     const stored = rows.map(toCandidate);
     const sanitized = candidates.map(sanitizeCandidate);
     const submitted = sanitized.map((candidate) => candidateFingerprint(candidate.value));
-    const same =
-      stored.length === submitted.length &&
-      stored.every(
-        (candidate, index) =>
-          candidateFingerprint({ ...candidate, sourceSessionId: candidate.sessionId }) === submitted[index],
-      );
-    if (!same) return undefined;
+    // The first write may have left some out: the stored ones are the sent ones in order, and every other one still
+    // names a source that takes no candidate. Skips are not stored, so once such a source is restored this is no replay.
+    const keptAt = new Set<number>();
+    let at = 0;
+    for (const candidate of stored) {
+      const print = candidateFingerprint({ ...candidate, sourceSessionId: candidate.sessionId });
+      while (at < submitted.length && submitted[at] !== print) at += 1;
+      if (at === submitted.length) return undefined;
+      keptAt.add(at);
+      at += 1;
+    }
+    const left = sanitized.flatMap(({ value }, index) => (keptAt.has(index) ? [] : [value.sourceSessionId]));
+    const sources = new Set(request.sourceSessionIds);
+    const live = liveSourceIds(this.db, request.projectId, left);
+    if (left.some((id) => !sources.has(id) || live.has(id))) return undefined;
     const legacy = rows.filter((row) => parseStoredOverlaps(row.overlaps_json) === undefined).map(toCandidate);
     const scope = {
       projectId: request.projectId,
@@ -932,6 +990,7 @@ export class KnowledgeCandidateService {
           ? withOverlapList(candidate, legacyOverlaps.get(candidate.id))
           : storedOverlaps.get(candidate.id)!,
       ),
+      ...skippedCandidates(candidates, keptAt),
       // The same scope as the first answer, counted against today's records: once records leave the counted statuses,
       // a replay can say complete where the first answer said partial (Phase 1, #551).
       completeness: combineCompleteness(COMPLETE, [overlapScanOf(this.db, scope)]),

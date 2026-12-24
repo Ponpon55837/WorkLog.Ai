@@ -1856,6 +1856,42 @@ describe("Work Intelligence REST API", () => {
     expect((await requestJson(baseUrl, `${listUrl.replace("limit=2", "limit=0")}`)).status).toBe(400);
   });
 
+  it("answers skipped_source_voided when a candidate of a voided Session is accepted (#605)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-candidate-void-test-"));
+    const store = new WorkIntelligenceStore(":memory:");
+    const { server, baseUrl } = await startApi(store);
+    resources.push({ server, store, root });
+    const project = store.addProject("Voided source", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const finalized = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "voided-source",
+      title: "Fictional session",
+      summary: "Fictional summary.",
+      workSummary: { outcomes: [], scope: [], decisions: ["Decided."], verification: [], nextSteps: [] },
+    });
+    if (finalized.outcome !== "finalized") throw new Error("Expected the fixture Session to finalize.");
+    const requested = store.requestKnowledgeCandidates(root);
+    if (requested.outcome !== "knowledge_candidate_request") throw new Error("Expected a candidate request.");
+    const submitted = store.submitKnowledgeCandidates({
+      requestId: requested.request.id,
+      candidates: [
+        { sourceSessionId: finalized.session.id, kind: "gotcha", title: "Frost", body: "Cover.", rationale: "Kept." },
+      ],
+    });
+    if (submitted.outcome !== "knowledge_candidates_submitted") throw new Error("Expected submitted candidates.");
+    store.setSessionVoid({ sessionId: finalized.session.id, voided: true, reason: "Fictional mistake." });
+
+    const decided = await requestJson(baseUrl, `/api/knowledge/candidates/${submitted.candidates[0]!.id}/decision`, {
+      method: "POST",
+      body: { decision: "accept" },
+    });
+    expect(decided).toMatchObject({
+      status: 200,
+      body: { outcome: "skipped_source_voided", candidate: { status: "proposed" }, reason: expect.any(String) },
+    });
+  });
+
   it("cancels an open Knowledge candidate request and rejects what cannot be cancelled", async () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-candidate-cancel-test-"));
     const store = new WorkIntelligenceStore(":memory:");
