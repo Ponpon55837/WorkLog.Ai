@@ -13,6 +13,7 @@
 | 原生資料夾選擇視窗 | 未執行 | macOS：＿＿；Windows：＿＿；Linux：＿＿ | ＿＿ | ＿＿ |
 | Windows 備份還原與可攜式匯入 | 未執行 | Windows：＿＿ | ＿＿ | ＿＿ |
 | Windows Codex hook 載入 | 未執行 | Windows：＿＿；Codex：＿＿ | ＿＿ | ＿＿ |
+| Windows Claude Code hook | 未執行 | Windows：＿＿；Claude Code：＿＿ | ＿＿ | ＿＿ |
 | Windows 登入自動啟動服務 | 未執行 | Windows：＿＿ | ＿＿ | ＿＿ |
 | Windows pnpm bootstrap 互動安裝與更新 | 未執行 | Windows：＿＿ | ＿＿ | ＿＿ |
 | macOS Safari 主要頁面、圖表與時間軸 | 未執行 | macOS：＿＿；Safari：＿＿ | ＿＿ | ＿＿ |
@@ -96,6 +97,18 @@ $env:WORK_INTELLIGENCE_BACKUP_DIR = "C:\wi-e3-validation\backups"
 - 預覽與備份結果：＿＿＿＿
 - `/hooks` 與 MCP 結果：＿＿＿＿
 - 問題或備註：＿＿＿＿
+
+## Windows：Claude Code hook
+
+自動測試把寫入的指令交給 `cmd /c`、Windows PowerShell 與 `pwsh` 實際啟動，但沒有執行 Claude Code 本身。
+
+1. 在裝有 Claude Code 2.1.84 以上的 Windows 上，用桌面 App 的「Agent」分頁預覽並套用。若電腦上有舊版 App 寫入的設定，先確認卡片顯示「需要更新」。
+2. 重新開啟 Claude Code，在記錄中的合成專案裡改一個檔案後結束回合。
+
+**預期結果：** 保存提醒出現，沒有 hook 錯誤；中文的提醒內容沒有亂碼。
+
+- Windows／Claude Code 版本／有無 Git Bash／有無 `pwsh`／日期：＿＿＿＿
+- 結果與備註：＿＿＿＿
 
 ## Windows：登入自動啟動服務
 
