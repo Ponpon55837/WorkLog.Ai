@@ -805,7 +805,7 @@ Agent 會自行完成以下 implementation detail，使用者不需要知道工�
 
 1. 找到最新的 pending report synthesis request。
 2. 取得該期間與專案範圍的 deterministic report context。
-3. 依 `report-synthesis-v4` contract 直接從來源 Session 產生符合日／週／月／季／年或自訂區間長度的繁體中文報告。
+3. 依 `report-synthesis-v4` contract 直接從來源 Session 產生符合日／週／月／季／年或自訂區間長度的報告，語言跟著顯示語言：中文時預設繁體中文；英文時依序用既有報告的語言、使用者的語言、英文。改了顯示語言，已連線的 Agent 要重新連線才會看到。
 4. 將摘要、Agent／model／prompt metadata 與每個結論的 `sourceSessionIds` 回寫。
 
 摘要至少要包含：
