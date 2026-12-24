@@ -39,7 +39,6 @@ export function createNodeStorageRiskDeps(options: NodeStorageRiskOptions = {}):
     lstat: (target) => fs.lstat(target, { bigint: true }),
     readFile: (target) => fs.readFile(target, "utf8"),
     run: (command, args, timeoutMs) => runCommand(command, args, timeoutMs, environment),
-    cache: new Map<string, Promise<StorageRiskResult>>(),
   };
 }
 

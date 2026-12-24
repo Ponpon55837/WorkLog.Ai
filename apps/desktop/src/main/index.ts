@@ -358,7 +358,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
     prepareRuntime,
     legacyBlocks: (databasePath) => legacy.blocks(databasePath),
     sameDatabaseServerOn: (port, databasePath) => isSameDatabaseServer({ port, databasePath }),
-    storageRefused: (databasePath) => storagePolicy(storage.last(databasePath)?.risk).refused,
+    storageRefused: async (databasePath) => storagePolicy((await storage.classify(databasePath)).risk).refused,
     desktopFacts: (databasePath) => currentFacts(databasePath),
     backendEnvironment: backendTestEnvironment(environmentInputs),
     reinstallOnRefusal: app.isPackaged,

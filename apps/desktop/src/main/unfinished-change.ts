@@ -21,7 +21,7 @@ import type { ShellState } from "./state.js";
 export interface UnfinishedChangeDeps {
   readonly state: Pick<ShellState, "waitingForDatabaseWriter" | "touch">;
   readonly supervisor: Pick<BackendSupervisor, "preview">;
-  readonly storage: Pick<StorageRiskService, "classify" | "last">;
+  readonly storage: Pick<StorageRiskService, "classify">;
 }
 
 /** The size of the `-wal` beside a database, 0 when there is none. */
@@ -33,12 +33,12 @@ export function walBytes(databasePath: string): number {
   }
 }
 
-/** `settleVerdict` for a database, from its storage (classified once) and the `-wal` beside it now. */
+/** `settleVerdict` for a database, from its storage and the `-wal` beside it, both read now. */
 export async function verdictFor(
   storage: UnfinishedChangeDeps["storage"],
   databasePath: string,
 ): Promise<SettleVerdict> {
-  const risk = (storage.last(databasePath) ?? (await storage.classify(databasePath))).risk;
+  const { risk } = await storage.classify(databasePath);
   return settleVerdict(risk, walBytes(databasePath));
 }
 

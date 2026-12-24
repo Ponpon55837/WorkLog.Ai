@@ -639,7 +639,7 @@ describe("the M2 ending is classified the same for every operation (B32 S-2, S-5
       journal: journal as never,
       state,
       supervisor: supervisor as never,
-      storage: { last: () => ({ risk: "none" }), classify: async () => ({ risk: "none" }) } as never,
+      storage: { classify: async () => ({ risk: "none" }) } as never,
       detectLegacy: async () => detection as never,
       prepareRuntime: async () => undefined,
       platform: "linux",

@@ -11,7 +11,6 @@ export interface StorageRiskResult {
 export interface StorageRiskFileInfo {
   isSymbolicLink(): boolean;
   isFile(): boolean;
-  dev: number | bigint;
   nlink: number | bigint;
 }
 
@@ -25,12 +24,10 @@ export interface StorageRiskDeps {
   readonly run: (command: string, args: readonly string[], timeoutMs: number) => Promise<string>;
   readonly windowsTimeoutMs?: number;
   readonly macTimeoutMs?: number;
-  readonly cache?: Map<string, Promise<StorageRiskResult>>;
 }
 
 interface Located {
   readonly real: string;
-  readonly dev: string;
   readonly file: StorageRiskFileInfo;
   readonly isTargetFile: boolean;
 }
@@ -126,7 +123,7 @@ async function locate(target: string, deps: StorageRiskDeps): Promise<Located> {
     try {
       const real = await deps.realpath(candidate);
       const file = await deps.lstat(real);
-      return { real, dev: String(file.dev), file, isTargetFile: candidate === api.resolve(target) && file.isFile() };
+      return { real, file, isTargetFile: candidate === api.resolve(target) && file.isFile() };
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
       const parent = api.dirname(candidate);
@@ -350,8 +347,9 @@ async function compute(target: string, deps: StorageRiskDeps, located: Located):
 }
 
 /**
- * Never throws. An `unknown` verdict is not cached, so the next look asks again instead of blocking one-click selection
- * until restart.
+ * P's input: what is true of the location at this call. Never throws, and keeps nothing: a hard link, a moved folder or
+ * a new mount changes the verdict without changing the path, so no key of facts read now could tell an old verdict from
+ * a current one (#666). Who decides whether a database may be upgraded somewhere calls this at that moment.
  */
 export async function classifyStorageRisk(databasePath: string, deps: StorageRiskDeps): Promise<StorageRiskResult> {
   let located: Located;
@@ -360,12 +358,5 @@ export async function classifyStorageRisk(databasePath: string, deps: StorageRis
   } catch {
     return { risk: "unknown", evidence: ["path-unreadable"], symlinked: false };
   }
-  const key = `${comparable(located.real, deps.platform)}|${located.dev}|${located.isTargetFile ? "file" : "folder"}`;
-  const cached = deps.cache?.get(key);
-  if (cached) return cached;
-  const pending = compute(databasePath, deps, located);
-  deps.cache?.set(key, pending);
-  const result = await pending;
-  if (result.risk === "unknown" && deps.cache?.get(key) === pending) deps.cache.delete(key);
-  return result;
+  return compute(databasePath, deps, located);
 }
