@@ -1,0 +1,149 @@
+[
+  {
+    "name": "larger-cache",
+    "steps": -13,
+    "ofSteps": 656261083,
+    "pagesWritten": [
+      481543,
+      465789
+    ],
+    "pagesRead": [
+      6260384,
+      5871149
+    ],
+    "productMs": [
+      48358
+    ],
+    "patchedMs": [
+      54594
+    ],
+    "rows": 7417533,
+    "same": true
+  },
+  {
+    "name": "hash-reads-once",
+    "steps": 138128,
+    "ofSteps": 656261083,
+    "pagesWritten": [
+      481543,
+      481543
+    ],
+    "pagesRead": [
+      6260384,
+      6256271
+    ],
+    "productMs": [
+      52764
+    ],
+    "patchedMs": [
+      49096
+    ],
+    "rows": 7417533,
+    "same": true
+  },
+  {
+    "name": "preflight-one-scan",
+    "steps": 758522,
+    "ofSteps": 656261083,
+    "pagesWritten": [
+      481543,
+      481543
+    ],
+    "pagesRead": [
+      6260384,
+      5857550
+    ],
+    "productMs": [
+      45476
+    ],
+    "patchedMs": [
+      43178
+    ],
+    "rows": 7417533,
+    "same": true
+  },
+  {
+    "name": "reorder-respelled-only",
+    "steps": 20581644,
+    "ofSteps": 656261083,
+    "pagesWritten": [
+      481543,
+      481543
+    ],
+    "pagesRead": [
+      6260384,
+      6271740
+    ],
+    "productMs": [
+      42746
+    ],
+    "patchedMs": [
+      43982
+    ],
+    "rows": 7417533,
+    "same": true
+  },
+  {
+    "name": "no-index-built-twice",
+    "steps": 5929189,
+    "ofSteps": 656261083,
+    "pagesWritten": [
+      481543,
+      472641
+    ],
+    "pagesRead": [
+      6260384,
+      5834252
+    ],
+    "productMs": [
+      43434
+    ],
+    "patchedMs": [
+      41884
+    ],
+    "rows": 7417533,
+    "same": true
+  },
+  {
+    "name": "file-size-before-dbstat",
+    "steps": 3967,
+    "ofSteps": 656261083,
+    "pagesWritten": [
+      481543,
+      481543
+    ],
+    "pagesRead": [
+      6260384,
+      5680643
+    ],
+    "productMs": [
+      48022
+    ],
+    "patchedMs": [
+      56649
+    ],
+    "rows": 7417533,
+    "same": true
+  },
+  {
+    "name": "all",
+    "steps": 27411437,
+    "ofSteps": 656261083,
+    "pagesWritten": [
+      481543,
+      456887
+    ],
+    "pagesRead": [
+      6260384,
+      4473775
+    ],
+    "productMs": [
+      55932
+    ],
+    "patchedMs": [
+      50052
+    ],
+    "rows": 7417533,
+    "same": true
+  }
+]

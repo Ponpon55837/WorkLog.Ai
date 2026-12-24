@@ -11,7 +11,7 @@ import { compareDatabases } from "./same-database.mjs";
 import { buildVmProbe } from "./stage-probe.mjs";
 
 /*
- * node docs/experiments/exit-upgrade-time/run-prototypes.mjs --fixture=<schema 46 file> [--only=<name>] [--runs=1]
+ * node docs/experiments/exit-upgrade-time/run-prototypes.mjs --fixture=<schema 46 file> [--only=<name>|all] [--runs=1]
  *   [--no-mistakes] [--out=<json>]
  *
  * Upgrades the file with the product and with a copy of the built product that has one prototype (prototype-patches.mjs),
@@ -125,8 +125,8 @@ try {
   console.log(`product twice: ${again.tables} tables, ${again.rows} rows: ${again.differences.length === 0 ? "the same" : again.differences.join("; ")}`);
   failed ||= again.differences.length > 0;
 
-  const names = Object.keys(PROTOTYPES).filter((name) => only === undefined || name === only);
-  const cases = names.map((name) => [name, Object.entries(PROTOTYPES[name].apply)]);
+  const names = Object.keys(PROTOTYPES).filter((name) => only === undefined || only === "all" || name === only);
+  const cases = (only === "all" ? [] : names).map((name) => [name, Object.entries(PROTOTYPES[name].apply)]);
   if (names.length > 1) cases.push(["all", names.flatMap((name) => Object.entries(PROTOTYPES[name].apply))]);
   const check = async ([name, patches]) => {
     const dist = patchedStorage(name, patches);
