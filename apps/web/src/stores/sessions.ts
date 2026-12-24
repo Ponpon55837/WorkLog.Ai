@@ -547,12 +547,20 @@ export const useSessionsStore = defineStore("sessions", () => {
     if (filter && sessionId && listActive.value) void showListPageOf(sessionId, filter, latestShow);
   }
 
+  /** What the reader has the list set to, with a search still being typed. */
+  function listSettings(): string {
+    return JSON.stringify([searchTerm.value, sessionListScope()]);
+  }
+
   async function showListPageOf(sessionId: string, filter: SessionListFilter, request: number): Promise<void> {
+    const settings = listSettings();
     // A failed read leaves the list where it is; a Session that left the filter has no page in it.
     const adjacent = await useApi()
       .client.getAdjacentSessions(sessionId, filter)
       .catch(() => undefined);
     if (request !== latestShow || !listActive.value || adjacent?.outcome !== "adjacent") return;
+    // The reader turned the page or changed a filter while the position was read: that is the newer wish.
+    if (listSettings() !== settings) return;
     const { page: _page, pageSize, ...shown } = sessionListScope();
     if (JSON.stringify(shown) !== JSON.stringify(filter)) {
       searchTerm.value = appliedSearchTerm.value = filter.q ?? "";
