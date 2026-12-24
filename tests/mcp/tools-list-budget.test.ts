@@ -138,12 +138,19 @@ const EXPECTED_OPERATION_ANNOTATIONS = {
   },
 } as const;
 
-async function connect() {
+async function connect(language?: "zh-TW" | "en-US") {
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Fictional MCP contract project", PROJECT_ROOT);
   store.updateProject(project.id, { status: "tracked" });
 
-  const server = createWorkIntelligenceMcpServer(store, "9.9.9-test", LATEST_SCHEMA_VERSION);
+  const server = createWorkIntelligenceMcpServer(
+    store,
+    "9.9.9-test",
+    LATEST_SCHEMA_VERSION,
+    undefined,
+    undefined,
+    language,
+  );
   const client = new Client({ name: "tools-list-budget-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -341,41 +348,44 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     );
   });
 
-  it("serves a compact operation index and bounded per-operation contracts instead of one full catalog", async () => {
-    const { client } = await connect();
-    const index = await readText(client, CONTRACT_INDEX_URI);
-    const { resourceTemplates } = await client.listResourceTemplates();
-    const expectedOperationIds = Object.values(EXPECTED_OPERATIONS).flat();
-    const contracts = await Promise.all(
-      expectedOperationIds.map(async (operation) => ({
-        operation,
-        length: (await readText(client, `${CONTRACT_INDEX_URI}/${operation}`)).length,
-      })),
-    );
-    const largest = contracts.reduce((max, entry) => (entry.length > max.length ? entry : max));
-    const finalizeLength = contracts.find((entry) => entry.operation === "work_finalize_session")?.length ?? 0;
-    const outstandingItemsLength =
-      contracts.find((entry) => entry.operation === "work_list_outstanding_items")?.length ?? 0;
+  it.each(["zh-TW", "en-US"] as const)(
+    "serves a compact operation index and bounded per-operation contracts instead of one full catalog (%s)",
+    async (language) => {
+      const { client } = await connect(language);
+      const index = await readText(client, CONTRACT_INDEX_URI);
+      const { resourceTemplates } = await client.listResourceTemplates();
+      const expectedOperationIds = Object.values(EXPECTED_OPERATIONS).flat();
+      const contracts = await Promise.all(
+        expectedOperationIds.map(async (operation) => ({
+          operation,
+          length: (await readText(client, `${CONTRACT_INDEX_URI}/${operation}`)).length,
+        })),
+      );
+      const largest = contracts.reduce((max, entry) => (entry.length > max.length ? entry : max));
+      const finalizeLength = contracts.find((entry) => entry.operation === "work_finalize_session")?.length ?? 0;
+      const outstandingItemsLength =
+        contracts.find((entry) => entry.operation === "work_list_outstanding_items")?.length ?? 0;
 
-    console.info(
-      `MCP contract sizes (UTF-16 code units): ${JSON.stringify({
-        index: index.length,
-        finalize: finalizeLength,
-        outstandingItems: outstandingItemsLength,
-        largest,
-        all: contracts.reduce((sum, entry) => sum + entry.length, 0),
-      })}`,
-    );
-    expect(resourceTemplates.map((template) => template.uriTemplate)).toContain(`${CONTRACT_INDEX_URI}/{operation}`);
-    expect(index.length).toBeLessThanOrEqual(CONTRACT_INDEX_CHARACTER_BUDGET);
-    expect(largest.length).toBeLessThanOrEqual(LARGEST_OPERATION_CONTRACT_CHARACTER_BUDGET);
-    for (const [dispatcher, operationIds] of Object.entries(EXPECTED_OPERATIONS)) {
-      const section = index.split(`\n## ${dispatcher}\n`)[1]?.split("\n## ")[0] ?? "";
-      for (const operationId of operationIds)
-        expect(section, dispatcher).toMatch(new RegExp(`^- ${operationId}(?::|$)`, "m"));
-    }
-    await expect(readText(client, `${CONTRACT_INDEX_URI}/work_unknown_operation`)).rejects.toThrow();
-  });
+      console.info(
+        `MCP contract sizes (UTF-16 code units): ${JSON.stringify({
+          index: index.length,
+          finalize: finalizeLength,
+          outstandingItems: outstandingItemsLength,
+          largest,
+          all: contracts.reduce((sum, entry) => sum + entry.length, 0),
+        })}`,
+      );
+      expect(resourceTemplates.map((template) => template.uriTemplate)).toContain(`${CONTRACT_INDEX_URI}/{operation}`);
+      expect(index.length).toBeLessThanOrEqual(CONTRACT_INDEX_CHARACTER_BUDGET);
+      expect(largest.length).toBeLessThanOrEqual(LARGEST_OPERATION_CONTRACT_CHARACTER_BUDGET);
+      for (const [dispatcher, operationIds] of Object.entries(EXPECTED_OPERATIONS)) {
+        const section = index.split(`\n## ${dispatcher}\n`)[1]?.split("\n## ")[0] ?? "";
+        for (const operationId of operationIds)
+          expect(section, dispatcher).toMatch(new RegExp(`^- ${operationId}(?::|$)`, "m"));
+      }
+      await expect(readText(client, `${CONTRACT_INDEX_URI}/work_unknown_operation`)).rejects.toThrow();
+    },
+  );
 
   it("states the same dispatcher and operation counts in the architecture and MCP docs", () => {
     const dispatchers = Object.keys(EXPECTED_OPERATIONS).length;
