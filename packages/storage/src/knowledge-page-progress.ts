@@ -329,8 +329,6 @@ export interface ProgressSession {
   completedAt: string;
   /** Its receipt revision on this machine. */
   revision: number;
-  /** `CHANGED_REVISION_SQL`; only an import asks for it. */
-  changed: number;
   visible: boolean;
   /** F(s): undefined is unknown. */
   files: ReadonlySet<string> | undefined;
@@ -365,7 +363,6 @@ export function returnedAmong(
 export interface ProgressSessionRow extends SessionFileColumns {
   completed_at: string;
   receipt_revision: number;
-  content_seq: number;
   visible: number;
   voided_at: string | null;
 }
@@ -374,7 +371,6 @@ export const progressSession = (row: ProgressSessionRow): ProgressSession => ({
   id: row.id,
   completedAt: row.completed_at,
   revision: row.receipt_revision,
-  changed: Math.max(row.receipt_revision, row.content_seq),
   visible: row.visible === 1,
   files: sessionFiles(row),
   citedFiles: citedSessionFiles(row),
@@ -384,8 +380,7 @@ export const progressSession = (row: ProgressSessionRow): ProgressSession => ({
 export function readReadableSessions(db: DatabaseSync, projectId: string): ProgressSession[] {
   const rows = db
     .prepare(
-      `SELECT id, completed_at, receipt_revision, content_seq, changed_files_json, changed_files_confirmed, voided_at,
-         1 AS visible
+      `SELECT id, completed_at, receipt_revision, changed_files_json, changed_files_confirmed, voided_at, 1 AS visible
        FROM ${throughIndex("idx_sessions_project_voided_completed", "sessions")}
        WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}`,
     )

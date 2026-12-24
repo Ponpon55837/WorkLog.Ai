@@ -347,6 +347,20 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
     expect(here.store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" }).outcome).toBe(
       "knowledge_page_update_requested",
     );
+    // A page with content, whose own readers run too: a page never written stops before its cited Sessions are read.
+    const read = here.store.getKnowledgePageContext({ projectRoot: root, slug: "architecture" });
+    if (read.outcome !== "knowledge_page_context") throw new Error("Expected the page's context.");
+    const saved = here.store.saveKnowledgePage({
+      projectRoot: root,
+      slug: "architecture",
+      idempotencyKey: "every-page",
+      reviewToken: read.reviewToken!,
+      sections: [{ heading: "Orchard", content: "Fictional content.", sourceSessionIds: [here.sessionId] }],
+    });
+    if (saved.outcome !== "knowledge_page_saved") throw new Error(`Expected a saved page, got ${saved.outcome}.`);
+    expect(here.store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" }).outcome).toBe(
+      "knowledge_page_update_requested",
+    );
     respellAsSeventeen(here.store, here.sessionId);
 
     const before = here.store.getAttention();

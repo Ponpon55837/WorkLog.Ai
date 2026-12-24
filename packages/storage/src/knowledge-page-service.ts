@@ -317,6 +317,7 @@ type CitedSessionRow = SessionFileColumns & {
   title: string;
   content_updated_at: string;
   voided_at: string | null;
+  /** Compared by an Agent's read only, the one that asks for `CHANGED_REVISION_SQL`. */
   changed_revision: number;
 };
 
@@ -1831,7 +1832,7 @@ export class KnowledgePageService {
         .prepare(
           `SELECT s.id, s.project_id, s.title, COALESCE(s.content_updated_at, s.updated_at) AS content_updated_at,
                   s.voided_at, s.changed_files_json, s.changed_files_confirmed,
-                  ${CHANGED_REVISION_SQL("s")} AS changed_revision
+                  ${read ? CHANGED_REVISION_SQL("s") : "s.receipt_revision"} AS changed_revision
            FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
         )
         .all(citedKeys) as unknown as CitedSessionRow[]) {

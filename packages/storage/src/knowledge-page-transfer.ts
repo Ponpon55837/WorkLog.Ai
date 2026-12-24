@@ -20,18 +20,18 @@ const compareByArrival = (left: ProgressSession, right: ProgressSession) =>
   left.revision - right.revision || compareSqlText(left.id, right.id);
 
 /** One machine's Sessions of a project and their links, as stored or as an import leaves them. */
-export interface PageWorld {
-  sessions: ReadonlyMap<string, ProgressSession>;
+export interface PageWorld<S extends ProgressSession = ProgressSession> {
+  sessions: ReadonlyMap<string, S>;
   linkedOf: (sessionId: string) => Iterable<string>;
 }
 
 /** A world with its visible Sessions in the two orders the formulas walk, sorted once for every page of a project. */
-export interface OrderedWorld extends PageWorld {
-  byKey: readonly ProgressSession[];
-  byArrival: readonly ProgressSession[];
+export interface OrderedWorld<S extends ProgressSession = ProgressSession> extends PageWorld<S> {
+  byKey: readonly S[];
+  byArrival: readonly S[];
 }
 
-export function orderedWorld({ sessions, linkedOf }: PageWorld): OrderedWorld {
+export function orderedWorld<S extends ProgressSession>({ sessions, linkedOf }: PageWorld<S>): OrderedWorld<S> {
   const visible = [...sessions.values()].filter((session) => session.visible);
   return {
     sessions,

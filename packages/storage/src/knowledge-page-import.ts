@@ -5,6 +5,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow } from "@work-intelligence/core";
 import {
+  CHANGED_REVISION_SQL,
   atOrBefore,
   knownRevision,
   mayReturn,
@@ -60,6 +61,9 @@ const isWritten = ({ disposition }: PlannedEntry) => disposition === "add" || di
 
 type SessionFacts = ProgressSession & { projectId: string };
 
+/** A stored Session with the revision of its last change (`CHANGED_REVISION_SQL`), which only `settle` asks for. */
+type StoredSession = ProgressSession & { changed: number };
+
 interface StoredPage {
   project_id: string;
   version: number;
@@ -97,7 +101,6 @@ function sessionFacts(row: ProjectDataRow): SessionFacts {
     completedAt: String(full.completed_at),
     // The file holds no revision; `plannedWorld` gives one to each row that will be received here.
     revision: 0,
-    changed: 0,
     visible: columns.voided_at === null && !isInProgress(full.verification_json),
     files: sessionFiles(columns),
     citedFiles: citedSessionFiles(columns),
@@ -120,17 +123,20 @@ function readPage(db: DatabaseSync, pageId: string): StoredPage {
 }
 
 /** A project's Sessions and links as stored. One read of the project's completion index; links are read as asked for. */
-function storedWorld(db: DatabaseSync, projectId: string): PageWorld & { sessions: Map<string, ProgressSession> } {
+function storedWorld(
+  db: DatabaseSync,
+  projectId: string,
+): PageWorld<StoredSession> & { sessions: Map<string, StoredSession> } {
   const rows = db
     .prepare(
-      `SELECT id, completed_at, receipt_revision, content_seq, changed_files_json, changed_files_confirmed, voided_at,
-         voided_at IS NULL AND ${NOT_IN_PROGRESS} AS visible
+      `SELECT id, completed_at, receipt_revision, changed_files_json, changed_files_confirmed, voided_at,
+         ${CHANGED_REVISION_SQL("sessions")} AS changed, voided_at IS NULL AND ${NOT_IN_PROGRESS} AS visible
        FROM ${throughIndex("idx_sessions_project_voided_completed", "sessions")} WHERE project_id = ?`,
     )
-    .all(projectId) as unknown as ProgressSessionRow[];
+    .all(projectId) as unknown as Array<ProgressSessionRow & { changed: number }>;
   const linked = new Map<string, string[]>();
   return {
-    sessions: new Map(rows.map((row) => [row.id, progressSession(row)])),
+    sessions: new Map(rows.map((row) => [row.id, { ...progressSession(row), changed: row.changed }])),
     linkedOf: (id) => {
       let others = linked.get(id);
       if (!others) linked.set(id, (others = readLinkedSessions(db, [id]).get(id) ?? []));
@@ -215,7 +221,7 @@ export class PageImport {
   public settle(transfers: readonly PageTransfer[]): TransferCounts {
     const unrelated = new Set<string>();
     const partial = new Set<string>();
-    const worlds = new Map<string, OrderedWorld>();
+    const worlds = new Map<string, OrderedWorld<StoredSession>>();
     const update = this.db.prepare(
       `UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ?,
          checked_through_session_id = ?, reviewed_through_revision = ?, review_basis_json = ?
@@ -334,12 +340,13 @@ export class PageImport {
   /** The stored world with the Sessions and links the plan writes laid over it. */
   private plannedWorld(projectId: string): PageWorld {
     const stored = storedWorld(this.db, projectId);
+    const sessions: Map<string, ProgressSession> = stored.sessions;
     // Rows are written in this order, each raising the revision; only the order counts, not the value.
     let revision = currentDataRevision(this.db);
     for (const entry of this.sessions.filter(isWritten)) {
       const next = this.fileFacts().get(String(entry.row.id))!;
       if (next.projectId !== projectId) continue;
-      const current = stored.sessions.get(next.id);
+      const current = sessions.get(next.id);
       // The one rule of the receipt revision (`receiptRevisionAssignment`), before the row is written.
       const moves =
         !current ||
@@ -347,11 +354,11 @@ export class PageImport {
           (!current.visible ||
             compareSqlText(next.completedAt, current.completedAt) < 0 ||
             !sameFiles(next.files, current.files)));
-      stored.sessions.set(next.id, { ...next, revision: moves ? (revision += 1) : current.revision });
+      sessions.set(next.id, { ...next, revision: moves ? (revision += 1) : current.revision });
     }
     const { added, removed } = this.plannedLinks();
     return {
-      sessions: stored.sessions,
+      sessions,
       linkedOf: (id) => [
         ...[...stored.linkedOf(id)].filter((other) => !removed.get(id)?.has(other)),
         ...(added.get(id) ?? []),
