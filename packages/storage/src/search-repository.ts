@@ -1,12 +1,5 @@
-import { createHash } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import {
-  COMPLETE,
-  combineCompleteness,
-  KNOWLEDGE_STATUSES,
-  TIME_ORDERED_INDEX_SOURCES,
-  type TimeOrderedIndexSource,
-} from "@work-intelligence/core";
+import { COMPLETE, combineCompleteness, KNOWLEDGE_STATUSES } from "@work-intelligence/core";
 import type {
   CalendarRange,
   KnowledgeKind,
@@ -36,7 +29,6 @@ import {
   parseQueryWords,
   pathBasename,
   pathMatchStrength,
-  splitMarkdownSections,
   tokenize,
   type PathContext,
   type QueryWord,
@@ -46,6 +38,7 @@ import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-s
 import { rangeClauses } from "./query/calendar-range.js";
 import { windowHit, windowScan } from "./query/scan-window.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
+import { prepareSearchFactReads, searchDocument, type DocType, type SearchDocument } from "./search-documents.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
@@ -62,27 +55,13 @@ import {
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 
-type DocType = "session" | "knowledge";
+export { CHANGED_FILES_NORMAL } from "./search-documents.js";
 
-const FIELD_WEIGHTS: Record<Exclude<RecallField, "path">, number> = {
-  title: 3,
-  tags: 2,
-  summary: 1.5,
-  workSummary: 1.5,
-  body: 1.5,
-  changedFiles: 1,
-  branch: 1,
-  event: 1,
-  references: 1,
-  raw: 0.3,
-};
 /** The name and root of a Knowledge row's project, each by the project's primary key. */
 const KNOWLEDGE_PROJECT_COLUMNS = "tracked_project.name AS name, tracked_project.root_path AS root_path";
 /** The order of a path scan's Knowledge: newest first, the write sequence breaking ties, as their project index holds it. */
 const KNOWLEDGE_WALK_ORDER = "k.updated_at DESC, k.walk_seq DESC";
 const DUPLICATE_RAW_WEIGHT_FACTOR = 0.1;
-// Sessions listing more changed files than this are likely polluted by unrelated dirty worktrees.
-export const CHANGED_FILES_NORMAL = 20;
 const PATH_WEIGHT = 4;
 const WEIGHTED_PATH_LIMIT = 100;
 const WEIGHTED_REFERENCE_ROW_LIMIT = 2_000;
@@ -92,19 +71,6 @@ const MAX_QUERY_PATH_WORDS = 5;
 const RECALL_APPLIES_TO_SHARE = 0.85;
 const EXCERPT_LENGTH = 220;
 
-function orderedSource(table: string): TimeOrderedIndexSource {
-  const source = TIME_ORDERED_INDEX_SOURCES.find((entry) => entry.table === table);
-  if (!source) throw new Error(`${table} is not a time-ordered index source`);
-  return source;
-}
-
-/** A Session's rows in the order the document joins them: their time as stored, ties by rowid (F-1, B32). */
-function orderedRowsSql(source: TimeOrderedIndexSource, column: string): string {
-  return `SELECT ${column} FROM ${source.table} WHERE ${source.sessionKey} = ? ORDER BY ${source.column} ASC, rowid ASC`;
-}
-
-const EVENT_ORDER = orderedSource("work_events");
-const SNAPSHOT_ORDER = orderedSource("raw_snapshots");
 const MAX_SYNONYM_TERMS = 32;
 const SYNONYM_SCORE_WEIGHT = 0.2;
 const MAX_SYNONYM_SCORE_SHARE = 0.25;
@@ -165,20 +131,6 @@ const SOFTWARE_TERM_SYNONYMS = new Map<string, string[]>(
   }),
 );
 
-interface ChunkInput {
-  field: Exclude<RecallField, "path">;
-  heading?: string;
-  content: string;
-  weight: number;
-}
-
-interface IndexedDocument {
-  projectId: string;
-  date: string;
-  chunks: ChunkInput[];
-  paths: Array<{ path: string; weight: number }>;
-}
-
 interface IndexWriteStatements {
   chunkIds: StatementSync;
   deleteFts: StatementSync;
@@ -187,15 +139,6 @@ interface IndexWriteStatements {
   insertChunk: StatementSync;
   insertFts: StatementSync;
   insertPath: StatementSync;
-}
-
-interface IndexReadStatements {
-  session: StatementSync;
-  events: StatementSync;
-  snapshots: StatementSync;
-  knowledge: StatementSync;
-  project: StatementSync;
-  contexts: Map<string, PathContext[]>;
 }
 
 interface ScoredChunkRow {
@@ -343,43 +286,8 @@ export interface SearchIndexRebuildResult {
   paths: number;
 }
 
-function parseStringArray(value: string | null | undefined): string[] {
-  if (!value) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function parseSections(value: string | null): Array<[string, string[]]> {
-  if (!value) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (!parsed || typeof parsed !== "object") {
-      return [];
-    }
-    return Object.entries(parsed as Record<string, unknown>).map(([key, items]) => [
-      key,
-      Array.isArray(items) ? items.filter((item): item is string => typeof item === "string") : [],
-    ]);
-  } catch {
-    return [];
-  }
-}
-
 function docKey(type: DocType, id: string): string {
   return `${type}:${id}`;
-}
-
-function hashRawContent(content: string): string {
-  const normalized = content.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
-  return createHash("sha256").update(normalized).digest("hex");
 }
 
 function isZeroInformationWord(word: QueryWord): boolean {
@@ -478,10 +386,9 @@ export class SearchRepository {
       }>;
       const statements = this.prepareIndexWrites();
       this.removeDirtyDocuments(statements);
-      const reads = this.prepareIndexReads();
+      const reads = prepareSearchFactReads(this.db);
       for (const row of dirty) {
-        const document =
-          row.doc_type === "session" ? this.loadSession(reads, row.doc_id) : this.loadKnowledge(reads, row.doc_id);
+        const document = searchDocument(reads, row.doc_type, row.doc_id);
         if (document) {
           this.insertDocument(statements, row.doc_type, row.doc_id, document);
         }
@@ -500,9 +407,9 @@ export class SearchRepository {
     const rebuild = () => {
       const statements = this.prepareIndexWrites();
       for (const id of sessionIds) this.removeDocument(statements, "session", id);
-      const reads = this.prepareIndexReads();
+      const reads = prepareSearchFactReads(this.db);
       for (const id of sessionIds) {
-        const document = this.loadSession(reads, id);
+        const document = searchDocument(reads, "session", id);
         if (document) this.insertDocument(statements, "session", id, document);
       }
     };
@@ -1474,133 +1381,6 @@ export class SearchRepository {
     return rows.map((row) => ({ name: row.name, rootPath: row.root_path }));
   }
 
-  private projectContext(reads: IndexReadStatements, projectId: string): PathContext[] {
-    let contexts = reads.contexts.get(projectId);
-    if (!contexts) {
-      const row = reads.project.get(projectId) as { name: string; root_path: string } | undefined;
-      contexts = row ? [{ name: row.name, rootPath: row.root_path }] : [];
-      reads.contexts.set(projectId, contexts);
-    }
-    return contexts;
-  }
-
-  private loadSession(reads: IndexReadStatements, sessionId: string): IndexedDocument | undefined {
-    const row = reads.session.get(sessionId) as
-      | {
-          project_id: string;
-          title: string;
-          summary: string;
-          work_summary_json: string | null;
-          completed_at: string;
-          git_branch: string | null;
-          changed_files_json: string;
-        }
-      | undefined;
-    if (!row) {
-      return undefined;
-    }
-    const chunks: ChunkInput[] = [
-      { field: "title", content: row.title, weight: FIELD_WEIGHTS.title },
-      { field: "summary", content: row.summary, weight: FIELD_WEIGHTS.summary },
-    ];
-    for (const [section, items] of parseSections(row.work_summary_json)) {
-      if (items.length > 0) {
-        chunks.push({
-          field: "workSummary",
-          heading: section,
-          content: items.join("\n"),
-          weight: FIELD_WEIGHTS.workSummary,
-        });
-      }
-    }
-    const changedFiles = parseStringArray(row.changed_files_json);
-    const changedFilesWeight = Math.min(1, CHANGED_FILES_NORMAL / Math.max(changedFiles.length, 1));
-    if (changedFiles.length > 0) {
-      chunks.push({
-        field: "changedFiles",
-        content: changedFiles.join("\n"),
-        weight: FIELD_WEIGHTS.changedFiles * changedFilesWeight,
-      });
-    }
-    if (row.git_branch) {
-      chunks.push({ field: "branch", content: row.git_branch, weight: FIELD_WEIGHTS.branch });
-    }
-    const events = reads.events.all(sessionId) as Array<{ summary: string }>;
-    if (events.length > 0) {
-      chunks.push({
-        field: "event",
-        content: events.map((event) => event.summary).join("\n"),
-        weight: FIELD_WEIGHTS.event,
-      });
-    }
-    const snapshots = reads.snapshots.all(sessionId) as Array<{ content: string }>;
-    for (const snapshot of snapshots) {
-      for (const section of splitMarkdownSections(snapshot.content)) {
-        chunks.push({ field: "raw", heading: section.heading, content: section.content, weight: FIELD_WEIGHTS.raw });
-      }
-    }
-    const contexts = this.projectContext(reads, row.project_id);
-    return {
-      projectId: row.project_id,
-      date: row.completed_at,
-      chunks,
-      paths: changedFiles
-        .map((path) => normalizePath(path, contexts))
-        .filter(Boolean)
-        .map((path) => ({ path, weight: changedFilesWeight })),
-    };
-  }
-
-  private loadKnowledge(reads: IndexReadStatements, knowledgeId: string): IndexedDocument | undefined {
-    const row = reads.knowledge.get(knowledgeId) as
-      | {
-          project_id: string;
-          title: string;
-          body: string;
-          tags_json: string;
-          references_json: string;
-          updated_at: string;
-        }
-      | undefined;
-    if (!row) {
-      return undefined;
-    }
-    const tags = parseStringArray(row.tags_json);
-    const references = parseStringArray(row.references_json);
-    const chunks: ChunkInput[] = [
-      { field: "title", content: row.title, weight: FIELD_WEIGHTS.title },
-      { field: "body", content: row.body, weight: FIELD_WEIGHTS.body },
-    ];
-    if (tags.length > 0) {
-      chunks.push({ field: "tags", content: tags.join(" "), weight: FIELD_WEIGHTS.tags });
-    }
-    if (references.length > 0) {
-      chunks.push({ field: "references", content: references.join("\n"), weight: FIELD_WEIGHTS.references });
-    }
-    const contexts = this.projectContext(reads, row.project_id);
-    const paths = references
-      .flatMap((reference) => normalizeReference(reference, contexts))
-      .filter((reference) => reference.kind === "path")
-      .map((reference) => ({ path: reference.value, weight: 1 }));
-    return { projectId: row.project_id, date: row.updated_at, chunks, paths };
-  }
-
-  private prepareIndexReads(): IndexReadStatements {
-    return {
-      session: this.db.prepare(
-        `SELECT project_id, title, summary, work_summary_json, completed_at, git_branch, changed_files_json
-         FROM sessions WHERE id = ? AND voided_at IS NULL`,
-      ),
-      events: this.db.prepare(orderedRowsSql(EVENT_ORDER, "summary")),
-      snapshots: this.db.prepare(orderedRowsSql(SNAPSHOT_ORDER, "content")),
-      knowledge: this.db.prepare(
-        "SELECT project_id, title, body, tags_json, references_json, updated_at FROM knowledge WHERE id = ?",
-      ),
-      project: this.db.prepare("SELECT name, root_path FROM projects WHERE id = ?"),
-      contexts: new Map(),
-    };
-  }
-
   private prepareIndexWrites(): IndexWriteStatements {
     return {
       chunkIds: this.db.prepare("SELECT id FROM search_chunks WHERE doc_type = ? AND doc_id = ?"),
@@ -1651,28 +1431,24 @@ export class SearchRepository {
       .run();
   }
 
-  private insertDocument(statements: IndexWriteStatements, type: DocType, id: string, document: IndexedDocument): void {
+  private insertDocument(statements: IndexWriteStatements, type: DocType, id: string, document: SearchDocument): void {
     for (const chunk of document.chunks) {
-      const tokens = tokenize(chunk.content);
-      if (tokens.length === 0) {
-        continue;
-      }
       const result = statements.insertChunk.run(
         type,
         id,
         document.projectId,
         chunk.field,
-        chunk.heading ?? null,
+        chunk.heading,
         chunk.content,
         chunk.weight,
         document.date,
-        chunk.field === "raw" ? hashRawContent(chunk.content) : null,
+        chunk.contentHash,
       );
-      runFtsWrite(statements.insertFts, result.lastInsertRowid, tokens.join(" "));
+      runFtsWrite(statements.insertFts, result.lastInsertRowid, chunk.tokens.join(" "));
     }
     // No rowid reset is needed: each INSERT below reports its own new rowid, never an FTS shadow rowid.
-    for (const { path, weight } of document.paths) {
-      statements.insertPath.run(type, id, document.projectId, path, pathBasename(path), weight, document.date);
+    for (const { path, basename, weight } of document.paths) {
+      statements.insertPath.run(type, id, document.projectId, path, basename, weight, document.date);
     }
   }
 }
