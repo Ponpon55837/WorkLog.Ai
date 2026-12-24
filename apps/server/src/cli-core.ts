@@ -13,6 +13,8 @@ import { PROJECT_DATA_IMPORT_STRATEGIES, storedTimeFindingLine } from "@work-int
 import {
   assertNodeSqliteSupported,
   maintainDatabase,
+  PROJECTIONS,
+  rebuildProjections,
   redactDatabase,
   repairStoredTimes,
   storedTimeRepairGuidance,
@@ -31,6 +33,7 @@ import {
   type DatabaseMaintenanceResult,
   type DatabaseRedactionResult,
   type PrivateBlockCleanupScope,
+  type ProjectionRebuildResult,
   type StoredTimeReadingInput,
   type StoredTimeReadingWarning,
   type StoredTimeRepairResult,
@@ -82,6 +85,7 @@ const OPTIONS_HELP = {
 
 const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
   maintain: {},
+  projections: {},
   "repair-instants": { valued: ["--read", "--read-hex", "--as"], emptyAllowed: ["--read"] },
   backup: {},
   backups: { valued: ["--delete"] },
@@ -411,6 +415,8 @@ export interface DatabaseCliDependencies {
   runMaintenance?: () => DatabaseMaintenanceResult;
   runRedaction?: (apply: boolean, privateBlocks?: PrivateBlockCleanupScope) => DatabaseRedactionResult;
   runStoredTimeRepair?: (readings: readonly StoredTimeReadingInput[]) => StoredTimeRepairResult;
+  /** `db:projections rebuild`: the projections of this build when absent. */
+  runProjectionRebuild?: (name?: string) => ProjectionRebuildResult[];
   invocationDirectory?: string;
   log?: (message: string) => void;
   error?: (message: string) => void;
@@ -451,6 +457,15 @@ export async function runDatabaseCli(
         apply,
         backup: storeOptions.backup,
         ...(privateBlocks ? { privateBlocks } : {}),
+      }));
+  const runProjectionRebuild =
+    dependencies.runProjectionRebuild ??
+    ((name?: string) =>
+      rebuildProjections({
+        databasePath,
+        projections: PROJECTIONS,
+        ...(name === undefined ? {} : { name }),
+        backupDirectory: storeOptions.backup?.directory,
       }));
   const runStoredTimeRepair =
     dependencies.runStoredTimeRepair ??
@@ -534,6 +549,17 @@ export async function runDatabaseCli(
         ),
       );
       print(CLI_TEXT.maintenanceRecorded[language]());
+    } else if (command === "projections") {
+      const [action, name, extra] = parsed.positionals;
+      if (action !== "rebuild" || extra !== undefined) {
+        fail(CLI_TEXT.projectionsUsage[language](commandText("db:projections")));
+      }
+      const results = runProjectionRebuild(name);
+      if (results.length === 0) print(CLI_TEXT.noProjections[language]());
+      for (const result of results) {
+        const text = result.rebuilt ? CLI_TEXT.projectionRebuilt : CLI_TEXT.projectionNewer;
+        print(text[language](result.name));
+      }
     } else if (command === "repair-instants") {
       const usage = CLI_TEXT.repairUsage[language](commandText("db:repair-instants"));
       if (parsed.positionals.length > 0) fail(usage);

@@ -6,6 +6,7 @@ import {
   runProjectionSlice,
   type ProjectionDefinition,
 } from "../../packages/storage/src/projector/projector.js";
+import { PROJECTIONS } from "../../packages/storage/src/projector/projections.js";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { observeReads } from "../helpers/observe-reads.js";
@@ -720,7 +721,10 @@ describe("build", () => {
 
   it("tables: none has a DELETE trigger or is referenced, so a reset empties them without touching rows one by one", () => {
     const db = toy();
-    const tables = [F, S, P, OTHERS].flatMap((projection) => [...projection.tables, ...projection.aggregates]);
+    const tables = [...PROJECTIONS, F, S, P, OTHERS].flatMap((projection) => [
+      ...projection.tables,
+      ...projection.aggregates,
+    ]);
     for (const table of tables) {
       const deletes = all(
         db,

@@ -47,6 +47,7 @@ const CONFLICT_CATEGORIES: Record<DisplayLanguage, Record<ProjectDataImportConfl
 export const COMMAND_SUMMARIES: Record<DisplayLanguage, readonly (readonly [string, string])[]> = {
   "zh-TW": [
     ["db:maintain", "備份後檢查、整理資料庫並重建搜尋索引"],
+    ["db:projections rebuild [名稱]", "清空衍生資料（投影）並從事實重建；省略名稱時重建全部"],
     [
       'db:repair-instants ["--read=<原文>" "--as=<時間>" ...]',
       "列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）",
@@ -70,6 +71,10 @@ export const COMMAND_SUMMARIES: Record<DisplayLanguage, readonly (readonly [stri
   ],
   "en-US": [
     ["db:maintain", "back up, then check and tidy the database and rebuild the search index"],
+    [
+      "db:projections rebuild [name]",
+      "empty the derived data (projections) and rebuild it from the facts; without a name, all of it",
+    ],
     [
       'db:repair-instants ["--read=<stored text>" "--as=<time>" ...]',
       "list the times the upgrade cannot store; once each stored text is given a time, finish the upgrade (a backup is made first)",
@@ -350,6 +355,23 @@ The repair also updates the database, and this is not a place to update one: it 
   noArguments: {
     "zh-TW": (command: string) => `${command} 不接受參數。`,
     "en-US": (command: string) => `${command} takes no arguments.`,
+  },
+  projectionsUsage: {
+    "zh-TW": (command: string) => `投影管理只接受 \`${command} rebuild [名稱]\`。`,
+    "en-US": (command: string) => `Projections accept only \`${command} rebuild [name]\`.`,
+  },
+  noProjections: {
+    "zh-TW": () => "這個版本沒有投影可重建。",
+    "en-US": () => "This version has no projection to rebuild.",
+  },
+  projectionRebuilt: {
+    "zh-TW": (name: string) => `投影 ${name} 已重建。`,
+    "en-US": (name: string) => `Projection ${name} was rebuilt.`,
+  },
+  projectionNewer: {
+    "zh-TW": (name: string) => `投影 ${name} 由較新版本建立，沒有變更；請用較新的版本重建。`,
+    "en-US": (name: string) =>
+      `Projection ${name} was built by a newer version and is unchanged; rebuild it with the newer version.`,
   },
   maintained: {
     "zh-TW": (file: string, sessions: number, knowledge: number, chunks: number, paths: number) =>
