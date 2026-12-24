@@ -42,6 +42,7 @@ function readers(db: DatabaseSync) {
   const projects = new ProjectRepository(db);
   const knowledge = new KnowledgeService(db, {
     checkProjectRoot: unavailable,
+    checkProjectById: unavailable,
     getProjectById: (projectId) => projects.getById(projectId),
     searchKnowledge: unavailable,
     searchKnowledgeByCursor: unavailable,
