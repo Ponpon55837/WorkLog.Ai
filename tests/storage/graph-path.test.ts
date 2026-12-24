@@ -856,3 +856,25 @@ describe("graph path search", () => {
     });
   });
 });
+
+it("walks every co-change edge of the page, not only the 300 a drawn graph shows", () => {
+  const f = fixture();
+  const project = f.project("p");
+  // Two groups of 20 files, each changed together three times: 380 pairs.
+  const group = (name: string) =>
+    Array.from({ length: 20 }, (_, index) => `src/${name}${String(index).padStart(2, "0")}.ts`);
+  for (const [index, name] of ["a", "a", "a", "z", "z", "z"].entries())
+    f.finalize(project, `k${index}`, { completedAt: at(1 + index), files: group(name) });
+  const path = f.store.getGraphPath({
+    projectId: project.id,
+    from: `file:${project.id}:src/z18.ts`,
+    to: `file:${project.id}:src/z19.ts`,
+    includeDerived: true,
+  }) as unknown as PathResult;
+  expect(path.steps).toHaveLength(1);
+  expect(path.completeness.state).toBe("complete");
+  const graph = f.store.getGraph({ projectId: project.id, includeDerived: true }) as unknown as {
+    edges: Array<{ provenance: string }>;
+  };
+  expect(graph.edges.filter((edge) => edge.provenance === "derived")).toHaveLength(300);
+});

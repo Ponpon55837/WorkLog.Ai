@@ -19,7 +19,7 @@ import type {
 import { COMPLETE, KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
-import { coChangedEdges, shortestPath } from "./graph-derivation.js";
+import { coChangedEdges, MAX_DERIVED_EDGES, shortestPath } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
@@ -335,6 +335,10 @@ export class GraphBuilder {
   ) {}
 
   public build(options: GraphQuery = {}): GraphQueryResult {
+    return this.buildWithDerived(options, MAX_DERIVED_EDGES);
+  }
+
+  private buildWithDerived(options: GraphQuery, derivedLimit: number | undefined): GraphQueryResult {
     const result = this.buildRecorded(options);
     if (result.outcome !== "graph") {
       return result;
@@ -349,6 +353,7 @@ export class GraphBuilder {
             pageSessions,
             fileNodeIds,
             Math.max(2, options.coChangeMinSessions ?? DEFAULT_CO_CHANGE_SESSIONS),
+            derivedLimit,
           ),
         );
     }
@@ -361,14 +366,18 @@ export class GraphBuilder {
       return new GraphPathSearch(this.db, this.dependencies).run(query);
     }
     // Derived co-change edges are computed over the loaded Sessions only, so that mode keeps one bounded page (Phase 2).
-    const graph = this.build({
-      projectRoot: query.projectRoot,
-      projectId: query.projectId,
-      includeDerived: query.includeDerived,
-      limit: PATH_SEARCH_SESSION_LIMIT,
-      pageSize: PATH_SEARCH_LIMITS.maxNodes,
-      maxEdges: PATH_SEARCH_LIMITS.maxEdges,
-    });
+    // Every derived edge of the page is walked: the display limit would hide a path and still answer `complete`.
+    const graph = this.buildWithDerived(
+      {
+        projectRoot: query.projectRoot,
+        projectId: query.projectId,
+        includeDerived: query.includeDerived,
+        limit: PATH_SEARCH_SESSION_LIMIT,
+        pageSize: PATH_SEARCH_LIMITS.maxNodes,
+        maxEdges: PATH_SEARCH_LIMITS.maxEdges,
+      },
+      undefined,
+    );
     if (graph.outcome === "invalid_cursor") throw new Error("A first graph page has no cursor to refuse.");
     if (graph.outcome !== "graph") {
       return graph;

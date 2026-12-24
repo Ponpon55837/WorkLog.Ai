@@ -3,6 +3,7 @@ import { fileNodeId } from "./query/graph-files.js";
 
 /** Sessions listing more files are likely a polluted worktree and say nothing about co-change. */
 const CO_CHANGE_FILE_LIMIT = 20;
+/** How many derived edges a drawn graph shows. A path search takes all of them. */
 export const MAX_DERIVED_EDGES = 300;
 
 export interface CoChangeSession {
@@ -14,6 +15,7 @@ export function coChangedEdges(
   sessions: readonly CoChangeSession[],
   fileNodeIds: ReadonlySet<string>,
   minSessions: number,
+  limit = Infinity,
 ): GraphEdge[] {
   const pairs = new Map<string, { from: string; to: string; count: number }>();
   for (const session of sessions) {
@@ -39,7 +41,7 @@ export function coChangedEdges(
   return [...pairs.values()]
     .filter((pair) => pair.count >= minSessions)
     .sort((left, right) => right.count - left.count || left.from.localeCompare(right.from))
-    .slice(0, MAX_DERIVED_EDGES)
+    .slice(0, limit)
     .map((pair) => ({
       id: `co-changed:${pair.from}:${pair.to}`,
       from: pair.from,
