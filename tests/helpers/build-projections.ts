@@ -19,7 +19,7 @@ export function buildProjections(store: WorkIntelligenceStore): void {
  * finds the projections built and caught up, as after a sweep that has had time.
  */
 export function builtBeforeReads<Store extends WorkIntelligenceStore>(store: Store): Store {
-  const { getReport, getReportSources, getHotspots } = store;
+  const { getReport, getReportSources, getHotspots, getFileHistory } = store;
   const built =
     <Arguments extends unknown[], Result>(read: (...args: Arguments) => Result) =>
     (...args: Arguments): Result => {
@@ -30,5 +30,6 @@ export function builtBeforeReads<Store extends WorkIntelligenceStore>(store: Sto
     getReport: built(getReport),
     getReportSources: built(getReportSources),
     getHotspots: built(getHotspots),
+    getFileHistory: built(getFileHistory),
   });
 }

@@ -63,7 +63,7 @@ test.describe("Agent decision review", () => {
   test.afterAll(() => {
     const databasePath = process.env.WORK_INTELLIGENCE_E2E_DB;
     if (!databasePath) return;
-    const db = new DatabaseSync(databasePath);
+    const db = new DatabaseSync(databasePath, { timeout: 5_000 });
     db.exec("PRAGMA foreign_keys = ON");
     try {
       db.prepare("DELETE FROM projects WHERE name = ?").run(FIXTURE_NAME);

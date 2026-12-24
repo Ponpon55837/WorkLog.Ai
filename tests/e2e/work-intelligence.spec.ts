@@ -3589,7 +3589,7 @@ test.describe("Work Intelligence browser regression", () => {
       return { bundle, ids: [alpha.id, beta.id] as const };
     });
     const exported: ProjectDataExport = structuredClone(created.bundle);
-    const db = new DatabaseSync(databasePath);
+    const db = new DatabaseSync(databasePath, { timeout: 5_000 });
     try {
       db.prepare("DELETE FROM projects WHERE id = ? OR id = ?").run(...created.ids);
     } finally {
@@ -3645,7 +3645,7 @@ test.describe("Work Intelligence browser regression", () => {
       await page.getByRole("tab", { name: tt("projects.dataBackup") }).click();
       await expect(backups.getByTestId("project-import-result")).toHaveCount(0);
 
-      const verifyDb = new DatabaseSync(databasePath);
+      const verifyDb = new DatabaseSync(databasePath, { timeout: 5_000 });
       try {
         // The import stores the canonical root key (case-folded on Windows); it is identical to the picked path on Linux.
         expect(verifyDb.prepare("SELECT root_path, status FROM projects WHERE id = ?").get(created.ids[0])).toEqual({
@@ -3661,7 +3661,7 @@ test.describe("Work Intelligence browser regression", () => {
       }
       await page.unroute("**/api/system/pick-folder");
     } finally {
-      const cleanupDb = new DatabaseSync(databasePath);
+      const cleanupDb = new DatabaseSync(databasePath, { timeout: 5_000 });
       try {
         cleanupDb.prepare("DELETE FROM projects WHERE id = ? OR id = ?").run(...created.ids);
       } finally {
@@ -3904,7 +3904,7 @@ test.describe("Work Intelligence browser regression", () => {
       changedFiles: ["README.md"],
       verification: { status: "passed" },
     });
-    const db = new DatabaseSync(process.env.WORK_INTELLIGENCE_E2E_DB!);
+    const db = new DatabaseSync(process.env.WORK_INTELLIGENCE_E2E_DB!, { timeout: 5_000 });
     db.prepare("UPDATE sessions SET verification_json = NULL WHERE id = ?").run(finalized.session.id);
     db.close();
 
@@ -4361,7 +4361,7 @@ test.describe("Work Intelligence browser regression", () => {
       });
       metadataSessions.push(metadataSession.session);
     }
-    const database = new DatabaseSync(process.env.WORK_INTELLIGENCE_E2E_DB!);
+    const database = new DatabaseSync(process.env.WORK_INTELLIGENCE_E2E_DB!, { timeout: 5_000 });
     const clearMetadata = database.prepare(
       "UPDATE sessions SET changed_files_json = '[]', verification_json = NULL WHERE id = ?",
     );

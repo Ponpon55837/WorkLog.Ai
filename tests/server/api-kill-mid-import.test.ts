@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { isDatabaseBusyError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { transferRoot } from "../../apps/server/src/transfer-workspace.js";
@@ -53,8 +54,11 @@ async function until(condition: () => boolean, what: string, timeoutMs = 60_000)
   }
 }
 
-async function startApi(sandbox: BarrierSandbox): Promise<{ child: Waiter; port: number }> {
-  const child = sandbox.spawnIpc(join(REPOSITORY_ROOT, ENTRY));
+async function startApi(
+  sandbox: BarrierSandbox,
+  environment: Record<string, string> = {},
+): Promise<{ child: Waiter; port: number }> {
+  const child = sandbox.spawnIpc(join(REPOSITORY_ROOT, ENTRY), [], environment);
   await child.waitFor("hello");
   child.send({ type: "preflight", path: sandbox.databasePath });
   const verified = await child.waitFor<{ type: string; identity?: unknown }>("preflight-result");
@@ -67,6 +71,29 @@ async function startApi(sandbox: BarrierSandbox): Promise<{ child: Waiter; port:
   });
   await child.waitFor("ready");
   return { child, port };
+}
+
+/** An environment in which every Node process, a worker of a worker included, notes its id; `running` reads them back. */
+function recordProcesses(directory: string): { environment: Record<string, string>; running: () => number[] } {
+  const list = join(directory, "processes.txt");
+  const preload = join(directory, "record-process.mjs");
+  writeFileSync(
+    preload,
+    `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(list)}, process.pid + "\\n");\n`,
+  );
+  return {
+    environment: { NODE_OPTIONS: `--import ${pathToFileURL(preload).href}` },
+    running: () => readFileSync(list, "utf8").trim().split("\n").map(Number).filter(isRunning),
+  };
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function transferDirectories(root: string): string[] {
@@ -99,7 +126,9 @@ describe("the API process killed in the middle of an import", () => {
     const before = counts(sandbox.databasePath);
     expect(before).toMatchObject({ sessions: 1, projects: 1 });
 
-    const { child, port } = await startApi(sandbox);
+    const processes = recordProcesses(sandbox.root);
+    const { child, port } = await startApi(sandbox, processes.environment);
+    expect(processes.running()).toContain(child.child.pid);
     const probe = new DatabaseSync(sandbox.databasePath);
     probe.exec("PRAGMA busy_timeout = 0");
     try {
@@ -131,6 +160,8 @@ describe("the API process killed in the middle of an import", () => {
       expect(await request).toBe("connection lost");
 
       await until(() => !writeLockHeld(probe), "the orphaned import to release the write lock");
+      // It lets the lock go before it ends, and may still change its directory, which makes that new again.
+      await until(() => processes.running().length === 0, "the orphaned import to end");
     } finally {
       probe.close();
     }
