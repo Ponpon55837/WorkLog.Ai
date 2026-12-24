@@ -25,7 +25,6 @@ import {
 import { LATEST_SCHEMA_VERSION, repairStoredTimes, WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { inspectBackups, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { copyDatabaseConsistently, removeMadeDatabase } from "../../apps/server/src/database-copy.js";
-import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
 
 // The way out of a restore refused for its location (#666), with the real restore, copy, check and removal on real files.
 // Stood in for: Electron, the process between them and the App, and the start of the service.
@@ -58,7 +57,7 @@ interface Setup {
   /** The verdict on the App's own data folder, by how often it was asked. */
   readonly localRisk?: (asked: number) => StorageRisk;
   readonly answerLost?: boolean;
-  readonly previewFails?: boolean;
+  readonly noIdentity?: boolean;
   readonly removal?: "kept" | "failed";
   readonly startFails?: boolean;
 }
@@ -96,6 +95,7 @@ function world(options: Setup = {}) {
     restoreDatabase: async (request: Parameters<typeof restoreFromBackup>[0]) => {
       events.push("restore");
       const result = restoreFromBackup(request);
+      if (options.noIdentity && result.status === "ok") delete (result as { identity?: unknown }).identity;
       return options.answerLost ? { outcome: "unknown", code: "CHILD_EXITED" } : { outcome: "checked", result };
     },
     copyDatabase: async (source: string, target: string) => {
@@ -105,10 +105,6 @@ function world(options: Setup = {}) {
         result: { type: "copy-result", ...(await copyDatabaseConsistently(source, target)) },
       };
     },
-    preview: async (path: string) =>
-      options.previewFails
-        ? { outcome: "failed", code: "CHILD_EXITED" }
-        : { outcome: "checked", preflight: await preflightDatabase(path) },
     removeDatabase: async (path: string, identity: never) => options.removal ?? removeMadeDatabase(path, identity),
   };
   const served: string[] = [];
@@ -289,7 +285,7 @@ describe("the database the way out makes", () => {
 
 describe("a way out that does not finish", () => {
   it.each([
-    ["the new file cannot be read back", { previewFails: true }],
+    ["the restore brings no identity back", { noIdentity: true }],
     ["no answer came though the file was made", { answerLost: true }],
   ] as const)("keeps the file and names it when %s", async (_name, options) => {
     const at = world(options);

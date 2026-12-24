@@ -202,6 +202,8 @@ const restoreDatabaseRequestSchema = z.strictObject({
   /** The name the parent just found an upgrade allowed at, or null; required, so a message without it is dropped. */
   upgradeAllowedAt: pathSchema.nullable(),
   backupDirectory: pathSchema.optional(),
+  /** The destination has to be a new database: anything at the name refuses the restore. */
+  targetMustBeNew: z.literal(true).optional(),
   remap: z
     .array(z.strictObject({ from: pathSchema, to: pathSchema }))
     .max(DESKTOP_MAX_RESTORE_REMAPS)
@@ -378,6 +380,8 @@ const inspectResultSchema = z.strictObject({
 const restoreResultShape = {
   type: z.literal("restore-result"),
   safetyBackup: z.string().max(512).optional(),
+  /** Of the new database (`targetMustBeNew`), read before it was published. */
+  identity: desktopDatabaseIdentitySchema.optional(),
   /**
    * The previous database could not be read, so it was renamed, unchanged, to this name in its folder. On a
    * failure: the restore was refused and the files could not be put back under their own name, so this is where they are.
@@ -404,6 +408,7 @@ const restoreResultSchema = z.discriminatedUnion("status", [
       "verify-failed",
       "missing",
       "same-file",
+      "target-exists",
       "upgrade-not-allowed",
       "no-space",
       "failed",

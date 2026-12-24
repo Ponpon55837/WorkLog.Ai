@@ -434,6 +434,7 @@ export class BackendSupervisor {
     readonly upgradeAllowedAt: string | null;
     readonly backupDirectory?: string;
     readonly remap?: readonly { readonly from: string; readonly to: string }[];
+    readonly targetMustBeNew?: boolean;
   }): Promise<DatabaseRestoreOutcome> {
     const generation = this.previewGeneration;
     return this.enqueuePreview(() => this.runRestore(request, generation));
@@ -603,6 +604,7 @@ export class BackendSupervisor {
       readonly upgradeAllowedAt: string | null;
       readonly backupDirectory?: string;
       readonly remap?: readonly { readonly from: string; readonly to: string }[];
+      readonly targetMustBeNew?: boolean;
     },
     generation: number,
   ): Promise<DatabaseRestoreOutcome> {
@@ -624,6 +626,7 @@ export class BackendSupervisor {
         source: request.source,
         databasePath: request.databasePath,
         upgradeAllowedAt: request.upgradeAllowedAt,
+        ...(request.targetMustBeNew ? { targetMustBeNew: true as const } : {}),
         ...(request.backupDirectory ? { backupDirectory: request.backupDirectory } : {}),
         ...(request.remap && request.remap.length > 0 ? { remap: request.remap.map((entry) => ({ ...entry })) } : {}),
       });

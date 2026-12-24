@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import {
@@ -68,12 +67,12 @@ export function createRestoreToLocal(
       file = basename(target);
       // A restore makes no folder, and an App first set up on another database may never have made its own.
       await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-      // A restore would put a file it found there aside; here the name has to be new, as for a copy.
-      if (existsSync(target)) return { result: reply("target-exists") };
       restored = await supervisor.restoreDatabase({
         source: backup.path,
         databasePath: target,
         upgradeAllowedAt: request.upgradeAllowedAt,
+        // A restore would put a file it found there aside; here the name has to be new, as for a copy.
+        targetMustBeNew: true,
       });
       if (restoreFailureOf(restored) === "DATABASE_UNREADABLE_TIMES") {
         // No local folder makes this upgrade possible: the backup is copied as it is, for its times to be repaired.
@@ -85,10 +84,7 @@ export function createRestoreToLocal(
       if (restored.outcome === "unknown") return { result: reply("failed"), unanswered: true };
       const status = copyStatusOfRestore(restored);
       if (status !== "ok") return { result: reply(status) };
-      // The restore's reply has no identity; without one the switch could not tell the file is still the one made here.
-      const read = await supervisor.preview(target);
-      const identity =
-        read.outcome === "checked" && read.preflight.status === "ok" ? read.preflight.identity : undefined;
+      const identity = restored.outcome === "checked" ? restored.result.identity : undefined;
       return { result: identity ? { ...reply("ok"), identity } : reply("ok") };
     };
 

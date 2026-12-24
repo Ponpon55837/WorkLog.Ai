@@ -489,3 +489,12 @@ export function readOpenedIdentity(path: string): DatabaseIdentity | undefined {
     }
   }
 }
+
+/**
+ * The identity a file about to be published at `name` will have there: a link or a rename keeps its file id. `undefined`
+ * when it cannot be read.
+ */
+export function publishedIdentity(staged: string, name: string): DatabaseIdentity | undefined {
+  const read = readOpenedIdentity(staged);
+  return read && { ...read, realPath: name };
+}

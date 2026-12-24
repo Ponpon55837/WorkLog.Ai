@@ -1,11 +1,12 @@
 import { lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { readFileIdentity, sameFileIdentity, type FileIdentityResult } from "@work-intelligence/shared/file-identity";
+import { readFileIdentity, sameFileIdentity } from "@work-intelligence/shared/file-identity";
 import { openDatabaseConnection, removeDatabaseFiles, writeDatabaseCopy } from "@work-intelligence/storage";
 import {
   isHotJournal,
   preflightDatabase,
+  publishedIdentity,
   UNFINISHED_CHANGE_DETAIL,
   type DatabaseIdentity,
 } from "./database-preflight.js";
@@ -52,12 +53,6 @@ function describeFailure(error: unknown): DatabaseCopyResult {
   return { status: "failed", detail: "the copy could not be made" };
 }
 
-/** Whether the file at `path` is still the one published (`published`, read right after the publish). */
-function stillPublished(path: string, published: FileIdentityResult): boolean {
-  const now = readFileIdentity(path);
-  return published.ok && now.ok && sameFileIdentity(published.identity, now.identity);
-}
-
 export async function copyDatabaseConsistently(
   source: string,
   target: string,
@@ -66,15 +61,17 @@ export async function copyDatabaseConsistently(
   if (exists(target)) return { status: "target-exists", detail: "the target already exists" };
   if (!exists(source)) return { status: "failed", detail: "the source database is missing" };
   let database: DatabaseSync | undefined;
-  let published: FileIdentityResult;
+  /** Of the file this copy publishes, read before it takes the name: whatever is there later is not mistaken for it. */
+  let made: DatabaseIdentity | undefined;
   try {
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
     // The read-only open reads the header at once: a hot journal beside the source answers it with SQLITE_READONLY_ROLLBACK, which
     // the copy's own error would report only as a read-only database (#677).
     database = openDatabaseConnection(source, { readOnly: true });
     // The target becomes a database's name, so it is published as one: under its name lock, never over a file (#659 M-r2).
-    writeDatabaseCopy(database, target, options.verifySnapshot);
-    published = readFileIdentity(target);
+    writeDatabaseCopy(database, target, options.verifySnapshot, (file, name) => {
+      made = publishedIdentity(file, name);
+    });
   } catch (error) {
     return describeFailure(error);
   } finally {
@@ -89,10 +86,12 @@ export async function copyDatabaseConsistently(
   if (read?.status !== "ok" || !read.identity) {
     // Under the name lock and only the file this copy published (rule M): a database another process made at the name
     // since stays with its WAL. Held or replaced: left for the user, as a failed removal was.
-    removeDatabaseFiles(target, () => stillPublished(target, published));
+    const removed = made !== undefined && removeMadeDatabase(target, made) !== "kept";
+    // Still there and ours, or nothing to tell by: an answer without identity, which the App keeps and names.
+    if (!removed && (made === undefined || namesFile(target, made))) return { status: "ok" };
     return { status: "integrity-failed", detail: "the copy could not be read back" };
   }
-  return { status: "ok", identity: read.identity };
+  return made ? { status: "ok", identity: made } : { status: "ok" };
 }
 
 export type DatabaseRemoval = "removed" | "absent" | "kept";

@@ -19,6 +19,7 @@ import {
   type DesktopInspectedBackup,
   type DesktopRestoreResultMessage,
 } from "@work-intelligence/schema";
+import { publishedIdentity, type DatabaseIdentity } from "./database-preflight.js";
 
 export interface InspectBackupsResult {
   readonly items: readonly DesktopInspectedBackup[];
@@ -126,6 +127,8 @@ function failureOf(error: unknown): RestoreFailure {
   }
   if (error instanceof RestoreDatabaseError) {
     switch (error.code) {
+      case "RESTORE_TARGET_EXISTS":
+        return { status: "target-exists" };
       case "RESTORE_DATABASE_IN_USE":
         return { status: "in-use" };
       case "RESTORE_SCHEMA_TOO_NEW":
@@ -170,7 +173,10 @@ export function restoreFromBackup(request: {
   readonly upgradeAllowedAt: string | null;
   readonly backupDirectory?: string;
   readonly remap?: readonly { readonly from: string; readonly to: string }[];
+  /** A new database: refused over anything, and its identity comes back with the result (#666). */
+  readonly targetMustBeNew?: boolean;
 }): WithoutType<DesktopRestoreResultMessage> {
+  let made: DatabaseIdentity | undefined;
   try {
     const result = restoreDatabase({
       source: request.source,
@@ -179,9 +185,18 @@ export function restoreFromBackup(request: {
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
       ...(request.backupDirectory ? { backupDirectory: request.backupDirectory } : {}),
       ...(request.remap && request.remap.length > 0 ? { remap: request.remap } : {}),
+      ...(request.targetMustBeNew
+        ? {
+            targetMustBeNew: true,
+            publishing: (file: string, name: string) => {
+              made = publishedIdentity(file, name);
+            },
+          }
+        : {}),
     });
     return {
       status: "ok",
+      ...(made ? { identity: made } : {}),
       ...(result.safetyBackup ? { safetyBackup: result.safetyBackup } : {}),
       ...(result.previousKeptAs ? { previousKeptAs: result.previousKeptAs } : {}),
       schemaVersion: result.schemaVersion,
