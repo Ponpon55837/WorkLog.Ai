@@ -28,8 +28,8 @@ import { windowsCommandShell, windowsPowerShell } from "../../packages/shared/sr
 //
 // Codex, from `codex-rs/hooks/src/engine/command_runner.rs` (main, 2026-12-06): `%COMSPEC% /C "<command>"`, no `/S`.
 //
-// Git Bash, `cmd /c` without the outer quotes and PowerShell without `&` are no longer how anything runs what the App
-// writes, so they are not tried.
+// Claude Code 2.1.80 and earlier do not know `shell` and hand the same string to a POSIX shell (Git Bash on Windows).
+// There it must pass silently without starting anything: any failure of a hook lets the Agent go on.
 const SPACED = "Work Intelligence 測試";
 const AWKWARD = "wi (x) @y 'r \u2019s \u4e2d\u6587";
 const INPUT = Buffer.from(`${JSON.stringify({ prompt: "收尾：請保存工作記錄 (x) @y" })}\n`, "utf8");
@@ -128,11 +128,12 @@ describe.runIf(process.platform === "win32")("the Windows hook command as each A
       stdout: result.stdout,
       argv: recorded?.argv,
       stdin: Buffer.from(recorded?.stdin ?? "", "base64"),
+      stderr: result.stderr,
       detail: `exit ${result.status}\nstdout: ${result.stdout?.toString("base64")}\nstdin: ${recorded?.stdin}\nstderr: ${result.stderr}`,
     };
   }
 
-  const cells = [SPACED, AWKWARD].flatMap((folder) => [0, 2].map((exitCode) => [folder, exitCode] as const));
+  const cells = [SPACED, AWKWARD].flatMap((folder) => [0, 1, 2].map((exitCode) => [folder, exitCode] as const));
 
   function check(folder: string, host: Host, exitCode: number): void {
     const result = run(folder, host, exitCode);
@@ -141,6 +142,7 @@ describe.runIf(process.platform === "win32")("the Windows hook command as each A
     expect(result.stdin.toString("hex"), result.detail).toBe(INPUT.toString("hex"));
     expect(result.stdout.toString("hex"), result.detail).toBe(ANSWER.toString("hex"));
     expect(result.status, result.detail).toBe(exitCode);
+    expect(result.stderr.toString("utf8"), result.detail).toBe("");
   }
 
   it.each(cells)("runs from %j and passes exit code %i under cmd.exe (Codex)", { timeout: 120_000 }, (folder, code) => {
@@ -167,5 +169,65 @@ describe.runIf(process.platform === "win32")("the Windows hook command as each A
     const hook = writtenHook("removed (x)", "claude: Windows PowerShell");
     const [executable, args] = start("claude: Windows PowerShell", hook);
     expect(spawnSync(executable, args, { input: INPUT, timeout: 60_000 }).status).toBe(1);
+  });
+});
+
+// On Windows `bash` on PATH can be WSL's, so Git Bash is found beside git.exe.
+function posixShells(): [string, string, string[]][] {
+  const onPath = (name: string) =>
+    (process.env.PATH ?? "")
+      .split(delimiter)
+      .map((folder) => join(folder, name))
+      .find((path) => existsSync(path));
+  if (process.platform === "win32") {
+    const git = onPath("git.exe");
+    const bash = git && join(git, "..", "..", "bin", "bash.exe");
+    return bash && existsSync(bash) ? [["Git Bash", bash, []]] : [];
+  }
+  const found = (["sh", "bash", "dash"] as const).flatMap((name): [string, string, string[]][] => {
+    const path = onPath(name);
+    return path ? [[name, path, []]] : [];
+  });
+  const bash = onPath("bash");
+  return bash ? [...found, ["bash --posix", bash, ["--posix"]]] : found;
+}
+
+describe("the Windows Claude Code hook under a POSIX shell", () => {
+  const shells = posixShells();
+  let root: string;
+
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), "wi-hook-posix-"));
+  });
+
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("has a shell to try", () => {
+    expect(shells.map(([name]) => name)).not.toEqual([]);
+  });
+
+  it.each(shells)("passes silently and starts nothing under %s", (_name, shell, flags) => {
+    for (const folder of [SPACED, AWKWARD]) {
+      const marker = join(root, "started");
+      const shimPath = join(root, folder, "launcher");
+      mkdirSync(join(root, folder), { recursive: true });
+      writeFileSync(shimPath, `#!/bin/sh\necho ran > '${marker.replaceAll("'", "'\\''")}'\n`, { mode: 0o755 });
+      const options = {
+        homeDirectory: root,
+        repositoryRoot: root,
+        target: { kind: "launcher" as const, shimPath, skillSourcePath: join(root, "SKILL.md") },
+      };
+      for (const spec of getClaudeHookSpecs(options, "win32")) {
+        const { command } = (spec.expected as { hooks: { command: string }[] }).hooks[0]!;
+
+        const result = spawnSync(shell, [...flags, "-c", command], { input: INPUT, timeout: 60_000 });
+
+        const detail = `${result.status}\n${result.stderr}\n${command}`;
+        expect(result.status, detail).toBe(0);
+        expect(result.stdout.toString("utf8"), detail).toBe("");
+        expect(result.stderr.toString("utf8"), detail).toBe("");
+        expect(existsSync(marker), detail).toBe(false);
+      }
+    }
   });
 });

@@ -16,12 +16,13 @@ import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture }
 const WINDOWS_SHIM = String.raw`C:\Users\John Smith (Contoso)\AppData\Local\WI 中文\bin\work-intelligence-launcher.cmd`;
 const POSIX_SHIM = "/opt/WI (x) @y 中文/bin/work-intelligence-launcher";
 const TAIL = "; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }";
+const HEAD = "${PPID+exit}\n& ";
 const CLAUDE_EVENTS = ["Stop", "PreCompact", "PreToolUse", "SessionStart"];
 
 const powerShellHook = {
   type: "command",
   shell: "powershell",
-  command: `& "${WINDOWS_SHIM}" claude-finalize-reminder${TAIL}`,
+  command: `${HEAD}"${WINDOWS_SHIM}" claude-finalize-reminder${TAIL}`,
 };
 const oldHook = { type: "command", command: `"${WINDOWS_SHIM}" claude-finalize-reminder` };
 
@@ -109,6 +110,10 @@ describe("the Windows Claude Code launcher hook", () => {
     expect(again.conflicts).toEqual([]);
     expect(again.mutations).toEqual([]);
     expect(readFileSync(fixture.paths.claudeSettings).equals(written)).toBe(true);
+    // The command holds a newline; it must come back from the file as it was written, and removal must know it.
+    expect(hooksOf(fixture.paths.claudeSettings, "Stop")).toEqual([powerShellHook]);
+    expect(apply(fixture, launcher(fixture), "uninstall").conflicts).toEqual([]);
+    expect(readFileSync(fixture.paths.claudeSettings, "utf8")).not.toContain("finalize-reminder");
   });
 
   it("is not done while the old form the App wrote is in the file, and applying replaces it in place", () => {
@@ -165,7 +170,7 @@ describe("the Windows Claude Code launcher hook", () => {
 
   it("does not count the PowerShell form for Codex, which runs the string under cmd.exe", () => {
     const fixture = createFixture();
-    const hook = { type: "command", command: `& "${WINDOWS_SHIM}" codex-finalize-reminder` };
+    const hook = { type: "command", command: `${HEAD}"${WINDOWS_SHIM}" codex-finalize-reminder${TAIL}` };
     writeJson(fixture.paths.codexHooks, {
       hooks: { Stop: [{ hooks: [hook] }], PostToolUse: [{ matcher: "Bash|apply_patch|mcp__.*", hooks: [hook] }] },
     });
@@ -304,17 +309,37 @@ describe("a hand-written old-form hook on the same shim", () => {
 
     expect(plan.conflicts.join("\n")).toContain("Claude Stop hook 有已自訂的相似設定");
     expect(plan.conflicts.join("\n")).toContain("Claude PreCompact hook 有已自訂的相似設定");
-    expect(plan.actions.join("\n")).not.toContain("2.1.84");
     expect(readFileSync(fixture.paths.claudeSettings).equals(before)).toBe(true);
     expect(inspectAgentHooks({ ...options, shimPath })["claude-code"].state).toBe("stale");
   });
 });
 
-describe("a launcher command without the call operator", () => {
+describe("a hand-written PowerShell hook on the same shim", () => {
+  it("is not joined by a second hook, although it is not the App's form", () => {
+    const fixture = createFixture();
+    const shimPath = String.raw`C:\WI\bin\work-intelligence-launcher.cmd`;
+    const command = `& "C:/WI/bin/work-intelligence-launcher.cmd" claude-finalize-reminder`;
+    writeJson(fixture.paths.claudeSettings, {
+      hooks: { Stop: [{ hooks: [{ type: "command", shell: "powershell", command }] }] },
+    });
+
+    const plan = createAgentSetupPlan(
+      launcher(fixture, "win32", {
+        target: { kind: "launcher", shimPath, skillSourcePath: fixture.paths.skillSource },
+      }),
+    );
+
+    expect(plan.conflicts.join("\n")).toContain("Claude Stop hook 有已自訂的相似設定");
+  });
+});
+
+describe("a launcher command that is only part of the App's PowerShell form", () => {
   it.each([
     ["linux", "claude-code", `'${POSIX_SHIM}' claude-finalize-reminder${TAIL}`],
     ["win32", "codex", `"${WINDOWS_SHIM}" codex-finalize-reminder${TAIL}`],
     ["linux", "claude-code", `"&" '${POSIX_SHIM}' claude-finalize-reminder`],
+    ["linux", "claude-code", `${HEAD}'${POSIX_SHIM}' claude-finalize-reminder`],
+    ["linux", "claude-code", `& '${POSIX_SHIM}' claude-finalize-reminder${TAIL}`],
   ] as const)("is not installed on %s for %s: %s", (platform, agent, command) => {
     const fixture = createFixture();
     const file = agent === "codex" ? fixture.paths.codexHooks : fixture.paths.claudeSettings;
@@ -324,28 +349,5 @@ describe("a launcher command without the call operator", () => {
     const shimPath = platform === "win32" ? WINDOWS_SHIM : POSIX_SHIM;
 
     expect(inspectAgentHooks({ ...launcher(fixture, platform), shimPath })[agent].state).toBe("missing");
-  });
-});
-
-describe("the preview of a PowerShell hook", () => {
-  const notes = (actions: string[]) => actions.filter((action) => action.includes("2.1.84"));
-
-  it("names the Claude Code version once when it writes one, new or replacing the old form", () => {
-    const fixture = createFixture();
-    expect(notes(apply(fixture, launcher(fixture)).actions)).toHaveLength(1);
-    expect(notes(apply(fixture, launcher(fixture)).actions)).toEqual([]);
-
-    const old = createFixture();
-    installOld(old);
-    const plan = apply(old, launcher(old));
-    expect(notes(plan.actions)).toHaveLength(1);
-    expect(notes(plan.actions)[0]).toContain("2.1.80");
-  });
-
-  it("says nothing where no PowerShell hook is written", () => {
-    const linux = createFixture();
-    expect(notes(apply(linux, launcher(linux, "linux")).actions)).toEqual([]);
-    const codexOnly = createFixture();
-    expect(notes(apply(codexOnly, launcher(codexOnly, "win32", { agents: ["codex"] })).actions)).toEqual([]);
   });
 });

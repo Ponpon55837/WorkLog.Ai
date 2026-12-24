@@ -193,18 +193,7 @@ App 已寫入設定，但 Agent 還沒有實際使用過 MCP 工具。在 Agent 
 仍然沒有出現時，請確認 Claude Code 是 2.1.84 以上，並更新到最新版。舊版可能顯示的情況：
 
 - hook 錯誤訊息提到 `PowerShell hooks are not available in this build of Claude Code`（2.1.81 到 2.1.83）。
-- 回合一直無法結束，見下一節（2.1.80 以前）。
-
-### Claude Code 的回合一直無法結束，用量持續增加
-
-套用設定後，每次回合要結束時都出現 hook 錯誤（提到 `&` 附近的語法錯誤），Claude Code 一直繼續呼叫模型。原因是 Claude Code 2.1.80 以前無法執行 App 寫入的 PowerShell hook，`Stop` hook 的失敗被當成「阻擋」。依序做：
-
-1. 立刻中斷目前的回合，或關閉 Claude Code。
-2. 在桌面 App 的「Agent」分頁按「移除 Agent 設定」。
-3. 把 Claude Code 更新到最新版（至少 2.1.84）。
-4. 回到「Agent」分頁按「預覽變更」，確認後按「套用變更」。
-
-這個情況在 Linux 以 Claude Code 2.1.80 實跑確認過；Windows 上是推論，尚未實機確認。
+- 沒有提醒，也沒有錯誤（2.1.80 以前）。
 
 ### 系統狀態的「MCP 連線」是 0，或數字比預期少
 

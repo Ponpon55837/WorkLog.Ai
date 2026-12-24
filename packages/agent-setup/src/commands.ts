@@ -14,8 +14,12 @@ export interface LauncherHook {
   command: string;
 }
 
-// `powershell -Command` turns every native failure into exit 1, so the launcher's own code is passed on; a launcher
-// that never started leaves no code and still fails.
+// The App's PowerShell hook is these two parts around the launcher call.
+// Head: Claude Code 2.1.80 and earlier ignore `shell` and hand the string to a POSIX shell, where `${PPID+exit}` is
+// `exit` and the next line is never parsed, so the hook passes. To PowerShell it is an unset variable and prints nothing.
+// Tail: `powershell -Command` turns every native failure into exit 1, so the launcher's own code is passed on; a
+// launcher that never started leaves no code and still fails.
+const POWERSHELL_HEAD = "${PPID+exit}\n& ";
 const POWERSHELL_EXIT_TAIL = "; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }";
 
 export function quoteShellArgument(value: string, platform: NodeJS.Platform): string {
@@ -169,22 +173,18 @@ export function commandForLauncherHook(
 ): LauncherHook {
   const invocation = `${quoteShellArgument(shimPath, platform)} ${action}`;
   if (!needsPowerShell(agent, platform)) return { type: "command", command: invocation };
-  return { type: "command", shell: "powershell", command: `& ${invocation}${POWERSHELL_EXIT_TAIL}` };
+  return { type: "command", shell: "powershell", command: `${POWERSHELL_HEAD}${invocation}${POWERSHELL_EXIT_TAIL}` };
 }
 
-/**
- * The words of a launcher hook command. A leading call operator makes it PowerShell's form, and only then are that
- * operator and the exit tail taken off.
- */
+/** The words of a launcher hook command; `called` when it is the App's PowerShell form, whole. */
 export function launcherHookWords(
   command: string,
   platform?: NodeJS.Platform,
 ): { words: string[]; called: boolean } | undefined {
-  const operator = /^\s*&\s+/.exec(command)?.[0];
-  let body = command.slice(operator?.length ?? 0);
-  if (operator && body.endsWith(POWERSHELL_EXIT_TAIL)) body = body.slice(0, -POWERSHELL_EXIT_TAIL.length);
+  const called = command.startsWith(POWERSHELL_HEAD) && command.endsWith(POWERSHELL_EXIT_TAIL);
+  const body = called ? command.slice(POWERSHELL_HEAD.length, -POWERSHELL_EXIT_TAIL.length) : command;
   const words = commandWords(body, platform);
-  return words && { words, called: operator !== undefined };
+  return words && { words, called };
 }
 
 /** Whether the Agent's own way of running a hook can start a launcher command written like this. */
@@ -219,7 +219,8 @@ export function invokesLauncherAction(
   if (!JSON_OBJECT(value)) return false;
   if (typeof value.command === "string") {
     const parsed = launcherHookWords(value.command);
-    const words = parsed?.words;
+    // Without a host the question is what would run the launcher, so a hand-written `& "…"` counts too.
+    const words = !host && parsed?.words[0] === "&" ? parsed.words.slice(1) : parsed?.words;
     if (
       parsed &&
       words?.[0] &&
