@@ -195,13 +195,13 @@ describe.each(Object.keys(STAMPED))("stamp events on %s", (table) => {
     const id = pick(db);
     const row = rowOf(db, table, id);
     // A row as ADD COLUMN leaves it before the backfill: written without its stamp trigger.
-    const stampTrigger = (
-      db.prepare("SELECT sql FROM sqlite_master WHERE name = ?").get(`trg_stamp_${table}_insert`) as { sql: string }
-    ).sql;
+    const stampTrigger = db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE name IN (?, ?)")
+      .get(`trg_stamp_${table}_insert`, `trg_queue_${table}_insert`) as { name: string; sql: string };
     db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
-    db.exec(`DROP TRIGGER trg_stamp_${table}_insert`);
+    db.exec(`DROP TRIGGER ${stampTrigger.name}`);
     db.prepare(insertSql(db, table)).run(...(Object.values(row) as never[]));
-    db.exec(stampTrigger);
+    db.exec(stampTrigger.sql);
     expect(stampsOf(db, table, id).walk_seq).toBeNull();
 
     const business = effect(db, table, id, () => db.prepare(touch(table)).run(id));

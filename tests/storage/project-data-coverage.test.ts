@@ -6,7 +6,19 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { REDACTED_TEXT_FIELDS } from "../../packages/storage/src/database-redaction.js";
 import { KEEPS_ROWS_NAMING_REMOVED_DATA } from "./project-data-lists.js";
 
-const NOT_PROJECT_DATA: Record<string, string> = {
+/**
+ * Built from project data and rebuildable from it, so a restore does not have to keep them. The search and file-posting
+ * tables are derived too, but stay on the other list until a restore empties and rebuilds them.
+ */
+const DERIVED: Record<string, string> = {
+  record_changes: "which entities changed, for projections that are rebuilt from the facts",
+  projection_state: "a projection's progress; without it the projection builds again",
+  projection_skips: "what a projection could not read; found again when it builds",
+  projection_walks: "where a projection's unfinished walk stands",
+};
+
+/** Not project data, and left as a restore brings them. */
+const KEPT_AFTER_RESTORE: Record<string, string> = {
   schema_migrations: "schema version bookkeeping",
   search_chunks: "search index and derived raw-content hashes, rebuilt from the source rows",
   search_paths: "search index, rebuilt from the source rows",
@@ -25,6 +37,8 @@ const NOT_PROJECT_DATA: Record<string, string> = {
   agent_read_audit_records: "id-only index of the Sessions and Knowledge each audited read returned",
   change_revisions: "single-row internal database and notification revision bookkeeping, not project data",
 };
+
+const NOT_PROJECT_DATA: Record<string, string> = { ...DERIVED, ...KEPT_AFTER_RESTORE };
 
 const NO_FREE_TEXT: Record<string, string> = {
   projects: "name, root path, and https repository URL (credentials rejected) are chosen by the user in the Web UI",
@@ -62,6 +76,18 @@ describe("project data coverage", () => {
     // A new table must join PROJECT_DATA_TABLES (plus export, import, and deletion handling) or NOT_PROJECT_DATA.
     expect(unclassified).toEqual([]);
     expect(PROJECT_DATA_TABLES.filter((table) => !userTables(db).includes(table))).toEqual([]);
+  });
+
+  it("puts each table that is not project data on exactly one side: derived, or kept after a restore", () => {
+    expect(Object.keys(DERIVED).filter((table) => table in KEPT_AFTER_RESTORE)).toEqual([]);
+    expect(Object.keys(NOT_PROJECT_DATA).filter((table) => !userTables(db).includes(table))).toEqual([]);
+    expect(Object.keys(DERIVED).sort()).toEqual([
+      "projection_skips",
+      "projection_state",
+      "projection_walks",
+      "record_changes",
+    ]);
+    expect(Object.values(NOT_PROJECT_DATA).filter((reason) => !reason)).toEqual([]);
   });
 
   it("lists only project-data tables as keeping rows that name removed data", () => {
@@ -115,21 +141,26 @@ describe("project data coverage", () => {
     expect(NOT_PROJECT_DATA.search_chunks).toContain("derived raw-content hashes");
   });
 
-  it("creates insert, update, and delete revision triggers for every project data table only", () => {
-    const triggerNames = new Set(
-      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>).map(
-        (row) => row.name,
-      ),
-    );
-    const missing = PROJECT_DATA_TABLES.flatMap((table) =>
-      (["insert", "update", "delete"] as const).flatMap((operation) => {
-        // An insert or update moves the counter through its revision trigger or, on a stamped table, the stamp.
-        const names = [`trg_data_revision_${table}_${operation}`, `trg_stamp_${table}_${operation}`];
-        return names.filter((name) => triggerNames.has(name)).length === 1 ? [] : [`${table}:${operation}`];
+  it("moves the counter by exactly one trigger for each operation on every project data table only", () => {
+    const counting = (
+      db.prepare("SELECT tbl_name, sql FROM sqlite_master WHERE type = 'trigger'").all() as Array<{
+        tbl_name: string;
+        sql: string;
+      }>
+    ).filter((trigger) => /UPDATE\s+change_revisions\s+SET\s+data_revision/i.test(trigger.sql));
+    const wrong = PROJECT_DATA_TABLES.flatMap((table) =>
+      (["INSERT", "UPDATE", "DELETE"] as const).flatMap((operation) => {
+        const found = counting.filter(
+          (trigger) => trigger.tbl_name === table && new RegExp(`\\bAFTER\\s+${operation}\\b`, "i").test(trigger.sql),
+        );
+        return found.length === 1 ? [] : [`${table}:${operation}:${found.length}`];
       }),
     );
 
-    expect(missing).toEqual([]);
-    expect([...triggerNames].filter((name) => name.startsWith("trg_data_revision_search_")).sort()).toEqual([]);
+    expect(wrong).toEqual([]);
+    const exported = new Set<string>(PROJECT_DATA_TABLES);
+    expect(counting.filter((trigger) => !exported.has(trigger.tbl_name)).map((trigger) => trigger.tbl_name)).toEqual(
+      [],
+    );
   });
 });

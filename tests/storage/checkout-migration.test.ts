@@ -31,7 +31,9 @@ function schema67(): DatabaseSync {
   ); INSERT INTO schema_migrations VALUES (68, 'held back', ''), (69, 'held back too', ''),
     (70, 'held back also', ''),
     -- Migration 71 adds a column to \`sessions\`, which this file does not test.
-    (71, 'session-request-fingerprint', 'fixture'), (72, 'knowledge-page-review-basis', 'fixture'), (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);
+    (71, 'session-request-fingerprint', 'fixture'), (72, 'knowledge-page-review-basis', 'fixture'), (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture'),
+    -- Migration 76 renames the counting triggers of \`sessions\`, which this file does not test.
+    (76, 'record-changes', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
