@@ -81,7 +81,7 @@ import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
-import { toDecision, type SessionDecisionRow } from "./session-decision-service.js";
+import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
 import {
@@ -396,7 +396,8 @@ function knowledgeFingerprint(row: KnowledgeRow, sessionCount: number): string {
 function currentOf(item: ItemRow, rows: CurrentRows): { pending: boolean; fingerprint: string } | undefined {
   if (item.item_kind === "decision") {
     const row = rows.decisions.get(item.item_id);
-    return row && { pending: row.review_status === "pending", fingerprint: decisionFingerprint(row) };
+    const pending = row && readReviewStatus(row.review_status, row.origin) === "pending";
+    return row && { pending: pending === true, fingerprint: decisionFingerprint(row) };
   }
   if (item.item_kind === "candidate") {
     const row = rows.candidates.get(item.item_id);
