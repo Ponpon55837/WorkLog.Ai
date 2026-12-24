@@ -69,14 +69,17 @@ describe("classifyHookCommand", () => {
   });
 
   it("recognises the launcher form with a Windows .cmd shim in a path with spaces", () => {
-    const command = commandForLauncherHook(WINDOWS_SHIM, CLAUDE_ACTION, "win32");
-    expect(command).toBe(`"${WINDOWS_SHIM}" ${CLAUDE_ACTION}`);
+    const { command } = commandForLauncherHook(WINDOWS_SHIM, CLAUDE_ACTION, "claude-code", "win32");
+    expect(command).toBe(
+      `\${PPID+exit}\n& "${WINDOWS_SHIM}" ${CLAUDE_ACTION}; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`,
+    );
 
     expect(classifyHookCommand(command, { platform: "win32" })).toEqual({
       kind: "launcher",
       action: CLAUDE_ACTION,
       scriptPath: WINDOWS_SHIM,
       current: true,
+      called: true,
     });
     expect(classifyHookCommand(command, { platform: "win32", shimPath: WINDOWS_SHIM })).toMatchObject({
       kind: "launcher",
@@ -91,7 +94,7 @@ describe("classifyHookCommand", () => {
   });
 
   it("recognises the launcher form with a POSIX shim whose path has spaces and an apostrophe", () => {
-    const command = commandForLauncherHook(POSIX_SHIM, CODEX_ACTION, "linux");
+    const { command } = commandForLauncherHook(POSIX_SHIM, CODEX_ACTION, "codex", "linux");
     expect(classifyHookCommand(command, { platform: "linux", shimPath: POSIX_SHIM })).toEqual({
       kind: "launcher",
       action: CODEX_ACTION,
@@ -241,8 +244,8 @@ describe("inspectHookInstallation", () => {
   });
 
   it("reports a launcher entry as installed by the App when it runs the current shim", () => {
-    const stop = commandForLauncherHook(WINDOWS_SHIM, CLAUDE_ACTION, "win32");
-    const installation = inspectHookInstallation(hooksWith({ Stop: stop }), "claude-code", {
+    const stop = commandForLauncherHook(WINDOWS_SHIM, CLAUDE_ACTION, "claude-code", "win32");
+    const installation = inspectHookInstallation({ hooks: { Stop: [{ hooks: [stop] }] } }, "claude-code", {
       platform: "win32",
       shimPath: WINDOWS_SHIM,
     });
@@ -251,7 +254,7 @@ describe("inspectHookInstallation", () => {
   });
 
   it("reports a launcher entry on another or missing shim as stale", () => {
-    const stop = commandForLauncherHook(POSIX_SHIM, CLAUDE_ACTION, "linux");
+    const stop = commandForLauncherHook(POSIX_SHIM, CLAUDE_ACTION, "claude-code", "linux").command;
     const otherShim = inspectHookInstallation(hooksWith({ Stop: stop }), "claude-code", {
       platform: "linux",
       shimPath: "/Applications/Work Intelligence/bin/work-intelligence-launcher",
@@ -263,7 +266,7 @@ describe("inspectHookInstallation", () => {
 
     const shim = touch(join(temporaryRoot(), "bin", "work-intelligence-launcher"));
     const existing = inspectHookInstallation(
-      hooksWith({ Stop: commandForLauncherHook(shim, CLAUDE_ACTION, "linux") }),
+      hooksWith({ Stop: commandForLauncherHook(shim, CLAUDE_ACTION, "claude-code", "linux").command }),
       "claude-code",
       { platform: "linux" },
     );
@@ -276,7 +279,14 @@ describe("inspectHookInstallation", () => {
       hooks: {
         Stop: [
           { hooks: [{ type: "command", command: commandForAgentHook(script) }] },
-          { hooks: [{ type: "command", command: commandForLauncherHook(POSIX_SHIM, CLAUDE_ACTION, "linux") }] },
+          {
+            hooks: [
+              {
+                type: "command",
+                command: commandForLauncherHook(POSIX_SHIM, CLAUDE_ACTION, "claude-code", "linux").command,
+              },
+            ],
+          },
         ],
       },
     };
@@ -388,7 +398,7 @@ describe("inspectHookInstallation", () => {
     ).toBe("missing");
     expect(
       inspectHookInstallation(
-        hooksWith({ Stop: commandForLauncherHook(POSIX_SHIM, CODEX_ACTION, "linux") }),
+        hooksWith({ Stop: commandForLauncherHook(POSIX_SHIM, CODEX_ACTION, "codex", "linux").command }),
         "claude-code",
         { platform: "linux", shimPath: POSIX_SHIM },
       ).state,
@@ -618,14 +628,17 @@ describe("inspectAgentHooks", () => {
       codex: { state: "missing" },
     });
 
-    writeJson(fixture.paths.claudeSettings, hooksWith({ Stop: commandForLauncherHook(shim, CLAUDE_ACTION, "linux") }));
+    writeJson(
+      fixture.paths.claudeSettings,
+      hooksWith({ Stop: commandForLauncherHook(shim, CLAUDE_ACTION, "claude-code", "linux").command }),
+    );
     writeJson(
       fixture.paths.codexHooks,
       hooksWith({
-        Stop: commandForLauncherHook(shim, CODEX_ACTION, "linux"),
+        Stop: commandForLauncherHook(shim, CODEX_ACTION, "codex", "linux").command,
         PostToolUse: {
           matcher: CODEX_POST_TOOL_USE_MATCHER,
-          command: commandForLauncherHook(shim, CODEX_ACTION, "linux"),
+          command: commandForLauncherHook(shim, CODEX_ACTION, "codex", "linux").command,
         },
       }),
     );

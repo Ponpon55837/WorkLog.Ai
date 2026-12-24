@@ -113,7 +113,8 @@ export function stageMutation(
 }
 
 /**
- * A hook command's path sits inside double quotes, and on Windows the hook may be run by Git Bash, PowerShell or cmd.exe,
+ * A hook command's path sits inside double quotes. Windows runs a launcher hook under PowerShell (Claude Code) or cmd.exe
+ * (Codex) and a checkout hook under Git Bash, PowerShell or cmd.exe,
  * which share no escape: `$` and a backtick expand under Git Bash and PowerShell, `%NAME%` under cmd.exe, `"` ends the
  * quotes, PowerShell (Windows only) also ends them at the typographic U+201C, U+201D and U+201E, and a control character
  * ends the command line.

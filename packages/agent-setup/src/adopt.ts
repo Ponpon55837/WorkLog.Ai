@@ -8,6 +8,7 @@ import {
   isLauncherShimCommand,
   isNodeExecutable,
   isPnpmExecutable,
+  launcherHookWords,
   unwrapCmd,
 } from "./commands.js";
 import {
@@ -383,10 +384,11 @@ function analyseHookCommand(
   agent: CheckoutAgent,
   platform: NodeJS.Platform,
 ): { recognised: boolean; reason?: string; root?: string } | undefined {
-  const words = commandWords(command, platform);
-  if (words?.[0] && isLauncherShimCommand(words[0]) && words[1] === HOOK_ACTIONS[agent] && words.length === 2) {
+  const shim = launcherHookWords(command, platform)?.words;
+  if (shim?.[0] && isLauncherShimCommand(shim[0]) && shim[1] === HOOK_ACTIONS[agent] && shim.length === 2) {
     return undefined;
   }
+  const words = commandWords(command, platform);
   const runner = words ? hookRunner(words, platform) : { reason: "指令無法解析" };
   const located =
     "script" in runner ? rootOfScript(runner.script, [`apps/mcp/dist/${HOOK_SCRIPTS[agent]}`], platform) : undefined;
@@ -942,7 +944,7 @@ export function adoptHooks(
       changed = true;
       continue;
     }
-    hook.command = commandForLauncherHook(context.shimPath, HOOK_ACTIONS[agent], context.platform);
+    Object.assign(hook, commandForLauncherHook(context.shimPath, HOOK_ACTIONS[agent], agent, context.platform));
     setEntry(context.components, {
       id: info.componentId as HookComponentId,
       kind: "json-array-item",

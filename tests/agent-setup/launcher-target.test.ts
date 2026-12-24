@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyAgentSetupPlan,
+  commandForLauncherHook,
   createAgentSetupPlan,
   inspectAgentRegistrations,
   type AgentSetupPlanOptions,
@@ -52,7 +53,9 @@ describe.each([
     const toml = readFileSync(fixture.paths.codexConfig, "utf8");
     expect(toml).toContain(`command = ${JSON.stringify(shim)}`);
     expect(toml).toContain('args = ["mcp"]');
-    expect(commandsOf(fixture.paths.claudeSettings, "Stop")).toEqual([hookCommand(shim, "claude-finalize-reminder")]);
+    expect(commandsOf(fixture.paths.claudeSettings, "Stop")).toEqual([
+      commandForLauncherHook(shim, "claude-finalize-reminder", "claude-code", platform).command,
+    ]);
     for (const event of ["Stop", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionStart"]) {
       expect(commandsOf(fixture.paths.codexHooks, event)).toEqual([hookCommand(shim, "codex-finalize-reminder")]);
     }

@@ -1,4 +1,4 @@
-import { spawnSync, type SpawnSyncOptions } from "node:child_process";
+import { spawnSync, type SpawnSyncOptionsWithBufferEncoding } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -10,34 +10,49 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { commandForLauncherHook } from "../../packages/agent-setup/src/commands.js";
+import { getClaudeHookSpecs, getCodexHookSpecs } from "../../packages/agent-setup/src/hook-specs.js";
 import { renderWindowsShim } from "../../packages/desktop-core/src/runtime/shims.js";
 import { windowsCommandShell, windowsPowerShell } from "../../packages/shared/src/windows-system-tool.js";
 
-// Hands the whole Windows hook command, as written to the Agent config, to the real shells an Agent may use. The shim is
-// the App's own; the runtime is this Node.js with a launcher.mjs that only records its argv. The second folder holds
-// characters the launcher check still accepts.
-const ACTION = "claude-finalize-reminder";
+// Starts the hook the App writes the way each Agent starts it on Windows. The shim is the App's own; the runtime is this
+// Node.js with a launcher.mjs that records argv and stdin, answers on stdout and exits with the asked code.
+//
+// Claude Code, from the published npm package (read 2026-12-24): 2.1.84 is the first version that runs a hook with
+// `"shell": "powershell"` (`package/cli.js`; 2.1.83 refuses it, 2.1.80 does not know the field). It takes `pwsh`, else
+// `powershell`, from PATH, spawns it with `-NoProfile -NonInteractive -Command <command>` without a shell, and writes the
+// input plus a newline to stdin.
+//
+// Codex, from `codex-rs/hooks/src/engine/command_runner.rs` (main, 2026-12-06): `%COMSPEC% /C "<command>"`, no `/S`.
+//
+// Claude Code 2.1.80 and earlier do not know `shell` and hand the same string to a POSIX shell (Git Bash on Windows).
+// There it must pass silently without starting anything: any failure of a hook lets the Agent go on.
 const SPACED = "Work Intelligence 測試";
 const AWKWARD = "wi (x) @y 'r \u2019s \u4e2d\u6587";
-const GIT_BASH = join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "bash.exe");
+const INPUT = Buffer.from(`${JSON.stringify({ prompt: "收尾：請保存工作記錄 (x) @y" })}\n`, "utf8");
+const ANSWER = Buffer.from(`${JSON.stringify({ decision: "block", reason: "尚未保存工作記錄 ’" })}\n`, "utf8");
+const PWSH = (process.env.PATH ?? "")
+  .split(delimiter)
+  .map((folder) => join(folder, "pwsh.exe"))
+  .find((path) => existsSync(path));
 
-type Shell = "cmd /d /s /c" | "cmd /c" | "Git Bash -c" | "powershell -Command &" | "powershell -Command";
+type Host = "codex: cmd /c" | "claude: Windows PowerShell" | "claude: pwsh";
 
-function shellCommand(shell: Shell, command: string): [string, string[], SpawnSyncOptions] {
-  const verbatim = { windowsVerbatimArguments: true };
-  const powerShell = [windowsPowerShell(), ["-NoProfile", "-NonInteractive", "-Command"]] as const;
-  if (shell === "cmd /d /s /c") return [windowsCommandShell(), ["/d", "/s", "/c", `"${command}"`], verbatim];
-  if (shell === "cmd /c") return [windowsCommandShell(), ["/c", command], verbatim];
-  if (shell === "Git Bash -c") return [GIT_BASH, ["-c", command], {}];
-  if (shell === "powershell -Command &") return [powerShell[0], [...powerShell[1], `& ${command}`], {}];
-  return [powerShell[0], [...powerShell[1], command], {}];
-}
+const FAKE_LAUNCHER = `import { writeFileSync } from "node:fs";
+const chunks = [];
+for await (const chunk of process.stdin) chunks.push(chunk);
+writeFileSync(
+  process.env.WI_LAUNCHER_OUTPUT,
+  JSON.stringify({ argv: process.argv.slice(2), stdin: Buffer.concat(chunks).toString("base64") }),
+);
+process.stdout.write(Buffer.from(process.env.WI_ANSWER, "base64"));
+process.exitCode = Number(process.env.WI_EXIT_CODE);
+`;
 
-describe.runIf(process.platform === "win32")("the Windows hook command in real shells", () => {
+describe.runIf(process.platform === "win32")("the Windows hook command as each Agent starts it", () => {
   let root: string;
 
   beforeAll(() => {
@@ -54,64 +69,165 @@ describe.runIf(process.platform === "win32")("the Windows hook command in real s
       } catch {
         copyFileSync(process.execPath, join(runtime, "node.exe"));
       }
-      writeFileSync(
-        join(runtime, "launcher.mjs"),
-        'import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.WI_LAUNCHER_OUTPUT, JSON.stringify(process.argv.slice(2)));\n',
-      );
+      writeFileSync(join(runtime, "launcher.mjs"), FAKE_LAUNCHER);
     }
   });
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  function run(folder: string, shell: Shell) {
-    const command = commandForLauncherHook(
-      join(root, folder, "bin", "work-intelligence-launcher.cmd"),
-      ACTION,
-      "win32",
-    );
+  function writtenHook(folder: string, host: Host): { command: string; shell?: string } {
+    const options = {
+      homeDirectory: root,
+      repositoryRoot: root,
+      target: {
+        kind: "launcher" as const,
+        shimPath: join(root, folder, "bin", "work-intelligence-launcher.cmd"),
+        skillSourcePath: join(root, "SKILL.md"),
+      },
+    };
+    const specs = host.startsWith("claude")
+      ? getClaudeHookSpecs(options, "win32")
+      : getCodexHookSpecs(options, "win32");
+    const stop = specs.find((spec) => spec.path.at(-1) === "Stop")!;
+    return (stop.expected as { hooks: { command: string; shell?: string }[] }).hooks[0]!;
+  }
+
+  function start(
+    host: Host,
+    hook: { command: string; shell?: string },
+  ): [string, string[], Partial<SpawnSyncOptionsWithBufferEncoding>] {
+    if (host === "codex: cmd /c") {
+      return [windowsCommandShell(), ["/c", `"${hook.command}"`], { windowsVerbatimArguments: true }];
+    }
+    expect(hook.shell).toBe("powershell");
+    const executable = host === "claude: pwsh" ? PWSH! : windowsPowerShell();
+    return [executable, ["-NoProfile", "-NonInteractive", "-Command", hook.command], {}];
+  }
+
+  function run(folder: string, host: Host, exitCode: number) {
     const output = join(root, `${Math.random().toString(36).slice(2)}.json`);
-    const [executable, args, options] = shellCommand(shell, command);
+    const [executable, args, options] = start(host, writtenHook(folder, host));
+    const started = performance.now();
     const result = spawnSync(executable, args, {
-      encoding: "utf8",
+      input: INPUT,
       timeout: 60_000,
-      env: { ...process.env, WI_LAUNCHER_OUTPUT: output },
+      env: {
+        ...process.env,
+        WI_LAUNCHER_OUTPUT: output,
+        WI_ANSWER: ANSWER.toString("base64"),
+        WI_EXIT_CODE: String(exitCode),
+      },
       ...options,
     });
+    process.stdout.write(`hook ${host} from ${folder}: ${Math.round(performance.now() - started)} ms\n`);
+    const recorded = existsSync(output)
+      ? (JSON.parse(readFileSync(output, "utf8")) as { argv: string[]; stdin: string })
+      : undefined;
     return {
       status: result.status,
+      stdout: result.stdout,
+      argv: recorded?.argv,
+      stdin: Buffer.from(recorded?.stdin ?? "", "base64"),
       stderr: result.stderr,
-      argv: existsSync(output) ? readFileSync(output, "utf8") : "",
-      detail: `exit ${result.status}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`,
+      detail: `exit ${result.status}\nstdout: ${result.stdout?.toString("base64")}\nstdin: ${recorded?.stdin}\nstderr: ${result.stderr}`,
     };
   }
 
-  it.each([
-    [SPACED, "cmd /d /s /c"],
-    [SPACED, "cmd /c"],
-    [SPACED, "Git Bash -c"],
-    [SPACED, "powershell -Command &"],
-    [AWKWARD, "cmd /d /s /c"],
-    [AWKWARD, "powershell -Command &"],
-  ] as const)("runs the launcher from %j under %s", { timeout: 120_000 }, (folder, shell) => {
-    if (shell === "Git Bash -c" && !existsSync(GIT_BASH) && !process.env.CI) return;
-    const result = run(folder, shell);
-    expect(result.argv, result.detail).toBe(JSON.stringify([ACTION]));
-    expect(result.status, result.detail).toBe(0);
+  const cells = [SPACED, AWKWARD].flatMap((folder) => [0, 1, 2].map((exitCode) => [folder, exitCode] as const));
+
+  function check(folder: string, host: Host, exitCode: number): void {
+    const result = run(folder, host, exitCode);
+    const action = host.startsWith("claude") ? "claude-finalize-reminder" : "codex-finalize-reminder";
+    expect(result.argv, result.detail).toEqual([action]);
+    expect(result.stdin.toString("hex"), result.detail).toBe(INPUT.toString("hex"));
+    expect(result.stdout.toString("hex"), result.detail).toBe(ANSWER.toString("hex"));
+    expect(result.status, result.detail).toBe(exitCode);
+    expect(result.stderr.toString("utf8"), result.detail).toBe("");
+  }
+
+  it.each(cells)("runs from %j and passes exit code %i under cmd.exe (Codex)", { timeout: 120_000 }, (folder, code) => {
+    check(folder, "codex: cmd /c", code);
   });
 
-  // Pre-existing, measured on Windows CI for #693 and not fixed there: cmd.exe without /s strips the outer quotes when the
-  // quoted text holds `(`, `)` or `@`, so the path splits at its first space; Git Bash starts a .cmd file through
-  // `cmd /c`, so it splits the same way. PowerShell reads a statement that starts with a quoted string as an expression,
-  // so a word after it is a parse error whatever the path holds (M-13); only `& ` in front runs it.
-  it.each([
-    [AWKWARD, "cmd /c", "is not recognized"],
-    [AWKWARD, "Git Bash -c", "is not recognized"],
-    [SPACED, "powershell -Command", "Unexpected token"],
-    [AWKWARD, "powershell -Command", "Unexpected token"],
-  ] as const)("does not run the launcher from %j under %s", { timeout: 120_000 }, (folder, shell, error) => {
-    if (shell === "Git Bash -c" && !existsSync(GIT_BASH) && !process.env.CI) return;
-    const result = run(folder, shell);
-    expect(result.argv, result.detail).toBe("");
-    expect(result.stderr, result.detail).toContain(error);
+  it.each(cells)(
+    "runs from %j and passes exit code %i under Windows PowerShell (Claude Code)",
+    { timeout: 120_000 },
+    (folder, code) => check(folder, "claude: Windows PowerShell", code),
+  );
+
+  // CI runners have pwsh; skipping there would silently drop half of the claim.
+  it.skipIf(!PWSH && !process.env.CI).each(cells)(
+    "runs from %j and passes exit code %i under pwsh (Claude Code)",
+    { timeout: 120_000 },
+    (folder, code) => {
+      expect(PWSH, "pwsh.exe is not on PATH").toBeDefined();
+      check(folder, "claude: pwsh", code);
+    },
+  );
+
+  it("fails, rather than passing silently, when the launcher file is gone", { timeout: 120_000 }, () => {
+    const hook = writtenHook("removed (x)", "claude: Windows PowerShell");
+    const [executable, args] = start("claude: Windows PowerShell", hook);
+    expect(spawnSync(executable, args, { input: INPUT, timeout: 60_000 }).status).toBe(1);
+  });
+});
+
+// On Windows `bash` on PATH can be WSL's, so Git Bash is found beside git.exe.
+function posixShells(): [string, string, string[]][] {
+  const onPath = (name: string) =>
+    (process.env.PATH ?? "")
+      .split(delimiter)
+      .map((folder) => join(folder, name))
+      .find((path) => existsSync(path));
+  if (process.platform === "win32") {
+    const git = onPath("git.exe");
+    const bash = git && join(git, "..", "..", "bin", "bash.exe");
+    return bash && existsSync(bash) ? [["Git Bash", bash, []]] : [];
+  }
+  const found = (["sh", "bash", "dash"] as const).flatMap((name): [string, string, string[]][] => {
+    const path = onPath(name);
+    return path ? [[name, path, []]] : [];
+  });
+  const bash = onPath("bash");
+  return bash ? [...found, ["bash --posix", bash, ["--posix"]]] : found;
+}
+
+describe("the Windows Claude Code hook under a POSIX shell", () => {
+  const shells = posixShells();
+  let root: string;
+
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), "wi-hook-posix-"));
+  });
+
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("has a shell to try", () => {
+    expect(shells.map(([name]) => name)).not.toEqual([]);
+  });
+
+  it.each(shells)("passes silently and starts nothing under %s", (_name, shell, flags) => {
+    for (const folder of [SPACED, AWKWARD]) {
+      const marker = join(root, "started");
+      const shimPath = join(root, folder, "launcher");
+      mkdirSync(join(root, folder), { recursive: true });
+      writeFileSync(shimPath, `#!/bin/sh\necho ran > '${marker.replaceAll("'", "'\\''")}'\n`, { mode: 0o755 });
+      const options = {
+        homeDirectory: root,
+        repositoryRoot: root,
+        target: { kind: "launcher" as const, shimPath, skillSourcePath: join(root, "SKILL.md") },
+      };
+      for (const spec of getClaudeHookSpecs(options, "win32")) {
+        const { command } = (spec.expected as { hooks: { command: string }[] }).hooks[0]!;
+
+        const result = spawnSync(shell, [...flags, "-c", command], { input: INPUT, timeout: 60_000 });
+
+        const detail = `${result.status}\n${result.stderr}\n${command}`;
+        expect(result.status, detail).toBe(0);
+        expect(result.stdout.toString("utf8"), detail).toBe("");
+        expect(result.stderr.toString("utf8"), detail).toBe("");
+        expect(existsSync(marker), detail).toBe(false);
+      }
+    }
   });
 });

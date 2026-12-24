@@ -180,6 +180,21 @@ App 無法安全地改寫現有的設定。卡片會用白話說明衝突的原�
 
 App 已寫入設定，但 Agent 還沒有實際使用過 MCP 工具。在 Agent 對話中問一句「這個專案有在 Work Intelligence 記錄嗎？」，之後卡片會更新為「已連線」。
 
+### Windows 上 Claude Code 的保存提醒沒有出現
+
+也可能看到 `work_finalize_session` 被擋下，訊息提到 `Git Bash wasn't found`。舊版 App 寫入的 hook 指令在 Windows 上不一定能啟動。
+
+1. 更新 Work Intelligence 桌面 App。
+2. 在「Agent」分頁按「預覽變更」，確認後按「套用變更」。
+3. 關閉並重新開啟 Claude Code。
+
+套用後卡片仍顯示「需要更新」，而且預覽沒有變更時，這些 hook 是你以「改由桌面 App 管理…」接手的項目：按「移除 Agent 設定」，再重新預覽並套用；重新套用的 hook 不會保留你原本設定的 `timeout`。預覽列出衝突時，是手動寫的舊 hook：刪掉衝突訊息指出的項目，再預覽並套用。
+
+仍然沒有出現時，請確認 Claude Code 是 2.1.84 以上，並更新到最新版。舊版可能顯示的情況：
+
+- hook 錯誤訊息提到 `PowerShell hooks are not available in this build of Claude Code`（2.1.81 到 2.1.83）。
+- 沒有提醒，也沒有錯誤（2.1.80 以前）。
+
 ### 系統狀態的「MCP 連線」是 0，或數字比預期少
 
 Web 介面的「系統狀態」頁會說明為什麼是 0：
