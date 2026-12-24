@@ -1058,6 +1058,11 @@ export function redactDatabase(options: {
       result = applyToDatabase(database, true, options.privateBlocks);
       // Derived rows may copy text that was just masked; all of them go, whether or not they held any.
       clearDerived(database);
+      // Before migration 77 a search index is made again only for the documents marked, and that build may read this file.
+      if (tableExists(database, "search_dirty")) {
+        database.exec(`INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions;
+          INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge;`);
+      }
       database.exec("COMMIT");
     } catch (error) {
       try {

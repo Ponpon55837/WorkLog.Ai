@@ -784,10 +784,10 @@ async function runDesktop(source, workspace, term) {
     db.close();
     const fullRebuildMs = performance.now() - rebuildStarted;
     const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
-    const baseline = JSON.stringify(store.search(term));
+    const baseline = JSON.stringify(store.searchForAgent(term).hits);
     store.close();
-    const firstResult = JSON.stringify(JSON.parse(first.text));
-    const results = JSON.parse(first.text);
+    const results = JSON.parse(first.text).hits;
+    const firstResult = JSON.stringify(results);
     return {
       coldCache,
       term,
@@ -811,13 +811,6 @@ async function runDesktop(source, workspace, term) {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     rmSync(directory, { recursive: true, force: true });
   }
-}
-
-/** The F-1 check's statements (the read of each ordered source in its old order, before the respelling); the rebuild is not in it. */
-function eventOrderCheckMs(staged) {
-  return staged.events
-    .filter((event) => /\bAS order_session\b/.test(event.sql))
-    .reduce((sum, event) => sum + event.ms, 0);
 }
 
 function summarizeStaged(staged) {
@@ -977,7 +970,6 @@ async function runParent() {
         hashHolders,
         hashesCurrentAfterUpgrade: carried,
         hashReadMs: plainRuns.map((result) => round(result.hashes.readMs)),
-        eventOrderCheckMs: stagedRuns.map((result) => round(eventOrderCheckMs(result.staged))),
         digest,
         firstSearchMs: plainRuns.map((result) => round(result.firstSearchMs)),
         plain: {

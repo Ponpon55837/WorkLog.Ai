@@ -105,7 +105,7 @@ describe("API schema write gate", () => {
       });
     finalize("first", "Inspected the hive frames");
     buildProjections(store);
-    expect(((await (await fetch(`${baseUrl}/api/search?q=hive`)).json()) as unknown[]).length).toBe(1);
+    expect(((await (await fetch(`${baseUrl}/api/search?q=hive`)).json()) as { hits: unknown[] }).hits.length).toBe(1);
     // This one stays dirty: the lazy index sync would need a write transaction, which the gate now refuses.
     finalize("second", "Inspected the hive roof");
     migrateFromAnotherProcess();
@@ -115,7 +115,7 @@ describe("API schema write gate", () => {
     const write = await postProject(baseUrl, "Burrow", join(root, "burrow"));
 
     expect(search.status).toBe(200);
-    expect(((await search.json()) as unknown[]).length).toBe(1);
+    expect(await search.json()).toMatchObject({ outcome: "search", hits: [{}], completeness: { state: "pending" } });
     expect(context.status).toBe(200);
     expect(write.status).toBe(503);
   });

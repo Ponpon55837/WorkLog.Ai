@@ -12,6 +12,7 @@ import { SEARCH_INDEXED_COLUMNS } from "../../packages/storage/src/search-docume
 import { tokenize } from "../../packages/storage/src/search-text.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { ftsState, ftsTruth, searchTruth } from "../helpers/search-truth.js";
 
 /*
@@ -347,6 +348,46 @@ describe("the search projection", () => {
     expect(() => db.prepare("SELECT 1 FROM search_dirty LIMIT 1")).toThrow(/no such table/u);
   });
 
+  it("marks every document of a file from before the projection when a redaction empties its index", () => {
+    const { store, db, path, directory, project } = fixture();
+    const home = project("older");
+    const documents = [
+      { doc_type: "knowledge", doc_id: record(store, home.root) },
+      { doc_type: "session", doc_id: finalize(store, home.root) },
+    ];
+    undoMigrationsAfter(db, 76);
+    store.close();
+    stores.splice(stores.indexOf(store), 1);
+    const older = new DatabaseSync(path);
+    older.exec("DELETE FROM search_dirty");
+    older.close();
+    // Nothing to mask: the index goes all the same.
+    redactDatabase({ databasePath: path, apply: true, backup: { directory: join(directory, "backups") } });
+    const after = new DatabaseSync(path);
+    connections.push(after);
+    expect(rows(after, "SELECT doc_type, doc_id FROM search_dirty ORDER BY doc_type")).toEqual(documents);
+  });
+
+  it("forgets wrong averages, at the upgrade and at a rebuild (#673)", () => {
+    const { store, db, path, directory, project } = fixture();
+    const home = project("drift");
+    finalize(store, home.root);
+    // SQLite lets no one write the table behind a full-text index while the connection is defensive.
+    db.enableDefensive(false);
+    const drift = () => db.prepare("UPDATE search_fts_data SET block = x'8767FFFF00' WHERE id = 1").run();
+    drift();
+    rebuildSearch(db);
+    check(db);
+    undoMigrationsAfter(db, 76);
+    drift();
+    store.close();
+    stores.splice(stores.indexOf(store), 1);
+    const upgraded = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });
+    stores.push(upgraded);
+    indexSearch(upgraded.databaseHandle);
+    check(upgraded.databaseHandle);
+  });
+
   it("cuts words and weighs columns as the pinned version does", () => {
     const sample = ["HTTPServer v1.7.36 C++ c#", "查詢索引 カタカナ 的", "ＡＰＩ snake_case SQLITE_BUSY: 2026-01-04"];
     const columns = Object.values(SEARCH_INDEXED_COLUMNS).map((list) =>
@@ -372,7 +413,10 @@ describe("the search projection", () => {
       .filter((file) => written.test(readFileSync(file, "utf8")))
       .map((file) => file.replaceAll("\\", "/").split("/src/")[1]);
     // Migration 77 empties `search_fts` in place; it is the one other write, and only that statement.
-    expect(writers).toEqual(["projector/search.ts", "schema-migrations.ts"]);
+    expect(writers).toEqual(["projector/search.ts", "schema-migrations.ts", "sqlite-fts.ts"]);
+    const emptying = readFileSync(resolve("packages/storage/src/sqlite-fts.ts"), "utf8");
+    expect(emptying.match(new RegExp(written.source, "gu"))).toEqual(["INSERT INTO search_fts"]);
+    expect(emptying).toContain("INSERT INTO search_fts(search_fts) VALUES ('delete-all')");
     const migrations = readFileSync(resolve("packages/storage/src/schema-migrations.ts"), "utf8");
     expect(migrations.match(new RegExp(written.source, "gu"))).toEqual(["INSERT INTO search_fts"]);
     expect(migrations).toContain("INSERT INTO search_fts(search_fts) VALUES ('delete-all');");

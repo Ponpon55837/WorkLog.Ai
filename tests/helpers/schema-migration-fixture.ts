@@ -93,6 +93,8 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     return;
   }
   if (version === 77) {
+    // Schema 76 has the projection state tables and no projection.
+    db.exec("DELETE FROM projection_walks; DELETE FROM projection_skips; DELETE FROM projection_state;");
     // The search tables and dirty marks of migrations 1 and 20, with the index of migration 64, then the sessions and
     // knowledge triggers over them again as the stamped tables made them.
     const search = schemaMigrationSql(1, db)!;
