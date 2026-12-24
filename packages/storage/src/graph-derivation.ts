@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode, GraphPathStep } from "@work-intelligence/core";
+import { fileNodeId } from "./query/graph-files.js";
 
 /** Sessions listing more files are likely a polluted worktree and say nothing about co-change. */
 const CO_CHANGE_FILE_LIMIT = 20;
@@ -20,7 +21,7 @@ export function coChangedEdges(
       continue;
     }
     const files = [...new Set(session.changedFiles)]
-      .map((file) => `file:${session.projectId}:${file}`)
+      .map((file) => fileNodeId(session.projectId, file))
       .filter((id) => fileNodeIds.has(id))
       .sort();
     for (let left = 0; left < files.length; left += 1) {
