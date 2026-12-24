@@ -70,7 +70,8 @@ export interface ProjectionDefinition {
    * Per type of an owner: the columns, in every table, that name the owner; where owners of two types may share an id in
    * a table, the type column too. The owner columns are all part of the primary key, so the owners of a key are fixed,
    * and a row is found by a key prefix or an index. A key another owner still holds fails the slice, because the owner
-   * that loses it could not report the row to `onDifference`.
+   * that loses it could not report the row to `onDifference`. A row that copies text of an entity has that entity as an
+   * owner: a permanent deletion takes out the rows of what it deletes and no others.
    */
   readonly sourceKeys: Readonly<Record<string, readonly OwnerColumn[]>>;
   /**
@@ -475,6 +476,37 @@ function sliceTransaction(db: DatabaseSync, operation: () => number): SliceResul
   } catch (error) {
     if (hasSqliteBusyCode(error)) return { busy: true };
     throw error;
+  }
+}
+
+/**
+ * Takes deleted facts out of every projection at once, in the transaction of a permanent deletion, before it commits:
+ * the rows to apply = the queue's deletions above the projection's checkpoint, those of this transaction and any that
+ * were still waiting. Deleted facts derive no rows, so the rule takes the entity's rows, skips and aggregate shares away.
+ * No checkpoint moves; a slice meets the same rows again and finds nothing to change. A projection with no state row
+ * holds nothing; one stored at a lower version is reset; one stored higher cannot be corrected by this build, so the
+ * deletion fails whole.
+ */
+export function applyDeletions(db: DatabaseSync, projections: readonly ProjectionDefinition[]): void {
+  const slice = sliceOf(db);
+  for (const projection of projections) {
+    const state = stateOf(db, projection.name);
+    if (!state) continue;
+    if (state.version > projection.version) {
+      throw new Error(`Projection ${projection.name} is stored at a newer version; nothing was deleted.`);
+    }
+    if (state.version < projection.version) {
+      resetProjection(db, projection);
+      continue;
+    }
+    // `op <> 'upsert'` lets the partial index of reclaimable rows serve the range.
+    const rows = db
+      .prepare(
+        `SELECT entity_type AS type, entity_id AS id, revision, op FROM record_changes
+         WHERE op <> 'upsert' AND op = 'delete' AND revision > ? ORDER BY revision`,
+      )
+      .all(state.last_revision) as unknown as QueueRow[];
+    for (const row of rows) cover(slice, projection, row);
   }
 }
 
