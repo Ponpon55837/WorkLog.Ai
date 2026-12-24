@@ -65,7 +65,7 @@ function workResponder({ url, method, body }: StoreRequest): unknown {
   }
   if (url.pathname === "/api/sessions/session-1/void" && method === "PATCH") {
     sessionVoided = (body as { voided: boolean }).voided;
-    return { outcome: "session_void_updated", sessionId: "session-1", voided: sessionVoided };
+    return { outcome: "session_void_updated", duplicate: false, session: { id: "session-1" } };
   }
   if (url.pathname === "/api/outstanding-items/batch" && method === "PATCH") {
     itemStatus = (body as { status: OutstandingItemStatus }).status;

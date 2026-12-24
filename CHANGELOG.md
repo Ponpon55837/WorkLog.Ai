@@ -89,6 +89,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 - A metadata backfill request of one project now writes only that project's Sessions; an item naming another project's Session is answered as not found.
 - Upgrading archives Knowledge that an active item already supersedes, directly or through earlier versions.
 - A saved change is no longer reported as failed because the list could not be reloaded afterwards (projects, reports, diagrams, handoff import).
+- Saving a Session, a report's layout, a Knowledge page or a reminder again right after the first save no longer says that someone else changed it when nobody did. A change that another tab or an Agent did make is still refused and shown (#659).
 - In Safari, pressing Tab or clicking right after the first dialog of a page opens no longer sends the cursor back to the dialog's first field (#659).
 - An open dialog keeps Esc and Tab when the focused button is disabled or removed, and Esc closes only the top dialog, panel or menu.
 - A click on an outstanding item's checkbox is no longer lost when the list is being read again in the background.

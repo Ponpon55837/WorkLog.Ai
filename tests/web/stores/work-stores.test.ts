@@ -59,7 +59,7 @@ function workResponder({ url, method }: StoreRequest): unknown {
   if (url.pathname === "/api/sessions/session-1/links/session-2")
     return { outcome: "session_link_updated", action: "unlinked" };
   if (url.pathname === "/api/sessions/session-1/void")
-    return { outcome: "session_void_updated", sessionId: "session-1", voided: true };
+    return { outcome: "session_void_updated", duplicate: false, session: { id: "session-1" } };
   if (url.pathname === "/api/evidence/evidence-1/void")
     return { outcome: "evidence_void_updated", evidenceId: "evidence-1" };
   if (url.pathname === "/api/reports") return { outcome: "skipped", reason: "這段期間沒有工作紀錄。" };
