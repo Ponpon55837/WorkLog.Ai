@@ -177,6 +177,14 @@
       },
       "issue": "#659",
       "reason": "The stored schema gained the content order of a Session and the read order of a report"
+    },
+    {
+      "to": {
+        "fixture": "82aa293bb89565a8da1bdb4e2cfa2583",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "getContext (large report source request)": [
@@ -2386,6 +2394,21 @@
       },
       "issue": "#659",
       "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+    },
+    {
+      "to": {
+        "executions": 75380,
+        "rows": 96020,
+        "bytes": 13248274,
+        "vmSteps": 2441030,
+        "changes": 35975,
+        "ftsSegments": 6,
+        "lockTransactions": 40,
+        "lockExecutions": 75231,
+        "lockVmSteps": 2439188
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "requestKnowledgeCandidates selection": [
@@ -2943,6 +2966,15 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 151,
+        "rows": 30383,
+        "bytes": 2323415
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -3068,6 +3100,16 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 127,
+        "rows": 15985,
+        "bytes": 2203507,
+        "vmSteps": 1407661
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -3251,6 +3293,15 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 133,
+        "rows": 24826,
+        "bytes": 1970464
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -3391,6 +3442,15 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 146,
+        "rows": 27392,
+        "bytes": 2314752
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -3413,6 +3473,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 6,
+        "rows": 2018,
+        "bytes": 577359
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "finalizeSession (related pending reminder)": [
@@ -3558,6 +3627,18 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 29,
+        "rows": 2901,
+        "bytes": 309275,
+        "changes": 10,
+        "ftsSegments": 8,
+        "lockExecutions": 11
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -3709,6 +3790,14 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "changes": 10,
+        "ftsSegments": 8
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -3893,6 +3982,18 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 29,
+        "rows": 2905,
+        "bytes": 308826,
+        "changes": 10,
+        "ftsSegments": 10,
+        "lockExecutions": 11
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -4038,6 +4139,18 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 29,
+        "rows": 2907,
+        "bytes": 308946,
+        "changes": 10,
+        "ftsSegments": 12,
+        "lockExecutions": 13
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -4529,6 +4642,15 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "executions": 68,
+        "rows": 803,
+        "bytes": 114644
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "recall (month range)": [
@@ -4551,6 +4673,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 26,
+        "rows": 8965,
+        "bytes": 120568
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "recall (synonym expansion)": [
@@ -4573,6 +4704,16 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 11,
+        "rows": 10,
+        "bytes": 630,
+        "vmSteps": 255
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "recall (20 Knowledge hits with staleness)": [
@@ -4630,6 +4771,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 82,
+        "rows": 11316,
+        "bytes": 834765
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "recall (paths, appliesTo)": [
@@ -4687,6 +4837,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 33,
+        "rows": 5096,
+        "bytes": 683279
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "recall (paths, appliesTo, after a write)": [
@@ -5108,6 +5267,15 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 315,
+        "rows": 32829,
+        "bytes": 2371701
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -5231,6 +5399,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 35,
+        "rows": 38216,
+        "bytes": 636416
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "matchingProjects (unregistered subfolder)": [
@@ -5387,6 +5564,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "ftsSegments": 13
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "getGraph (with derived)": [
@@ -5448,6 +5632,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "ftsSegments": 13
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "getGraphPath (500 nodes)": [
@@ -5531,6 +5722,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "ftsSegments": 13
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "getTimeline (year)": [
@@ -5571,6 +5769,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "ftsSegments": 13
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "getActivity (year)": [
@@ -6630,6 +6835,13 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "ftsSegments": 13
+      },
+      "issue": "#659",
+      "reason": "the search index is a projection of the facts (approved 12-25)"
     }
   ],
   "getGraph (10-Knowledge project beside 30,000 Knowledge, first page)": [

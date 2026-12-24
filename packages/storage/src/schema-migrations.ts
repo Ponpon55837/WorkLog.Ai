@@ -6,7 +6,6 @@ import {
   presentTimeColumns,
   presentTimeJsonFields,
   quoteIdentifier,
-  reorderedSessions,
   respellStoredTimes,
   StoredTimePreflight,
   storedTimeCopyTriggers,
@@ -27,7 +26,6 @@ import {
   missingItemId,
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
-import { SearchRepository } from "./search-repository.js";
 import { clearDerived } from "./projector/derived-tables.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
@@ -268,6 +266,65 @@ export const MIGRATION_77_SESSION_CLASSES = {
   change_seq: "local",
   content_seq: "local",
 } as const satisfies ColumnClasses;
+
+/**
+ * The twelve triggers that marked documents in `search_dirty`. Dropped before migration 77's SQL is generated, so that
+ * the stamp triggers it makes again for `sessions` do not copy them.
+ */
+const MIGRATION_77_SEARCH_TRIGGERS_SQL = `
+      DROP TRIGGER IF EXISTS trg_search_sessions_insert;
+      DROP TRIGGER IF EXISTS trg_search_sessions_update;
+      DROP TRIGGER IF EXISTS trg_search_sessions_delete;
+      DROP TRIGGER IF EXISTS trg_search_events_insert;
+      DROP TRIGGER IF EXISTS trg_search_events_update;
+      DROP TRIGGER IF EXISTS trg_search_events_delete;
+      DROP TRIGGER IF EXISTS trg_search_snapshots_insert;
+      DROP TRIGGER IF EXISTS trg_search_snapshots_update;
+      DROP TRIGGER IF EXISTS trg_search_snapshots_delete;
+      DROP TRIGGER IF EXISTS trg_search_knowledge_insert;
+      DROP TRIGGER IF EXISTS trg_search_knowledge_update;
+      DROP TRIGGER IF EXISTS trg_search_knowledge_delete;`;
+
+/*
+ * Migration 77's search tables (#659): the `search` projection replaces the dirty marks and their twelve triggers. The
+ * three tables are derived (`DERIVED_TABLES`), so nothing is carried over: with no state row the projection builds them
+ * from the facts. `id` = walk_seq of its document * 2^12 + position, so the primary key decides the owner. `search_paths`
+ * is keyed by (document, path). `search_fts` keeps its table and is emptied: its definition is unchanged, and dropping
+ * a virtual table writes a statement journal to the temporary folder (B32 round 5, MF-C). An older build still open on the file fails its search on the missing `search_dirty`
+ * rather than answer from rows cut by another rule.
+ */
+const MIGRATION_77_SEARCH_SQL = `
+      DROP TABLE search_dirty;
+      DROP TABLE search_chunks;
+      DROP TABLE search_paths;
+      INSERT INTO search_fts(search_fts) VALUES ('delete-all');
+      CREATE TABLE search_chunks (
+        id INTEGER PRIMARY KEY,
+        doc_type TEXT NOT NULL CHECK (doc_type IN ('session', 'knowledge')),
+        doc_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        field TEXT NOT NULL,
+        heading TEXT,
+        content TEXT NOT NULL,
+        weight REAL NOT NULL,
+        doc_date TEXT NOT NULL,
+        content_hash TEXT
+      );
+      CREATE INDEX idx_search_chunks_doc ON search_chunks(doc_type, doc_id);
+      CREATE INDEX idx_search_chunks_raw_content_hash
+        ON search_chunks(project_id, content_hash, doc_date, doc_id)
+        WHERE field = 'raw' AND content_hash IS NOT NULL;
+      CREATE TABLE search_paths (
+        doc_type TEXT NOT NULL CHECK (doc_type IN ('session', 'knowledge')),
+        doc_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        basename TEXT NOT NULL,
+        weight REAL NOT NULL,
+        doc_date TEXT NOT NULL,
+        PRIMARY KEY (doc_type, doc_id, path)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_search_paths_basename ON search_paths(basename, doc_type);`;
 
 /**
  * The local stamps a table can carry, each with its column definition and the value an insert leaves in it before its
@@ -575,15 +632,14 @@ const STORED_TIMES_MIGRATION_VERSION = 57;
 
 /**
  * What migration 57 (and the trigger rebuild) holds between its steps, by connection: the business triggers taken off
- * the listed tables while their values change (put back after), the stored hashes current before the respelling, the
- * Sessions whose indexed order it changed and the values it rewrote per column.
+ * the listed tables while their values change (put back after), the stored hashes current before the respelling and the
+ * values it rewrote per column.
  */
 const pendingStoredTimes = new WeakMap<
   DatabaseSync,
   {
     held: Array<{ sql: string }>;
     hashes?: { carrier: StoredTimeHashCarrier; current: unknown };
-    reordered: string[];
     rewritten: Map<string, number>;
   }
 >();
@@ -596,7 +652,7 @@ let generatedStoredTimeTriggers: Map<string, string> | undefined;
  * Every trigger on a listed table is dropped, the others saved by their text, so no trigger that writes data (the data
  * revision, stamps, search marks) runs while a value's spelling changes; every instant trigger is dropped by name, on
  * any table, so one a table no longer listed kept goes too. Which stored hashes are current is read before any value
- * changes, and so are the Sessions whose indexed row order the respelling will change (`reorderedSessions`). Then each
+ * changes. Then each
  * value that is not stored is respelled (`respellStoredTimes`), while temporary triggers set each derived index copy
  * (`TIME_COLUMN_COPIES`) of a respelled source to the new text. The SQL that follows makes the generated instant
  * triggers.
@@ -627,12 +683,11 @@ function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): v
   for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
   const columns = presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS);
   const fields = presentTimeJsonFields(db, MIGRATION_57_TIME_JSON_FIELDS);
-  const reordered = reorderedSessions(db, columns, context.instantReadings);
   const copies = storedTimeCopyTriggers(columns);
   db.exec(copies.create);
   const rewritten = respellStoredTimes(db, columns, fields, context.instantReadings);
   db.exec(copies.drop);
-  pendingStoredTimes.set(db, { held, hashes, reordered, rewritten });
+  pendingStoredTimes.set(db, { held, hashes, rewritten });
 }
 
 /** Migration 57's SQL after its new column (and the trigger rebuild's): the generated instant triggers `db`'s tables take. */
@@ -779,21 +834,18 @@ export function addMissingListRows(db: DatabaseSync): void {
 }
 
 /**
- * Migration 57's step after its SQL (and the trigger rebuild's): the stored hashes carried, the Sessions whose order the
- * respelling changed rebuilt by the indexer, and the saved triggers put back, unchanged. So every path that respells a
- * source leaves the index equal to a rebuild, with nothing left for the first read. The report is the rewrites per
- * column and the Sessions the index rebuilt.
+ * Migration 57's step after its SQL (and the trigger rebuild's): the stored hashes carried and the saved triggers put
+ * back, unchanged. The search projection needs no step here: it is built from the respelled facts (`clearDerived` after a
+ * trigger rebuild that rewrote a value). The report is the rewrites per column.
  */
 function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
   const pending = pendingStoredTimes.get(db)!;
   pendingStoredTimes.delete(db);
   // Before the held triggers are back, so neither step stamps a revision.
   pending.hashes?.carrier.carry(db, pending.hashes.current);
-  new SearchRepository(db).reindexSessions(pending.reordered);
   for (const trigger of pending.held) db.exec(trigger.sql);
   return {
     rewritten: Object.fromEntries([...pending.rewritten].sort(([left], [right]) => (left < right ? -1 : 1))),
-    reindexedSessions: pending.reordered.length,
   };
 }
 
@@ -2302,12 +2354,10 @@ const MIGRATIONS: SchemaMigration[] = [
     // has stopped the upgrade if any value denotes no such instant and has no reading, so this changes only spelling,
     // never an instant. Triggers generated from the list refuse any other value from now on. While values change, the
     // tables' other triggers are off (`beforeStoredTimes`), so the data revision and stamps stay as they were; the index
-    // copies of a respelled time follow it in the same transaction, and a Session whose indexed row order changes is
-    // rebuilt by the indexer in that transaction too (`afterStoredTimes`), so nothing is left for the first read. The
+    // copies of a respelled time follow it in the same transaction. The
     // stored hashes over time text are carried (`SchemaMigrationContext.timeHashes`). Every value is written by a
     // one-row statement, so nothing the size of a table goes to the temporary folder (B32 round 5, MF-C).
-    // The report on this row counts the values rewritten per column (`rewritten`) and the Sessions rebuilt
-    // (`reindexedSessions`).
+    // The report on this row counts the values rewritten per column (`rewritten`).
     before: beforeStoredTimes,
     sql: (db) => `ALTER TABLE schema_migrations ADD COLUMN report TEXT;\n${instantTriggersSql(db)}`,
     after: afterStoredTimes,
@@ -2797,6 +2847,7 @@ const MIGRATIONS: SchemaMigration[] = [
     // when the Agent started to read, stays NULL (not known) for existing requests.
     before: (db) => {
       db.exec("ALTER TABLE report_synthesis_requests ADD COLUMN read_revision INTEGER;");
+      db.exec(MIGRATION_77_SEARCH_TRIGGERS_SQL);
     },
     sql: (db) => `${stampedTableSql(db, {
       table: "sessions",
@@ -2836,7 +2887,8 @@ const MIGRATIONS: SchemaMigration[] = [
         PRIMARY KEY (project_id, path_key)
       ) WITHOUT ROWID;
       CREATE INDEX idx_path_stats_rank
-        ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);`,
+        ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
+      ${MIGRATION_77_SEARCH_SQL}`,
   },
 ];
 

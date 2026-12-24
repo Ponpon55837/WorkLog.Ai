@@ -1613,6 +1613,13 @@
             },
             "issue": "#659",
             "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+          },
+          {
+            "to": {
+              "executions": 213
+            },
+            "issue": "#659",
+            "reason": "the search index is a projection of the facts (approved 12-25)"
           }
         ],
         "L": [
@@ -1694,6 +1701,13 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "to": {
+              "rows": 24263
+            },
+            "issue": "#659",
+            "reason": "the search index is a projection of the facts (approved 12-25)"
           }
         ],
         "L": [
@@ -1775,6 +1789,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 31
+            },
+            "issue": "#659",
+            "reason": "the search index is a projection of the facts (approved 12-25)"
           }
         ],
         "L": [
@@ -1808,6 +1829,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 24083
+            },
+            "issue": "#659",
+            "reason": "the search index is a projection of the facts (approved 12-25)"
           }
         ],
         "L": [

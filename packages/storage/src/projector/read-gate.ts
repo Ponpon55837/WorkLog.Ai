@@ -6,7 +6,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import { COMPLETE, combineCompleteness, type Completeness, type PendingReason } from "@work-intelligence/core";
 import { isDatabaseSchemaChangedError } from "../schema-write-gate.js";
-import { projectionStanding, runProjectionSlice, unreadableReason, type ProjectionDefinition } from "./projector.js";
+import {
+  projectionStanding,
+  runProjectionSlice,
+  unreadableReason,
+  type ProjectionDefinition,
+  type ProjectsAsked,
+} from "./projector.js";
 import { SWEEP_MAX_UNITS, SWEEP_SLICE_MS } from "./sweep.js";
 
 export interface CatchUpOptions {
@@ -19,6 +25,14 @@ export interface ProjectionReadState {
   /** False: the stored rows of one of them must not be read. */
   readonly readable: boolean;
   readonly completeness: Completeness;
+}
+
+/** Nothing was read from the stored rows: an empty answer says nothing about the records. */
+export function isIndexUnreadable(completeness: Completeness): boolean {
+  return (
+    completeness.state === "pending" &&
+    (completeness.reason === "rebuilding" || completeness.reason === "newer_version")
+  );
 }
 
 /**
@@ -58,13 +72,13 @@ export function catchUpForRead(
 export function projectionReadState(
   db: DatabaseSync,
   projections: readonly ProjectionDefinition[],
-  projectIds: readonly string[],
+  projects: ProjectsAsked,
 ): ProjectionReadState {
   if (!db.isTransaction) throw new Error("A projection's state is read in the transaction that reads its rows.");
   let readable = true;
   const parts = projections.map((projection) => {
     const pending = (reason: PendingReason) => ({ state: "pending" as const, projection: projection.name, reason });
-    const standing = projectionStanding(db, projection, projectIds);
+    const standing = projectionStanding(db, projection, projects);
     const unreadable = unreadableReason(standing, projection);
     if (unreadable) {
       readable = false;

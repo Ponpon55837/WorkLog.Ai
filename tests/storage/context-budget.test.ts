@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +21,7 @@ function longRoot(length: number): string {
 function setup(rootLength = 0) {
   const root = rootLength > 0 ? longRoot(rootLength) : mkdtempSync(join(tmpdir(), "work-intelligence-context-budget-"));
   if (rootLength === 0) tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Heron Gate", root);
   store.updateProject(project.id, { status: "tracked" });

@@ -54,7 +54,6 @@ const deletionCounts: ProjectDeletionCounts = {
   searchChunks: 0,
   searchFts: 0,
   searchPaths: 0,
-  searchDirty: 0,
 };
 
 const initialProject: ProjectRecord = {

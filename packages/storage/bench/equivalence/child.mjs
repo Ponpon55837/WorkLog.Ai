@@ -267,12 +267,15 @@ function sealedProduct(entry) {
   return JSON.parse(bytes.toString("utf8"));
 }
 
-/** The build's store on this child's database, its projections built as the sweep leaves them in an app. */
-async function openStore() {
+/**
+ * The build's store on this child's database, its projections built as the sweep leaves them in an app. `behind`: the
+ * database is the product of a case's `prepare`, settled before it left work for the read, and stays as sealed.
+ */
+async function openStore({ behind = false } = {}) {
   if (buildRoot === undefined) throw new Error("--build is required for the base and branch roles.");
   const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
   const store = new WorkIntelligenceStore(databasePath);
-  (await projectionSettler(buildRoot))(store);
+  if (!behind) (await projectionSettler(buildRoot))(store);
   return { store, db: store.databaseHandle ?? store.db };
 }
 
@@ -289,7 +292,7 @@ async function endpointMeasure() {
   const read = entry[role];
   const { setAppliesToBudgetProbe } = await buildModule(buildRoot, "applies-to-match.js");
   const { withProcessReadProbe } = await buildModule(repositoryRoot, join("query", "read-probe.js"));
-  const { store, db } = await openStore();
+  const { store, db } = await openStore({ behind: entry.leavesWork === true });
   const output = { role, case: entry.name, totals: totalsOf(db) };
   try {
     const input = entry.select(db);

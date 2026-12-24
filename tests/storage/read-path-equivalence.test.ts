@@ -1,4 +1,5 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -19,8 +20,6 @@ type ScoreTerms = (terms: string[], accumulator: unknown, options: unknown) => {
 interface SearchIndexInternals {
   db: DatabaseSync;
   scoreTerms: ScoreTerms;
-  removeDirtyDocuments(statements: unknown): void;
-  removeDocument(statements: unknown, type: string, id: string): void;
   scopeClause(alias: string, options: unknown): { clause: string; parameters: string[] };
 }
 
@@ -63,7 +62,7 @@ function tempDir(): string {
 }
 
 function openStore(databasePath: string): WorkIntelligenceStore {
-  const store = new WorkIntelligenceStore(databasePath);
+  const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
   stores.push(store);
   return store;
 }
@@ -206,26 +205,6 @@ function withOriginalScoreTerms<T>(store: WorkIntelligenceStore, read: () => T):
   }
 }
 
-function dumpIndex(databasePath: string): unknown {
-  const db = new DatabaseSync(databasePath, { readOnly: true });
-  try {
-    const chunks = db.prepare("SELECT * FROM search_chunks ORDER BY id").all();
-    const paths = db
-      .prepare("SELECT doc_type, doc_id, project_id, path, basename, weight, doc_date FROM search_paths")
-      .all()
-      .map((row) => JSON.stringify(row))
-      .sort();
-    const matches = [...WORDS, "茶葉", "條碼"].map((word) =>
-      db
-        .prepare("SELECT rowid, bm25(search_fts) AS score FROM search_fts WHERE search_fts MATCH ? ORDER BY rowid")
-        .all(ftsTermExpression(word)),
-    );
-    return { chunks, paths, matches, dirty: db.prepare("SELECT COUNT(*) AS count FROM search_dirty").get() };
-  } finally {
-    db.close();
-  }
-}
-
 describe("recall ranking with per-term counts", () => {
   it("returns exactly the original ranking for recall, relaxed Knowledge search, and focused context", () => {
     const { store, roots } = seedCorpus();
@@ -278,40 +257,7 @@ describe("recall ranking with per-term counts", () => {
   });
 });
 
-describe("batched search index sync", () => {
-  it("writes the same chunks, rowids, paths, and FTS scores as re-indexing one document at a time", () => {
-    const { store, databasePath } = seedCorpus();
-    store.recall({ q: "kiln", limit: 1 });
-    const db = searchIndexOf(store).db;
-    db.exec(`
-      UPDATE sessions SET title = title || ' beacon' WHERE rowid % 3 = 0;
-      UPDATE sessions SET voided_at = '2026-05-01T00:00:00.000Z' WHERE rowid = 5;
-      INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions;
-      INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge;
-    `);
-    store.close();
-    stores.splice(stores.indexOf(store), 1);
-    const originalPath = join(tempDir(), "original.sqlite");
-    copyFileSync(databasePath, originalPath);
-
-    openStore(databasePath).search("kiln");
-    const original = openStore(originalPath);
-    const index = searchIndexOf(original);
-    index.removeDirtyDocuments = function (this: SearchIndexInternals, statements: unknown) {
-      const dirty = this.db.prepare("SELECT doc_type, doc_id FROM search_dirty").all() as Array<{
-        doc_type: string;
-        doc_id: string;
-      }>;
-      for (const row of dirty) this.removeDocument(statements, row.doc_type, row.doc_id);
-    };
-    original.search("kiln");
-    for (const opened of stores.splice(0)) opened.close();
-
-    const batched = dumpIndex(databasePath);
-    expect(batched).toEqual(dumpIndex(originalPath));
-    expect((batched as { dirty: { count: number } }).dirty.count).toBe(0);
-  });
-
+describe("a just written record", () => {
   it("keeps a just-finalized Session searchable on the next read", () => {
     const { store, roots } = seedCorpus();
     store.recall({ q: "kiln", limit: 1 });

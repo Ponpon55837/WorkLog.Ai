@@ -91,7 +91,6 @@ const projectDeletionCountKeys = [
   "searchChunks",
   "searchFts",
   "searchPaths",
-  "searchDirty",
 ] as const satisfies ReadonlyArray<keyof ProjectDeletionCounts>;
 
 function parseProjectDeletionCounts(value: string): ProjectDeletionCounts {
@@ -391,7 +390,6 @@ function makeDeletionCounts(
     searchChunks: 0,
     searchFts: 0,
     searchPaths: 0,
-    searchDirty: 0,
   };
 }
 
@@ -557,11 +555,11 @@ export class ProjectDeletionService {
         this.db.prepare("DELETE FROM agent_read_audit WHERE project_id = ?").run(projectId);
         this.db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
 
-        const searchCounts = this.searchIndex.deleteProjectDocuments(projectId, sessionIds, knowledgeIds);
+        // Counted here, while the rows are still there: `applyDeletions` takes them out below.
+        const searchCounts = this.searchIndex.projectRowCounts(projectId);
         counts.searchChunks = searchCounts.chunks;
         counts.searchFts = searchCounts.fts;
         counts.searchPaths = searchCounts.paths;
-        counts.searchDirty = searchCounts.dirty;
 
         const deletedAt = nowIso();
         this.db

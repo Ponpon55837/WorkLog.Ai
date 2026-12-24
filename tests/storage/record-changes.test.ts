@@ -245,14 +245,13 @@ describe("record_changes", () => {
 
     // SET NULL: the Knowledge that cited a deleted Session says it changed; CASCADE: the Session's events go first, so
     // the Session ends as deleted.
-    // The search queue's triggers refuse a foreign-key action on an entry still waiting there, so it is emptied first.
-    db.exec("DELETE FROM search_dirty; DELETE FROM record_changes");
+    db.exec("DELETE FROM record_changes");
     db.exec("DELETE FROM sessions WHERE id = 's1'");
     expect(revisionOf("session", "s1")?.op).toBe("delete");
     expect(revisionOf("knowledge", "k1")?.op).toBe("upsert");
     expect(db.prepare("SELECT session_id FROM knowledge WHERE id = 'k1'").get()).toMatchObject({ session_id: null });
 
-    db.exec("DELETE FROM search_dirty; DELETE FROM record_changes");
+    db.exec("DELETE FROM record_changes");
     db.exec("DELETE FROM projects WHERE id = 'p1'");
     expect(revisionOf("session", "s2")?.op).toBe("delete");
     expect(revisionOf("knowledge", "k1")?.op).toBe("delete");

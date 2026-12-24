@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { buildProjections, indexSearch } from "../helpers/build-projections.js";
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 
 /*
- * Re-indexing dirty Search documents must do work linear in their number. Executions and VM steps count every statement
- * the sync runs; FTS5 flushes and merges its segments through statements of its own, which neither counter sees, so the
+ * Catching up changed Search documents must do work linear in their number. Executions and VM steps count every statement
+ * the slices run; FTS5 flushes and merges its segments through statements of its own, which neither counter sees, so the
  * probe's `changes` (rows written, FTS5's shadow-table rows included) is their countable trace. The bytes FTS5 leaves in
  * search_fts_data are not: a merge can shrink them, so they move up and down between runs of one shape. A sync that
  * deleted and inserted interleaved, one document at a time, wrote 11% more rows here and 14% more at 5,000 documents,
@@ -23,13 +24,11 @@ let base: string;
 let store: WorkIntelligenceStore;
 
 function syncWork(count: number) {
-  store.databaseHandle
-    .prepare(
-      `INSERT OR IGNORE INTO search_dirty (doc_type, doc_id)
-       SELECT 'session', id FROM sessions ORDER BY id LIMIT ?`,
-    )
-    .run(count);
-  const { totals } = withReadProbe(store.databaseHandle, () => store.syncSearchIndex());
+  const db = store.databaseHandle;
+  db.prepare(
+    "UPDATE sessions SET title = title || ' again' WHERE id IN (SELECT id FROM sessions ORDER BY id LIMIT ?)",
+  ).run(count);
+  const { totals } = withReadProbe(db, () => indexSearch(db));
   return { executions: totals.executions, vmSteps: totals.vmSteps, changes: totals.changes };
 }
 
@@ -59,7 +58,7 @@ beforeAll(() => {
     });
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
   }
-  store.syncSearchIndex();
+  buildProjections(store);
 }, 120_000);
 
 afterAll(() => {

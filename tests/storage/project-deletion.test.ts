@@ -1,3 +1,4 @@
+import { buildProjections } from "../helpers/build-projections.js";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -386,6 +387,7 @@ describe("project deletion", () => {
     expect(mismatched).toThrowError(ProjectDeletionError);
     expect(store.listProjects().some((project) => project.id === targetProject.id)).toBe(true);
 
+    buildProjections(store);
     const result = store.deleteProject(targetProject.id, "Deletion Fixture");
     expect(result).toMatchObject({
       outcome: "project_deleted",
@@ -425,7 +427,6 @@ describe("project deletion", () => {
     expect(result.deletedCounts.searchChunks).toBeGreaterThan(0);
     expect(result.deletedCounts.searchFts).toBeGreaterThan(0);
     expect(result.deletedCounts.searchPaths).toBeGreaterThan(0);
-    expect(result.deletedCounts.searchDirty).toBeGreaterThan(0);
     const deletionAudits = store.listProjectDeletionAudits();
     expect(deletionAudits).toEqual([
       {

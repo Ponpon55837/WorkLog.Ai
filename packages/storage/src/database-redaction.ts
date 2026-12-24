@@ -17,11 +17,8 @@ import { clearDerived } from "./projector/derived-tables.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactStoredColumn } from "./project-data-export.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
-import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
-import { SearchRepository } from "./search-repository.js";
 import { hiddenBlocks, type HiddenBlock } from "./session-text-writes.js";
 import { ONE_MARKER, type CopiedBlocks, type RedactedText } from "./secret-redaction.js";
-import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 
 export type DatabaseRedactionErrorCode =
@@ -816,7 +813,6 @@ function applyToDatabase(
   const redactions = emptySummary();
   const sessionCounts = new Map<string, number>();
   const dirty = new Set<string>();
-  const dirtyKnowledge = new Set<string>();
   const lists = readSessionLists(database, inScope, scopedFields, scope !== undefined);
   const listCounts: RedactedListCounts = {};
   /** The items each Session's field takes from its listed rows. */
@@ -951,10 +947,6 @@ function applyToDatabase(
       if (owner) {
         dirty.add(owner);
       }
-      const knowledgeId = table === "knowledge" ? String(row.id ?? "") : String(row.knowledge_id ?? "");
-      if (knowledgeId) {
-        dirtyKnowledge.add(knowledgeId);
-      }
       if (update) {
         update.run(...values, Number(row.__rowid__));
       }
@@ -983,45 +975,6 @@ function applyToDatabase(
     for (const [sessionId, added] of sessionCounts) {
       if (added > 0) updateCount?.run(added, sessionId);
     }
-
-    if (tableExists(database, "search_chunks") && tableExists(database, "search_fts")) {
-      const removeFts = database.prepare("DELETE FROM search_fts WHERE rowid = ?");
-      const removeChunks = database.prepare("DELETE FROM search_chunks WHERE doc_type = ? AND doc_id = ?");
-      const removePaths = tableExists(database, "search_paths")
-        ? database.prepare("DELETE FROM search_paths WHERE doc_type = ? AND doc_id = ?")
-        : undefined;
-      for (const sessionId of dirty) {
-        const chunks = database
-          .prepare("SELECT id FROM search_chunks WHERE doc_type = 'session' AND doc_id = ?")
-          .all(sessionId) as Array<{ id: number }>;
-        for (const chunk of chunks) {
-          runFtsWrite(removeFts, chunk.id);
-        }
-        resetLastInsertRowid(database);
-        removeChunks.run("session", sessionId);
-        removePaths?.run("session", sessionId);
-      }
-      for (const knowledgeId of dirtyKnowledge) {
-        const chunks = database
-          .prepare("SELECT id FROM search_chunks WHERE doc_type = 'knowledge' AND doc_id = ?")
-          .all(knowledgeId) as Array<{ id: number }>;
-        for (const chunk of chunks) {
-          runFtsWrite(removeFts, chunk.id);
-        }
-        resetLastInsertRowid(database);
-        removeChunks.run("knowledge", knowledgeId);
-        removePaths?.run("knowledge", knowledgeId);
-      }
-    }
-    if (tableExists(database, "search_dirty")) {
-      const markDirty = database.prepare("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) VALUES (?, ?)");
-      for (const sessionId of dirty) {
-        markDirty.run("session", sessionId);
-      }
-      for (const knowledgeId of dirtyKnowledge) {
-        markDirty.run("knowledge", knowledgeId);
-      }
-    }
   }
 
   return {
@@ -1040,22 +993,6 @@ function applyToDatabase(
         }
       : {}),
   };
-}
-
-/**
- * Safe after the commit: the redaction already deleted the old index rows and marked the documents dirty in its
- * transaction. Only a database at the latest schema is re-indexed here; an older one keeps its dirty marks.
- */
-function reindexRedactedDocuments(database: DatabaseSync): void {
-  try {
-    const row = database.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as
-      { version: number | null } | undefined;
-    if (row?.version === LATEST_SCHEMA_VERSION) {
-      new SearchRepository(database).syncIndex();
-    }
-  } catch {
-    // The next read re-indexes.
-  }
 }
 
 export function redactDatabase(options: {
@@ -1121,6 +1058,11 @@ export function redactDatabase(options: {
       result = applyToDatabase(database, true, options.privateBlocks);
       // Derived rows may copy text that was just masked; all of them go, whether or not they held any.
       clearDerived(database);
+      // Before migration 77 a search index is made again only for the documents marked, and that build may read this file.
+      if (tableExists(database, "search_dirty")) {
+        database.exec(`INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions;
+          INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge;`);
+      }
       database.exec("COMMIT");
     } catch (error) {
       try {
@@ -1133,7 +1075,6 @@ export function redactDatabase(options: {
         cause: error,
       });
     }
-    reindexRedactedDocuments(database);
     return { ...result, backupFileName };
   } finally {
     database.close();
