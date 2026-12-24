@@ -28,8 +28,10 @@ import {
 export const SWEEP_IDLE_MS = 2_000;
 // g0, τ and N are provisional: P2-10 sets them from measurements on real data.
 const SWEEP_MIN_GAP_MS = 20;
-const SWEEP_SLICE_MS = 50;
-const SWEEP_MAX_UNITS = 500;
+/** @internal test-only until a reader uses the read gate. */
+export const SWEEP_SLICE_MS = 50;
+/** @internal test-only until a reader uses the read gate. */
+export const SWEEP_MAX_UNITS = 500;
 
 /** @internal test-only: the pure step is tested with a made-up world. */
 export interface SweepState {
