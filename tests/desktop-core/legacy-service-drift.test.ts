@@ -31,6 +31,7 @@ const ENVIRONMENTS: Record<Platform, Array<{ home: string; environment: NodeJS.P
 function plan(platform: Platform, home: string, environment: NodeJS.ProcessEnv) {
   const windows = platform === "win32";
   return createUserServicePlan({
+    language: "zh-TW",
     platform,
     homeDirectory: home,
     repositoryRoot: windows ? "C:\\repo" : "/repo",

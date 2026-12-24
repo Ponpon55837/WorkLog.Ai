@@ -60,6 +60,7 @@ function tempHome(): string {
 
 function planFor(platform: Platform, home: string, root: string, environment: NodeJS.ProcessEnv = {}) {
   return createUserServicePlan({
+    language: "zh-TW",
     platform,
     homeDirectory: home,
     repositoryRoot: root,
@@ -220,6 +221,7 @@ describe("detectLegacyService: recognised definitions", () => {
     const home = "/home/tester";
     const root = "/srv/work $HOME 100%/repo";
     const file = createUserServicePlan({
+      language: "zh-TW",
       platform: "linux",
       homeDirectory: home,
       repositoryRoot: root,

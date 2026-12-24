@@ -18,6 +18,8 @@ import {
   unsupportedNodeMessage,
   UNSUPPORTED_NODE_EXIT_CODE,
 } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { USER_SERVICE_TEXT, type TaskFieldName } from "./user-service-text.js";
 
 /** @internal test-only */
 export type UserServicePlatform = "darwin" | "linux" | "win32" | "unsupported";
@@ -84,6 +86,13 @@ interface ServicePaths {
   databasePath: string;
   backupDirectory: string;
   logPath: string;
+}
+
+type TextOptions = UserServiceOptions & { language: DisplayLanguage };
+
+interface TaskField {
+  label: TaskFieldName;
+  value: string;
 }
 
 interface StoragePaths {
@@ -218,7 +227,11 @@ function resolveServicePaths(options: UserServiceOptions = {}): ServicePaths {
   };
 }
 
-function findPackageManagerExecutable(platform: SupportedPlatform, environment: NodeJS.ProcessEnv): string {
+function findPackageManagerExecutable(
+  platform: SupportedPlatform,
+  environment: NodeJS.ProcessEnv,
+  language: DisplayLanguage,
+): string {
   const path = pathApi(platform);
   const entries = (environment.PATH ?? "").split(
     platform === process.platform ? delimiter : platform === "win32" ? ";" : ":",
@@ -231,7 +244,7 @@ function findPackageManagerExecutable(platform: SupportedPlatform, environment: 
       if (platform === process.platform && existsSync(executable)) return executable;
     }
   }
-  throw new Error("找不到 pnpm 的絕對路徑；請在已安裝 pnpm 的終端機執行 service:install。");
+  throw new Error(USER_SERVICE_TEXT.noPackageManager[language]());
 }
 
 /**
@@ -271,30 +284,26 @@ function quoteWindowsArgument(value: string): string {
  * systemd reads each field differently, so each has its own writer. Paths a field cannot represent are refused before any
  * file is written. `$` is replaced with a function: in a replacement string "$$" means a single "$".
  */
-function systemdWorkingDirectory(value: string): string {
+function systemdWorkingDirectory(value: string, language: DisplayLanguage): string {
   // Not unquoted by systemd: a quoted value is read as a relative path and the unit fails to load. systemd trims only
   // ASCII whitespace (space, tab, CR, LF), so other Unicode spaces at either end are kept and allowed.
   if (/[\r\n]/.test(value) || /^[ \t]|[ \t]$/.test(value) || value.endsWith("\\")) {
-    throw new Error(
-      `無法為 systemd 寫入工作目錄：路徑含換行、開頭或結尾有空白，或以反斜線結尾（${JSON.stringify(value)}）。請把 checkout 移到一般路徑後再安裝。`,
-    );
+    throw new Error(USER_SERVICE_TEXT.systemdWorkingDirectory[language](JSON.stringify(value)));
   }
   return value.replaceAll("%", "%%");
 }
 
-function systemdExecutable(value: string): string {
+function systemdExecutable(value: string, language: DisplayLanguage): string {
   // The executable is not variable-expanded, so "$" stays single; systemd rejects quotes, backslashes and control characters in it.
   if (/["'\\\p{Cc}]/u.test(value)) {
-    throw new Error(
-      `無法為 systemd 寫入 Node 路徑：systemd 不接受執行檔路徑含引號、反斜線或控制字元（${JSON.stringify(value)}）。請改用一般路徑下的 Node 後再安裝。`,
-    );
+    throw new Error(USER_SERVICE_TEXT.systemdExecutable[language](JSON.stringify(value)));
   }
   return `"${value.replaceAll("%", "%%")}"`;
 }
 
-function systemdArgument(value: string): string {
+function systemdArgument(value: string, language: DisplayLanguage): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error(`無法為 systemd 寫入服務參數：路徑不能含換行（${JSON.stringify(value)}）。`);
+    throw new Error(USER_SERVICE_TEXT.systemdArgument[language](JSON.stringify(value)));
   }
   const escaped = value
     .replaceAll("\\", "\\\\")
@@ -342,7 +351,7 @@ function renderLaunchAgent(plan: RenderServicePlan, runnerPath: string): string 
   ].join("\n");
 }
 
-function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string {
+function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string, language: DisplayLanguage): string {
   const argumentsList = [
     runnerPath,
     plan.repositoryRoot,
@@ -351,8 +360,11 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
     plan.packageManagerExecutable,
     plan.logPath,
   ];
-  const workingDirectory = systemdWorkingDirectory(plan.repositoryRoot);
-  const command = [systemdExecutable(plan.nodeExecutable), ...argumentsList.map(systemdArgument)].join(" ");
+  const workingDirectory = systemdWorkingDirectory(plan.repositoryRoot, language);
+  const command = [
+    systemdExecutable(plan.nodeExecutable, language),
+    ...argumentsList.map((argument) => systemdArgument(argument, language)),
+  ].join(" ");
   return [
     "[Unit]",
     "Description=Work Intelligence local server",
@@ -383,18 +395,18 @@ function renderSystemdUnit(plan: RenderServicePlan, runnerPath: string): string 
  * Characters XML 1.0 cannot hold (controls, U+FFFE, U+FFFF, a lone surrogate) are refused too, so no invalid file is
  * written.
  */
-function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string }>, text: string): void {
-  const refuse = (label: string, value: string, reason: string, advice: string): never => {
-    throw new Error(`無法為 Windows 工作排程器寫入服務設定：${label}${reason}（${JSON.stringify(value)}）。${advice}`);
+function assertTaskSchedulerLiteral(fields: TaskField[], text: string, language: DisplayLanguage): void {
+  const refuse = (label: TaskFieldName, value: string, reason: string, advice: string): never => {
+    throw new Error(USER_SERVICE_TEXT.taskRefused[language](label, reason, JSON.stringify(value), advice));
   };
   // The shortest path holding the text names its source: the runner path also holds the repository path.
   const fieldOf = (segment: string) =>
     fields
       .filter((field) => field.value.includes(segment))
-      .reduce<{ label: string; value: string } | undefined>(
+      .reduce<TaskField | undefined>(
         (shortest, field) => (shortest && shortest.value.length <= field.value.length ? shortest : field),
         undefined,
-      ) ?? { label: "相鄰兩個路徑", value: segment };
+      ) ?? { label: "adjacent" as const, value: segment };
   // Iterating by code point leaves a lone surrogate as its own one-unit string; a valid pair is one code point.
   const unrepresentable = [...text].find(
     (char) => char <= "\u001f" || char === "\ufffe" || char === "\uffff" || /\p{Cs}/u.test(char),
@@ -405,8 +417,8 @@ function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string
     refuse(
       field.label,
       field.value,
-      `含有 ${code}，工作排程器的設定檔（XML）無法表示`,
-      "請改用名稱不含控制字元或無效 Unicode 字元的資料夾。",
+      USER_SERVICE_TEXT.taskUnrepresentable[language](code),
+      USER_SERVICE_TEXT.taskUnrepresentableAdvice[language](),
     );
   }
   // Only `$(Arg0)`…`$(Arg32)` are documented. Windows CI saw `$(ARG0)` kept, but which other spellings Task Scheduler
@@ -418,9 +430,9 @@ function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string
       field.label,
       field.value,
       /^\$\(Arg([0-9]|[12][0-9]|3[0-2])\)$/.test(argument[0])
-        ? `中的 ${argument[0]} 在工作以參數啟動時會被工作排程器替換，沒有跳脫寫法`
-        : `中的 ${argument[0]} 可能被工作排程器當成參數變數（文件沒有寫明接受哪些寫法），沒有跳脫寫法`,
-      "請把 repo 或資料搬到名稱不含這段文字的資料夾後再安裝。",
+        ? USER_SERVICE_TEXT.taskArgumentReplaced[language](argument[0])
+        : USER_SERVICE_TEXT.taskArgumentMaybe[language](argument[0]),
+      USER_SERVICE_TEXT.taskArgumentAdvice[language](),
     );
   }
   let previous = text.indexOf("%");
@@ -433,27 +445,32 @@ function assertTaskSchedulerLiteral(fields: Array<{ label: string; value: string
       refuse(
         field.label,
         field.value,
-        `中的 ${segment} 會被當成環境變數展開，沒有跳脫寫法`,
-        "請把 repo 或資料搬到名稱不含成對 % 的資料夾後再安裝。",
+        USER_SERVICE_TEXT.taskPercent[language](segment),
+        USER_SERVICE_TEXT.taskPercentAdvice[language](),
       );
     }
     previous = next;
   }
 }
 
-function renderWindowsTask(plan: RenderServicePlan, runnerPath: string, userId: string): string {
+function renderWindowsTask(
+  plan: RenderServicePlan,
+  runnerPath: string,
+  userId: string,
+  language: DisplayLanguage,
+): string {
   // A console app started at logon gets a visible window that stops the server when closed; conhost --headless hides it.
-  const fields = [
-    { label: "Node.js 路徑", value: plan.nodeExecutable },
-    { label: "service runner 路徑", value: runnerPath },
-    { label: "repo 路徑", value: plan.repositoryRoot },
-    { label: "資料庫路徑", value: plan.databasePath },
-    { label: "備份資料夾", value: plan.backupDirectory },
-    { label: "pnpm 路徑", value: plan.packageManagerExecutable },
-    { label: "日誌路徑", value: plan.logPath },
+  const fields: TaskField[] = [
+    { label: "node", value: plan.nodeExecutable },
+    { label: "runner", value: runnerPath },
+    { label: "repository", value: plan.repositoryRoot },
+    { label: "database", value: plan.databasePath },
+    { label: "backups", value: plan.backupDirectory },
+    { label: "packageManager", value: plan.packageManagerExecutable },
+    { label: "log", value: plan.logPath },
   ];
   const argumentsXml = ["--headless", ...fields.map((field) => field.value)].map(quoteWindowsArgument).join(" ");
-  assertTaskSchedulerLiteral(fields, argumentsXml);
+  assertTaskSchedulerLiteral(fields, argumentsXml, language);
   return [
     '<?xml version="1.0" encoding="UTF-16"?>',
     '<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
@@ -562,42 +579,46 @@ export function readUserServiceNode(options: UserServiceOptions = {}): UserServi
 }
 
 /** What to tell the user about the Node.js a service runs on, or undefined when it is in range. */
-export function userServiceNodeProblem(node: UserServiceNode | undefined, installCommand: string): string | undefined {
+export function userServiceNodeProblem(
+  node: UserServiceNode | undefined,
+  installCommand: string,
+  language: DisplayLanguage,
+): string | undefined {
   if (!node || node.supported) return undefined;
-  const found = node.version === null ? "無法執行" : `是 ${node.version}`;
-  return `登入啟動服務使用的 Node.js（${node.executable}）${found}，需要 Node.js ${SUPPORTED_NODE_RANGE}；服務會在啟動時停止。請在符合的 Node.js 終端機重新執行 ${installCommand}。`;
+  return USER_SERVICE_TEXT.nodeProblem[language](node.executable, node.version, SUPPORTED_NODE_RANGE, installCommand);
 }
 
-function resolveCurrentUserId(platform: SupportedPlatform, options: UserServiceOptions): string {
+function resolveCurrentUserId(platform: SupportedPlatform, options: TextOptions): string {
   if (options.userId) return options.userId;
   if (platform !== "win32") return String(process.getuid?.() ?? 0);
   const output = (options.runCommand ?? runSystemCommand)("whoami.exe", ["/user", "/fo", "csv", "/nh"]);
   const userId = output.match(/S-1-[0-9-]+/)?.[0];
-  if (!userId) throw new Error("無法取得目前 Windows 使用者的 SID；服務尚未安裝。");
+  if (!userId) throw new Error(USER_SERVICE_TEXT.noUserId[options.language]());
   return userId;
 }
 
 function supportedServicePaths(
-  options: UserServiceOptions,
+  options: TextOptions,
 ): ServicePaths & { platform: SupportedPlatform; manager: UserServiceManager; configPath: string } {
   const paths = resolveServicePaths(options);
   if (paths.platform === "unsupported" || !paths.manager || !paths.configPath) {
-    throw new Error("開機自動啟動目前支援 macOS、Windows 與 Linux。");
+    throw new Error(USER_SERVICE_TEXT.unsupportedPlatform[options.language]());
   }
   return { ...paths, platform: paths.platform, manager: paths.manager, configPath: paths.configPath };
 }
 
-function buildPlan(options: UserServiceOptions = {}): UserServicePlan {
+function buildPlan(options: TextOptions): UserServicePlan {
+  const { language } = options;
   const paths = supportedServicePaths(options);
   const environment = options.environment ?? process.env;
   const path = pathApi(paths.platform);
   const repositoryRoot = options.repositoryRoot ?? resolve(ROOT_DIRECTORY);
   if (paths.databasePath === ":memory:") {
-    throw new Error("登入啟動服務需要持久資料庫路徑，不能使用 WORK_INTELLIGENCE_DB=:memory:。");
+    throw new Error(USER_SERVICE_TEXT.memoryDatabase[language]());
   }
   const nodeExecutable = options.nodeExecutable ?? process.execPath;
   const packageManagerExecutable =
-    options.packageManagerExecutable ?? findPackageManagerExecutable(paths.platform, environment);
+    options.packageManagerExecutable ?? findPackageManagerExecutable(paths.platform, environment, language);
   const basePlan = {
     platform: paths.platform,
     manager: paths.manager,
@@ -617,8 +638,8 @@ function buildPlan(options: UserServiceOptions = {}): UserServicePlan {
     paths.platform === "darwin"
       ? renderLaunchAgent(basePlan, runnerPath)
       : paths.platform === "linux"
-        ? renderSystemdUnit(basePlan, runnerPath)
-        : renderWindowsTask(basePlan, runnerPath, resolveCurrentUserId(paths.platform, options));
+        ? renderSystemdUnit(basePlan, runnerPath, language)
+        : renderWindowsTask(basePlan, runnerPath, resolveCurrentUserId(paths.platform, options), language);
   const directories = [
     ...new Set([
       path.dirname(paths.configPath),
@@ -720,12 +741,12 @@ function serviceState(
   return installed ? "stopped" : "not_installed";
 }
 
-export function createUserServicePlan(options: UserServiceOptions = {}): UserServicePlan {
+export function createUserServicePlan(options: TextOptions): UserServicePlan {
   return buildPlan(options);
 }
 
 /** Resolves the registered service without generating its config, so a path the writer refuses can still be removed. */
-export function resolveUserServiceTarget(options: UserServiceOptions = {}): UserServiceTarget {
+export function resolveUserServiceTarget(options: TextOptions): UserServiceTarget {
   const paths = supportedServicePaths(options);
   return {
     platform: paths.platform,
@@ -737,56 +758,36 @@ export function resolveUserServiceTarget(options: UserServiceOptions = {}): User
 }
 
 /** @internal test-only */
-export function formatUserServicePreview(plan: UserServicePlan): string {
+export function formatUserServicePreview(plan: UserServicePlan, language: DisplayLanguage): string {
   const files = plan.files
-    .map((file) => `將寫入：${file.path}\n--- ${file.path} ---\n${file.contents.trimEnd()}\n---`)
+    .map((file) => USER_SERVICE_TEXT.willWrite[language](file.path, file.contents.trimEnd()))
     .join("\n");
-  return [
-    `服務管理器：${plan.manager}`,
-    "執行命令：node scripts/start.mjs（正式模式，由 service runner 啟動）",
-    `專案目錄：${plan.repositoryRoot}`,
-    `資料庫：${plan.databasePath}`,
-    `備份目錄：${plan.backupDirectory}`,
-    `日誌：${plan.logPath}`,
-    `確認後建立的資料夾：${plan.directories.join("、")}`,
-    "此操作只為目前使用者設定登入啟動，不需要管理員權限；不會刪除資料庫、備份或日誌。",
-    files,
-  ].join("\n\n");
+  return USER_SERVICE_TEXT.preview[language](plan, files);
 }
 
 export async function installUserServiceWithConfirmation(
   plan: UserServicePlan,
   showPreview: (preview: string) => void,
   confirm: (prompt: string) => Promise<boolean>,
+  language: DisplayLanguage,
   runCommand = runSystemCommand,
 ): Promise<boolean> {
-  showPreview(formatUserServicePreview(plan));
-  if (!(await confirm("確認安裝目前使用者的登入啟動服務？"))) return false;
+  showPreview(formatUserServicePreview(plan, language));
+  if (!(await confirm(USER_SERVICE_TEXT.confirmInstall[language]()))) return false;
   installUserService(plan, runCommand);
   return true;
 }
 
-export function formatUserServiceStatus(status: UserServiceStatus, node?: UserServiceNode): string {
-  const stateLabel = {
-    running: "執行中",
-    stopped: "已安裝，未執行",
-    invalid: "已安裝，但服務設定無法載入；請執行 pnpm service:install 重新寫入",
-    not_installed: "尚未安裝",
-    unavailable: "無法判定",
-    unsupported: "此平台不支援",
-  }[status.state];
+export function formatUserServiceStatus(
+  status: UserServiceStatus,
+  node: UserServiceNode | undefined,
+  language: DisplayLanguage,
+): string {
+  const problem = userServiceNodeProblem(node, "pnpm service:install", language);
   return [
-    `服務管理器：${status.manager ?? "無"}`,
-    `狀態：${stateLabel}`,
-    `登入時啟動：${status.enabled === null ? "無法判定" : status.enabled ? "是" : "否"}`,
-    `資料庫：${status.databasePath}`,
-    `備份：${status.backupDirectory}`,
-    `日誌：${status.logPath}`,
-    ...(status.configPath ? [`服務設定：${status.configPath}`] : []),
-    ...(node ? [`Node.js：${node.executable}（${node.version ?? "無法執行"}）`] : []),
-    ...(userServiceNodeProblem(node, "pnpm service:install")
-      ? [`注意：${userServiceNodeProblem(node, "pnpm service:install")}`]
-      : []),
+    USER_SERVICE_TEXT.status[language](status),
+    ...(node ? [USER_SERVICE_TEXT.statusNode[language](node.executable, node.version)] : []),
+    ...(problem ? [USER_SERVICE_TEXT.statusNotice[language](problem)] : []),
   ].join("\n");
 }
 
