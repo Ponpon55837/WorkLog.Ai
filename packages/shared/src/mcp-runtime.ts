@@ -57,8 +57,9 @@ interface McpRuntimeStatusOptions {
 }
 
 /**
- * What a checkout's MCP server runs: the dist directories, and the one Node.js version comparison that storage imports
- * from the plugin's scripts at run time (bundles inline it), so editing it also asks for a reconnect.
+ * What a checkout's MCP server runs: the dist directories, and the plugin scripts it imports at run time (the one
+ * Node.js version comparison and the display language, with what they import; bundles inline them), so editing one also
+ * asks for a reconnect.
  */
 const MCP_RUNTIME_PATHS = [
   "apps/mcp/dist",
@@ -68,6 +69,8 @@ const MCP_RUNTIME_PATHS = [
   "packages/shared/dist",
   "packages/storage/dist",
   "plugins/work-intelligence/scripts/node-range.mjs",
+  "plugins/work-intelligence/scripts/display-language.mjs",
+  "plugins/work-intelligence/scripts/desktop-integration.mjs",
 ] as const;
 /**
  * Standalone bundles inline every workspace package; `scripts/build-standalone.mjs` marks that layout by the

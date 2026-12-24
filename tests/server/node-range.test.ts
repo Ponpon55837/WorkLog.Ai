@@ -91,17 +91,17 @@ describe("satisfiesNodeRange", () => {
 
 describe("the refusal", () => {
   it("names the version found, the range and what to upgrade to; nothing when supported", () => {
-    const message = unsupportedNodeMessage(ENGINES_NODE, "22.23.5") ?? "";
+    const message = unsupportedNodeMessage(ENGINES_NODE, "22.23.5", "zh-TW") ?? "";
     expect(message).toContain("22.23.5");
     expect(message).toContain(ENGINES_NODE);
     expect(message).toContain("24.24.0 以上、25 以前");
     expect(message).toContain("26.15.1 以上");
-    expect(unsupportedNodeMessage(ENGINES_NODE, "24.24.0")).toBeUndefined();
+    expect(unsupportedNodeMessage(ENGINES_NODE, "24.24.0", "zh-TW")).toBeUndefined();
   });
 
   it("refuses every version when the range is missing, blank or unreadable, without throwing", () => {
     for (const range of [undefined, "", "  ", "^24.24.0"]) {
-      const message = unsupportedNodeMessage(range, "24.24.0") ?? "";
+      const message = unsupportedNodeMessage(range, "24.24.0", "zh-TW") ?? "";
       expect(message, String(range)).toContain("讀不到這個安裝要求的 Node.js 範圍");
       expect(message, String(range)).toContain("24.24.0");
     }
