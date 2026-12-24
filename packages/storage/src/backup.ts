@@ -9,6 +9,7 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -41,6 +42,7 @@ import {
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
+import { readDatabaseLineageId } from "./database-lineage.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
@@ -80,7 +82,9 @@ export const MIGRATION_BACKUP_KEEP = 2;
  * `listDatabaseBackups` and keeps its first K, and a backup's rank among a subset is at most its rank among the whole
  * (`rank_new(b) ≤ rank_old(b)`), so `D_new(b) ⊆ D_old(b)` for one backup; for a run of them this holds while no clock is
  * set back and no two run at once, and otherwise the new rule only keeps more.
- * The rule is about one database: a backup folder and file-name prefix shared by two databases is outside it (#700).
+ * The rule is about one database. A folder and file-name prefix shared by two databases hold two sets of each group:
+ * a prune ranks and removes only its own database's (`holdStale`), so neither touches the other's (#700). A copy of a
+ * database made outside the product (`cp`) has the same lineage, so with the same name and folder the two share a set.
  */
 type StandaloneBucket = "automatic" | "manual";
 type PendingBucket = "project_deletion" | "session_deletion" | "import" | "migration";
@@ -547,27 +551,6 @@ interface WrittenBackup<Bucket extends RetentionBucket = RetentionBucket> {
   readonly doomed: HeldBackup[];
 }
 
-/**
- * Opens the backups of `bucket` past the newest `room` of them: the folder as it is before the caller publishes its own
- * (rules P and I), so a backup that takes its name after this one is never among them. Grouped, then kept in the order
- * `listDatabaseBackups` already gives (newest first): the group's first `room` stay. One listing of m entries, one sort
- * of the b backups and one pass over the d ranked out: O(m + b log b + d), file I/O apart. One that cannot be opened
- * (gone already, or refused) is not held and so never removed here; the group's next prune ranks it again.
- */
-function holdStale(databasePath: string, directory: string, bucket: RetentionBucket, room: number): HeldBackup[] {
-  return listDatabaseBackups(databasePath, directory)
-    .filter((backup) => retentionBucket(backup.kind) === bucket)
-    .slice(room)
-    .flatMap(({ fileName }) => {
-      const path = join(directory, fileName);
-      try {
-        return [{ path, fd: openSync(path, "r") }];
-      } catch {
-        return [];
-      }
-    });
-}
-
 /** Whether `path` still names the file `fd` holds: equal `(dev, ino)`, read as bigints so no index is rounded. */
 function namesHeldFile(path: string, fd: number): boolean {
   let named;
@@ -579,6 +562,93 @@ function namesHeldFile(path: string, fd: number): boolean {
   }
   const held = fstatSync(fd, { bigint: true });
   return named.dev === held.dev && named.ino === held.ino;
+}
+
+const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "latin1");
+
+/**
+ * The header of a single-file database: the magic string, and 1 (rollback journal) as the write and read versions at
+ * bytes 18 and 19. Every backup is a `VACUUM INTO` copy and has it; a copy of a database file in WAL mode does not, and
+ * opening one would make -wal and -shm beside it.
+ */
+function isSingleFileDatabase(fd: number): boolean {
+  const header = Buffer.alloc(20);
+  return (
+    readSync(fd, header, 0, header.length, 0) === header.length &&
+    header.subarray(0, SQLITE_HEADER.length).equals(SQLITE_HEADER) &&
+    header[18] === 1 &&
+    header[19] === 1
+  );
+}
+
+/**
+ * The backup at `path`, held open, when it is shown to be a backup of the database of `lineage`; else `undefined` with
+ * nothing held. own(b, P) ⟺ b is a single-file database ∧ lineage(b) = lineage(P) ∧ the name of b still names the file
+ * that was opened before those reads (`namesHeldFile`), so what was judged is what is held. Any failure is "not its own":
+ * a file that cannot be judged is never removed.
+ */
+function holdOwnBackup(path: string, lineage: string): number | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, "r");
+    if (isSingleFileDatabase(fd)) {
+      const reader = openDatabaseConnection(path, { readOnly: true });
+      let found: string | null;
+      try {
+        found = readDatabaseLineageId(reader);
+      } finally {
+        reader.close();
+      }
+      if (found === lineage && namesHeldFile(path, fd)) return fd;
+    }
+  } catch {
+    // Unreadable, gone or damaged: not shown to be its own.
+  }
+  if (fd !== undefined) closeSync(fd);
+  return undefined;
+}
+
+/** lineage(P), ⊥ when it cannot be read: a prune then removes nothing, and the backup is still made. */
+function lineageOf(db: DatabaseSync): string | null {
+  try {
+    return readDatabaseLineageId(db);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Opens what `bucket` ranks out: the database's own backups of it past the newest `room` of them, in the folder as it is
+ * before the caller publishes its own (rules P and I), so a backup that takes its name after this one is never among
+ * them. With own(b, P) (`holdOwnBackup`) and the order `listDatabaseBackups` already gives (newest first):
+ * removable(b) ⟺ b ∈ Own(P, bucket) ∧ rank(b) > room. A backup that is not the database's own is neither removed nor
+ * counted, and with lineage ⊥ nothing is: the file name never decides alone (#700). One listing of m entries and one
+ * sort of the b backups of the group, O(m + b log b); no file is opened while b ≤ room, else each of the b is, a header
+ * read and two queries each. One that cannot be opened now is ranked again by the group's next prune.
+ */
+function holdStale(
+  databasePath: string,
+  directory: string,
+  bucket: RetentionBucket,
+  room: number,
+  lineage: string | null,
+): HeldBackup[] {
+  if (lineage === null) return [];
+  const group = listDatabaseBackups(databasePath, directory).filter(
+    (backup) => retentionBucket(backup.kind) === bucket,
+  );
+  if (group.length <= room) return [];
+  const held: HeldBackup[] = [];
+  let own = 0;
+  for (const { fileName } of group) {
+    const path = join(directory, fileName);
+    const fd = holdOwnBackup(path, lineage);
+    if (fd === undefined) continue;
+    own += 1;
+    if (own <= room) closeSync(fd);
+    else held.push({ path, fd });
+  }
+  return held;
 }
 
 /**
@@ -649,7 +719,7 @@ function writeBackupFile<Bucket extends RetentionBucket>(
   };
   // The new backup takes one of the kept places; the newest kindKeep − 1 of the others keep the rest, whatever its name
   // sorts as (a clock set back), so it is not ranked itself.
-  const doomed = holdStale(databasePath, directory, bucket, kindKeep - 1);
+  const doomed = holdStale(databasePath, directory, bucket, kindKeep - 1, lineageOf(db));
   try {
     const target = writeSnapshot(db, nextTarget(), verify, nextTarget);
     return { bucket, directory, target, kind, keep, automaticKeep, kindKeep, bytes, doomed };
@@ -804,6 +874,7 @@ export function backupDatabaseBeforeMigration(
     options.directory ?? defaultBackupDirectory(databasePath),
     "migration",
     MIGRATION_BACKUP_KEEP,
+    lineageOf(db),
   );
   try {
     removeHeld(stale);

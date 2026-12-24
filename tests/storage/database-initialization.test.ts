@@ -1,7 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -776,7 +775,9 @@ describe("database initialization", () => {
     const older = ["v40-20250101T000000Z", "v44-20250601T000000Z"].map(
       (stamp) => `work-intelligence-pre-migration-${stamp}.sqlite`,
     );
-    for (const name of older) copyFileSync(paths.databasePath, join(paths.backupDirectory, name));
+    const source = new DatabaseSync(paths.databasePath);
+    for (const name of older) source.prepare("VACUUM INTO ?").run(join(paths.backupDirectory, name));
+    source.close();
     const left: string[][] = [];
     for (const attempt of [1, 2]) {
       const db = new DatabaseSync(paths.databasePath);
