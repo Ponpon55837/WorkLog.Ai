@@ -70,7 +70,7 @@ const REPLACED_INDEXES = [
 
 /**
  * The indexes that 47 to 56 leave, in their last form and each table's order. All of them come before the respelling:
- * the stored hashes are read around it through queries that name their index (INDEXED BY, NAMED_READ_INDEXES), and which
+ * the stored hashes are read around it through queries that name their index (NAMED_READ_INDEXES), and which
  * of them a file needs depends on its rows, so a file without such rows upgrades well without them.
  */
 const EARLY_INDEXES = `

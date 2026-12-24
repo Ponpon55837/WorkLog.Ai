@@ -42,13 +42,15 @@ const KEPT = [
   "REPORT_GROUP_COLUMNS",
 ];
 
-function squashed(source, version) {
-  let text = `import { squashMigration as squashMigrationOf } from ${JSON.stringify(SQUASH_URL)};\n${source}`;
-  text = once(text, "const MIGRATIONS = [", "const STEPWISE_MIGRATIONS = [", "schema-migrations.js");
+/** schema-migrations with the squash in place of 47..75: the built file, or (typed) the source itself. */
+export function squashed(source, version, { from = SQUASH_URL, typed = false } = {}) {
+  let text = `import { squashMigration as squashMigrationOf } from ${JSON.stringify(from)};\n${source}`;
+  const type = typed ? ": SchemaMigration[]" : "";
+  text = once(text, `const MIGRATIONS${type} = [`, `const STEPWISE_MIGRATIONS${type} = [`, "schema-migrations.js");
   text = once(
     text,
     "export const LATEST_SCHEMA_VERSION =",
-    `const MIGRATIONS = [...STEPWISE_MIGRATIONS.filter((migration) => migration.version <= ${RELEASED}),
+    `const MIGRATIONS${type} = [...STEPWISE_MIGRATIONS.filter((migration) => migration.version <= ${RELEASED}),
       squashMigrationOf(${version}, { ${KEPT.join(", ")} })];\nexport const LATEST_SCHEMA_VERSION =`,
     "schema-migrations.js",
   );
