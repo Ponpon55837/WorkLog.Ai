@@ -1,0 +1,344 @@
+// The file history read over the path tables (#659): what each state of the tables may answer, which path an input means,
+// what a cursor belongs to, and what a read costs.
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import type {
+  Completeness,
+  FileHistoryPageResult,
+  FileHistoryQuery,
+  FileHistoryResult,
+} from "../../packages/core/src/index.js";
+import { resetProjection } from "../../packages/storage/src/projector/projector.js";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { buildProjections } from "../helpers/build-projections.js";
+import { world, type World } from "../helpers/file-history-world.js";
+import { all, run } from "../helpers/projector-toy.js";
+
+const worlds: World[] = [];
+afterEach(() => {
+  for (const each of worlds.splice(0)) each.close();
+});
+
+function setup() {
+  const w = world();
+  worlds.push(w);
+  const p = w.addProject("p1");
+  let serial = 0;
+  const finalize = (
+    files: string[],
+    more: { at?: number; status?: "passed" | "failed" | "not_run"; project?: typeof p } = {},
+  ): string => {
+    serial += 1;
+    const result = w.store.finalizeSession({
+      projectRoot: (more.project ?? p).root,
+      idempotencyKey: `s${serial}`,
+      title: `Session ${serial}`,
+      summary: "Synthetic.",
+      completedAt: new Date(Date.UTC(2026, 0, more.at ?? serial, 12)).toISOString(),
+      changedFiles: files,
+      verification: { status: more.status ?? "passed" },
+    });
+    if (result.outcome !== "finalized") throw new Error("Expected finalize");
+    return result.session.id;
+  };
+  const read = (paths: string[], extra: Partial<FileHistoryQuery> = {}): FileHistoryResult => {
+    const result = w.read({ projectRoot: p.root, paths, ...extra });
+    if (result.outcome !== "file_history") throw new Error(`Expected file_history, got ${result.outcome}`);
+    return result;
+  };
+  const page = (paths: string[], cursor: string, extra: Partial<FileHistoryQuery> = {}): FileHistoryPageResult => {
+    const result = w.read({ projectRoot: p.root, paths, cursor, ...extra });
+    if (result.outcome !== "file_history_page") throw new Error(`Expected file_history_page, got ${result.outcome}`);
+    return result;
+  };
+  const void_ = (id: string) => w.store.setSessionVoid({ sessionId: id, voided: true, reason: "x" });
+  return { w, p, finalize, read, page, void: void_ };
+}
+
+const ids = (file: FileHistoryResult["files"][number] | undefined) => file!.recent.items.map((item) => item.id);
+const cursorOf = (completeness: Completeness): string => {
+  if (completeness.state === "complete" || !("nextCursor" in completeness)) throw new Error("Expected a cursor");
+  return completeness.nextCursor!;
+};
+const pending = (reason: string) => ({ state: "pending", projection: "session_paths", reason });
+
+/** The statements `run` prepares that read a path table. */
+function pathStatements(db: DatabaseSync, run_: () => unknown): string[] {
+  const own = db.prepare.bind(db);
+  const seen: string[] = [];
+  db.prepare = ((sql: string) => {
+    if (/\bsession_paths\b|\bpath_stats\b/.test(sql)) seen.push(sql);
+    return own(sql);
+  }) as DatabaseSync["prepare"];
+  try {
+    run_();
+  } finally {
+    delete (db as { prepare?: unknown }).prepare;
+  }
+  return seen;
+}
+
+describe("file history over the path tables: what each state may answer", () => {
+  const unreadable: Array<[string, (db: DatabaseSync) => void, string]> = [
+    ["no state row", (db) => run(db, "DELETE FROM projection_state"), "rebuilding"],
+    ["a lower stored version", (db) => run(db, "UPDATE projection_state SET version = version - 1"), "rebuilding"],
+    ["a higher stored version", (db) => run(db, "UPDATE projection_state SET version = version + 1"), "newer_version"],
+    [
+      "a build under way",
+      (db) => run(db, "INSERT INTO projection_walks VALUES ('session_paths', '', '', NULL)"),
+      "rebuilding",
+    ],
+  ];
+  it.each(unreadable)("state: %s runs no statement on the path tables", (_name, make, reason) => {
+    const t = setup();
+    t.finalize(["a.ts"]);
+    t.finalize(["a.ts"]);
+    t.w.settle();
+    const cursor = cursorOf(t.read(["a.ts"], { limit: 1 }).files[0]!.recent.completeness);
+    make(t.w.db);
+    let first: FileHistoryResult | undefined;
+    let next: FileHistoryPageResult | undefined;
+    const seen = pathStatements(t.w.db, () => {
+      first = t.read(["a.ts"]);
+      next = t.page(["a.ts"], cursor);
+    });
+    expect(seen).toEqual([]);
+    expect(first).toMatchObject({ files: [], completeness: pending(reason) });
+    expect(next).toMatchObject({ items: [], completeness: { ...pending(reason), nextCursor: cursor } });
+    expect(t.w.read({ projectRoot: t.p.root, paths: ["a.ts"], cursor: "bad" })).toMatchObject({
+      outcome: "invalid_cursor",
+    });
+  });
+
+  it("state: behind lists no voided Session and says pending, with the cursor it still has", () => {
+    const t = setup();
+    const older = t.finalize(["a.ts"]);
+    const newer = t.finalize(["a.ts"]);
+    t.finalize(["a.ts"]);
+    t.w.settle();
+    t.void(newer);
+    const file = t.read(["a.ts"], { limit: 2 }).files[0]!;
+    expect(ids(file)).not.toContain(newer);
+    expect(file.recent.completeness).toMatchObject({ ...pending("behind"), nextCursor: expect.any(String) });
+    expect(t.page(["a.ts"], cursorOf(file.recent.completeness), { limit: 2 }).items.map((each) => each.id)).toEqual([
+      older,
+    ]);
+    expect(t.read(["a.ts"]).completeness).toEqual(pending("behind"));
+  });
+
+  it("state: a skipped Session of this project or of none says pending, one of another project does not", () => {
+    const t = setup();
+    const other = t.w.addProject("other");
+    t.finalize(["a.ts"]);
+    const bad = t.finalize(["a.ts"], { project: other });
+    run(t.w.db, "UPDATE sessions SET changed_files_json = '[' WHERE id = ?", bad);
+    t.w.settle();
+    expect(t.read(["a.ts"]).completeness).toEqual({ state: "complete" });
+    run(t.w.db, "UPDATE projection_skips SET project_id = NULL");
+    expect(t.read(["a.ts"]).completeness).toEqual(pending("skipped"));
+    run(t.w.db, "UPDATE projection_skips SET project_id = ?", t.p.id);
+    expect(t.read(["a.ts"])).toMatchObject({ completeness: pending("skipped"), files: [{ totals: { sessions: 1 } }] });
+  });
+});
+
+describe("file history over the path tables: the one try to catch up", () => {
+  const store = () => {
+    const t = setup();
+    const read = () => t.w.store.getFileHistory({ projectRoot: t.p.root, paths: ["a.ts"] }) as FileHistoryResult;
+    return { ...t, read };
+  };
+
+  it("catch-up: a read right after a write is complete", () => {
+    const t = store();
+    t.finalize(["a.ts"]);
+    expect(t.read()).toMatchObject({ completeness: { state: "complete" }, files: [{ totals: { sessions: 1 } }] });
+  });
+
+  it("catch-up: never waits for another writer, and says behind", () => {
+    const t = store();
+    t.finalize(["a.ts"]);
+    const other = new DatabaseSync((t.w.db.prepare("PRAGMA database_list").get() as { file: string }).file);
+    other.exec("BEGIN IMMEDIATE");
+    try {
+      const started = performance.now();
+      expect(t.read()).toMatchObject({ completeness: pending("behind") });
+      expect(performance.now() - started).toBeLessThan(2_000);
+    } finally {
+      other.exec("ROLLBACK");
+      other.close();
+    }
+  });
+
+  it("catch-up: inside a transaction it does not try and does not throw", () => {
+    const t = store();
+    t.finalize(["a.ts"]);
+    t.w.db.exec("BEGIN");
+    try {
+      expect(t.read().completeness).toEqual(pending("behind"));
+    } finally {
+      t.w.db.exec("ROLLBACK");
+    }
+  });
+
+  it("catch-up: does not begin a build", () => {
+    const t = store();
+    t.finalize(["a.ts"]);
+    runImmediateTransaction(t.w.db, () => resetProjection(t.w.db, SESSION_PATHS));
+    expect(t.read().completeness).toEqual(pending("rebuilding"));
+    expect(all(t.w.db, "SELECT * FROM projection_state")).toEqual([]);
+  });
+});
+
+describe("file history over the path tables: which path an input means", () => {
+  it("candidates: the path as written first, then without its line or project name", () => {
+    const t = setup();
+    const literal = t.finalize(["a.ts:12"]);
+    const plain = t.finalize(["a.ts"]);
+    const b = t.finalize(["b.ts"]);
+    t.w.settle();
+    const answer = (path: string, extra: Partial<FileHistoryQuery> = {}) => t.read([path], extra).files[0]!;
+    expect(ids(answer("a.ts:12"))).toEqual([literal]);
+    expect(answer("a.ts:12").resolved).toBeUndefined();
+    expect(ids(answer("a.ts:13"))).toEqual([plain]);
+    expect(answer("a.ts:13").resolved).toBe("a.ts");
+    expect(ids(answer("b.ts#L4"))).toEqual([b]);
+    expect(ids(answer("p1/b.ts:3"))).toEqual([b]);
+    expect(ids(answer(" b.ts "))).toEqual([b]);
+    expect(answer("B.ts")).toMatchObject({ path: "B.ts", totals: { sessions: 1 } });
+    expect(answer("B.ts").resolved).toBeUndefined();
+    expect(ids(answer("b.ts:12", { match: "exact" }))).toEqual([]);
+    expect(ids(answer("B.ts", { match: "exact" }))).toEqual([]);
+    expect(ids(answer(`${t.p.root}/b.ts`))).toEqual([b]);
+  });
+
+  it("candidates: an empty input or the root itself has no record, and one path is answered once", () => {
+    const t = setup();
+    t.finalize(["a.ts"]);
+    t.w.settle();
+    for (const path of ["   ", "./", t.p.root]) {
+      expect(t.read([path]).files[0]).toMatchObject({ totals: { sessions: 0 }, recent: { items: [] } });
+    }
+    expect(t.read(["a.ts", "A.ts", "a.ts:3"]).files).toHaveLength(1);
+    expect(t.read(["a.ts", "A.ts"], { match: "exact" }).files).toHaveLength(2);
+  });
+
+  it("cursor: the path it was made for goes on, whatever appears or leaves between the pages", () => {
+    const t = setup();
+    const made = [1, 2, 3].map(() => t.finalize(["a.ts"]));
+    t.w.settle();
+    const first = t.read(["a.ts:12"], { limit: 1 }).files[0]!;
+    const literal = t.finalize(["a.ts:12"]);
+    t.w.settle();
+    const next = t.page(["a.ts:12"], cursorOf(first.recent.completeness), { limit: 1 });
+    expect([next.resolved, next.items.map((each) => each.id)]).toEqual(["a.ts", [made[1]]]);
+    // And the other way round: the literal rows a list was opened on leave.
+    const two = t.finalize(["a.ts:12"], { at: 1 });
+    t.w.settle();
+    const opened = t.read(["a.ts:12"], { limit: 1 }).files[0]!;
+    t.void(literal);
+    t.void(two);
+    t.w.settle();
+    expect(t.page(["a.ts:12"], cursorOf(opened.recent.completeness), { limit: 1 })).toMatchObject({
+      items: [],
+      completeness: { state: "complete" },
+    });
+  });
+
+  it("cursor: belongs to its mode, path and project, and a version 1 cursor to none", () => {
+    const t = setup();
+    const other = t.w.addProject("other");
+    for (const project of [t.p, other]) for (let i = 0; i < 3; i += 1) t.finalize(["a.ts", "b.ts"], { project });
+    t.w.settle();
+    const cursor = cursorOf(t.read(["a.ts"], { limit: 1 }).files[0]!.recent.completeness);
+    const answer = (projectRoot: string, path: string, match: "key" | "exact", value = cursor) =>
+      t.w.read({ projectRoot, paths: [path], match, limit: 1, cursor: value });
+    expect(answer(t.p.root, "a.ts", "key").outcome).toBe("file_history_page");
+    expect(answer(t.p.root, "a.ts", "exact").outcome).toBe("invalid_cursor");
+    expect(answer(t.p.root, "b.ts", "key").outcome).toBe("invalid_cursor");
+    expect(answer(other.root, "a.ts", "key").outcome).toBe("invalid_cursor");
+    // The same position as version 1 wrote it.
+    const payload = JSON.parse(Buffer.from(cursor, "base64url").toString()) as unknown[];
+    payload[2] = 1;
+    const old = Buffer.from(JSON.stringify(payload)).toString("base64url");
+    expect(answer(t.p.root, "a.ts", "key", old)).toEqual({ outcome: "invalid_cursor", reason: "other_version" });
+  });
+
+  it("cursor: one taken before a rebuild goes on after it", () => {
+    const t = setup();
+    const made = [1, 2].map(() => t.finalize(["a.ts"]));
+    t.w.settle();
+    const cursor = cursorOf(t.read(["a.ts"], { limit: 1 }).files[0]!.recent.completeness);
+    runImmediateTransaction(t.w.db, () => resetProjection(t.w.db, SESSION_PATHS));
+    const during = t.page(["a.ts"], cursor);
+    t.w.settle();
+    expect(t.page(["a.ts"], cursorOf(during.completeness)).items.map((each) => each.id)).toEqual([made[0]]);
+  });
+});
+
+describe("file history over the path tables: cost", () => {
+  /** `count` Sessions of one path, written as rows so that the path tables are built once. */
+  function seeded(count: number) {
+    const t = setup();
+    const id = t.finalize(["a.ts"], { status: "failed" });
+    const columns = all<{ name: string }>(t.w.db, "PRAGMA table_info(sessions)")
+      .map((each) => each.name)
+      .filter((name) => !["walk_seq", "change_seq"].includes(name));
+    const own: Record<string, string> = {
+      id: "'c' || n",
+      idempotency_key: "'c' || n",
+      completed_at: "strftime('%Y-%m-%dT%H:%M:%fZ', '2025-01-01', '+' || n || ' minutes')",
+      verification_json: `CASE WHEN n < 10 THEN verification_json ELSE '{"status":"passed"}' END`,
+    };
+    run(
+      t.w.db,
+      `INSERT INTO sessions (${columns.join(", ")})
+       WITH RECURSIVE more(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM more WHERE n < ${count - 1})
+       SELECT ${columns.map((name) => own[name] ?? name).join(", ")} FROM more, sessions WHERE id = ?`,
+      id,
+    );
+    t.w.settle();
+    return t;
+  }
+
+  const stepsOf = (totals: ReturnType<typeof withReadProbe>["totals"], part: (sql: string) => boolean) =>
+    [...totals.bySql].filter(([sql]) => part(sql)).reduce((sum, [, each]) => sum + (each.vmSteps ?? 0), 0);
+  const isTotals = (sql: string) => sql.includes("GROUP BY sp.verification_status");
+  const isDetail = (sql: string) => /^SELECT session_id, completed_at.*LIMIT \?$/.test(sql) && !sql.includes("IN (");
+
+  it.skipIf(!vmStepsAvailable())(
+    "cost: a page's rows are the same steps at 1,000 and 20,000 Sessions, and only the first read counts",
+    { timeout: 120_000 },
+    () => {
+      const measured = [1_000, 20_000].map((count) => {
+        const t = seeded(count);
+        const first = withReadProbe(t.w.db, () => t.read(["a.ts"]));
+        const cursor = cursorOf(first.value.files[0]!.recent.completeness);
+        const next = withReadProbe(t.w.db, () => t.page(["a.ts"], cursor));
+        expect([...next.totals.bySql.keys()].filter(isTotals)).toEqual([]);
+        expect(first.value.files[0]!.totals.sessions).toBe(count);
+        const open = all(t.w.db, "SELECT 1 FROM outstanding_items WHERE status = 'pending'").length;
+        expect(stepsOf(first.totals, isTotals)).toBeLessThanOrEqual(80 * count + 3 * open + 500);
+        expect(stepsOf(first.totals, isTotals)).toBeGreaterThan(count);
+        return [stepsOf(first.totals, isDetail), stepsOf(next.totals, isDetail), stepsOf(first.totals, isTotals)];
+      });
+      const [small, large] = measured as [number[], number[]];
+      console.log(`file history steps at 1,000 and 20,000 [detail, continuation, totals]: ${JSON.stringify(measured)}`);
+      expect(small[0]).toBeGreaterThan(0);
+      expect(small[1]).toBeGreaterThan(0);
+      expect(large.slice(0, 2)).toEqual(small.slice(0, 2));
+    },
+  );
+});
+
+describe("file history over the path tables: the product store", () => {
+  it("cursor: the store's own read builds nothing by itself and answers once the sweep has built", () => {
+    const t = setup();
+    t.finalize(["a.ts"]);
+    buildProjections(t.w.store);
+    expect(t.w.store.getFileHistory({ projectRoot: t.p.root, paths: ["a.ts"] })).toMatchObject({
+      completeness: { state: "complete" },
+    });
+  });
+});

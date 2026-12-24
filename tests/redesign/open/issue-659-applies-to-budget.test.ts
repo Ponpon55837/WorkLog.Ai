@@ -4,12 +4,14 @@
 // that exist on the base ref (3028c80a); synthetic data only.
 import { describe, expect, it } from "vitest";
 import { fixture, type Fixture } from "../../helpers/repro-fixture.js";
+import { buildProjections } from "../../helpers/build-projections.js";
 
 const globs = (salt: string) =>
   Array.from({ length: 100 }, (_, entry) => `docs/${salt}${entry}/${"a".repeat(4_096)}`.slice(0, 4_090) + "/*.md");
 
 function seeded(): { f: Fixture; root: string; normal: string } {
   const f = fixture();
+  buildProjections(f.store);
   const { root } = f.project("m1");
   const record = (key: string, appliesTo: string[]) => {
     const recorded = f.store.recordKnowledge({

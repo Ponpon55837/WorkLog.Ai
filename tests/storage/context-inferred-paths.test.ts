@@ -12,6 +12,7 @@ import {
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { CHANGED_FILES_NORMAL } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 interface ServiceInternals {
   inferTaskPaths: boolean;
@@ -32,6 +33,7 @@ const LONG_FILLER = "x ".repeat(60);
 function setup() {
   const root = FIXTURE_ROOT;
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   stores.push(store);
   const project = store.addProject("Fictional Lantern Works", root);
   store.updateProject(project.id, { status: "tracked" });

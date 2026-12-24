@@ -933,7 +933,7 @@ export class WorkIntelligenceStore {
     this.hotspots = new HotspotRepository(this.db);
     this.fileHistory = new FileHistoryService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
-      syncIndex: () => this.searchIndex.syncIndexForRead(),
+      readOnly: this.readOnly,
     });
     this.timelines = new TimelineRepository(this.db);
     this.activity = new ActivityRepository(this.db);

@@ -9,14 +9,12 @@ import { isDatabaseSchemaChangedError } from "../schema-write-gate.js";
 import { projectionStanding, runProjectionSlice, unreadableReason, type ProjectionDefinition } from "./projector.js";
 import { SWEEP_MAX_UNITS, SWEEP_SLICE_MS } from "./sweep.js";
 
-/** @internal test-only until a reader uses it. */
 export interface CatchUpOptions {
   /** A read-only store writes nothing. */
   readonly readOnly: boolean;
   readonly now?: () => number;
 }
 
-/** @internal test-only until a reader uses it. */
 export interface ProjectionReadState {
   /** False: the stored rows of one of them must not be read. */
   readonly readable: boolean;
@@ -27,8 +25,6 @@ export interface ProjectionReadState {
  * Applies queued changes to the readable projections that are behind, for at most one sweep slice's budget in all (past
  * it by at most one revision). It never waits for the write lock and never begins a build. Inside a transaction, or
  * read-only, it does nothing. Walks are left to the sweep.
- *
- * @internal test-only until a reader uses it.
  */
 export function catchUpForRead(
   db: DatabaseSync,
@@ -58,8 +54,6 @@ export function catchUpForRead(
 /**
  * For the projects the answer is about, one statement per projection. It runs in the caller's transaction, the one that
  * reads the rows, so no commit can land between the two.
- *
- * @internal test-only until a reader uses it.
  */
 export function projectionReadState(
   db: DatabaseSync,

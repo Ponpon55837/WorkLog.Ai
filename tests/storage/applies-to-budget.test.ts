@@ -13,6 +13,7 @@ import {
 } from "../../packages/storage/src/applies-to-match.js";
 import { normalizePath, projectRelativePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const MAX_PATTERN = 1_000;
 const MAX_STARS = 16;
@@ -175,6 +176,7 @@ function legacyProjectRelativePath(
 
 function trackedStore(): { store: WorkIntelligenceStore; root: string; db: DatabaseSync } {
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   const root = mkdtempSync(join(tmpdir(), "wi-budget-"));
   cleanups.push(
     () => rmSync(root, { recursive: true, force: true }),
@@ -390,6 +392,7 @@ describe("stored appliesTo above the write-time limits", () => {
     if (!project) throw new Error("Expected the synthetic project.");
     const bundle = store.exportProjectData({ type: "project", projectId: project.id });
     const destination = new WorkIntelligenceStore(":memory:");
+    buildProjections(destination);
     cleanups.push(() => destination.close());
     const preview = destination.previewProjectDataImport({ bundle, remap: [] });
     expect(preview).toMatchObject({ additions: { knowledge: 1 } });
@@ -432,6 +435,7 @@ describe("stored appliesTo above the write-time limits", () => {
     ]) {
       knowledge[0]!.applies_to_json = crafted;
       const destination = new WorkIntelligenceStore(":memory:");
+      buildProjections(destination);
       cleanups.push(() => destination.close());
       expect(() => destination.previewProjectDataImport({ bundle, remap: [] })).toThrow(reason);
     }
@@ -442,6 +446,7 @@ describe("stored appliesTo above the write-time limits", () => {
     expect(atBound.every((entry) => entry.length <= 4_096)).toBe(true);
     knowledge[0]!.applies_to_json = JSON.stringify(atBound);
     const destination = new WorkIntelligenceStore(":memory:");
+    buildProjections(destination);
     cleanups.push(() => destination.close());
     expect(destination.importProjectData({ bundle, remap: [] }).additions.knowledge).toBe(1);
     const imported = destination.listProjects().find((candidate) => candidate.id === project.id);

@@ -23,7 +23,7 @@ import { compareSqlText } from "../sql-text-order.js";
 import type { Derived, EntityRef, ProjectionDefinition, ProjectionRow, SkipReason } from "./projector.js";
 
 /** 48 bits of a text within a project. Part of the projection's version: another function means another version. */
-type PathHash = (projectId: string, text: string) => number;
+export type PathHash = (projectId: string, text: string) => number;
 
 /** K: a Session with more distinct paths has no rows and an `oversized` skip. */
 const SESSION_PATH_LIMIT = 2_000;
@@ -34,7 +34,8 @@ const FILES_BYTES = SESSION_PATH_LIMIT * 6_003 + 2;
 const CHANGES_BYTES = SESSION_PATH_LIMIT * (2 * 6_003 + 64) + 2;
 const VERIFICATION_BYTES = 1024 * 1024;
 
-const h48: PathHash = (projectId, text) =>
+/** The hash of `key_hash` and `exact_hash`; a reader seeks by it and checks the text. */
+export const pathHash: PathHash = (projectId, text) =>
   createHash("sha256").update(`${projectId}\0${text}`, "utf8").digest().readUIntBE(0, 6);
 
 interface SessionRow {
@@ -291,7 +292,7 @@ function maintainPathStats(
  *
  * @internal test-only: the product runs `SESSION_PATHS`.
  */
-export function sessionPathsProjection(hash: PathHash = h48): ProjectionDefinition {
+export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
     version: 1,

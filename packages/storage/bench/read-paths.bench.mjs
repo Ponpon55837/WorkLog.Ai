@@ -13,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
 import { historyProblem } from "./lib/ledger-history.mjs";
 import { workClock } from "./lib/work-gates.mjs";
+import { projectionSettler } from "./lib/settle-projections.mjs";
 import { databaseFiles, fixtureHash, seedDatabaseId } from "./lib/work-result.mjs";
 import {
   advanceDataRevision,
@@ -2057,7 +2058,11 @@ try {
         projectRoot: alphaRoot,
         paths: ["src/module-0.ts", "src/module-2.ts", "src/feature-0/index.ts"],
       });
-      if (result.outcome !== "file_history" || result.files.some((file) => file.totals.sessions < 20))
+      if (
+        result.outcome !== "file_history" ||
+        result.completeness.state !== "complete" ||
+        result.files.some((file) => file.totals.sessions < 20)
+      )
         throw new Error("File history benchmark must read the synthetic histories of all three paths.");
       return result;
     },
@@ -2382,7 +2387,9 @@ try {
   const heavyHealthCases = makeHeavyCases(benchmarkBaseUrl, true);
   const coldStartHeavyCases = coldStartBaseUrl ? makeHeavyCases(coldStartBaseUrl, false) : {};
   const heavyRuns = 10;
+  const settleProjections = await projectionSettler(benchRoot);
   const beforeEachRun = {
+    "getFileHistory (3 paths)": () => settleProjections(benchStore),
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,
     "requestKnowledgeCandidates selection": resetBacklogRequests,
     "getContext with knowledge backlog (cold token)": prepareColdBacklogRead,
