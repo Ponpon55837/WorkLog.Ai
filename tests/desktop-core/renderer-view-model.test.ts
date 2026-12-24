@@ -1,14 +1,19 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { backendTone, databaseTone, ownerTone } from "../../apps/desktop/src/renderer/repair/badge.js";
 import {
   isBlockingDatabase,
+  listText,
   panelInputs,
+  projectsText,
   recoveryBannerText,
 } from "../../apps/desktop/src/renderer/repair/view-model.js";
 import { diagnosticsMessages } from "../../packages/desktop-core/src/shell/diagnostics-i18n.js";
 import {
   RECOVERY_NOTICE_KINDS,
   buildRepairState,
+  setupMessages,
   shellMessages,
   type RepairState,
 } from "../../packages/desktop-core/src/index.js";
@@ -163,5 +168,32 @@ describe("the banner for an operation a crash interrupted", () => {
     expect(state.recoveryNotices).toEqual([
       { id: "op-1", kind: "db-kept", operation: "change-db", port: null, attemptedPort: null, tab: "data" },
     ]);
+  });
+});
+
+describe("lists on the setup page", () => {
+  it("joins them with the language's own punctuation", () => {
+    const zh = setupMessages("zh-TW");
+    const en = setupMessages("en");
+    expect(listText(zh, ["甲", "乙"])).toBe("甲、乙");
+    expect(listText(en, ["a", "b"])).toBe("a, b");
+    expect(projectsText(zh, 2, ["甲", "乙"])).toBe("2 個專案：甲、乙");
+    expect(projectsText(en, 2, ["a", "b"])).toBe("2 projects: a, b");
+    expect(projectsText(en, 0, [])).toBe("0 projects");
+  });
+
+  // Punctuation written into a view would show in every language; it belongs in the text tables.
+  it("writes no full-width list or colon punctuation into a view", () => {
+    const directory = fileURLToPath(new URL("../../apps/desktop/src/renderer/repair/", import.meta.url));
+    const literal = /["'`][^"'`\n]*[、：][^"'`\n]*["'`]/;
+    const found = readdirSync(directory)
+      .filter((name) => name.endsWith(".ts"))
+      .flatMap((name) =>
+        readFileSync(`${directory}${name}`, "utf8")
+          .split("\n")
+          .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line) && literal.test(line))
+          .map((line) => `${name}: ${line.trim()}`),
+      );
+    expect(found).toEqual([]);
   });
 });

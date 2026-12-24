@@ -40,6 +40,7 @@ import {
   type OperationCoordinator,
   type SetupAgentId,
 } from "@work-intelligence/desktop-core";
+import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { configDirectory } from "@work-intelligence/shared/database-location";
 import { runAgentOperation } from "./agent-operation.js";
 import type { DesktopPaths } from "./config.js";
@@ -70,6 +71,16 @@ export interface AgentsPageOptions {
 
 const SELF_TEST_TIMEOUT_MS = 15_000;
 
+/** A preview waiting for the user. Its words are part of what it holds, so the language is one of its inputs. */
+interface PendingPreview {
+  readonly language: DisplayLanguage;
+  /** Kept with the inputs: the plan names its backups by it. */
+  readonly now: Date;
+  readonly create: (now: Date) => AgentSetupPlan;
+  readonly plan: AgentSetupPlan;
+  readonly view: AgentsPreview;
+}
+
 export function commitAgentPlan(plan: AgentSetupPlan, journalPath: string): AgentSetupTransactionResult {
   return applyAgentSetupTransaction(plan, { journalPath });
 }
@@ -87,7 +98,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
   const home = homedir();
   const shimPath = launcherShimPath(options.paths.runtimeRoot, platform);
   const journalPath = agentSetupJournalPath(home);
-  let pending: { readonly id: string; readonly plan: AgentSetupPlan; readonly view: AgentsPreview } | null = null;
+  let pending: PendingPreview | null = null;
   let result: AgentsResult | null = null;
   let selfTest: AgentsState["selfTest"] = { outcome: "not-run" };
   let busy = false;
@@ -230,9 +241,9 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     });
   }
 
-  function previewOf(plan: AgentSetupPlan, mode: AgentsPreview["mode"], adopt: boolean): AgentsPreview {
+  function previewOf(plan: AgentSetupPlan, mode: AgentsPreview["mode"], adopt: boolean, id: string): AgentsPreview {
     return {
-      id: randomUUID(),
+      id,
       mode,
       adopt,
       files: describeAgentSetupMutations(plan).map((file) => ({
@@ -251,6 +262,32 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     };
   }
 
+  function draft(
+    create: (now: Date) => AgentSetupPlan,
+    mode: AgentsPreview["mode"],
+    adopt: boolean,
+    now: Date = new Date(),
+    id: string = randomUUID(),
+  ): PendingPreview {
+    const language = displayLanguageOf(state.locale);
+    const plan = create(now);
+    return { language, now, create, plan, view: previewOf(plan, mode, adopt, id) };
+  }
+
+  /** In another language the preview is made again, under the same id; not while an action is writing the files. */
+  function currentPreview(): AgentsPreview | null {
+    if (pending && !busy && pending.language !== displayLanguageOf(state.locale)) {
+      const { create, now, view } = pending;
+      try {
+        pending = draft(create, view.mode, view.adopt, now, view.id);
+      } catch (error) {
+        log(`[shell] agent setup preview not remade: ${error instanceof Error ? error.name : "unknown error"}`);
+        pending = null;
+      }
+    }
+    return pending?.view ?? null;
+  }
+
   function undoAvailable(): boolean {
     const read = readAgentSetupJournal(journalPath);
     return read.status === "found" && read.journal.state === "committed";
@@ -262,7 +299,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       launcherReady: launcherReady(),
       cards: cards(),
       selfTest,
-      preview: pending?.view ?? null,
+      preview: currentPreview(),
       undoAvailable: (() => {
         try {
           return undoAvailable();
@@ -304,9 +341,12 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       exclusive(() => {
         if (!launcherReady())
           return { ok: false, reason: "failed", errorCode: "LAUNCHER_NOT_READY", state: snapshot() };
-        const plan = createAgentSetupPlan(planOptions(adopt, checkoutRegistrations(), selected), "install");
-        const view = previewOf(plan, "install", adopt);
-        pending = { id: view.id, plan, view };
+        pending = draft(
+          (now) => createAgentSetupPlan({ ...planOptions(adopt, checkoutRegistrations(), selected), now }, "install"),
+          "install",
+          adopt,
+        );
+        const { view } = pending;
         result = null;
         log(`[shell] agent setup preview adopt=${adopt} files=${view.files.length} conflicts=${view.conflicts.length}`);
         return { ok: true, state: snapshot() };
@@ -314,20 +354,23 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     previewRemove: () =>
       exclusive(() => {
         // Removal needs no launcher: it only takes out what the setup manifest says setup wrote.
-        const language = displayLanguageOf(state.locale);
-        const plan = createAgentSetupPlan(
-          { homeDirectory: home, repositoryRoot: home, platform, language },
+        pending = draft(
+          (now) =>
+            createAgentSetupPlan(
+              { homeDirectory: home, repositoryRoot: home, platform, language: displayLanguageOf(state.locale), now },
+              "uninstall",
+            ),
           "uninstall",
+          false,
         );
-        const view = previewOf(plan, "uninstall", false);
-        pending = { id: view.id, plan, view };
+        const { view } = pending;
         result = null;
         log(`[shell] agent setup remove preview files=${view.files.length} conflicts=${view.conflicts.length}`);
         return { ok: true, state: snapshot() };
       }),
     apply: (previewId) =>
       exclusive(async () => {
-        if (!pending || pending.id !== previewId) return { ok: false, reason: "invalid", state: snapshot() };
+        if (!pending || pending.view.id !== previewId) return { ok: false, reason: "invalid", state: snapshot() };
         if (pending.plan.conflicts.length > 0) return { ok: false, reason: "invalid", state: snapshot() };
         const { plan, view } = pending;
         const run = await runAgentOperation(options.coordinator, state.owner, () => commitAgentPlan(plan, journalPath));
