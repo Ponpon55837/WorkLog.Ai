@@ -14,10 +14,11 @@ afterEach(() => {
   for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-function setup() {
+function setup(file = false) {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-source-void-"));
   tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  // Permanent deletion backs the database up first, so it needs a file.
+  const store = new WorkIntelligenceStore(file ? join(root, "work.sqlite") : ":memory:");
   stores.push(store);
   const project = store.addProject("Orchard", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -124,26 +125,43 @@ describe("Knowledge candidates of a voided source Session (#605)", () => {
     expect(statusOf(fixture, "rejected")).toEqual([id]);
   });
 
-  it.each([
-    [
-      "moved to another project",
-      (fixture: Fixture) => {
-        const other = fixture.store.addProject("Other", `${fixture.root}-other`);
-        fixture.db.prepare("UPDATE sessions SET project_id = ? WHERE id = ?").run(other.id, fixture.a);
-      },
-    ],
-    [
-      "no longer named by the candidate",
-      (fixture: Fixture) => void fixture.db.exec("UPDATE knowledge_candidates SET session_id = NULL"),
-    ],
-  ])("does not accept a candidate whose source is %s", (_case, change) => {
+  it("does not accept a candidate whose source was moved to another project", () => {
     const fixture = setup();
     const id = proposed(fixture, fixture.a);
-    change(fixture);
+    const other = fixture.store.addProject("Other", `${fixture.root}-other`);
+    fixture.db.prepare("UPDATE sessions SET project_id = ? WHERE id = ?").run(other.id, fixture.a);
     expect(fixture.store.decideKnowledgeCandidate({ candidateId: id, decision: "accept" })).toMatchObject({
       outcome: "skipped_source_voided",
     });
     expect(written(fixture)).toBe(0);
+  });
+
+  it("accepts by hand a candidate whose source was permanently deleted", () => {
+    const fixture = setup(true);
+    const id = proposed(fixture, fixture.a);
+    voidSession(fixture, fixture.a);
+    fixture.store.deleteSession(fixture.a);
+    expect(fixture.store.decideKnowledgeCandidate({ candidateId: id, decision: "accept" })).toMatchObject({
+      outcome: "knowledge_candidate_decided",
+    });
+    expect(written(fixture)).toBe(1);
+  });
+
+  it("lets an Agent review accept a candidate whose source was permanently deleted", () => {
+    const fixture = setup(true);
+    const id = proposed(fixture, fixture.a);
+    voidSession(fixture, fixture.a);
+    fixture.store.deleteSession(fixture.a);
+    const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review" });
+    if (opened.outcome !== "agent_review_request") throw new Error(opened.outcome);
+    expect(
+      fixture.store.submitAgentReviewVerdicts({
+        requestId: opened.request.id,
+        idempotencyKey: "after-deletion",
+        verdicts: [{ itemKind: "candidate", itemId: id, verdict: "accept", reason: "Fictional." }],
+      }),
+    ).toMatchObject({ results: [{ outcome: "applied" }] });
+    expect(written(fixture)).toBe(1);
   });
 
   it("does not let an open Agent review accept while the source is void, and keeps the item open", () => {

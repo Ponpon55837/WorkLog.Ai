@@ -535,12 +535,24 @@ export const CANDIDATE_SELECT = `SELECT c.*, p.name AS project_name, s.title AS 
  * The Sessions among `ids` a candidate may be stored or accepted from: stored, not void, and of the project. Read it in
  * the transaction that writes. One primary-key seek per distinct id.
  */
-export function liveSourceIds(db: DatabaseSync, projectId: string, ids: readonly (string | undefined)[]): Set<string> {
+function liveSourceIds(db: DatabaseSync, projectId: string, ids: readonly (string | undefined)[]): Set<string> {
   const live = db.prepare(
     `SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
      WHERE s.id = ? AND s.project_id = ? AND s.voided_at IS NULL`,
   );
   return new Set([...new Set(ids)].filter((id): id is string => id !== undefined && !!live.get(id, projectId)));
+}
+
+/**
+ * Whether a candidate's source stops it being accepted: it names a Session that is not live. One whose source was
+ * permanently deleted names none and is still accepted. Both accept paths, by hand and by Agent review, ask this.
+ */
+export function sourceBlocksAcceptance(
+  db: DatabaseSync,
+  projectId: string,
+  sessionId: string | null | undefined,
+): boolean {
+  return !!sessionId && !liveSourceIds(db, projectId, [sessionId]).size;
 }
 
 const SOURCE_VOIDED_REASON = "來源 Session 已作廢或不在這個專案；這次沒有寫入，候選仍待審。";
@@ -885,7 +897,7 @@ export class KnowledgeCandidateService {
         .run(decidedAt, candidate.id);
       return { outcome: "knowledge_candidate_decided", candidate: this.getCandidate(candidate.id)! };
     }
-    if (!liveSourceIds(this.db, candidate.projectId, [candidate.sessionId]).size) {
+    if (sourceBlocksAcceptance(this.db, candidate.projectId, candidate.sessionId)) {
       return { outcome: "skipped_source_voided", candidate, reason: SOURCE_VOIDED_REASON };
     }
     const edits = input.edits ?? {};
