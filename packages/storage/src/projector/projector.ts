@@ -3,12 +3,16 @@
  * equal to a rebuild from the facts, however writes and slices are ordered or interrupted. One rule for every
  * projection, one short IMMEDIATE transaction per slice. A projection with no state row is to be built: its first slice
  * clears it and starts a walk over all owners, and that walk is the build. The callers pass the projections they run.
+ *
+ * At rest, with no `derive_failed` skip the projection equals a rebuild from the facts. With one, its rows are a subset
+ * of that rebuild (a row two owners share is there or not by which was derived last), and every project reads as
+ * incomplete.
  * The triggers of a sweep are not here.
  */
 import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
 import { compareSqlText } from "../sql-text-order.js";
 import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
-import { runImmediateTransaction } from "../sqlite-transaction.js";
+import { runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
 
 /** @internal test-only until a product projection is written. */
 export interface EntityRef {
@@ -73,7 +77,8 @@ export interface ProjectionDefinition {
    * The rows that should exist now for one owner, per table, read from the facts: all of the rows the owner columns
    * would find, with no key twice, and an entry for every table. A source that is gone derives none. It is given no
    * `op`, revision or stored row, and writes nothing. A throw that is not SQLite's leaves the owner with no rows and a
-   * `derive_failed` skip; SQLite's fails the slice.
+   * `derive_failed` skip; SQLite's fails the slice. So JSON is parsed in JS, or guarded with `json_valid` first: SQLite
+   * fails a statement on a bad value, and that would stop the whole projection.
    */
   derive(db: DatabaseSync, owner: EntityRef): Derived;
   /**
@@ -426,29 +431,29 @@ export function runProjectionSlice(
   work: "changes" | "walk",
   options: SliceOptions,
 ): SliceResult {
-  const { timeout } = db.prepare("PRAGMA busy_timeout").get() as { timeout: number };
-  db.exec("PRAGMA busy_timeout = 0");
+  return sliceTransaction(db, () => {
+    let state = stateOf(db, projection.name);
+    if (!state || state.version < projection.version) state = begin(db, projection);
+    let done = 0;
+    if (state.version === projection.version) {
+      const slice = sliceOf(db);
+      done =
+        work === "changes"
+          ? applyChanges(slice, projection, state.last_revision, options)
+          : applyWalk(slice, projection, options.maxEntities);
+    }
+    reclaim(db, options.maxEntities);
+    return done;
+  });
+}
+
+/** The IMMEDIATE transaction of one slice; it never waits for the write lock. */
+function sliceTransaction(db: DatabaseSync, operation: () => number): SliceResult {
   try {
-    const units = runImmediateTransaction(db, () => {
-      let state = stateOf(db, projection.name);
-      if (!state || state.version < projection.version) state = begin(db, projection);
-      let done = 0;
-      if (state.version === projection.version) {
-        const slice = sliceOf(db);
-        done =
-          work === "changes"
-            ? applyChanges(slice, projection, state.last_revision, options)
-            : applyWalk(slice, projection, options.maxEntities);
-      }
-      reclaim(db, options.maxEntities);
-      return done;
-    });
-    return { busy: false, units };
+    return { busy: false, units: withoutBusyWait(db, () => runImmediateTransaction(db, operation)) };
   } catch (error) {
     if (hasSqliteBusyCode(error)) return { busy: true };
     throw error;
-  } finally {
-    db.exec(`PRAGMA busy_timeout = ${timeout}`);
   }
 }
 
