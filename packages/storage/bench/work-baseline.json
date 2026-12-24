@@ -4768,6 +4768,13 @@
       },
       "issue": "#659",
       "reason": "Migration 77 adds the path projection tables: the evaluator's snapshot open reads three more migration rows and more schema objects; recall itself runs the same queries"
+    },
+    {
+      "to": {
+        "bytes": 2368101
+      },
+      "issue": "#659",
+      "reason": "Opening the snapshot checks two more indexes that file history names (idx_session_paths_key and _exact); recall itself runs the same queries"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -5356,6 +5363,16 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 20,
+        "rows": 77,
+        "bytes": 8851,
+        "vmSteps": 31327
+      },
+      "issue": "#659",
+      "reason": "The history is read from the path tables: per path one choice of spelling, one page and one aggregate instead of every Session of the path"
     }
   ],
   "appliesTo glob (star-heavy pattern, 500-char paths)": [

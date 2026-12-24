@@ -135,9 +135,9 @@
       "issue": "#659",
       "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
       "digests": {
-        "W": "0ee6f8672a3029c2a779ad97023d496bfd1e26b5f3eb5b23b737abdc4b93b842",
-        "S": "e0d7903d06c54d3d61f796e0c8e619675ed53f73bf3b3d96295b2b1822a8ad02",
-        "M": "2555d7a7c5c181e6ef7602c5b21bd472bc45a4d39ca9bb5208b3d1555312fb4d"
+        "W": "92cef954ceb00c02b288c40270f902d6bf83d4d6fe653222923e399ae078e9c2",
+        "S": "1479cf66507801d3af8676ef64b4d111d58e20a111b9470c3186337606ff6443",
+        "M": "8b7a251d4cc11075953a5176fad2e654f4798375145ee0582364a5ab5ab0398e"
       }
     },
     "[].files": {
@@ -145,9 +145,9 @@
       "issue": "#659",
       "why": "A cursor read of a later page answers with its list alone (items, path, completeness); the base build answers every page with the whole entry.",
       "digests": {
-        "W": "dcb3d356c7e39ea8dc5952a8f17829fe90811dce1599546ca3a4ba93f837caee",
-        "S": "a2b737da46df20d9aa5b83306604dbf739f57010cc1a8f964a025c133ff79209",
-        "M": "1c94496f3504fb031cb5459a12841d44e203af707f9e8e9126c4468c932d98e5"
+        "W": "dcb03d87267617d0a09f2f910428d0bcd42576b9517cda5d9d0678267b34eb2b",
+        "S": "7354aa82468f7b7c11e72be042cb1b14fbb418ae4a2b72d5c137ea53dd8e8085",
+        "M": "bd362a6a0a2d405c5ac0f0ff189006e17ac95f4fd9f307c057870d084d68c45f"
       }
     },
     "[].items": {

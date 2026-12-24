@@ -9,6 +9,7 @@ import { ledgerKeyProblems } from "../helpers/ledger-key.js";
 import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
 import { copyRows } from "../helpers/repro-fixture.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 // E1 and E2 hold reads before and after rows are added: the ids follow creation order in every file (useSequentialIds).
 useSequentialIds();
@@ -262,6 +263,7 @@ beforeAll(() => {
     const graph = store.getGraph({});
     if (graph.outcome !== "graph") throw new Error(`Could not read the graph: ${graph.outcome}`);
     graphDefaultNodes = graph.truncation.nodeLimit;
+    buildProjections(store);
   } finally {
     store.close();
   }
@@ -536,6 +538,7 @@ function copyOf(name: string, change: (store: Store, db: DatabaseSync) => void):
     change(store, db);
     store.getRelatedWork(relatedSessionId);
     store.recall({ q: "summary" });
+    buildProjections(store);
     db.prepare(
       `UPDATE knowledge_pages SET reviewed_through_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
        WHERE project_id = ? AND slug = 'pitfalls'`,

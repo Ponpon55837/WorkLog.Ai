@@ -30,6 +30,7 @@ export const fileHistoryQuerySchemaBase = z
       )
       .min(1)
       .max(FILE_HISTORY_PATH_LIMIT),
+    match: z.enum(["key", "exact"]).optional(),
     limit: z.number().int().min(1).max(FILE_HISTORY_SESSION_LIMIT).optional(),
     cursor: cursorSchema.optional(),
   })
