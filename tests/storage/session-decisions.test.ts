@@ -79,7 +79,7 @@ describe("Session decision provenance and review", () => {
       outcome: "context",
       pendingRequests: { agentDecisions: 2 },
     });
-    const report = store.getReport({ period: "day", date: "2026-09-26", projectId: project.id });
+    const report = store.getReport({ language: "zh-TW", period: "day", date: "2026-09-26", projectId: project.id });
     expect(report).toMatchObject({
       outcome: "report",
       agentAutonomousDecisions: {
@@ -209,7 +209,7 @@ describe("Session decision provenance and review", () => {
       items: [],
     });
     expect(store.getContext(root)).toMatchObject({ pendingRequests: { agentDecisions: 0 } });
-    expect(store.getReport({ period: "day", projectId: project.id })).toMatchObject({
+    expect(store.getReport({ language: "zh-TW", period: "day", projectId: project.id })).toMatchObject({
       outcome: "report",
       agentAutonomousDecisions: { total: 0, pending: 0, pendingItems: [] },
     });

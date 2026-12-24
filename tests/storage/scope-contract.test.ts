@@ -61,7 +61,7 @@ describe("skipped response scope contracts", () => {
       period: "week",
       date: "2026-09-21",
     });
-    const report = store.getReport({ period: "week", projectId: project.id, date: "2026-09-21" });
+    const report = store.getReport({ language: "zh-TW", period: "week", projectId: project.id, date: "2026-09-21" });
 
     for (const result of [metadata, reportRequest, report]) {
       expect(result).toMatchObject({ outcome: "skipped", projectId: project.id });

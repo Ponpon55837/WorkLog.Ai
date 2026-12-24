@@ -62,7 +62,9 @@ describe("report counts beyond the 200-Session detail limit", () => {
       finalize(root, "2030-01-02T20:30:00.000Z");
     }
 
-    const range = expectReport(store.getReport({ period: "week", from: "2030-01-01", to: "2030-01-31" }));
+    const range = expectReport(
+      store.getReport({ language: "zh-TW", period: "week", from: "2030-01-01", to: "2030-01-31" }),
+    );
     expect(range.trendGranularity).toBe("day");
     expect(range.totals.sessions).toBe(total);
     expect(range.sessions).toHaveLength(Math.min(total, 200));
@@ -72,13 +74,13 @@ describe("report counts beyond the 200-Session detail limit", () => {
     expect(range.trends[1]).toMatchObject({ date: "2030-01-02", sessions: total - 2 });
     expect(range.timeSlots).toEqual([]);
 
-    const day = expectReport(store.getReport({ period: "day", date: "2030-01-02" }));
+    const day = expectReport(store.getReport({ language: "zh-TW", period: "day", date: "2030-01-02" }));
     expect(day.timeSlots.map((slot) => slot.startHour)).toEqual([0, 4, 8, 12, 16, 20]);
     expect(sum(day.timeSlots.map((slot) => slot.sessions))).toBe(day.totals.sessions);
     expect(sum(day.timeSlots.map((slot) => slot.events))).toBe(day.totals.events);
     expect(day.timeSlots[5]?.sessions).toBe(total - 2);
 
-    const firstDay = expectReport(store.getReport({ period: "day", date: "2030-01-01" }));
+    const firstDay = expectReport(store.getReport({ language: "zh-TW", period: "day", date: "2030-01-01" }));
     expect(firstDay.timeSlots[0]).toMatchObject({ sessions: 2, events: 6 });
     expect(sum(firstDay.timeSlots.map((slot) => slot.sessions))).toBe(2);
   });
@@ -92,7 +94,7 @@ describe("report counts beyond the 200-Session detail limit", () => {
       finalize(root, "2030-03-01T00:30:00.000Z");
     }
 
-    const report = expectReport(store.getReport({ period: "quarter", date: "2030-03-15" }));
+    const report = expectReport(store.getReport({ language: "zh-TW", period: "quarter", date: "2030-03-15" }));
     expect(report.trendGranularity).toBe("month");
     expect(report.totals.sessions).toBe(202);
     expect(report.sessions).toHaveLength(200);
@@ -108,10 +110,12 @@ describe("report counts beyond the 200-Session detail limit", () => {
     const { store, addProject, finalize } = setup();
     const { root } = addProject("Antiquity");
     finalize(root, "0050-02-10T12:00:00.000Z");
-    const report = expectReport(store.getReport({ period: "month", date: "0050-02-10", timeZone: "UTC" }));
+    const report = expectReport(
+      store.getReport({ language: "zh-TW", period: "month", date: "0050-02-10", timeZone: "UTC" }),
+    );
     expect(report.range).toMatchObject({ from: "0050-02-01", to: "0050-02-28" });
     expect(report.totals.sessions).toBe(1);
-    expect(store.getReport({ period: "month", date: "0050-02-30" }).outcome).not.toBe("report");
+    expect(store.getReport({ language: "zh-TW", period: "month", date: "0050-02-30" }).outcome).not.toBe("report");
   });
 
   it("scopes the counts to one project and leaves out voided Sessions and paused projects", () => {
@@ -130,11 +134,13 @@ describe("report counts beyond the 200-Session detail limit", () => {
     }
     store.setSessionVoid({ sessionId: voided.session.id, voided: true, reason: "test fixture" });
 
-    const all = expectReport(store.getReport({ period: "day", date: "2030-01-02" }));
+    const all = expectReport(store.getReport({ language: "zh-TW", period: "day", date: "2030-01-02" }));
     expect(all.totals).toMatchObject({ sessions: 3, events: 7 });
     expect(all.timeSlots.map((slot) => slot.sessions)).toEqual([1, 2, 0, 0, 0, 0]);
 
-    const scoped = expectReport(store.getReport({ period: "day", date: "2030-01-02", projectId: beta.project.id }));
+    const scoped = expectReport(
+      store.getReport({ language: "zh-TW", period: "day", date: "2030-01-02", projectId: beta.project.id }),
+    );
     expect(scoped.totals).toMatchObject({ sessions: 2, events: 4 });
     expect(scoped.timeSlots.map((slot) => slot.sessions)).toEqual([0, 2, 0, 0, 0, 0]);
     expect(sum(scoped.timeSlots.map((slot) => slot.events))).toBe(4);
@@ -150,10 +156,10 @@ describe("report counts beyond the 200-Session detail limit", () => {
       finalize(root, "2030-01-01T16:00:00.000Z");
       finalize(root, "2030-01-02T03:59:00.000Z");
 
-      const first = expectReport(store.getReport({ period: "day", date: "2030-01-01" }));
+      const first = expectReport(store.getReport({ language: "zh-TW", period: "day", date: "2030-01-01" }));
       expect(first.totals.sessions).toBe(1);
       expect(first.timeSlots.map((slot) => slot.sessions)).toEqual([0, 0, 0, 0, 0, 1]);
-      const second = expectReport(store.getReport({ period: "day", date: "2030-01-02" }));
+      const second = expectReport(store.getReport({ language: "zh-TW", period: "day", date: "2030-01-02" }));
       expect(second.totals.sessions).toBe(2);
       expect(second.timeSlots.map((slot) => slot.sessions)).toEqual([1, 0, 1, 0, 0, 0]);
     } finally {
@@ -176,7 +182,7 @@ describe("report counts beyond the 200-Session detail limit", () => {
       finalize(root, "2030-03-10T07:00:00.000Z");
       finalize(root, "2030-03-11T03:59:00.000Z");
 
-      const day = expectReport(store.getReport({ period: "day", date: "2030-03-10" }));
+      const day = expectReport(store.getReport({ language: "zh-TW", period: "day", date: "2030-03-10" }));
       expect(day.totals.sessions).toBe(3);
       expect(day.timeSlots.map((slot) => slot.sessions)).toEqual([2, 0, 0, 0, 0, 1]);
       expect(sum(day.trends.map((point) => point.sessions))).toBe(3);
@@ -196,7 +202,7 @@ describe("report counts beyond the 200-Session detail limit", () => {
       finalize(root, "2030-01-02T12:00:00.000Z");
     }
 
-    const exported = store.exportReport({ period: "day", date: "2030-01-02", format: "markdown" });
+    const exported = store.exportReport({ language: "zh-TW", period: "day", date: "2030-01-02", format: "markdown" });
     const content = exported.outcome === "report_export" ? exported.content : "";
     expect(content).toContain("Session 明細：顯示 200／共 201。");
     expect(content).toContain("| 12:00–15:59 | 201 | 603 |");

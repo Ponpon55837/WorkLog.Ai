@@ -212,7 +212,7 @@ describe("verification gaps storage", () => {
     finalize("failed-gaps", { status: "failed", gaps: ["後續未測"] });
     finalize("running", { status: "in_progress" });
 
-    const report = store.getReport({ period: "day", projectId: project.id });
+    const report = store.getReport({ language: "zh-TW", period: "day", projectId: project.id });
     if (report.outcome !== "report") throw new Error("Expected report");
     expect(report.totals.verification).toEqual({ passed: 3, failed: 1, in_progress: 0, not_run: 0, not_supplied: 0 });
     expect(report.inProgress.total).toBe(1);
@@ -241,7 +241,7 @@ describe("verification gaps storage", () => {
   it("reports no sub-count or risk when no passed session lists gaps", () => {
     const { store, project, finalize } = setup();
     finalize("plain", { status: "passed" });
-    const report = store.getReport({ period: "day", projectId: project.id });
+    const report = store.getReport({ language: "zh-TW", period: "day", projectId: project.id });
     if (report.outcome !== "report") throw new Error("Expected report");
     expect(report.totals.passedWithGaps).toBe(0);
     expect(report.risks.some((entry) => entry.label === "Verification 部分驗證")).toBe(false);

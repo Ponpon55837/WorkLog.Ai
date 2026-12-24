@@ -137,7 +137,13 @@ describe("hotspots", () => {
     const first = finalize("a", ["src/hive/frames.ts"], "failed");
     const second = finalize("b", ["src/hive/frames.ts", "src/hive/queen.ts"], "not_run");
 
-    const report = store.getReport({ period: "month", from: "2026-01-01", to: "2026-01-31", projectId: project.id });
+    const report = store.getReport({
+      language: "zh-TW",
+      period: "month",
+      from: "2026-01-01",
+      to: "2026-01-31",
+      projectId: project.id,
+    });
     if (report.outcome !== "report") throw new Error("Expected report");
     expect(report.risks.filter((risk) => risk.kind === "hotspot")).toEqual([
       {

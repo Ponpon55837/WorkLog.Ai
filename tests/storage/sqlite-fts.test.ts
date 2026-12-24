@@ -135,7 +135,7 @@ describe("FTS5 tombstone rowids", () => {
       });
       const recall = store.recall({ q: "grafting", projectRoot: root });
       expect(recall.outcome === "recall" ? recall.hits.map((hit) => hit.id) : []).toEqual([finalized.session.id]);
-      expect(() => store.getReport({ period: "week", date: "2026-11-07" })).not.toThrow();
+      expect(() => store.getReport({ language: "zh-TW", period: "week", date: "2026-11-07" })).not.toThrow();
 
       const check = new DatabaseSync(databasePath, { readOnly: true });
       expect(tombstoneCount(check, "search_fts")).toBeGreaterThan(0);

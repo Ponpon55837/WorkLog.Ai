@@ -13,6 +13,7 @@ import {
 import { tmpdir, userInfo } from "node:os";
 import { resolve, sep } from "node:path";
 import { readInstant } from "@work-intelligence/core";
+import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import {
   compactedSessionReminder,
   findTrackedRoot,
@@ -23,6 +24,7 @@ import {
   readTrackedRoots,
   reminderWithStart,
 } from "./finalize-reminder-core.js";
+import { REMINDER_TEXT } from "./reminder-text.js";
 
 export interface CodexHookInput {
   session_id?: string;
@@ -250,7 +252,7 @@ export function trackUserPrompt(input: CodexHookInput, deps: CodexReminderDeps):
 }
 
 function segmentStartNotice(startedAt: string): string {
-  return `這個專案有在 Work Intelligence 記錄。這段工作的開始時間是 ${startedAt}；之後保存工作記錄時請把 startedAt 設為 ${startedAt}，completedAt 省略。`;
+  return REMINDER_TEXT.segmentStart[processLanguage()]({ startedAt });
 }
 
 export function denialForFinalize(input: CodexHookInput, deps: CodexReminderDeps): string | null {

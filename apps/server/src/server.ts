@@ -24,7 +24,9 @@ import type { DesktopBackendActivity } from "@work-intelligence/schema";
 import { getMcpLeaseScopeId, getMcpRuntimeStatus } from "@work-intelligence/shared/mcp-runtime";
 import {
   isDisplayLanguage,
+  processLanguage,
   writeDisplayLanguage,
+  type DisplayLanguage,
 } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { createFolderPicker } from "./folder-picker.js";
 import { BackupWorkerOutOfMemoryError, BackupWorkerTimeoutError } from "./backup-worker-errors.js";
@@ -366,6 +368,12 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
       console.error("[work-intelligence] the display language could not be recorded");
   }
 
+  /** What the request asks for, else what its browser reports, else the recorded or the system language. */
+  function requestLanguage(request: IncomingMessage, url: URL): DisplayLanguage {
+    const asked = [url.searchParams.get("locale"), request.headers[DISPLAY_LANGUAGE_HEADER]];
+    return asked.find(isDisplayLanguage) ?? processLanguage();
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
       if (serveWebFiles) {
@@ -406,6 +414,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
           response,
           url: requestUrl,
           params: matched.params,
+          language: requestLanguage(request, requestUrl),
           services,
         });
         return;

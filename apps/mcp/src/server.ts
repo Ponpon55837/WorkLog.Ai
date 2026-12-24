@@ -1761,9 +1761,14 @@ export function createWorkIntelligenceMcpServer(
     annotations: READ_ONLY,
     invalidMessage: "Invalid report query.",
     run: (input) => {
-      if (input.view === "full") return toFullReport(store.getReport({ ...input, includeAllEvidence: true }));
+      // Text an Agent reads stays in one language, whatever the screen shows.
+      const language = "zh-TW";
+      if (input.view === "full") {
+        return toFullReport(store.getReport({ ...input, includeAllEvidence: true, language }));
+      }
       const result = store.getReportSources({
         ...input,
+        language,
         limit: input.limit ?? SESSION_DIGESTS_PAGE_LIMIT,
         budget: {
           capacity: input.maxCharacters,
@@ -1784,7 +1789,7 @@ export function createWorkIntelligenceMcpServer(
     validationNotes: ["Custom from/to dates must be supplied together, in order, and span no more than 366 days."],
     annotations: READ_ONLY,
     invalidMessage: "Invalid report export query.",
-    run: (input) => store.exportReport(input),
+    run: (input) => store.exportReport({ ...input, language: "zh-TW" }),
   });
 
   registerStoreTool("work_request_report_synthesis", {

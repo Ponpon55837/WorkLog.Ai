@@ -44,6 +44,9 @@ export function hookSandbox(): HookSandbox {
   const added = store.addProject("Hook sandbox", project);
   store.updateProject(added.id, { status: "tracked" });
   store.close();
+  // 繁體中文, as in isolated-environment.ts: the hooks of the sandbox have their own config directory.
+  mkdirSync(join(base, ".work-intelligence"));
+  writeFileSync(join(base, ".work-intelligence", "display-language.json"), '{"language":"zh-TW"}\n');
   const user = createHash("sha256").update(userInfo().username).digest("hex").slice(0, 12);
   const directories = {
     claude: join(temporary, `work-intelligence-finalize-reminder-${user}`),

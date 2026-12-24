@@ -341,8 +341,10 @@ describe("Sessions list query plans", () => {
         idx_knowledge_project_unattached: (opened) => opened.getGraph({ projectId: project.id }),
         idx_sessions_project_voided_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_events_session_occurred: (opened) => opened.getDashboardSummary(),
-        idx_snapshots_session_captured: (opened) => opened.getReport({ period: "month", date: "2026-01-02" }),
-        idx_session_decisions_pending_project: (opened) => opened.getReport({ period: "month", date: "2026-01-02" }),
+        idx_snapshots_session_captured: (opened) =>
+          opened.getReport({ language: "zh-TW", period: "month", date: "2026-01-02" }),
+        idx_session_decisions_pending_project: (opened) =>
+          opened.getReport({ language: "zh-TW", period: "month", date: "2026-01-02" }),
         idx_sessions_project_completed_walk: (opened) =>
           opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true, voided: "only" }, { limit: 5 }),
         idx_sessions_agent_client_project: (opened) =>

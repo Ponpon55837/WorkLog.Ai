@@ -400,7 +400,7 @@ describe("a pending decision", () => {
     overturnAsListed(a.store, a.db, { projectRoot: a.root, itemKind: "decision", itemId: id });
 
     expect(listed()).not.toHaveProperty("reviewedAt");
-    const report = a.store.getReport({ period: "day", date: "2030-01-01", projectId: a.projectId });
+    const report = a.store.getReport({ language: "zh-TW", period: "day", date: "2030-01-01", projectId: a.projectId });
     if (report.outcome !== "report") throw new Error(report.outcome);
     expect(report.agentAutonomousDecisions.pendingItems).toHaveLength(1);
     expect(report.agentAutonomousDecisions.pendingItems[0]).not.toHaveProperty("reviewedAt");

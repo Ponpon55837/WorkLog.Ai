@@ -63,7 +63,7 @@ describe("voiding Sessions", () => {
     expect(store.listSessions({ voided: "include" })).toHaveLength(2);
     expect(store.getDashboardSummary().finalizedSessions).toBe(1);
 
-    const report = store.getReport({ period: "week" });
+    const report = store.getReport({ language: "zh-TW", period: "week" });
     expect(report.outcome === "report" && report.sessions.map((session) => session.id)).toEqual([kept]);
 
     const graph = store.getGraph({});
@@ -133,7 +133,7 @@ describe("voiding evidence", () => {
     const evidenceId = attached.evidence.id;
 
     const countAttached = () => {
-      const report = store.getReport({ period: "week", includeAllEvidence: true });
+      const report = store.getReport({ language: "zh-TW", period: "week", includeAllEvidence: true });
       return report.outcome === "report"
         ? report.evidence.filter((item) => item.reference === "hive-tests.log").length
         : -1;

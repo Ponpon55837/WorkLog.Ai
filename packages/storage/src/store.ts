@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { relative } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import {
   listTextOf,
   CALENDAR_RANGE_RULES,
@@ -1684,6 +1685,7 @@ export class WorkIntelligenceStore {
   }
 
   public exportReport(options: {
+    language: DisplayLanguage;
     period: ReportPeriod;
     date?: string;
     from?: string;

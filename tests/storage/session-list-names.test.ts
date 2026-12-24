@@ -902,6 +902,7 @@ describe("the source pages of a report read their names in one statement a page"
     );
     const read = (cursor?: string) =>
       store.getReportSources({
+        language: "zh-TW",
         period: "month",
         date: "2031-01-01",
         ...(cursor ? { cursor } : {}),

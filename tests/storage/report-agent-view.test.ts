@@ -51,6 +51,7 @@ const WEEK = { period: "week", date: "2030-01-10" } as const;
 /** One `work_get_report` view=agent call, as the MCP makes it. */
 function agentReport(store: WorkIntelligenceStore, maxCharacters = 24_000, cursor?: string, extra: object = {}) {
   const result = store.getReportSources({
+    language: "zh-TW",
     ...WEEK,
     ...extra,
     ...(cursor ? { cursor } : {}),
@@ -103,6 +104,7 @@ describe("Agent report pages", () => {
   it("passes non-report outcomes through unchanged", () => {
     const { store } = setup(0);
     const result = store.getReportSources({
+      language: "zh-TW",
       ...WEEK,
       projectId: "missing-project",
       budget: { capacity: 24_000, frame: () => 0, weigh: agentSourceWeight },
@@ -366,9 +368,9 @@ describe("Agent report context pages", () => {
 
   it("keeps the full report whole except sessionTruncation and the Web's evidence page", () => {
     const { store } = setup(2);
-    const report = store.getReport({ ...WEEK, includeAllEvidence: true });
+    const report = store.getReport({ language: "zh-TW", ...WEEK, includeAllEvidence: true });
     if (report.outcome !== "report") throw new Error("Expected a report");
-    const missing = store.getReport({ ...WEEK, projectId: "missing-project" });
+    const missing = store.getReport({ language: "zh-TW", ...WEEK, projectId: "missing-project" });
     const { sessionTruncation: _legacy, evidencePageInfo: _page, ...rest } = report;
     expect(toFullReport(report)).toEqual(rest);
     expect(toFullReport(missing)).toBe(missing);
