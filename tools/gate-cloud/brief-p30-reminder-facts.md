@@ -47,7 +47,7 @@ issue #725：使用者隱藏的提醒，會因為不相干的新紀錄又跑出�
 
 ## 原則與證據
 原則：S/redesign/brief-principles.md（主會話的檔案，你讀不到；重點是從根因出發、能用公式就用公式、其次已知演算法並寫成本、同類一起找、不疊機制、能刪就刪、不為過關動測試、結果如實）。S 開頭與 redesign/ 開頭的檔案你都讀不到，需要的內容都在本檔與 GitHub issue。
-依據：issue #725、#654；工作記錄查詢 S/wi-q/s-p345-3.out。
+依據：issue #725；工作記錄查詢 S/wi-q/s-p345-3.out。
 
 ## 雲端環境與固定規則
 - 儲存庫 Ponpon55837/WorkLog.Ai。Node 26.15.1（nodejs.org 下載並核對 SHASUMS256.txt）。`git fetch origin claude/exit-666-stack-r2`，`git switch -c claude/p30-reminder-facts 08266c76c53cb6ac4bc4d51221c9b667dc0d1022`，`git rev-parse HEAD` 要等於基準。`pnpm install --frozen-lockfile`、`pnpm build`。
