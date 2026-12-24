@@ -61,8 +61,9 @@ async function build(target) {
   }
 }
 
-/** The folder of the built copy with request rows. */
+/** The folder of the built copy with request rows; run-mutants.mjs names a changed one in P40_PRODUCT. */
 export async function patchedProduct() {
+  if (process.env.P40_PRODUCT) return process.env.P40_PRODUCT;
   const key = createHash("sha256").update(BASE_COMMIT).update(readFileSync(PATCH)).update(TODAY).digest("hex");
   const target = join(tmpdir(), `wi-p40-request-rows-${key.slice(0, 12)}`);
   if (!existsSync(target)) await build(target);
@@ -74,6 +75,7 @@ export function mutatedProduct(root, folder, { file, from, to }) {
   const target = join(folder, "product");
   mkdirSync(join(target, "apps"), { recursive: true });
   symlinkSync(join(TODAY, "node_modules"), join(target, "node_modules"));
+  for (const part of ["package.json", "plugins", "scripts"]) symlinkSync(join(root, part), join(target, part));
   const sources = (path) => !/[\\/](src|bench|web|desktop)$/.test(path);
   for (const part of ["packages", "apps/mcp", "apps/server"])
     cpSync(join(root, part), join(target, part), { recursive: true, verbatimSymlinks: true, filter: sources });

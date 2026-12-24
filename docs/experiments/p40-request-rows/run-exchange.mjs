@@ -18,9 +18,10 @@ const WORKERS = 4;
 const ANSWERS = "SCX";
 const HOUR = 3_600_000;
 const OPEN_LENGTH = Number(FLAGS.count ?? 3);
+const COLD_LENGTH = Math.min(OPEN_LENGTH + 1, 4);
 /** R request, r read, S save, C still correct, X withdraw, I take the other machine's file. */
 const PASSES = {
-  "up to 4 steps, newer-wins, b one hour behind": { length: 4, open: false, behind: HOUR, ops: "RrSCXI" },
+  [`up to ${COLD_LENGTH} steps, newer-wins, b one hour behind`]: { length: COLD_LENGTH, open: false, behind: HOUR, ops: "RrSCXI" },
   [`up to ${OPEN_LENGTH} steps with both pages open, merge`]: {
     length: OPEN_LENGTH,
     open: true,
@@ -156,10 +157,10 @@ function run(sequence, { open, strategy = "newer-wins" }, world) {
 
 if (process.env.P40_WORKER !== undefined) {
   const worker = Number(process.env.P40_WORKER);
-  const roots = { today: await product(TODAY), next: await product(process.env.P40_PRODUCT) };
+  const roots = { today: await product(TODAY), next: await product(await patchedProduct()) };
   const answer = {};
   for (const [name, pass] of Object.entries(PASSES)) {
-    if (pass.today && process.env.P40_ONLY_NEXT) continue;
+    if (pass.today && OPEN_LENGTH < 3) continue;
     const pair = template(pass.today ? roots.today : roots.next, pass.behind);
     const count = { sequences: 0, settledSome: 0, lost: 0, revived: 0, unlike: 0, missing: 0, bodies: 0, endless: 0, warmDiffers: 0 };
     const first = {};
@@ -189,7 +190,7 @@ if (process.env.P40_WORKER !== undefined) {
 }
 
 const report = new Report("run-exchange");
-const root = process.env.P40_PRODUCT ?? (await patchedProduct());
+const root = await patchedProduct();
 const answers = await Promise.all(
   Array.from({ length: WORKERS }, (_, worker) => {
     const child = spawn(process.execPath, ["--no-warnings", fileURLToPath(import.meta.url), "--count", String(OPEN_LENGTH)], {
