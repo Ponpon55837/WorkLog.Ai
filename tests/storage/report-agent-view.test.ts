@@ -13,6 +13,7 @@ import {
 } from "../../packages/storage/src/report-agent-view.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { SESSION_DIGESTS_PAGE_LIMIT } from "../../packages/schema/src/index.js";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 
 // Storage tests run with TZ=UTC.
 const stores: WorkIntelligenceStore[] = [];
@@ -26,7 +27,7 @@ afterEach(() => {
 function setup(sessionCount: number, summary = "Tended the hives.") {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-agent-view-"));
   tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Apiary", root);
   store.updateProject(project.id, { status: "tracked" });

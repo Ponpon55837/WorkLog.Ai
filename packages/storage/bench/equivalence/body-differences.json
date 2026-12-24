@@ -788,6 +788,28 @@
         "S": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
         "M": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6"
       }
+    },
+    "[].completeness": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "The answer says whether the path tables it is read from are complete; the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    },
+    "[].items[].recentSessions[].id": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "The preview of a file orders Sessions completed at one instant by when this database took them in (walk_seq), the newest first; the base build orders them by id.",
+      "digests": { "S": "656841c44e7751875bbe4e209dc43d24ae056ef443eb87e9bc45b057e624a026" }
+    },
+    "[].items[].recentSessions[].title": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "The preview of a file orders Sessions completed at one instant by when this database took them in (walk_seq), the newest first; the base build orders them by id.",
+      "digests": { "S": "bf74facf95a29aaec78fd16ba23298f5b35761bf499cd6eb5c5068a0042e0594" }
     }
   },
   "hotspots (date range)": {
@@ -806,6 +828,28 @@
         "S": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
         "M": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6"
       }
+    },
+    "[].completeness": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "The answer says whether the path tables it is read from are complete; the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    },
+    "[].items[].recentSessions[].id": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "The preview of a file orders Sessions completed at one instant by when this database took them in (walk_seq), the newest first; the base build orders them by id.",
+      "digests": { "S": "486c20bc6693220b2590fdd115e33c6778007ff0dd74c6bc374ec950520abbd2" }
+    },
+    "[].items[].recentSessions[].title": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "The preview of a file orders Sessions completed at one instant by when this database took them in (walk_seq), the newest first; the base build orders them by id.",
+      "digests": { "S": "36a1af5db3382cac22be17b3baa1d2fd6b724a1b44d60f2138a53dc8d091bea7" }
     }
   },
   "hotspots (directory)": {
@@ -823,6 +867,16 @@
         "W": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
         "S": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6",
         "M": "95d9dc0cdbe07367e5483af632dc45ebed909e52f955af7f4dd7d1ab8669e8d6"
+      }
+    },
+    "[].completeness": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "The answer says whether the path tables it is read from are complete; the base build's has no such field.",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
     }
   },
@@ -1101,6 +1155,12 @@
         "S": "d1f61c66213033630b238787f5b0852707bdecbf05d25392b761039834e85353",
         "M": "d1f61c66213033630b238787f5b0852707bdecbf05d25392b761039834e85353"
       }
+    },
+    "[].risks[].sourceSessionIds[]": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "A hotspot risk lists the Sessions of the file's preview: those completed at one instant are ordered by when this database took them in; the base build orders them by id.",
+      "digests": { "S": "040ba28d0fddc7113d413bccfe001772400ede458a102168a5b868af815d9ccf" }
     }
   },
   "report (month)": {
@@ -1414,9 +1474,7 @@
       "tiers": ["S"],
       "issue": "#659",
       "why": "Among stored paths of one document that match equally strongly, the example named is now the first in byte order; the base build names the first as stored (the order changedFiles was written in).",
-      "digests": {
-        "S": "79eaff5192e0c9a15887cd666bbe36664c14b5d86b64a269c5770b0e9f8662ce"
-      }
+      "digests": { "S": "79eaff5192e0c9a15887cd666bbe36664c14b5d86b64a269c5770b0e9f8662ce" }
     }
   }
 }

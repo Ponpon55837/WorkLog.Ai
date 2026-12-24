@@ -11,7 +11,7 @@ import { insertShared } from "../helpers/shared-request.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { pageReadToken, RELEASE_FILES, sectionFile, seedSectionedPage } from "../helpers/knowledge-page-fixture.js";
-import { buildProjections } from "../helpers/build-projections.js";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 
 interface ConnectedFixture {
   client: Client;
@@ -96,7 +96,7 @@ async function connectWithSyntheticHistory(
   getRestartStatus?: Parameters<typeof createWorkIntelligenceMcpServer>[4],
 ): Promise<ConnectedFixture> {
   const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-response-size-"));
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   buildProjections(store);
   const project = store.addProject("Synthetic Cedar", projectRoot);
   store.updateProject(project.id, { status: "tracked" });

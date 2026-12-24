@@ -210,6 +210,11 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_session_paths_narrow ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC)
       WHERE key_head = 1 AND role = 'changed' AND file_count <= 20`,
   },
+  idx_path_stats_rank: {
+    table: "path_stats",
+    sql: `CREATE INDEX idx_path_stats_rank
+        ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key)`,
+  },
   idx_sessions_completed: {
     table: "sessions",
     sql: "CREATE INDEX idx_sessions_completed ON sessions(completed_at DESC, walk_seq DESC)",
@@ -550,6 +555,7 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_session_links_2: { table: "session_links", origin: "u" },
   sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },
   sqlite_autoindex_sessions_1: { table: "sessions", origin: "pk" },
+  sqlite_autoindex_session_paths_1: { table: "session_paths", origin: "pk" },
   sqlite_autoindex_agent_review_requests_1: { table: "agent_review_requests", origin: "pk" },
   sqlite_autoindex_agent_review_request_items_2: { table: "agent_review_request_items", origin: "u" },
   // UNIQUE(request_id, position), the table's third constraint: a snapshot in position order.

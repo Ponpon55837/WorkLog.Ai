@@ -4654,7 +4654,16 @@ export interface Hotspot {
 }
 
 export type HotspotResult =
-  | { outcome: "hotspots"; groupBy: HotspotGroup; from?: string; to?: string; timeZone: string; items: Hotspot[] }
+  | {
+      outcome: "hotspots";
+      groupBy: HotspotGroup;
+      from?: string;
+      to?: string;
+      timeZone: string;
+      items: Hotspot[];
+      /** Pending while the path index is behind, being built, or has passed something over. */
+      completeness: Completeness;
+    }
   | SkippedContextResult
   | CalendarRangeIssue;
 

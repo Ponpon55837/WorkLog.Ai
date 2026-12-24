@@ -2748,7 +2748,9 @@ const MIGRATIONS: SchemaMigration[] = [
         not_run_count INTEGER NOT NULL,
         last_changed_at INTEGER NOT NULL,
         PRIMARY KEY (project_id, path_key)
-      ) WITHOUT ROWID;`,
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_path_stats_rank
+        ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);`,
   },
 ];
 

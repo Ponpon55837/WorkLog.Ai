@@ -365,7 +365,17 @@ describe("Sessions list query plans", () => {
         idx_knowledge_feedback_project_occurred_walk: (opened) =>
           opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_knowledge_project_superseding: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
-        idx_search_paths_doc: (opened) => opened.getHotspots({}),
+        // A keyword search first removes the paths of the documents a write marked, through this index.
+        idx_search_paths_doc: (opened) => {
+          opened.recordKnowledge({
+            projectRoot,
+            idempotencyKey: `named-indexes-paths-${Math.random()}`,
+            kind: "gotcha",
+            title: "Dirty path gotcha",
+            body: "A Knowledge item the search index has not read.",
+          });
+          return opened.recall({ q: "listed" });
+        },
         idx_search_paths_basename: (opened) => opened.getContext(projectRoot, { paths: ["src/a.ts"] }),
         // File history reads the path tables, by key or by spelling.
         idx_session_paths_key: (opened) => {
@@ -430,6 +440,10 @@ describe("Sessions list query plans", () => {
         idx_session_diagrams_session: (opened) => opened.getSessionDetail(cited),
         idx_session_verification_updates_session: (opened) => opened.getSessionDetail(cited),
         idx_void_audit_session: (opened) => opened.getSessionDetail(cited),
+        idx_path_stats_rank: (opened) => {
+          buildProjections(opened);
+          return opened.getHotspots({});
+        },
         // The path projection reads a key's newest time again when the Session that held it leaves.
         idx_session_paths_narrow: (opened) => {
           const path = `src/narrow-${Math.random()}.ts`;

@@ -148,7 +148,7 @@ describe("work_list_sessions and work_search_knowledge read by cursor only", () 
     const page = await read(client, operation, { projectRoot, page: 2 });
     expect(page.isError).toBe(true);
     expect(page.text).toContain(
-      "`page` is not a key here: use `cursor` (the previous page's `completeness.nextCursor`; read again until `completeness.state` is complete).",
+      "`page` is not a key here: use `cursor` (the previous page's `completeness.nextCursor`; read again until there is none).",
     );
     const pageSize = await read(client, operation, { projectRoot, pageSize: 5 });
     expect(pageSize.isError).toBe(true);

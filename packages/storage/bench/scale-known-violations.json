@@ -668,6 +668,14 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 44,
+              "vmSteps": 7850
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
           }
         ],
         "L": [
@@ -685,6 +693,46 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 74,
+              "vmSteps": 15650
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          }
+        ]
+      }
+    },
+    {
+      "gate": "rows",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "The first files of each project come from the rank index and each listed file adds a preview of its newest Sessions: rows follow the number of projects and the page, not the history. 403 rows at S, 614 at M, 1,249 at L, whose projects grow with the tier."
+        }
+      ],
+      "at": {
+        "M": [
+          {
+            "to": {
+              "rows": 614
+            },
+            "issue": "#659",
+            "reason": "First record of the ranked read"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 1249
+            },
+            "issue": "#659",
+            "reason": "First record of the ranked read"
           }
         ]
       }
@@ -718,6 +766,14 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 25,
+              "vmSteps": 486113
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
           }
         ],
         "L": [
@@ -735,6 +791,14 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 25,
+              "vmSteps": 2307646
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
           }
         ]
       }
@@ -758,6 +822,13 @@
             },
             "issue": "#659",
             "reason": "rows 118 -> 120 (1.017x) at M (without statistics). R2 (bc2d9c1c) measured the ceiling on other data: its wide Session drew every path from its own generator, so the shared generator stream, and every later Session, moved. R3 (19d691a9) restored round one's data (only the wide Session differs) and re-recorded the ceiling without a record; recorded in round 3, multiple and cause measured in round 4. A data change: no product code changed between R2 and R3."
+          },
+          {
+            "to": {
+              "rows": 7782
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
           }
         ],
         "L": [
@@ -767,6 +838,45 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 32902
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          }
+        ]
+      }
+    },
+    {
+      "gate": "aggregated",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "session_count of each listed file: COUNT(*) of its Sessions of the range, over its rows of the path tables. Grows with the Sessions of the range that touched the listed files. 57 rows at S, 174 at M, 895 at L. The base read counted the same Sessions in JS."
+        }
+      ],
+      "at": {
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 174
+            },
+            "issue": "#659",
+            "reason": "First record of the range read from the path tables"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 895
+            },
+            "issue": "#659",
+            "reason": "First record of the range read from the path tables"
           }
         ]
       }
@@ -1874,6 +1984,14 @@
             },
             "issue": "#659",
             "reason": "The rule for an edit after completion compares ISO text instead of two julianday() values: the same rows are read, with fewer VM steps for each. Measured with Scale S, M and L on Node 26.15.1."
+          },
+          {
+            "to": {
+              "executions": 25,
+              "vmSteps": 7944631
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
           }
         ],
         "L": [
@@ -1904,6 +2022,14 @@
             },
             "issue": "#659",
             "reason": "The rule for an edit after completion compares ISO text instead of two julianday() values: the same rows are read, with fewer VM steps for each. Measured with Scale S, M and L on Node 26.15.1."
+          },
+          {
+            "to": {
+              "executions": 25,
+              "vmSteps": 36439222
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
           }
         ]
       }
@@ -1927,6 +2053,13 @@
             },
             "issue": "#659",
             "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "rows": 67337
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
           }
         ],
         "L": [
@@ -1936,6 +2069,13 @@
             },
             "issue": "#659",
             "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "to": {
+              "rows": 196432
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
           }
         ]
       }
@@ -1959,6 +2099,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "aggregatedRows": 104512
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
           }
         ],
         "L": [
@@ -1968,6 +2115,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "aggregatedRows": 522399
+            },
+            "issue": "#659",
+            "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
           }
         ]
       }

@@ -309,7 +309,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(outstandingItems).toContain("This is read-only");
     expect(outstandingItems).toContain("projectRoot is policy-gated before reading");
     expect(outstandingItems).toContain(
-      "When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete",
+      "Pass completeness.nextCursor, in any state, as cursor and read again until there is none",
     );
     expect(outstandingItems).not.toContain("capped at 5");
     expect(contractSchema(outstandingItems).properties).toHaveProperty("projectRoot");

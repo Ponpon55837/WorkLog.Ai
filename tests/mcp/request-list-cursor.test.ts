@@ -182,7 +182,7 @@ describe("the request lists, the backfill preview and the backfill context read 
     const page = await call(client, operation, { ...base, page: 2 });
     expect(page.isError).toBe(true);
     expect(page.text).toContain(
-      "`page` is not a key here: use `cursor` (the previous page's `completeness.nextCursor`; read again until `completeness.state` is complete).",
+      "`page` is not a key here: use `cursor` (the previous page's `completeness.nextCursor`; read again until there is none).",
     );
     const pageSize = await call(client, operation, { ...base, pageSize: 5 });
     expect(pageSize.isError).toBe(true);

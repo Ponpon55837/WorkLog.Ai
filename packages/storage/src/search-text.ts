@@ -247,28 +247,6 @@ export function normalizePath(raw: string, projects: PathContext[] = []): string
   return trimTrailingSlashes(lower);
 }
 
-export function projectRelativePath(raw: string, projects: PathContext[] = []): string | undefined {
-  let value = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "");
-  value = trimTrailingSlashes(stripLineAnchor(value).replace(/:\d+(?::\d+)?$/, ""));
-  const lower = value.toLowerCase();
-  if (lower.length !== value.length) {
-    return undefined;
-  }
-  for (const project of projects) {
-    const root = trimTrailingSlashes(project.rootPath.replace(/\\/g, "/")).toLowerCase();
-    if (root && lower.startsWith(`${root}/`)) {
-      return value.slice(root.length + 1);
-    }
-  }
-  for (const project of projects) {
-    const name = project.name.toLowerCase();
-    if (name && lower.startsWith(`${name}/`)) {
-      return value.slice(name.length + 1);
-    }
-  }
-  return value;
-}
-
 export function normalizeReference(reference: string, projects: PathContext[] = []): NormalizedReference[] {
   const results: NormalizedReference[] = [];
   for (const part of reference.split(/\s+|[(),]|@(?=[0-9a-f]{7,40}\b)/i)) {
