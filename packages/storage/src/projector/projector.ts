@@ -429,6 +429,8 @@ export interface SliceOptions {
   /** Checked between revisions of a changes slice and between owners of a walk. */
   readonly budgetMs?: number;
   readonly now?: () => number;
+  /** False leaves a projection that is not readable as it is: its build is not begun and nothing is written. */
+  readonly mayBuild?: boolean;
 }
 
 export type SliceResult = { readonly busy: true } | { readonly busy: false; readonly units: number };
@@ -436,8 +438,8 @@ export type SliceResult = { readonly busy: true } | { readonly busy: false; read
 /**
  * One slice: one IMMEDIATE transaction, one projection, one kind of work, then one bounded reclaim (also when the
  * projection did not move or may not be written). It never waits for the write lock: another writer makes it `busy`.
- * A projection with no state row, or stored at a lower version, begins its build first; one stored at a higher version is
- * not written at all.
+ * A projection with no state row, or stored at a lower version, begins its build first (unless `mayBuild` is false); one
+ * stored at a higher version is not written at all.
  */
 export function runProjectionSlice(
   db: DatabaseSync,
@@ -446,6 +448,8 @@ export function runProjectionSlice(
   options: SliceOptions,
 ): SliceResult {
   return sliceTransaction(db, () => {
+    // Asked under the write lock: another process may have cleared the state since the caller looked.
+    if (options.mayBuild === false && unreadableReason(projectionStanding(db, projection), projection)) return 0;
     let state = stateOf(db, projection.name);
     if (!state || state.version < projection.version) state = begin(db, projection);
     let done = 0;
@@ -510,24 +514,83 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
   }
 }
 
+/** The condition on `record_changes` for the rows of a projection's types above a checkpoint, then one `?` per type. */
+export function queuedAbove(projection: ProjectionDefinition, checkpoint: string): string {
+  return `revision > ${checkpoint} AND +entity_type IN (${projection.entityTypes.map(() => "?").join(", ")})`;
+}
+
 /**
- * Whether the projection's rows are those of the facts, as far as the caller's snapshot shows: a state row at this
- * version, no unfinished walk, and no queue row of its types above its checkpoint. No state row or another version is
- * not current. One statement: O(log n + the queue rows above the checkpoint before the first of its types).
+ * What one snapshot holds about the stored copy of a projection.
  *
- * @internal test-only until a reader uses it.
+ * @internal test-only until a reader uses the read gate.
+ */
+export interface ProjectionStanding {
+  readonly version: number;
+  /** The walk over all owners stands: the rows are only partly there. */
+  readonly building: boolean;
+  /** A walk of an input group, or a queue row of its types above the checkpoint. */
+  readonly behind: boolean;
+  /** A skip of one of the projects asked about, or of no known project; false when none are asked about. */
+  readonly skipped: boolean;
+}
+
+/**
+ * Undefined with no state row. One statement: O(log n + the queue rows above the checkpoint before the first of its
+ * types), and with projects O(the projection's skips before the first of theirs).
+ *
+ * @internal test-only until a reader uses the read gate.
+ */
+export function projectionStanding(
+  db: DatabaseSync,
+  projection: ProjectionDefinition,
+  projectIds?: readonly string[],
+): ProjectionStanding | undefined {
+  const skipped = projectIds
+    ? `EXISTS (SELECT 1 FROM projection_skips AS k WHERE k.name = s.name
+         AND (k.project_id IS NULL OR k.project_id IN (SELECT value FROM json_each(?))))`
+    : "0";
+  const row = db
+    .prepare(
+      `SELECT s.version,
+         EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type = '') AS building,
+         EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type <> '')
+           OR EXISTS (SELECT 1 FROM record_changes WHERE ${queuedAbove(projection, "s.last_revision")}) AS behind,
+         ${skipped} AS skipped
+       FROM projection_state AS s WHERE s.name = ?`,
+    )
+    .get(...projection.entityTypes, ...(projectIds ? [JSON.stringify(projectIds)] : []), projection.name) as
+    { version: number; building: number; behind: number; skipped: number } | undefined;
+  return (
+    row && {
+      version: row.version,
+      building: row.building === 1,
+      behind: row.behind === 1,
+      skipped: row.skipped === 1,
+    }
+  );
+}
+
+/**
+ * Why this build may not answer from the stored rows at all, or undefined: it may from a state row at its version, past
+ * the first build.
+ *
+ * @internal test-only until a reader uses the read gate.
+ */
+export function unreadableReason(
+  standing: ProjectionStanding | undefined,
+  projection: ProjectionDefinition,
+): "newer_version" | "rebuilding" | undefined {
+  if (standing && standing.version > projection.version) return "newer_version";
+  return standing?.version === projection.version && !standing.building ? undefined : "rebuilding";
+}
+
+/**
+ * Whether the projection's rows are those of the facts, as far as the caller's snapshot shows: readable, no unfinished
+ * walk, and no queue row of its types above its checkpoint.
+ *
+ * @internal test-only: the product reads it through the rebuild and status commands.
  */
 export function isProjectionCurrent(db: DatabaseSync, projection: ProjectionDefinition): boolean {
-  return (
-    db
-      .prepare(
-        `SELECT 1 FROM projection_state AS s
-         WHERE s.name = ? AND s.version = ?
-           AND NOT EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name)
-           AND NOT EXISTS (
-             SELECT 1 FROM record_changes AS c
-             WHERE c.revision > s.last_revision AND +c.entity_type IN (${projection.entityTypes.map(() => "?").join(", ")}))`,
-      )
-      .get(projection.name, projection.version, ...projection.entityTypes) !== undefined
-  );
+  const standing = projectionStanding(db, projection);
+  return !unreadableReason(standing, projection) && standing?.behind === false;
 }

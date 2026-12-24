@@ -14,7 +14,13 @@ import {
   withoutBusyWait,
 } from "../sqlite-transaction.js";
 import { hasSqliteBusyCode } from "../sqlite-errors.js";
-import { isProjectionCurrent, resetProjection, runProjectionSlice, type ProjectionDefinition } from "./projector.js";
+import {
+  isProjectionCurrent,
+  queuedAbove,
+  resetProjection,
+  runProjectionSlice,
+  type ProjectionDefinition,
+} from "./projector.js";
 
 /** What the stored state of one projection proves. How long anything has waited is stored nowhere. */
 export interface ProjectionStatus {
@@ -71,7 +77,7 @@ export function readProjectionStatus(
         ? (db
             .prepare(
               `SELECT revision FROM record_changes
-               WHERE revision > ? AND +entity_type IN (${definition.entityTypes.map(() => "?").join(", ")})
+               WHERE ${queuedAbove(definition, "?")}
                ORDER BY revision LIMIT 1`,
             )
             .get(row.last_revision, ...definition.entityTypes) as { revision: number } | undefined)
