@@ -235,7 +235,7 @@ describe("#659 M-r2: one product process at a time changes a name (advice-p1x5 N
           source: a,
           databasePath,
           upgradeAllowedAt: databaseName(databasePath),
-          backupDirectory,
+          backup: { directory: backupDirectory },
           initializeStaging,
         }) as unknown as { projects: number; safetyBackup?: string; previousKeptAs?: string };
         return { projects, safetyBackup, previousKeptAs };

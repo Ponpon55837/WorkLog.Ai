@@ -110,7 +110,7 @@ describe.skipIf(process.platform === "win32")("the name a path through links sta
       source: backupHolding(root, "Restored"),
       databasePath: path,
       upgradeAllowedAt: databaseName(path),
-      backupDirectory: backups,
+      backup: { directory: backups },
       initializeStaging: () => undefined,
     });
     expect(projectsAt(path)).toEqual(["Restored"]);
@@ -136,7 +136,7 @@ describe.skipIf(process.platform === "win32")("the name a path through links sta
             source,
             databasePath: path,
             upgradeAllowedAt: databaseName(path),
-            backupDirectory: backups,
+            backup: { directory: backups },
             initializeStaging: () => undefined,
           });
         } catch (error) {

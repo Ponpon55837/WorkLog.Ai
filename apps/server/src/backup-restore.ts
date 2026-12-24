@@ -2,6 +2,7 @@ import { lstatSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { basename, join } from "node:path";
 import {
+  backupOptionsFromEnvironment,
   DatabaseInitializationError,
   defaultBackupDirectory,
   initializeWorkIntelligenceDatabase,
@@ -183,7 +184,10 @@ export function restoreFromBackup(request: {
       databasePath: request.databasePath,
       upgradeAllowedAt: request.upgradeAllowedAt,
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
-      ...(request.backupDirectory ? { backupDirectory: request.backupDirectory } : {}),
+      backup: {
+        ...backupOptionsFromEnvironment(request.databasePath),
+        ...(request.backupDirectory ? { directory: request.backupDirectory } : {}),
+      },
       ...(request.remap && request.remap.length > 0 ? { remap: request.remap } : {}),
       ...(request.targetMustBeNew
         ? {

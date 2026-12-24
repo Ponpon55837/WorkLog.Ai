@@ -353,7 +353,7 @@ describe("restoring the pre-migration backup after an upgrade", () => {
       source: location.backupPath,
       databasePath: location.databasePath,
       upgradeAllowedAt: databaseName(location.databasePath),
-      backupDirectory: location.backupDirectory,
+      backup: { directory: location.backupDirectory },
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
     });
 
@@ -399,7 +399,7 @@ describe("restoring the pre-migration backup after an upgrade", () => {
       source: location.backupPath,
       databasePath: location.databasePath,
       upgradeAllowedAt: databaseName(location.databasePath),
-      backupDirectory: location.backupDirectory,
+      backup: { directory: location.backupDirectory },
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
     });
 
