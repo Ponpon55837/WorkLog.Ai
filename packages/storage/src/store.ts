@@ -13,6 +13,7 @@ import {
   type CalendarRangeIssue,
 } from "@work-intelligence/core";
 import type {
+  AdjacentSessionsResult,
   CompactKnowledgeItem,
   MatchingProject,
   ReportPresentation,
@@ -1801,6 +1802,17 @@ export class WorkIntelligenceStore {
     return isCalendarRangeIssue(options)
       ? options
       : runReadTransaction(this.db, () => this.sessions.listByCursor(options, request));
+  }
+
+  /** The previous and next Session of one in the filtered list, and its place there, from one snapshot. */
+  public getAdjacentSessions(
+    query: Omit<SessionListQuery, "page" | "pageSize" | "limit" | "commitSha"> & { sessionId: string },
+  ): AdjacentSessionsResult | CalendarRangeIssue {
+    const { sessionId, ...filter } = query;
+    const options = sessionListOptions(filter);
+    return isCalendarRangeIssue(options)
+      ? options
+      : runReadTransaction(this.db, () => this.sessions.adjacent(sessionId, options));
   }
 
   /** Session IDs for an exhaustive walk (creation order, which no write changes); `completeness.nextCursor` continues it. */

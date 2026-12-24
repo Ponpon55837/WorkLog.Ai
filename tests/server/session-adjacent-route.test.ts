@@ -1,0 +1,71 @@
+// #632: GET /api/sessions/:sessionId/adjacent takes the Sessions list's filters.
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { createApiHandler } from "../../apps/server/src/server.js";
+
+const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
+
+afterEach(async () => {
+  for (const { server, store, root } of resources.splice(0)) {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+async function startApi() {
+  const root = mkdtempSync(join(tmpdir(), "adjacent-fictional-"));
+  const store = new WorkIntelligenceStore(":memory:");
+  const project = store.addProject("Fictional", root);
+  store.updateProject(project.id, { status: "tracked" });
+  const ids = [1, 2, 3].map((day) => {
+    const saved = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: `adjacent-${day}`,
+      title: `Review ${day}`,
+      summary: "Fictional session.",
+      completedAt: `2026-01-0${day}T00:00:00.000Z`,
+      changedFiles: [],
+      verification: { status: "passed" },
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+    });
+    if (saved.outcome !== "finalized") throw new Error("Could not finalize.");
+    return saved.session.id;
+  });
+  const server = createServer(createApiHandler(store));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  resources.push({ server, store, root });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("The test API did not expose a TCP address.");
+  const get = async (path: string) => {
+    const response = await fetch(`http://127.0.0.1:${address.port}${path}`);
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  };
+  return { get, ids, projectId: project.id };
+}
+
+describe("REST adjacent Sessions", () => {
+  it("answers neighbors and position under the list's filters", async () => {
+    const { get, ids, projectId } = await startApi();
+    const [oldest, middle, newest] = ids;
+    expect(await get(`/api/sessions/${middle}/adjacent?projectId=${projectId}&page=9`)).toEqual({
+      status: 200,
+      body: { outcome: "adjacent", previousId: newest, nextId: oldest, position: 2, total: 3 },
+    });
+    const dated = await get(`/api/sessions/${middle}/adjacent?from=2026-01-02&to=2026-01-03&timeZone=UTC&q=review`);
+    expect(dated.body).toMatchObject({ previousId: newest, nextId: null, position: 2, total: 2 });
+    expect((await get(`/api/sessions/${oldest}/adjacent?from=2026-01-02&timeZone=UTC`)).body).toEqual({
+      outcome: "not_found",
+    });
+  });
+
+  it("refuses the filters the list refuses", async () => {
+    const { get, ids } = await startApi();
+    expect((await get(`/api/sessions/${ids[0]}/adjacent?voided=maybe`)).status).toBe(400);
+    expect((await get(`/api/sessions/${ids[0]}/adjacent?from=2026-01-03&to=2026-01-02`)).status).toBe(400);
+  });
+});
