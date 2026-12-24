@@ -1,0 +1,12 @@
+$ node run-equivalence.mjs --tier=M --count=2000 --shard=2/3
+M: 414235 rows, 34523 paths; {"queries":666,"identical":515,"tiesOnly":51,"oldIncomplete":203,"newIncomplete":210,"checkedByTruth":456,"checkedWithoutLeftOut":193,"truncated":17,"matches":477616}
+  same ranking and hits, completeness true -> true (is incomplete): 67 [2, 107, 110, 116, 125, 131, 179, 191, 269, 326, 362, 365, 383, 410, 434, 437, 512, 518, 524, 545, 557, 656, 728, 803, 809, 824, 827, 830, 854, 863, 902, 908, 914, 992, 995, 1019, 1022, 1034, 1064, 1112, 1130, 1163, 1178, 1217, 1343, 1367, 1373, 1400, 1439, 1505, 1553, 1571, 1601, 1604, 1625, 1658, 1703, 1712, 1790, 1802, 1808, 1835, 1850, 1880, 1907, 1970, 1997]
+  only the order of equal scores and dates: 51 [29, 128, 149, 194, 215, 221, 230, 233, 266, 314, 329, 338, 440, 506, 515, 533, 617, 653, 671, 752, 773, 776, 845, 848, 881, 971, 1076, 1127, 1169, 1172, 1202, 1205, 1262, 1274, 1280, 1286, 1331, 1376, 1394, 1433, 1436, 1442, 1502, 1526, 1550, 1568, 1748, 1874, 1940, 1958, 1964]
+  new is cut at the limit and says so: 17 [89, 146, 359, 425, 458, 461, 1079, 1154, 1379, 1397, 1451, 1481, 1487, 1595, 1709, 1727, 1736]
+  same ranking and hits, completeness false -> true (is incomplete): 4 [95, 284, 497, 1460]
+  old complete, new incomplete: 10 [95, 284, 359, 497, 1079, 1397, 1460, 1487, 1736, 1883]
+  new leaves out a path past the limits and says so: 9 [212, 593, 1301, 1340, 1430, 1532, 1706, 1856, 1883]
+  same ranking and hits, completeness true -> false (is incomplete): 3 [1124, 1490, 1496]
+  old incomplete, new complete and equal to the full scan: 3 [1124, 1490, 1496]
+  wrong: 0; time 178.4 s
+exit 0

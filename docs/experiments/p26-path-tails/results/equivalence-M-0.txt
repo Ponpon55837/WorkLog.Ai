@@ -1,0 +1,12 @@
+$ node run-equivalence.mjs --tier=M --count=2000 --shard=0/3
+M: 414235 rows, 34523 paths; {"queries":667,"identical":529,"tiesOnly":59,"oldIncomplete":199,"newIncomplete":201,"checkedByTruth":466,"checkedWithoutLeftOut":190,"truncated":11,"matches":366019}
+  new leaves out a path past the limits and says so: 15 [39, 273, 300, 666, 672, 732, 828, 843, 1236, 1383, 1512, 1569, 1662, 1878, 1926]
+  same ranking and hits, completeness true -> true (is incomplete): 43 [45, 57, 93, 156, 162, 186, 231, 291, 297, 372, 426, 525, 792, 837, 840, 867, 909, 966, 1014, 1041, 1056, 1059, 1062, 1128, 1146, 1176, 1179, 1182, 1212, 1353, 1368, 1392, 1428, 1494, 1638, 1644, 1701, 1713, 1794, 1821, 1854, 1908, 1935]
+  only the order of equal scores and dates: 59 [66, 135, 147, 168, 222, 270, 276, 327, 342, 441, 450, 495, 504, 543, 573, 612, 627, 633, 651, 684, 708, 714, 744, 747, 750, 834, 870, 951, 990, 1035, 1050, 1053, 1068, 1116, 1194, 1221, 1233, 1287, 1308, 1320, 1404, 1464, 1482, 1506, 1533, 1641, 1677, 1689, 1695, 1737, 1743, 1761, 1806, 1839, 1842, 1884, 1896, 1920, 1974]
+  same ranking and hits, completeness true -> false (is incomplete): 7 [216, 345, 366, 888, 1032, 1065, 1269]
+  old incomplete, new complete and equal to the full scan: 7 [216, 345, 366, 888, 1032, 1065, 1269]
+  same ranking and hits, completeness false -> true (is incomplete): 4 [237, 318, 663, 999]
+  old complete, new incomplete: 9 [237, 300, 318, 663, 822, 999, 1770, 1860, 1872]
+  new is cut at the limit and says so: 10 [357, 369, 723, 822, 927, 1083, 1416, 1770, 1860, 1872]
+  wrong: 0; time 164.5 s
+exit 0
