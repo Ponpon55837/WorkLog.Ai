@@ -43,6 +43,7 @@ import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
 import { remapPathPrefix } from "./project-path-remap.js";
+import { clearDerived } from "./projector/derived-tables.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
@@ -1440,6 +1441,8 @@ function buildCopy(
       remapped.projects += move("projects", "root_path");
       remapped.handoffSnapshots += move("raw_snapshots", "source_path");
     }
+    // What the copy carries was derived from the database it came from: projections build again from these facts.
+    clearDerived(db);
     db.exec("COMMIT");
     assertRestoredCopyHealthy(db);
   } finally {

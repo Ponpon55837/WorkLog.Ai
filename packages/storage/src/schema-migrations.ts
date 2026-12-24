@@ -28,6 +28,7 @@ import {
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { SearchRepository } from "./search-repository.js";
+import { clearDerived } from "./projector/derived-tables.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
 export interface SchemaMigrationContext {
@@ -2805,7 +2806,8 @@ export function restoreStoredTimeTriggers(db: DatabaseSync, context: SchemaMigra
   if (!getAppliedSchemaVersions(db).includes(STORED_TIMES_MIGRATION_VERSION) || !storedTimesPending(db)) return;
   beforeStoredTimes(db, context);
   db.exec(instantTriggersSql(db));
-  afterStoredTimes(db);
+  // The values were respelled with the change triggers off, so nothing queued them.
+  if (Object.keys(afterStoredTimes(db).rewritten as object).length > 0) clearDerived(db);
 }
 
 /**
