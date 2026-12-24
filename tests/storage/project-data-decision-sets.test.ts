@@ -96,6 +96,23 @@ function layout(
   );
 }
 
+function retiredIds(store: WorkIntelligenceStore, sessionId: string): string[] {
+  return read<{ id: string }>(
+    store,
+    "SELECT id FROM session_decisions WHERE session_id = ? AND retired_at IS NOT NULL ORDER BY id",
+    sessionId,
+  ).map((decision) => decision.id);
+}
+
+/** Imports `from` into the other machine: both must then hold the same list and the same rows off it. */
+function expectConverged(machines: Machines, from: "a" | "b", strategy: ProjectDataImportStrategy = "merge"): void {
+  const into = from === "a" ? "b" : "a";
+  const result = machines[into].importProjectData(fileOf(machines, from, strategy));
+  expect(total(result.conflicts)).toBe(0);
+  expect(layout(machines.a, machines.sessionId)).toEqual(layout(machines.b, machines.sessionId));
+  expect(retiredIds(machines.a, machines.sessionId)).toEqual(retiredIds(machines.b, machines.sessionId));
+}
+
 function createMachines(): Machines {
   const root = mkdtempSync(join(tmpdir(), "wi-decision-sets-"));
   tempDirs.push(root);
@@ -250,14 +267,16 @@ describe("decision sets on import", () => {
 
     const preview = machines.b.previewProjectDataImport(input);
     expect(total(preview.conflicts)).toBe(0);
-    expect(preview.keptLocal.session_decisions).toBe(2);
+    expect(preview.additions.session_decisions).toBe(2);
     expect(preview.skipped.session_decisions).toBe(2);
     expect(preview.replacedLocal).toEqual({});
 
     const result = machines.b.importProjectData(input);
-    expect(result.changed).toBe(false);
-    expect(result.backupFileName).toBeUndefined();
+    expect(result.changed).toBe(true);
     expect(layout(machines.b, machines.sessionId)).toEqual(before);
+    expect(retiredIds(machines.b, machines.sessionId)).toEqual(["w0", "w1"]);
+    expect(machines.b.importProjectData(input).changed).toBe(false);
+    expectConverged(machines, "b");
   });
 
   it("takes a newer review of a shared decision from a stale file", () => {
@@ -274,7 +293,7 @@ describe("decision sets on import", () => {
 
     const preview = machines.b.previewProjectDataImport(input);
     expect(total(preview.conflicts)).toBe(0);
-    expect(preview.keptLocal.session_decisions).toBe(2);
+    expect(preview.additions.session_decisions).toBe(2);
     expect(preview.updates.session_decisions).toBe(2);
 
     machines.b.importProjectData(input);
@@ -285,6 +304,8 @@ describe("decision sets on import", () => {
         "SELECT review_status FROM session_decisions WHERE id IN ('x2', 'x3')",
       ).map((decision) => decision.review_status),
     ).toEqual(["confirmed", "confirmed"]);
+    expect(retiredIds(machines.b, machines.sessionId)).toEqual(["w0", "w1"]);
+    expectConverged(machines, "b", "newer-wins");
   });
 
   it("replaces under newer-wins when the Session row is updated, and leaves the decisions alone under merge", () => {
@@ -352,17 +373,19 @@ describe("decision sets on import", () => {
     ]);
   });
 
-  it("keeps the local rows for the same texts under other ids", () => {
+  it("takes the same row for the same words on both machines, whichever imports first", () => {
     const machines = createMachines();
     setDecisions(machines.a, machines, [d("l0", "Q", "pending")], ["Q"], OLD);
     setDecisions(machines.b, machines, [d("i0", "Q", "pending")], ["Q"], OLD);
     const input = fileOf(machines, "b", "merge");
 
     const preview = machines.a.previewProjectDataImport(input);
-    expect(preview.keptLocal.session_decisions).toBe(1);
-    expect(total(preview.conflicts) + total(preview.replacedLocal)).toBe(0);
-    expect(machines.a.importProjectData(input).changed).toBe(false);
-    expect(layout(machines.a, machines.sessionId).map((decision) => decision.id)).toEqual(["l0"]);
+    expect(total(preview.conflicts)).toBe(0);
+    expect(preview.replacedLocal).toEqual({ session_decisions: 1 });
+    expect(preview.additions.session_decisions).toBe(1);
+    expect(machines.a.importProjectData(input).changed).toBe(true);
+    expect(layout(machines.a, machines.sessionId).map((decision) => decision.id)).toEqual(["i0"]);
+    expectConverged(machines, "a");
   });
 
   it("takes the reviewed copy over a pending one and re-points its attention preference", () => {
@@ -386,15 +409,17 @@ describe("decision sets on import", () => {
     const input = fileOf(machines, "b", "merge");
 
     const preview = machines.a.previewProjectDataImport(input);
-    expect(preview.replacedLocal).toEqual({ session_decisions: 1 });
-    expect(preview.additions.session_decisions).toBe(1);
-    expect(preview.keptLocal.session_decisions).toBe(1);
+    expect(preview.replacedLocal).toEqual({ session_decisions: 2 });
+    expect(preview.additions.session_decisions).toBe(2);
     machines.a.importProjectData(input);
 
-    expect(layout(machines.a, machines.sessionId).map((decision) => decision.id)).toEqual(["i0", "l1"]);
+    expect(layout(machines.a, machines.sessionId).map((decision) => decision.id)).toEqual(["i0", "i1"]);
     expect(read(machines.a, "SELECT id, source_id, state FROM attention_preferences")).toEqual([
       { id: "preference-l0", source_id: "i0", state: "hidden" },
     ]);
+    // The hand-made preference is not one a file may carry, so it stays out of the way back.
+    run(machines.a, "DELETE FROM attention_preferences");
+    expectConverged(machines, "a");
   });
 
   it("keeps the Knowledge item and the review request a replaced decision cites", () => {
@@ -510,15 +535,19 @@ describe("decision sets on import", () => {
     expect(layout(empty.a, empty.sessionId)).toHaveLength(4);
   });
 
-  it("does not replace when the imported text is redacted and the local one is not", () => {
+  it("takes a redacted imported text as the list and retires the reviewed row it replaces", () => {
     const machines = newerMachines([d("w0", "W0")], [d("m0", "Use gh" + "p_abcdefghijklmnopqrstuvwxyz0123456789")]);
     const input = fileOf(machines, "b", "newer-wins");
 
     const preview = machines.a.previewProjectDataImport(input);
-    expect(preview.replacedLocal).toEqual({});
+    expect(total(preview.conflicts)).toBe(0);
+    expect(preview.replacedLocal).toEqual({ session_decisions: 1 });
     machines.a.importProjectData(input);
     expect(input.bundle.tables.session_decisions[0]?.text).toContain("[REDACTED:");
-    expect(texts(layout(machines.a, machines.sessionId))).toEqual(["W0"]);
+    const after = layout(machines.a, machines.sessionId);
+    expect(after.map((decision) => decision.id)).toEqual(["m0"]);
+    expect(after[0]?.text).toContain("[REDACTED:");
+    expect(retiredIds(machines.a, machines.sessionId)).toEqual(["w0"]);
   });
 
   it("keeps a stale file's rows, shared ids included, when the sets differ in length", () => {
@@ -534,13 +563,15 @@ describe("decision sets on import", () => {
       expect(total(preview.conflicts)).toBe(0);
     }
     const intoB = machines.b.importProjectData(fileOf(machines, "a", "merge"));
-    expect(intoB.changed).toBe(false);
+    expect(intoB.changed).toBe(true);
     const intoA = machines.a.importProjectData(fileOf(machines, "b", "merge"));
     expect(intoA.replacedLocal).toEqual({ session_decisions: 2 });
     expect(layout(machines.a, machines.sessionId)).toEqual(layout(machines.b, machines.sessionId));
+    expect(retiredIds(machines.a, machines.sessionId)).toEqual(retiredIds(machines.b, machines.sessionId));
+    expectConverged(machines, "a");
   });
 
-  it("does not swap a pending row across a position gap", () => {
+  it("takes the reviewed rows over pending ones across a position gap", () => {
     const machines = createMachines();
     setDecisions(machines.a, machines, [d("la", "A", "pending"), d("lq", "Q", "pending")], ["A", "Q"], OLD);
     run(machines.a, "UPDATE session_decisions SET position = 2 WHERE id = 'lq'");
@@ -548,11 +579,12 @@ describe("decision sets on import", () => {
 
     const result = machines.a.importProjectData(fileOf(machines, "b", "merge"));
 
-    expect(result.replacedLocal).toEqual({ session_decisions: 1 });
+    expect(result.replacedLocal).toEqual({ session_decisions: 2 });
     expect(layout(machines.a, machines.sessionId)).toEqual([
       { id: "ia", text: "A", position: 0 },
-      { id: "lq", text: "Q", position: 2 },
+      { id: "iq", text: "Q", position: 1 },
     ]);
+    expectConverged(machines, "a");
   });
 
   it("leaves the local rows alone when an imported id belongs to another Session", () => {

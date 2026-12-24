@@ -1,0 +1,235 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ProjectDataImportInput } from "../../packages/core/src/index.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+
+// Two machines, each write a real one. Fictional data only.
+interface Machine {
+  store: WorkIntelligenceStore;
+  root: string;
+}
+
+interface World {
+  a: Machine;
+  b: Machine;
+  projectId: string;
+  sessionId: string;
+}
+
+interface Row {
+  id: string;
+  text: string;
+  position: number;
+  retired_at: string | null;
+  review_status: string;
+}
+
+const stores: WorkIntelligenceStore[] = [];
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  vi.useRealTimers();
+  for (const store of stores.splice(0)) store.close();
+  for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+/** Each write happens a minute after the last, so which one is newer never depends on how fast the test ran. */
+let minutes = 0;
+function later(): void {
+  minutes += 1;
+  vi.setSystemTime(new Date(Date.UTC(2026, 9, 1, 0, minutes)));
+}
+
+const summary = (decisions: string[]) => ({
+  outcomes: ["o"],
+  scope: ["s"],
+  decisions: decisions.map((text) => ({ text, origin: "agent_autonomous" as const })),
+  verification: ["v"],
+  nextSteps: [] as string[],
+});
+
+function world(decisions: string[]): World {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  minutes = 0;
+  later();
+  const parent = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-decision-merge-")));
+  tempDirs.push(parent);
+  const machine = (name: string): Machine => {
+    const root = join(parent, name);
+    mkdirSync(root);
+    const store = new WorkIntelligenceStore(join(parent, `${name}.sqlite`));
+    stores.push(store);
+    return { store, root };
+  };
+  const a = machine("a");
+  const b = machine("b");
+  const project = a.store.addProject("Decision merge", a.root);
+  a.store.updateProject(project.id, { status: "tracked" });
+  const finalized = a.store.finalizeSession({
+    projectRoot: a.root,
+    idempotencyKey: "decision-merge",
+    title: "Decision merge",
+    summary: "Synthetic.",
+    completedAt: "2026-10-01T00:00:00.000Z",
+    workSummary: summary(decisions),
+  });
+  if (finalized.outcome !== "finalized") throw new Error("The Session must be accepted.");
+  const made = { a, b, projectId: project.id, sessionId: finalized.session.id };
+  sync(made, "a", "b");
+  b.store.updateProject(project.id, { status: "tracked" });
+  return made;
+}
+
+function fileOf(w: World, from: "a" | "b", to: "a" | "b"): ProjectDataImportInput {
+  return {
+    bundle: w[from].store.exportProjectData({ type: "project", projectId: w.projectId }),
+    strategy: "newer-wins",
+    ...(from === to
+      ? {}
+      : { remap: [{ from: canonicalizeProjectRoot(w[from].root), to: canonicalizeProjectRoot(w[to].root) }] }),
+  };
+}
+
+/** Imports, holding the preview to the result, and fails on any conflict. */
+function sync(w: World, from: "a" | "b", to: "a" | "b"): boolean {
+  later();
+  const input = fileOf(w, from, to);
+  const preview = w[to].store.previewProjectDataImport(input);
+  const result = w[to].store.importProjectData(input);
+  expect(Object.values(result.conflicts).filter(Boolean)).toEqual([]);
+  expect(result.changed).toBe(preview.writesData);
+  return result.changed;
+}
+
+function query<T>(w: World, on: "a" | "b", sql: string): T[] {
+  const db = new DatabaseSync(w[on].store.databasePath, { readOnly: true });
+  try {
+    return db.prepare(sql).all() as T[];
+  } finally {
+    db.close();
+  }
+}
+
+const rows = (w: World, on: "a" | "b"): Row[] =>
+  query(w, on, "SELECT id, text, position, retired_at, review_status FROM session_decisions ORDER BY position, id");
+const listed = (w: World, on: "a" | "b") =>
+  rows(w, on)
+    .filter((row) => row.retired_at === null)
+    .map((row) => [row.text, row.position, row.review_status]);
+
+function review(w: World, on: "a" | "b", text: string): void {
+  later();
+  const id = rows(w, on).find((row) => row.text === text)!.id;
+  const result = w[on].store.reviewSessionDecision({
+    projectRoot: w[on].root,
+    decisionId: id,
+    reviewStatus: "confirmed",
+  });
+  expect(result.outcome).toBe("session_decision_reviewed");
+}
+
+function rewrite(w: World, on: "a" | "b", decisions: string[]): void {
+  later();
+  const result = w[on].store.updateSessionWorkSummary({
+    sessionId: w.sessionId,
+    idempotencyKey: `rewrite-${minutes}`,
+    workSummary: summary(decisions),
+  });
+  expect(result.outcome).toBe("work_summary_updated");
+}
+
+function retitle(w: World, on: "a" | "b"): void {
+  later();
+  expect(w[on].store.updateSessionTitle({ sessionId: w.sessionId, title: `Retitled ${minutes}` }).outcome).toBe(
+    "title_updated",
+  );
+}
+
+describe("decisions after imports between two machines", () => {
+  it("takes a rewrite that dropped a decision the other machine reviewed, without failing the import", () => {
+    const w = world(["D1", "D2"]);
+    review(w, "a", "D1");
+    rewrite(w, "a", ["D2"]);
+    sync(w, "a", "b");
+    expect(rows(w, "b")).toEqual(rows(w, "a"));
+    expect(sync(w, "a", "b")).toBe(false);
+  });
+
+  it("settles on the same rows when the machine that rewrote the list lost the Session", () => {
+    const w = world(["D1", "D2"]);
+    review(w, "b", "D1");
+    rewrite(w, "b", ["D2"]);
+    retitle(w, "a");
+    for (let round = 0; round < 2; round += 1) {
+      sync(w, "b", "a");
+      sync(w, "a", "b");
+    }
+    expect(rows(w, "a")).toEqual(rows(w, "b"));
+    expect(listed(w, "a")).toEqual([
+      ["D1", 0, "confirmed"],
+      ["D2", 1, "pending"],
+    ]);
+  });
+
+  it("carries a review to the machine whose newer Session still lists the decision", () => {
+    const w = world(["D1", "D2"]);
+    review(w, "b", "D1");
+    rewrite(w, "b", ["D3"]);
+    retitle(w, "a");
+    sync(w, "b", "a");
+    expect(listed(w, "a")).toEqual([
+      ["D1", 0, "confirmed"],
+      ["D2", 1, "pending"],
+    ]);
+  });
+
+  it("writes nothing for its own file or for the same file again, after rows moved", () => {
+    const w = world(["X", "Y"]);
+    expect(sync(w, "a", "a")).toBe(false);
+    rewrite(w, "a", ["Y", "X"]);
+    expect(sync(w, "a", "b")).toBe(true);
+    expect(sync(w, "a", "b")).toBe(false);
+    expect(sync(w, "b", "b")).toBe(false);
+  });
+
+  it("retires, not deletes, a row in an open review request that finds no place", () => {
+    const w = world(["Q"]);
+    later();
+    expect(w.a.store.requestAgentReview({ projectRoot: w.a.root, idempotencyKey: "open-review" }).outcome).toBe(
+      "agent_review_request",
+    );
+    // The other machine holds the same words under a later ID, reviewed, so the copy takes the place.
+    const theirs = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+    const db = new DatabaseSync(w.b.store.databasePath);
+    db.prepare(
+      "UPDATE session_decisions SET id = ?, review_status = 'confirmed', reviewed_at = ?, reviewed_by = 'user'",
+    ).run(theirs, "2026-10-02T00:00:00.000Z");
+    db.close();
+    const held = rows(w, "a")[0]!.id;
+    // Both are reviewed or held, both listed: the earlier ID keeps the place.
+    expect(held < theirs).toBe(true);
+    sync(w, "b", "a");
+    expect(rows(w, "a").map((row) => [row.id, row.retired_at !== null])).toEqual([
+      [held, false],
+      [theirs, true],
+    ]);
+  });
+
+  it("records the same time on both machines when each takes a row off its list itself", () => {
+    const w = world(["D1", "D2"]);
+    review(w, "a", "D1");
+    rewrite(w, "b", ["D2"]);
+    later();
+    const files = [fileOf(w, "b", "a"), fileOf(w, "a", "b")] as const;
+    later();
+    w.a.store.importProjectData(files[0]);
+    later();
+    w.b.store.importProjectData(files[1]);
+    expect(rows(w, "a")).toEqual(rows(w, "b"));
+    expect(rows(w, "a").filter((row) => row.retired_at !== null)).toHaveLength(1);
+  });
+});

@@ -99,7 +99,6 @@ const LEDGER: Record<string, Classification[]> = {
     advances("resolve"),
   ],
   "project-data-decision-sets.ts attention_preferences source_id": [IMPORT],
-  "project-data-decision-sets.ts session_decisions position": times(2, IMPORT),
   "project-data-transfer.ts knowledge_pages version": [IMPORT],
   "project-data-transfer.ts ${table} $": [IMPORT],
   "request-merge.ts ${table} status": [IMPORT],
