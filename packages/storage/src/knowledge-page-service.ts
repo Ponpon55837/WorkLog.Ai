@@ -61,6 +61,7 @@ import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./sessio
 import { parseQueryWords, tokenize } from "./search-text.js";
 import {
   arrivalFilter,
+  CHANGED_REVISION_SQL,
   basisDigest,
   mayReturn,
   knownRevision,
@@ -316,7 +317,7 @@ type CitedSessionRow = SessionFileColumns & {
   title: string;
   content_updated_at: string;
   voided_at: string | null;
-  receipt_revision: number;
+  changed_revision: number;
 };
 
 type CitedSessionVoidEventRow = {
@@ -1829,7 +1830,8 @@ export class KnowledgePageService {
       for (const source of this.db
         .prepare(
           `SELECT s.id, s.project_id, s.title, COALESCE(s.content_updated_at, s.updated_at) AS content_updated_at,
-                  s.voided_at, s.changed_files_json, s.changed_files_confirmed, s.receipt_revision
+                  s.voided_at, s.changed_files_json, s.changed_files_confirmed,
+                  ${CHANGED_REVISION_SQL("s")} AS changed_revision
            FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
         )
         .all(citedKeys) as unknown as CitedSessionRow[]) {
@@ -1899,7 +1901,7 @@ export class KnowledgePageService {
               reasons.add("source_state_unknown");
             } else if (
               source.content_updated_at >= baseline ||
-              (known !== undefined && source.receipt_revision > known)
+              (known !== undefined && source.changed_revision > known)
             ) {
               reasons.add("source_updated_after_save");
             }

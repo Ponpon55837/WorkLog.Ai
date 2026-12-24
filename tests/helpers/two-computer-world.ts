@@ -11,6 +11,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 /** T of every story: the minute a report starts to be read. */
 const START = Date.UTC(2026, 8, 16, 12);
+const PAGE = "architecture";
 const OLD_SECRET = ["ghp", "Ab1".repeat(12)].join("_");
 
 /** `[computer, true minute, operation, ...arguments]`. */
@@ -80,7 +81,7 @@ interface Computer {
   store: WorkIntelligenceStore;
 }
 
-/** Two computers, two database files, each with its own clock; only the product's export and import pass between them. */
+/** Computers A, B and C, a database file each, each with its own clock; only the product's export and import pass between them. */
 export class World {
   readonly history = new History();
   private readonly directory = mkdtempSync(join(tmpdir(), "wi-two-computers-"));
@@ -101,7 +102,7 @@ export class World {
     mkdirSync(this.root);
     const template = join(this.directory, "template.db");
     new WorkIntelligenceStore(template).close();
-    for (const name of ["A", "B"]) {
+    for (const name of ["A", "B", "C"]) {
       const file = join(this.directory, `${name}.db`);
       copyFileSync(template, file);
       const backups = join(this.directory, `${name}-backups`);
@@ -159,6 +160,22 @@ export class World {
     return Object.fromEntries(sources.map(({ sessionId, reason }) => [names.get(sessionId)!, reason]));
   }
 
+  /** The sources a read of the page now says changed since it was saved, by name. */
+  changedOnPage(name: string): string[] {
+    const { store } = this.computer(name);
+    const names = new Map([...this.ids].map(([source, id]) => [id, source]));
+    const read = expectOutcome(
+      store.getKnowledgePageContext({ projectRoot: this.root, slug: PAGE }),
+      "knowledge_page_context",
+    );
+    const sections = "reviewSections" in read.page ? (read.page.reviewSections ?? []) : [];
+    const sources = sections.flatMap((section) => section.sources);
+    return sources
+      .filter((source) => source.reasons.includes("source_updated_after_save"))
+      .map((source) => names.get(source.sourceSessionId)!)
+      .sort();
+  }
+
   private observe({ name, store }: Computer): void {
     for (const [source, id] of this.ids) {
       const row = store.getSessionById(id);
@@ -186,7 +203,7 @@ export class World {
     const [first, second, third] = rest as [string, never, never];
     switch (operation) {
       case "create":
-        return this.create(computer, first);
+        return this.create(computer, first, rest[1] as string[] | undefined);
       case "edit":
         return this.edit(computer, first, second, third);
       case "link": {
@@ -255,6 +272,8 @@ export class World {
         });
         computer.store = new WorkIntelligenceStore(computer.file, { backup: { directory: computer.backups } });
         return;
+      case "writePage":
+        return this.writePage(computer, rest[0] as string[]);
       case "start":
         return this.start(computer, first, (second as number | undefined) ?? 100);
       case "ask":
@@ -282,14 +301,14 @@ export class World {
     }
   }
 
-  private create({ store }: Computer, source: string): void {
+  private create({ store }: Computer, source: string, files = [`src/${source}.ts`]): void {
     const result = store.finalizeSession({
       projectRoot: this.root,
       idempotencyKey: this.key(),
       title: `Work ${source}`,
       summary: `Summary ${source}.`,
       workSummary: { outcomes: [`Outcome ${source}.`], scope: [], decisions: [], verification: [], nextSteps: [] },
-      changedFiles: [`src/${source}.ts`],
+      changedFiles: files,
       verification: { status: "passed" },
     });
     this.ids.set(source, expectOutcome(result, "finalized").session.id);
@@ -318,6 +337,22 @@ export class World {
         "updated",
       );
     else throw new Error(`No field ${field}`);
+  }
+
+  /** An Agent reads the page and saves it citing these sources. */
+  private writePage({ store }: Computer, sources: string[]): void {
+    const target = { projectRoot: this.root, slug: PAGE };
+    store.requestKnowledgePageUpdate(target);
+    vi.advanceTimersByTime(1);
+    const { reviewToken } = expectOutcome(store.getKnowledgePageContext(target), "knowledge_page_context");
+    vi.advanceTimersByTime(1);
+    const saved = store.saveKnowledgePage({
+      ...target,
+      idempotencyKey: this.key(),
+      reviewToken,
+      sections: [{ heading: "Hive", content: "Fictional rule.", sourceSessionIds: sources.map((s) => this.id(s)) }],
+    });
+    expectOutcome(saved, "knowledge_page_saved");
   }
 
   private start(computer: Computer, report: string, limit: number): void {
