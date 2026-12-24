@@ -25,7 +25,7 @@ import {
 } from "../../packages/desktop-core/dist/index.js";
 import { LATEST_SCHEMA_VERSION, repairStoredTimes, WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { inspectBackups, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
-import { copyDatabaseConsistently, removeMadeDatabase } from "../../apps/server/src/database-copy.js";
+import { copyDatabaseConsistently } from "../../apps/server/src/database-copy.js";
 
 // The way out of a restore refused for its location (#666), with the real restore, copy, check and removal on real files.
 // Stood in for: Electron, the process between them and the App, and the start of the service.
@@ -59,7 +59,6 @@ interface Setup {
   readonly localRisk?: (asked: number) => StorageRisk;
   readonly answerLost?: boolean;
   readonly noIdentity?: boolean;
-  readonly removal?: "kept" | "failed";
   readonly startFails?: boolean;
 }
 
@@ -106,7 +105,6 @@ function world(options: Setup = {}) {
         result: { type: "copy-result", ...(await copyDatabaseConsistently(source, target)) },
       };
     },
-    removeDatabase: async (path: string, identity: never) => options.removal ?? removeMadeDatabase(path, identity),
   };
   const backend = {
     start: async (kind: string, override?: Record<string, unknown>) => {

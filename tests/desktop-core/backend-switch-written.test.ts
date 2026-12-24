@@ -22,7 +22,7 @@ import {
   type BackendInfo,
   type DesktopSettingsV1,
 } from "../../packages/desktop-core/dist/index.js";
-import { copyDatabaseConsistently, removeMadeDatabase } from "../../apps/server/src/database-copy.js";
+import { copyDatabaseConsistently } from "../../apps/server/src/database-copy.js";
 
 // A switch of database counts once the settings on disk name it (#666): the real controller and settings writes, with
 // the service itself stood in for.
@@ -285,7 +285,6 @@ describe("a copy that was in use before its switch could not be written (T6)", (
     mkdirSync(dirname(at.oldPath), { recursive: true });
     copyFileSync(FIXTURE, at.oldPath);
     const journal = new OperationJournal(new InMemoryOperationJournalStore());
-    const removals: string[] = [];
     const supervisor = {
       get running() {
         return at.supervisor.running;
@@ -294,10 +293,6 @@ describe("a copy that was in use before its switch could not be written (T6)", (
         outcome: "checked",
         result: { type: "copy-result", ...(await copyDatabaseConsistently(source, target)) },
       }),
-      removeDatabase: async (path: string, identity: never) => {
-        removals.push(path);
-        return removeMadeDatabase(path, identity);
-      },
     };
     const shared = { state: at.state, backend: at.controller, supervisor, log: () => undefined };
     const runner = createCopyRunner({
@@ -326,7 +321,6 @@ describe("a copy that was in use before its switch could not be written (T6)", (
     expect(result).toMatchObject(
       firstRun ? { ok: false, leftCopy: copy } : { ok: false, message: expect.stringContaining(copy) },
     );
-    expect(removals).toEqual([]);
     const db = new DatabaseSync(copy, { readOnly: true });
     expect(db.prepare("SELECT note FROM agent_notes").get()).toEqual({ note: "after the switch" });
     db.close();
