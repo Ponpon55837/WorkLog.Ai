@@ -100,6 +100,7 @@ const COMPLETENESS_PATHS: readonly (readonly string[])[] = [
   ["files", "*", "recent"],
   ["history"],
   ["feedback"],
+  ["changes"],
   ["versions"],
   ["report"],
   ["relatedOutstandingItems"],
