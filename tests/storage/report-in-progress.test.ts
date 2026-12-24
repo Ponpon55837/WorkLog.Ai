@@ -40,7 +40,7 @@ function setup() {
     return result.session.id;
   }
   function report(period: "day" | "week", date: string): WorkReport {
-    const result = store.getReport({ period, date, projectId: project.id });
+    const result = store.getReport({ language: "zh-TW", period, date, projectId: project.id });
     if (result.outcome !== "report") throw new Error("Expected report");
     return result;
   }
@@ -116,6 +116,7 @@ describe("start records in reports", () => {
     finalize("start", { status: "in_progress" });
 
     const exported = store.exportReport({
+      language: "zh-TW",
       period: "day",
       date: "2031-03-10",
       projectId: project.id,

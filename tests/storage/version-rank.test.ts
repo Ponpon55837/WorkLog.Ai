@@ -147,7 +147,7 @@ describe("a corrected completion time", () => {
     importInto(b, a, path);
     expect(b.store.getSessionById(sessionId)?.completedAt).toBe(corrected);
     for (const m of [a, b]) {
-      expect(() => m.store.getReport({ projectId: m.projectId, period: "day" })).not.toThrow();
+      expect(() => m.store.getReport({ language: "zh-TW", projectId: m.projectId, period: "day" })).not.toThrow();
     }
   });
 });

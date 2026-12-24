@@ -73,7 +73,7 @@ describe("in-progress verification", () => {
       summary: "Synthetic historical record.",
     });
     expect(missing.outcome).toBe("finalized");
-    const report = store.getReport({ period: "day", projectId: project.id });
+    const report = store.getReport({ language: "zh-TW", period: "day", projectId: project.id });
     if (report.outcome !== "report") throw new Error("Expected report");
     expect(report.sessions).toHaveLength(4);
     expect(report.totals.sessions).toBe(4);
@@ -81,7 +81,12 @@ describe("in-progress verification", () => {
     expect(report.inProgress.total).toBe(205);
     expect(report.inProgress.sessions).toHaveLength(20);
     expect(report.risks.find((risk) => risk.label === "Verification 進行中")).toBeUndefined();
-    const exported = store.exportReport({ period: "day", projectId: project.id, format: "markdown" });
+    const exported = store.exportReport({
+      language: "zh-TW",
+      period: "day",
+      projectId: project.id,
+      format: "markdown",
+    });
     expect(exported).toMatchObject({ outcome: "report_export" });
     if (exported.outcome === "report_export") expect(exported.content).toContain("## 進行中（未計入完成）");
   });

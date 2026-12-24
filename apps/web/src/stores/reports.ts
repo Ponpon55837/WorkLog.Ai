@@ -23,7 +23,7 @@ import { errorMessage, toDateInputValue } from "../utils/format";
 import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { emptyPageInfo } from "./sessions";
 import { queryKeys } from "./query-keys";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 
 export function reportSynthesisInstruction(): string {
   return t("common.pleaseProcessTheReportSynthesis");
@@ -73,6 +73,11 @@ export const useReportsStore = defineStore("reports", () => {
     return { period: reportPeriod.value, date: reportDate.value || undefined, projectId };
   }
 
+  /** The report holds text written in one language, so the language on screen is part of what is asked for and cached. */
+  function reportRequest() {
+    return { ...reportScope(), locale: locale.value };
+  }
+
   function synthesisRequestScope(): Omit<ReturnType<typeof reportScope>, "period"> & { period: WorkReportPeriod } {
     const scope = reportScope();
     const period: WorkReportPeriod = reportPeriod.value === "custom" ? "custom" : scope.period;
@@ -114,10 +119,21 @@ export const useReportsStore = defineStore("reports", () => {
     );
   }
 
+  /** What stays on screen while another page of evidence or another language of the same report loads. */
+  function samePeriodReport(
+    previousData: ReportQueryResult | undefined,
+    previousEntry: { key: readonly unknown[] } | undefined,
+  ): ReportQueryResult | undefined {
+    const previousScope = previousEntry?.key.at(-1);
+    if (!previousScope || typeof previousScope !== "object") return undefined;
+    return sameReportScope(previousScope as Record<string, unknown>, reportScope()) ? previousData : undefined;
+  }
+
   const reportQuery = useQuery<ReportQueryResult>({
-    key: () => [...queryKeys.reports.report, reportScope()],
+    key: () => [...queryKeys.reports.report, reportRequest()],
     enabled: reportsActive,
-    query: ({ signal }) => useApi().client.getReport(reportScope(), signal),
+    placeholderData: samePeriodReport,
+    query: ({ signal }) => useApi().client.getReport(reportRequest(), signal),
   });
   const baseReport = computed<WorkReport | null>(() => {
     if (reportBlocked.value) return null;
@@ -127,11 +143,7 @@ export const useReportsStore = defineStore("reports", () => {
   const evidenceQuery = useQuery<ReportQueryResult>({
     key: () => [...queryKeys.reports.evidence, evidenceScope()],
     enabled: computed(() => reportsActive.value && reportEvidenceActive.value && Boolean(baseReport.value)),
-    placeholderData: (previousData, previousEntry) => {
-      const previousScope = previousEntry?.key.at(-1);
-      if (!previousScope || typeof previousScope !== "object") return undefined;
-      return sameReportScope(previousScope as Record<string, unknown>, reportScope()) ? previousData : undefined;
-    },
+    placeholderData: samePeriodReport,
     query: ({ signal }) => useApi().client.getReport(evidenceScope(), signal),
   });
   const reportSessionsQuery = useQuery<SessionListResult>({
@@ -507,7 +519,7 @@ export const useReportsStore = defineStore("reports", () => {
     if (!report.value) throw new Error(t("reports.loadAReportBeforeExporting"));
     const result = await useApi().client.exportReport(
       {
-        ...reportScope(),
+        ...reportRequest(),
         format: "markdown",
         evidenceKind: reportEvidenceKind.value || undefined,
         evidenceQuery: reportEvidenceQuery.value.trim() || undefined,
@@ -527,7 +539,7 @@ export const useReportsStore = defineStore("reports", () => {
     reportExportLoading.value = format;
     try {
       const result = await useApi().client.exportReport({
-        ...reportScope(),
+        ...reportRequest(),
         format,
         evidenceKind: reportEvidenceKind.value || undefined,
         evidenceQuery: reportEvidenceQuery.value.trim() || undefined,

@@ -830,7 +830,7 @@ const laterPhaseCases = [
         return range ? { date: range.date } : undefined;
       },
       (store, input) => {
-        const result = rows(store.getReport({ period, date: input.date }));
+        const result = rows(store.getReport({ language: "zh-TW", period, date: input.date }));
         return {
           ids: result.sessions.map((session) => session.id),
           facts: {

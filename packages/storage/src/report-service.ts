@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import type {
   ProjectRecord,
   ReportEvidenceKind,
@@ -38,6 +39,7 @@ import { createPageInfo } from "./pagination.js";
 import { windowScan } from "./query/scan-window.js";
 import { buildSourceReportEvidence, filterReportEvidence } from "./report-source-evidence.js";
 import { ReportBuilder } from "./report-builder.js";
+import { REPORT_SUMMARY_TEXT } from "./report-summary-text.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "./session-repository.js";
 import {
@@ -191,6 +193,8 @@ function digestSpanningSession(session: WorkSessionRecord): ReportSpanningSessio
 }
 
 export interface ReportReadOptions {
+  /** The language of `periodSummary`. No default: text that is stored or hashed is always asked for in "zh-TW". */
+  language: DisplayLanguage;
   period: ReportPeriod;
   date?: string;
   from?: string;
@@ -376,16 +380,32 @@ export class ReportReadService {
       events: compareReportMetric(currentMetrics.events, previousMetrics.events),
       changedFiles: compareReportMetric(currentMetrics.changedFiles, previousMetrics.changedFiles),
     };
-    const periodScope = project ? `專案「${project.name}」` : `${projectSummaries.length} 個記錄中專案`;
+    const { language } = options;
+    const periodScope = project
+      ? REPORT_SUMMARY_TEXT.projectScope[language]({ name: project.name })
+      : REPORT_SUMMARY_TEXT.trackedScope[language]({ projects: projectSummaries.length });
     const oversizedNote = currentMetrics.changedFilesOversizedSessions
-      ? `（另有 ${currentMetrics.changedFilesOversizedSessions} 個 Session 列出超過 ${CHANGED_FILES_NORMAL} 個檔案，未計入）`
+      ? REPORT_SUMMARY_TEXT.oversizedNote[language]({
+          sessions: currentMetrics.changedFilesOversizedSessions,
+          limit: CHANGED_FILES_NORMAL,
+        })
       : "";
     const inProgress = this.getReportInProgress(range, project?.id);
-    const inProgressNote = inProgress.total ? `另有 ${inProgress.total} 筆進行中的工作記錄，未計入完成。` : "";
+    const inProgressNote = inProgress.total
+      ? REPORT_SUMMARY_TEXT.inProgressNote[language]({ sessions: inProgress.total })
+      : "";
     const periodSummary =
       (currentMetrics.sessions
-        ? `${range.from} 至 ${range.to}，${periodScope}完成 ${currentMetrics.sessions} 個 Session，留下 ${currentMetrics.events} 個事件與 ${currentMetrics.changedFiles} 筆檔案變更 metadata${oversizedNote}。`
-        : `${range.from} 至 ${range.to} 沒有可彙整的完成工作。`) + inProgressNote;
+        ? REPORT_SUMMARY_TEXT.summary[language]({
+            from: range.from,
+            to: range.to,
+            scope: periodScope,
+            sessions: currentMetrics.sessions,
+            events: currentMetrics.events,
+            changedFiles: currentMetrics.changedFiles,
+            note: oversizedNote,
+          })
+        : REPORT_SUMMARY_TEXT.emptySummary[language]({ from: range.from, to: range.to })) + inProgressNote;
 
     const sessionById = new Map(sessions.map((session) => [session.id, session]));
     const eventsBySession = new Map<string, ReportEventRow[]>();
@@ -718,6 +738,7 @@ export class ReportReadService {
   }
 
   public exportReport(options: {
+    language: DisplayLanguage;
     period: ReportPeriod;
     date?: string;
     from?: string;

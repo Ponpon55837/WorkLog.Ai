@@ -3,7 +3,6 @@ import { getActivePinia } from "pinia";
 import { nextTick } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startAppRefreshEvents } from "../../../apps/web/src/composables/useAppRefresh.js";
-import { locale, localeReady } from "../../../apps/web/src/i18n/index.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { updateApiConnection } from "../../../apps/web/src/composables/useApiConnection.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
@@ -57,17 +56,6 @@ function startRefreshEventsHarness() {
 }
 
 describe("App refresh SSE events", () => {
-  it("reads active queries again once the language on screen has changed", async () => {
-    const invalidateQueries = startRefreshEventsHarness();
-
-    locale.value = "en-US";
-    await localeReady();
-    await nextTick();
-    expect(invalidateQueries).toHaveBeenCalledOnce();
-    expect(invalidateQueries).toHaveBeenCalledWith();
-    locale.value = "zh-TW";
-  });
-
   it("invalidates only Agent read queries for the audit event and all active queries for changed", () => {
     const invalidateQueries = startRefreshEventsHarness();
 

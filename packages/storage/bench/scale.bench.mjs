@@ -393,7 +393,11 @@ function buildCases(context) {
     { name: "getContext (task)", items: 1, run: () => store.getContext(big.root, { task: "billing sync" }) },
     { name: "recall", items: 8, run: () => store.recall({ q: "graph renderer", limit: 8 }) },
     { name: "relatedWork", items: 1, run: () => store.getRelatedWork(refs.sessionIds[0]) },
-    { name: "report (year)", items: 1, run: () => store.getReport({ period: "year", date: "2026-03-11" }) },
+    {
+      name: "report (year)",
+      items: 1,
+      run: () => store.getReport({ language: "zh-TW", period: "year", date: "2026-03-11" }),
+    },
     {
       name: "candidates.context",
       items: 1,

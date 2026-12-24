@@ -51,7 +51,7 @@ describe("custom-range reports", () => {
       finalize(title, `2030-01-10T00:${String(index).padStart(2, "0")}:00.000Z`);
     }
 
-    const report = store.getReport({ period: "week", date: "2030-01-10" });
+    const report = store.getReport({ language: "zh-TW", period: "week", date: "2030-01-10" });
     if (report.outcome !== "report") {
       throw new Error("Expected a report");
     }
@@ -83,7 +83,7 @@ describe("custom-range reports", () => {
     finalize("end", "2030-01-18T12:00:00.000Z");
     finalize("after", "2030-01-19T12:00:00.000Z");
 
-    const report = store.getReport({ period: "week", from: "2030-01-05", to: "2030-01-18" });
+    const report = store.getReport({ language: "zh-TW", period: "week", from: "2030-01-05", to: "2030-01-18" });
     if (report.outcome !== "report") {
       throw new Error("Expected a report");
     }
@@ -98,11 +98,17 @@ describe("custom-range reports", () => {
 
   it("trends by month past 92 days and names the export after the range", () => {
     const { store } = setup();
-    const report = store.getReport({ period: "day", from: "2030-01-01", to: "2030-06-30" });
+    const report = store.getReport({ language: "zh-TW", period: "day", from: "2030-01-01", to: "2030-06-30" });
     expect(report).toMatchObject({ period: "custom", trendGranularity: "month" });
     expect(report.outcome === "report" ? report.trends.map((point) => point.date) : []).toHaveLength(6);
 
-    const exported = store.exportReport({ period: "week", from: "2030-01-01", to: "2030-01-14", format: "markdown" });
+    const exported = store.exportReport({
+      language: "zh-TW",
+      period: "week",
+      from: "2030-01-01",
+      to: "2030-01-14",
+      format: "markdown",
+    });
     expect(exported).toMatchObject({ filename: "work-report-custom-2030-01-01-to-2030-01-14-all-projects.md" });
     expect(exported.outcome === "report_export" ? exported.content : "").toContain("報告類型：自訂期間");
   });
@@ -116,7 +122,7 @@ describe("custom-range reports", () => {
       finalize(`current-${index}`, "2030-01-02T12:00:00.000Z");
     }
 
-    const currentReport = store.getReport({ period: "day", from: "2030-01-02", to: "2030-01-02" });
+    const currentReport = store.getReport({ language: "zh-TW", period: "day", from: "2030-01-02", to: "2030-01-02" });
     if (currentReport.outcome !== "report") {
       throw new Error("Expected a current-period report");
     }
@@ -129,6 +135,7 @@ describe("custom-range reports", () => {
     });
     // The Agent view says it once, in completeness: no legacy flags beside it.
     const sources = store.getReportSources({
+      language: "zh-TW",
       period: "day",
       from: "2030-01-02",
       to: "2030-01-02",
@@ -155,6 +162,7 @@ describe("custom-range reports", () => {
     expect(currentReport.projects[0]?.sourceSessionIds).toHaveLength(200);
     expect(currentReport.periodSummary).toContain("完成 201 個 Session");
     const markdown = store.exportReport({
+      language: "zh-TW",
       period: "day",
       from: "2030-01-02",
       to: "2030-01-02",
@@ -162,7 +170,7 @@ describe("custom-range reports", () => {
     });
     expect(markdown.outcome === "report_export" ? markdown.content : "").toContain("部分資料未納入報告");
 
-    const followingReport = store.getReport({ period: "day", from: "2030-01-03", to: "2030-01-03" });
+    const followingReport = store.getReport({ language: "zh-TW", period: "day", from: "2030-01-03", to: "2030-01-03" });
     expect(followingReport).toMatchObject({
       outcome: "report",
       sessionTruncation: { currentPeriod: false, previousPeriod: true },
@@ -180,7 +188,7 @@ describe("custom-range reports", () => {
     finalize("dirty-worktree", "2030-01-02T11:00:00.000Z", files(21, "frame"));
     finalize("no-files", "2030-01-02T12:00:00.000Z");
 
-    const report = store.getReport({ period: "day", from: "2030-01-02", to: "2030-01-02" });
+    const report = store.getReport({ language: "zh-TW", period: "day", from: "2030-01-02", to: "2030-01-02" });
     if (report.outcome !== "report") {
       throw new Error("Expected a report");
     }
@@ -188,7 +196,13 @@ describe("custom-range reports", () => {
     expect(report.comparison.changedFiles).toMatchObject({ current: 20, previous: 3, delta: 17 });
     expect(report.periodSummary).toContain("另有 1 個 Session 列出超過 20 個檔案，未計入");
 
-    const markdown = store.exportReport({ period: "day", from: "2030-01-02", to: "2030-01-02", format: "markdown" });
+    const markdown = store.exportReport({
+      language: "zh-TW",
+      period: "day",
+      from: "2030-01-02",
+      to: "2030-01-02",
+      format: "markdown",
+    });
     expect(markdown.outcome === "report_export" ? markdown.content : "").toContain(
       "Changed files 不計入列出超過 20 個檔案的 Session",
     );
@@ -204,7 +218,7 @@ describe("custom-range reports", () => {
     const voided = sessionId(finalize("voided", "2030-01-02T11:00:00.000Z"));
     store.setSessionVoid({ sessionId: voided, voided: true, reason: "Recorded twice." });
 
-    const report = store.getReport({ period: "day", from: "2030-01-02", to: "2030-01-02" });
+    const report = store.getReport({ language: "zh-TW", period: "day", from: "2030-01-02", to: "2030-01-02" });
     if (report.outcome !== "report") {
       throw new Error("Expected a report");
     }
@@ -254,7 +268,7 @@ describe("work that crosses the report period", () => {
       mode: "replace",
     });
 
-    const report = store.getReport({ period: "week", from: "2030-01-05", to: "2030-01-11" });
+    const report = store.getReport({ language: "zh-TW", period: "week", from: "2030-01-05", to: "2030-01-11" });
     if (report.outcome !== "report") {
       throw new Error("Expected a report");
     }

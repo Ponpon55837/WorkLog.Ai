@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import {
   REPORT_SECTION_KEYS,
   calendarRangeIssue,
@@ -88,6 +89,7 @@ type ReportReaderOptions = {
   evidencePage?: number;
   evidencePageSize?: number;
   includeAllEvidence?: boolean;
+  language: DisplayLanguage;
 };
 
 interface ReportSynthesisStoreReader {
@@ -1056,6 +1058,8 @@ export class ReportSynthesisService {
             : { date: request.range.from }),
           calendar,
           projectId: request.projectId,
+          // Agent context that a saved summary is written from, not a screen: its language does not follow the reader.
+          language: "zh-TW",
         });
         if (reportResult.outcome !== "report") {
           return reportResult;

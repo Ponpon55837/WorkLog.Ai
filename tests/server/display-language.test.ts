@@ -91,12 +91,53 @@ describe("the language a browser reports", () => {
     expect(recorded()).toBe("zh-TW");
   });
 
-  it("does not fail the request when it cannot be recorded", async () => {
+  it("does not fail the request when it cannot be recorded, and says so once", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     rmSync(file);
     mkdirSync(join(file, "occupied"), { recursive: true });
     const { url } = await listen();
-    expect((await fetch(`${url}/api/dashboard`, { headers: { [HEADER]: "en-US" } })).status).toBe(200);
+    for (let request = 0; request < 3; request += 1) {
+      expect((await fetch(`${url}/api/dashboard`, { headers: { [HEADER]: "en-US" } })).status).toBe(200);
+    }
+    // Every request carries the language; one line says it, not one per request.
+    expect(log).toHaveBeenCalledOnce();
     expect(log).toHaveBeenCalledWith("[work-intelligence] the display language could not be recorded");
+  });
+});
+
+describe("the language of an answer", () => {
+  const date = "2031-03-10";
+  const ZH = `${date} 至 ${date} 沒有可彙整的完成工作。`;
+  const EN = `There is no completed work to summarize from ${date} to ${date}.`;
+
+  async function summaries(url: string, query: string, headers: Record<string, string>): Promise<string[]> {
+    const report = await (await fetch(`${url}/api/reports?period=day&date=${date}${query}`, { headers })).json();
+    const exported = await (
+      await fetch(`${url}/api/reports/export?period=day&date=${date}&format=json${query}`, { headers })
+    ).json();
+    return [(report as { periodSummary: string }).periodSummary, (exported as ExportAnswer).report.periodSummary];
+  }
+  type ExportAnswer = { report: { periodSummary: string } };
+
+  it("follows the request's locale, then its header, then the recorded language", async () => {
+    // A desktop server writes nothing, so the header and the recorded language can differ.
+    const { url } = await listen({ desktop: { onOpenAgentSetup: vi.fn() } });
+    expect(await summaries(url, "", {})).toEqual([ZH, ZH]);
+    expect(await summaries(url, "", { [HEADER]: "en-US" })).toEqual([EN, EN]);
+    expect(await summaries(url, "&locale=en-US", { [HEADER]: "zh-TW" })).toEqual([EN, EN]);
+    expect(await summaries(url, "&locale=zh-TW", { [HEADER]: "en-US" })).toEqual([ZH, ZH]);
+    expect(await summaries(url, "&locale=fr", { [HEADER]: "en-US" })).toEqual([EN, EN]);
+    writeDisplayLanguage("en-US");
+    expect(await summaries(url, "", {})).toEqual([EN, EN]);
+  });
+
+  it("is the system's when nothing was recorded or reported", async () => {
+    rmSync(file);
+    const original = Intl.DateTimeFormat.prototype.resolvedOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (this: Intl.DateTimeFormat) {
+      return { ...original.call(this), locale: "en-US" };
+    });
+    const { url } = await listen();
+    expect(await summaries(url, "", {})).toEqual([EN, EN]);
   });
 });

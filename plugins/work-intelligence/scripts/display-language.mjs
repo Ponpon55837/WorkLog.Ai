@@ -31,7 +31,7 @@ export function isDisplayLanguage(value) {
 }
 
 /** Opened without blocking, so a FIFO or a device in the file's place cannot hang the caller. */
-function readDisplayLanguage(environment = process.env) {
+export function readDisplayLanguage(environment = process.env) {
   let descriptor;
   try {
     descriptor = openSync(
@@ -70,4 +70,14 @@ export function writeDisplayLanguage(language, environment = process.env) {
     }
     return false;
   }
+}
+
+/** What the machine's own locale says, for a user who has not opened a screen yet. */
+export function systemLanguage() {
+  return /^zh\b/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? "zh-TW" : "en-US";
+}
+
+/** The language of a process that has no request: what was picked on screen, else the system's. */
+export function processLanguage(environment = process.env) {
+  return readDisplayLanguage(environment) ?? systemLanguage();
 }

@@ -1775,9 +1775,14 @@ try {
     "listSessionsForAgent (commitSha prefix)": () =>
       benchStore.listSessionsForAgent({ commitSha: "abc1234", limit: 20 }),
     getDashboardSummary: () => benchStore.getDashboardSummary(),
-    "getReport week": () => benchStore.getReport({ period: "week", date: "2026-03-11" }),
+    "getReport week": () => benchStore.getReport({ language: "zh-TW", period: "week", date: "2026-03-11" }),
     "getReport (in-progress verification)": () => {
-      const result = benchStore.getReport({ period: "week", date: "2026-03-11", projectId: alpha.id });
+      const result = benchStore.getReport({
+        language: "zh-TW",
+        period: "week",
+        date: "2026-03-11",
+        projectId: alpha.id,
+      });
       if (
         result.outcome !== "report" ||
         result.inProgress.total !== 1 ||
@@ -1787,8 +1792,8 @@ try {
         throw new Error("Progress report benchmark must preserve its unconfirmed result.");
       return result;
     },
-    "getReport month": () => benchStore.getReport({ period: "month", date: "2026-03-11" }),
-    "getReport year": () => benchStore.getReport({ period: "year", date: "2026-03-11" }),
+    "getReport month": () => benchStore.getReport({ language: "zh-TW", period: "month", date: "2026-03-11" }),
+    "getReport year": () => benchStore.getReport({ language: "zh-TW", period: "year", date: "2026-03-11" }),
     getContext: () => benchStore.getContext(),
     "metadata follow-up counts": () => {
       const result = benchStore.countMetadataBackfillFollowUps();

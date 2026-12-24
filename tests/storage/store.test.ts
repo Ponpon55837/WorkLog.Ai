@@ -631,14 +631,14 @@ describe("WorkIntelligenceStore", () => {
       ).toEqual(["early-morning"]);
       expect(inRange(store.listSessionsPage({ to: "2026-09-21", pageSize: 100 })).items).toEqual([]);
 
-      const dayReport = store.getReport({ period: "day", date: "2026-09-22" });
+      const dayReport = store.getReport({ language: "zh-TW", period: "day", date: "2026-09-22" });
       expect(dayReport).toMatchObject({ outcome: "report", timezone: "Asia/Taipei" });
       if (dayReport.outcome !== "report") {
         return;
       }
       expect(dayReport.sessions.map((session) => session.title)).toEqual(["early-morning"]);
 
-      const weekReport = store.getReport({ period: "week", date: "2026-09-22" });
+      const weekReport = store.getReport({ language: "zh-TW", period: "week", date: "2026-09-22" });
       if (weekReport.outcome !== "report") {
         throw new Error("Expected a week report.");
       }
@@ -835,7 +835,7 @@ describe("WorkIntelligenceStore", () => {
     expect(tracked).toMatchObject({ outcome: "finalized" });
     expect(paused).toMatchObject({ outcome: "finalized" });
 
-    const report = store.getReport({ period: "day", date: "2026-09-16" });
+    const report = store.getReport({ language: "zh-TW", period: "day", date: "2026-09-16" });
     expect(report).toMatchObject({
       outcome: "report",
       period: "day",
@@ -874,12 +874,14 @@ describe("WorkIntelligenceStore", () => {
     expect(report.evidence.map((item) => item.kind)).toEqual(["handoff", "verification", "changed-files", "event"]);
     expect(report.risks).toEqual([]);
 
-    expect(store.getReport({ period: "week", date: "2026-09-16" })).toMatchObject({
+    expect(store.getReport({ language: "zh-TW", period: "week", date: "2026-09-16" })).toMatchObject({
       outcome: "report",
       range: { from: "2026-09-14", to: "2026-09-20" },
       totals: { sessions: 2 },
     });
-    expect(store.getReport({ period: "day", date: "2026-09-16", projectId: pausedProject.id })).toMatchObject({
+    expect(
+      store.getReport({ language: "zh-TW", period: "day", date: "2026-09-16", projectId: pausedProject.id }),
+    ).toMatchObject({
       outcome: "skipped",
       projectStatus: "paused",
     });
@@ -906,7 +908,12 @@ describe("WorkIntelligenceStore", () => {
       });
     }
 
-    const quarter = store.getReport({ period: "quarter", date: "2026-03-16", projectId: project.id });
+    const quarter = store.getReport({
+      language: "zh-TW",
+      period: "quarter",
+      date: "2026-03-16",
+      projectId: project.id,
+    });
     expect(quarter).toMatchObject({
       outcome: "report",
       period: "quarter",
@@ -924,7 +931,7 @@ describe("WorkIntelligenceStore", () => {
       { date: "2026-03-01", sessions: 1, events: 1 },
     ]);
 
-    const year = store.getReport({ period: "year", date: "2026-09-16", projectId: project.id });
+    const year = store.getReport({ language: "zh-TW", period: "year", date: "2026-09-16", projectId: project.id });
     expect(year).toMatchObject({
       outcome: "report",
       period: "year",
@@ -1040,7 +1047,7 @@ describe("WorkIntelligenceStore", () => {
       throw new Error("Expected a finalized session");
     }
 
-    const before = store.getReport({ period: "day", date: "2026-09-17" });
+    const before = store.getReport({ language: "zh-TW", period: "day", date: "2026-09-17" });
     expect(before).toMatchObject({
       outcome: "report",
       totals: { verification: { not_supplied: 1 } },
@@ -1057,7 +1064,7 @@ describe("WorkIntelligenceStore", () => {
     });
     expect(updated).toMatchObject({ outcome: "updated", session: { id: finalized.session.id } });
 
-    const after = store.getReport({ period: "day", date: "2026-09-17" });
+    const after = store.getReport({ language: "zh-TW", period: "day", date: "2026-09-17" });
     expect(after).toMatchObject({
       outcome: "report",
       totals: { changedFiles: 1, verification: { passed: 1, not_supplied: 0 } },
@@ -1098,6 +1105,7 @@ describe("WorkIntelligenceStore", () => {
     });
 
     const markdown = store.exportReport({
+      language: "zh-TW",
       period: "day",
       date: "2026-09-17",
       projectId: project.id,
@@ -1119,6 +1127,7 @@ describe("WorkIntelligenceStore", () => {
     expect(markdown.content).toContain("## 來源證據");
 
     const json = store.exportReport({
+      language: "zh-TW",
       period: "day",
       date: "2026-09-17",
       projectId: project.id,
@@ -1143,6 +1152,7 @@ describe("WorkIntelligenceStore", () => {
     store.updateProject(project.id, { status: "paused" });
     expect(
       store.exportReport({
+        language: "zh-TW",
         period: "day",
         date: "2026-09-17",
         projectId: project.id,
@@ -1805,7 +1815,11 @@ Result: PASSED
     const detail = store.getSessionDetail(finalized.session.id);
     expect(detail?.evidence).toEqual([expect.objectContaining({ id: first.evidence.id, kind: "test" })]);
 
-    const report = store.getReport({ period: "day", date: finalized.session.completedAt.slice(0, 10) });
+    const report = store.getReport({
+      language: "zh-TW",
+      period: "day",
+      date: finalized.session.completedAt.slice(0, 10),
+    });
     expect(report).toMatchObject({ outcome: "report" });
     if (report.outcome !== "report") {
       throw new Error("Expected an evidence report");
@@ -2328,7 +2342,13 @@ Result: PASSED
       throw new Error("Expected Knowledge results");
     }
     expect(knowledge.items).toHaveLength(200);
-    const report = store.getReport({ period: "day", date: "2026-09-17", projectId: project.id, evidencePageSize: 0 });
+    const report = store.getReport({
+      language: "zh-TW",
+      period: "day",
+      date: "2026-09-17",
+      projectId: project.id,
+      evidencePageSize: 0,
+    });
     expect(report).toMatchObject({
       outcome: "report",
       evidencePageInfo: { pageSize: 100, truncated: true, hasNext: true },

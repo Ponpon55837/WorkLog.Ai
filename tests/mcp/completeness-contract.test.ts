@@ -206,7 +206,7 @@ describe("MCP completeness contract", () => {
       ).text,
     );
 
-    expect(store.getReport({ projectId, period: "week", date })).toHaveProperty("sessionTruncation");
+    expect(store.getReport({ language: "zh-TW", projectId, period: "week", date })).toHaveProperty("sessionTruncation");
     expect(report).toMatchObject({ outcome: "report" });
     expect(report).not.toHaveProperty("sessionTruncation");
     expect(context).toMatchObject({ outcome: "report_context" });

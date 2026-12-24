@@ -81,6 +81,7 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
           evidencePageSize: options.evidencePageSize === "all" ? 0 : options.evidencePageSize,
           evidenceKind: options.evidenceKind,
           evidenceQuery: options.evidenceQuery,
+          locale: options.locale,
         }),
         { signal },
       );
@@ -218,6 +219,7 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
           evidencePageSize: options.evidencePageSize === "all" ? 0 : options.evidencePageSize,
           evidenceKind: options.evidenceKind,
           evidenceQuery: options.evidenceQuery,
+          locale: options.locale,
         }),
         { signal },
       );

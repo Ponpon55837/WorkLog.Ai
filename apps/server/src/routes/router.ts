@@ -23,6 +23,7 @@ import {
 import type { ExportOptions, WorkIntelligenceStore } from "@work-intelligence/storage";
 import type { McpLeaseDiagnosis } from "@work-intelligence/shared/agent-observations";
 import type { McpRuntimeStatus } from "@work-intelligence/shared/mcp-runtime";
+import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { sendError, sendJson } from "../http.js";
 import type { StagedImports } from "../staged-imports.js";
 import type { UsageOperations } from "../usage-scan.js";
@@ -88,6 +89,8 @@ export interface RouteContext {
   url: URL;
   /** Exactly as they appear in the URL, not percent-decoded. */
   params: Readonly<Record<string, string>>;
+  /** The language of the text the server writes into this answer. */
+  language: DisplayLanguage;
   services: RouteServices;
 }
 

@@ -53,7 +53,7 @@ export const reportRoutes: Route[] = [
       reportQuerySchema,
       "Invalid report query.",
       ({ url }) => reportQuery(url),
-      ({ store }, data) => store.getReport(data),
+      ({ store, language }, data) => store.getReport({ ...data, language }),
     ),
   },
   {
@@ -63,7 +63,7 @@ export const reportRoutes: Route[] = [
       webReportExportQuerySchema,
       "Invalid report export query.",
       ({ url }) => ({ ...reportQuery(url), format: url.searchParams.get("format") ?? undefined }),
-      ({ store }, data) => store.exportReport(data),
+      ({ store, language }, data) => store.exportReport({ ...data, language }),
     ),
   },
   {

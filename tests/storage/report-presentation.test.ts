@@ -255,7 +255,13 @@ describe("report presentation revisions", () => {
     );
     expect(reportMarkdownText("a | b\n# heading\n- item")).toContain("a \\| b\n\\# heading\n\\- item");
     store.updateProject(project.id, { name: "<script>Fictional project</script>" });
-    const basic = store.exportReport({ period: "week", date: "2026-09-10", projectId: project.id, format: "markdown" });
+    const basic = store.exportReport({
+      language: "zh-TW",
+      period: "week",
+      date: "2026-09-10",
+      projectId: project.id,
+      format: "markdown",
+    });
     expect(basic.outcome).toBe("report_export");
     if (basic.outcome === "report_export")
       expect(basic.content).toContain("&lt;script&gt;Fictional project&lt;/script&gt;");

@@ -24,7 +24,9 @@ import type { DesktopBackendActivity } from "@work-intelligence/schema";
 import { getMcpLeaseScopeId, getMcpRuntimeStatus } from "@work-intelligence/shared/mcp-runtime";
 import {
   isDisplayLanguage,
+  processLanguage,
   writeDisplayLanguage,
+  type DisplayLanguage,
 } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { createFolderPicker } from "./folder-picker.js";
 import { BackupWorkerOutOfMemoryError, BackupWorkerTimeoutError } from "./backup-worker-errors.js";
@@ -358,12 +360,22 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     },
   };
 
+  // Every request carries the language, so a folder that cannot be written to is reported once, not per request.
+  let displayLanguageFailureLogged = false;
+
   // Behind a desktop App the App alone records the language: it decides what is shown, the browser only reports it.
   function recordDisplayLanguage(request: IncomingMessage): void {
     const language = request.headers[DISPLAY_LANGUAGE_HEADER];
     if (options.desktop || !isDisplayLanguage(language)) return;
-    if (!writeDisplayLanguage(language))
-      console.error("[work-intelligence] the display language could not be recorded");
+    if (writeDisplayLanguage(language) || displayLanguageFailureLogged) return;
+    displayLanguageFailureLogged = true;
+    console.error("[work-intelligence] the display language could not be recorded");
+  }
+
+  /** What the request asks for, else what its browser reports, else the recorded or the system language. */
+  function requestLanguage(request: IncomingMessage, url: URL): DisplayLanguage {
+    const asked = [url.searchParams.get("locale"), request.headers[DISPLAY_LANGUAGE_HEADER]];
+    return asked.find(isDisplayLanguage) ?? processLanguage();
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -406,6 +418,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
           response,
           url: requestUrl,
           params: matched.params,
+          language: requestLanguage(request, requestUrl),
           services,
         });
         return;

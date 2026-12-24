@@ -438,7 +438,7 @@ const ANSWERS: Array<[string, (context: World) => (store: WorkIntelligenceStore)
   [
     "getReportSources, first page",
     () => (store) => {
-      const page = store.getReportSources({ ...month, budget });
+      const page = store.getReportSources({ language: "zh-TW", ...month, budget });
       // The index was behind when the read began (no read had synced it): the period's hotspot is there all the same.
       if (page.outcome === "report_sources")
         expect(page.report!.risks.map((risk) => risk.label)).toContain("熱點：src/shared.ts");
@@ -448,11 +448,11 @@ const ANSWERS: Array<[string, (context: World) => (store: WorkIntelligenceStore)
   [
     "getReportSources, a cursor page",
     ({ store }) => {
-      const first = store.getReportSources(month);
+      const first = store.getReportSources({ language: "zh-TW", ...month });
       if (first.outcome !== "report_sources") throw new Error(first.outcome);
       const cursor = "nextCursor" in first.completeness ? first.completeness.nextCursor : undefined;
       if (cursor === undefined) throw new Error("the first page is the whole report");
-      return (store) => store.getReportSources({ ...month, cursor });
+      return (store) => store.getReportSources({ language: "zh-TW", ...month, cursor });
     },
   ],
   ["listSessions", () => (store) => store.listSessions({ trackedOnly: true, limit: 6 })],

@@ -383,10 +383,12 @@ function gapReads(): Record<string, Read> {
       "prefix excluded": (store) => store.searchKnowledgeCompactForAgent({ q: "seed rule", limit: 20 }),
     },
     "getReport (decisions, events, evidence)": {
-      "first page": (store) => store.getReport({ period: "month", date: "2026-02-11" }),
-      "deep page": (store) => store.getReport({ period: "year", date: "2026-02-11", evidencePage: 2 }),
-      "no hit": (store) => store.getReport({ period: "month", date: "2025-06-11" }),
-      "prefix excluded": (store) => store.getReport({ period: "month", date: "2026-05-20", projectId: alpha.id }),
+      "first page": (store) => store.getReport({ language: "zh-TW", period: "month", date: "2026-02-11" }),
+      "deep page": (store) =>
+        store.getReport({ language: "zh-TW", period: "year", date: "2026-02-11", evidencePage: 2 }),
+      "no hit": (store) => store.getReport({ language: "zh-TW", period: "month", date: "2025-06-11" }),
+      "prefix excluded": (store) =>
+        store.getReport({ language: "zh-TW", period: "month", date: "2026-05-20", projectId: alpha.id }),
     },
     listKnowledgeCandidates: {
       "first page": (store) => store.listKnowledgeCandidates({ projectRoot: alpha.root, limit: 20 }),

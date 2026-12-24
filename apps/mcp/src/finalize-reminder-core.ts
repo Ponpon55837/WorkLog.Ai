@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 import { readInstant } from "@work-intelligence/core";
 import { openAttached } from "@work-intelligence/storage/database-open";
 import { followedCheckout } from "@work-intelligence/storage/followed-checkout";
+import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { databasePathFor } from "./database-location.js";
 import { readRegularTextFile } from "./regular-file-read.js";
+import { REMINDER_TEXT } from "./reminder-text.js";
 
 export interface StopHookInput {
   session_id?: string;
@@ -42,21 +44,17 @@ const MAX_COMPACTION_TEXT = 8_000;
 // eslint-disable-next-line no-control-regex
 const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
-export const REMINDER =
-  "這個專案有在 Work Intelligence 記錄，上次保存之後又改了檔案，還沒有保存工作記錄。如果這段工作已經完成，請依 work-intelligence skill 保存；如果還在進行或不需要記錄，直接結束這一輪即可。同一段工作只會提醒一次。";
+/** @internal test-only */
+export const REMINDER = REMINDER_TEXT.reminder["zh-TW"]();
 
-function startHint(segmentStartedAt: string | undefined): string {
-  return segmentStartedAt
-    ? `這段工作的開始時間（上一次成功保存後的第一則訊息）：${segmentStartedAt}。保存時請把它填入 startedAt；completedAt 請省略，由伺服器記錄。`
-    : "";
+function startHint(language: DisplayLanguage, startedAt: string | undefined): string {
+  return startedAt ? REMINDER_TEXT.startHint[language]({ startedAt }) : "";
 }
 
-const CHANGE_STATUS_HINT =
-  "重新呼叫時也請為 changedFiles 補上 changedFileChanges（added／modified／deleted／renamed＋previousPath），依實際 diff，不要猜。";
-
 export function missingStartedAtReason(segmentStartedAt: string, missingChangeStatuses = false): string {
-  const base = `保存被暫停一次：沒有填 startedAt。這段工作的開始時間（上一次成功保存後的第一則訊息）是 ${segmentStartedAt}，請把 startedAt 設為 ${segmentStartedAt} 後重新呼叫；completedAt 照舊省略。`;
-  return missingChangeStatuses ? `${base}${CHANGE_STATUS_HINT}` : base;
+  const language = processLanguage();
+  const base = REMINDER_TEXT.missingStartedAt[language]({ startedAt: segmentStartedAt });
+  return missingChangeStatuses ? `${base}${REMINDER_TEXT.changeStatusHint[language]()}` : base;
 }
 
 export function lacksChangeStatuses(args: Record<string, unknown>): boolean {
@@ -66,7 +64,8 @@ export function lacksChangeStatuses(args: Record<string, unknown>): boolean {
 }
 
 export function reminderWithStart(segmentStartedAt: string | undefined): string {
-  return `${REMINDER}${startHint(segmentStartedAt)}`;
+  const language = processLanguage();
+  return `${REMINDER_TEXT.reminder[language]()}${startHint(language, segmentStartedAt)}`;
 }
 
 /** Tool results are also `user` entries, as is the summary Claude Code writes after a compact boundary. */
@@ -399,9 +398,8 @@ export function preToolUseDenial(input: StopHookInput, deps: ReminderDeps): stri
   }
 }
 
-function fileList(files: readonly string[]): string {
-  const listed = files.slice(0, MAX_LISTED_FILES).join("、");
-  return files.length > MAX_LISTED_FILES ? `${listed} 等 ${files.length} 個` : listed;
+function fileList(language: DisplayLanguage, files: readonly string[]): string {
+  return REMINDER_TEXT.fileList[language]({ listed: files.slice(0, MAX_LISTED_FILES), total: files.length });
 }
 
 function boundedText(text: string): string {
@@ -409,17 +407,21 @@ function boundedText(text: string): string {
 }
 
 export function compactionSummaryInstructions(work: UnsavedWork): string {
-  const parts = ["摘要請保留：這段工作尚未保存 Work Intelligence 工作記錄"];
-  if (work.segmentStartedAt) parts.push(`開始時間 ${work.segmentStartedAt}`);
-  if (work.files.length) parts.push(`在記錄中專案改過的檔案：${fileList(work.files)}`);
-  return boundedText(`${parts.join("；")}。完成後要依 work-intelligence skill 保存。`);
+  const language = processLanguage();
+  const parts = [REMINDER_TEXT.compactionUnsaved[language]()];
+  if (work.segmentStartedAt) {
+    parts.push(REMINDER_TEXT.compactionStartedAt[language]({ startedAt: work.segmentStartedAt }));
+  }
+  if (work.files.length) {
+    parts.push(REMINDER_TEXT.compactionFiles[language]({ files: fileList(language, work.files) }));
+  }
+  return boundedText(REMINDER_TEXT.compactionSummary[language]({ parts }));
 }
 
 export function compactedSessionReminder(segmentStartedAt: string | undefined, files: readonly string[] = []): string {
-  const changed = files.length ? `上次保存之後改過的檔案：${fileList(files)}。` : "";
-  return boundedText(
-    `對話剛壓縮過，這段工作的狀態仍然有效：這個專案有在 Work Intelligence 記錄，上次保存之後改過檔案，還沒有保存工作記錄。${startHint(segmentStartedAt)}${changed}工作完成後請依 work-intelligence skill 保存。`,
-  );
+  const language = processLanguage();
+  const changed = files.length ? REMINDER_TEXT.changedSinceSave[language]({ files: fileList(language, files) }) : "";
+  return boundedText(REMINDER_TEXT.compacted[language]({ startHint: startHint(language, segmentStartedAt), changed }));
 }
 
 export function responseForClaudeHook(raw: string, deps: ReminderDeps): string | null {

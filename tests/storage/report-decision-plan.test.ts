@@ -69,7 +69,7 @@ describe("report decision queries", () => {
       }
       return statement;
     });
-    const report = store.getReport({ period: "year", date: "2026-03-11" });
+    const report = store.getReport({ language: "zh-TW", period: "year", date: "2026-03-11" });
     vi.restoreAllMocks();
     expect("agentAutonomousDecisions" in report && report.agentAutonomousDecisions.total).toBeGreaterThan(0);
 

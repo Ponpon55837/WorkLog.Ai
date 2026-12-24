@@ -67,18 +67,19 @@ describe("calendar dates are days of the reading zone", () => {
 
   it("builds a report of the viewer's days: range, trend buckets and the hour slots", () => {
     const { f } = seeded();
-    const report = f.store.getReport({ period: "day", date: "2026-01-02", timeZone: "Asia/Taipei" });
+    const report = f.store.getReport({ language: "zh-TW", period: "day", date: "2026-01-02", timeZone: "Asia/Taipei" });
     if (report.outcome !== "report") throw new Error("Expected a report.");
     expect(report.timezone).toBe("Asia/Taipei");
     expect(report.totals.sessions).toBe(1);
     expect(report.trends).toEqual([{ date: "2026-01-02", sessions: 1, events: expect.any(Number) }]);
     expect(report.timeSlots.find((slot) => slot.sessions > 0)?.startHour).toBe(0);
-    const utc = f.store.getReport({ period: "day", date: "2026-01-01" });
+    const utc = f.store.getReport({ language: "zh-TW", period: "day", date: "2026-01-01" });
     if (utc.outcome !== "report") throw new Error("Expected a report.");
     expect(utc.timezone).toBe("UTC");
     expect(utc.totals.sessions).toBe(1);
     expect(utc.timeSlots.find((slot) => slot.sessions > 0)?.startHour).toBe(16);
     const exported = f.store.exportReport({
+      language: "zh-TW",
       period: "day",
       date: "2026-01-02",
       timeZone: "Asia/Taipei",
@@ -98,7 +99,7 @@ describe("calendar dates are days of the reading zone", () => {
     if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
     expect(created.request.timeZone).toBe("Asia/Taipei");
     expect(created.request.sourceSessionIds).toEqual([sessionId]);
-    const web = f.store.getReport({ period: "day", date: "2026-01-02", timeZone: "Asia/Taipei" });
+    const web = f.store.getReport({ language: "zh-TW", period: "day", date: "2026-01-02", timeZone: "Asia/Taipei" });
     if (web.outcome !== "report") throw new Error("Expected a report.");
     // The Agent asks without a zone (MCP takes none); the request's stored zone decides the days.
     const context = f.store.getReportSynthesisContext({ requestId: created.request.id });

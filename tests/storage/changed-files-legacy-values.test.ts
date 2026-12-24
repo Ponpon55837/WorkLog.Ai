@@ -106,10 +106,16 @@ describe.each(LEGACY_VALUES)("changed_files_json holding $label", ({ value, file
     expect(() => store.getFileHistory({ projectRoot: root, paths: ["src/kiln/glaze.ts"] })).not.toThrow();
     expect(() => store.getHotspots({ projectRoot: root })).not.toThrow();
     expect(() => store.getHotspots({ projectRoot: root, groupBy: "directory" })).not.toThrow();
-    const report = store.getReport({ period: "year", date: "2026-01-15", projectId: project.id });
+    const report = store.getReport({ language: "zh-TW", period: "year", date: "2026-01-15", projectId: project.id });
     expect(report.outcome).toBe("report");
     expect(() =>
-      store.exportReport({ period: "year", date: "2026-01-15", projectId: project.id, format: "markdown" }),
+      store.exportReport({
+        language: "zh-TW",
+        period: "year",
+        date: "2026-01-15",
+        projectId: project.id,
+        format: "markdown",
+      }),
     ).not.toThrow();
     expect(() => store.exportProjectData({ type: "project", projectId: project.id })).not.toThrow();
     expect(() => store.getSessionDetailForAgent({ sessionId: setupFirstId(store, project.id) })).not.toThrow();
