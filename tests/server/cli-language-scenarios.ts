@@ -45,7 +45,8 @@ function normalize(text: string, root: string): string {
     .replace(/\d{8}T\d{6,}Z/g, "<STAMP>")
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<UUID>")
     .replace(/work-intelligence-[\w-]+\.(sqlite|json)/g, "work-intelligence-<NAME>.$1")
-    .replace(/(\d+(\.\d+)?) (B|KiB|MiB|MB)\b/g, "<SIZE>");
+    .replace(/(\d+(\.\d+)?) (B|KiB|MiB|MB)\b/g, "<SIZE>")
+    .replace(/\bschema v\d+/g, "schema <VERSION>");
 }
 
 const connections = (): SystemAgentConnections => ({

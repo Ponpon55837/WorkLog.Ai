@@ -2061,7 +2061,7 @@ Work Intelligence 唯讀診斷
   建議：如需在登入時自動啟動，請先執行 pnpm build，再執行 pnpm service:install。
 ⚠ repo 根目錄的資料庫檔： repo 根目錄有 1 個 SQLite 檔案：stray.sqlite。
   建議：這可能是路徑設定錯誤產生的資料庫；確認內容後自行搬移或刪除（診斷程序不會讀取或刪除它們）。
-✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema v75；最近自動備份：尚無自動備份。
+✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema <VERSION>；最近自動備份：尚無自動備份。
 ⚠ 資料庫維護： 尚無維護紀錄。
   建議：執行 pnpm db:maintain 建立備份、整理資料庫並重建搜尋索引。
 ⚠ API： port 65533 可用，但 /api/health 無法連線。
@@ -2089,7 +2089,7 @@ Work Intelligence 唯讀診斷
 ⚠ 套件版本： 執行中的程式 <V>，套件 package.json 無法讀取，libexec 無法讀取；版本不一致。
   建議：重新下載對應版本的 Work Intelligence 套件並覆蓋安裝。
 ✓ 登入自動啟動服務： 獨立套件目前不管理登入自動啟動服務，診斷也不會查詢系統服務管理器。
-✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema v75；最近自動備份：尚無自動備份。
+✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema <VERSION>；最近自動備份：尚無自動備份。
 ⚠ 資料庫維護： 尚無維護紀錄。
   建議：執行 work-intelligence db maintain 建立備份、整理資料庫並重建搜尋索引。
 ⚠ API： port 65533 可用，但 /api/health 無法連線。
