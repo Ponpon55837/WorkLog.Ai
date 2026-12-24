@@ -22,7 +22,7 @@ test.afterAll(() => {
   if (root) rmSync(root, { recursive: true, force: true });
   const databasePath = process.env.WORK_INTELLIGENCE_E2E_DB;
   if (!databasePath || !projectId) return;
-  const db = new DatabaseSync(databasePath);
+  const db = new DatabaseSync(databasePath, { timeout: 5_000 });
   try {
     db.exec("PRAGMA foreign_keys = ON");
     db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);

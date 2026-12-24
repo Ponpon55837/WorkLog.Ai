@@ -33,7 +33,8 @@ function home() {
       HOME: homeDirectory,
       CLAUDE_CONFIG_DIR: join(homeDirectory, ".claude"),
       WORK_INTELLIGENCE_DB: join(directory, "synthetic.sqlite"),
-      WORK_INTELLIGENCE_PORT: "65533",
+      // Its own port, as in cli-language-scenarios.ts.
+      WORK_INTELLIGENCE_PORT: "65529",
     },
   };
 }
