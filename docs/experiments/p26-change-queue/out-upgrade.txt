@@ -1,0 +1,6 @@
+sessions: 100000
+migration 76 under the write lock, ms (5 runs): 18.0, 30.6, 21.9, 17.2, 17.7
+two processes opening at once: exit 0 {"milliseconds":287} | exit 0 {"milliseconds":400}
+schema after: 76
+queue rows after the upgrade: 0
+integrity: ok
