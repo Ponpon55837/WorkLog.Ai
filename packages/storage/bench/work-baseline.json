@@ -153,6 +153,14 @@
       },
       "issue": "#659",
       "reason": "Migration 76 queues changed entities: each Session write also upserts a record_changes row, and the added tables, indexes and triggers enlarge what a snapshot open checks"
+    },
+    {
+      "to": {
+        "fixture": "489a4e7a3d3015049439a4ed2e167b45",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "Migration 77 adds the path projection tables: the evaluator's snapshot open reads three more migration rows and more schema objects; recall itself runs the same queries"
     }
   ],
   "getContext (large report source request)": [
@@ -4752,6 +4760,14 @@
       },
       "issue": "#659",
       "reason": "Migration 76 queues changed entities: each Session write also upserts a record_changes row, and the added tables, indexes and triggers enlarge what a snapshot open checks"
+    },
+    {
+      "to": {
+        "rows": 32811,
+        "bytes": 2367891
+      },
+      "issue": "#659",
+      "reason": "Migration 77 adds the path projection tables: the evaluator's snapshot open reads three more migration rows and more schema objects; recall itself runs the same queries"
     }
   ],
   "searchKnowledge (staleness)": [

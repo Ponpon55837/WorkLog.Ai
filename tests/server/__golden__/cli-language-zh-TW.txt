@@ -2098,6 +2098,7 @@ Work Intelligence 唯讀診斷
 ✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema <VERSION>；最近自動備份：尚無自動備份。
 ⚠ 資料庫維護： 尚無維護紀錄。
   建議：執行 pnpm db:maintain 建立備份、整理資料庫並重建搜尋索引。
+✓ 投影 session_paths： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
 ⚠ API： port 65533 可用，但 /api/health 無法連線。
   建議：在專案根目錄執行 pnpm start。
 ⚠ Claude MCP： 未找到全域 work-intelligence MCP 註冊。
@@ -2126,6 +2127,7 @@ Work Intelligence 唯讀診斷
 ✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema <VERSION>；最近自動備份：尚無自動備份。
 ⚠ 資料庫維護： 尚無維護紀錄。
   建議：執行 work-intelligence db maintain 建立備份、整理資料庫並重建搜尋索引。
+✓ 投影 session_paths： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
 ⚠ API： port 65533 可用，但 /api/health 無法連線。
   建議：執行 work-intelligence start。
 ⚠ Claude MCP： 未找到全域 work-intelligence MCP 註冊。
