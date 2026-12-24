@@ -2533,8 +2533,18 @@ const MIGRATIONS: SchemaMigration[] = [
   {
     version: 75,
     name: "superseded-knowledge-archived",
-    // Rows only: no schema object changes.
-    sql: "-- See `after`.",
+    // Rows only: no schema object changes. An overturn before 1.8 emptied the item's verdict time, so the overturned row
+    // ranked as never touched and another computer's Agent verdict won it back: an empty time of an item with an
+    // overturn takes the latest one. `fillOverturnedTime` is the same rule for the rows of an imported file.
+    sql: `
+      UPDATE session_decisions SET reviewed_at = o.at
+      FROM (SELECT item_id, MAX(overturned_at) AS at FROM agent_review_request_items
+            WHERE item_kind = 'decision' AND overturned_at IS NOT NULL GROUP BY item_id) AS o
+      WHERE session_decisions.id = o.item_id AND reviewed_at IS NULL;
+      UPDATE knowledge_candidates SET decided_at = o.at
+      FROM (SELECT item_id, MAX(overturned_at) AS at FROM agent_review_request_items
+            WHERE item_kind = 'candidate' AND overturned_at IS NOT NULL GROUP BY item_id) AS o
+      WHERE knowledge_candidates.id = o.item_id AND decided_at IS NULL;`,
     after: archiveBehindSuperseding,
   },
 ];

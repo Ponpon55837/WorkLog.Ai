@@ -127,7 +127,9 @@ const LEDGER: Record<string, Classification[]> = {
   "schema-migrations.ts report_synthesis_requests status": [UPGRADE],
   "schema-migrations.ts evidence state_changed_at": [UPGRADE],
   "schema-migrations.ts session_diagrams state_changed_at": [UPGRADE],
-  "schema-migrations.ts knowledge_candidates decided_at": [UPGRADE],
+  // Migration 75 gives back the time an overturn emptied, for decisions and candidates.
+  "schema-migrations.ts session_decisions reviewed_at": [UPGRADE],
+  "schema-migrations.ts knowledge_candidates decided_at": times(2, UPGRADE),
   "schema-migrations.ts outstanding_items position": [UPGRADE],
   "schema-migrations.ts report_synthesis_requests time_zone": times(2, UPGRADE),
   "project-data-transfer.ts sessions receipt_revision": [LOCAL],

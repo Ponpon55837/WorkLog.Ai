@@ -2138,6 +2138,31 @@ function fillDecidedAt(table: ProjectDataTable, row: ProjectDataRow): void {
   }
 }
 
+/** Per item kind and ID, its latest overturn in the file. */
+function latestOverturns(rows: readonly ProjectDataRow[]): ReadonlyMap<string, string> {
+  const latest = new Map<string, string>();
+  for (const row of rows) {
+    const { item_kind: kind, item_id: id, overturned_at: at } = hydrateRow(row);
+    if (typeof at !== "string") continue;
+    const key = `${String(kind)} ${String(id)}`;
+    if (at > (latest.get(key) ?? "")) latest.set(key, at);
+  }
+  return latest;
+}
+
+/** The same rule as migration 75: an empty verdict time of an item with an overturn takes the latest one. */
+function fillOverturnedTime(table: ProjectDataTable, row: ProjectDataRow, overturns: ReadonlyMap<string, string>) {
+  const [kind, column] =
+    table === "session_decisions"
+      ? ["decision", "reviewed_at"]
+      : table === "knowledge_candidates"
+        ? ["candidate", "decided_at"]
+        : [undefined, ""];
+  if (kind === undefined || (row[column] ?? null) !== null) return;
+  const at = overturns.get(`${kind} ${String(row.id)}`);
+  if (at !== undefined) row[column] = at;
+}
+
 type VoidStateOrder = "unprovable" | "keep" | "update";
 
 /** Undefined means the void state does not decide the outcome and the version rank does. */
@@ -2445,7 +2470,13 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
   for (const table of ["evidence", "session_diagrams"] as const) {
     for (const row of selectedBundle.tables[table]) fillStateChangedAt(table, row, importedVoidEvents);
   }
-  for (const row of selectedBundle.tables.knowledge_candidates) fillDecidedAt("knowledge_candidates", row);
+  const overturns = latestOverturns(input.bundle.tables.agent_review_request_items);
+  for (const table of ["session_decisions", "knowledge_candidates"] as const) {
+    for (const row of selectedBundle.tables[table]) {
+      fillOverturnedTime(table, row, overturns);
+      fillDecidedAt(table, row);
+    }
+  }
   const rows = emptyRows();
   const conflictIds = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, new Set<string>()])) as Record<
     ProjectDataTable,
@@ -3094,6 +3125,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
       const current = localRows.get(String(row.id));
       const comparable = { ...row };
       fillStateChangedAt(table, comparable, importedVoidEvents);
+      fillOverturnedTime(table, comparable, overturns);
       fillDecidedAt(table, comparable);
       const columns = (references.get(table) ?? []).map(({ column }) => column);
       if (current && equalRows(table, current, comparable, columns)) addPlan(table, row, "skip");
