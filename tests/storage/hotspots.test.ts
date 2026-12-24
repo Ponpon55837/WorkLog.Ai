@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput, VerificationStatus } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/built-projections.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -42,12 +43,17 @@ function setup() {
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
     return result.session.id;
   };
-  return { store, root, project, finalize };
+  /** A hotspot read of an index that holds everything recorded so far. */
+  const hotspots = (query: Parameters<WorkIntelligenceStore["getHotspots"]>[0]) => {
+    buildProjections(store);
+    return store.getHotspots(query);
+  };
+  return { store, root, project, finalize, hotspots };
 }
 
 describe("hotspots", () => {
   it("ranks files by Sessions that changed them, with failure counts and the newest five Sessions", () => {
-    const { store, root, finalize } = setup();
+    const { store, root, finalize, hotspots } = setup();
     const ids = [
       finalize("a", ["src/hive/frames.ts", "src/hive/queen.ts"], "failed"),
       finalize("b", ["src/hive/frames.ts"], "not_run"),
@@ -64,7 +70,7 @@ describe("hotspots", () => {
       Array.from({ length: 25 }, (_, index) => `src/noise/file-${index}.ts`).concat("src/hive/queen.ts"),
     );
 
-    const result = store.getHotspots({ projectRoot: root });
+    const result = hotspots({ projectRoot: root });
     if (result.outcome !== "hotspots") throw new Error("Expected hotspots");
     expect(result.items.map((item) => [item.path, item.sessionCount])).toEqual([
       ["src/hive/frames.ts", 6],
@@ -78,12 +84,12 @@ describe("hotspots", () => {
   });
 
   it("groups by directory, filters by date, and limits the result", () => {
-    const { store, root, finalize } = setup();
+    const { store, root, finalize, hotspots } = setup();
     finalize("a", ["src/hive/frames.ts", "src/hive/queen.ts"]);
     finalize("b", ["src/orchard/trees.ts"]);
     finalize("c", ["src/hive/smoker.ts", "LICENSE"]);
 
-    const byDirectory = store.getHotspots({ projectRoot: root, groupBy: "directory" });
+    const byDirectory = hotspots({ projectRoot: root, groupBy: "directory" });
     expect(
       byDirectory.outcome === "hotspots" && byDirectory.items.map((item) => [item.path, item.sessionCount]),
     ).toEqual([
@@ -91,14 +97,14 @@ describe("hotspots", () => {
       [".", 1],
       ["src/orchard", 1],
     ]);
-    const ranged = store.getHotspots({ projectRoot: root, from: "2026-01-02", to: "2026-01-02" });
+    const ranged = hotspots({ projectRoot: root, from: "2026-01-02", to: "2026-01-02" });
     expect(ranged.outcome === "hotspots" && ranged.items.map((item) => item.path)).toEqual(["src/orchard/trees.ts"]);
-    const limited = store.getHotspots({ projectRoot: root, limit: 1 });
+    const limited = hotspots({ projectRoot: root, limit: 1 });
     expect(limited.outcome === "hotspots" && limited.items).toHaveLength(1);
   });
 
   it("warns in the Agent context when a path was changed often in the last 30 days", () => {
-    const { store, root, finalize } = setup();
+    const { store, root, finalize, hotspots } = setup();
     const recent = (key: string, status: VerificationStatus) =>
       finalize(key, ["src/hive/frames.ts"], status, { completedAt: new Date().toISOString() });
     recent("r1", "failed");
@@ -117,7 +123,7 @@ describe("hotspots", () => {
   });
 
   it("hints only the first three requested paths below the 30-day floor and points to their full history", () => {
-    const { store, root, finalize } = setup();
+    const { store, root, finalize, hotspots } = setup();
     const files = ["src/hive/a.ts", "src/hive/b.ts", "src/hive/c.ts", "src/hive/d.ts"];
     for (let index = 0; index < 7; index += 1) finalize(`old-${index}`, files);
 
@@ -156,7 +162,7 @@ describe("hotspots", () => {
   });
 
   it("lists a path shared by two projects that tie on every sort key once per project, the same group first (#657)", () => {
-    const { store, root, finalize } = setup();
+    const { store, root, finalize, hotspots } = setup();
     const other = mkdtempSync(join(tmpdir(), "work-intelligence-hotspots-"));
     tempDirs.push(other);
     store.updateProject(store.addProject("Bramble", other).id, { status: "tracked" });
@@ -172,7 +178,7 @@ describe("hotspots", () => {
       }
     }
     for (const groupBy of ["file", "directory"] as const) {
-      const result = store.getHotspots({ groupBy, limit: 20 });
+      const result = hotspots({ groupBy, limit: 20 });
       if (result.outcome !== "hotspots") throw new Error("Expected hotspots");
       const ids = result.items.map((item) => item.projectId);
       expect(ids).toEqual([...ids].sort());
@@ -183,8 +189,8 @@ describe("hotspots", () => {
         expect(times).toEqual([...times].sort().reverse());
         expect(times).toHaveLength(3);
       }
-      const first = store.getHotspots({ groupBy, limit: 1 });
-      const again = store.getHotspots({ groupBy, limit: 1 });
+      const first = hotspots({ groupBy, limit: 1 });
+      const again = hotspots({ groupBy, limit: 1 });
       if (first.outcome !== "hotspots" || again.outcome !== "hotspots") throw new Error("Expected hotspots");
       expect(first.items).toHaveLength(1);
       expect(first.items[0]?.projectId).toBe(again.items[0]?.projectId);
@@ -193,9 +199,9 @@ describe("hotspots", () => {
   });
 
   it("skips projects that are not tracked", () => {
-    const { store, root, project } = setup();
+    const { store, root, project, hotspots } = setup();
     store.updateProject(project.id, { status: "paused" });
-    expect(store.getHotspots({ projectRoot: root })).toMatchObject({ outcome: "skipped" });
-    expect(store.getHotspots({})).toMatchObject({ outcome: "hotspots", items: [] });
+    expect(hotspots({ projectRoot: root })).toMatchObject({ outcome: "skipped" });
+    expect(hotspots({})).toMatchObject({ outcome: "hotspots", items: [] });
   });
 });

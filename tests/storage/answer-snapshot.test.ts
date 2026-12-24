@@ -623,8 +623,9 @@ describe("an answer of the Sessions lists reads one snapshot of the database", (
       .filter((member) => member.includes("runReadTransaction("))
       .map((member) => /^(?:public )?((?:\w+ )?\w+)/.exec(member)![1]!);
     const answered = ANSWERS.map(([label]) => /^\w+/.exec(label)![0]);
-    // Not a Sessions list: one Session's detail, two paths. Its snapshot is not tested here.
-    const excluded = ["getSessionDetailForAgent"];
+    // Not a Sessions list: one Session's detail, two paths, and the hotspot ranking (its states and fact checks are in
+    // hotspot-projection.test.ts). Their snapshots are not tested here.
+    const excluded = ["getSessionDetailForAgent", "getHotspots"];
     expect([...new Set(opening)].sort()).toEqual([...new Set([...answered, ...excluded])].sort());
   });
 });

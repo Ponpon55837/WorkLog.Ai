@@ -1,15 +1,20 @@
 import type { DatabaseSync } from "node:sqlite";
-import type {
-  Hotspot,
+import {
+  type Completeness,
+  type Hotspot,
   HotspotGroup,
   HotspotHint,
   HotspotSession,
   ReportVerificationStatus,
-  CalendarRange,
+  type CalendarRange,
 } from "@work-intelligence/core";
 import { rangeClauses } from "./query/calendar-range.js";
 import { byIdList, idListJson, perTrackedProject, GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
 import { throughIndex } from "./database-schema.js";
+import type { ProjectionDefinition } from "./projector/projector.js";
+import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
+import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
+import { compareSqlText } from "./sql-text-order.js";
 import { normalizePath, pathBasename, projectRelativePath } from "./search-text.js";
 import { parseChangedFiles } from "./session-record-codecs.js";
 
@@ -35,7 +40,33 @@ interface HotspotRow {
   status: ReportVerificationStatus;
 }
 
+/** A ranked path: its counts as the projection holds them, and the rows of its newest Sessions. */
+interface RankedPath {
+  project: { id: string; name: string };
+  key: string;
+  sessionCount: number;
+  failedCount: number;
+  notRunCount: number;
+  lastChangedAt: number;
+  preview: PreviewRow[];
+}
+
+interface PreviewRow {
+  session_id: string;
+  path_exact: string;
+  verification_status: ReportVerificationStatus;
+}
+
+interface Fact {
+  id: string;
+  project_id: string;
+  title: string;
+  completed_at: string;
+}
+
 const RECENT_SESSIONS = 5;
+/** The rows `path_stats` counts, exactly the predicate of `idx_session_paths_narrow`. */
+const COUNTED = "key_head = 1 AND role = 'changed' AND file_count <= 20";
 const HINT_MIN_SESSIONS = 3;
 const HINT_DAYS = 30;
 const HINT_EXPLICIT_PATHS = 3;
@@ -58,8 +89,135 @@ function touchedSessionsSql(key: string, filters: string[], given: boolean): str
           WHERE sp.weight >= 1 AND s.voided_at IS NULL ${filters.map((filter) => `AND ${filter}`).join(" ")}`;
 }
 
+/** Count, failures, newest change, then path and project (#657). */
+function byRank(a: RankedPath, b: RankedPath): number {
+  return (
+    b.sessionCount - a.sessionCount ||
+    b.failedCount - a.failedCount ||
+    b.lastChangedAt - a.lastChangedAt ||
+    compareSqlText(a.key, b.key) ||
+    compareSqlText(a.project.id, b.project.id)
+  );
+}
+
 export class HotspotRepository {
-  public constructor(private readonly db: DatabaseSync) {}
+  public constructor(
+    private readonly db: DatabaseSync,
+    private readonly projection: ProjectionDefinition = SESSION_PATHS,
+    private readonly hash = pathHash,
+  ) {}
+
+  /** One bounded try to apply what the path index has not, before the transaction that reads it. */
+  public catchUp(readOnly: boolean): void {
+    catchUpForRead(this.db, [this.projection], { readOnly });
+  }
+
+  /**
+   * The files changed by the most Sessions, over all time. In the caller's read transaction. The counts are
+   * `path_stats`; a Session listed under a path is checked against its own row, and left out when it is gone, voided or
+   * another project's. Cost: per tracked project one pass over its `path_stats` rows (about 10 VM steps each) for its
+   * first `limit`, then per listed path one index seek of `RECENT_SESSIONS` rows.
+   */
+  public ranked({ projectId, limit }: { projectId?: string; limit: number }): {
+    items: Hotspot[];
+    completeness: Completeness;
+  } {
+    const projects = this.trackedProjects(projectId);
+    const state = projectionReadState(
+      this.db,
+      [this.projection],
+      projects.map((project) => project.id),
+    );
+    if (!state.readable) return { items: [], completeness: state.completeness };
+
+    const top = this.db.prepare(
+      `SELECT path_key, session_count, failed_count, not_run_count, last_changed_at FROM path_stats WHERE project_id = ?
+       ORDER BY session_count DESC, failed_count DESC, last_changed_at DESC, path_key ASC LIMIT ?`,
+    );
+    const newest = this.db.prepare(
+      `SELECT s.session_id, s.path_exact, s.verification_status FROM ${throughIndex("idx_session_paths_narrow", "s")}
+       WHERE s.key_hash = ? AND s.${COUNTED.replaceAll(" AND ", " AND s.")} AND s.project_id = ? AND s.path_key = ?
+       ORDER BY s.completed_at DESC, s.session_walk_seq DESC LIMIT ?`,
+    );
+    const ranked = projects
+      .flatMap((project) =>
+        (
+          top.all(project.id, limit) as unknown as Array<{
+            path_key: string;
+            session_count: number;
+            failed_count: number;
+            not_run_count: number;
+            last_changed_at: number;
+          }>
+        ).map(
+          (row): RankedPath => ({
+            project,
+            key: row.path_key,
+            sessionCount: row.session_count,
+            failedCount: row.failed_count,
+            notRunCount: row.not_run_count,
+            lastChangedAt: row.last_changed_at,
+            preview: [],
+          }),
+        ),
+      )
+      .sort(byRank)
+      .slice(0, limit);
+    for (const path of ranked) {
+      path.preview = newest.all(
+        this.hash(path.project.id, path.key),
+        path.project.id,
+        path.key,
+        RECENT_SESSIONS,
+      ) as unknown as PreviewRow[];
+    }
+    return { items: this.listed(ranked), completeness: state.completeness };
+  }
+
+  private trackedProjects(projectId: string | undefined): Array<{ id: string; name: string }> {
+    const only = projectId === undefined ? "" : " AND p.id = ?";
+    return this.db
+      .prepare(`SELECT p.id, p.name FROM projects p WHERE p.status = 'tracked'${only} ORDER BY p.id`)
+      .all(...(projectId === undefined ? [] : [projectId])) as unknown as Array<{ id: string; name: string }>;
+  }
+
+  /**
+   * The answer's items: each preview row's Session from its own row, in one statement. The path is shown as its newest
+   * listed Session spelled it, or as its key when none is listed (the index behind).
+   */
+  private listed(ranked: readonly RankedPath[]): Hotspot[] {
+    const facts = new Map(
+      (
+        this.db
+          .prepare(
+            `SELECT s.id, s.project_id, s.title, s.completed_at
+             FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value WHERE s.voided_at IS NULL`,
+          )
+          .all(idListJson(ranked.flatMap((path) => path.preview.map((row) => row.session_id)))) as unknown as Fact[]
+      ).map((fact) => [fact.id, fact]),
+    );
+    return ranked.map((path) => {
+      const shown = path.preview.filter((row) => facts.get(row.session_id)?.project_id === path.project.id);
+      return {
+        projectId: path.project.id,
+        projectName: path.project.name,
+        path: shown[0]?.path_exact ?? path.key,
+        sessionCount: path.sessionCount,
+        failedCount: path.failedCount,
+        notRunCount: path.notRunCount,
+        lastChangedAt: new Date(path.lastChangedAt).toISOString(),
+        recentSessions: shown.map((row): HotspotSession => {
+          const fact = facts.get(row.session_id)!;
+          return {
+            id: fact.id,
+            title: fact.title,
+            completedAt: fact.completed_at,
+            verificationStatus: row.verification_status,
+          };
+        }),
+      };
+    });
+  }
 
   public hotspots(options: HotspotOptions): Hotspot[] {
     const filters: string[] = [];

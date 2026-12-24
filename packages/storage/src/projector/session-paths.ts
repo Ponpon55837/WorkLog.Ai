@@ -34,7 +34,8 @@ const FILES_BYTES = SESSION_PATH_LIMIT * 6_003 + 2;
 const CHANGES_BYTES = SESSION_PATH_LIMIT * (2 * 6_003 + 64) + 2;
 const VERIFICATION_BYTES = 1024 * 1024;
 
-const h48: PathHash = (projectId, text) =>
+/** The product's hash: a reader of `session_paths` seeks `key_hash` with it. */
+export const pathHash: PathHash = (projectId, text) =>
   createHash("sha256").update(`${projectId}\0${text}`, "utf8").digest().readUIntBE(0, 6);
 
 interface SessionRow {
@@ -291,7 +292,7 @@ function maintainPathStats(
  *
  * @internal test-only: the product runs `SESSION_PATHS`.
  */
-export function sessionPathsProjection(hash: PathHash = h48): ProjectionDefinition {
+export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
     version: 1,

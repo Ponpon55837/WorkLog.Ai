@@ -6,6 +6,7 @@ import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts
 import {
   listTextOf,
   CALENDAR_RANGE_RULES,
+  COMPLETE,
   isCalendarRangeIssue,
   NoopInsightProvider,
   readingZone,
@@ -14,6 +15,7 @@ import {
 } from "@work-intelligence/core";
 import type {
   CompactKnowledgeItem,
+  Completeness,
   MatchingProject,
   ReportPresentation,
   ReportPresentationExport,
@@ -98,6 +100,7 @@ import type {
   GraphQueryResult,
   ActivityQuery,
   ActivityResult,
+  Hotspot,
   HotspotQuery,
   TimelineQuery,
   TimelineResult,
@@ -2264,20 +2267,24 @@ export class WorkIntelligenceStore {
     }
     const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
     if (isCalendarRangeIssue(range)) return range;
-    this.searchIndex.syncIndexForRead();
     const groupBy = query.groupBy ?? "file";
+    const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
+    const options = { projectId, range, limit, groupBy };
+    let answer: { items: Hotspot[]; completeness: Completeness };
+    if (groupBy === "file" && range.start === undefined && range.end === undefined) {
+      this.hotspots.catchUp(this.readOnly);
+      answer = runReadTransaction(this.db, () => this.hotspots.ranked(options));
+    } else {
+      this.searchIndex.syncIndexForRead();
+      answer = { items: this.hotspots.hotspots(options), completeness: COMPLETE };
+    }
     return {
       outcome: "hotspots",
       groupBy,
       ...(range.from ? { from: range.from } : {}),
       ...(range.to ? { to: range.to } : {}),
       timeZone: range.timeZone,
-      items: this.hotspots.hotspots({
-        projectId,
-        range,
-        limit: Math.min(Math.max(query.limit ?? 20, 1), 100),
-        groupBy,
-      }),
+      ...answer,
     };
   }
 
