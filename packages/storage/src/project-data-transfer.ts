@@ -445,7 +445,7 @@ export class ValidatedProjectDataImport {
             throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${imported.issue.message}`);
           tally.add(table, row, imported.row, imported.redactions);
           instantsRewritten += imported.instantsRewritten;
-          if (imported.list) lists.set(String(imported.row.id), imported.list);
+          if (imported.lists) lists.set(String(imported.row.id), imported.lists);
           if (imported.respelled.length > 0) respelledTimes.set(respelledKey(table, row), imported.respelled);
           return imported.row;
         }),
@@ -2837,6 +2837,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
         db,
         selectedBundle.tables.session_decisions,
         rows.sessions,
+        validated.lists,
         (row) => issueOf(table, row),
         new Set(
           selectedBundle.tables.attention_preferences.flatMap((preference) =>

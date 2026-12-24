@@ -281,7 +281,7 @@ export function planItemSets(
     const local = localBySession.get(sessionId) ?? [];
     const fileSession = fileSessions.get(sessionId);
     const fileItems = fileSession ? summaryItems(hydrateRow(fileSession)) : [];
-    const list = lists.get(sessionId) ?? { before: fileItems, after: fileItems };
+    const list = lists.get(sessionId)?.nextSteps ?? { before: fileItems, after: fileItems };
     const target = source ? fileItems : summaryItems(localSessions.get(sessionId));
     const theirs = fileSide(
       projectedRows(

@@ -603,7 +603,7 @@ class ProjectDataImportStreamReader {
       return;
     }
     state.instantsRewritten += imported.instantsRewritten;
-    if (imported.list) state.lists.set(String(imported.row.id), imported.list);
+    if (imported.lists) state.lists.set(String(imported.row.id), imported.lists);
     if (imported.respelled.length > 0) state.respelled.set(respelledKey(frame.table, row), imported.respelled);
     const rowCount = imported.redactions.total;
     if (rowCount > 0) {

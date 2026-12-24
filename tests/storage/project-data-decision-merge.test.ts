@@ -233,3 +233,51 @@ describe("decisions after imports between two machines", () => {
     expect(rows(w, "a").filter((row) => row.retired_at !== null)).toHaveLength(1);
   });
 });
+
+// Fake values: lines the import rewrites.
+const BODY = "QUJD".repeat(16);
+const IMPORTED_LINES = ["-----BEGIN " + "PRIVATE KEY-----", BODY, "-----END " + "PRIVATE KEY-----"];
+
+describe("decisions of a file whose summary the import rewrites", () => {
+  it("take the summary's words", () => {
+    const w = world(["one", "two", "three"]);
+    later();
+    const db = new DatabaseSync(w.a.store.databasePath);
+    db.prepare(
+      "UPDATE sessions SET work_summary_json = json_set(work_summary_json, '$.decisions', json(?)), updated_at = ?",
+    ).run(JSON.stringify(IMPORTED_LINES), new Date().toISOString());
+    IMPORTED_LINES.forEach((line, position) =>
+      db.prepare("UPDATE session_decisions SET text = ? WHERE position = ?").run(line, position),
+    );
+    db.close();
+    const input = fileOf(w, "a", "b");
+    // The file as an earlier version wrote it.
+    const raw: ProjectDataImportInput = {
+      ...input,
+      bundle: {
+        ...input.bundle,
+        tables: {
+          ...input.bundle.tables,
+          sessions: input.bundle.tables.sessions.map((session) => ({
+            ...session,
+            work_summary_json: JSON.stringify({
+              ...(JSON.parse(String(session.work_summary_json)) as object),
+              decisions: IMPORTED_LINES,
+            }),
+          })),
+          session_decisions: input.bundle.tables.session_decisions.map((row) => ({
+            ...row,
+            text: IMPORTED_LINES[Number(row.position)]!,
+          })),
+        },
+      },
+    };
+    later();
+    w.b.store.importProjectData(raw);
+
+    const stored = query<{ work_summary_json: string }>(w, "b", "SELECT work_summary_json FROM sessions")[0]!;
+    const decisions = (JSON.parse(stored.work_summary_json) as { decisions: string[] }).decisions;
+    expect(JSON.stringify(decisions)).not.toContain(BODY);
+    expect(listed(w, "b").map(([text]) => text)).toEqual(decisions);
+  });
+});
