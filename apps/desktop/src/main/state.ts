@@ -15,6 +15,7 @@ import {
   type AppTab,
   TabMemory,
   writeDesktopSettingsAtomic,
+  DesktopSettingsWriteError,
   type StartupFallbackNote,
 } from "@work-intelligence/desktop-core";
 import type { ShellLanguagePreference } from "@work-intelligence/schema";
@@ -42,6 +43,8 @@ export class ShellState {
   readonly recentErrors = new RecentErrors();
   private readonly listeners = new Set<() => void>();
   private settingsWrites: Promise<unknown> = Promise.resolve();
+  /** Where a write that landed with a complaint is noted; the App sets its own log. */
+  log: (line: string) => void = () => undefined;
 
   messages(): ShellMessages {
     return shellMessages(this.locale);
@@ -55,7 +58,7 @@ export class ShellState {
     return this.settings?.desired.backupDirectory ?? null;
   }
 
-  /** Writers run one at a time, each starting from the settings the previous one left, so overlapping writers never overwrite each other's field. The file is written first; memory changes only when the write worked. */
+  /** Writers run one at a time, each starting from the settings the previous one left, so overlapping writers never overwrite each other's field. The file is written first; memory changes only when the new file took its name, even if the folder could not be flushed after it (`committed`). */
   updateSettings(
     file: string,
     mutate: (current: DesktopSettingsV1) => DesktopSettingsV1 | null,
@@ -64,7 +67,13 @@ export class ShellState {
       if (!this.settings) return null;
       const next = mutate(this.settings);
       if (next === null) return null;
-      await writeDesktopSettingsAtomic(file, next);
+      try {
+        await writeDesktopSettingsAtomic(file, next);
+      } catch (error) {
+        // The file at the settings' name already holds `next`: saying it was not written would leave memory and disk apart.
+        if (!(error instanceof DesktopSettingsWriteError && error.committed)) throw error;
+        this.log(`[shell] settings written, but not flushed to the folder (${error.step})`);
+      }
       this.settings = next;
       return next;
     };

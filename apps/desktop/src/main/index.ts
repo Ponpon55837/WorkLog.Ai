@@ -171,6 +171,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
   const paths: DesktopPaths = resolveDesktopPaths(configInputs);
   const log = createLogger(paths);
   const state = new ShellState();
+  state.log = log;
   const supervisor = new BackendSupervisor({
     dependencies: createNodeBackendDependencies({ runtimeRoot: paths.runtimeRoot }),
     log: (line) => log(`[backend] ${line}`),
