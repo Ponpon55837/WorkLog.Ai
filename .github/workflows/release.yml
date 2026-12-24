@@ -108,22 +108,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The CI workflow is ci.yml (name: CI). Its newest push run on main for this exact commit (largest run_number,
-          # scripts/release-gate.mjs) must be completed and green; any other state refuses. No status filter in the query:
-          # a newer run that is still going must stay visible. A failed gh call becomes empty input = query-failed.
+          # The CI workflow is ci.yml (name: CI). scripts/release-gate.mjs picks its newest push run on main for this exact
+          # commit (largest run_number) and says what that run allows here. No status filter in the query: a newer run
+          # that is still going must stay visible. A failed gh call becomes empty input.
           body=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=100") || body=""
           # No `||` here: a non-zero exit means the gate script itself is broken and must fail this job.
-          gate=$(printf '%s' "$body" | node scripts/release-gate.mjs)
-          # The answer's whole grammar: a run state with an integer run id, or no-run/query-failed with "-". Anything else
-          # means the gate script is broken, so the job fails instead of guessing.
-          if ! [[ "$gate" =~ ^((green|pending|not-green)\ [0-9]+|(no-run|query-failed)\ -)$ ]]; then
+          gate=$(printf '%s' "$body" | node scripts/release-gate.mjs create-tag)
+          # The answer's whole grammar: a run state with an integer run id, or no-run/query-failed with "-", then the
+          # action. Anything else means the gate script is broken, so the job fails instead of guessing.
+          if ! [[ "$gate" =~ ^((green|pending|not-green)\ [0-9]+|(no-run|query-failed)\ -)\ (reuse|full-check|refuse)$ ]]; then
             echo "scripts/release-gate.mjs printed an unexpected answer: '$gate'" >&2
             exit 1
           fi
-          read -r state run_id <<< "$gate"
-          if [ "$state" != "green" ]; then
-            echo "The newest CI push run on main for $SHA is not green (state: $state); refusing to create $TAG." >&2
-            echo "Recover: wait for or re-run the newest CI run of this commit (the one with the largest run number) until it succeeds, then run this workflow again; or push the $TAG tag yourself." >&2
+          read -r _ run_id action <<< "$gate"
+          # The script has already said why and how to recover.
+          if [ "$action" != "reuse" ]; then
             exit 1
           fi
           echo "CI run $run_id succeeded for $SHA."
@@ -150,7 +149,7 @@ jobs:
           git tag -a "$TAG" -m "Work Intelligence $VERSION" "$SHA"
           git push origin "refs/tags/$TAG"
 
-  # Decide whether the tagged commit already passed the full CI on main. Any doubt means the full checks run.
+  # Decide whether the tagged commit may be released, and whether the full CI it already passed on main can be reused.
   verify:
     name: Detect verified commit
     runs-on: ubuntu-latest
@@ -185,25 +184,29 @@ jobs:
         run: |
           set -uo pipefail
           echo "verified=false" >> "$GITHUB_OUTPUT"
-          # Newest CI push run on main for this commit (largest run_number). Only a completed, green one may skip the
-          # duplicate checks; every other state, including a failed query, runs the full checks.
+          # scripts/release-gate.mjs says what the newest CI push run on main for this commit allows: reuse it, run the
+          # full checks, or refuse the release (this job fails).
           body=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=100") || body=""
           # A non-zero exit means the gate script itself is broken: fail this job, never fall back silently.
-          if ! gate=$(printf '%s' "$body" | node scripts/release-gate.mjs); then
+          if ! gate=$(printf '%s' "$body" | node scripts/release-gate.mjs publish); then
             echo "scripts/release-gate.mjs failed; stopping the release." >&2
             exit 1
           fi
-          # The answer's whole grammar: a run state with an integer run id, or no-run/query-failed with "-". Anything else
-          # means the gate script is broken, so the job fails instead of guessing.
-          if ! [[ "$gate" =~ ^((green|pending|not-green)\ [0-9]+|(no-run|query-failed)\ -)$ ]]; then
+          # The answer's whole grammar: a run state with an integer run id, or no-run/query-failed with "-", then the
+          # action. Anything else means the gate script is broken, so the job fails instead of guessing.
+          if ! [[ "$gate" =~ ^((green|pending|not-green)\ [0-9]+|(no-run|query-failed)\ -)\ (reuse|full-check|refuse)$ ]]; then
             echo "scripts/release-gate.mjs printed an unexpected answer: '$gate'" >&2
             exit 1
           fi
-          read -r state run_id <<< "$gate"
-          if [ "$state" != "green" ]; then
-            echo "Newest CI push run on main for $SHA is not green (state: $state); running the full checks."
-            exit 0
-          fi
+          read -r _ run_id action <<< "$gate"
+          case "$action" in
+            reuse) ;;
+            full-check)
+              echo "No CI push run on main for $SHA; running the full checks."
+              exit 0
+              ;;
+            *) exit 1 ;;
+          esac
           # Every job that covers a release check must itself have succeeded in that run.
           required='["Quality (ubuntu-latest)","Quality (windows-latest)","Quality (macos-latest)","E2E (chromium)","E2E (firefox)","E2E (webkit)","E2E (Chromium + Firefox + WebKit)"]'
           ok=$(gh api "repos/$REPO/actions/runs/$run_id/jobs?filter=latest&per_page=100" \

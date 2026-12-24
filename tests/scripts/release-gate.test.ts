@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GATE_STATES, selectCiRun, selectCiRunFromText } from "../../scripts/release-gate.mjs";
+import { parse } from "yaml";
+import { GATE_STATES, releaseDecision, selectCiRun, selectCiRunFromText } from "../../scripts/release-gate.mjs";
 
 const SHA = "abc";
 const REPO = "o/r";
@@ -177,35 +178,89 @@ describe("release gate: newest CI push run on main for one commit", () => {
   });
 });
 
+describe("release gate: one action table for both release entries", () => {
+  it.each([
+    ["green", "create-tag", "reuse"],
+    ["green", "publish", "reuse"],
+    ["pending", "create-tag", "refuse"],
+    ["pending", "publish", "refuse"],
+    ["not-green", "create-tag", "refuse"],
+    ["not-green", "publish", "refuse"],
+    ["query-failed", "create-tag", "refuse"],
+    ["query-failed", "publish", "refuse"],
+    ["no-run", "create-tag", "refuse"],
+    ["no-run", "publish", "full-check"],
+  ])("%s at %s: %s", (state, entry, action) => {
+    expect(releaseDecision(state, entry).action).toBe(action);
+  });
+
+  it.each([
+    ["create-tag", "pending", /Wait .*re-run the failed jobs/],
+    ["publish", "pending", /Wait .*re-run the failed jobs/],
+    ["create-tag", "not-green", /Fix or re-run .*re-run the failed jobs/],
+    ["publish", "not-green", /Fix or re-run .*re-run the failed jobs/],
+    ["create-tag", "query-failed", /later.*re-run the failed jobs/],
+    ["publish", "query-failed", /later.*re-run the failed jobs/],
+    ["create-tag", "no-run", /Wait .*re-run the failed jobs.*push the tag yourself/],
+  ])("the refusal at %s for %s says how to recover", (entry, state, recovery) => {
+    expect(releaseDecision(state, entry).recovery).toMatch(recovery);
+  });
+
+  it("an unknown entry or state is a broken caller, not an answer", () => {
+    for (const [state, entry] of [
+      ["green", "other"],
+      ["other", "publish"],
+      ["green", "toString"],
+    ]) {
+      expect(() => releaseDecision(state, entry)).toThrow();
+    }
+  });
+});
+
 describe("release gate command line", () => {
-  function cli(input: string) {
-    const result = spawnSync(process.execPath, [GATE], {
+  function cli(input: string, entry = "publish") {
+    const result = spawnSync(process.execPath, [GATE, entry], {
       input,
       encoding: "utf8",
       env: { ...process.env, SHA, REPO },
     });
-    return { status: result.status, stdout: result.stdout.trim() };
+    return { status: result.status, stdout: result.stdout.trim(), stderr: result.stderr };
   }
 
-  it("reports a failed query on stdout and exits 0 for empty, non-JSON and truncated input", () => {
-    expect(cli("")).toEqual({ status: 0, stdout: "query-failed -" });
-    expect(cli("not json")).toEqual({ status: 0, stdout: "query-failed -" });
-    expect(cli(JSON.stringify(answer([run({ id: 1001, run_number: 10 })], 101)))).toEqual({
-      status: 0,
-      stdout: "query-failed -",
-    });
+  it.each(["create-tag", "publish"])("an older green run does not release a newer failed one at %s", (entry) => {
+    const runs = [run({ id: 1001, run_number: 10 }), run({ id: 1002, run_number: 11, conclusion: "failure" })];
+    const result = cli(JSON.stringify(answer(runs)), entry);
+    expect(result).toMatchObject({ status: 0, stdout: "not-green 1002 refuse" });
+    expect(result.stderr).toContain("re-run the failed jobs");
   });
 
-  it("prints state and run id for each answer, always with exit code 0", () => {
+  it("exits non-zero without an answer for an unknown or missing entry", () => {
+    for (const entry of ["other", ""]) {
+      const result = cli(JSON.stringify(answer([])), entry);
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toBe("");
+    }
+  });
+
+  it("reports a failed query on stdout and exits 0 for empty, non-JSON and truncated input", () => {
+    const failed = { status: 0, stdout: "query-failed - refuse" };
+    expect(cli("")).toMatchObject(failed);
+    expect(cli("not json")).toMatchObject(failed);
+    expect(cli(JSON.stringify(answer([run({ id: 1001, run_number: 10 })], 101)))).toMatchObject(failed);
+  });
+
+  it("prints state, run id and action for each answer, always with exit code 0", () => {
     expect(cli(JSON.stringify(answer([run({ id: 1001, run_number: 10 })])))).toEqual({
       status: 0,
-      stdout: "green 1001",
+      stdout: "green 1001 reuse",
+      stderr: "",
     });
-    expect(cli(JSON.stringify(answer([run({ id: 1001, run_number: 10, conclusion: "failure" })])))).toEqual({
+    expect(cli(JSON.stringify(answer([run({ id: 1001, run_number: 10, conclusion: "failure" })])))).toMatchObject({
       status: 0,
-      stdout: "not-green 1001",
+      stdout: "not-green 1001 refuse",
     });
-    expect(cli(JSON.stringify(answer([])))).toEqual({ status: 0, stdout: "no-run -" });
+    expect(cli(JSON.stringify(answer([])))).toEqual({ status: 0, stdout: "no-run - full-check", stderr: "" });
+    expect(cli(JSON.stringify(answer([])), "create-tag")).toMatchObject({ status: 0, stdout: "no-run - refuse" });
   });
 });
 
@@ -221,7 +276,7 @@ describe("release.yml uses the gate and never swallows its exit code", () => {
     }
     // verify tests the exit code explicitly and fails the job.
     expect(RELEASE_WORKFLOW).toMatch(
-      /if ! gate=\$\(printf '%s' "\$body" \| node scripts\/release-gate\.mjs\); then\n\s+echo [^\n]+\n\s+exit 1\n\s+fi/,
+      /if ! gate=\$\(printf '%s' "\$body" \| node scripts\/release-gate\.mjs publish\); then\n\s+echo [^\n]+\n\s+exit 1\n\s+fi/,
     );
   });
 
@@ -230,8 +285,21 @@ describe("release.yml uses the gate and never swallows its exit code", () => {
     expect(RELEASE_WORKFLOW).not.toMatch(/workflow_runs\[\][^\n]*conclusion == "success"/);
   });
 
-  it("only a green state proceeds in both jobs", () => {
-    expect(RELEASE_WORKFLOW.match(/\[ "\$state" != "green" \]/g)).toHaveLength(2);
+  it("each job names its own entry and reads the action, never comparing a state itself", () => {
+    const jobs = parse(RELEASE_WORKFLOW).jobs;
+    for (const [job, entry] of [
+      ["create-tag", "create-tag"],
+      ["verify", "publish"],
+    ]) {
+      const script: string = jobs[job!].steps.map((step: { run?: string }) => step.run ?? "").join("\n");
+      expect(script).toContain(`node scripts/release-gate.mjs ${entry})`);
+      expect(script).toContain('read -r _ run_id action <<< "$gate"');
+      // Outside comments and the grammar line, no state name and no state variable appears.
+      const code = script.split("\n").filter((line) => !line.trim().startsWith("#") && !line.includes('"$gate" =~'));
+      expect(code.join("\n")).not.toMatch(
+        /\$\{?state\b|\b(green|pending|not-green|no-run|query-failed)\)|[=!]=? "?(green|pending|not-green|no-run|query-failed)\b/,
+      );
+    }
   });
 
   it("each job that runs the gate has a Node.js pinned to a full version set up before it, and verify checks out only the gate file", () => {
@@ -250,24 +318,24 @@ describe("release.yml uses the gate and never swallows its exit code", () => {
   });
 
   it("both jobs check the whole answer against its grammar with exit 1 before reading it", () => {
-    const guard = 'if ! [[ "$gate" =~ ^((green|pending|not-green)\\ [0-9]+|(no-run|query-failed)\\ -)$ ]]; then';
+    const guard =
+      'if ! [[ "$gate" =~ ^((green|pending|not-green)\\ [0-9]+|(no-run|query-failed)\\ -)\\ (reuse|full-check|refuse)$ ]]; then';
     const guards = RELEASE_WORKFLOW.split(guard).slice(1);
     expect(guards).toHaveLength(2);
     for (const rest of guards) {
-      expect(rest).toMatch(/^\n\s+echo [^\n]+ >&2\n\s+exit 1\n\s+fi\n\s+read -r state run_id <<< "\$gate"\n/);
+      expect(rest).toMatch(/^\n\s+echo [^\n]+ >&2\n\s+exit 1\n\s+fi\n\s+read -r _ run_id action <<< "\$gate"\n/);
     }
   });
 
-  it("verify reaches the job-set check only when the state is green", () => {
-    const verify = RELEASE_WORKFLOW.slice(
-      RELEASE_WORKFLOW.indexOf("  verify:\n"),
-      RELEASE_WORKFLOW.indexOf("  audit:\n"),
+  it("create-tag tags only on reuse; verify skips the checks only after the job set, and refuses by failing", () => {
+    const jobs = parse(RELEASE_WORKFLOW).jobs;
+    const createTag: string = jobs["create-tag"].steps.at(-1).run;
+    expect(createTag).toMatch(/if \[ "\$action" != "reuse" \]; then\n\s+exit 1\n\s*fi\n/);
+    expect(createTag.indexOf('"$action"')).toBeLessThan(createTag.indexOf("git tag -a"));
+    const verify: string = jobs.verify.steps.at(-1).run;
+    expect(verify).toMatch(
+      /case "\$action" in\n\s*reuse\) ;;\n\s*full-check\)\n[^\n]*\n\s*exit 0\n\s*;;\n\s*\*\) exit 1 ;;\n\s*esac\n/,
     );
-    const notGreen = verify.indexOf('if [ "$state" != "green" ]; then');
-    const jobs = verify.indexOf("runs/$run_id/jobs");
-    expect(notGreen).toBeGreaterThan(-1);
-    expect(jobs).toBeGreaterThan(notGreen);
-    expect(verify).toMatch(/if \[ "\$state" != "green" \]; then\n[^\n]*\n\s+exit 0\n\s+fi\n/);
-    expect(verify).not.toMatch(/\$state" != "(pending|not-green|no-run|query-failed)"/);
+    expect(verify.indexOf("runs/$run_id/jobs")).toBeGreaterThan(verify.indexOf("esac"));
   });
 });
