@@ -5,7 +5,7 @@ import { fileURLToPath, URL } from "node:url";
 /*
  * node docs/experiments/exit-upgrade-time/run-all.mjs [--fixture-dir=<dir>]
  *
- * Every check of this folder at tier S, one after another so that no timing disturbs another (about four minutes; each
+ * Every check of this folder at tier S, one after another so that no timing disturbs another (about two minutes; each
  * script alone about one). Ends non-zero when a check fails or a planted mistake is not caught.
  */
 const here = (file) => fileURLToPath(new URL(file, import.meta.url));
