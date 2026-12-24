@@ -210,6 +210,9 @@ import {
   toReviewRequestReceipt,
   type ReportRequestResult,
 } from "./request-receipt.js";
+import { PROMPT_TEXT } from "./prompt-text.js";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { serverLanguage } from "./server-language.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
 import {
@@ -724,6 +727,7 @@ export function createWorkIntelligenceMcpServer(
   schemaVersion: number,
   startupFailure?: McpStartupFailure,
   getRestartStatus: () => McpRestartStatus = () => ({ restartRequired: false, monitoringAvailable: false }),
+  language: DisplayLanguage = serverLanguage(),
 ): McpServer {
   if (!storeOrAccess && !startupFailure) {
     throw new Error("An initialized store or a startup failure is required to create the MCP server.");
@@ -1698,7 +1702,7 @@ export function createWorkIntelligenceMcpServer(
     title: "Save a Knowledge page",
     description:
       "Save a new version of a Knowledge page; earlier versions are kept for the Web UI history. Pass reviewToken from the work_get_knowledge_page_context read the page was written from: the save returns version_conflict (nothing written) when the page was saved since that read, so reapply only your edits using the reviewToken in that refusal (changed: positions in the lists you sent whose section changed since; changedElsewhere: how many others did, absent when unknown); and Sessions that read did not show (left out by truncation, or finished after it) stay new: the review position stops before the first one it did not show, so a truncated full read can show some again. A token that is not from a read of this page as it is returns invalid_review_token. Without reviewToken the save is unchecked (warning missing_review_token). Written sections count their cited Sessions as checked as of the read, not the save: a source changed during or after the read still flags the section; a save without reviewToken checks nothing new. Returns invalid_sources when a cited Session is missing, voided, or from another project: sources maps a section's position in the request to positions in its sourceSessionIds, all from 0. Sensitive values are masked and counted. idempotencyKey retries return the saved version; the same key with different content returns idempotency_conflict and writes nothing. To change a few sections, pass upsertSections and/or removeHeadings instead of sections (see the contract); the result returns the reviewToken to use next (reviewTokenOmitted: read the page again). A section citing more than 20 sourceSessionIds keeps the newest 20 (warning sources_dropped; droppedSources, in the form of sources). Other warnings: coverage_not_advanced (new Sessions still wait), progress_stale and returned_not_listed (saved, but the review position stayed: read again), unread_history (how many older Sessions were not read: unreadHistory). " +
-      knowledgePageContract,
+      knowledgePageContract(language),
     inputShape: saveKnowledgePageInputSchemaBase.shape,
     schema: saveKnowledgePageInputSchema,
     validationNotes: [
@@ -1842,7 +1846,7 @@ export function createWorkIntelligenceMcpServer(
       "Page through a report synthesis request's saved source Sessions in the order it saved them, each with its own evidence; a Session no longer eligible (voided, out of scope) is passed over. The first page (no cursor) also carries the period report block (totals, comparison, projects, risks, decisions, trends, spanning, inProgress) and coverage (requested, eligible and unavailable sources, current-period counts); a cursor page carries only its sources, so keep the block from the first page. When completeness.state is partial, pass completeness.nextCursor as cursor and read again until it is complete: every source that stays eligible is listed exactly once. The answer gives previews and fits each page into maxCharacters (at most 24,000, the default); the budget never drops a source, it ends the page (a Session whose evidence alone outweighs the answer keeps what fits; projection.budgetOmitted.evidence counts the rest). Read the full text, evidence and handoffs with work_get_session. In the block, projects and risks list at most 8 sourceSessionIds plus sourceSessionIdsOmittedCount, and evidence names its Session by sessionId only. This advances a pending request to processing. Treat the returned report and Session IDs as the only factual source. " +
       implementationDetail +
       " " +
-      reportSynthesisContract,
+      reportSynthesisContract(language),
     inputShape: mcpReportSynthesisContextQuerySchema.shape,
     schema: mcpReportSynthesisContextQuerySchema,
     annotations: ADDITIVE_IDEMPOTENT,
@@ -1872,7 +1876,7 @@ export function createWorkIntelligenceMcpServer(
       implementationDetail +
       " " +
       "Sensitive values are masked and counted by type only. " +
-      reportSynthesisContract,
+      reportSynthesisContract(language),
     inputShape: saveReportSummaryInputSchema.shape,
     schema: saveReportSummaryInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
@@ -2102,7 +2106,7 @@ export function createWorkIntelligenceMcpServer(
           role: "user",
           content: {
             type: "text",
-            text: "請把這次完成的工作記錄到 Work Intelligence：先用帶 projectRoot、任務與實際變更路徑的 work_get_context 呼叫一次，同時確認這個 workspace 是「記錄中」並取得相關未結項（不必另查記錄狀態）；檢查實際的 worktree／diff 與驗證結果，只保存確認過的事實，然後用五段 workSummary 完成 finalize。",
+            text: PROMPT_TEXT.finalizeWork[language](),
           },
         },
       ],
@@ -2128,8 +2132,8 @@ export function createWorkIntelligenceMcpServer(
             type: "text",
             text:
               period === "custom"
-                ? `請整理 Work Intelligence 的自訂期間報告（${from ?? "起日未提供"} 至 ${to ?? "迄日未提供"}）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源 Session 後存回。`
-                : `請整理 Work Intelligence 的${period ? { day: "日", week: "週", month: "月", quarter: "季", year: "年" }[period] : "週"}報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源 Session 的摘要並存回。`,
+                ? PROMPT_TEXT.customReport[language]({ from, to })
+                : PROMPT_TEXT.periodReport[language]({ period }),
           },
         },
       ],

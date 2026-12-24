@@ -3,16 +3,20 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { mcpContractFingerprint } from "@work-intelligence/shared/mcp-contract-fingerprint";
 import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { COMPLETENESS_RESOURCE_URI } from "./completeness-windows.js";
 import { createWorkIntelligenceMcpServer } from "./server.js";
 
-export async function computeMcpCompatibility(
-  schemaVersion = LATEST_SCHEMA_VERSION,
-): Promise<{ compatibilityId: string; schemaVersion: number; contractFingerprint: string }> {
-  const server = createWorkIntelligenceMcpServer(null, "build", schemaVersion, {
-    code: "BUILD_ONLY",
-    message: "build",
-  });
+/** What a client of a server speaking `language` reads of the contract. */
+async function contractSurface(schemaVersion: number, language: DisplayLanguage) {
+  const server = createWorkIntelligenceMcpServer(
+    null,
+    "build",
+    schemaVersion,
+    { code: "BUILD_ONLY", message: "build" },
+    undefined,
+    language,
+  );
   const client = new Client({ name: "build-contract", version: "1" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   try {
@@ -29,24 +33,24 @@ export async function computeMcpCompatibility(
     );
     const architecture = await client.readResource({ uri: "work-intelligence://agent/architecture-diagram-v1" });
     const completeness = await client.readResource({ uri: COMPLETENESS_RESOURCE_URI });
-    const compatibilityId = createHash("sha256")
-      .update(
-        JSON.stringify({
-          schemaVersion,
-          instructions: client.getInstructions(),
-          tools,
-          index,
-          contracts,
-          architecture,
-          completeness,
-        }),
-      )
-      .digest("hex");
-    // The same function a host's observation uses, over the same tools/list, so the two are equal exactly when the contract is.
-    const contractFingerprint = mcpContractFingerprint(tools.tools);
-    return { compatibilityId, schemaVersion, contractFingerprint };
+    return { instructions: client.getInstructions(), tools, index, contracts, architecture, completeness };
   } finally {
     await client.close();
     await server.close();
   }
+}
+
+/**
+ * compatibilityId = sha256(schemaVersion, surface(L) for every display language L): a function of the sources only. The
+ * language of the machine that builds changes the contract text a server serves, never which build is compatible.
+ */
+export async function computeMcpCompatibility(
+  schemaVersion = LATEST_SCHEMA_VERSION,
+): Promise<{ compatibilityId: string; schemaVersion: number; contractFingerprint: string }> {
+  const surfaces = [];
+  for (const language of ["zh-TW", "en-US"] as const) surfaces.push(await contractSurface(schemaVersion, language));
+  const compatibilityId = createHash("sha256").update(JSON.stringify({ schemaVersion, surfaces })).digest("hex");
+  // The same function a host's observation uses, over the same tools/list, so the two are equal exactly when the contract is.
+  const contractFingerprint = mcpContractFingerprint(surfaces[0]!.tools.tools);
+  return { compatibilityId, schemaVersion, contractFingerprint };
 }
