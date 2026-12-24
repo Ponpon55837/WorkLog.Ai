@@ -1,6 +1,6 @@
 // #637: from a file hotspot, every Session it counts can be opened.
 import { startCase } from "../harness.mjs";
-import { sessionsOfPath } from "../truth.mjs";
+import { HOTSPOT_PREVIEW, previewOf, sessionsOfPath } from "../truth.mjs";
 
 const FILE = "src/rollover/window.ts";
 const NINETY_DAYS = { from: "2026-07-01", to: "2026-09-28" };
@@ -31,25 +31,55 @@ export const hotspotReads = (groupBy) => ({
       limit: 100,
     });
     const hotspot = items.find((item) => item.path === path);
-    if (!hotspot) return { total: 0, sessions: [] };
-    return { total: hotspot.sessionCount, sessions: hotspot.recentSessions.map((item) => world.nameOf(item.id)) };
+    if (!hotspot) return { total: 0, preview: [], sessions: [] };
+    const preview = hotspot.recentSessions.map((item) => world.nameOf(item.id));
+    return { total: hotspot.sessionCount, preview, sessions: preview };
   },
   truth(world, ask, facts, without) {
     const projectId = world.idOf("project", "alpha");
     const directory = groupBy === "directory";
     const found = sessionsOfPath(facts, { ...ask, projectId, broad: false, directory }, without);
-    return { total: found.length, sessions: found.map((row) => world.nameOf(row.id)) };
+    const names = (rows) => rows.map((row) => world.nameOf(row.id));
+    return { total: found.length, preview: names(previewOf(found, without)), sessions: names(found) };
   },
 });
 
 export const WRONG = [
   ["只改數字：總數對，成員仍是 5 筆", ({ right }) => ({ ...right, sessions: right.sessions.slice(0, 5) })],
-  ["把 5 筆說成全部", ({ right }) => ({ total: Math.min(right.total, 5), sessions: right.sessions.slice(0, 5) })],
+  ["把 5 筆說成全部", ({ right }) => ({ ...right, total: Math.min(right.total, 5), sessions: right.sessions.slice(0, 5) })],
   ["改列檔案歷史：收進廣泛變更", ({ truth }) => truth("broad")],
   ["忘了期間", ({ truth }) => truth("range")],
   ["收進另一專案的同路徑", ({ truth }) => truth("project")],
   ["收進已作廢的", ({ truth }) => truth("voided")],
+  ["預覽用 session_id 排", ({ truth }) => truth("walk")],
 ];
+
+/** An answer written by hand: the members in order, of which the hotspot shows the first five. */
+export const counted = (...sessions) => ({
+  total: sessions.length,
+  preview: sessions.slice(0, HOTSPOT_PREVIEW),
+  sessions,
+});
+
+/** Six Sessions completed in the same instant: only the walk orders them. `file` is what each changed. */
+export function tied(projects, file) {
+  const names = ["t1", "t2", "t3", "t4", "t5", "t6"];
+  return {
+    kind: "repro",
+    name: "6 筆完成時間相同：預覽等於清單前五",
+    steps: [
+      ...projects,
+      ...names.map((name) => ({ op: "session", name, project: "alpha", day: "2026-09-01", files: [file] })),
+    ],
+    /** The ids are random; the history is one where ordering by id would show other five. */
+    needs: (facts) => {
+      const walk = facts.sessions.toSorted((left, right) => Number(right.walk_seq) - Number(left.walk_seq));
+      const first = (rows) => JSON.stringify(rows.slice(0, HOTSPOT_PREVIEW).map((row) => row.id));
+      return first(walk) !== first(previewOf(walk, "walk"));
+    },
+    expected: counted(...names.toReversed()),
+  };
+}
 
 export const case637 = {
   issue: 637,
@@ -62,28 +92,29 @@ export const case637 = {
       name: "近 90 天計入 7 筆",
       steps,
       ask: { path: FILE, ...NINETY_DAYS },
-      expected: { total: 7, sessions: ["r7", "r6", "r5", "r4", "r3", "r2", "r1"] },
+      expected: counted("r7", "r6", "r5", "r4", "r3", "r2", "r1"),
     },
     {
       kind: "repro",
       name: "全部期間計入 8 筆",
       steps,
       ask: { path: FILE },
-      expected: { total: 8, sessions: ["r7", "r6", "r5", "r4", "r3", "r2", "r1", "old"] },
+      expected: counted("r7", "r6", "r5", "r4", "r3", "r2", "r1", "old"),
     },
+    { ...tied(projects, FILE), ask: { path: FILE } },
     {
       kind: "control",
       name: "只有 5 筆時全部可開啟",
       steps: [...projects, ...seven.slice(0, 5), ...steps.slice(-4)],
       ask: { path: FILE },
-      expected: { total: 5, sessions: ["r5", "r4", "r3", "r2", "r1"] },
+      expected: counted("r5", "r4", "r3", "r2", "r1"),
     },
     {
       kind: "control",
       name: "沒有人改過的檔案",
       steps,
       ask: { path: "src/none.ts" },
-      expected: { total: 0, sessions: [] },
+      expected: counted(),
     },
   ],
 };

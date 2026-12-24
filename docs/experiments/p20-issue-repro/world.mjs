@@ -100,7 +100,18 @@ export class World {
   }
 
   /** `checked` is `workSummary.verification`, `events` are [type, summary]. */
-  _session({ name, project, day = REPORT_DAY, minute = 0, files = [], status = "passed", gaps, checked = [], events }) {
+  _session({
+    name,
+    project,
+    title = `Session ${name}`,
+    day = REPORT_DAY,
+    minute = 0,
+    files = [],
+    status = "passed",
+    gaps,
+    checked = [],
+    events,
+  }) {
     if (this.idOf("session", name) || !this.idOf("project", project)) return false;
     const completed = Date.parse(`${day}T08:00:00.000Z`) + minute * 60_000;
     // Events a second apart, in the order given: "first" and "later" are then facts, not a tie of ids.
@@ -112,7 +123,7 @@ export class World {
     const result = this.store.finalizeSession({
       projectRoot: this.rootOf(project),
       idempotencyKey: name,
-      title: `Session ${name}`,
+      title,
       summary: "Synthetic.",
       completedAt: new Date(completed).toISOString(),
       workSummary: { outcomes: [], scope: [], decisions: [], verification: checked, nextSteps: [] },
@@ -121,6 +132,12 @@ export class World {
       ...(events ? { events: events.map(at) } : {}),
     });
     return result.outcome === "finalized" && this.#keep("session", name, result.session.id);
+  }
+
+  /** Keeps the earlier title in a note of the server's own, written now. */
+  _retitle({ session, title }) {
+    const sessionId = this.idOf("session", session);
+    return Boolean(sessionId) && this.store.updateSessionTitle({ sessionId, title }).outcome === "title_updated";
   }
 
   _verify({ session, status, gaps }) {
@@ -166,6 +183,14 @@ export class World {
     return saved.outcome === "knowledge_page_saved" && this.#keep("page", `${project}/${page}`, saved.page.id);
   }
 
+  /** A page asked for and never written: it has a title and no version. */
+  _emptyPage({ page, project, title }) {
+    if (!this.idOf("project", project)) return false;
+    const target = { projectRoot: this.rootOf(project), slug: page };
+    const asked = this.store.requestKnowledgePageUpdate({ ...target, title, question: "What holds here?" });
+    return Boolean(asked.page) && this.#keep("page", `${project}/${page}`, asked.page.id);
+  }
+
   _deletePage({ page }) {
     const id = this.idOf("page", page);
     return Boolean(id) && this.store.deleteKnowledgePage(id).outcome === "knowledge_page_deleted";
@@ -173,9 +198,10 @@ export class World {
 
   /**
    * `blocks` are [section, session names]; `listed` are sources only the report's own list names. `during` runs between
-   * the Agent's first read of the context and the save. Without a project the report covers all of them.
+   * the Agent's first read of the context and the save. Without a project the report covers all of them. `unread` saves
+   * without that read, so the request has no start time.
    */
-  _report({ name, project, blocks, listed = [], during = [] }) {
+  _report({ name, project, blocks, listed = [], during = [], unread = false }) {
     const names = [...new Set([...blocks.flatMap(([, sources]) => sources), ...listed])];
     const ids = names.map((session) => this.idOf("session", session));
     if (this.idOf("report", name) || ids.includes(undefined) || (project && !this.idOf("project", project)))
@@ -187,7 +213,7 @@ export class World {
       ...(project ? { projectId: this.idOf("project", project) } : {}),
     });
     if (asked.outcome !== "report_synthesis_request") return false;
-    this.store.getReportSynthesisContext({ requestId: asked.request.id });
+    if (!unread) this.store.getReportSynthesisContext({ requestId: asked.request.id });
     const now = Date.now();
     while (Date.now() === now);
     for (const step of during) if (this.apply(step) === false) return false;
@@ -210,6 +236,31 @@ export class World {
     }),
     );
     return saved?.outcome === "report_summary_saved" && this.#keep("report", name, saved.summary.id);
+  }
+
+  /** Runs `step` in the very millisecond from which `report` counts changes: the clock is held there while it writes. */
+  _atStart({ report, step }) {
+    const { since } = this.store.databaseHandle
+      .prepare(
+        `SELECT COALESCE(r.started_at, r.requested_at) AS since FROM report_summaries s
+         JOIN report_synthesis_requests r ON r.id = s.request_id WHERE s.id = ?`,
+      )
+      .get(this.idOf("report", report));
+    const instant = Date.parse(since);
+    const Real = globalThis.Date;
+    globalThis.Date = class extends Real {
+      constructor(...parts) {
+        super(...(parts.length > 0 ? parts : [instant]));
+      }
+      static now() {
+        return instant;
+      }
+    };
+    try {
+      return this[`_${step.op}`](step);
+    } finally {
+      globalThis.Date = Real;
+    }
   }
 
   #keep(type, name, id) {

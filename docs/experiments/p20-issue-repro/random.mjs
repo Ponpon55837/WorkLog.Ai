@@ -20,7 +20,7 @@ function randomOf(seed) {
 }
 
 const SESSIONS = 12;
-function historyOf(seed) {
+export function historyOf(seed) {
   const random = randomOf(seed);
   const { below, chance, pick } = random;
   const steps = PROJECTS.map((project) => ({ op: "project", project }));
@@ -103,7 +103,7 @@ const RIGHT_TODAY = {
   567: ({ right }) => right.outcome === "refused" || (right.sources ? right.sources.length === 0 : !right.hint),
   527: ({ right, truth }) => same(right, truth("gaps")),
   638: ({ right, truth }) => same(right, truth("later events")),
-  582: ({ right }) => right.length === 0,
+  582: ({ right }) => right.pages.length === 0,
 };
 /** A path of the same length is as good; which one is shown is the product's choice. */
 const comparable = (issue, answer) =>

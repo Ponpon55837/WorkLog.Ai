@@ -110,8 +110,6 @@ export const case567 = {
     if (markdown) return exported(changed.sources.length > 0);
     return readable(changed.sources.map((id) => world.nameOf(id)).sort(), changed.slots);
   },
-  /** A source voided and restored since: whether that counts as changed is the product's to decide. */
-  undecided: (world, { report }, facts) => changedSources(facts, world.idOf("report", report))?.restored === true,
   wrong: [
     ["只有報告層的筆數，沒有區塊", ({ right }) => (right.blocks ? { ...right, blocks: [] } : right)],
     ["標出每一個區塊", ({ truth }) => truth("slot")],
@@ -123,6 +121,9 @@ export const case567 = {
     ["畫面提示了，匯出沒有", ({ right }) => (right.hint ? exported(false) : right)],
     ["每份匯出都附提示", ({ right }) => (right.outcome === "exported" ? exported(true) : right)],
     ["匯出的提示換掉原敘述", ({ right }) => (right.hint ? { ...right, kept: false } : right)],
+    ["和起點同一毫秒的異動不算", ({ truth }) => truth("equal")],
+    ["沒有開始整理時間就當沒有異動", ({ truth }) => truth("requested")],
+    ["作廢後還原的來源不提示", ({ truth }) => truth("restored")],
   ],
   scenarios: [
     {
@@ -185,6 +186,41 @@ export const case567 = {
       steps: [...start, { ...week, listed: ["c"] }, correct("c")],
       ask: { report: "week", markdown: true },
       expected: exported(true),
+    },
+    {
+      kind: "repro",
+      name: "a 作廢後還原，內容沒變",
+      steps: [...start, week, { op: "void", session: "a" }, { op: "void", session: "a", voided: false }],
+      ask: { report: "week" },
+      expected: readable(["a"], ["highlights:0"]),
+    },
+    {
+      kind: "repro",
+      name: "匯出：a 作廢後還原",
+      steps: [...start, week, { op: "void", session: "a" }, { op: "void", session: "a", voided: false }],
+      ask: { report: "week", markdown: true },
+      expected: exported(true),
+    },
+    {
+      kind: "repro",
+      name: "a 在開始整理的同一毫秒更正（t = T）",
+      steps: [...start, week, { op: "atStart", report: "week", step: correct("a") }],
+      ask: { report: "week" },
+      expected: readable(["a"], ["highlights:0"]),
+    },
+    {
+      kind: "repro",
+      name: "沒有開始整理時間，只有 requested_at：提出後、存檔前更正 a",
+      steps: [...start, { ...week, unread: true, during: [correct("a")] }],
+      ask: { report: "week" },
+      expected: readable(["a"], ["highlights:0"]),
+    },
+    {
+      kind: "control",
+      name: "只改引用來源的關聯",
+      steps: [...start, week, { op: "link", from: "a", to: "b" }],
+      ask: { report: "week" },
+      expected: readable([], []),
     },
     {
       kind: "control",
@@ -252,6 +288,13 @@ export const case567 = {
       kind: "control",
       name: "對照：知識頁段落已會標出更正過的來源",
       steps: [...start, page, correct("a"), { op: "link", from: "b", to: "c" }],
+      ask: { page: "alpha/rules" },
+      expected: readable(["a"], ["Layout"]),
+    },
+    {
+      kind: "control",
+      name: "對照：知識頁段落已會標出作廢後還原的來源",
+      steps: [...start, page, { op: "void", session: "a" }, { op: "void", session: "a", voided: false }],
       ask: { page: "alpha/rules" },
       expected: readable(["a"], ["Layout"]),
     },

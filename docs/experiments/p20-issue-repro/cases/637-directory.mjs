@@ -1,14 +1,14 @@
-// #637, grouped by directory. The issue's first version is about files only, so this is a case of its own: whether a
-// directory gets the same way on is the product's to decide, and `--expect-fixed 637` does not ask for it.
+// #637, grouped by directory: the same formula as a file's. A case of its own, so that `--expect-fixed` names each.
 import { startCase } from "../harness.mjs";
-import { hotspotReads, WRONG } from "./637.mjs";
+import { counted, hotspotReads, tied, WRONG } from "./637.mjs";
 
 const FOLDER = "src/rollover";
 const NINETY_DAYS = { from: "2026-07-01", to: "2026-09-28" };
 const session = (name, day, files, extra = {}) => ({ op: "session", name, project: "alpha", day, files, ...extra });
 const inFolder = (...names) => names.map((name) => `${FOLDER}/${name}.ts`);
+const projects = ["alpha", "beta"].map((project) => ({ op: "project", project }));
 const steps = [
-  ...["alpha", "beta"].map((project) => ({ op: "project", project })),
+  ...projects,
   session("r1", "2026-09-01", inFolder("window")),
   session("r2", "2026-09-02", inFolder("window", "clock")),
   session("r3", "2026-09-03", inFolder("clock")),
@@ -23,12 +23,11 @@ const steps = [
   session("mistake", "2026-09-08", inFolder("window")),
   { op: "void", session: "mistake" },
 ];
-const counted = (...sessions) => ({ total: sessions.length, sessions });
 
 export const case637Directory = {
   issue: "637-directory",
   contract:
-    "從一個目錄熱點能讀到它計入的每一筆 Session，各一次；只算直接在這個目錄的檔案，其餘規則同檔案熱點。（題目首版只談檔案，目錄要不要一起做還沒決定。）",
+    "從一個目錄熱點能讀到它計入的每一筆 Session，各一次；只算直接在這個目錄的檔案，其餘規則同檔案熱點。",
   ...hotspotReads("directory"),
   wrong: [
     ...WRONG,
@@ -50,6 +49,7 @@ export const case637Directory = {
       ask: { path: FOLDER },
       expected: counted("r7", "r6", "r5", "r4", "r3", "r2", "r1", "old"),
     },
+    { ...tied(projects, `${FOLDER}/window.ts`), ask: { path: FOLDER } },
     {
       kind: "control",
       name: "只有 5 筆時全部可開啟，改兩個檔案的只列一次",
