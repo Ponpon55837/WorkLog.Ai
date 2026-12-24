@@ -187,7 +187,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 2,
     reason:
-      "With includeDerived the path search runs over the first page of the graph walk (200 Sessions, 500 nodes, 1,000 edges), because derived co-change edges are computed over the page's Sessions only; a page that is not the whole walk makes a no-path answer `completeness` partial. Phase 2 derives co-change from the file index and this mode joins the recorded-relation search.",
+      "With includeDerived the path search runs over the first page of the graph walk (200 Sessions, 500 nodes, 1,000 edges), because derived co-change edges are computed over the page's Sessions only; a page that is not the whole walk makes the answer `completeness` partial: a no-path answer is no evidence, a found path is not proven shortest. Phase 2 derives co-change from the file index and this mode joins the recorded-relation search.",
   },
   {
     id: "context.supplementLinks",

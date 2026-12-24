@@ -374,6 +374,31 @@ describe("graph path search", () => {
     expect(result.completeness).toMatchObject({ state: "partial", unresumable: { window: "graph.pathDerived" } });
   });
 
+  it("marks a path found on a cut graph as not proven shortest", () => {
+    const f = fixture();
+    const owner = f.project("cut");
+    // The shortest path, src/a.ts - oldest - src/b.ts, runs through a Session older than the derived graph's window.
+    f.finalize(owner, "oldest", { completedAt: at(1), files: ["src/a.ts", "src/b.ts"] });
+    for (let index = 0; index < 205; index += 1) {
+      f.finalize(owner, `filler-${index}`, { completedAt: at(2, index), files: [`src/filler-${index % 7}.ts`] });
+    }
+    f.finalize(owner, "new-a", { completedAt: at(8), files: ["src/a.ts"] });
+    f.finalize(owner, "new-b", { completedAt: at(9), files: ["src/b.ts"] });
+    const search = (includeDerived?: boolean): PathResult =>
+      f.store.getGraphPath({
+        projectId: owner.id,
+        from: `file:${owner.id}:src/a.ts`,
+        to: `file:${owner.id}:src/b.ts`,
+        includeDerived,
+      }) as unknown as PathResult;
+    expect(search().steps).toHaveLength(2);
+    const cut = search(true);
+    expect(cut.found).toBe(true);
+    expect(cut.steps).toHaveLength(4);
+    expect(cut.completeness).toMatchObject({ state: "partial", unresumable: { window: "graph.pathDerived" } });
+    expect(cut.reason).toContain("可能有更短的路徑");
+  });
+
   it("finds a project's path to a file in the newest Session within budget at a realistic fan-out (#616)", () => {
     const f = fixture();
     const owner = f.project("busy");
