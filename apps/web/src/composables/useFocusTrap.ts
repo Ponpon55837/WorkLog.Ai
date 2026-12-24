@@ -103,7 +103,8 @@ export function useFocusTrap(
     removeKeyLayer(trap);
     trap = { element, onKeydown: handleKeydown, outside: options.trapTab !== false };
     pushKeyLayer(trap);
-    const autofocus = element.querySelector<HTMLElement>("[autofocus]");
+    // Not the native attribute: a browser may act on that one frames later and take focus back (WebKit does).
+    const autofocus = element.querySelector<HTMLElement>("[data-autofocus]");
     (autofocus ?? focusables()[0] ?? element).focus();
   }
 

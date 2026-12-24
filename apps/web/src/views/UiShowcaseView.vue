@@ -340,7 +340,7 @@ async function tryConfirm(): Promise<void> {
     :description="t('showcase.formsAndDecisionsUseA')"
     @close="dialogOpen = false"
   >
-    <UiField :label="t('showcase.name')"><UiTextInput v-model="text" autofocus /></UiField>
+    <UiField :label="t('showcase.name')"><UiTextInput v-model="text" /></UiField>
     <template #footer>
       <UiButton @click="dialogOpen = false">{{ t("common.cancel") }}</UiButton>
       <UiButton variant="primary" @click="dialogOpen = false">{{ t("common.save") }}</UiButton>

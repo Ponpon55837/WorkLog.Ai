@@ -54,6 +54,39 @@ async function moveFocusUnderDialog(page: Page): Promise<{ panel: Locator; dialo
   return { panel, dialog };
 }
 
+test("@cross-browser focus moved right after the first dialog of a page opened stays where it went", async ({
+  page,
+}) => {
+  await page.goto(`/sessions?q=${tag}`);
+  const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+  await page.getByTestId("session-row").getByRole("button", { name: titles[1] }).click();
+  const open = panel.getByRole("button", { name: tt("session.voidSession") });
+  await expect(open).toBeVisible();
+  // What Tab does, in the task that gave the field focus: the browser draws no frame between the two.
+  await page.evaluate((cancel) => {
+    const leave = ({ target }: FocusEvent): void => {
+      if (!(target instanceof HTMLTextAreaElement)) return;
+      document.removeEventListener("focusin", leave);
+      const buttons = target.closest("[role=dialog]")?.querySelectorAll("button") ?? [];
+      const button = [...buttons].find((candidate) => candidate.textContent.trim() === cancel);
+      queueMicrotask(() => {
+        button?.focus();
+        document.body.dataset.left = String(document.activeElement === button);
+      });
+    };
+    document.addEventListener("focusin", leave);
+  }, tt("common.cancel"));
+  await open.click();
+  await expect(page.locator("body")).toHaveAttribute("data-left", "true");
+  // Every focus the browser itself still owed has been given by then.
+  await page.evaluate(async () => {
+    for (let frame = 0; frame < 3; frame += 1) await new Promise((done) => requestAnimationFrame(done));
+  });
+
+  const dialog = page.getByRole("dialog", { name: tt("session.voidSession") });
+  await expect(dialog.getByRole("button", { name: tt("common.cancel") })).toBeFocused();
+});
+
 test("@cross-browser Esc reaches the dialog after focus moved into the panel under it", async ({ page }) => {
   const { panel, dialog } = await moveFocusUnderDialog(page);
 
