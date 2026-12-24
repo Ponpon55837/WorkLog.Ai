@@ -104,9 +104,16 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function connect() {
+async function connect(language?: "zh-TW" | "en-US") {
   const store = new WorkIntelligenceStore(":memory:");
-  const server = createWorkIntelligenceMcpServer(store, "9.9.9-test", LATEST_SCHEMA_VERSION);
+  const server = createWorkIntelligenceMcpServer(
+    store,
+    "9.9.9-test",
+    LATEST_SCHEMA_VERSION,
+    undefined,
+    undefined,
+    language,
+  );
   const client = new Client({ name: "agent-reading-budget-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -132,64 +139,70 @@ function agentUris(text: string): string[] {
 }
 
 describe("Agent reading before the first useful call", () => {
-  it("keeps the core skill and the fixed start-and-finalize reading within budget", async () => {
-    const client = await connect();
-    const instructions = client.getInstructions() ?? "";
-    const toolsList = JSON.stringify(await client.listTools());
-    const core = await readText(client, CORE_URI);
-    const index = await readText(client, CONTRACT_INDEX_URI);
-    const context = await readText(client, `${CONTRACT_INDEX_URI}/work_get_context`);
-    const finalize = await readText(client, `${CONTRACT_INDEX_URI}/work_finalize_session`);
-    const format = await readText(client, FORMAT_URI);
-    const guides = new Map(
-      await Promise.all(
-        GUIDES.map(async (guide) => [guide, await readText(client, `${GUIDE_URI_PREFIX}${guide}.md`)] as const),
-      ),
-    );
-    const fixed = [instructions, toolsList, core, index, context, finalize].reduce((sum, text) => sum + text.length, 0);
-    const largestGuide = Math.max(...[...guides.values()].map((text) => text.length));
-
-    console.info(
-      `Agent reading (UTF-16 code units): ${JSON.stringify({
-        instructions: instructions.length,
-        toolsList: toolsList.length,
-        core: core.length,
-        index: index.length,
-        context: context.length,
-        finalize: finalize.length,
-        fixed,
-        format: format.length,
-        guides: Object.fromEntries([...guides].map(([guide, text]) => [guide, text.length])),
-      })}`,
-    );
-    const stageLength = async (items: readonly string[]) =>
-      (
+  it.each(["zh-TW", "en-US"] as const)(
+    "keeps the core skill and the fixed start-and-finalize reading within budget (%s)",
+    async (language) => {
+      const client = await connect(language);
+      const instructions = client.getInstructions() ?? "";
+      const toolsList = JSON.stringify(await client.listTools());
+      const core = await readText(client, CORE_URI);
+      const index = await readText(client, CONTRACT_INDEX_URI);
+      const context = await readText(client, `${CONTRACT_INDEX_URI}/work_get_context`);
+      const finalize = await readText(client, `${CONTRACT_INDEX_URI}/work_finalize_session`);
+      const format = await readText(client, FORMAT_URI);
+      const guides = new Map(
         await Promise.all(
-          items.map((item) => readText(client, item.includes("://") ? item : `${CONTRACT_INDEX_URI}/${item}`)),
-        )
-      ).reduce((sum, text) => sum + text.length, 0);
-    const stages = Object.fromEntries(
-      await Promise.all(
-        Object.entries(STAGE_READING).map(async ([stage, items]) => [stage, await stageLength(items)] as const),
-      ),
-    );
-    const startRequired = fixed - finalize.length;
-    console.info(
-      `Agent reading by stage (UTF-16 code units): ${JSON.stringify({
-        start: { required: startRequired, common: startRequired + stages.startCommon! },
-        finalize: { required: finalize.length, withAllFollowUps: finalize.length + stages.finalizeFollowUps! },
-        ...stages,
-      })}`,
-    );
-    expect(core.length).toBeLessThanOrEqual(CORE_SKILL_CHARACTER_BUDGET);
-    expect(fixed).toBeLessThanOrEqual(FIXED_READING_CHARACTER_BUDGET);
-    expect(FIXED_READING_CHARACTER_BUDGET - fixed, "lower FIXED_READING_CHARACTER_BUDGET").toBeLessThan(
-      FIXED_READING_SLACK,
-    );
-    expect(format.length).toBeLessThanOrEqual(FORMAT_RESOURCE_CHARACTER_BUDGET);
-    expect(largestGuide).toBeLessThanOrEqual(GUIDE_CHARACTER_BUDGET);
-    expect(core.length + format.length + largestGuide).toBeLessThanOrEqual(RARE_FLOW_CHARACTER_BUDGET);
-  });
+          GUIDES.map(async (guide) => [guide, await readText(client, `${GUIDE_URI_PREFIX}${guide}.md`)] as const),
+        ),
+      );
+      const fixed = [instructions, toolsList, core, index, context, finalize].reduce(
+        (sum, text) => sum + text.length,
+        0,
+      );
+      const largestGuide = Math.max(...[...guides.values()].map((text) => text.length));
+
+      console.info(
+        `Agent reading (UTF-16 code units): ${JSON.stringify({
+          instructions: instructions.length,
+          toolsList: toolsList.length,
+          core: core.length,
+          index: index.length,
+          context: context.length,
+          finalize: finalize.length,
+          fixed,
+          format: format.length,
+          guides: Object.fromEntries([...guides].map(([guide, text]) => [guide, text.length])),
+        })}`,
+      );
+      const stageLength = async (items: readonly string[]) =>
+        (
+          await Promise.all(
+            items.map((item) => readText(client, item.includes("://") ? item : `${CONTRACT_INDEX_URI}/${item}`)),
+          )
+        ).reduce((sum, text) => sum + text.length, 0);
+      const stages = Object.fromEntries(
+        await Promise.all(
+          Object.entries(STAGE_READING).map(async ([stage, items]) => [stage, await stageLength(items)] as const),
+        ),
+      );
+      const startRequired = fixed - finalize.length;
+      console.info(
+        `Agent reading by stage (UTF-16 code units): ${JSON.stringify({
+          start: { required: startRequired, common: startRequired + stages.startCommon! },
+          finalize: { required: finalize.length, withAllFollowUps: finalize.length + stages.finalizeFollowUps! },
+          ...stages,
+        })}`,
+      );
+      expect(core.length).toBeLessThanOrEqual(CORE_SKILL_CHARACTER_BUDGET);
+      expect(fixed).toBeLessThanOrEqual(FIXED_READING_CHARACTER_BUDGET);
+      expect(FIXED_READING_CHARACTER_BUDGET - fixed, "lower FIXED_READING_CHARACTER_BUDGET").toBeLessThan(
+        FIXED_READING_SLACK,
+      );
+      expect(format.length).toBeLessThanOrEqual(FORMAT_RESOURCE_CHARACTER_BUDGET);
+      expect(largestGuide).toBeLessThanOrEqual(GUIDE_CHARACTER_BUDGET);
+      expect(core.length + format.length + largestGuide).toBeLessThanOrEqual(RARE_FLOW_CHARACTER_BUDGET);
+    },
+  );
 
   it("states every core rule in the core skill itself", () => {
     const core = collapse(readFileSync(join(SKILL_DIRECTORY, "SKILL.md"), "utf8"));
