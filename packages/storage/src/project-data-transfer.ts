@@ -657,12 +657,22 @@ function reportGroupKey(row: ProjectDataRow): string {
   return JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => row[column] ?? null));
 }
 
+/** The part of a report group a version or record takes from its request as the file holds both; the key is derived. */
+function reportScopeKey(row: ProjectDataRow): string {
+  return JSON.stringify(
+    REPORT_GROUP_COLUMNS.filter((column) => column !== "calendar_key").map((column) => row[column] ?? null),
+  );
+}
+
 /**
  * The report rows of a file as this version stores them, before the scope is chosen. A request's calendar is stored as
  * the one serialiser writes it and its key is computed from it; a request without a calendar is converted as the
  * upgrade converts it (`legacyReportRequest`). A summary takes its request's calendar key (the file's request, else
- * the local one). A file that still carries 1.7's `is_current` flag gets, per group of its own summaries, the records
- * the upgrade writes (`legacyReportReplacements`), and the flag is dropped. No input row is changed.
+ * the local one). A record of the file takes the calendar key of the version that wrote it (`replaced_by_id`, else the
+ * replaced one). A summary whose period, dates or project differ from its request's, or a record whose differ from a
+ * version it names, refuses the whole file: accept(row) <=> row.c = parent.c for every group column but the derived
+ * key. A file that still carries 1.7's `is_current` flag gets, per group of its own summaries, the records the upgrade
+ * writes (`legacyReportReplacements`), and the flag is dropped. No input row is changed.
  */
 function normalizeReportRows(db: DatabaseSync, bundle: ProjectDataExport): ProjectDataExport {
   const requests = bundle.tables.report_synthesis_requests.map((row): ProjectDataRow => {
@@ -671,6 +681,7 @@ function normalizeReportRows(db: DatabaseSync, bundle: ProjectDataExport): Proje
     return { ...row, calendar_json: text, calendar_key: reportCalendarKey(text) };
   });
   const fileKeys = new Map(requests.map((row) => [String(row.id), row.calendar_key ?? null]));
+  const scopes = new Map(requests.map((row) => [String(row.id), reportScopeKey(row)]));
   const outside = [
     ...new Set(
       bundle.tables.report_summaries.flatMap((row) =>
@@ -684,11 +695,23 @@ function normalizeReportRows(db: DatabaseSync, bundle: ProjectDataExport): Proje
       : (
           db
             .prepare(
-              "SELECT id, calendar_key FROM report_synthesis_requests WHERE id IN (SELECT value FROM json_each(?))",
+              `SELECT id, ${REPORT_GROUP_COLUMNS.join(", ")} FROM report_synthesis_requests
+               WHERE id IN (SELECT value FROM json_each(?))`,
             )
-            .all(JSON.stringify(outside)) as Array<{ id: string; calendar_key: string | null }>
-        ).map((row) => [row.id, row.calendar_key] as const),
+            .all(JSON.stringify(outside)) as Array<ProjectDataRow & { id: string; calendar_key: string | null }>
+        ).map((row) => {
+          scopes.set(row.id, reportScopeKey(row));
+          return [row.id, row.calendar_key] as const;
+        }),
   );
+  for (const row of bundle.tables.report_summaries) {
+    const scope = scopes.get(String(row.request_id));
+    if (scope !== undefined && scope !== reportScopeKey(row))
+      throw new ProjectDataTransferError(
+        "invalid_input",
+        `報告摘要 ${String(row.id)} 的期間、日期範圍或專案與它的請求 ${String(row.request_id)} 不同；沒有匯入任何資料。`,
+      );
+  }
   const legacyGroups = new Map<
     string,
     Array<{ id: string; created_at: string; is_current: number; row: ProjectDataRow }>
@@ -708,7 +731,22 @@ function normalizeReportRows(db: DatabaseSync, bundle: ProjectDataExport): Proje
     }
     return converted;
   });
-  const records = [...bundle.tables.report_summary_replacements];
+  const versions = new Map(summaries.map((row) => [String(row.id), row]));
+  const records = bundle.tables.report_summary_replacements.map((record): ProjectDataRow => {
+    const named = [record.replaced_by_id, record.replaced_id].flatMap((id): ProjectDataRow[] => {
+      const version = versions.get(String(id));
+      return version ? [version] : [];
+    });
+    const differing = named.find((version) => reportScopeKey(version) !== reportScopeKey(record));
+    if (differing)
+      throw new ProjectDataTransferError(
+        "invalid_input",
+        `報告取代紀錄 ${String(record.id)} 的期間、日期範圍或專案與它指向的版本 ${String(differing.id)} 不同；沒有匯入任何資料。`,
+      );
+    // A version whose request is unknown has no key to give.
+    const writer = named.find((version) => scopes.has(String(version.request_id)));
+    return writer ? { ...record, calendar_key: writer.calendar_key ?? null } : record;
+  });
   const recordIds = new Set(records.map((row) => String(row.id)));
   for (const members of legacyGroups.values()) {
     for (const record of legacyReportReplacements(members)) {
