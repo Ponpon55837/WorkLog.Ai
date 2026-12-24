@@ -832,6 +832,8 @@ export const sessionsCursorQuerySchema = z
 
 const projectRootSchema = z.string().trim().min(1).max(1_000);
 const projectIdSchema = z.string().trim().min(1).max(200);
+/** The value of each project key, for a read that was given the form its operation does not declare. */
+export const projectScopeValueSchemas = { projectRoot: projectRootSchema, projectId: projectIdSchema };
 
 export const projectStatusQuerySchema = z.object({
   projectRoot: projectRootSchema,
@@ -1755,6 +1757,8 @@ export const knowledgeHistoryQuerySchema = z.object({
   limit: z.number().int().min(1).max(200).default(100),
   cursor: cursorSchema.optional(),
 });
+/** The Agent's read: a Knowledge id is unique across projects, so its project may be left out. */
+export const mcpKnowledgeHistoryQuerySchema = knowledgeHistoryQuerySchema.partial({ projectRoot: true });
 
 export const graphQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),

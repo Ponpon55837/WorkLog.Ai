@@ -870,6 +870,7 @@ export class WorkIntelligenceStore {
     });
     this.knowledgeService = new KnowledgeService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
+      checkProjectById: (projectId) => this.checkProjectById(projectId),
       getProjectById: (projectId) => this.getProjectById(projectId),
       searchKnowledge: (query) => this.knowledge.search(query),
       searchKnowledgeByCursor: (query) => this.knowledge.searchByCursor(query),
@@ -1029,6 +1030,18 @@ export class WorkIntelligenceStore {
 
   private checkProjectById(projectId: string): PolicyDecision {
     return checkTrackedProjectById(this.policyGate, this, projectId);
+  }
+
+  /**
+   * Both keys of the project that either one names, for a read whose operation takes the other. A project that is not
+   * tracked is `skipped` here, by the key that was given, so no folder is told to a caller who had only an id.
+   */
+  public resolveProjectScope(
+    scope: TrackedScopeInput,
+  ): { projectId: string; projectRoot: string } | SkippedResult | ProjectIdSkippedResult {
+    const resolved = this.resolveTrackedScope(scope);
+    if ("outcome" in resolved) return resolved;
+    return { projectId: resolved.project!.id, projectRoot: resolved.project!.rootPath };
   }
 
   public getChangeToken(): { databaseId: string; dataRevision: number; auditRevision: number } {

@@ -1238,7 +1238,8 @@ export type AgentKnowledgeQueryAnswer<Item = KnowledgeRecord> =
   AgentKnowledgeQueryResult<Item> | KnowledgeSkippedResult | { outcome: "invalid_cursor"; reason: string };
 
 export interface KnowledgeHistoryQuery {
-  projectRoot: string;
+  /** Left out, the Knowledge's own project is the one checked. */
+  projectRoot?: string;
   knowledgeId: string;
   /** Rows per list and page (1–200, default 100). */
   limit?: number;
@@ -1271,7 +1272,9 @@ export interface KnowledgeHistoryNotFoundResult {
   knowledgeId: string;
 }
 
-export interface KnowledgeHistorySkippedResult extends KnowledgeSkippedResult {
+/** `projectRoot` is there only when the read named one: a read by Knowledge id alone is told no folder. */
+export interface KnowledgeHistorySkippedResult extends Omit<KnowledgeSkippedResult, "projectRoot"> {
+  projectRoot?: string;
   knowledgeId: string;
 }
 

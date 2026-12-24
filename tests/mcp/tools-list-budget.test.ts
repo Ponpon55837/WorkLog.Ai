@@ -414,7 +414,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
       projectId: "another-project",
     });
     expect(outstandingScope.isError).toBe(true);
-    expect(resultText(outstandingScope)).toContain("Unknown argument(s): projectId");
+    expect(resultText(outstandingScope)).toContain("Provide projectRoot or projectId, not both.");
 
     const oversizedOutstandingPage = await callOperation(client, "work_read", "work_list_outstanding_items", {
       limit: OUTSTANDING_ITEMS_PAGE_LIMIT + 1,

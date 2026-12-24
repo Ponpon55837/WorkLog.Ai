@@ -142,6 +142,9 @@ function requiredInputKeys(schema: z.ZodType): string[] {
 /** The one statement of the completeness rule an Agent reads; per-window actions are in the completeness resource. */
 const COMPLETENESS_RULE = `Completeness: a non-skipped result, or a list { items, completeness } inside it, with no completeness field is complete. partial with nextCursor: pass nextCursor as cursor and read again (that list's next page alone) until completeness.state is complete; a page may be short or empty, so read until there is no cursor. partial with unresumable: records were left unread, so an empty or negative answer is not proof. pending: read again later. What to do per window: ${COMPLETENESS_RESOURCE_URI}.`;
 
+/** The one statement of the read aliases; no contract advertises one. */
+const ALIAS_RULE = "Reads: projectRoot or projectId, and q or query.";
+
 function buildToolContractIndex(operations: readonly AgentToolContractOperation[]): string {
   const dispatchers = [...new Set(operations.map((operation) => operation.dispatcherName))];
   return [
@@ -150,6 +153,8 @@ function buildToolContractIndex(operations: readonly AgentToolContractOperation[
     `Line: operation: required keys, under its dispatcher. Optional keys: ${TOOL_CONTRACT_RESOURCE_URI}/<operation>, read before its first call.`,
     "",
     COMPLETENESS_RULE,
+    "",
+    ALIAS_RULE,
     ...dispatchers.flatMap((dispatcher) => [
       "",
       `## ${dispatcher}`,

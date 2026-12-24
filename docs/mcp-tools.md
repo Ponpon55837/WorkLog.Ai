@@ -33,10 +33,11 @@ MCP 寫入會在同一個 SQLite write transaction 核對 schema。報告儲存�
 
 ## 參數慣例與刻意的差異
 
-各操作的識別參數與 `idempotencyKey` 由各自的 schema 定義，沒有別名。下列差異是刻意的；索引每一行與各操作契約都由 registry 產生，`tests/mcp` 的規則測試列舉所有已註冊 operation，核對本文件的 Operation｜Dispatcher 表與 `idempotencyKey` 規則。
+各操作的識別參數與 `idempotencyKey` 由各自的 schema 定義；別名只有下面讀取操作的兩組。下列差異是刻意的；索引每一行與各操作契約都由 registry 產生，`tests/mcp` 的規則測試列舉所有已註冊 operation，核對本文件的 Operation｜Dispatcher 表與 `idempotencyKey` 規則。
 
 - `idempotencyKey`：請求類 operation（名稱以 request 開頭者）一律可選，省略時伺服器產生一個，因為這些請求在專案已有進行中的請求時直接回傳它，本來就冪等；提交類 operation（submit、save，以及 `work_finalize_session` 等會寫入內容者）一律必填，重送時靠同一個 key 回放原結果；`work_record_knowledge` 與 `work_attach_evidence`（以 Session、`kind`、`reference` 為鍵）收到內容不同的重送時回 `idempotency_conflict`，不寫入。`work_request_outstanding_cleanup`、`work_request_agent_review` 帶 key 時行為不變。`work_request_knowledge_candidates` 也接受可選的 `idempotencyKey`，但不儲存：它只回傳進行中的請求。`work_request_knowledge_page_update` 以 `slug` 為鍵，沒有 key；`work_submit_knowledge_candidates` 與 `work_save_report_summary` 以 `requestId` 為鍵，所以不收 key：同一個已完成的請求重送不再寫入。報告摘要以第一次發布為準，回 `duplicate: true` 表示這個請求先前已發布過、這次送的內容沒有寫入（不比對內容）；要發布新內容就建立新的請求。
-- `projectRoot`，不是 `projectId`：Agent 可以給的專案識別是 `projectRoot`，因為它要先通過專案政策閘門（未追蹤、暫停或忽略的專案會安靜略過），`projectId` 不會經過這道檢查，所以不能當作別名。少數查詢 operation 為了相容仍接受 `projectId` 篩選；同時給 `projectRoot` 與 `projectId` 會被拒絕。`work_update_knowledge` 這類以 Knowledge 為對象的 operation 也用 `projectRoot`，不收 `sessionId`。
+- 讀取操作的兩組別名：`projectRoot`／`projectId`，以及 `q`／`query`。`work_read` 的操作（`work_get_project_status` 除外，它問的就是那個路徑）只要契約寫了其中一個，另一個也收；一組只能給一個，兩個都給（值相同也一樣）會以驗證錯誤拒絕，不讀任何資料。契約只公告原本的名稱。兩種專案參數都先通過專案政策閘門：未追蹤、暫停或忽略的專案回 `skipped`，以 `projectId` 指到時不回傳資料夾路徑。`task` 不是別名；`work_get_context` 收到 `q`／`query` 會指出改用 `task`。
+- 寫入操作不收別名：專案一律用 `projectRoot`（經路徑正規化與政策檢查）。`work_update_knowledge` 這類以 Knowledge 為對象的寫入也用 `projectRoot`，不收 `sessionId`。
 - Agent 審查的 `itemKind` 加 `itemId`：一個請求同時混有決策、Knowledge 候選與有疑慮的 Knowledge 三種項目，id 不保證跨種類唯一，所以 verdict 用以 `itemKind` 區分的 discriminated union（`decision`／`candidate`／`knowledge`），每項以 `itemKind:itemId` 識別。整理未結項只有一種項目，只需要 `itemId`。
 - 判定欄位：整理未結項的判定欄位是 `status`（`completed`／`not_needed`／`acknowledged`），不是 `verdict`；Agent 審查的 verdict 物件才用 `verdict`（`confirm`、`reject`、`promote` 等）。名稱相近但欄位不同，傳錯時錯誤會指出該用的鍵。
 - 部分 context operation 不是唯讀：`work_get_agent_review_context`、`work_get_knowledge_candidate_context`、`work_get_report_context`、`work_get_metadata_backfill_context` 讀取時會把 pending 請求推進為 processing，所以歸在 `work_write_idempotent`；`work_get_outstanding_cleanup_context` 不會認領或改變請求，所以是 `work_read`。dispatcher 是用戶端的權限邊界，operation 不會在 dispatcher 之間移動；呼叫到錯的 dispatcher 時，`UNKNOWN_OPERATION` 的訊息會指出正確的那一個；名稱拼錯時則列出本 dispatcher 內相近的 operation。
@@ -756,7 +757,7 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 
 ## `work_get_knowledge_history`
 
-查詢單筆 Knowledge 的不可變 audit history。必須提供同一個 tracked project 的 `projectRoot` 與 `knowledgeId`；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`，另有 `feedback`（最新到最舊的確認與推翻，附 Session id 與標題；被撤回的確認也列出並帶 `reversedAt`，不計入 `evidence` 的確認數）。兩者都是分頁物件 `{ items, completeness }`，`limit` 為每頁筆數（1–200，預設 100）；還有下一頁時該清單帶 `completeness`（`partial` 與 `nextCursor`），讀完則省略。把 `nextCursor` 當 `cursor` 再呼叫一次，回傳 `outcome: "knowledge_history_page"`、`list`（`history` 或 `feedback`）與那份清單的下一頁。同一毫秒內的 audit 依寫入順序排列。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
+查詢單筆 Knowledge 的不可變 audit history。只需要 `knowledgeId`（Knowledge id 跨專案唯一）；`projectRoot`（或 `projectId`）可省略，給了不是這筆所屬的專案回 `not_found`。所屬專案的政策閘門在讀取任何 Knowledge 欄位前執行；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`，另有 `feedback`（最新到最舊的確認與推翻，附 Session id 與標題；被撤回的確認也列出並帶 `reversedAt`，不計入 `evidence` 的確認數）。兩者都是分頁物件 `{ items, completeness }`，`limit` 為每頁筆數（1–200，預設 100）；還有下一頁時該清單帶 `completeness`（`partial` 與 `nextCursor`），讀完則省略。把 `nextCursor` 當 `cursor` 再呼叫一次，回傳 `outcome: "knowledge_history_page"`、`list`（`history` 或 `feedback`）與那份清單的下一頁。同一毫秒內的 audit 依寫入順序排列。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
 
 「工作知識」頁每筆記錄的「更多」選單都有「變更紀錄」，顯示同一套前後快照。
 
