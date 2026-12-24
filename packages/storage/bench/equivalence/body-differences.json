@@ -1323,5 +1323,83 @@
       "why": "The two builds answer this case with a different number of calls here (The old timeline returned at most 2,000 Knowledge events of a range without saying so; the new one reads Sessions and Knowledge events as one stream by cursor. Only the W fixture has more than 2,000 events in one month), so the calls do not line up and nothing below is compared.",
       "digests": { "W": "71f7fa461cdede35b91bb47c2315c281884969bf1dda3bb59ecb0095f2c1c39f" }
     }
+  },
+  "recall (paths, exact)": {
+    "[].completeness": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field (cd270598, #612).",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    }
+  },
+  "recall (paths, cold path hot basename)": {
+    "[].completeness": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field (cd270598, #612).",
+      "digests": {
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    }
+  },
+  "recall (paths, middle directory)": {
+    "[].completeness": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field (cd270598, #612).",
+      "digests": {
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    }
+  },
+  "recall (paths, longer query)": {
+    "[].completeness": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field (cd270598, #612).",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    }
+  },
+  "recall (paths + q)": {
+    "[].completeness": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field (cd270598, #612).",
+      "digests": {
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    }
+  },
+  "getContext (paths)": {
+    "[].completeness": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field (cd270598, #612).",
+      "digests": {
+        "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
+        "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    },
+    "[].relevant.paths": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "work_get_context no longer sends the request's own paths back in relevant (0f627e4d, #659); the base build echoes it.",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
   }
 }

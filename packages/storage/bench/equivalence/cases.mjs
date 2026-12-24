@@ -12,19 +12,25 @@ import {
   agentConfirmedKnowledge,
   appliesToTarget,
   cheapestSessionLink,
+  coldPathHotBasenameTarget,
+  contextPathsTarget,
   duplicateTarget,
   fileHistoryPaths,
   firstPendingItem,
   graphProject,
+  hotPathTarget,
   knowledgePageTarget,
   largestKnowledgeProject,
   largestSessionProject,
+  longerQueryTarget,
+  middleDirectoryTarget,
   mostAuditedKnowledge,
   mostRevisedReport,
   mostVersionedPage,
   newestPresentation,
   newestSessionRange,
   newestSessionText,
+  pathAndTextTarget,
   pathSearchInput,
   projectSessionRange,
   projectToFileInput,
@@ -68,6 +74,8 @@ const WALK_LIMIT = 2_500;
 const GRAPH_PAGE_SIZE = 180;
 const GRAPH_MAX_PAGES = 400;
 const FILE_HISTORY_PAGES = 3;
+// The longest answer recall gives (context-recall-service.ts, RECALL_MAX_LIMIT): it has no cursor.
+const RECALL_LIMIT = 30;
 const CONFIDENCE = { none: 0, low: 1, high: 2 };
 const MATCH = { none: 0, relaxed: 1, strict: 2 };
 
@@ -711,6 +719,122 @@ const appliesToCases = [
     };
   }),
 ];
+
+/**
+ * The ranking of a path query: every hit in the order answered, Sessions and Knowledge, with how complete the answer says
+ * it is. The path cases above keep only one Knowledge; these compare the order of everything.
+ */
+function pathRecallProjection(store, input) {
+  const result = rows(
+    store.recall({
+      ...(input.word ? { q: input.word } : {}),
+      projectRoot: input.root,
+      paths: [input.path],
+      limit: RECALL_LIMIT,
+    }),
+  );
+  return {
+    ids: result.hits.map((hit) => `${hit.type}:${hit.id}`),
+    facts: {
+      partial: partialOf(result),
+      confidence: CONFIDENCE[result.confidence] ?? -1,
+      knowledgeConfidence: CONFIDENCE[result.knowledgeConfidence] ?? -1,
+    },
+  };
+}
+
+/** Every Session and Knowledge a context answer ranks, in its order: listed, then left out by id, then pointed to. */
+function rankedContextProjection(answer) {
+  const result = rows(answer);
+  const omitted = (result.omitted ?? [])
+    .filter((omission) => omission.section === "relevant.knowledge")
+    .flatMap((omission) => [...(omission.ids ?? []), ...(omission.entries ?? []).map((entry) => entry.id)]);
+  return {
+    ids: [
+      ...(result.relevant?.sessions ?? []).map((entry) => `s:${(entry.item ?? entry).id}`),
+      ...(result.relevant?.knowledge ?? []).map((entry) => `k:${(entry.item ?? entry).id}`),
+      ...omitted.map((id) => `omitted:${id}`),
+      ...(result.relevant?.supplements ?? []).map((entry) => `${entry.includedBecause.kind}:${entry.id}`),
+    ],
+    facts: {
+      partial: partialOf(result),
+      confidence: CONFIDENCE[result.relevant?.confidence] ?? -1,
+      knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
+    },
+  };
+}
+
+const pathRankingCases = [
+  // Ties (one score, one date) keep the order the rows were read in; only the M tier's data has them among the hits.
+  both("recall (paths, exact)", 2, "sequence", hotPathTarget, pathRecallProjection),
+  both("recall (paths, cold path hot basename)", 2, "sequence", coldPathHotBasenameTarget, pathRecallProjection),
+  both("recall (paths, middle directory)", 2, "sequence", middleDirectoryTarget, pathRecallProjection),
+  both("recall (paths, longer query)", 2, "sequence", longerQueryTarget, pathRecallProjection),
+  both("recall (paths + q)", 2, "sequence", pathAndTextTarget, pathRecallProjection),
+  both("getContext (paths)", 2, "sequence", contextPathsTarget, (store, input) =>
+    rankedContextProjection(store.getContext(input.root, { paths: [input.path, input.directory] })),
+  ),
+];
+
+/**
+ * The order of the Knowledge found through inferred paths, which the weights of those paths decide. The tiers' own data
+ * cannot show it (the leading Knowledge have one score each, so any weights give one order), so the case writes a
+ * project of its own, which also keeps the answer's budget clear of the tier's rows: two Sessions that match the task
+ * well share one file, three that match it less share two other files, and one Knowledge applies to each side. By weight
+ * the first side leads; with every weight alike the second, which has more files, would. The answer names rows by their
+ * titles: the ids are new in each build.
+ */
+const inferredOrderCase = both(
+  "getContext (task, inferred paths)",
+  2,
+  "sequence",
+  (db) => {
+    const project = largestSessionProject(db);
+    return project ? { root: `${project.root}-inferred-order` } : undefined;
+  },
+  (store, input) => {
+    const added = store.addProject("Equivalence inferred order", input.root);
+    store.updateProject(added.id, { status: "tracked" });
+    const session = (title, day, changedFiles) =>
+      rows(
+        store.finalizeSession({
+          projectRoot: input.root,
+          idempotencyKey: `equivalence-${title}`,
+          title,
+          summary: "Equivalence harness probe.",
+          completedAt: `2026-03-0${day}T00:00:00.000Z`,
+          changedFiles,
+          verification: { status: "passed", summary: "Equivalence harness probe." },
+        }),
+      );
+    const knowledge = (title, appliesTo) =>
+      rows(
+        store.recordKnowledge({
+          projectRoot: input.root,
+          idempotencyKey: `equivalence-${title}`,
+          kind: "decision",
+          title,
+          body: "Equivalence harness probe.",
+          appliesTo,
+        }),
+      );
+    const one = ["src/inferred-one/shared.ts"];
+    const two = ["src/inferred-two/left.ts", "src/inferred-two/right.ts"];
+    for (const day of [1, 2]) session(`zqxalpha zqxbravo zqxcharlie ${day}`, day, one);
+    for (const day of [3, 4, 5]) session(`zqxalpha zqxbravo ${day}`, day, two);
+    knowledge("Probe of the first side", one);
+    knowledge("Probe of the second side", two);
+    const result = rows(store.getContext(input.root, { task: "zqxalpha zqxbravo zqxcharlie" }));
+    return {
+      ids: [
+        ...(result.relevant?.sessions ?? []).map((entry) => `s:${(entry.item ?? entry).title}`),
+        ...(result.relevant?.knowledge ?? []).map((entry) => `k:${(entry.item ?? entry).title}`),
+        ...(result.relevant?.supplements ?? []).map((entry) => `${entry.includedBecause.kind}:${entry.title}`),
+      ],
+      facts: { partial: partialOf(result) },
+    };
+  },
+);
 
 const overlapCase = both(
   "candidates.overlap",
@@ -1373,6 +1497,7 @@ const RAW_CASES = [
   ...hotspotCases,
   ...fileHistoryCases,
   ...appliesToCases,
+  ...pathRankingCases,
   ...laterPhaseCases,
   ...coverageCases,
   overlapCase,
@@ -1383,11 +1508,14 @@ const RAW_CASES = [
   decisionRewriteCase,
   feedbackWithdrawCase,
   linkRemoveCase,
+  // Last: it adds a project with Sessions and Knowledge, which the cases over every project would otherwise read.
+  inferredOrderCase,
 ];
 
 /** These write, so a repeated run would measure a different database; the timing mode skips them. */
 const WRITE_CASES = new Set([
   "candidates.overlap",
+  "getContext (task, inferred paths)",
   "outstanding.selectAll",
   "sessions.walk (sort key updated)",
   "decisions.rewrite",

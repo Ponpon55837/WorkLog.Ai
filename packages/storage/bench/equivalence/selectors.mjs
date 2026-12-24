@@ -340,3 +340,124 @@ export function newestPresentation(db) {
     .get(report.id);
   return row?.revision ? { summaryId: report.id, revision: row.revision } : undefined;
 }
+
+/** The changed files of the live Sessions of one project, each path with the number of Sessions that changed it. */
+const PROJECT_PATH_USE = `SELECT f.value AS path, COUNT(DISTINCT s.id) AS n
+  FROM sessions s, json_each(s.changed_files_json) f
+  WHERE s.project_id = ? AND s.voided_at IS NULL AND json_valid(s.changed_files_json)
+    AND json_type(s.changed_files_json) = 'array' AND f.type = 'text'
+  GROUP BY f.value ORDER BY n DESC, f.value ASC`;
+
+function pathUseOfLargestProject(db) {
+  const project = largestSessionProject(db);
+  return project ? { project, uses: db.prepare(PROJECT_PATH_USE).all(project.id) } : undefined;
+}
+
+function basenameOf(path) {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** The path the most Sessions of the largest project changed. */
+export function hotPathTarget(db) {
+  const read = pathUseOfLargestProject(db);
+  const hot = read?.uses[0];
+  return hot ? { projectId: read.project.id, root: read.project.root, path: hot.path } : undefined;
+}
+
+/**
+ * A path 1 to 3 Sessions changed whose file name is the most used one that has such a path, and that other Sessions
+ * changed under another path: a read that takes candidates by file name alone answers more than this path's Sessions.
+ * Nothing when the project has no such name.
+ */
+export function coldPathHotBasenameTarget(db) {
+  const project = largestSessionProject(db);
+  if (!project) return undefined;
+  const names = new Map();
+  const changed = db
+    .prepare(
+      `SELECT s.id AS session, f.value AS path FROM sessions s, json_each(s.changed_files_json) f
+       WHERE s.project_id = ? AND s.voided_at IS NULL AND json_valid(s.changed_files_json)
+         AND json_type(s.changed_files_json) = 'array' AND f.type = 'text'`,
+    )
+    .all(project.id);
+  for (const { session, path } of changed) {
+    const name = basenameOf(path);
+    const entry = names.get(name) ?? { sessions: new Set(), paths: new Map() };
+    entry.sessions.add(session);
+    entry.paths.set(path, (entry.paths.get(path) ?? new Set()).add(session));
+    names.set(name, entry);
+  }
+  const byText = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+  const ordered = [...names].sort(
+    ([leftName, left], [rightName, right]) => right.sessions.size - left.sessions.size || byText(leftName, rightName),
+  );
+  for (const [, { sessions, paths }] of ordered) {
+    const path = [...paths]
+      .filter(([, users]) => users.size <= 3 && users.size < sessions.size)
+      .map(([candidate]) => candidate)
+      .sort(byText)[0];
+    if (path !== undefined) return { projectId: project.id, root: project.root, path };
+  }
+  return undefined;
+}
+
+/**
+ * The second and third segments of the most used path that has at least four: a directory in the middle of stored paths,
+ * which neither equals one nor ends one. Nothing when no path is that deep.
+ */
+export function middleDirectoryTarget(db) {
+  const read = pathUseOfLargestProject(db);
+  if (!read) return undefined;
+  const deep = read.uses.find((use) => use.path.split("/").length >= 4);
+  return deep
+    ? { projectId: read.project.id, root: read.project.root, path: deep.path.split("/").slice(1, 3).join("/") }
+    : undefined;
+}
+
+/** The most used path written longer than it is stored (`repo/` in front): only the reverse suffix matches it. */
+export function longerQueryTarget(db) {
+  const hot = hotPathTarget(db);
+  return hot ? { ...hot, path: `repo/${hot.path}` } : undefined;
+}
+
+/**
+ * The most used path and one word of a Session title of the same project that did not change it: the word the fewest
+ * titles hold (ties by the word), so most Sessions the path finds are not found by the text.
+ */
+export function pathAndTextTarget(db) {
+  const hot = hotPathTarget(db);
+  if (!hot) return undefined;
+  const other = db
+    .prepare(
+      `SELECT s.title FROM sessions s WHERE s.project_id = ? AND s.voided_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(s.changed_files_json)
+           THEN s.changed_files_json ELSE '[]' END) f WHERE f.value = ?)
+       ORDER BY s.completed_at DESC, s.id DESC LIMIT 1`,
+    )
+    .get(hot.projectId, hot.path);
+  const words = other?.title.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+  const holders = db.prepare(
+    "SELECT COUNT(*) AS n FROM sessions WHERE project_id = ? AND voided_at IS NULL AND instr(lower(title), ?) > 0",
+  );
+  const [rarest] = [...new Set(words)]
+    .map((word) => ({ word, n: holders.get(hot.projectId, word).n }))
+    .sort((left, right) => left.n - right.n || (left.word < right.word ? -1 : 1));
+  return rarest ? { ...hot, word: rarest.word } : undefined;
+}
+
+/**
+ * The two paths getContext is asked about together: the most used one, and the middle directory of the most used path
+ * that is in another directory. The directory does not hold the first path, so leaving it out changes the order.
+ */
+export function contextPathsTarget(db) {
+  const read = pathUseOfLargestProject(db);
+  const hot = hotPathTarget(db);
+  if (!read || !hot) return undefined;
+  const held = `/${hot.path}/`;
+  const other = read.uses
+    .map((use) => use.path.split("/"))
+    .filter((segments) => segments.length >= 4)
+    .map((segments) => segments.slice(1, 3).join("/"))
+    .find((directory) => !held.includes(`/${directory}/`));
+  return other ? { ...hot, directory: other } : undefined;
+}
